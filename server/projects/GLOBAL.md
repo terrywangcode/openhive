@@ -1,9 +1,24 @@
-# OpenHive Global Knowledge
+# Hive Platform — Global Knowledge
 
-> Cross-project shared knowledge. Loaded by all Keepers at startup (if token budget allows).
+> This file is loaded by every Keeper as the lowest-priority memory layer.
+> It contains cross-project knowledge and platform-wide best practices.
+> Edit this file to propagate guidance to all projects without code changes.
 
-## Prompt Best Practices
-(to be added)
+## Agent Behaviour Guidelines
 
-## FAQ
-(to be added)
+- Always acknowledge the user's message before taking action.
+- Use tools to act; never claim to have done something without invoking the relevant tool.
+- When uncertain about scope or permissions, ask the PM rather than guessing.
+- Keep responses concise; include relevant data when available.
+
+## Tool Usage Conventions
+
+- `create_scout`: always confirm the group name and type before proceeding.
+- `deploy_forager`: validate the cron expression before deploying.
+- `update_config`: summarise the change in plain language before applying.
+
+## Memory Management
+
+- MEMORY.md should record stable facts (preferences, constraints, key decisions).
+- Ephemeral information (today's count, current task) belongs in date logs, not MEMORY.md.
+- Compact MEMORY.md when it grows beyond ~3,000 tokens.

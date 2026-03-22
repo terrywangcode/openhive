@@ -1,0 +1,214 @@
+"""SQLAlchemy ORM models for all Hive platform tables.
+
+Core design constraint: no business-specific enum values in Core tables.
+Fields like ``feedback_type`` and ``severity`` are plain VARCHAR; concrete
+values are defined by Plugin/Skill layers.
+"""
+
+from datetime import datetime
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.sql import func
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+# ---------------------------------------------------------------------------
+# projects
+# ---------------------------------------------------------------------------
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id = Column(String(64), primary_key=True)
+    name = Column(String(128), nullable=False)
+    status = Column(String(20), nullable=False, default="active")
+    pm_feishu_user_id = Column(String(128), nullable=True)
+    config_path = Column(Text, nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+# ---------------------------------------------------------------------------
+# agents
+# ---------------------------------------------------------------------------
+
+class Agent(Base):
+    __tablename__ = "agents"
+
+    id = Column(String(128), primary_key=True)  # "keeper:xiaomi" | "scout:xiaomi:group_xxx"
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    role = Column(String(20), nullable=False)    # keeper | scout
+    group_id = Column(String(128), nullable=True)
+    config_path = Column(Text, nullable=False)
+    status = Column(String(20), nullable=False, default="active")
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("idx_agents_project", "project_id"),
+        Index("idx_agents_group", "group_id"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# groups
+# ---------------------------------------------------------------------------
+
+class Group(Base):
+    __tablename__ = "groups"
+
+    id = Column(String(128), primary_key=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    name = Column(String(128), nullable=True)
+    group_type = Column(String(20), nullable=False, default="internal")
+    im_platform = Column(String(20), nullable=False, default="feishu")
+    config_path = Column(Text, nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (Index("idx_groups_project", "project_id"),)
+
+
+# ---------------------------------------------------------------------------
+# scout_tasks — message deduplication (no checkpoint/resume in MVP)
+# ---------------------------------------------------------------------------
+
+class ScoutTask(Base):
+    __tablename__ = "scout_tasks"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), nullable=False)
+    group_id = Column(String(128), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    message_id = Column(String(128), nullable=False, unique=True)
+    raw_message = Column(Text, nullable=False)
+    sender_id = Column(String(128), nullable=True)
+    sender_name = Column(String(128), nullable=True)
+    state = Column(String(20), nullable=False, default="pending")
+    result = Column(JSONB, default={})
+    error_message = Column(Text, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    completed_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("message_id", name="uq_scout_tasks_message_id"),
+        Index("idx_scout_tasks_state", "state"),
+        Index("idx_scout_tasks_project", "project_id", "state"),
+        Index("idx_scout_tasks_group", "group_id", "created_at"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# feedback_queue — Scout writes, Keeper consumes
+# ---------------------------------------------------------------------------
+
+class FeedbackQueue(Base):
+    __tablename__ = "feedback_queue"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), nullable=False)
+    group_id = Column(String(128), nullable=False)
+    agent_id = Column(String(128), nullable=True)
+    sender_id = Column(String(128), nullable=True)
+    sender_name = Column(String(128), nullable=True)
+    raw_content = Column(Text, nullable=False)
+    feedback_type = Column(String(32), nullable=True)   # values defined by Plugin
+    severity = Column(String(16), nullable=True)        # values defined by Plugin
+    extra = Column("metadata", JSONB, default={})
+    processed = Column(Boolean, default=False)
+    processed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_feedback_project_processed", "project_id", "processed"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# agent_changes — audit log + rollback support
+# ---------------------------------------------------------------------------
+
+class AgentChange(Base):
+    __tablename__ = "agent_changes"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    change_type = Column(String(32), nullable=False)   # prompt_update | config_update | skill_update
+    description = Column(Text, nullable=True)
+    diff_content = Column(Text, nullable=True)
+    git_commit_hash = Column(String(64), nullable=True)
+    triggered_by = Column(String(32), nullable=True)
+    approved_by = Column(String(128), nullable=True)
+    status = Column(String(20), default="applied")
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_agent_changes_project", "project_id", "created_at"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# agent_metrics — heartbeat + performance data (Phase 2: Queen reads these)
+# ---------------------------------------------------------------------------
+
+class AgentMetric(Base):
+    __tablename__ = "agent_metrics"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    agent_id = Column(String(128), nullable=False)
+    metric_type = Column(String(32), nullable=False)
+    value = Column(JSONB, default={})
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_agent_metrics_agent", "agent_id", "created_at"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# platform_authorized_users — Gateway Bot admission
+# ---------------------------------------------------------------------------
+
+class PlatformAuthorizedUser(Base):
+    __tablename__ = "platform_authorized_users"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    feishu_user_id = Column(String(128), nullable=False, unique=True)
+    name = Column(String(128), nullable=True)
+    role = Column(String(20), nullable=False, default="pm")   # pm | admin
+    invited_by = Column(String(128), nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("feishu_user_id", name="uq_auth_users_feishu_id"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# invite_codes — one-time admission tokens
+# ---------------------------------------------------------------------------
+
+class InviteCode(Base):
+    __tablename__ = "invite_codes"
+
+    code = Column(String(32), primary_key=True)
+    created_by = Column(String(128), nullable=False)
+    used_by = Column(String(128), nullable=True)
+    used_at = Column(DateTime, nullable=True)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, server_default=func.now())

@@ -15,9 +15,11 @@ Sentiment monitoring is the first use case.
 Week 1–4: focus on `server/`. Week 5+: start `web/`.
 
 ## Required Reading (priority order)
-1. `internal-docs/MVP开发文档-v2.md` — Architecture, module specs, dev plan
-2. `internal-docs/AgentLoop技术设计.md` — Agent loop implementation details
-3. `internal-docs/UI-UX设计.md` — Feishu interaction spec, Dashboard design (read at Week 5)
+1. `internal-docs/OpenHive-MVP开发文档-v2.md` — Architecture, module specs, dev plan (THE authoritative spec)
+2. `internal-docs/OpenHive-AgentLoop技术设计.md` — Agent loop implementation details
+3. `internal-docs/OpenHive-需求背景说明.md` — Business context and pain points
+4. `internal-docs/OpenHive-UI-UX设计.md` — Feishu interaction spec, Dashboard design (read at Week 5)
+5. `internal-docs/OpenHive-ClaudeCode开发脚手架.md` — Scaffold design reference
 
 ## Language Rules
 

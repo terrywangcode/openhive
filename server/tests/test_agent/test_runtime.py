@@ -1,0 +1,126 @@
+"""Tests for HiveAgent — core loop with mocked LLM and tools."""
+
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
+from hive.agent.providers.base import LLMResponse, TokenUsage
+from hive.agent.runtime import HiveAgent
+from hive.agent.scope import AgentScope
+
+
+def _make_config(tmp_path: Path, tools: list[str] | None = None) -> AgentConfig:
+    (tmp_path / "MEMORY.md").write_text("", encoding="utf-8")
+    return AgentConfig(
+        agent_id="keeper:test",
+        role="keeper",
+        system_prompt="You are a test keeper.",
+        scope=AgentScope(project_id="test", agent_id="keeper:test"),
+        memory_config=MemoryConfig(path=str(tmp_path / "MEMORY.md")),
+        llm=LLMConfig(model="claude-sonnet-4-6"),
+        tools=tools or [],
+    )
+
+
+def _llm_response(text: str, tool_calls=None) -> LLMResponse:
+    return LLMResponse(
+        text=text,
+        tool_calls=tool_calls,
+        usage=TokenUsage(input_tokens=10, output_tokens=5),
+        stop_reason="stop" if not tool_calls else "tool_use",
+    )
+
+
+@pytest.mark.asyncio
+async def test_run_returns_llm_text(tmp_path):
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+
+    with patch.object(agent.llm, "chat", new=AsyncMock(return_value=_llm_response("Hello!"))):
+        result = await agent.run("Hi there")
+
+    assert result == "Hello!"
+
+
+@pytest.mark.asyncio
+async def test_run_prepends_sender(tmp_path):
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+
+    captured_messages: list = []
+
+    async def mock_chat(messages, tools=None):
+        captured_messages.extend(messages)
+        return _llm_response("ok")
+
+    with patch.object(agent.llm, "chat", new=mock_chat):
+        await agent.run("hello", sender="Alice")
+
+    user_msg = next(m for m in captured_messages if m["role"] == "user")
+    assert "Alice" in user_msg["content"]
+    assert "hello" in user_msg["content"]
+
+
+@pytest.mark.asyncio
+async def test_run_updates_last_active(tmp_path):
+    import time
+
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    before = agent._last_active
+
+    with patch.object(agent.llm, "chat", new=AsyncMock(return_value=_llm_response("ok"))):
+        await agent.run("ping")
+
+    assert agent._last_active >= before
+
+
+@pytest.mark.asyncio
+async def test_run_stops_after_max_turns_and_raises(tmp_path):
+    """Agent loop must raise HiveError after MAX_TURNS with no final text response."""
+    from hive.agent.providers.base import ToolCall
+    from hive.agent.tools.registry import ToolRegistry
+    from hive.errors import HiveError
+
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+
+    # Give the agent a registry so it can 'execute' tools (returns empty results)
+    registry_mock = MagicMock(spec=ToolRegistry)
+    registry_mock.schemas.return_value = []
+    registry_mock.execute = AsyncMock(return_value=[])
+    agent.tools = registry_mock
+
+    call_count = 0
+    max_turns = agent.MAX_TURNS
+
+    async def mock_chat(messages, tools=None):
+        nonlocal call_count
+        call_count += 1
+        # Always return tool calls so the loop never terminates naturally
+        return _llm_response(
+            "", tool_calls=[ToolCall(id=f"id_{call_count}", name="noop", arguments={})]
+        )
+
+    with patch.object(agent.llm, "chat", new=mock_chat):
+        with pytest.raises(HiveError, match="no response"):
+            await agent.run("run forever")
+
+
+def test_is_idle_false_initially(tmp_path):
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    assert agent.is_idle is False
+
+
+def test_touch_resets_idle_timer(tmp_path):
+    import time
+
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    agent._last_active = time.time() - 1000  # simulate idle
+    assert agent.is_idle is True
+    agent.touch()
+    assert agent.is_idle is False

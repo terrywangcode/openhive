@@ -1,0 +1,65 @@
+"""Common query helpers that operate outside of an agent scope (e.g., Gateway routing).
+
+These functions are used by the Gateway layer to look up project / group mappings
+without belonging to any particular agent's scope.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import structlog
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from hive.db.models import Group, InviteCode, PlatformAuthorizedUser, Project
+
+logger = structlog.get_logger("hive.db.queries")
+
+
+async def get_project_by_pm_user(
+    session: AsyncSession, feishu_user_id: str
+) -> Project | None:
+    """Return the project bound to a PM's Feishu user ID, or None."""
+    stmt = select(Project).where(
+        Project.pm_feishu_user_id == feishu_user_id,
+        Project.status == "active",
+    )
+    result = await session.execute(stmt)
+    return result.scalars().first()
+
+
+async def get_authorized_user(
+    session: AsyncSession, feishu_user_id: str
+) -> PlatformAuthorizedUser | None:
+    """Return the platform-authorized user record, or None."""
+    stmt = select(PlatformAuthorizedUser).where(
+        PlatformAuthorizedUser.feishu_user_id == feishu_user_id
+    )
+    result = await session.execute(stmt)
+    return result.scalars().first()
+
+
+async def get_invite_code(
+    session: AsyncSession, code: str
+) -> InviteCode | None:
+    """Return the invite code record, or None."""
+    stmt = select(InviteCode).where(InviteCode.code == code)
+    result = await session.execute(stmt)
+    return result.scalars().first()
+
+
+async def get_group_by_chat_id(
+    session: AsyncSession, chat_id: str
+) -> Group | None:
+    """Return the group registered with a given Feishu chat_id, or None."""
+    stmt = select(Group).where(Group.id == chat_id)
+    result = await session.execute(stmt)
+    return result.scalars().first()
+
+
+async def list_active_projects(session: AsyncSession) -> list[Project]:
+    """Return all active projects."""
+    stmt = select(Project).where(Project.status == "active")
+    result = await session.execute(stmt)
+    return list(result.scalars().all())

@@ -1,0 +1,216 @@
+"""HiveAgent — the single unified agent runtime.
+
+Keeper, Scout, and Queen are all instances of this class.
+All differences are injected via AgentConfig; the runtime itself is scenario-agnostic.
+
+Design references:
+- pi-mono agent-loop.ts: dual loop, overflow detection, before/after hooks
+- pi-mono api-registry.ts: provider registry, unified response format
+- HiClaw: full transparency, HEARTBEAT.md heartbeat pattern
+"""
+
+from __future__ import annotations
+
+import re
+import time
+
+import structlog
+
+from hive.agent.config import AgentConfig
+from hive.agent.context import ContextManager
+from hive.agent.llm import LLMClient
+from hive.agent.memory import MemorySystem
+from hive.agent.providers.base import TokenUsage
+from hive.agent.tools.registry import ToolRegistry
+from hive.db.scoped import ScopedDB
+from hive.errors import HiveError
+
+logger = structlog.get_logger("hive.agent")
+
+# Context overflow error patterns (referencing pi-mono overflow.ts)
+_OVERFLOW_PATTERNS = [
+    r"maximum context length",
+    r"context_length_exceeded",
+    r"prompt is too long",
+    r"exceeds the model.*context",
+    r"Request too large",
+    r"too many tokens",
+    r"input.*too long",
+]
+OVERFLOW_RE = re.compile("|".join(_OVERFLOW_PATTERNS), re.IGNORECASE)
+
+
+class HiveAgent:
+    """Unified agent runtime for Keeper, Scout, and Queen roles.
+
+    Attributes:
+        MAX_TURNS: guard against infinite tool-call loops.
+    """
+
+    MAX_TURNS = 20
+
+    def __init__(
+        self,
+        config: AgentConfig,
+        api_key: str | None = None,
+        notification=None,
+    ):
+        self.config = config
+        self.scope = config.scope
+        self.memory = MemorySystem(config.memory_config)
+        self.llm = LLMClient(config.llm, api_key=api_key)
+        self.context_mgr = ContextManager(self.llm)
+        self.tools: ToolRegistry | None = (
+            ToolRegistry(config.tools, scope=self.scope, notification=notification)
+            if config.tools
+            else None
+        )
+        self.db = ScopedDB(self.scope)
+        self._last_active = time.time()
+
+    async def run(self, input_msg: str, sender: str | None = None) -> str:
+        """Core agent loop shared by all roles.
+
+        Phases:
+        1. Context assembly: load memory + build system prompt.
+        2. Agent loop: LLM call → tool execution → repeat until no tool calls.
+        3. Post-processing: persist memory, log metrics.
+
+        Args:
+            input_msg: The user message or scheduled prompt to process.
+            sender: Display name of the sender (prepended to the user message if provided).
+
+        Returns:
+            The final text reply from the LLM.
+
+        Raises:
+            HiveError: on domain-level failures propagated from tools or DB.
+            Exception: on unexpected LLM / infrastructure errors (caller must handle).
+        """
+        self._last_active = time.time()
+        self._report_heartbeat()
+
+        # Phase 1: Context Assembly
+        memory_context = await self.memory.load()
+        system_prompt = self.config.system_prompt
+        if memory_context:
+            system_prompt = f"{system_prompt}\n\n{memory_context}"
+
+        messages = self._init_messages(input_msg, sender)
+
+        # Phase 2: Agent Loop
+        total_usage = TokenUsage()
+        resp = None
+
+        for turn in range(self.MAX_TURNS):
+            fitted = self.context_mgr.fit_messages(system_prompt, messages)
+
+            try:
+                resp = await self.llm.chat(
+                    [{"role": "system", "content": system_prompt}] + fitted,
+                    tools=self.tools.schemas() if self.tools else None,
+                )
+            except Exception as exc:
+                if self._is_overflow_error(exc):
+                    logger.warning(
+                        "agent.overflow_retry",
+                        agent_id=self.config.agent_id,
+                        turn=turn,
+                    )
+                    messages = messages[-2:]
+                    continue
+                raise
+
+            self._accumulate_usage(total_usage, resp.usage)
+
+            if not resp.tool_calls:
+                messages.append({"role": "assistant", "content": resp.text})
+                break
+
+            # Record assistant message with tool calls
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": resp.text or "",
+                    "tool_calls": [
+                        {"id": tc.id, "name": tc.name, "arguments": tc.arguments}
+                        for tc in resp.tool_calls
+                    ],
+                }
+            )
+
+            # Execute tools
+            if self.tools is None:
+                logger.error(
+                    "agent.tool_call_without_registry",
+                    agent_id=self.config.agent_id,
+                )
+                break
+            tool_results = await self.tools.execute(resp.tool_calls)
+            messages.extend(tool_results)
+
+            # Mid-loop context compaction
+            messages = await self.context_mgr.compact_if_needed(system_prompt, messages)
+
+        else:
+            logger.warning(
+                "agent.max_turns_reached",
+                agent_id=self.config.agent_id,
+                max_turns=self.MAX_TURNS,
+            )
+            raise HiveError(
+                f"Agent {self.config.agent_id!r} produced no response after "
+                f"{self.MAX_TURNS} turns — possible infinite tool-call loop"
+            )
+
+        # Phase 3: Post-Processing
+        if resp is not None:
+            await self.memory.maybe_save(input_msg, resp, messages)
+            self._report_metrics(total_usage)
+            return resp.text
+
+        raise HiveError(
+            f"Agent {self.config.agent_id!r} produced no response after {self.MAX_TURNS} turns"
+        )
+
+    # -------------------------------------------------------------------------
+    # Helpers
+    # -------------------------------------------------------------------------
+
+    def _init_messages(self, input_msg: str, sender: str | None) -> list[dict]:
+        user_content = f"[From: {sender}] {input_msg}" if sender else input_msg
+        return [{"role": "user", "content": user_content}]
+
+    def _is_overflow_error(self, error: Exception) -> bool:
+        return bool(OVERFLOW_RE.search(str(error)))
+
+    def _accumulate_usage(self, total: TokenUsage, delta: TokenUsage) -> None:
+        total.input_tokens += delta.input_tokens
+        total.output_tokens += delta.output_tokens
+        total.cache_read_tokens += delta.cache_read_tokens
+        total.cache_write_tokens += delta.cache_write_tokens
+
+    def _report_heartbeat(self) -> None:
+        logger.info(
+            "agent.heartbeat",
+            agent_id=self.config.agent_id,
+            role=self.config.role,
+        )
+
+    def _report_metrics(self, usage: TokenUsage) -> None:
+        logger.info(
+            "agent.run_complete",
+            agent_id=self.config.agent_id,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            total_tokens=usage.total_tokens,
+        )
+
+    def touch(self) -> None:
+        """Mark the agent as recently active (resets idle timer)."""
+        self._last_active = time.time()
+
+    @property
+    def is_idle(self) -> bool:
+        """True if the agent has not been active for longer than the idle timeout (15 min)."""
+        return time.time() - self._last_active > 900

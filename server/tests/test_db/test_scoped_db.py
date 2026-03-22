@@ -1,0 +1,102 @@
+"""Tests for ScopedDB — scope enforcement and cross-project isolation."""
+
+import pytest
+
+from hive.agent.scope import AgentScope
+from hive.db.scoped import ScopedDB
+from hive.errors import ScopeViolationError
+
+
+def _db(project_id: str, group_id: str | None = None) -> ScopedDB:
+    scope = AgentScope(project_id=project_id, group_id=group_id)
+    return ScopedDB(scope)
+
+
+def test_apply_scope_injects_project_id():
+    db = _db("xiaomi")
+    result = db._apply_scope("feedback_queue", {"raw_content": "test"})
+    assert result["project_id"] == "xiaomi"
+
+
+def test_apply_scope_injects_group_id_for_scout():
+    db = _db("xiaomi", group_id="group_001")
+    result = db._apply_scope("feedback_queue", {})
+    assert result["project_id"] == "xiaomi"
+    assert result["group_id"] == "group_001"
+
+
+def test_apply_scope_raises_on_project_id_mismatch():
+    db = _db("xiaomi")
+    with pytest.raises(ScopeViolationError):
+        db._apply_scope("feedback_queue", {"project_id": "byd"})
+
+
+def test_apply_scope_raises_on_group_id_mismatch():
+    db = _db("xiaomi", group_id="group_001")
+    with pytest.raises(ScopeViolationError):
+        db._apply_scope("feedback_queue", {"group_id": "group_002"})
+
+
+def test_apply_scope_no_group_injection_for_keeper():
+    """Keeper scope (no group_id) must NOT inject group_id filter."""
+    db = _db("xiaomi")  # no group_id
+    result = db._apply_scope("scout_tasks", {})
+    assert "group_id" not in result
+
+
+def test_unscoped_table_not_filtered():
+    """Tables without project scope (e.g. invite_codes) are not filtered."""
+    db = _db("xiaomi")
+    result = db._apply_scope("invite_codes", {"code": "ABC123"})
+    assert "project_id" not in result
+
+
+def test_resolve_model_unknown_table_raises():
+    db = _db("test")
+    with pytest.raises(ValueError, match="Unknown table"):
+        db._resolve_model("nonexistent_table")
+
+
+@pytest.mark.asyncio
+async def test_query_without_session_factory_raises():
+    db = _db("test")
+    with pytest.raises(RuntimeError, match="session_factory"):
+        await db.query("feedback_queue")
+
+
+@pytest.mark.asyncio
+async def test_scope_prevents_cross_project_query_logic():
+    """Isolation test: ScopedDB for project A must not expose project B data.
+
+    This test uses the _apply_scope logic to verify that the scope filter
+    would be enforced even if we cannot run a real DB.
+    """
+    scope_a = AgentScope(project_id="xiaomi")
+    scope_b = AgentScope(project_id="byd")
+    db_a = ScopedDB(scope_a)
+    db_b = ScopedDB(scope_b)
+
+    # db_b must inject byd's project_id, not xiaomi's
+    filter_a = db_a._apply_scope("feedback_queue", {})
+    filter_b = db_b._apply_scope("feedback_queue", {})
+
+    assert filter_a["project_id"] == "xiaomi"
+    assert filter_b["project_id"] == "byd"
+    assert filter_a != filter_b
+
+
+@pytest.mark.asyncio
+async def test_scope_prevents_cross_group_query_logic():
+    """Isolation test: Scout A-1 scope must not expose Scout A-2 data."""
+    scope_1 = AgentScope(project_id="xiaomi", group_id="group_1")
+    scope_2 = AgentScope(project_id="xiaomi", group_id="group_2")
+
+    db_1 = ScopedDB(scope_1)
+    db_2 = ScopedDB(scope_2)
+
+    filter_1 = db_1._apply_scope("scout_tasks", {})
+    filter_2 = db_2._apply_scope("scout_tasks", {})
+
+    assert filter_1["group_id"] == "group_1"
+    assert filter_2["group_id"] == "group_2"
+    assert filter_1 != filter_2

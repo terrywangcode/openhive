@@ -1,17 +1,191 @@
-"""ScopedDB — All DB operations are constrained by scope."""
+"""ScopedDB — scope-enforced database access layer.
+
+All DB operations are automatically filtered by project_id (and group_id for Scouts).
+Raw SQL without scope filtering is forbidden per architecture red lines.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+import structlog
+from sqlalchemy import delete, insert, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from hive.agent.scope import AgentScope
+from hive.db.models import (
+    Agent,
+    AgentChange,
+    AgentMetric,
+    FeedbackQueue,
+    Group,
+    InviteCode,
+    PlatformAuthorizedUser,
+    Project,
+    ScoutTask,
+)
+from hive.errors import NotFoundError, ScopeViolationError
+
+logger = structlog.get_logger("hive.db")
+
+# Map table name → ORM model
+_TABLE_MAP: dict[str, Any] = {
+    "projects": Project,
+    "agents": Agent,
+    "groups": Group,
+    "scout_tasks": ScoutTask,
+    "feedback_queue": FeedbackQueue,
+    "agent_changes": AgentChange,
+    "agent_metrics": AgentMetric,
+    "platform_authorized_users": PlatformAuthorizedUser,
+    "invite_codes": InviteCode,
+}
+
+# Tables that are scoped by project_id
+_PROJECT_SCOPED = {"agents", "groups", "scout_tasks", "feedback_queue", "agent_changes"}
+
+# Tables that are additionally scoped by group_id (Scout-level isolation)
+_GROUP_SCOPED = {"scout_tasks", "feedback_queue"}
 
 
 class ScopedDB:
+    """Scope-enforced async database operations.
 
-    def __init__(self, scope: AgentScope):
+    All mutating operations inject project_id (and group_id where applicable) from
+    the bound AgentScope.  Read operations automatically filter on the same scope.
+    Attempting to bypass the scope raises ScopeViolationError.
+    """
+
+    def __init__(self, scope: AgentScope, session_factory=None):
         self.scope = scope
+        # session_factory: () -> AsyncSession (injected at runtime; None during testing)
+        self._session_factory = session_factory
 
-    async def query(self, table: str, **kwargs):
-        # TODO: implement — auto-inject project_id/group_id filters
-        raise NotImplementedError
+    def _get_session(self) -> AsyncSession:
+        if self._session_factory is None:
+            raise RuntimeError(
+                "ScopedDB has no session_factory. "
+                "Wire it via the application startup (hive.main)."
+            )
+        return self._session_factory()
 
-    async def insert(self, table: str, **data):
-        # TODO: implement — auto-inject project_id/group_id
-        raise NotImplementedError
+    # ----------------------------------------------------------------
+    # Query helpers
+    # ----------------------------------------------------------------
+
+    async def query(self, table: str, **filters) -> list[dict]:
+        """SELECT rows from *table* that match *filters* AND the agent's scope.
+
+        Args:
+            table: ORM table name (e.g. ``"feedback_queue"``).
+            **filters: Additional column=value equality filters.
+
+        Returns:
+            List of row dicts (column name → value).
+        """
+        model = self._resolve_model(table)
+        scoped_filters = self._apply_scope(table, filters)
+
+        stmt = select(model)
+        for col, val in scoped_filters.items():
+            stmt = stmt.where(getattr(model, col) == val)
+
+        async with self._get_session() as session:
+            result = await session.execute(stmt)
+            return [row.__dict__ for row in result.scalars().all()]
+
+    async def insert(self, table: str, **data) -> dict:
+        """INSERT a row into *table*, auto-injecting scope columns.
+
+        Args:
+            table: ORM table name.
+            **data: Column values (scope columns may be overridden by scope).
+
+        Returns:
+            The inserted row as a dict.
+        """
+        model = self._resolve_model(table)
+        row_data = {**data, **self._scope_columns(table)}
+
+        async with self._get_session() as session:
+            row = model(**row_data)
+            session.add(row)
+            await session.commit()
+            await session.refresh(row)
+            return row.__dict__
+
+    async def update_one(self, table: str, row_id: Any, **data) -> None:
+        """UPDATE a single row identified by *row_id*, enforcing scope ownership."""
+        model = self._resolve_model(table)
+        scoped_filters = self._apply_scope(table, {"id": row_id})
+
+        stmt = select(model)
+        for col, val in scoped_filters.items():
+            stmt = stmt.where(getattr(model, col) == val)
+
+        async with self._get_session() as session:
+            result = await session.execute(stmt)
+            row = result.scalars().first()
+            if row is None:
+                raise NotFoundError(
+                    f"Row id={row_id!r} not found in {table!r} within scope {self.scope!r}"
+                )
+            for col, val in data.items():
+                setattr(row, col, val)
+            await session.commit()
+
+    async def get_by_id(self, table: str, row_id: Any) -> dict | None:
+        """Fetch a single row by primary key, returning None if out of scope or absent."""
+        model = self._resolve_model(table)
+        scoped_filters = self._apply_scope(table, {"id": row_id})
+
+        stmt = select(model)
+        for col, val in scoped_filters.items():
+            stmt = stmt.where(getattr(model, col) == val)
+
+        async with self._get_session() as session:
+            result = await session.execute(stmt)
+            row = result.scalars().first()
+            return row.__dict__ if row else None
+
+    # ----------------------------------------------------------------
+    # Scope enforcement
+    # ----------------------------------------------------------------
+
+    def _apply_scope(self, table: str, filters: dict) -> dict:
+        """Merge scope columns into *filters*, raising on scope violation."""
+        merged = {**filters}
+
+        if table in _PROJECT_SCOPED:
+            if "project_id" in merged and merged["project_id"] != self.scope.project_id:
+                raise ScopeViolationError(
+                    f"project_id mismatch: scope={self.scope.project_id!r}, "
+                    f"requested={merged['project_id']!r}"
+                )
+            merged["project_id"] = self.scope.project_id
+
+        if table in _GROUP_SCOPED and self.scope.group_id is not None:
+            if "group_id" in merged and merged["group_id"] != self.scope.group_id:
+                raise ScopeViolationError(
+                    f"group_id mismatch: scope={self.scope.group_id!r}, "
+                    f"requested={merged['group_id']!r}"
+                )
+            merged["group_id"] = self.scope.group_id
+
+        return merged
+
+    def _scope_columns(self, table: str) -> dict:
+        """Return the scope columns that must be injected on insert."""
+        cols: dict = {}
+        if table in _PROJECT_SCOPED:
+            cols["project_id"] = self.scope.project_id
+        if table in _GROUP_SCOPED and self.scope.group_id is not None:
+            cols["group_id"] = self.scope.group_id
+        return cols
+
+    def _resolve_model(self, table: str) -> Any:
+        model = _TABLE_MAP.get(table)
+        if model is None:
+            raise ValueError(f"Unknown table: {table!r}. Known: {list(_TABLE_MAP)}")
+        return model

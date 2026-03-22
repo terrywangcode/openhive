@@ -1,4 +1,8 @@
-"""AgentConfig — Agent configuration. All Keeper/Scout/Queen differences defined here."""
+"""AgentConfig — configuration data structures for HiveAgent.
+
+All Keeper / Scout / Queen differences are expressed here via configuration;
+the HiveAgent runtime itself is fully scenario-agnostic.
+"""
 
 from dataclasses import dataclass, field
 
@@ -7,10 +11,10 @@ from hive.agent.scope import AgentScope
 
 @dataclass
 class MemoryConfig:
-    path: str
-    max_tokens: int = 4000
-    compact_enabled: bool = False
-    compact_threshold: float = 0.75
+    path: str                          # Path to MEMORY.md
+    max_tokens: int = 4000             # Max token budget for memory context
+    compact_enabled: bool = False      # True for Keeper (enables date logs + compaction)
+    compact_threshold: float = 0.75    # Trigger compaction when MEMORY.md exceeds this ratio
 
 
 @dataclass
@@ -22,23 +26,97 @@ class LLMConfig:
 
 @dataclass
 class AgentConfig:
-    agent_id: str
-    role: str  # "keeper" / "scout" / "queen"
-    system_prompt: str
-    scope: AgentScope
-    memory_config: MemoryConfig
-    llm: LLMConfig
-    tools: list[str]
-    skills: list[str] = field(default_factory=list)
+    agent_id: str                      # e.g. "keeper:xiaomi_auto"
+    role: str                          # "keeper" | "scout" | "queen"
+    system_prompt: str                 # Role definition + behavioural guidelines
+    scope: AgentScope                  # Immutable isolation boundary
+    memory_config: MemoryConfig        # Memory configuration
+    llm: LLMConfig                     # LLM configuration
+    tools: list[str]                   # Allowed tool names
+    skills: list[str] = field(default_factory=list)  # Installed skills (Scout)
 
+
+# ---------------------------------------------------------------------------
+# Keeper system prompt builder
+# ---------------------------------------------------------------------------
+
+def _build_keeper_prompt(project_id: str, project_config: dict, identity: dict) -> str:
+    name = identity.get("name", "Keeper")
+    vibe = identity.get("vibe", "professional, concise, data-driven")
+    project_name = project_config.get("project", {}).get("name", project_id)
+    return (
+        f"You are {name}, the Keeper (PM Agent) for the project \"{project_name}\".\n"
+        f"Style: {vibe}.\n\n"
+        "Your responsibilities:\n"
+        "- Manage all Scouts (group assistants) in this project\n"
+        "- Deploy and monitor Forager pipelines\n"
+        "- Process user feedback and propose optimisations\n"
+        "- Maintain project configuration via tools\n\n"
+        "Rules:\n"
+        "- Use tools to take actions; never promise actions you cannot execute\n"
+        "- Notify the PM for every significant operation\n"
+        "- Keep responses concise; include data when relevant\n"
+        "- Operate strictly within this project's scope\n"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Factory functions
+# ---------------------------------------------------------------------------
 
 def build_keeper_config(project_id: str, project_config: dict) -> AgentConfig:
-    """Build Keeper AgentConfig from project configuration."""
-    # TODO: implement
-    raise NotImplementedError
+    """Build Keeper AgentConfig from a project's config.yaml dict."""
+    identity = project_config.get("keeper_identity", {})
+    return AgentConfig(
+        agent_id=f"keeper:{project_id}",
+        role="keeper",
+        system_prompt=_build_keeper_prompt(project_id, project_config, identity),
+        scope=AgentScope(project_id=project_id, agent_id=f"keeper:{project_id}"),
+        memory_config=MemoryConfig(
+            path=f"projects/{project_id}/MEMORY.md",
+            max_tokens=4000,
+            compact_enabled=True,
+            compact_threshold=0.75,
+        ),
+        llm=LLMConfig(model="claude-sonnet-4-6"),
+        tools=[
+            "create_scout",
+            "deploy_forager",
+            "install_skill",
+            "update_config",
+            "approve_change",
+            "query_data",
+            "get_forager_status",
+            "notify_pm",
+        ],
+    )
 
 
 def build_scout_config(project_id: str, group_id: str, group_config: dict) -> AgentConfig:
-    """Build Scout AgentConfig from group configuration."""
-    # TODO: implement
-    raise NotImplementedError
+    """Build Scout AgentConfig from a group's config.yaml dict."""
+    scout_cfg = group_config.get("scout", {})
+    installed_skills: list[str] = [
+        s["name"] if isinstance(s, dict) else s
+        for s in group_config.get("installed_skills", [])
+    ]
+    return AgentConfig(
+        agent_id=f"scout:{project_id}:{group_id}",
+        role="scout",
+        system_prompt=scout_cfg.get(
+            "role",
+            "You are a group assistant. Help users query data and collect feedback.",
+        ),
+        scope=AgentScope(
+            project_id=project_id,
+            group_id=group_id,
+            agent_id=f"scout:{project_id}:{group_id}",
+        ),
+        memory_config=MemoryConfig(
+            path=f"projects/{project_id}/groups/{group_id}/MEMORY.md",
+            max_tokens=500,
+            compact_enabled=False,
+        ),
+        llm=LLMConfig(model="claude-haiku-4-5-20251001"),
+        tools=["run_skill", "send_message", "write_feedback"],
+        skills=installed_skills,
+    )

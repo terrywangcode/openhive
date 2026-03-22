@@ -1,0 +1,87 @@
+"""Hive platform configuration via Pydantic Settings + project YAML loader."""
+
+from pathlib import Path
+
+import yaml
+from pydantic import Field
+from pydantic_settings import BaseSettings
+
+from hive.errors import ConfigError, NotFoundError
+
+
+class HiveSettings(BaseSettings):
+    """Platform-level settings loaded from environment variables."""
+
+    # Database
+    database_url: str = Field(
+        default="postgresql+asyncpg://hive:password@localhost:5432/hive",
+        alias="DATABASE_URL",
+    )
+
+    # LLM API keys (proxied via CredentialProxy — agents never hold these directly)
+    anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
+    openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
+    deepseek_api_key: str = Field(default="", alias="DEEPSEEK_API_KEY")
+    qwen_api_key: str = Field(default="", alias="QWEN_API_KEY")
+
+    # Feishu
+    feishu_app_id: str = Field(default="", alias="FEISHU_APP_ID")
+    feishu_app_secret: str = Field(default="", alias="FEISHU_APP_SECRET")
+    feishu_verification_token: str = Field(default="", alias="FEISHU_VERIFICATION_TOKEN")
+
+    # Hive runtime
+    hive_workspace: Path = Field(default=Path("/data/hive"), alias="HIVE_WORKSPACE")
+    hive_max_active_agents: int = Field(default=20, alias="HIVE_MAX_ACTIVE_AGENTS")
+    hive_agent_idle_timeout: int = Field(default=900, alias="HIVE_AGENT_IDLE_TIMEOUT")
+
+    # Bootstrap
+    hive_admin_feishu_user_id: str = Field(default="", alias="HIVE_ADMIN_FEISHU_USER_ID")
+
+    model_config = {"populate_by_name": True, "env_file": ".env"}
+
+
+def load_project_config(project_id: str, workspace: Path | None = None) -> dict:
+    """Load and parse a project's config.yaml.
+
+    Raises:
+        NotFoundError: if the config file does not exist.
+        ConfigError: if the YAML is invalid.
+    """
+    base = workspace or Path("projects")
+    config_path = base / project_id / "config.yaml"
+    if not config_path.exists():
+        raise NotFoundError(f"Project config not found: {config_path}")
+    try:
+        with config_path.open(encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"Invalid YAML in {config_path}: {exc}") from exc
+
+
+def load_group_config(project_id: str, group_id: str, workspace: Path | None = None) -> dict:
+    """Load and parse a Scout group's config.yaml.
+
+    Raises:
+        NotFoundError: if the config file does not exist.
+        ConfigError: if the YAML is invalid.
+    """
+    base = workspace or Path("projects")
+    config_path = base / project_id / "groups" / group_id / "config.yaml"
+    if not config_path.exists():
+        raise NotFoundError(f"Group config not found: {config_path}")
+    try:
+        with config_path.open(encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"Invalid YAML in {config_path}: {exc}") from exc
+
+
+# Module-level singleton — lazy init so tests can override env vars
+_settings: HiveSettings | None = None
+
+
+def get_settings() -> HiveSettings:
+    global _settings
+    if _settings is None:
+        _settings = HiveSettings()
+    return _settings

@@ -1,0 +1,136 @@
+"""ToolRegistry — loads, validates, and executes tool calls for a HiveAgent instance.
+
+Implements before/after hooks (referencing pi-mono beforeToolCall/afterToolCall) and
+the PM-transparency pattern from HiClaw: critical operations auto-notify the PM.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+import structlog
+
+from hive.agent.tools.base import Tool, TOOL_REGISTRY
+
+if TYPE_CHECKING:
+    from hive.agent.providers.base import ToolCall
+    from hive.agent.scope import AgentScope
+
+logger = structlog.get_logger("hive.agent.tools")
+
+
+class ToolRegistry:
+    """Per-agent tool registry with execution hooks.
+
+    Attributes:
+        NOTIFY_PM_TOOLS: tools whose execution is reported to the PM before and after running.
+    """
+
+    NOTIFY_PM_TOOLS: frozenset[str] = frozenset(
+        {
+            "create_scout",
+            "install_skill",
+            "deploy_forager",
+            "update_config",
+            "approve_change",
+        }
+    )
+
+    def __init__(
+        self,
+        tool_names: list[str],
+        scope: AgentScope,
+        notification=None,
+    ):
+        self.scope = scope
+        self.notification = notification  # NotificationPlugin | None
+        self._tools: dict[str, Tool] = {}
+
+        for name in tool_names:
+            tool_cls = TOOL_REGISTRY.get(name)
+            if tool_cls:
+                self._tools[name] = tool_cls(scope=scope)
+            else:
+                logger.warning("tool.not_found_in_registry", tool=name)
+
+    def schemas(self) -> list[dict]:
+        """Return JSON-schema descriptors for all loaded tools (passed to LLM)."""
+        return [
+            {
+                "name": name,
+                "description": tool.description,
+                "input_schema": tool.parameters_schema(),
+            }
+            for name, tool in self._tools.items()
+        ]
+
+    async def execute(self, tool_calls: list[ToolCall]) -> list[dict]:
+        """Execute a list of tool calls and return tool-result message dicts."""
+        results: list[dict] = []
+
+        for call in tool_calls:
+            tool = self._tools.get(call.name)
+            if not tool:
+                results.append(self._error_result(call, f"Unknown tool: {call.name}"))
+                continue
+
+            # Before hook
+            blocked = await self._before_tool_call(call)
+            if blocked:
+                results.append(self._error_result(call, blocked))
+                continue
+
+            # Execute
+            try:
+                output = await tool.execute(**call.arguments)
+                result: dict = {
+                    "role": "tool",
+                    "tool_use_id": call.id,
+                    "content": output,
+                }
+            except Exception as exc:
+                logger.error("tool.execute_error", tool=call.name, error=str(exc))
+                result = self._error_result(call, f"Tool execution failed: {exc}")
+
+            results.append(result)
+
+            # After hook
+            await self._after_tool_call(call, result)
+
+        return results
+
+    async def _before_tool_call(self, call: ToolCall) -> str | None:
+        """Pre-execution hook. Returns a rejection reason string, or None to proceed."""
+        if call.name in self.NOTIFY_PM_TOOLS and self.notification:
+            try:
+                await self.notification.notify_pm(
+                    self.scope.project_id,
+                    f"[Running] {call.name}\nParams: "
+                    f"{json.dumps(call.arguments, ensure_ascii=False)[:300]}",
+                )
+            except Exception as exc:
+                logger.warning("tool.notify_pm_failed", tool=call.name, error=str(exc))
+        return None
+
+    async def _after_tool_call(self, call: ToolCall, result: dict) -> None:
+        """Post-execution hook. Sends completion notification for critical tools."""
+        if call.name in self.NOTIFY_PM_TOOLS and self.notification:
+            content = str(result.get("content", ""))[:200]
+            is_error = result.get("is_error", False)
+            status = "Failed" if is_error else "Done"
+            try:
+                await self.notification.notify_pm(
+                    self.scope.project_id,
+                    f"[{status}] {call.name}: {content}",
+                )
+            except Exception as exc:
+                logger.warning("tool.notify_pm_failed", tool=call.name, error=str(exc))
+
+    def _error_result(self, call: ToolCall, error: str) -> dict:
+        return {
+            "role": "tool",
+            "tool_use_id": call.id,
+            "content": f"Error: {error}",
+            "is_error": True,
+        }

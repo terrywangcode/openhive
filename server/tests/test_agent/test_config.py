@@ -1,0 +1,69 @@
+"""Tests for AgentConfig factory functions."""
+
+import pytest
+
+from hive.agent.config import build_keeper_config, build_scout_config
+
+
+_SAMPLE_PROJECT_CONFIG = {
+    "project": {"id": "test_proj", "name": "Test Project", "status": "active"},
+    "pm_feishu_user_id": "ou_test",
+    "keeper_identity": {"name": "TestKeeper", "vibe": "professional"},
+    "business_config": {"keywords": {"primary": ["test"]}},
+}
+
+_SAMPLE_GROUP_CONFIG = {
+    "group": {"id": "oc_group_001", "name": "Test Group", "type": "internal"},
+    "scout": {"role": "You are a test group assistant."},
+    "installed_skills": [
+        {"name": "intent-classifier-hybrid"},
+        "data-query-basic",  # bare string format
+    ],
+}
+
+
+def test_build_keeper_config():
+    cfg = build_keeper_config("test_proj", _SAMPLE_PROJECT_CONFIG)
+
+    assert cfg.agent_id == "keeper:test_proj"
+    assert cfg.role == "keeper"
+    assert cfg.scope.project_id == "test_proj"
+    assert cfg.scope.group_id is None
+    assert cfg.memory_config.compact_enabled is True
+    assert cfg.memory_config.path == "projects/test_proj/MEMORY.md"
+    assert "create_scout" in cfg.tools
+    assert "deploy_forager" in cfg.tools
+    assert cfg.llm.model == "claude-sonnet-4-6"
+
+
+def test_build_scout_config():
+    cfg = build_scout_config("test_proj", "oc_group_001", _SAMPLE_GROUP_CONFIG)
+
+    assert cfg.agent_id == "scout:test_proj:oc_group_001"
+    assert cfg.role == "scout"
+    assert cfg.scope.project_id == "test_proj"
+    assert cfg.scope.group_id == "oc_group_001"
+    assert cfg.memory_config.compact_enabled is False
+    assert "intent-classifier-hybrid" in cfg.skills
+    assert "data-query-basic" in cfg.skills
+    assert cfg.llm.model == "claude-haiku-4-5-20251001"
+
+
+def test_keeper_system_prompt_contains_project_name():
+    cfg = build_keeper_config("test_proj", _SAMPLE_PROJECT_CONFIG)
+    assert "Test Project" in cfg.system_prompt
+
+
+def test_scout_system_prompt_comes_from_config():
+    cfg = build_scout_config("test_proj", "oc_group_001", _SAMPLE_GROUP_CONFIG)
+    assert "test group assistant" in cfg.system_prompt
+
+
+def test_keeper_tools_list_non_empty():
+    cfg = build_keeper_config("test_proj", _SAMPLE_PROJECT_CONFIG)
+    assert len(cfg.tools) > 0
+
+
+def test_scout_tools_list():
+    cfg = build_scout_config("test_proj", "oc_group_001", _SAMPLE_GROUP_CONFIG)
+    assert set(cfg.tools) == {"run_skill", "send_message", "write_feedback"}
