@@ -1,0 +1,177 @@
+"""Tests for Scout tools — run_skill, send_message, write_feedback."""
+
+import json
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from hive.agent.scope import AgentScope
+from hive.agent.tools.base import TOOL_REGISTRY
+from hive.agent.tools.scout_tools import RunSkillTool, SendMessageTool, WriteFeedbackTool
+
+
+def _scope() -> AgentScope:
+    return AgentScope(
+        project_id="test_proj",
+        group_id="oc_group_001",
+        agent_id="scout:test_proj:oc_group_001",
+    )
+
+
+# ---------------------------------------------------------------------------
+# TOOL_REGISTRY registration
+# ---------------------------------------------------------------------------
+
+def test_scout_tools_registered():
+    import hive.agent.tools.scout_tools  # noqa: F401
+    assert "run_skill" in TOOL_REGISTRY
+    assert "send_message" in TOOL_REGISTRY
+    assert "write_feedback" in TOOL_REGISTRY
+
+
+def test_scout_tools_schema_valid():
+    import hive.agent.tools.scout_tools  # noqa: F401
+    scope = _scope()
+    for name in ("run_skill", "send_message", "write_feedback"):
+        instance = TOOL_REGISTRY[name](scope=scope)
+        schema = instance.parameters_schema()
+        assert schema["type"] == "object"
+
+
+# ---------------------------------------------------------------------------
+# RunSkillTool
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_run_skill_delegates_to_pipeline():
+    scope = _scope()
+    pipeline_mock = MagicMock()
+    pipeline_mock.run_skill = AsyncMock(return_value={"reply": "23 items", "error": None})
+
+    tool = RunSkillTool(scope=scope, pipeline=pipeline_mock)
+    result = await tool.execute(
+        skill_name="data-query-basic",
+        input_data={"message": "今天多少条"},
+    )
+
+    pipeline_mock.run_skill.assert_called_once_with(
+        skill_name="data-query-basic",
+        input_data={"message": "今天多少条"},
+        scope=scope,
+    )
+    parsed = json.loads(result)
+    assert parsed["reply"] == "23 items"
+
+
+@pytest.mark.asyncio
+async def test_run_skill_lazy_creates_pipeline():
+    """When no pipeline is injected, execute() creates a SkillPipeline on first call."""
+    from unittest.mock import patch
+
+    scope = _scope()
+    tool = RunSkillTool(scope=scope, pipeline=None)
+    assert tool._pipeline is None
+
+    fake_pipeline = MagicMock()
+    fake_pipeline.run_skill = AsyncMock(return_value={"error": None})
+
+    # SkillPipeline is imported inside execute(), so patch hive.skills.pipeline.SkillPipeline
+    with patch("hive.skills.pipeline.SkillPipeline", return_value=fake_pipeline) as mock_cls:
+        await tool.execute(skill_name="x", input_data={})
+
+    # After first call the lazy-created pipeline should be set
+    assert tool._pipeline is not None
+
+
+# ---------------------------------------------------------------------------
+# SendMessageTool
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_send_message_calls_feishu():
+    scope = _scope()
+    feishu = MagicMock()
+    feishu.send_text = AsyncMock()
+
+    tool = SendMessageTool(scope=scope, feishu_client=feishu)
+    result = await tool.execute(text="Hello group!")
+
+    feishu.send_text.assert_called_once_with("oc_group_001", "Hello group!")
+    assert "sent" in result.lower() or "oc_group_001" in result
+
+
+@pytest.mark.asyncio
+async def test_send_message_without_client_logs_only():
+    scope = _scope()
+    tool = SendMessageTool(scope=scope, feishu_client=None)
+    result = await tool.execute(text="test message")
+    assert "test message" in result
+
+
+@pytest.mark.asyncio
+async def test_send_message_no_group_id_returns_error():
+    scope = AgentScope(project_id="proj", agent_id="scout:proj:none")  # no group_id
+    tool = SendMessageTool(scope=scope)
+    result = await tool.execute(text="hi")
+    assert "Error" in result or "group_id" in result
+
+
+@pytest.mark.asyncio
+async def test_send_message_feishu_error_returns_error_string():
+    scope = _scope()
+    feishu = MagicMock()
+    feishu.send_text = AsyncMock(side_effect=Exception("network error"))
+
+    tool = SendMessageTool(scope=scope, feishu_client=feishu)
+    result = await tool.execute(text="hi")
+    assert "Failed" in result or "error" in result.lower()
+
+
+# ---------------------------------------------------------------------------
+# WriteFeedbackTool
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_write_feedback_inserts_to_db():
+    scope = _scope()
+    tool = WriteFeedbackTool(scope=scope)
+    tool.db.insert = AsyncMock(return_value={})
+
+    result = await tool.execute(
+        raw_content="漏了几条负面",
+        feedback_type="miss",
+        severity="medium",
+        sender_id="ou_alice",
+        sender_name="Alice",
+    )
+
+    tool.db.insert.assert_called_once()
+    call_args = tool.db.insert.call_args
+    assert call_args[0][0] == "feedback_queue"
+    assert call_args[1]["raw_content"] == "漏了几条负面"
+    assert call_args[1]["feedback_type"] == "miss"
+    assert call_args[1]["processed"] is False
+    assert "recorded" in result.lower() or "feedback" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_write_feedback_defaults():
+    scope = _scope()
+    tool = WriteFeedbackTool(scope=scope)
+    tool.db.insert = AsyncMock(return_value={})
+
+    await tool.execute(raw_content="something wrong")
+
+    call_kwargs = tool.db.insert.call_args[1]
+    assert call_kwargs["feedback_type"] == "unclassified"
+    assert call_kwargs["severity"] == "medium"
+
+
+@pytest.mark.asyncio
+async def test_write_feedback_handles_db_error():
+    scope = _scope()
+    tool = WriteFeedbackTool(scope=scope)
+    tool.db.insert = AsyncMock(side_effect=RuntimeError("DB unavailable"))
+
+    result = await tool.execute(raw_content="test")
+    assert "Failed" in result or "error" in result.lower()

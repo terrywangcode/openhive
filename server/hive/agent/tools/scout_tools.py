@@ -1,0 +1,196 @@
+"""Scout tool implementations — run_skill, send_message, write_feedback.
+
+Scout tools are a restricted set: Scouts cannot create agents, modify config,
+or deploy pipelines.  All DB writes go through the scope-bound ScopedDB.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import structlog
+
+from hive.agent.tools.base import Tool, register_tool
+from hive.db.scoped import ScopedDB
+
+logger = structlog.get_logger("hive.agent.tools.scout")
+
+
+# ---------------------------------------------------------------------------
+# run_skill
+# ---------------------------------------------------------------------------
+
+@register_tool
+class RunSkillTool(Tool):
+    """Execute an installed Skill and return its result."""
+
+    name = "run_skill"
+    description = (
+        "Execute an installed Skill to process the group message and produce a reply. "
+        "Use this for intent classification, data queries, feedback detection, etc."
+    )
+
+    def __init__(self, scope, pipeline=None, **kwargs):
+        self.scope = scope
+        self._pipeline = pipeline  # SkillPipeline injected at construction; lazily created if None
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "skill_name": {
+                    "type": "string",
+                    "description": "Name of the skill to execute",
+                },
+                "input_data": {
+                    "type": "object",
+                    "description": "Input data passed to the skill (message, context, config)",
+                },
+            },
+            "required": ["skill_name", "input_data"],
+        }
+
+    async def execute(self, skill_name: str, input_data: dict, **_: Any) -> str:
+        if self._pipeline is None:
+            from hive.skills.pipeline import SkillPipeline
+            self._pipeline = SkillPipeline()
+
+        result = await self._pipeline.run_skill(
+            skill_name=skill_name,
+            input_data=input_data,
+            scope=self.scope,
+        )
+        return json.dumps(result, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------
+# send_message
+# ---------------------------------------------------------------------------
+
+@register_tool
+class SendMessageTool(Tool):
+    """Send a text message to the Scout's group chat."""
+
+    name = "send_message"
+    description = (
+        "Send a text message to the group chat this Scout is assigned to. "
+        "Use this to deliver query results, notifications, or follow-up questions."
+    )
+
+    def __init__(self, scope, feishu_client=None, **kwargs):
+        self.scope = scope
+        self._feishu = feishu_client  # FeishuClient injected; no-op stub if None
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "text": {
+                    "type": "string",
+                    "description": "Message text to send to the group",
+                },
+            },
+            "required": ["text"],
+        }
+
+    async def execute(self, text: str, **_: Any) -> str:
+        group_id = self.scope.group_id
+        if group_id is None:
+            return "Error: Scout scope has no group_id — cannot send message."
+
+        if self._feishu is None:
+            logger.info("send_message.no_client", group_id=group_id, preview=text[:80])
+            return f"[no Feishu client — message logged]: {text}"
+
+        try:
+            await self._feishu.send_text(group_id, text)
+            logger.info("send_message.sent", group_id=group_id, length=len(text))
+            return f"Message sent to group {group_id}."
+        except Exception as exc:
+            logger.error("send_message.failed", group_id=group_id, error=str(exc))
+            return f"Failed to send message: {exc}"
+
+
+# ---------------------------------------------------------------------------
+# write_feedback
+# ---------------------------------------------------------------------------
+
+@register_tool
+class WriteFeedbackTool(Tool):
+    """Write a feedback record to the feedback queue for Keeper to process."""
+
+    name = "write_feedback"
+    description = (
+        "Record user feedback into the feedback queue. "
+        "Keeper will consume and process this feedback later. "
+        "Use this when a user reports a miss, error, or correction."
+    )
+
+    def __init__(self, scope, session_factory=None, **kwargs):
+        self.scope = scope
+        self.db = ScopedDB(scope, session_factory)
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "raw_content": {
+                    "type": "string",
+                    "description": "The user's raw feedback message",
+                },
+                "feedback_type": {
+                    "type": "string",
+                    "description": "Category of feedback (e.g. 'miss', 'false_positive', 'correction')",
+                },
+                "severity": {
+                    "type": "string",
+                    "enum": ["low", "medium", "high"],
+                    "description": "Severity of the issue reported",
+                },
+                "sender_id": {
+                    "type": "string",
+                    "description": "Feishu user ID of the person who gave feedback",
+                },
+                "sender_name": {
+                    "type": "string",
+                    "description": "Display name of the person who gave feedback",
+                },
+            },
+            "required": ["raw_content"],
+        }
+
+    async def execute(
+        self,
+        raw_content: str,
+        feedback_type: str = "unclassified",
+        severity: str = "medium",
+        sender_id: str = "",
+        sender_name: str = "",
+        **_: Any,
+    ) -> str:
+        try:
+            await self.db.insert(
+                "feedback_queue",
+                agent_id=self.scope.agent_id,
+                group_id=self.scope.group_id or "",
+                sender_id=sender_id,
+                sender_name=sender_name,
+                raw_content=raw_content,
+                feedback_type=feedback_type,
+                severity=severity,
+                processed=False,
+            )
+            logger.info(
+                "write_feedback.recorded",
+                project_id=self.scope.project_id,
+                group_id=self.scope.group_id,
+                feedback_type=feedback_type,
+            )
+            return (
+                f"Feedback recorded (type: {feedback_type}, severity: {severity}). "
+                "Keeper will review it."
+            )
+        except Exception as exc:
+            logger.error("write_feedback.failed", error=str(exc))
+            return f"Failed to record feedback: {exc}"
