@@ -1,23 +1,25 @@
 """Hive platform entry point.
 
-Starts the FastAPI Gateway with uvicorn, wires together all runtime dependencies,
-and bootstraps the initial admin user if configured.
+Exposes ``app`` at module level so uvicorn can import it directly:
+    uvicorn hive.main:app --reload
+
+All runtime dependencies are wired up in the FastAPI lifespan context manager,
+which runs once at startup and tears down gracefully on shutdown.
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import structlog
-import uvicorn
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from hive.config import HiveSettings, get_settings
+from hive.config import get_settings
 from hive.db.models import Base, PlatformAuthorizedUser
-from hive.gateway.app import create_app
 from hive.gateway.auth import AuthChecker
 from hive.gateway.bot import GatewayBot
 from hive.gateway.credential_proxy import CredentialProxy
@@ -27,11 +29,7 @@ from hive.pool.local import LocalAgentPool
 logger = structlog.get_logger("hive.main")
 
 
-def configure_logging() -> None:
-    import logging
-
-    import structlog
-
+def _configure_logging() -> None:
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
@@ -45,47 +43,57 @@ def configure_logging() -> None:
     )
 
 
-async def _bootstrap_admin(session_factory, settings: HiveSettings) -> None:
-    """Create the initial admin user on first boot if HIVE_ADMIN_FEISHU_USER_ID is set."""
-    admin_id = settings.hive_admin_feishu_user_id
-    if not admin_id:
+async def _bootstrap_admin(session_factory, admin_feishu_id: str) -> None:
+    """Create the initial admin user on first boot if configured."""
+    if not admin_feishu_id:
         return
-
     async with session_factory() as session:
         from sqlalchemy import select
-
-        stmt = select(PlatformAuthorizedUser).where(
-            PlatformAuthorizedUser.feishu_user_id == admin_id
+        result = await session.execute(
+            select(PlatformAuthorizedUser).where(
+                PlatformAuthorizedUser.feishu_user_id == admin_feishu_id
+            )
         )
-        result = await session.execute(stmt)
         if result.scalars().first():
-            return  # already exists
-
-        admin = PlatformAuthorizedUser(
-            feishu_user_id=admin_id,
-            role="admin",
-        )
-        session.add(admin)
+            return
+        session.add(PlatformAuthorizedUser(feishu_user_id=admin_feishu_id, role="admin"))
         await session.commit()
-        logger.info("main.admin_bootstrapped", user_id=admin_id)
+        logger.info("main.admin_bootstrapped", user_id=admin_feishu_id)
 
 
-async def run() -> None:
-    configure_logging()
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    """FastAPI lifespan: runs startup logic, yields, then runs shutdown logic."""
+    _configure_logging()
     settings = get_settings()
 
-    # Database
+    # Database — create tables if missing (migrations handle schema changes)
     engine = create_async_engine(settings.database_url, echo=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        session_factory = async_sessionmaker(
+            engine, class_=AsyncSession, expire_on_commit=False
+        )
+        await _bootstrap_admin(session_factory, settings.hive_admin_feishu_user_id)
+        logger.info("main.db_ready")
+    except Exception as exc:
+        logger.warning("main.db_unavailable", error=str(exc))
+        # Provide a stub factory that raises clearly on use
+        from contextlib import asynccontextmanager as _acm
 
-    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+        @_acm
+        async def session_factory():
+            raise RuntimeError(
+                "Database is unavailable. Start PostgreSQL and restart the server."
+            )
+            yield  # unreachable, satisfies async generator protocol
 
-    await _bootstrap_admin(session_factory, settings)
+    # Resolve workspace path
+    ws = settings.hive_workspace
+    workspace = ws / "projects" if ws != Path("projects") else Path("projects")
 
-    workspace = settings.hive_workspace / "projects" if str(settings.hive_workspace) != "projects" else Path("projects")
-
-    # Core dependencies
+    # Wire dependencies
     credential_proxy = CredentialProxy()
     pool = LocalAgentPool(credential_proxy=credential_proxy)
     feishu_webhook = FeishuWebhook(
@@ -106,7 +114,9 @@ async def run() -> None:
         workspace=workspace,
     )
 
-    app = create_app(
+    # Attach routes to the already-created app instance
+    _mount_routes(
+        app,
         pool=pool,
         gateway_bot=gateway_bot,
         auth=auth,
@@ -116,24 +126,89 @@ async def run() -> None:
         workspace=workspace,
     )
 
-    # Start idle cleanup background task
     await pool.start_idle_cleanup()
+    logger.info("main.started", port=8080)
 
-    config = uvicorn.Config(app, host="0.0.0.0", port=8080, log_level="info")
-    server = uvicorn.Server(config)
-    logger.info("main.starting", port=8080)
+    yield  # --- application is running ---
 
-    try:
-        await server.serve()
-    finally:
-        await pool.stop()
-        await engine.dispose()
-        logger.info("main.shutdown")
+    await pool.stop()
+    await engine.dispose()
+    logger.info("main.shutdown")
 
 
-def main() -> None:
-    asyncio.run(run())
+def _mount_routes(app: FastAPI, **deps) -> None:
+    """Register all route handlers on the existing FastAPI instance."""
+    from hive.errors import AuthorizationError
+    import json
+
+    pool = deps["pool"]
+    gateway_bot = deps["gateway_bot"]
+    auth = deps["auth"]
+    feishu_webhook = deps["feishu_webhook"]
+    feishu_client = deps["feishu_client"]
+    session_factory = deps["session_factory"]
+    workspace = deps["workspace"]
+
+    from fastapi import Header, HTTPException, Request, Response
+    from hive.gateway.router import route_message
+
+    @app.get("/healthz")
+    async def health() -> dict:
+        return {"status": "ok"}
+
+    @app.post("/webhook/feishu")
+    async def feishu_webhook_handler(
+        request: Request,
+        x_lark_signature: str = Header(default=""),
+        x_lark_request_timestamp: str = Header(default=""),
+        x_lark_request_nonce: str = Header(default=""),
+    ) -> Response:
+        body = await request.body()
+
+        try:
+            feishu_webhook.verify_signature(
+                timestamp=x_lark_request_timestamp,
+                nonce=x_lark_request_nonce,
+                body=body,
+                signature=x_lark_signature,
+            )
+        except AuthorizationError as exc:
+            logger.warning("webhook.signature_failed", error=str(exc))
+            raise HTTPException(status_code=401, detail="Invalid signature")
+
+        try:
+            payload = json.loads(body)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=400, detail="Invalid JSON") from exc
+
+        challenge_resp = feishu_webhook.handle_challenge(payload)
+        if challenge_resp is not None:
+            return Response(
+                content=json.dumps(challenge_resp),
+                media_type="application/json",
+            )
+
+        msg = feishu_webhook.parse_message(payload)
+        if msg is not None:
+            asyncio.create_task(
+                route_message(
+                    msg=msg,
+                    pool=pool,
+                    gateway_bot=gateway_bot,
+                    auth=auth,
+                    feishu=feishu_client,
+                    session_factory=session_factory,
+                    workspace=workspace,
+                )
+            )
+
+        return Response(content=json.dumps({"ok": True}), media_type="application/json")
+
+
+# Module-level app — uvicorn imports this directly
+app = FastAPI(title="Hive Gateway", version="0.1.0", lifespan=_lifespan)
 
 
 if __name__ == "__main__":
-    main()
+    import uvicorn
+    uvicorn.run("hive.main:app", host="0.0.0.0", port=8080, reload=True)

@@ -1,24 +1,31 @@
-.PHONY: run test lint format migrate dev-web build-web sync-types dev install
+.PHONY: run test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop
 
 # === Backend ===
 run:
-	cd server && uvicorn hive.main:app --reload --port 8080
+	cd server && uv run uvicorn hive.main:app --reload --port 8080
 
 test:
-	cd server && pytest tests/ -v --tb=short
+	cd server && uv run pytest tests/ -v --tb=short
 
 lint:
-	cd server && ruff check hive/ tests/
+	cd server && uv run ruff check hive/ tests/
 	cd web && npx next lint
 
 format:
-	cd server && ruff format hive/ tests/
+	cd server && uv run ruff format hive/ tests/
 
 migrate:
-	cd server && alembic upgrade head
+	cd server && uv run alembic upgrade head
 
 migrate-new:
-	cd server && alembic revision --autogenerate -m "$(msg)"
+	cd server && uv run alembic revision --autogenerate -m "$(msg)"
+
+# === Database (local dev) ===
+db:
+	docker compose up -d postgres
+
+db-stop:
+	docker compose stop postgres
 
 # === Frontend ===
 dev-web:
@@ -37,5 +44,5 @@ dev:
 	make run & make dev-web
 
 install:
-	cd server && pip install -e ".[dev]"
+	cd server && uv sync --all-extras
 	cd web && npm install
