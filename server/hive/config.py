@@ -37,7 +37,13 @@ class HiveSettings(BaseSettings):
     # Bootstrap
     hive_admin_feishu_user_id: str = Field(default="", alias="HIVE_ADMIN_FEISHU_USER_ID")
 
-    model_config = {"populate_by_name": True, "env_file": ".env"}
+    model_config = {
+        "populate_by_name": True,
+        "extra": "ignore",
+        # Search for .env in CWD, then one level up (repo root when running from server/)
+        "env_file": (".env", "../.env"),
+        "env_file_encoding": "utf-8",
+    }
 
 
 def load_project_config(project_id: str, workspace: Path | None = None) -> dict:
