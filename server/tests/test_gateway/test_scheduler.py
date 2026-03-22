@@ -1,0 +1,130 @@
+"""Tests for HiveScheduler — prompt_file resolution and schedule loading."""
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from hive.gateway.scheduler import HiveScheduler
+
+
+def _session_factory(projects=None):
+    @asynccontextmanager
+    async def factory():
+        yield MagicMock()
+    return factory
+
+
+@pytest.mark.asyncio
+async def test_resolve_prompt_from_inline_string(tmp_path):
+    scheduler = HiveScheduler(
+        pool=MagicMock(), session_factory=_session_factory(), workspace=tmp_path
+    )
+    config = {"prompt": "Check feedback queue now."}
+    result = scheduler._resolve_prompt("proj_a", config)
+    assert result == "Check feedback queue now."
+
+
+@pytest.mark.asyncio
+async def test_resolve_prompt_from_file(tmp_path):
+    proj_dir = tmp_path / "proj_a"
+    proj_dir.mkdir(parents=True)
+    heartbeat = proj_dir / "HEARTBEAT.md"
+    heartbeat.write_text("# Checklist\n- Check Pipeline status", encoding="utf-8")
+
+    scheduler = HiveScheduler(
+        pool=MagicMock(), session_factory=_session_factory(), workspace=tmp_path
+    )
+    config = {"prompt_file": "HEARTBEAT.md"}
+    result = scheduler._resolve_prompt("proj_a", config)
+    assert "Check Pipeline status" in result
+
+
+@pytest.mark.asyncio
+async def test_resolve_prompt_file_missing_falls_back_to_inline(tmp_path):
+    scheduler = HiveScheduler(
+        pool=MagicMock(), session_factory=_session_factory(), workspace=tmp_path
+    )
+    config = {"prompt_file": "MISSING.md", "prompt": "fallback prompt"}
+    result = scheduler._resolve_prompt("proj_a", config)
+    assert result == "fallback prompt"
+
+
+@pytest.mark.asyncio
+async def test_resolve_prompt_file_takes_priority_over_inline(tmp_path):
+    proj_dir = tmp_path / "proj_a"
+    proj_dir.mkdir()
+    (proj_dir / "HEARTBEAT.md").write_text("file content", encoding="utf-8")
+
+    scheduler = HiveScheduler(
+        pool=MagicMock(), session_factory=_session_factory(), workspace=tmp_path
+    )
+    config = {"prompt_file": "HEARTBEAT.md", "prompt": "inline prompt (should be ignored)"}
+    result = scheduler._resolve_prompt("proj_a", config)
+    assert result == "file content"
+
+
+@pytest.mark.asyncio
+async def test_load_schedules_registers_jobs(tmp_path):
+    # Write a project config with one schedule
+    proj_dir = tmp_path / "test_proj"
+    proj_dir.mkdir()
+    import yaml
+    config = {
+        "project": {"id": "test_proj", "name": "Test", "status": "active"},
+        "schedules": {
+            "heartbeat": {"cron": "0 * * * *", "prompt_file": "HEARTBEAT.md"},
+        },
+    }
+    (proj_dir / "config.yaml").write_text(yaml.dump(config), encoding="utf-8")
+    (proj_dir / "HEARTBEAT.md").write_text("checklist", encoding="utf-8")
+
+    project_mock = MagicMock()
+    project_mock.id = "test_proj"
+
+    @asynccontextmanager
+    async def sf():
+        yield MagicMock()
+
+    scheduler = HiveScheduler(pool=MagicMock(), session_factory=sf, workspace=tmp_path)
+
+    with patch("hive.gateway.scheduler.queries.list_active_projects", AsyncMock(return_value=[project_mock])):
+        with patch.object(scheduler._scheduler, "add_job") as mock_add:
+            await scheduler._load_schedules()
+
+    mock_add.assert_called_once()
+    call_kwargs = mock_add.call_args[1]
+    assert call_kwargs["id"] == "test_proj:heartbeat"
+
+
+@pytest.mark.asyncio
+async def test_execute_task_runs_keeper(tmp_path):
+    proj_dir = tmp_path / "proj_x"
+    proj_dir.mkdir()
+    import yaml
+    config = {
+        "project": {"id": "proj_x", "name": "X", "status": "active"},
+        "keeper_identity": {"name": "K"},
+        "schedules": {},
+    }
+    (proj_dir / "config.yaml").write_text(yaml.dump(config), encoding="utf-8")
+    (proj_dir / "MEMORY.md").write_text("", encoding="utf-8")
+
+    keeper_mock = MagicMock()
+    keeper_mock.run = AsyncMock(return_value="ok")
+
+    pool_mock = MagicMock()
+    pool_mock.get_or_create = AsyncMock(return_value=keeper_mock)
+
+    @asynccontextmanager
+    async def sf():
+        yield MagicMock()
+
+    scheduler = HiveScheduler(pool=pool_mock, session_factory=sf, workspace=tmp_path)
+
+    await scheduler._execute_task(
+        "proj_x", "heartbeat", {"prompt": "run checks"}
+    )
+
+    keeper_mock.run.assert_called_once_with("run checks", sender="Scheduler")

@@ -1,0 +1,697 @@
+"""Keeper tool implementations — all registered via @register_tool.
+
+These tools give Keeper the ability to manage Scouts, install Skills,
+deploy Forager pipelines, update configuration, and communicate with the PM.
+
+All DB operations go through the scope-bound ScopedDB on the tool's scope.
+All filesystem writes are within the project directory (projects/{project_id}/).
+"""
+
+from __future__ import annotations
+
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import structlog
+import yaml
+
+from hive.agent.tools.base import Tool, register_tool
+from hive.db.scoped import ScopedDB
+
+logger = structlog.get_logger("hive.agent.tools.keeper")
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _project_dir(project_id: str, workspace: Path | None = None) -> Path:
+    base = workspace or Path("projects")
+    return base / project_id
+
+
+def _write_yaml(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+def _read_yaml(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    with path.open(encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def _git_commit(repo_dir: Path, message: str) -> str | None:
+    """Stage all changes in *repo_dir* and commit. Returns commit hash or None."""
+    try:
+        subprocess.run(["git", "add", "-A"], cwd=repo_dir, check=True, capture_output=True)
+        result = subprocess.run(
+            ["git", "commit", "-m", message],
+            cwd=repo_dir,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        # Extract short hash from output like "[main abc1234] message"
+        line = result.stdout.strip().split("\n")[0]
+        return line.split("]")[0].split(" ")[-1] if "]" in line else None
+    except subprocess.CalledProcessError:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# create_scout
+# ---------------------------------------------------------------------------
+
+@register_tool
+class CreateScoutTool(Tool):
+    """Create a Scout (group assistant) for a Feishu group."""
+
+    name = "create_scout"
+    description = (
+        "Create a Scout (group assistant) for a specified Feishu group. "
+        "Provide the group ID, group name, group type, and a role description for the Scout."
+    )
+
+    def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self.db = ScopedDB(scope, session_factory)
+        self._workspace = workspace or Path("projects")
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "group_id": {
+                    "type": "string",
+                    "description": "Feishu group chat_id (e.g. oc_xxxxxxxx)",
+                },
+                "group_name": {
+                    "type": "string",
+                    "description": "Human-readable group name",
+                },
+                "group_type": {
+                    "type": "string",
+                    "enum": ["internal", "client"],
+                    "description": "Group type: internal (team) or client",
+                },
+                "role_description": {
+                    "type": "string",
+                    "description": "Scout role definition and communication style",
+                },
+            },
+            "required": ["group_id", "group_name", "group_type", "role_description"],
+        }
+
+    async def execute(
+        self,
+        group_id: str,
+        group_name: str,
+        group_type: str,
+        role_description: str,
+        **_: Any,
+    ) -> str:
+        project_id = self.scope.project_id
+        proj_dir = _project_dir(project_id, self._workspace)
+
+        # 1. Write to groups table
+        await self.db.insert(
+            "groups",
+            id=group_id,
+            name=group_name,
+            group_type=group_type,
+            config_path=f"projects/{project_id}/groups/{group_id}/config.yaml",
+        )
+
+        # 2. Generate groups/{group_id}/config.yaml
+        group_dir = proj_dir / "groups" / group_id
+        group_dir.mkdir(parents=True, exist_ok=True)
+
+        group_config = {
+            "group": {"id": group_id, "name": group_name, "type": group_type},
+            "scout": {"role": role_description},
+            "installed_skills": [],
+        }
+        _write_yaml(group_dir / "config.yaml", group_config)
+
+        # 3. Initialise groups/{group_id}/MEMORY.md
+        (group_dir / "MEMORY.md").write_text(
+            f"# {group_name}\n\n> Scout just created, no memories yet.\n",
+            encoding="utf-8",
+        )
+
+        # 4. Update SCOUTS_REGISTRY.md
+        registry_path = proj_dir / "SCOUTS_REGISTRY.md"
+        existing = registry_path.read_text(encoding="utf-8") if registry_path.exists() else ""
+        entry = (
+            f"\n### Scout: {group_name}\n"
+            f"- agent_id: scout:{project_id}:{group_id}\n"
+            f"- group_id: {group_id}\n"
+            f"- group_name: {group_name}\n"
+            f"- group_type: {group_type}\n"
+            f"- created_at: {datetime.now(timezone.utc).date().isoformat()}\n"
+            f"- installed_skills: (none)\n"
+            f"- status: active\n"
+        )
+        # Remove placeholder line if present
+        updated = existing.replace("> No Scouts created yet.\n", "")
+        registry_path.write_text(updated + entry, encoding="utf-8")
+
+        # 5. git commit the new files
+        _git_commit(
+            proj_dir,
+            f"feat(scout): create Scout for group {group_id} ({group_name})",
+        )
+
+        logger.info(
+            "keeper_tool.create_scout",
+            project_id=project_id,
+            group_id=group_id,
+        )
+        return (
+            f"Scout created for group '{group_name}' (id: {group_id}, type: {group_type}). "
+            f"config.yaml and MEMORY.md initialised. SCOUTS_REGISTRY.md updated."
+        )
+
+
+# ---------------------------------------------------------------------------
+# install_skill
+# ---------------------------------------------------------------------------
+
+@register_tool
+class InstallSkillTool(Tool):
+    """Install a Skill into a Scout's group configuration."""
+
+    name = "install_skill"
+    description = (
+        "Install a Skill into a Scout (group assistant). "
+        "Provide the group ID, skill name, and optional config overrides."
+    )
+
+    def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self._workspace = workspace or Path("projects")
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "group_id": {
+                    "type": "string",
+                    "description": "Target group chat_id",
+                },
+                "skill_name": {
+                    "type": "string",
+                    "description": "Skill name as it appears in the skills/ directory",
+                },
+                "config_overrides": {
+                    "type": "object",
+                    "description": "Optional skill configuration overrides",
+                },
+            },
+            "required": ["group_id", "skill_name"],
+        }
+
+    async def execute(
+        self,
+        group_id: str,
+        skill_name: str,
+        config_overrides: dict | None = None,
+        **_: Any,
+    ) -> str:
+        project_id = self.scope.project_id
+        proj_dir = _project_dir(project_id, self._workspace)
+
+        # 1. Verify skill exists in skills/ directory
+        skills_root = proj_dir.parent.parent / "skills"
+        skill_dirs = list(skills_root.rglob(skill_name)) if skills_root.exists() else []
+        if not skill_dirs:
+            return (
+                f"Skill '{skill_name}' not found in the skills library. "
+                "Available skills: check the skills/ directory."
+            )
+
+        # 2. Read SKILL.md for compatibility info
+        skill_dir = skill_dirs[0] if skill_dirs else None
+        skill_md = skill_dir / "SKILL.md" if skill_dir else None
+        # (MVP: skip deep SKILL.md parsing; trust PM's intent)
+
+        # 3. Update groups/{group_id}/config.yaml
+        group_config_path = proj_dir / "groups" / group_id / "config.yaml"
+        if not group_config_path.exists():
+            return f"Group {group_id} not found. Create the Scout first with create_scout."
+
+        config = _read_yaml(group_config_path)
+        installed: list = config.get("installed_skills", [])
+
+        # Avoid duplicates
+        existing_names = [
+            (s["name"] if isinstance(s, dict) else s) for s in installed
+        ]
+        if skill_name in existing_names:
+            return f"Skill '{skill_name}' is already installed in group {group_id}."
+
+        skill_entry: dict | str = (
+            {"name": skill_name, "config": config_overrides}
+            if config_overrides
+            else skill_name
+        )
+        installed.append(skill_entry)
+        config["installed_skills"] = installed
+        _write_yaml(group_config_path, config)
+
+        # 4. Update SCOUTS_REGISTRY.md skill list
+        registry_path = proj_dir / "SCOUTS_REGISTRY.md"
+        if registry_path.exists():
+            text = registry_path.read_text(encoding="utf-8")
+            # Find the group entry and update its skills line
+            old_line = f"- agent_id: scout:{project_id}:{group_id}"
+            if old_line in text:
+                lines = text.split("\n")
+                for i, line in enumerate(lines):
+                    if f"- agent_id: scout:{project_id}:{group_id}" in line:
+                        # Look for the installed_skills line nearby
+                        for j in range(i, min(i + 10, len(lines))):
+                            if "installed_skills:" in lines[j]:
+                                current = lines[j].split(": ", 1)[1] if ": " in lines[j] else "(none)"
+                                existing_skills = [s.strip() for s in current.split(",") if s.strip() and s.strip() != "(none)"]
+                                existing_skills.append(skill_name)
+                                lines[j] = f"- installed_skills: {', '.join(existing_skills)}"
+                                break
+                        break
+                registry_path.write_text("\n".join(lines), encoding="utf-8")
+
+        # 5. git commit
+        _git_commit(
+            proj_dir,
+            f"feat(skill): install {skill_name} into group {group_id}",
+        )
+
+        logger.info(
+            "keeper_tool.install_skill",
+            project_id=project_id,
+            group_id=group_id,
+            skill=skill_name,
+        )
+        return (
+            f"Skill '{skill_name}' installed into group {group_id}. "
+            "config.yaml updated."
+        )
+
+
+# ---------------------------------------------------------------------------
+# deploy_forager
+# ---------------------------------------------------------------------------
+
+@register_tool
+class DeployForagerTool(Tool):
+    """Deploy or update a Forager Pipeline for this project."""
+
+    name = "deploy_forager"
+    description = (
+        "Deploy or update the project's Forager Pipeline (automated data-processing pipeline). "
+        "Provide pipeline name, cron schedule, and processing steps."
+    )
+
+    def __init__(self, scope, deployment_plugin=None, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self._deployment = deployment_plugin
+        self._workspace = workspace or Path("projects")
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "pipeline_name": {
+                    "type": "string",
+                    "description": "Pipeline name (e.g. 'hourly-classify')",
+                },
+                "schedule": {
+                    "type": "string",
+                    "description": "Cron expression (e.g. '0 * * * *' for hourly)",
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Ordered list of pipeline step names",
+                },
+            },
+            "required": ["pipeline_name", "schedule", "steps"],
+        }
+
+    async def execute(
+        self,
+        pipeline_name: str,
+        schedule: str,
+        steps: list[str],
+        **_: Any,
+    ) -> str:
+        project_id = self.scope.project_id
+        config = {
+            "pipeline_name": pipeline_name,
+            "schedule": schedule,
+            "steps": steps,
+        }
+
+        if self._deployment:
+            status = await self._deployment.deploy_forager(project_id, config)
+        else:
+            # No plugin injected: write config only
+            proj_dir = _project_dir(project_id, self._workspace)
+            pipeline_dir = proj_dir / "pipeline"
+            pipeline_dir.mkdir(parents=True, exist_ok=True)
+            _write_yaml(pipeline_dir / "pipeline.yaml", config)
+            status = f"Pipeline config written to projects/{project_id}/pipeline/pipeline.yaml."
+
+        # Update SCOUTS_REGISTRY.md pipeline section
+        proj_dir = _project_dir(project_id, self._workspace)
+        registry_path = proj_dir / "SCOUTS_REGISTRY.md"
+        if registry_path.exists():
+            text = registry_path.read_text(encoding="utf-8")
+            pipeline_section = (
+                f"\n## Forager Pipeline\n"
+                f"- pipeline_name: {pipeline_name}\n"
+                f"- schedule: {schedule}\n"
+                f"- steps: {' → '.join(steps)}\n"
+                f"- deployed_at: {datetime.now(timezone.utc).date().isoformat()}\n"
+                f"- status: running\n"
+            )
+            # Replace existing pipeline section or append
+            if "## Forager Pipeline" in text:
+                import re
+                text = re.sub(
+                    r"## Forager Pipeline.*?(?=\n## |\Z)",
+                    pipeline_section.lstrip(),
+                    text,
+                    flags=re.DOTALL,
+                )
+            else:
+                text += pipeline_section
+            registry_path.write_text(text, encoding="utf-8")
+
+        _git_commit(
+            proj_dir,
+            f"feat(forager): deploy pipeline {pipeline_name} (schedule: {schedule})",
+        )
+
+        logger.info(
+            "keeper_tool.deploy_forager",
+            project_id=project_id,
+            pipeline=pipeline_name,
+        )
+        return status
+
+
+# ---------------------------------------------------------------------------
+# update_config
+# ---------------------------------------------------------------------------
+
+@register_tool
+class UpdateConfigTool(Tool):
+    """Update a project's config.yaml and commit the change."""
+
+    name = "update_config"
+    description = (
+        "Update the project configuration (config.yaml). "
+        "Provide the config key path (dot-separated) and the new value."
+    )
+
+    def __init__(self, scope, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self._workspace = workspace or Path("projects")
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "key_path": {
+                    "type": "string",
+                    "description": "Dot-separated path to the config key (e.g. 'business_config.alert.enabled')",
+                },
+                "value": {
+                    "description": "New value to set (any JSON type)",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Why this change is being made (used for git commit message)",
+                },
+            },
+            "required": ["key_path", "value", "reason"],
+        }
+
+    async def execute(
+        self,
+        key_path: str,
+        value: Any,
+        reason: str,
+        **_: Any,
+    ) -> str:
+        project_id = self.scope.project_id
+        proj_dir = _project_dir(project_id, self._workspace)
+        config_path = proj_dir / "config.yaml"
+
+        if not config_path.exists():
+            return f"config.yaml not found for project {project_id}."
+
+        config = _read_yaml(config_path)
+
+        # Navigate to the target key
+        keys = key_path.split(".")
+        node = config
+        for key in keys[:-1]:
+            if key not in node or not isinstance(node[key], dict):
+                node[key] = {}
+            node = node[key]
+
+        old_value = node.get(keys[-1], "<not set>")
+        node[keys[-1]] = value
+        _write_yaml(config_path, config)
+
+        commit_hash = _git_commit(
+            proj_dir,
+            f"config: {key_path} changed — {reason}",
+        )
+
+        logger.info(
+            "keeper_tool.update_config",
+            project_id=project_id,
+            key=key_path,
+            old=str(old_value)[:80],
+            new=str(value)[:80],
+        )
+        return (
+            f"Config updated: {key_path} = {value!r} (was: {old_value!r}). "
+            f"Committed{f' ({commit_hash})' if commit_hash else ''}. Reason: {reason}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# approve_change
+# ---------------------------------------------------------------------------
+
+@register_tool
+class ApproveChangeTool(Tool):
+    """Approve or reject a pending ChangeProposal."""
+
+    name = "approve_change"
+    description = (
+        "Approve or reject a pending change proposal. "
+        "The PM reviews the proposal and decides whether to apply it."
+    )
+
+    def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self.db = ScopedDB(scope, session_factory)
+        self._workspace = workspace or Path("projects")
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "change_id": {
+                    "type": "integer",
+                    "description": "ID of the change record in agent_changes table",
+                },
+                "approved": {
+                    "type": "boolean",
+                    "description": "True to apply the change, False to reject",
+                },
+                "comment": {
+                    "type": "string",
+                    "description": "Optional PM comment on the decision",
+                },
+            },
+            "required": ["change_id", "approved"],
+        }
+
+    async def execute(
+        self,
+        change_id: int,
+        approved: bool,
+        comment: str = "",
+        **_: Any,
+    ) -> str:
+        new_status = "applied" if approved else "rejected"
+        try:
+            await self.db.update_one(
+                "agent_changes",
+                change_id,
+                status=new_status,
+                approved_by=self.scope.agent_id,
+            )
+        except Exception as exc:
+            return f"Failed to update change {change_id}: {exc}"
+
+        action = "approved and applied" if approved else "rejected"
+        logger.info(
+            "keeper_tool.approve_change",
+            project_id=self.scope.project_id,
+            change_id=change_id,
+            approved=approved,
+        )
+        return (
+            f"Change #{change_id} {action}."
+            + (f" PM comment: {comment}" if comment else "")
+        )
+
+
+# ---------------------------------------------------------------------------
+# query_data
+# ---------------------------------------------------------------------------
+
+@register_tool
+class QueryDataTool(Tool):
+    """Query aggregated project data from the database."""
+
+    name = "query_data"
+    description = (
+        "Query project statistics from the database. "
+        "Supported queries: feedback_count, unprocessed_feedback, recent_changes."
+    )
+
+    def __init__(self, scope, session_factory=None, **kwargs):
+        self.scope = scope
+        self.db = ScopedDB(scope, session_factory)
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "query_type": {
+                    "type": "string",
+                    "enum": ["feedback_count", "unprocessed_feedback", "recent_changes"],
+                    "description": "Type of query to run",
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "Maximum number of records to return (default 20)",
+                    "default": 20,
+                },
+            },
+            "required": ["query_type"],
+        }
+
+    async def execute(self, query_type: str, limit: int = 20, **_: Any) -> str:
+        if query_type == "feedback_count":
+            rows = await self.db.query("feedback_queue")
+            total = len(rows)
+            unprocessed = sum(1 for r in rows if not r.get("processed"))
+            return f"Total feedback: {total}. Unprocessed: {unprocessed}."
+
+        if query_type == "unprocessed_feedback":
+            rows = await self.db.query("feedback_queue", processed=False)
+            if not rows:
+                return "No unprocessed feedback."
+            items = "\n".join(
+                f"- [{r.get('created_at', '?')}] {r.get('raw_content', '')[:100]}"
+                for r in rows[:limit]
+            )
+            return f"Unprocessed feedback ({len(rows)} total):\n{items}"
+
+        if query_type == "recent_changes":
+            rows = await self.db.query("agent_changes")
+            if not rows:
+                return "No changes recorded."
+            items = "\n".join(
+                f"- [{r.get('created_at', '?')}] {r.get('change_type')}: {r.get('description', '')[:80]}"
+                for r in rows[:limit]
+            )
+            return f"Recent changes ({len(rows)} total):\n{items}"
+
+        return f"Unknown query_type: {query_type!r}"
+
+
+# ---------------------------------------------------------------------------
+# get_forager_status
+# ---------------------------------------------------------------------------
+
+@register_tool
+class GetForagerStatusTool(Tool):
+    """Check the runtime status of Forager pipelines."""
+
+    name = "get_forager_status"
+    description = "Get the current status of Forager pipeline containers for this project."
+
+    def __init__(self, scope, deployment_plugin=None, **kwargs):
+        self.scope = scope
+        self._deployment = deployment_plugin
+
+    def parameters_schema(self) -> dict:
+        return {"type": "object", "properties": {}}
+
+    async def execute(self, **_: Any) -> str:
+        if self._deployment is None:
+            return "No deployment plugin configured. Cannot check Forager status."
+
+        status = await self._deployment.get_forager_status(self.scope.project_id)
+        containers = status.get("containers", [])
+        if not containers:
+            return "No Forager containers found for this project."
+
+        lines = [f"Forager status for project '{self.scope.project_id}':"]
+        for c in containers:
+            lines.append(f"  - {c['name']}: {c['status']} (id: {c['id']})")
+        return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# notify_pm
+# ---------------------------------------------------------------------------
+
+@register_tool
+class NotifyPmTool(Tool):
+    """Send a notification message to the PM."""
+
+    name = "notify_pm"
+    description = "Send a direct notification message to the project PM via Feishu."
+
+    def __init__(self, scope, notification_plugin=None, **kwargs):
+        self.scope = scope
+        self._notification = notification_plugin
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string",
+                    "description": "Message to send to the PM",
+                },
+            },
+            "required": ["message"],
+        }
+
+    async def execute(self, message: str, **_: Any) -> str:
+        if self._notification is None:
+            logger.info(
+                "keeper_tool.notify_pm.no_plugin",
+                project_id=self.scope.project_id,
+                message=message[:100],
+            )
+            return f"[PM notification logged — no plugin configured]: {message}"
+
+        await self._notification.notify_pm(self.scope.project_id, message)
+        return f"Notification sent to PM: {message[:100]}"

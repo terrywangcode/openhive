@@ -1,0 +1,142 @@
+"""HiveScheduler — configuration-driven scheduled task runner.
+
+Reads cron schedules from each project's config.yaml and wakes up the Keeper
+at the configured times. Supports two prompt sources:
+- ``prompt``: inline string in config.yaml
+- ``prompt_file``: path to a Markdown file (e.g. HEARTBEAT.md) the PM can edit
+
+The scheduler does NOT hardcode any business logic — it only executes registered
+tasks by waking Keeper with the resolved prompt.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import structlog
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
+
+from hive.agent.config import build_keeper_config
+from hive.config import load_project_config
+from hive.db import queries
+
+logger = structlog.get_logger("hive.gateway.scheduler")
+
+
+class HiveScheduler:
+    """Config-driven scheduler that wakes Keeper agents at project-defined cron times.
+
+    Usage::
+
+        scheduler = HiveScheduler(pool=pool, session_factory=sf, workspace=Path("projects"))
+        await scheduler.start()   # loads schedules and starts the APScheduler
+        # ... server running ...
+        await scheduler.stop()
+    """
+
+    def __init__(self, pool, session_factory, workspace: Path | None = None):
+        self._pool = pool
+        self._session_factory = session_factory
+        self._workspace = workspace or Path("projects")
+        self._scheduler = AsyncIOScheduler()
+
+    async def start(self) -> None:
+        """Load all project schedules and start the background scheduler."""
+        await self._load_schedules()
+        self._scheduler.start()
+        logger.info("scheduler.started")
+
+    async def stop(self) -> None:
+        """Gracefully shut down the scheduler."""
+        if self._scheduler.running:
+            self._scheduler.shutdown(wait=False)
+        logger.info("scheduler.stopped")
+
+    async def reload(self) -> None:
+        """Reload schedules from all active projects (call after a project is created)."""
+        self._scheduler.remove_all_jobs()
+        await self._load_schedules()
+        logger.info("scheduler.reloaded")
+
+    # ------------------------------------------------------------------
+    # Internal
+    # ------------------------------------------------------------------
+
+    async def _load_schedules(self) -> None:
+        """Read config.yaml for every active project and register cron jobs."""
+        async with self._session_factory() as session:
+            projects = await queries.list_active_projects(session)
+
+        for project in projects:
+            try:
+                config = load_project_config(project.id, workspace=self._workspace)
+            except Exception as exc:
+                logger.warning(
+                    "scheduler.config_load_failed",
+                    project_id=project.id,
+                    error=str(exc),
+                )
+                continue
+
+            for task_name, task_config in config.get("schedules", {}).items():
+                cron_expr = task_config.get("cron")
+                if not cron_expr:
+                    continue
+                job_id = f"{project.id}:{task_name}"
+                self._scheduler.add_job(
+                    self._execute_task,
+                    trigger=CronTrigger.from_crontab(cron_expr),
+                    args=[project.id, task_name, task_config],
+                    id=job_id,
+                    replace_existing=True,
+                )
+                logger.info(
+                    "scheduler.job_registered",
+                    job_id=job_id,
+                    cron=cron_expr,
+                )
+
+    async def _execute_task(
+        self, project_id: str, task_name: str, task_config: dict
+    ) -> None:
+        """Wake Keeper and run it with the resolved prompt."""
+        logger.info(
+            "scheduler.task_triggered",
+            project_id=project_id,
+            task=task_name,
+        )
+        try:
+            config = load_project_config(project_id, workspace=self._workspace)
+            keeper_config = build_keeper_config(project_id, config)
+            keeper = await self._pool.get_or_create(keeper_config)
+            prompt = self._resolve_prompt(project_id, task_config)
+            await keeper.run(prompt, sender="Scheduler")
+        except Exception as exc:
+            logger.error(
+                "scheduler.task_failed",
+                project_id=project_id,
+                task=task_name,
+                error=str(exc),
+            )
+
+    def _resolve_prompt(self, project_id: str, task_config: dict) -> str:
+        """Return the prompt string for a scheduled task.
+
+        ``prompt_file`` takes priority over inline ``prompt``.
+        """
+        prompt_file = task_config.get("prompt_file")
+        if prompt_file:
+            file_path = self._workspace / project_id / prompt_file
+            if file_path.exists():
+                return file_path.read_text(encoding="utf-8")
+            logger.warning(
+                "scheduler.prompt_file_missing",
+                project_id=project_id,
+                file=prompt_file,
+            )
+
+        return task_config.get(
+            "prompt",
+            f"Scheduled task '{task_config.get('name', 'unknown')}' triggered. Please execute it.",
+        )

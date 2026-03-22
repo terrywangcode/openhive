@@ -28,11 +28,12 @@ class MemorySystem:
     4. GLOBAL.md — cross-project knowledge (if budget allows)
     """
 
-    def __init__(self, config: MemoryConfig, vector_store=None):
+    def __init__(self, config: MemoryConfig, vector_store=None, llm_client=None):
         self.config = config
         self.path = Path(config.path)
         self.project_dir = self.path.parent  # projects/{project_id}/
         self.vector_store = vector_store  # Phase 2: PgVectorStore; MVP: None
+        self._llm_client = llm_client    # injected by HiveAgent for compact support
 
     async def load(self) -> str:
         """Build the memory context string injected into the system prompt."""
@@ -158,8 +159,58 @@ class MemorySystem:
             tokens=tokens,
             threshold=int(self.config.max_tokens * self.config.compact_threshold),
         )
-        # TODO(week-2): invoke LLM to compress MEMORY.md — implement in Week 2
+        await self._compact_memory_md(content)
         return True
+
+    async def _compact_memory_md(self, content: str) -> None:
+        """Invoke the LLM to compress MEMORY.md to its key facts.
+
+        Keeps the file under ``max_tokens * compact_threshold`` by replacing verbose
+        prose with a tight bullet-point summary.  A backup is written first so the
+        original is never lost.
+        """
+        if self._llm_client is None:
+            logger.warning("memory.compact_skipped_no_llm", path=str(self.path))
+            return
+
+        # Back up the original
+        backup_path = self.path.with_suffix(".md.bak")
+        backup_path.write_text(content, encoding="utf-8")
+
+        try:
+            resp = await self._llm_client.chat(
+                [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a memory compaction assistant. "
+                            "Compress the following MEMORY.md file into a concise bullet-point summary. "
+                            "Rules:\n"
+                            "- MUST keep: key decisions, user preferences, project constraints, action items\n"
+                            "- MAY drop: verbose explanations, redundant history, resolved tasks\n"
+                            "- Output: valid Markdown with clear section headers\n"
+                            "- Target length: under half the original"
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": f"Please compact this MEMORY.md:\n\n{content}",
+                    },
+                ]
+            )
+            compacted = resp.text.strip()
+            if compacted:
+                self.path.write_text(compacted, encoding="utf-8")
+                logger.info(
+                    "memory.compact_done",
+                    path=str(self.path),
+                    original_tokens=self._estimate_tokens(content),
+                    compacted_tokens=self._estimate_tokens(compacted),
+                )
+        except Exception as exc:
+            logger.error("memory.compact_failed", path=str(self.path), error=str(exc))
+            # Restore from backup on failure
+            self.path.write_text(content, encoding="utf-8")
 
     async def _index_to_vector_store(self, input_msg: str, response: LLMResponse) -> None:
         """Phase 2: asynchronously index conversation into the vector store."""

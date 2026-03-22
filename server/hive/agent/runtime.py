@@ -57,8 +57,8 @@ class HiveAgent:
     ):
         self.config = config
         self.scope = config.scope
-        self.memory = MemorySystem(config.memory_config)
         self.llm = LLMClient(config.llm, api_key=api_key)
+        self.memory = MemorySystem(config.memory_config, llm_client=self.llm)
         self.context_mgr = ContextManager(self.llm)
         self.tools: ToolRegistry | None = (
             ToolRegistry(config.tools, scope=self.scope, notification=notification)

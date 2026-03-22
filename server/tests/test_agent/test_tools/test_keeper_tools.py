@@ -1,0 +1,230 @@
+"""Tests for Keeper tools — create_scout, install_skill, update_config, etc."""
+
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+import yaml
+
+from hive.agent.scope import AgentScope
+from hive.agent.tools.keeper_tools import (
+    CreateScoutTool,
+    InstallSkillTool,
+    UpdateConfigTool,
+    QueryDataTool,
+    NotifyPmTool,
+)
+
+
+def _scope(project_id: str = "test_proj") -> AgentScope:
+    return AgentScope(project_id=project_id, agent_id=f"keeper:{project_id}")
+
+
+# ---------------------------------------------------------------------------
+# CreateScoutTool
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_create_scout_writes_files(tmp_path):
+    scope = _scope()
+    tool = CreateScoutTool(scope=scope, workspace=tmp_path)
+
+    # Mock ScopedDB.insert
+    tool.db.insert = AsyncMock(return_value={})
+
+    result = await tool.execute(
+        group_id="oc_group_001",
+        group_name="内部群",
+        group_type="internal",
+        role_description="You are the internal group assistant.",
+    )
+
+    # config.yaml must exist
+    config_path = tmp_path / "test_proj" / "groups" / "oc_group_001" / "config.yaml"
+    assert config_path.exists()
+    config = yaml.safe_load(config_path.read_text())
+    assert config["group"]["id"] == "oc_group_001"
+    assert config["scout"]["role"] == "You are the internal group assistant."
+
+    # MEMORY.md must exist
+    memory_path = tmp_path / "test_proj" / "groups" / "oc_group_001" / "MEMORY.md"
+    assert memory_path.exists()
+
+    # SCOUTS_REGISTRY.md must be updated
+    registry_path = tmp_path / "test_proj" / "SCOUTS_REGISTRY.md"
+    registry_text = registry_path.read_text()
+    assert "oc_group_001" in registry_text
+    assert "内部群" in registry_text
+
+    assert "created" in result.lower() or "Scout" in result
+
+
+@pytest.mark.asyncio
+async def test_create_scout_calls_db_insert(tmp_path):
+    scope = _scope()
+    tool = CreateScoutTool(scope=scope, workspace=tmp_path)
+    tool.db.insert = AsyncMock(return_value={})
+
+    await tool.execute(
+        group_id="oc_g2",
+        group_name="客户群",
+        group_type="client",
+        role_description="Client assistant.",
+    )
+
+    tool.db.insert.assert_called_once()
+    call_kwargs = tool.db.insert.call_args
+    assert call_kwargs[0][0] == "groups"
+    assert call_kwargs[1]["id"] == "oc_g2"
+
+
+# ---------------------------------------------------------------------------
+# InstallSkillTool
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_install_skill_updates_config(tmp_path):
+    scope = _scope()
+
+    # Create group config
+    group_dir = tmp_path / "test_proj" / "groups" / "oc_g1"
+    group_dir.mkdir(parents=True)
+    config = {
+        "group": {"id": "oc_g1", "name": "Test", "type": "internal"},
+        "scout": {"role": "assistant"},
+        "installed_skills": [],
+    }
+    (group_dir / "config.yaml").write_text(yaml.dump(config), encoding="utf-8")
+
+    # Create a skills directory entry
+    skill_dir = tmp_path.parent / "skills" / "classifiers" / "intent-classifier-hybrid"
+    skill_dir.mkdir(parents=True, exist_ok=True)
+
+    tool = InstallSkillTool(scope=scope, workspace=tmp_path)
+
+    with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc1234"):
+        with patch.object(Path, "rglob", return_value=[skill_dir]):
+            result = await tool.execute(
+                group_id="oc_g1",
+                skill_name="intent-classifier-hybrid",
+            )
+
+    updated = yaml.safe_load((group_dir / "config.yaml").read_text())
+    installed = [s if isinstance(s, str) else s["name"] for s in updated["installed_skills"]]
+    assert "intent-classifier-hybrid" in installed
+    assert "installed" in result.lower() or "intent" in result
+
+
+@pytest.mark.asyncio
+async def test_install_skill_prevents_duplicate(tmp_path):
+    scope = _scope()
+    group_dir = tmp_path / "test_proj" / "groups" / "oc_g1"
+    group_dir.mkdir(parents=True)
+    config = {
+        "group": {"id": "oc_g1"},
+        "scout": {"role": "x"},
+        "installed_skills": ["intent-classifier-hybrid"],
+    }
+    (group_dir / "config.yaml").write_text(yaml.dump(config), encoding="utf-8")
+
+    tool = InstallSkillTool(scope=scope, workspace=tmp_path)
+    with patch.object(Path, "rglob", return_value=[tmp_path]):
+        result = await tool.execute(group_id="oc_g1", skill_name="intent-classifier-hybrid")
+
+    assert "already installed" in result
+
+
+@pytest.mark.asyncio
+async def test_install_skill_missing_group(tmp_path):
+    scope = _scope()
+    tool = InstallSkillTool(scope=scope, workspace=tmp_path)
+    with patch.object(Path, "rglob", return_value=[tmp_path]):
+        result = await tool.execute(group_id="nonexistent", skill_name="some-skill")
+    assert "not found" in result.lower() or "Create" in result
+
+
+# ---------------------------------------------------------------------------
+# UpdateConfigTool
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_update_config_sets_nested_key(tmp_path):
+    scope = _scope()
+    proj_dir = tmp_path / "test_proj"
+    proj_dir.mkdir(parents=True)
+    config = {"project": {"id": "test_proj"}, "business_config": {"alert": {"enabled": False}}}
+    (proj_dir / "config.yaml").write_text(yaml.dump(config), encoding="utf-8")
+
+    tool = UpdateConfigTool(scope=scope, workspace=tmp_path)
+    with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
+        result = await tool.execute(
+            key_path="business_config.alert.enabled",
+            value=True,
+            reason="Enable alerts for testing",
+        )
+
+    updated = yaml.safe_load((proj_dir / "config.yaml").read_text())
+    assert updated["business_config"]["alert"]["enabled"] is True
+    assert "updated" in result.lower() or "Config" in result
+
+
+@pytest.mark.asyncio
+async def test_update_config_missing_project(tmp_path):
+    scope = _scope()
+    tool = UpdateConfigTool(scope=scope, workspace=tmp_path)
+    result = await tool.execute(key_path="some.key", value="val", reason="test")
+    assert "not found" in result.lower()
+
+
+# ---------------------------------------------------------------------------
+# QueryDataTool
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_query_data_feedback_count(tmp_path):
+    scope = _scope()
+    tool = QueryDataTool(scope=scope)
+    tool.db.query = AsyncMock(return_value=[
+        {"processed": False, "raw_content": "test feedback"},
+        {"processed": True, "raw_content": "handled"},
+    ])
+
+    result = await tool.execute(query_type="feedback_count")
+    assert "Total feedback: 2" in result
+    assert "Unprocessed: 1" in result
+
+
+@pytest.mark.asyncio
+async def test_query_data_unprocessed(tmp_path):
+    scope = _scope()
+    tool = QueryDataTool(scope=scope)
+    tool.db.query = AsyncMock(return_value=[
+        {"processed": False, "raw_content": "negative feedback", "created_at": "2026-03-22"},
+    ])
+
+    result = await tool.execute(query_type="unprocessed_feedback")
+    assert "negative feedback" in result
+
+
+# ---------------------------------------------------------------------------
+# NotifyPmTool
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_notify_pm_with_plugin():
+    scope = _scope()
+    plugin = MagicMock()
+    plugin.notify_pm = AsyncMock(return_value="msg_id_123")
+    tool = NotifyPmTool(scope=scope, notification_plugin=plugin)
+
+    result = await tool.execute(message="Pipeline failed on project test_proj")
+    plugin.notify_pm.assert_called_once_with("test_proj", "Pipeline failed on project test_proj")
+    assert "sent" in result.lower() or "notif" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_notify_pm_without_plugin_logs_only():
+    scope = _scope()
+    tool = NotifyPmTool(scope=scope, notification_plugin=None)
+    result = await tool.execute(message="Hello PM")
+    assert "Hello PM" in result

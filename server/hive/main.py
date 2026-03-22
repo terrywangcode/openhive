@@ -24,6 +24,7 @@ from hive.gateway.auth import AuthChecker
 from hive.gateway.bot import GatewayBot
 from hive.gateway.credential_proxy import CredentialProxy
 from hive.gateway.feishu import FeishuClient, FeishuWebhook
+from hive.gateway.scheduler import HiveScheduler
 from hive.pool.local import LocalAgentPool
 
 logger = structlog.get_logger("hive.main")
@@ -126,11 +127,21 @@ async def _lifespan(app: FastAPI):
         workspace=workspace,
     )
 
+    scheduler = HiveScheduler(
+        pool=pool, session_factory=session_factory, workspace=workspace
+    )
+
     await pool.start_idle_cleanup()
+    try:
+        await scheduler.start()
+    except Exception as exc:
+        logger.warning("main.scheduler_start_failed", error=str(exc))
+
     logger.info("main.started", port=8080)
 
     yield  # --- application is running ---
 
+    await scheduler.stop()
     await pool.stop()
     await engine.dispose()
     logger.info("main.shutdown")
