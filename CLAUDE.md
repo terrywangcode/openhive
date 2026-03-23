@@ -15,11 +15,14 @@ Sentiment monitoring is the first use case.
 Week 1–4: focus on `server/`. Week 5+: start `web/`.
 
 ## Required Reading (priority order)
-1. `internal-docs/OpenHive-MVP开发文档-v2.md` — Architecture, module specs, dev plan (THE authoritative spec)
-2. `internal-docs/OpenHive-AgentLoop技术设计.md` — Agent loop implementation details
-3. `internal-docs/OpenHive-需求背景说明.md` — Business context and pain points
-4. `internal-docs/OpenHive-UI-UX设计.md` — Feishu interaction spec, Dashboard design (read at Week 5)
-5. `internal-docs/OpenHive-ClaudeCode开发脚手架.md` — Scaffold design reference
+1. `internal-docs/architecture.md` — Architecture, naming, scope isolation (THE authoritative spec, part 1)
+2. `internal-docs/module-specs.md` — Module specs and interface definitions (part 2)
+3. `internal-docs/dev-plan.md` — Week by Week plan, testing, constraints (part 3)
+4. `internal-docs/config-security-deploy.md` — Config, security, deployment (part 4)
+5. `internal-docs/agent-loop-design.md` — Agent loop implementation details
+6. `internal-docs/requirements-background.md` — Business context and pain points
+7. `internal-docs/ui-ux-design.md` — Feishu interaction spec, Dashboard design (read at Week 5)
+8. `internal-docs/scaffold-design.md` — Scaffold design reference
 
 ## Language Rules
 
@@ -258,7 +261,7 @@ Before outputting any code, verify:
 - Skill = Stateless capability unit
 
 ## Development Order
-Follow `internal-docs/MVP开发文档-v2.md` Section 20 (Week by Week plan) strictly.
+Follow `internal-docs/dev-plan.md` Section 21 (Week by Week plan) strictly.
 Currently at Week 1. Report completion of each file for review.
 
 ## When You Are Unsure

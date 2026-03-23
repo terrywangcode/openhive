@@ -1,7 +1,6 @@
 """Tests for untested Keeper tools: DeployForagerTool, ApproveChangeTool,
 GetForagerStatusTool, and TOOL_REGISTRY registration."""
 
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -11,13 +10,8 @@ from hive.agent.scope import AgentScope
 from hive.agent.tools.base import TOOL_REGISTRY
 from hive.agent.tools.keeper_tools import (
     ApproveChangeTool,
-    CreateScoutTool,
     DeployForagerTool,
     GetForagerStatusTool,
-    InstallSkillTool,
-    NotifyPmTool,
-    QueryDataTool,
-    UpdateConfigTool,
 )
 
 

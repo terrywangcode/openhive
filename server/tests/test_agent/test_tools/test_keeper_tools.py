@@ -10,9 +10,9 @@ from hive.agent.scope import AgentScope
 from hive.agent.tools.keeper_tools import (
     CreateScoutTool,
     InstallSkillTool,
-    UpdateConfigTool,
-    QueryDataTool,
     NotifyPmTool,
+    QueryDataTool,
+    UpdateConfigTool,
 )
 
 

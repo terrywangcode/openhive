@@ -6,11 +6,10 @@ Raw SQL without scope filtering is forbidden per architecture red lines.
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 
 import structlog
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hive.agent.scope import AgentScope

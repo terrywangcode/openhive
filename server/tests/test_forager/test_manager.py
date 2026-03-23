@@ -1,7 +1,6 @@
 """Tests for ForagerManager — status tracking, history, and drain."""
 
-from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 

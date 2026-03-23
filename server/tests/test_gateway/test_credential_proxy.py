@@ -1,6 +1,5 @@
 """Tests for CredentialProxy — token issuance and permission enforcement."""
 
-import os
 
 import pytest
 

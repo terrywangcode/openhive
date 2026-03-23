@@ -11,7 +11,7 @@ Three ways a user may be authorised (any one is sufficient):
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import structlog
 
@@ -64,7 +64,7 @@ class AuthChecker:
                 logger.info("auth.invite_code_already_used", code=code)
                 return False
 
-            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            now = datetime.now(UTC).replace(tzinfo=None)
             if invite.expires_at < now:
                 logger.info("auth.invite_code_expired", code=code)
                 return False

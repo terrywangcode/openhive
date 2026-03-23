@@ -1,7 +1,6 @@
 """Tests for HiveScheduler lifecycle: start, stop, reload, error handling."""
 
 from contextlib import asynccontextmanager
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest

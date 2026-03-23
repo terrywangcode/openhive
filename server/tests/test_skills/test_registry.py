@@ -3,9 +3,8 @@
 from pathlib import Path
 
 import pytest
-import yaml
 
-from hive.errors import NotFoundError, SkillError
+from hive.errors import NotFoundError
 from hive.skills.registry import SkillRegistry
 
 

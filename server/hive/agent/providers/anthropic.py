@@ -1,11 +1,10 @@
 """Anthropic Claude provider implementation."""
 
-import json
 
 import anthropic as anthropic_sdk
 
-from hive.agent.providers.base import LLMProvider, LLMResponse, ToolCall, TokenUsage
 from hive.agent.providers import MODEL_REGISTRY
+from hive.agent.providers.base import LLMProvider, LLMResponse, TokenUsage, ToolCall
 from hive.errors import ProviderError
 
 

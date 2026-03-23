@@ -12,7 +12,7 @@ Unified agent runtime. `HiveAgent` is the ONLY agent class. Keeper/Scout/Queen a
 - `context.py` — ContextManager: context window management (protected zone + fill + compact + overflow fallback)
 
 ## Design Docs
-See `internal-docs/AgentLoop技术设计.md` for implementation details.
+See `internal-docs/agent-loop-design.md` for implementation details.
 
 ## Red Lines
 - `HiveAgent.run()` is the ONLY agent loop entry point. Never implement LLM call loops elsewhere.

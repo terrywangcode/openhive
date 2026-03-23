@@ -10,7 +10,7 @@ Multi-LLM provider adapter layer. Two provider classes cover 95% of models.
 - `__init__.py` — PROVIDER_REGISTRY + MODEL_REGISTRY + create_provider() factory
 
 ## Design Docs
-See `internal-docs/AgentLoop技术设计.md` Chapter 2.
+See `internal-docs/agent-loop-design.md` Chapter 2.
 
 ## Red Lines
 - All providers MUST return the unified `LLMResponse` format. Never handle provider differences at call sites.

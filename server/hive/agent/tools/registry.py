@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import structlog
 
-from hive.agent.tools.base import Tool, TOOL_REGISTRY
+from hive.agent.tools.base import TOOL_REGISTRY, Tool
 
 if TYPE_CHECKING:
     from hive.agent.providers.base import ToolCall

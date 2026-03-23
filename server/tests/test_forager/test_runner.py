@@ -1,13 +1,13 @@
 """Tests for ForagerRunner — pipeline loading, execution, and concurrency guard."""
 
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import yaml
 
 from hive.errors import ConfigError, NotFoundError
-from hive.forager.runner import ForagerRunner, PipelineConfig
+from hive.forager.runner import ForagerRunner
 
 
 def _write_pipeline_yaml(tmp_path: Path, project_id: str, data: dict) -> None:

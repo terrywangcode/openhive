@@ -1,7 +1,6 @@
 """Tests for MemorySystem date-log loading with time-decay truncation."""
 
 from datetime import date, timedelta
-from pathlib import Path
 
 import pytest
 

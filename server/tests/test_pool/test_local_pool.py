@@ -1,6 +1,5 @@
 """Tests for LocalAgentPool — create/release lifecycle and idle cleanup."""
 
-import asyncio
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -27,12 +26,12 @@ def _config(agent_id: str = "keeper:test", role: str = "keeper") -> AgentConfig:
 @pytest.mark.asyncio
 async def test_get_or_create_returns_agent():
     pool = LocalAgentPool()
-    with patch("hive.pool.local.HiveAgent") as MockAgent:
+    with patch("hive.pool.local.HiveAgent") as mock_agent:
         instance = MagicMock()
         instance.memory = MagicMock()
         instance.memory.save_on_release = AsyncMock()
         instance._last_active = time.time()
-        MockAgent.return_value = instance
+        mock_agent.return_value = instance
 
         agent = await pool.get_or_create(_config())
         assert agent is instance

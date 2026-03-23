@@ -6,8 +6,6 @@ without belonging to any particular agent's scope.
 
 from __future__ import annotations
 
-from typing import Any
-
 import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession

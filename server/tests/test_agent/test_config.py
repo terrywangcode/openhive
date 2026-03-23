@@ -1,9 +1,7 @@
 """Tests for AgentConfig factory functions."""
 
-import pytest
 
 from hive.agent.config import build_keeper_config, build_scout_config
-
 
 _SAMPLE_PROJECT_CONFIG = {
     "project": {"id": "test_proj", "name": "Test Project", "status": "active"},

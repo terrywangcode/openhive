@@ -1,13 +1,10 @@
 """Additional ForagerManager coverage — drain_all."""
 
 import asyncio
-from pathlib import Path
-from unittest.mock import AsyncMock
 
 import pytest
 
 from hive.forager.manager import ForagerManager
-from hive.forager.runner import PipelineRunResult
 
 
 @pytest.mark.asyncio

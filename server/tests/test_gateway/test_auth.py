@@ -1,7 +1,7 @@
 """Tests for AuthChecker — whitelist checks and invite code redemption."""
 
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -60,7 +60,7 @@ async def test_is_not_authorized_unknown_user():
 
 @pytest.mark.asyncio
 async def test_redeem_invite_code_success():
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None)
     invite = MagicMock()
     invite.used_by = None
     invite.expires_at = now + timedelta(hours=1)
@@ -99,7 +99,7 @@ async def test_redeem_invite_code_already_used():
 
 @pytest.mark.asyncio
 async def test_redeem_invite_code_expired():
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None)
     invite = MagicMock()
     invite.used_by = None
     invite.expires_at = now - timedelta(hours=1)

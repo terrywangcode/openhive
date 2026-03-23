@@ -1,6 +1,5 @@
 """Tests for credential_resolver — placeholder expansion and error handling."""
 
-import os
 
 import pytest
 

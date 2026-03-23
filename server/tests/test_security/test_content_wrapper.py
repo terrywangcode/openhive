@@ -1,6 +1,5 @@
 """Tests for ExternalContentWrapper — injection detection and envelope format."""
 
-import pytest
 
 from hive.security.content_wrapper import wrap
 

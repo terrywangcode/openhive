@@ -20,11 +20,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from hive.config import get_settings
 from hive.db.models import Base, PlatformAuthorizedUser
+from hive.forager.manager import ForagerManager
 from hive.gateway.auth import AuthChecker
 from hive.gateway.bot import GatewayBot
 from hive.gateway.credential_proxy import CredentialProxy
 from hive.gateway.feishu import FeishuClient, FeishuWebhook
-from hive.forager.manager import ForagerManager
 from hive.gateway.scheduler import HiveScheduler
 from hive.pool.local import LocalAgentPool
 
@@ -154,8 +154,9 @@ async def _lifespan(app: FastAPI):
 
 def _mount_routes(app: FastAPI, **deps) -> None:
     """Register all route handlers on the existing FastAPI instance."""
-    from hive.errors import AuthorizationError
     import json
+
+    from hive.errors import AuthorizationError
 
     pool = deps["pool"]
     gateway_bot = deps["gateway_bot"]
@@ -166,6 +167,7 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     workspace = deps["workspace"]
 
     from fastapi import Header, HTTPException, Request, Response
+
     from hive.gateway.router import route_message
 
     @app.get("/healthz")

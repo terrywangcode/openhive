@@ -5,7 +5,6 @@ Fields like ``feedback_type`` and ``severity`` are plain VARCHAR; concrete
 values are defined by Plugin/Skill layers.
 """
 
-from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,

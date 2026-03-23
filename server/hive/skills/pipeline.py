@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from pathlib import Path
 from typing import Any
 
 import structlog
@@ -152,7 +151,7 @@ class SkillPipeline:
             logger.info("pipeline.step_ok", skill=meta.name)
             return result
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.error("pipeline.step_timeout", skill=meta.name, timeout=self.timeout)
             raise SkillError(f"Skill '{meta.name}' timed out after {self.timeout}s")
 

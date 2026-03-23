@@ -5,7 +5,7 @@ OpenHive Web Dashboard. Lightweight monitoring panel — only does what Feishu c
 Development starts at Week 5.
 
 ## Design Docs
-See `internal-docs/UI-UX设计.md` for wireframes and interaction specs.
+See `internal-docs/ui-ux-design.md` for wireframes and interaction specs.
 
 ## Tech Stack
 - Next.js 14+ (App Router)

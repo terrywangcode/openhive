@@ -17,10 +17,8 @@ import yaml
 
 from hive.agent.config import build_keeper_config
 from hive.config import load_project_config
-from hive.errors import NotFoundError
 
 if TYPE_CHECKING:
-    from hive.db.queries import get_project_by_pm_user
     from hive.gateway.auth import AuthChecker
     from hive.gateway.feishu import FeishuClient, FeishuMessage
     from hive.pool.base import AgentPool

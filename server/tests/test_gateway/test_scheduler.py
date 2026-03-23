@@ -1,7 +1,6 @@
 """Tests for HiveScheduler — prompt_file resolution and schedule loading."""
 
 from contextlib import asynccontextmanager
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest

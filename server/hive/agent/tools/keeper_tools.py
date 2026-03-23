@@ -10,7 +10,7 @@ All filesystem writes are within the project directory (projects/{project_id}/).
 from __future__ import annotations
 
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +26,7 @@ logger = structlog.get_logger("hive.agent.tools.keeper")
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _project_dir(project_id: str, workspace: Path | None = None) -> Path:
     base = workspace or Path("projects")
@@ -65,6 +66,7 @@ def _git_commit(repo_dir: Path, message: str) -> str | None:
 # ---------------------------------------------------------------------------
 # create_scout
 # ---------------------------------------------------------------------------
+
 
 @register_tool
 class CreateScoutTool(Tool):
@@ -152,7 +154,7 @@ class CreateScoutTool(Tool):
             f"- group_id: {group_id}\n"
             f"- group_name: {group_name}\n"
             f"- group_type: {group_type}\n"
-            f"- created_at: {datetime.now(timezone.utc).date().isoformat()}\n"
+            f"- created_at: {datetime.now(UTC).date().isoformat()}\n"
             f"- installed_skills: (none)\n"
             f"- status: active\n"
         )
@@ -180,6 +182,7 @@ class CreateScoutTool(Tool):
 # ---------------------------------------------------------------------------
 # install_skill
 # ---------------------------------------------------------------------------
+
 
 @register_tool
 class InstallSkillTool(Tool):
@@ -230,13 +233,10 @@ class InstallSkillTool(Tool):
         skill_dirs = list(skills_root.rglob(skill_name)) if skills_root.exists() else []
         if not skill_dirs:
             return (
-                f"Skill '{skill_name}' not found in the skills library. "
-                "Available skills: check the skills/ directory."
+                f"Skill '{skill_name}' not found in the skills library. Available skills: check the skills/ directory."
             )
 
         # 2. Read SKILL.md for compatibility info
-        skill_dir = skill_dirs[0] if skill_dirs else None
-        skill_md = skill_dir / "SKILL.md" if skill_dir else None
         # (MVP: skip deep SKILL.md parsing; trust PM's intent)
 
         # 3. Update groups/{group_id}/config.yaml
@@ -248,17 +248,11 @@ class InstallSkillTool(Tool):
         installed: list = config.get("installed_skills", [])
 
         # Avoid duplicates
-        existing_names = [
-            (s["name"] if isinstance(s, dict) else s) for s in installed
-        ]
+        existing_names = [(s["name"] if isinstance(s, dict) else s) for s in installed]
         if skill_name in existing_names:
             return f"Skill '{skill_name}' is already installed in group {group_id}."
 
-        skill_entry: dict | str = (
-            {"name": skill_name, "config": config_overrides}
-            if config_overrides
-            else skill_name
-        )
+        skill_entry: dict | str = {"name": skill_name, "config": config_overrides} if config_overrides else skill_name
         installed.append(skill_entry)
         config["installed_skills"] = installed
         _write_yaml(group_config_path, config)
@@ -277,7 +271,9 @@ class InstallSkillTool(Tool):
                         for j in range(i, min(i + 10, len(lines))):
                             if "installed_skills:" in lines[j]:
                                 current = lines[j].split(": ", 1)[1] if ": " in lines[j] else "(none)"
-                                existing_skills = [s.strip() for s in current.split(",") if s.strip() and s.strip() != "(none)"]
+                                existing_skills = [
+                                    s.strip() for s in current.split(",") if s.strip() and s.strip() != "(none)"
+                                ]
                                 existing_skills.append(skill_name)
                                 lines[j] = f"- installed_skills: {', '.join(existing_skills)}"
                                 break
@@ -296,15 +292,13 @@ class InstallSkillTool(Tool):
             group_id=group_id,
             skill=skill_name,
         )
-        return (
-            f"Skill '{skill_name}' installed into group {group_id}. "
-            "config.yaml updated."
-        )
+        return f"Skill '{skill_name}' installed into group {group_id}. config.yaml updated."
 
 
 # ---------------------------------------------------------------------------
 # deploy_forager
 # ---------------------------------------------------------------------------
+
 
 @register_tool
 class DeployForagerTool(Tool):
@@ -376,12 +370,13 @@ class DeployForagerTool(Tool):
                 f"- pipeline_name: {pipeline_name}\n"
                 f"- schedule: {schedule}\n"
                 f"- steps: {' → '.join(steps)}\n"
-                f"- deployed_at: {datetime.now(timezone.utc).date().isoformat()}\n"
+                f"- deployed_at: {datetime.now(UTC).date().isoformat()}\n"
                 f"- status: running\n"
             )
             # Replace existing pipeline section or append
             if "## Forager Pipeline" in text:
                 import re
+
                 text = re.sub(
                     r"## Forager Pipeline.*?(?=\n## |\Z)",
                     pipeline_section.lstrip(),
@@ -409,14 +404,14 @@ class DeployForagerTool(Tool):
 # update_config
 # ---------------------------------------------------------------------------
 
+
 @register_tool
 class UpdateConfigTool(Tool):
     """Update a project's config.yaml and commit the change."""
 
     name = "update_config"
     description = (
-        "Update the project configuration (config.yaml). "
-        "Provide the config key path (dot-separated) and the new value."
+        "Update the project configuration (config.yaml). Provide the config key path (dot-separated) and the new value."
     )
 
     def __init__(self, scope, workspace: Path | None = None, **kwargs):
@@ -492,14 +487,14 @@ class UpdateConfigTool(Tool):
 # approve_change
 # ---------------------------------------------------------------------------
 
+
 @register_tool
 class ApproveChangeTool(Tool):
     """Approve or reject a pending ChangeProposal."""
 
     name = "approve_change"
     description = (
-        "Approve or reject a pending change proposal. "
-        "The PM reviews the proposal and decides whether to apply it."
+        "Approve or reject a pending change proposal. The PM reviews the proposal and decides whether to apply it."
     )
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
@@ -552,15 +547,13 @@ class ApproveChangeTool(Tool):
             change_id=change_id,
             approved=approved,
         )
-        return (
-            f"Change #{change_id} {action}."
-            + (f" PM comment: {comment}" if comment else "")
-        )
+        return f"Change #{change_id} {action}." + (f" PM comment: {comment}" if comment else "")
 
 
 # ---------------------------------------------------------------------------
 # query_data
 # ---------------------------------------------------------------------------
+
 
 @register_tool
 class QueryDataTool(Tool):
@@ -605,10 +598,7 @@ class QueryDataTool(Tool):
             rows = await self.db.query("feedback_queue", processed=False)
             if not rows:
                 return "No unprocessed feedback."
-            items = "\n".join(
-                f"- [{r.get('created_at', '?')}] {r.get('raw_content', '')[:100]}"
-                for r in rows[:limit]
-            )
+            items = "\n".join(f"- [{r.get('created_at', '?')}] {r.get('raw_content', '')[:100]}" for r in rows[:limit])
             return f"Unprocessed feedback ({len(rows)} total):\n{items}"
 
         if query_type == "recent_changes":
@@ -627,6 +617,7 @@ class QueryDataTool(Tool):
 # ---------------------------------------------------------------------------
 # get_forager_status
 # ---------------------------------------------------------------------------
+
 
 @register_tool
 class GetForagerStatusTool(Tool):
@@ -660,6 +651,7 @@ class GetForagerStatusTool(Tool):
 # ---------------------------------------------------------------------------
 # notify_pm
 # ---------------------------------------------------------------------------
+
 
 @register_tool
 class NotifyPmTool(Tool):

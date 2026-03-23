@@ -76,7 +76,7 @@ async def test_run_skill_lazy_creates_pipeline():
     fake_pipeline.run_skill = AsyncMock(return_value={"error": None})
 
     # SkillPipeline is imported inside execute(), so patch hive.skills.pipeline.SkillPipeline
-    with patch("hive.skills.pipeline.SkillPipeline", return_value=fake_pipeline) as mock_cls:
+    with patch("hive.skills.pipeline.SkillPipeline", return_value=fake_pipeline):
         await tool.execute(skill_name="x", input_data={})
 
     # After first call the lazy-created pipeline should be set

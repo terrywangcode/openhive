@@ -65,7 +65,6 @@ async def test_run_prepends_sender(tmp_path):
 
 @pytest.mark.asyncio
 async def test_run_updates_last_active(tmp_path):
-    import time
 
     config = _make_config(tmp_path)
     agent = HiveAgent(config)
@@ -94,7 +93,6 @@ async def test_run_stops_after_max_turns_and_raises(tmp_path):
     agent.tools = registry_mock
 
     call_count = 0
-    max_turns = agent.MAX_TURNS
 
     async def mock_chat(messages, tools=None):
         nonlocal call_count

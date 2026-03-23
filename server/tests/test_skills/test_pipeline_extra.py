@@ -1,14 +1,11 @@
 """Additional SkillPipeline coverage — error propagation, fatal steps, edge cases."""
 
-import asyncio
 import json
-import sys
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from hive.errors import SkillError
 from hive.skills.pipeline import SkillPipeline
 from hive.skills.registry import SkillMeta, SkillRegistry
 

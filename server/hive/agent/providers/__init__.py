@@ -1,9 +1,9 @@
 """LLM Provider registry + model capability table."""
 
-from hive.agent.providers.base import LLMProvider
-
 # Lazy imports to avoid circular deps at module load
 from typing import TYPE_CHECKING
+
+from hive.agent.providers.base import LLMProvider
 
 if TYPE_CHECKING:
     from hive.agent.providers.anthropic import AnthropicProvider
@@ -99,8 +99,10 @@ def create_provider(model: str, api_key: str | None = None) -> LLMProvider:
 
 
 __all__ = [
+    "AnthropicProvider",
     "LLMProvider",
     "MODEL_REGISTRY",
+    "OpenAICompatibleProvider",
     "PROVIDER_REGISTRY",
     "create_provider",
 ]

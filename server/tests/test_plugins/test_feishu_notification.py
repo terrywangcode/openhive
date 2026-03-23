@@ -22,10 +22,9 @@ def _make_plugin(pm_user_id: str | None = "ou_alice"):
         yield session_mock
 
     # Patch the SQLAlchemy execute path
-    from unittest.mock import AsyncMock as AM
     result_mock = MagicMock()
     result_mock.scalars.return_value.first.return_value = project_mock
-    session_mock.execute = AM(return_value=result_mock)
+    session_mock.execute = AsyncMock(return_value=result_mock)
 
     plugin = FeishuNotificationPlugin(feishu_client=feishu, session_factory=session_factory)
     return plugin, feishu, project_mock
