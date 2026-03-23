@@ -1,0 +1,174 @@
+"""Shared API type definitions for OpenHive Dashboard.
+
+These Pydantic models define the contract between Gateway API and Dashboard frontend.
+TypeScript types should be generated/synced from these definitions.
+"""
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+# ============================================================================
+# Project Types
+# ============================================================================
+
+
+class AgentStatus(BaseModel):
+    """Status of a single agent (Keeper/Scout/Forager)."""
+
+    agent_id: str
+    agent_type: Literal["keeper", "scout", "forager"]
+    status: Literal["active", "idle", "error", "stopped"]
+    last_active: datetime | None = None
+    error_message: str | None = None
+
+
+class ProjectSummary(BaseModel):
+    """Project card data for overview page."""
+
+    project_id: str
+    project_name: str
+    status: Literal["active", "paused", "archived"]
+    pm_feishu_user_id: str
+    keeper_status: Literal["active", "idle", "error", "stopped"]
+    scout_count: int
+    forager_status: Literal["running", "stopped", "error"] | None = None
+    today_negative_count: int = 0
+    pending_feedback_count: int = 0
+    created_at: datetime
+
+
+class ProjectDetail(BaseModel):
+    """Full project details for detail page."""
+
+    project_id: str
+    project_name: str
+    status: Literal["active", "paused", "archived"]
+    pm_feishu_user_id: str
+    created_at: datetime
+    agents: list[AgentStatus]
+    scouts: list["ScoutInfo"]
+    recent_changes: list["ChangeRecord"]
+
+
+class ScoutInfo(BaseModel):
+    """Scout information for project detail page."""
+
+    agent_id: str
+    group_id: str
+    group_name: str
+    group_type: Literal["internal", "client"]
+    status: Literal["active", "idle", "error"]
+    installed_skills: list[str]
+    created_at: datetime
+
+
+# ============================================================================
+# Metrics Types
+# ============================================================================
+
+
+class MetricsDataPoint(BaseModel):
+    """Single data point in time series."""
+
+    date: str  # ISO date string (YYYY-MM-DD)
+    value: int
+
+
+class MetricsData(BaseModel):
+    """Time series metrics for trend charts."""
+
+    metric_name: str
+    data_points: list[MetricsDataPoint]
+    total: int
+
+
+# ============================================================================
+# Change/Audit Types
+# ============================================================================
+
+
+class ChangeRecord(BaseModel):
+    """Change/audit log record."""
+
+    change_id: str
+    project_id: str
+    change_type: Literal["config_update", "skill_install", "forager_deploy", "manual"]
+    description: str
+    triggered_by: Literal["keeper", "pm", "system"]
+    status: Literal["pending", "approved", "rejected", "applied"]
+    diff_content: str | None = None
+    created_at: datetime
+    applied_at: datetime | None = None
+
+
+# ============================================================================
+# Feedback Types
+# ============================================================================
+
+
+class FeedbackRecord(BaseModel):
+    """Feedback queue record."""
+
+    feedback_id: str
+    project_id: str
+    group_id: str
+    raw_content: str
+    feedback_type: str
+    severity: Literal["low", "medium", "high"]
+    status: Literal["pending", "processed", "ignored"]
+    created_at: datetime
+    processed_at: datetime | None = None
+
+
+# ============================================================================
+# Admin Types
+# ============================================================================
+
+
+class AuthorizedUser(BaseModel):
+    """Platform authorized user."""
+
+    feishu_user_id: str
+    role: Literal["pm", "admin"]
+    invited_by: str | None = None
+    created_at: datetime
+
+
+class InviteCodeInfo(BaseModel):
+    """Invite code information."""
+
+    code: str
+    created_by: str
+    used_by: str | None = None
+    used_at: datetime | None = None
+    expires_at: datetime
+    status: Literal["active", "used", "expired"]
+
+
+class CreateInviteCodeRequest(BaseModel):
+    """Request to create a new invite code."""
+
+    expires_in_hours: int = Field(default=72, ge=1, le=720)  # 1 hour to 30 days
+
+
+class AddUserRequest(BaseModel):
+    """Request to add an authorized user."""
+
+    feishu_user_id: str
+    role: Literal["pm", "admin"] = "pm"
+
+
+# ============================================================================
+# Auth Types
+# ============================================================================
+
+
+class CurrentUser(BaseModel):
+    """Current authenticated user info."""
+
+    feishu_user_id: str
+    role: Literal["pm", "admin"]
+    projects: list[str]  # project_ids the user has access to
