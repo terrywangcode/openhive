@@ -170,6 +170,32 @@ def _mount_routes(app: FastAPI, **deps) -> None:
 
     from hive.gateway.router import route_message
 
+    # Mount Dashboard API routes
+    from hive.gateway.api import admin, auth as auth_api, projects
+
+    # Override dependency injection for API routes
+    async def get_current_user_override():
+        # TODO: Implement session-based auth (read from HttpOnly cookie)
+        # For now, return a stub that raises 401
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    async def get_db_session_override():
+        async with session_factory() as session:
+            yield session
+
+    # Replace placeholder dependencies
+    projects.get_current_user = get_current_user_override
+    projects.get_db_session = get_db_session_override
+    admin.get_current_user = get_current_user_override
+    admin.get_db_session = get_db_session_override
+    auth_api.get_current_user = get_current_user_override
+    auth_api.get_db_session = get_db_session_override
+
+    # Include API routers
+    app.include_router(projects.router)
+    app.include_router(admin.router)
+    app.include_router(auth_api.router)
+
     @app.get("/healthz")
     async def health() -> dict:
         return {"status": "ok"}
