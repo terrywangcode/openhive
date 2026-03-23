@@ -24,6 +24,7 @@ from hive.gateway.auth import AuthChecker
 from hive.gateway.bot import GatewayBot
 from hive.gateway.credential_proxy import CredentialProxy
 from hive.gateway.feishu import FeishuClient, FeishuWebhook
+from hive.forager.manager import ForagerManager
 from hive.gateway.scheduler import HiveScheduler
 from hive.pool.local import LocalAgentPool
 
@@ -127,8 +128,12 @@ async def _lifespan(app: FastAPI):
         workspace=workspace,
     )
 
+    forager_manager = ForagerManager(workspace=workspace)
     scheduler = HiveScheduler(
-        pool=pool, session_factory=session_factory, workspace=workspace
+        pool=pool,
+        session_factory=session_factory,
+        workspace=workspace,
+        forager_manager=forager_manager,
     )
 
     await pool.start_idle_cleanup()
