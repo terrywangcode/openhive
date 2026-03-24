@@ -41,6 +41,15 @@
 - **server_default not set in tests**: after `session.add(obj); await session.commit()`, columns with `server_default=func.now()` remain `None` in ORM objects. Fix: add `await session.refresh(obj)` in production code, then mock `session.refresh` as `async def _refresh(obj): obj.created_at = datetime(...)` in tests.
 - **DB field names vs API names**: `Agent.role` (not `agent_type`), `Group.id`/`Group.name` (not `group_id`/`group_name`), `FeedbackQueue.processed` bool (not `status` enum), `AgentChange` has no `applied_at`. Always verify actual model columns before writing API layer code.
 
+## Week 5 — Dashboard Frontend / Playwright Testing
+
+- **CORS dev setup**: FastAPI has no CORS by default; add `CORSMiddleware` in `hive/main.py` (not `app.py`, which is unused). `allow_origins=["http://localhost:3000"]`, `allow_credentials=True`.
+- **Cross-origin cookies blocked**: even with CORS fixed, `SameSite=Lax` cookies are not sent on cross-origin fetch. Fix: add `rewrites` in `next.config.ts` to proxy `/api/:path*` → `http://localhost:8080/api/:path*`, and set `API_BASE_URL = ""` in `lib/api.ts` so all requests are same-origin.
+- **app.py is unused**: the live server entry point is `hive/main.py` (module-level `app = FastAPI(...)`). `create_app()` in `app.py` is dead code — changes there have no effect.
+- **Playwright session cookie**: set `httpOnly: false` when injecting a test session cookie via Playwright (httpOnly blocks JS reads but the bigger issue is `sameSite`). Use the Next.js proxy approach instead.
+- **DB seed order**: SQLAlchemy batches inserts in a single flush; FK constraints fail if parent not flushed first. Call `await session.flush()` after each parent row before adding children.
+- **DB model required fields**: `Project.config_path`, `Group.config_path`, `Agent.config_path` are all `nullable=False` — always provide them in seed scripts.
+
 ## Architecture Traps
 
 - **Business terms in Core**: easy to accidentally add sentiment/negative/feedback-type enums in `hive/` code. Litmus test: "Would this logic apply to an e-commerce scenario?" If no → it belongs in `plugins/` or `skills/`.

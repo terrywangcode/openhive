@@ -23,6 +23,7 @@ if _REPO_ROOT not in sys.path:
 
 import structlog
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from hive.config import get_settings
@@ -253,6 +254,13 @@ def _mount_routes(app: FastAPI, **deps) -> None:
 
 # Module-level app — uvicorn imports this directly
 app = FastAPI(title="Hive Gateway", version="0.1.0", lifespan=_lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 if __name__ == "__main__":

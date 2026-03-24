@@ -10,6 +10,7 @@ from pathlib import Path
 
 import structlog
 from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 
 from hive.errors import AuthorizationError
 
@@ -48,6 +49,14 @@ def create_app(
 
     settings = get_settings()
     app = FastAPI(title="Hive Gateway", version="0.1.0")
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:3000"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     # --- Dashboard API dependency implementations ---
     get_current_user = make_get_current_user(settings.dashboard_session_secret)

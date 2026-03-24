@@ -20,7 +20,9 @@ import type {
   ProjectSummary,
 } from "@/types/api";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+// Use relative URL in browser (proxied by Next.js rewrites → :8080)
+// Can be overridden via NEXT_PUBLIC_API_URL for server-side or custom deployments
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 export class ApiError extends Error {
   constructor(
