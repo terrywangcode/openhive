@@ -76,11 +76,13 @@ def test_unauthenticated_returns_401(client: httpx.Client, path: str):
 
 
 @pytest.mark.integration
-def test_invalid_session_token_returns_401(client: httpx.Client):
-    resp = client.get(
-        "/api/projects/",
+def test_invalid_session_token_returns_401():
+    bad_client = httpx.Client(
+        base_url=SERVER_URL,
         cookies={"session_token": "tampered.invalidsig"},
+        timeout=10.0,
     )
+    resp = bad_client.get("/api/projects/")
     assert resp.status_code == 401
 
 

@@ -5,7 +5,10 @@ run:
 	cd server && uv run uvicorn hive.main:app --reload --port 8080
 
 test:
-	cd server && uv run pytest tests/ -v --tb=short
+	cd server && uv run pytest tests/ -v --tb=short -m "not integration"
+
+test-e2e:
+	cd server && uv run pytest tests/test_e2e/ -v --tb=short -m integration
 
 lint:
 	cd server && uv run ruff check hive/ tests/
