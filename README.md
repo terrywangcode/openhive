@@ -32,9 +32,9 @@ Hive (platform gateway)
 
 ```
 ┌──────────────────── Hive Gateway (always on, LLM-free) ─────────────────────┐
-│  Feishu Webhook  →  Message Router  →  Auth Checker                         │
+│  Feishu WebSocket (lark-oapi SDK)  →  Message Router  →  Auth Checker       │
 │  Gateway Bot (project creation, no LLM)                                      │
-│  Card Callback  ·  Credential Proxy  ·  APScheduler  ·  AgentPool           │
+│  Dashboard Auth (username/password)  ·  Credential Proxy  ·  APScheduler    │
 └──────────────────────────┬──────────────────────────────────────────────────┘
                            │  wake on demand
               ┌────────────┼────────────┐
@@ -71,9 +71,9 @@ Hive (platform gateway)
 ## Features
 
 - **Unified agent loop** — a single `HiveAgent` class handles all roles via `AgentConfig` injection
-- **Feishu (Lark) integration** — HMAC-verified webhook, message parsing, DM and group chat
+- **Feishu (Lark) integration** — official `lark-oapi` SDK with WebSocket long connection, DM and group chat
 - **Interactive card notifications** — alert cards (negative spike), daily report cards, approval cards with action buttons
-- **Card callback route** — PM clicks "mark handled" / "approve" / "reject" directly inside Feishu
+- **Card action handling** — PM clicks "mark handled" / "approve" / "reject" directly inside Feishu
 - **Multi-turn project creation** — `GatewayBot` guides PMs through project setup without LLM
 - **Invite-code admission** — whitelist + one-time invite codes for PM onboarding
 - **Layered memory** — MEMORY.md + role files + time-decayed date logs + GLOBAL.md budget system
@@ -84,7 +84,7 @@ Hive (platform gateway)
 - **Feedback loop** — Scout writes to `feedback_queue` → Keeper analyses → `ChangeProposal` → PM approves via card
 - **Docker Forager** — pipeline-skills run as Docker containers with drain-on-restart support
 - **Web Dashboard** — Next.js app with project overview, trend charts (ECharts), audit log with diff viewer, admin panel
-- **Dashboard auth** — HMAC-signed session cookies; no tokens stored in `localStorage`
+- **Dashboard auth** — username/password login with scrypt-hashed passwords; HMAC-signed session cookies; admin bootstrapped from env vars
 - **Multiple LLM providers** — Anthropic Claude, OpenAI, DeepSeek, Qwen, Ollama (OpenAI-compatible)
 
 ---
@@ -98,6 +98,7 @@ Hive (platform gateway)
 | LLM | Anthropic Claude (Sonnet 4.6 / Haiku 4.5) |
 | Database | PostgreSQL 16 + asyncpg |
 | ORM | SQLAlchemy 2.0 (async) |
+| Feishu SDK | lark-oapi (WebSocket long connection) |
 | Scheduler | APScheduler |
 | Container | Docker (Forager pipelines) |
 | Config | Pydantic Settings + YAML |
@@ -120,7 +121,7 @@ See **[docs/getting-started.md](docs/getting-started.md)** for the full setup gu
 - Python 3.12+, Node.js 18+
 - [uv](https://docs.astral.sh/uv/) (`pip install uv`)
 - Docker (PostgreSQL + Forager pipelines)
-- A [Feishu Open Platform](https://open.feishu.cn) app
+- (Optional) A [Feishu Open Platform](https://open.feishu.cn) app — only needed for bot messaging
 
 ### 1. Clone and configure
 
@@ -135,11 +136,17 @@ Key `.env` variables:
 ```dotenv
 DATABASE_URL=postgresql+asyncpg://hive:password@localhost:5432/hive
 ANTHROPIC_API_KEY=sk-ant-...
+DASHBOARD_SESSION_SECRET=change-me-in-production
+
+# Admin account (auto-created on first boot)
+HIVE_ADMIN_USERNAME=admin
+HIVE_ADMIN_PASSWORD=change-me
+
+# Feishu (optional — only for bot messaging)
 FEISHU_APP_ID=cli_xxx
 FEISHU_APP_SECRET=xxx
 FEISHU_VERIFICATION_TOKEN=xxx
-DASHBOARD_SESSION_SECRET=change-me-in-production
-HIVE_ADMIN_FEISHU_USER_ID=ou_your_feishu_id
+FEISHU_ENCRYPT_KEY=xxx
 ```
 
 ### 2. Start PostgreSQL
@@ -169,27 +176,17 @@ cd web && npm install && npm run dev   # http://localhost:3000
 
 API calls are proxied to `:8080` via Next.js rewrites — no CORS configuration needed in development.
 
-### 6. Generate a Dashboard session token (first login)
+### 6. Log in to the Dashboard
 
-```bash
-cd server
-python3 -c "
-import sys, os; sys.path.insert(0, '..')
-from hive.gateway.middleware import encode_session_token
-print(encode_session_token(
-    os.environ['HIVE_ADMIN_FEISHU_USER_ID'],
-    'admin',
-    os.environ.get('DASHBOARD_SESSION_SECRET', 'change-me-in-production')
-))
-"
-```
+Open `http://localhost:3000` — you'll be redirected to the login page.
+Log in with the admin credentials set in `.env` (`HIVE_ADMIN_USERNAME` / `HIVE_ADMIN_PASSWORD`).
 
-Set the printed value as a `session_token` cookie in your browser, then open `http://localhost:3000`.
+Once logged in, go to **Admin** to create PM user accounts (username + password).
 
 ### 7. Run tests
 
 ```bash
-make test          # 332 backend unit tests (no server required)
+make test          # 335 backend unit tests (no server required)
 cd web && npm test # 41 frontend component tests
 make test-e2e      # API smoke tests (requires make run first)
 ```
@@ -214,9 +211,11 @@ openhive/
 │   │   │   ├── providers/        # Anthropic + OpenAI-compatible providers
 │   │   │   └── tools/            # ToolRegistry + Keeper/Scout tools
 │   │   ├── gateway/              # Platform gateway (LLM-free)
-│   │   │   ├── feishu.py         # Webhook verification, message parsing, send_card_message()
+│   │   │   ├── feishu.py         # FeishuClient (lark-oapi SDK) — send text + cards
+│   │   │   ├── feishu_ws.py      # WebSocket long-connection event dispatcher
 │   │   │   ├── feishu_cards.py   # Interactive card builders (alert, daily report, approval)
 │   │   │   ├── card_handlers.py  # Card button action handlers
+│   │   │   ├── password.py       # scrypt password hashing + verification
 │   │   │   ├── middleware.py     # Dashboard session token encode/decode + FastAPI dependency
 │   │   │   ├── router.py         # Message routing
 │   │   │   ├── bot.py            # GatewayBot (project creation, no LLM)
@@ -226,7 +225,7 @@ openhive/
 │   │   │   └── api/              # Dashboard REST API
 │   │   │       ├── projects.py   # GET /api/projects/{id}, metrics, changes, feedback
 │   │   │       ├── admin.py      # GET/POST /api/admin/users, invite-codes
-│   │   │       └── auth.py       # GET /api/auth/me, POST /api/auth/logout
+│   │   │       └── auth.py       # POST /api/auth/login, GET /api/auth/me, POST /api/auth/logout
 │   │   ├── pool/                 # Agent lifecycle management
 │   │   ├── plugins/              # Business-specific extensions
 │   │   ├── skills/               # Skill execution engine
@@ -240,14 +239,16 @@ openhive/
 │   │   ├── handlers/             # data-query-basic
 │   │   └── pipeline-skills/      # sentiment-classifier, alert-sender-feishu, report-generator-daily
 │   ├── projects/                 # Runtime project data (gitignored except config templates)
-│   └── tests/                    # 332 unit tests (pytest + pytest-asyncio)
+│   └── tests/                    # 335 unit tests (pytest + pytest-asyncio)
 ├── web/
 │   └── src/
 │       ├── app/
+│       │   ├── login/            # Username/password login page
 │       │   ├── projects/         # Project overview + detail pages
 │       │   ├── audit/            # Audit log page with diff viewer and filters
 │       │   └── admin/            # User + invite code management
 │       ├── components/
+│       │   ├── navbar.tsx        # Client navbar with user menu + logout
 │       │   ├── project-card.tsx  # Project summary card
 │       │   ├── agent-status.tsx  # Agent status badge + card
 │       │   ├── trend-chart.tsx   # ECharts line chart + range selector
@@ -255,7 +256,9 @@ openhive/
 │       │   └── pagination.tsx    # Reusable pagination component
 │       ├── lib/
 │       │   ├── api.ts            # Typed API client (projectsApi, adminApi, authApi)
-│       │   └── providers.tsx     # TanStack QueryClientProvider wrapper
+│       │   ├── auth-context.tsx  # AuthProvider + useAuth() hook
+│       │   └── providers.tsx     # TanStack QueryClientProvider + AuthProvider
+│       ├── middleware.ts         # Next.js middleware (auth redirect)
 │       └── types/
 │           └── api.ts            # TypeScript API types (synced with packages/shared/)
 ├── packages/
@@ -278,9 +281,13 @@ openhive/
 ### PM onboarding
 
 ```
+Admin creates PM account in Dashboard (/admin)
+   ↓
+PM logs into Dashboard with username/password
+   ↓
 PM opens Feishu → sends message to Hive Bot
    ↓
-AuthChecker: is PM whitelisted?
+AuthChecker: is PM's Feishu ID bound to a platform user?
    No  → "Enter your invite code"
    Yes ↓
 GatewayBot: does PM have a project?
@@ -313,7 +320,7 @@ SentimentEvolutionPlugin.on_feedback_event()
    → ChangeProposal list (miss rate, FP rate, high-severity)
    ↓
 Keeper sends approval card to PM → PM clicks Approve/Reject in Feishu
-   ↓ POST /webhook/feishu/card → handle_change_approval()
+   ↓ WebSocket card_action event → handle_change_approval()
 ```
 
 ---
@@ -386,13 +393,16 @@ class MyEvolutionPlugin(EvolutionPlugin):
 |----------|-------------|---------|
 | `DATABASE_URL` | PostgreSQL async URL | `postgresql+asyncpg://hive:password@localhost:5432/hive` |
 | `ANTHROPIC_API_KEY` | Anthropic API key | — |
-| `FEISHU_APP_ID` | Feishu app ID | — |
-| `FEISHU_APP_SECRET` | Feishu app secret | — |
-| `FEISHU_VERIFICATION_TOKEN` | Webhook verification token | — |
 | `DASHBOARD_SESSION_SECRET` | HMAC key for Dashboard session tokens | `change-me-in-production` |
+| `HIVE_ADMIN_USERNAME` | Bootstrap admin username | `admin` |
+| `HIVE_ADMIN_PASSWORD` | Bootstrap admin password (required for auto-creation) | — |
+| `HIVE_ADMIN_FEISHU_USER_ID` | Optional Feishu ID for admin bot binding | — |
 | `HIVE_WORKSPACE` | Project data directory | `/data/hive` |
 | `HIVE_MAX_ACTIVE_AGENTS` | Max concurrent agents | `20` |
-| `HIVE_ADMIN_FEISHU_USER_ID` | Bootstrap admin user Feishu ID | — |
+| `FEISHU_APP_ID` | Feishu app ID (optional — for bot messaging) | — |
+| `FEISHU_APP_SECRET` | Feishu app secret | — |
+| `FEISHU_VERIFICATION_TOKEN` | Feishu verification token | — |
+| `FEISHU_ENCRYPT_KEY` | Feishu encrypt key (for WebSocket event subscription) | — |
 
 ### Project config (`projects/{id}/config.yaml`)
 
@@ -402,7 +412,7 @@ project:
   name: "My Project"
   status: active
 
-pm_feishu_user_id: "ou_xxx"
+pm_user_id: "alice"
 
 keeper_identity:
   name: "Bee"
