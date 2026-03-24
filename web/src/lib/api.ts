@@ -67,10 +67,22 @@ export const projectsApi = {
   getMetrics: (id: string, metricName = "negative_count", days = 7): Promise<MetricsData> =>
     request(`/api/projects/${id}/metrics?metric_name=${metricName}&days=${days}`),
 
-  getChanges: (id: string, limit = 50, offset = 0): Promise<ChangeRecord[]> =>
-    request(
-      `/api/projects/${id}/changes?limit=${String(limit)}&offset=${String(offset)}`,
-    ),
+  getChanges: (
+    id: string,
+    limit = 50,
+    offset = 0,
+    changeType?: string,
+    triggeredBy?: string,
+    dateFrom?: string,
+    dateTo?: string,
+  ): Promise<ChangeRecord[]> => {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (changeType) params.set("change_type", changeType);
+    if (triggeredBy) params.set("triggered_by", triggeredBy);
+    if (dateFrom) params.set("date_from", dateFrom);
+    if (dateTo) params.set("date_to", dateTo);
+    return request(`/api/projects/${id}/changes?${params.toString()}`);
+  },
 
   getFeedback: (id: string, status?: string, limit = 50): Promise<FeedbackRecord[]> => {
     const params = new URLSearchParams({ limit: String(limit) });

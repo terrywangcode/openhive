@@ -31,6 +31,9 @@ dev = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = [
+    "integration: end-to-end tests that require a running server (deselect with -m 'not integration')",
+]
 
 [tool.ruff]
 target-version = "py312"

@@ -49,6 +49,12 @@ export default function RootLayout({
                       Projects
                     </Link>
                     <Link
+                      href="/audit"
+                      className="text-sm font-medium text-gray-500 hover:text-gray-900 inline-flex items-center border-b-2 border-transparent hover:border-gray-300 h-16"
+                    >
+                      Audit Log
+                    </Link>
+                    <Link
                       href="/admin"
                       className="text-sm font-medium text-gray-500 hover:text-gray-900 inline-flex items-center border-b-2 border-transparent hover:border-gray-300 h-16"
                     >

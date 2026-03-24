@@ -262,6 +262,9 @@ async def get_project_metrics(
 async def get_project_changes(
     project_id: str,
     change_type: str | None = None,
+    triggered_by: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
     limit: int = 50,
     offset: int = 0,
     current_user: dict = Depends(get_current_user),
@@ -284,6 +287,12 @@ async def get_project_changes(
 
     if change_type:
         stmt = stmt.where(AgentChange.change_type == change_type)
+    if triggered_by:
+        stmt = stmt.where(AgentChange.triggered_by == triggered_by)
+    if date_from:
+        stmt = stmt.where(AgentChange.created_at >= datetime.fromisoformat(date_from))
+    if date_to:
+        stmt = stmt.where(AgentChange.created_at <= datetime.fromisoformat(date_to))
 
     stmt = stmt.order_by(AgentChange.created_at.desc()).limit(limit).offset(offset)
 

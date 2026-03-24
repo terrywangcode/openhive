@@ -165,3 +165,28 @@ class FeishuClient:
                     status=resp.status_code,
                     body=resp.text[:200],
                 )
+
+    async def send_card_message(self, chat_id: str, card: dict) -> None:
+        """Send an interactive card message to *chat_id*.
+
+        *card* is a Feishu card dict built by feishu_cards.py helpers.
+        """
+        token = await self._get_access_token()
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{self.BASE_URL}/im/v1/messages",
+                params={"receive_id_type": "chat_id"},
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "receive_id": chat_id,
+                    "msg_type": "interactive",
+                    "content": json.dumps(card),
+                },
+            )
+            if resp.status_code != 200 or resp.json().get("code", 0) != 0:
+                logger.error(
+                    "feishu.send_card_failed",
+                    chat_id=chat_id,
+                    status=resp.status_code,
+                    body=resp.text[:200],
+                )

@@ -1,0 +1,93 @@
+# End-to-End Test Checklist
+
+Manual verification checklist for the full OpenHive pipeline.
+Run after any significant change or before a release.
+
+**Prerequisites:** Server running, PostgreSQL up, Feishu bot configured, ngrok tunnel active.
+
+---
+
+## 1. Project Creation via Feishu
+
+- [ ] Send `创建项目 小米汽车` to the Hive bot in a private chat
+- [ ] Bot replies with confirmation and project_id
+- [ ] Project appears in Dashboard at `http://localhost:3000/projects`
+- [ ] Project status is `active`, keeper_status is `active`
+
+## 2. Keeper Conversation
+
+- [ ] Send `你好` to the Keeper (the bot in your private chat, after project creation)
+- [ ] Keeper responds with a greeting referencing the project
+- [ ] Send `给我一份今日摘要` — Keeper generates a summary (may be empty if no data)
+- [ ] Memory is saved: `projects/<id>/MEMORY.md` exists and has content
+
+## 3. Scout Creation & Group Routing
+
+- [ ] In Keeper chat: `为群 [group_chat_id] 创建 Scout`
+- [ ] Scout appears in Dashboard project detail (Scouts table)
+- [ ] Send a message in the Feishu group — Scout processes it
+- [ ] `scout_tasks` table has a record with `state=completed`
+
+## 4. Feedback Pipeline (negative detection)
+
+- [ ] Send a message in the group that triggers negative feedback (e.g., 带负面情绪的反馈)
+- [ ] `feedback_queue` table has a new row within ~30 seconds
+- [ ] Keeper receives the feedback notification from Scout
+- [ ] Alert card is sent to PM's private chat (requires Issue #2 / Feishu cards)
+
+## 5. Feishu Interactive Card (requires feishu_cards.py)
+
+- [ ] Alert card shows: negative count, keywords, source group, action buttons
+- [ ] Click **"标记处理"** button → card updates, feedback marked processed
+- [ ] `feedback_queue` row has `processed=True`
+- [ ] Daily report card sent at scheduled time (07:00 by default)
+- [ ] Approval card shown when Keeper proposes a config change
+
+## 6. Dashboard — Project Overview
+
+- [ ] `http://localhost:3000/projects` loads in < 2s
+- [ ] All projects visible with correct keeper_status indicators
+- [ ] Clicking a project card navigates to project detail
+
+## 7. Dashboard — Project Detail
+
+- [ ] Agents section shows Keeper (active) and Scout(s)
+- [ ] Negative Trend chart renders (may be empty for new projects)
+- [ ] 7D / 30D range selector works
+- [ ] Scouts table shows group name, type, status
+- [ ] Recent Changes section shows last 10 changes
+
+## 8. Dashboard — Audit Log (requires Issue #1)
+
+- [ ] `http://localhost:3000/audit` loads
+- [ ] Filter by change_type: config_update / skill_install
+- [ ] Filter by date range works
+- [ ] Clicking a change shows the diff inline
+- [ ] Pagination works (if > 20 changes)
+
+## 9. Dashboard — Admin Page
+
+- [ ] `http://localhost:3000/admin` loads
+- [ ] Add a new user via form — appears in table
+- [ ] Generate invite code — appears in table with `active` status
+- [ ] PM cannot access `/admin` (gets 403)
+
+## 10. Session & Auth
+
+- [ ] Visiting any protected page without session cookie redirects to 401
+- [ ] Session token expires after 7 days (check `exp` in token payload)
+- [ ] Logout clears session — subsequent requests return 401
+
+---
+
+## Automated API Smoke Tests
+
+Run the API-level integration tests (no Feishu required):
+
+```bash
+# Start server first: make run
+export TEST_ADMIN_TOKEN="<generate with encode_session_token>"
+cd server && python3.14 -m pytest tests/test_e2e/ -m integration -v
+```
+
+Expected: all tests pass in < 5 seconds.

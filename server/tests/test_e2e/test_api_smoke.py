@@ -1,0 +1,204 @@
+"""End-to-end API smoke tests.
+
+These tests run against a *live* server and require:
+  - Server:   make run  (http://localhost:8080 or $SERVER_URL)
+  - Database: docker compose up -d postgres
+
+Run with:
+    cd server && python3.14 -m pytest tests/test_e2e/ -m integration -v
+
+Skipped by default in CI (no running server).
+"""
+
+from __future__ import annotations
+
+import os
+
+import httpx
+import pytest
+
+# ---------------------------------------------------------------------------
+# Config
+# ---------------------------------------------------------------------------
+
+SERVER_URL = os.environ.get("SERVER_URL", "http://localhost:8080")
+
+# Generate a test token once:
+#   cd server && python3.14 -c "
+#   import sys; sys.path.insert(0, '..')
+#   from hive.gateway.middleware import encode_session_token
+#   print(encode_session_token('ou_admin', 'admin', 'change-me-in-production'))
+#   "
+TEST_ADMIN_TOKEN = os.environ.get("TEST_ADMIN_TOKEN", "")
+TEST_PM_TOKEN = os.environ.get("TEST_PM_TOKEN", "")
+
+
+@pytest.fixture(scope="session")
+def client() -> httpx.Client:
+    return httpx.Client(base_url=SERVER_URL, timeout=10.0)
+
+
+@pytest.fixture(scope="session")
+def admin_client() -> httpx.Client:
+    return httpx.Client(
+        base_url=SERVER_URL,
+        cookies={"session_token": TEST_ADMIN_TOKEN},
+        timeout=10.0,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Health
+# ---------------------------------------------------------------------------
+
+@pytest.mark.integration
+def test_healthz(client: httpx.Client):
+    resp = client.get("/healthz")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
+
+
+# ---------------------------------------------------------------------------
+# Auth — unauthenticated access
+# ---------------------------------------------------------------------------
+
+@pytest.mark.integration
+@pytest.mark.parametrize("path", [
+    "/api/projects/",
+    "/api/projects/nonexistent",
+    "/api/admin/users",
+    "/api/admin/invite-codes",
+    "/api/auth/me",
+])
+def test_unauthenticated_returns_401(client: httpx.Client, path: str):
+    resp = client.get(path)
+    assert resp.status_code == 401, f"{path} should return 401, got {resp.status_code}"
+
+
+@pytest.mark.integration
+def test_invalid_session_token_returns_401(client: httpx.Client):
+    resp = client.get(
+        "/api/projects/",
+        cookies={"session_token": "tampered.invalidsig"},
+    )
+    assert resp.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Auth — authenticated
+# ---------------------------------------------------------------------------
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_auth_me_returns_admin_user(admin_client: httpx.Client):
+    resp = admin_client.get("/api/auth/me")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["role"] == "admin"
+    assert isinstance(data["projects"], list)
+
+
+@pytest.mark.integration
+def test_logout_returns_200(client: httpx.Client):
+    resp = client.post("/api/auth/logout")
+    assert resp.status_code == 200
+    assert "Logged out" in resp.json()["message"]
+
+
+@pytest.mark.integration
+def test_feishu_oauth_callback_not_implemented(client: httpx.Client):
+    resp = client.get("/api/auth/feishu/callback?code=testcode")
+    assert resp.status_code == 501
+
+
+# ---------------------------------------------------------------------------
+# Projects — admin authenticated
+# ---------------------------------------------------------------------------
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_projects_list_returns_list(admin_client: httpx.Client):
+    resp = admin_client.get("/api/projects/")
+    assert resp.status_code == 200
+    assert isinstance(resp.json(), list)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_project_detail_404_for_nonexistent(admin_client: httpx.Client):
+    resp = admin_client.get("/api/projects/no-such-project")
+    assert resp.status_code == 404
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_project_metrics_404_for_nonexistent(admin_client: httpx.Client):
+    resp = admin_client.get("/api/projects/no-such-project/metrics")
+    assert resp.status_code == 404
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_project_changes_404_for_nonexistent(admin_client: httpx.Client):
+    resp = admin_client.get("/api/projects/no-such-project/changes")
+    assert resp.status_code == 404
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_project_feedback_404_for_nonexistent(admin_client: httpx.Client):
+    resp = admin_client.get("/api/projects/no-such-project/feedback")
+    assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Admin
+# ---------------------------------------------------------------------------
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_admin_users_returns_list(admin_client: httpx.Client):
+    resp = admin_client.get("/api/admin/users")
+    assert resp.status_code == 200
+    assert isinstance(resp.json(), list)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_admin_invite_codes_returns_list(admin_client: httpx.Client):
+    resp = admin_client.get("/api/admin/invite-codes")
+    assert resp.status_code == 200
+    assert isinstance(resp.json(), list)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_pm_cannot_access_admin_users(client: httpx.Client):
+    """Non-admin token must get 403 on admin endpoints."""
+    pm_client = httpx.Client(
+        base_url=SERVER_URL,
+        cookies={"session_token": TEST_PM_TOKEN or TEST_ADMIN_TOKEN},
+        timeout=10.0,
+    )
+    if TEST_PM_TOKEN:
+        resp = pm_client.get("/api/admin/users")
+        assert resp.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Response schema validation (spot check)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_projects_list_schema(admin_client: httpx.Client):
+    """Each project in the list has required fields."""
+    resp = admin_client.get("/api/projects/")
+    assert resp.status_code == 200
+    for proj in resp.json():
+        assert "project_id" in proj
+        assert "project_name" in proj
+        assert proj["status"] in ("active", "paused", "archived")
+        assert proj["keeper_status"] in ("active", "idle", "error", "stopped")
+        assert isinstance(proj["scout_count"], int)
+        assert isinstance(proj["pending_feedback_count"], int)

@@ -251,6 +251,58 @@ def _mount_routes(app: FastAPI, **deps) -> None:
 
         return Response(content=json.dumps({"ok": True}), media_type="application/json")
 
+    @app.post("/webhook/feishu/card")
+    async def feishu_card_callback(request: Request) -> Response:
+        """Handle Feishu interactive card button callbacks.
+
+        Feishu POSTs here when a user clicks an action button on a card.
+        Payload contains ``action.value`` (set in feishu_cards.py) and
+        ``open_id`` of the user who clicked.
+        """
+        try:
+            payload = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Invalid JSON") from exc
+
+        action_value: dict = (
+            payload.get("action", {}).get("value", {})
+        )
+        action = action_value.get("action", "")
+        operator_id: str = payload.get("open_id", "")
+
+        logger.info(
+            "card.callback",
+            action=action,
+            operator_id=operator_id,
+            project_id=action_value.get("project_id"),
+        )
+
+        # Dispatch card actions
+        if action == "mark_feedback_handled":
+            from hive.gateway.card_handlers import handle_mark_feedback
+            asyncio.create_task(
+                handle_mark_feedback(
+                    project_id=action_value.get("project_id", ""),
+                    feedback_ids=action_value.get("feedback_ids", []),
+                    session_factory=session_factory,
+                )
+            )
+        elif action in ("approve_change", "reject_change"):
+            from hive.gateway.card_handlers import handle_change_approval
+            asyncio.create_task(
+                handle_change_approval(
+                    project_id=action_value.get("project_id", ""),
+                    change_id=action_value.get("change_id", ""),
+                    approved=(action == "approve_change"),
+                    operator_id=operator_id,
+                    pool=pool,
+                    session_factory=session_factory,
+                    workspace=workspace,
+                )
+            )
+
+        return Response(content=json.dumps({"challenge": payload.get("challenge", "")}), media_type="application/json")
+
 
 # Module-level app — uvicorn imports this directly
 app = FastAPI(title="Hive Gateway", version="0.1.0", lifespan=_lifespan)
