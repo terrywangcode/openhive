@@ -34,7 +34,7 @@
 
 ## Week 5 — Dashboard API
 
-- **packages.shared importable**: `packages/shared/api_types.py` is outside `server/` — add repo root to sys.path via `server/conftest.py` (`sys.path.insert(0, str(Path(__file__).parent.parent))`).
+- **packages.shared importable**: `packages/shared/api_types.py` is outside `server/` — add repo root to sys.path in TWO places: `server/conftest.py` for tests, and at the top of `hive/main.py` for the live server (`Path(__file__).resolve().parent.parent.parent` = repo root from `server/hive/main.py`).
 - **TYPE_CHECKING + response_model**: FastAPI `response_model=SomeType` needs the type at module load time. If the type is in `TYPE_CHECKING`, it raises `NameError`. Always import Pydantic models at module level in API router files.
 - **Eager __init__.py imports**: adding `from hive.gateway.api import admin, auth, projects` in `__init__.py` forces all three modules to load together, surfacing import-time errors immediately. Remove eager imports from `__init__.py`; import modules explicitly where needed.
 - **AsyncMock.add() pitfall**: `session.add()` in SQLAlchemy is sync. `AsyncMock()` auto-mocks `.add` as async, creating an unawaited coroutine warning. Fix: `session.add = MagicMock()`.

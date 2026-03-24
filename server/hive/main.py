@@ -11,8 +11,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
+
+# Add repo root to sys.path so packages.shared is importable.
+# main.py lives at server/hive/main.py → repo root is three levels up.
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
 import structlog
 from fastapi import FastAPI
