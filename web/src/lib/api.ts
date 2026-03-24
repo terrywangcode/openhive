@@ -15,6 +15,7 @@ import type {
   CurrentUser,
   FeedbackRecord,
   InviteCodeInfo,
+  LoginRequest,
   MetricsData,
   ProjectDetail,
   ProjectSummary,
@@ -120,6 +121,12 @@ export const adminApi = {
 // ============================================================================
 
 export const authApi = {
+  login: (data: LoginRequest): Promise<{ message: string }> =>
+    request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
   me: (): Promise<CurrentUser> =>
     request("/api/auth/me"),
 

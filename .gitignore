@@ -33,3 +33,5 @@ internal-docs/
 # Test
 .coverage
 htmlcov/
+.mcp.json
+.playwright-mcp/

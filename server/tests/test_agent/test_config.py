@@ -5,7 +5,7 @@ from hive.agent.config import build_keeper_config, build_scout_config
 
 _SAMPLE_PROJECT_CONFIG = {
     "project": {"id": "test_proj", "name": "Test Project", "status": "active"},
-    "pm_feishu_user_id": "ou_test",
+    "pm_user_id": "ou_test",
     "keeper_identity": {"name": "TestKeeper", "vibe": "professional"},
     "business_config": {"keywords": {"primary": ["test"]}},
 }

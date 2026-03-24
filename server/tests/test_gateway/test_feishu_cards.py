@@ -1,7 +1,7 @@
 """Tests for Feishu interactive card builders, card handlers, and callback route."""
 
 from datetime import datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -322,42 +322,41 @@ async def test_handle_change_approval_reject():
 
 @pytest.mark.asyncio
 async def test_send_card_message_posts_interactive_type():
-    """send_card_message sends msg_type=interactive with card JSON as content."""
+    """send_card_message calls SDK create with msg_type=interactive."""
     import json
 
     from hive.gateway.feishu import FeishuClient
 
     client = FeishuClient(app_id="test_id", app_secret="test_secret")
 
-    posted_payloads = []
+    # Mock the SDK's sync message.create method
+    mock_resp = MagicMock()
+    mock_resp.success.return_value = True
 
-    async def fake_post(url, *, params=None, headers=None, json=None):
-        posted_payloads.append({"url": url, "params": params, "json": json})
-        resp = MagicMock()
-        resp.status_code = 200
-        resp.json.return_value = {"code": 0}
-        return resp
+    captured_requests = []
 
-    with patch.object(client, "_get_access_token", return_value="token_xyz"):
-        with patch("httpx.AsyncClient") as mock_http:
-            mock_http.return_value.__aenter__ = AsyncMock(return_value=MagicMock(post=AsyncMock(side_effect=fake_post)))
-            mock_http.return_value.__aexit__ = AsyncMock(return_value=False)
+    def fake_create(request):
+        captured_requests.append(request)
+        return mock_resp
 
-            card = build_alert_card(
-                project_id="p1",
-                project_name="Test",
-                negative_count=3,
-                keywords=["k1"],
-                source_group="g1",
-                feedback_ids=["1"],
-            )
-            await client.send_card_message("chat_abc", card)
+    client._client.im.v1.message.create = fake_create
 
-    assert len(posted_payloads) == 1
-    body = posted_payloads[0]["json"]
-    assert body["msg_type"] == "interactive"
-    assert body["receive_id"] == "chat_abc"
-    parsed_card = json.loads(body["content"])
+    card = build_alert_card(
+        project_id="p1",
+        project_name="Test",
+        negative_count=3,
+        keywords=["k1"],
+        source_group="g1",
+        feedback_ids=["1"],
+    )
+    await client.send_card_message("chat_abc", card)
+
+    assert len(captured_requests) == 1
+    req = captured_requests[0]
+    body = req.body
+    assert body.msg_type == "interactive"
+    assert body.receive_id == "chat_abc"
+    parsed_card = json.loads(body.content)
     assert parsed_card["header"]["template"] == "red"
 
 
@@ -370,7 +369,7 @@ def _make_project_for_changes():
     p.id = "proj1"
     p.name = "Test"
     p.status = "active"
-    p.pm_feishu_user_id = "ou_pm1"
+    p.pm_user_id = "ou_pm1"
     p.created_at = datetime(2026, 1, 1)
     return p
 
@@ -421,7 +420,7 @@ def test_changes_endpoint_triggered_by_filter():
 
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_current_user] = lambda: {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_db_session] = _async_gen_changes(session)
 
     client = TestClient(app)
@@ -448,7 +447,7 @@ def test_changes_endpoint_date_range_filter():
 
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_current_user] = lambda: {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_db_session] = _async_gen_changes(session)
 
     client = TestClient(app)
@@ -473,7 +472,7 @@ def test_changes_endpoint_combined_filters():
 
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_current_user] = lambda: {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_db_session] = _async_gen_changes(session)
 
     client = TestClient(app)

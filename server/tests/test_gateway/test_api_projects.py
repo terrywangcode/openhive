@@ -21,13 +21,13 @@ def _make_project(
     id: str = "proj1",
     name: str = "Test Project",
     status: str = "active",
-    pm_feishu_user_id: str = "ou_pm1",
+    pm_user_id: str = "ou_pm1",
 ):
     p = MagicMock()
     p.id = id
     p.name = name
     p.status = status
-    p.pm_feishu_user_id = pm_feishu_user_id
+    p.pm_user_id = pm_user_id
     p.created_at = datetime(2026, 1, 1)
     return p
 
@@ -130,7 +130,7 @@ async def test_list_projects_pm_sees_own_projects():
     app = FastAPI()
     app.include_router(router)
 
-    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -148,7 +148,7 @@ async def test_list_projects_returns_empty_for_pm_without_projects():
     app = FastAPI()
     app.include_router(router)
 
-    pm_user = {"feishu_user_id": "ou_pm_no_projects", "role": "pm"}
+    pm_user = {"user_id": "ou_pm_no_projects", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -171,7 +171,7 @@ async def test_get_project_detail_404_for_missing_project():
     app = FastAPI()
     app.include_router(router)
 
-    admin_user = {"feishu_user_id": "ou_admin", "role": "admin"}
+    admin_user = {"user_id": "ou_admin", "role": "admin"}
     app.dependency_overrides[get_current_user] = lambda: admin_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -183,7 +183,7 @@ async def test_get_project_detail_404_for_missing_project():
 @pytest.mark.asyncio
 async def test_get_project_detail_403_for_wrong_pm():
     """PM cannot access another PM's project."""
-    project = _make_project(pm_feishu_user_id="ou_other_pm")
+    project = _make_project(pm_user_id="ou_other_pm")
 
     session = AsyncMock()
     session.execute.return_value = _scalar_result([project])
@@ -191,7 +191,7 @@ async def test_get_project_detail_403_for_wrong_pm():
     app = FastAPI()
     app.include_router(router)
 
-    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -203,7 +203,7 @@ async def test_get_project_detail_403_for_wrong_pm():
 @pytest.mark.asyncio
 async def test_get_project_detail_admin_can_access_any():
     """Admin can access any project."""
-    project = _make_project(pm_feishu_user_id="ou_other_pm")
+    project = _make_project(pm_user_id="ou_other_pm")
     agent = _make_agent()
     group = _make_group()
     change = _make_change()
@@ -219,7 +219,7 @@ async def test_get_project_detail_admin_can_access_any():
     app = FastAPI()
     app.include_router(router)
 
-    admin_user = {"feishu_user_id": "ou_admin", "role": "admin"}
+    admin_user = {"user_id": "ou_admin", "role": "admin"}
     app.dependency_overrides[get_current_user] = lambda: admin_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -250,7 +250,7 @@ async def test_get_project_metrics_returns_empty_when_no_agents():
     app = FastAPI()
     app.include_router(router)
 
-    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -280,7 +280,7 @@ async def test_get_project_changes_returns_change_records():
     app = FastAPI()
     app.include_router(router)
 
-    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -312,7 +312,7 @@ async def test_get_project_feedback_maps_processed_to_status():
     app = FastAPI()
     app.include_router(router)
 
-    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -338,7 +338,7 @@ async def test_get_project_feedback_processed_maps_to_status():
     app = FastAPI()
     app.include_router(router)
 
-    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -355,7 +355,7 @@ async def test_get_project_feedback_processed_maps_to_status():
 @pytest.mark.asyncio
 async def test_list_projects_admin_sees_all_projects():
     """Admin can see projects that don't belong to them."""
-    other_pm_project = _make_project(pm_feishu_user_id="ou_someone_else")
+    other_pm_project = _make_project(pm_user_id="ou_someone_else")
     agent = _make_agent()
 
     session = AsyncMock()
@@ -368,7 +368,7 @@ async def test_list_projects_admin_sees_all_projects():
     app = FastAPI()
     app.include_router(router)
 
-    admin_user = {"feishu_user_id": "ou_admin", "role": "admin"}
+    admin_user = {"user_id": "ou_admin", "role": "admin"}
     app.dependency_overrides[get_current_user] = lambda: admin_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -377,7 +377,7 @@ async def test_list_projects_admin_sees_all_projects():
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 1
-    assert data[0]["pm_feishu_user_id"] == "ou_someone_else"
+    assert data[0]["pm_user_id"] == "ou_someone_else"
 
 
 # ---------------------------------------------------------------------------
@@ -387,7 +387,7 @@ async def test_list_projects_admin_sees_all_projects():
 @pytest.mark.asyncio
 async def test_get_project_detail_pm_can_access_own():
     """PM can access their own project."""
-    project = _make_project(pm_feishu_user_id="ou_pm1")
+    project = _make_project(pm_user_id="ou_pm1")
     agent = _make_agent(role="keeper")
     group = _make_group()
     change = _make_change()
@@ -403,7 +403,7 @@ async def test_get_project_detail_pm_can_access_own():
     app = FastAPI()
     app.include_router(router)
 
-    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -448,7 +448,7 @@ async def test_get_project_metrics_with_data():
     app = FastAPI()
     app.include_router(router)
 
-    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -482,7 +482,7 @@ async def test_get_project_changes_type_filter_applied():
     app = FastAPI()
     app.include_router(router)
 
-    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -515,7 +515,7 @@ async def test_get_project_feedback_only_pending_returned():
     app = FastAPI()
     app.include_router(router)
 
-    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -542,7 +542,7 @@ async def test_get_project_detail_includes_stopped_keeper():
     app = FastAPI()
     app.include_router(router)
 
-    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 

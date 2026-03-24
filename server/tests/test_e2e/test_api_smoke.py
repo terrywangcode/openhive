@@ -101,16 +101,16 @@ def test_auth_me_returns_admin_user(admin_client: httpx.Client):
 
 
 @pytest.mark.integration
-def test_logout_returns_200(client: httpx.Client):
-    resp = client.post("/api/auth/logout")
-    assert resp.status_code == 200
-    assert "Logged out" in resp.json()["message"]
+def test_logout_redirects(client: httpx.Client):
+    resp = client.post("/api/auth/logout", follow_redirects=False)
+    assert resp.status_code == 302
+    assert resp.headers["location"] == "/login"
 
 
 @pytest.mark.integration
-def test_feishu_oauth_callback_not_implemented(client: httpx.Client):
-    resp = client.get("/api/auth/feishu/callback?code=testcode")
-    assert resp.status_code == 501
+def test_feishu_oauth_callback_rejects_invalid_code(client: httpx.Client):
+    resp = client.get("/api/auth/feishu/callback?code=testcode", follow_redirects=False)
+    assert resp.status_code == 401
 
 
 # ---------------------------------------------------------------------------

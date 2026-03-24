@@ -50,14 +50,14 @@ async def list_projects(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get list of projects accessible to current user."""
-    user_id = current_user["feishu_user_id"]
+    user_id = current_user["user_id"]
     role = current_user["role"]
 
     if role == "admin":
         stmt = select(Project).where(Project.status == "active")
     else:
         stmt = select(Project).where(
-            Project.pm_feishu_user_id == user_id,
+            Project.pm_user_id == user_id,
             Project.status == "active",
         )
 
@@ -91,7 +91,7 @@ async def list_projects(
                 project_id=proj.id,
                 project_name=proj.name,
                 status=proj.status,
-                pm_feishu_user_id=proj.pm_feishu_user_id or "",
+                pm_user_id=proj.pm_user_id or "",
                 keeper_status=keeper.status if keeper else "stopped",
                 scout_count=scout_count,
                 forager_status=None,
@@ -111,7 +111,7 @@ async def get_project_detail(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get detailed project information."""
-    user_id = current_user["feishu_user_id"]
+    user_id = current_user["user_id"]
     role = current_user["role"]
 
     result = await session.execute(select(Project).where(Project.id == project_id))
@@ -120,7 +120,7 @@ async def get_project_detail(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    if role != "admin" and project.pm_feishu_user_id != user_id:
+    if role != "admin" and project.pm_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
     agents_result = await session.execute(
@@ -184,7 +184,7 @@ async def get_project_detail(
         project_id=project.id,
         project_name=project.name,
         status=project.status,
-        pm_feishu_user_id=project.pm_feishu_user_id or "",
+        pm_user_id=project.pm_user_id or "",
         created_at=project.created_at,
         agents=agent_statuses,
         scouts=scout_infos,
@@ -201,7 +201,7 @@ async def get_project_metrics(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get time series metrics for trend charts."""
-    user_id = current_user["feishu_user_id"]
+    user_id = current_user["user_id"]
     role = current_user["role"]
 
     result = await session.execute(select(Project).where(Project.id == project_id))
@@ -210,7 +210,7 @@ async def get_project_metrics(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    if role != "admin" and project.pm_feishu_user_id != user_id:
+    if role != "admin" and project.pm_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
     agent_ids_result = await session.execute(
@@ -271,7 +271,7 @@ async def get_project_changes(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get change history with optional filtering."""
-    user_id = current_user["feishu_user_id"]
+    user_id = current_user["user_id"]
     role = current_user["role"]
 
     result = await session.execute(select(Project).where(Project.id == project_id))
@@ -280,7 +280,7 @@ async def get_project_changes(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    if role != "admin" and project.pm_feishu_user_id != user_id:
+    if role != "admin" and project.pm_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
     stmt = select(AgentChange).where(AgentChange.project_id == project_id)
@@ -324,7 +324,7 @@ async def get_project_feedback(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get feedback queue records."""
-    user_id = current_user["feishu_user_id"]
+    user_id = current_user["user_id"]
     role = current_user["role"]
 
     result = await session.execute(select(Project).where(Project.id == project_id))
@@ -333,7 +333,7 @@ async def get_project_feedback(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    if role != "admin" and project.pm_feishu_user_id != user_id:
+    if role != "admin" and project.pm_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
     stmt = select(FeedbackQueue).where(FeedbackQueue.project_id == project_id)

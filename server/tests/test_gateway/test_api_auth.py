@@ -6,12 +6,18 @@ from unittest.mock import AsyncMock, MagicMock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from hive.gateway.api.auth import get_current_user, get_db_session, router
+from hive.gateway.api.auth import (
+    get_current_user,
+    get_dashboard_secret,
+    get_db_session,
+    router,
+)
 from hive.gateway.middleware import (
     decode_session_token,
     encode_session_token,
     make_get_current_user,
 )
+from hive.gateway.password import hash_password, verify_password
 
 # ---------------------------------------------------------------------------
 # Session token utilities
@@ -20,16 +26,16 @@ from hive.gateway.middleware import (
 def test_encode_decode_roundtrip():
     """Encoded token decodes back to original values."""
     secret = "test-secret"
-    token = encode_session_token("ou_user1", "pm", secret)
+    token = encode_session_token("alice", "pm", secret)
     data = decode_session_token(token, secret)
     assert data is not None
-    assert data["uid"] == "ou_user1"
+    assert data["uid"] == "alice"
     assert data["role"] == "pm"
 
 
 def test_decode_rejects_wrong_secret():
     """Token signed with wrong secret is rejected."""
-    token = encode_session_token("ou_user1", "pm", "correct-secret")
+    token = encode_session_token("alice", "pm", "correct-secret")
     assert decode_session_token(token, "wrong-secret") is None
 
 
@@ -39,13 +45,12 @@ def test_decode_rejects_tampered_payload():
     import json
 
     secret = "test-secret"
-    token = encode_session_token("ou_user1", "pm", secret)
+    token = encode_session_token("alice", "pm", secret)
 
-    # Tamper the payload part
     payload, sig = token.rsplit(".", 1)
     padding = 4 - len(payload) % 4
     data = json.loads(base64.urlsafe_b64decode(payload + "=" * padding).decode())
-    data["uid"] = "ou_attacker"
+    data["uid"] = "attacker"
     new_payload = base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
     tampered_token = f"{new_payload}.{sig}"
 
@@ -60,7 +65,7 @@ def test_decode_rejects_expired_token():
     import json
 
     secret = "test-secret"
-    payload_data = {"uid": "ou_user1", "role": "pm", "exp": time.time() - 100}
+    payload_data = {"uid": "alice", "role": "pm", "exp": time.time() - 100}
     payload = base64.urlsafe_b64encode(json.dumps(payload_data).encode()).decode().rstrip("=")
     sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
     token = f"{payload}.{sig}"
@@ -74,16 +79,30 @@ def test_decode_rejects_malformed_token():
 
 
 # ---------------------------------------------------------------------------
-# /api/auth/me
+# Password hashing
 # ---------------------------------------------------------------------------
 
-def _scalar_result(items: list):
-    result = MagicMock()
-    scalars = MagicMock()
-    scalars.all.return_value = items
-    result.scalars.return_value = scalars
-    return result
+def test_hash_and_verify_password():
+    """Password can be hashed and verified."""
+    hashed = hash_password("secret123")
+    assert hashed.startswith("scrypt:")
+    assert verify_password("secret123", hashed)
 
+
+def test_verify_wrong_password():
+    """Wrong password is rejected."""
+    hashed = hash_password("correct")
+    assert not verify_password("wrong", hashed)
+
+
+def test_verify_malformed_hash():
+    """Malformed hash string is rejected."""
+    assert not verify_password("any", "not-a-valid-hash")
+
+
+# ---------------------------------------------------------------------------
+# /api/auth/me
+# ---------------------------------------------------------------------------
 
 def _row_result(rows: list):
     result = MagicMock()
@@ -100,13 +119,12 @@ def _async_gen(session):
 def test_get_me_returns_current_user_info():
     """GET /api/auth/me returns user info with project list."""
     session = AsyncMock()
-    # Query for project IDs
     session.execute.return_value = _row_result([("proj1",), ("proj2",)])
 
     app = FastAPI()
     app.include_router(router)
 
-    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    pm_user = {"user_id": "alice", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -114,7 +132,7 @@ def test_get_me_returns_current_user_info():
     resp = client.get("/api/auth/me")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["feishu_user_id"] == "ou_pm1"
+    assert data["username"] == "alice"
     assert data["role"] == "pm"
     assert "proj1" in data["projects"]
     assert "proj2" in data["projects"]
@@ -139,38 +157,6 @@ def test_get_me_unauthenticated_raises_401():
     assert resp.status_code == 401
 
 
-# ---------------------------------------------------------------------------
-# /api/auth/logout
-# ---------------------------------------------------------------------------
-
-def test_logout_clears_session_cookie():
-    """POST /api/auth/logout deletes the session_token cookie."""
-    app = FastAPI()
-    app.include_router(router)
-
-    client = TestClient(app)
-    resp = client.post("/api/auth/logout")
-    assert resp.status_code == 200
-    assert "Logged out" in resp.json()["message"]
-
-
-# ---------------------------------------------------------------------------
-# /api/auth/feishu/callback
-# ---------------------------------------------------------------------------
-
-def test_feishu_callback_not_implemented():
-    """OAuth callback returns 501 until implemented."""
-    session = AsyncMock()
-
-    app = FastAPI()
-    app.include_router(router)
-    app.dependency_overrides[get_db_session] = _async_gen(session)
-
-    client = TestClient(app)
-    resp = client.get("/api/auth/feishu/callback?code=testcode")
-    assert resp.status_code == 501
-
-
 def test_get_me_admin_gets_all_projects():
     """Admin user's project list contains all active project IDs."""
     session = AsyncMock()
@@ -179,7 +165,7 @@ def test_get_me_admin_gets_all_projects():
     app = FastAPI()
     app.include_router(router)
 
-    admin_user = {"feishu_user_id": "ou_admin", "role": "admin"}
+    admin_user = {"user_id": "admin", "role": "admin"}
     app.dependency_overrides[get_current_user] = lambda: admin_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
@@ -189,6 +175,98 @@ def test_get_me_admin_gets_all_projects():
     data = resp.json()
     assert data["role"] == "admin"
     assert set(data["projects"]) == {"proj1", "proj2", "proj3"}
+
+
+# ---------------------------------------------------------------------------
+# /api/auth/login
+# ---------------------------------------------------------------------------
+
+def _mock_db_user(username: str = "alice", password: str = "secret123", role: str = "pm"):
+    """Create a mock PlatformAuthorizedUser."""
+    user = MagicMock()
+    user.username = username
+    user.password_hash = hash_password(password)
+    user.role = role
+    return user
+
+
+def test_login_success():
+    """Valid username/password → 200 with session cookie."""
+    session = AsyncMock()
+    db_user = _mock_db_user("alice", "secret123", "pm")
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = db_user
+    session.execute.return_value = mock_result
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_dashboard_secret] = lambda: "test-secret"
+
+    client = TestClient(app)
+    resp = client.post("/api/auth/login", json={"username": "alice", "password": "secret123"})
+
+    assert resp.status_code == 200
+    assert "session_token" in resp.cookies
+    cookie_header = resp.headers.get("set-cookie", "")
+    assert "httponly" in cookie_header.lower()
+
+    # Verify the token is valid
+    token = resp.cookies["session_token"]
+    data = decode_session_token(token, "test-secret")
+    assert data is not None
+    assert data["uid"] == "alice"
+    assert data["role"] == "pm"
+
+
+def test_login_wrong_password():
+    """Wrong password → 401."""
+    session = AsyncMock()
+    db_user = _mock_db_user("alice", "correct", "pm")
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = db_user
+    session.execute.return_value = mock_result
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_dashboard_secret] = lambda: "test-secret"
+
+    client = TestClient(app)
+    resp = client.post("/api/auth/login", json={"username": "alice", "password": "wrong"})
+    assert resp.status_code == 401
+
+
+def test_login_unknown_user():
+    """Non-existent username → 401."""
+    session = AsyncMock()
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = None
+    session.execute.return_value = mock_result
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_dashboard_secret] = lambda: "test-secret"
+
+    client = TestClient(app)
+    resp = client.post("/api/auth/login", json={"username": "nobody", "password": "any"})
+    assert resp.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# /api/auth/logout
+# ---------------------------------------------------------------------------
+
+def test_logout_clears_session_cookie():
+    """POST /api/auth/logout clears session and returns JSON."""
+    app = FastAPI()
+    app.include_router(router)
+
+    client = TestClient(app)
+    resp = client.post("/api/auth/logout")
+    assert resp.status_code == 200
+    assert "Logged out" in resp.json()["message"]
 
 
 # ---------------------------------------------------------------------------
@@ -230,7 +308,7 @@ def test_make_get_current_user_invalid_token_returns_401():
 def test_make_get_current_user_valid_token_returns_user():
     """Valid signed token grants access and returns user dict."""
     secret = "test-secret"
-    token = encode_session_token("ou_user1", "pm", secret)
+    token = encode_session_token("alice", "pm", secret)
 
     app = _make_protected_app(secret)
     client = TestClient(app, raise_server_exceptions=False)
@@ -238,13 +316,13 @@ def test_make_get_current_user_valid_token_returns_user():
     resp = client.get("/protected")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["feishu_user_id"] == "ou_user1"
+    assert data["user_id"] == "alice"
     assert data["role"] == "pm"
 
 
 def test_make_get_current_user_wrong_secret_returns_401():
     """Token signed with a different secret is rejected."""
-    token = encode_session_token("ou_user1", "pm", "original-secret")
+    token = encode_session_token("alice", "pm", "original-secret")
 
     app = _make_protected_app("different-secret")
     client = TestClient(app, raise_server_exceptions=False)

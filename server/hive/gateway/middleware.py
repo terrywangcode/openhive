@@ -26,13 +26,13 @@ _SESSION_TTL_SECONDS = 7 * 24 * 3600
 # ---------------------------------------------------------------------------
 
 
-def encode_session_token(feishu_user_id: str, role: str, secret: str) -> str:
+def encode_session_token(user_id: str, role: str, secret: str) -> str:
     """Encode user data into a signed session token.
 
     Format: ``<base64url(payload>).<hex_hmac_signature>``
     """
     payload_data = {
-        "uid": feishu_user_id,
+        "uid": user_id,
         "role": role,
         "exp": time.time() + _SESSION_TTL_SECONDS,
     }
@@ -81,7 +81,7 @@ def make_get_current_user(secret: str):
 
     Returns:
         An async callable that raises HTTPException(401) on failure,
-        or returns ``{"feishu_user_id": str, "role": str}`` on success.
+        or returns ``{"user_id": str, "role": str}`` on success.
     """
 
     async def get_current_user(request: Request) -> dict:
@@ -94,7 +94,7 @@ def make_get_current_user(secret: str):
             logger.warning("middleware.invalid_session_token")
             raise HTTPException(status_code=401, detail="Invalid or expired session")
 
-        return {"feishu_user_id": data["uid"], "role": data["role"]}
+        return {"user_id": data["uid"], "role": data["role"]}
 
     return get_current_user
 

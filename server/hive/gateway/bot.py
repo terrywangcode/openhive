@@ -161,7 +161,7 @@ class GatewayBot:
                 id=project_id,
                 name=session["project_name"],
                 status="active",
-                pm_feishu_user_id=pm_user_id,
+                pm_user_id=pm_user_id,
                 config_path=f"projects/{project_id}/config.yaml",
             )
             db_session.add(project)
@@ -181,7 +181,7 @@ class GatewayBot:
                 "name": session["project_name"],
                 "status": "active",
             },
-            "pm_feishu_user_id": pm_user_id,
+            "pm_user_id": pm_user_id,
             "keeper_identity": {"name": "小蜂", "vibe": "专业、简洁、数据驱动"},
             "business_config": {
                 "keywords": {"primary": session["keywords"]},

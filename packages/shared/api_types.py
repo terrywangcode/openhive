@@ -31,7 +31,7 @@ class ProjectSummary(BaseModel):
     project_id: str
     project_name: str
     status: Literal["active", "paused", "archived"]
-    pm_feishu_user_id: str
+    pm_user_id: str
     keeper_status: Literal["active", "idle", "error", "stopped"]
     scout_count: int
     forager_status: Literal["running", "stopped", "error"] | None = None
@@ -46,7 +46,7 @@ class ProjectDetail(BaseModel):
     project_id: str
     project_name: str
     status: Literal["active", "paused", "archived"]
-    pm_feishu_user_id: str
+    pm_user_id: str
     created_at: datetime
     agents: list[AgentStatus]
     scouts: list["ScoutInfo"]
@@ -131,8 +131,10 @@ class FeedbackRecord(BaseModel):
 class AuthorizedUser(BaseModel):
     """Platform authorized user."""
 
-    feishu_user_id: str
+    username: str
+    name: str | None = None
     role: Literal["pm", "admin"]
+    feishu_user_id: str | None = None
     invited_by: str | None = None
     created_at: datetime
 
@@ -157,8 +159,16 @@ class CreateInviteCodeRequest(BaseModel):
 class AddUserRequest(BaseModel):
     """Request to add an authorized user."""
 
-    feishu_user_id: str
+    username: str
+    password: str
     role: Literal["pm", "admin"] = "pm"
+
+
+class LoginRequest(BaseModel):
+    """Request to log in with username and password."""
+
+    username: str
+    password: str
 
 
 # ============================================================================
@@ -169,6 +179,6 @@ class AddUserRequest(BaseModel):
 class CurrentUser(BaseModel):
     """Current authenticated user info."""
 
-    feishu_user_id: str
+    username: str
     role: Literal["pm", "admin"]
     projects: list[str]  # project_ids the user has access to

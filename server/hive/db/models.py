@@ -36,7 +36,7 @@ class Project(Base):
     id = Column(String(64), primary_key=True)
     name = Column(String(128), nullable=False)
     status = Column(String(20), nullable=False, default="active")
-    pm_feishu_user_id = Column(String(128), nullable=True)
+    pm_user_id = Column(String(128), nullable=True)
     config_path = Column(Text, nullable=False)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
@@ -187,14 +187,16 @@ class PlatformAuthorizedUser(Base):
     __tablename__ = "platform_authorized_users"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    feishu_user_id = Column(String(128), nullable=False, unique=True)
+    username = Column(String(128), nullable=False, unique=True)
+    password_hash = Column(String(256), nullable=False)
     name = Column(String(128), nullable=True)
     role = Column(String(20), nullable=False, default="pm")   # pm | admin
+    feishu_user_id = Column(String(128), nullable=True)       # optional, for bot binding
     invited_by = Column(String(128), nullable=True)
     created_at = Column(DateTime, server_default=func.now())
 
     __table_args__ = (
-        UniqueConstraint("feishu_user_id", name="uq_auth_users_feishu_id"),
+        UniqueConstraint("username", name="uq_auth_users_username"),
     )
 
 

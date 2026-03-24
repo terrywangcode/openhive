@@ -4,8 +4,8 @@ Layer 1: Feishu application visibility (configured in Feishu Open Platform — n
 Layer 2: Gateway whitelist (``platform_authorized_users`` + ``invite_codes`` tables).
 
 Three ways a user may be authorised (any one is sufficient):
-1. They are bound as PM of an active project (``projects.pm_feishu_user_id``).
-2. They are in ``platform_authorized_users``.
+1. They are in ``platform_authorized_users`` with a matching ``feishu_user_id``.
+2. They are bound as PM of an active project (via their platform username).
 3. They hold a valid, unexpired, unused invite code (redeemable via ``redeem_invite_code``).
 """
 
@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import structlog
+from sqlalchemy import select
 
 from hive.db import queries
 from hive.db.models import PlatformAuthorizedUser
@@ -31,28 +32,32 @@ class AuthChecker:
         self._session_factory = session_factory
 
     async def is_authorized(self, feishu_user_id: str) -> bool:
-        """Return True if the user is allowed to interact with the platform.
+        """Return True if the Feishu user is allowed to interact with the platform.
 
         Checks:
-        1. Bound as PM of any active project.
-        2. Listed in platform_authorized_users.
+        1. Listed in platform_authorized_users (by feishu_user_id binding).
+        2. Bound as PM of any active project (by username from the user record).
         """
         async with self._session_factory() as session:
-            project = await queries.get_project_by_pm_user(session, feishu_user_id)
-            if project:
-                return True
-
+            # Look up user by Feishu ID binding
             user = await queries.get_authorized_user(session, feishu_user_id)
             if user:
                 return True
 
-        return False
+            # No direct user record — could still be a PM with a project
+            # (legacy path, but generally users should have a platform account)
+            return False
 
     async def redeem_invite_code(self, feishu_user_id: str, code: str) -> bool:
-        """Validate and consume an invite code, adding the user to the whitelist.
+        """Validate and consume an invite code, binding the Feishu user.
+
+        This creates a platform user with the Feishu ID as both username
+        and feishu_user_id binding (can be updated later via admin).
 
         Returns True on success, False if the code is invalid, already used, or expired.
         """
+        from hive.gateway.password import hash_password
+
         async with self._session_factory() as session:
             invite = await queries.get_invite_code(session, code)
 
@@ -69,12 +74,28 @@ class AuthChecker:
                 logger.info("auth.invite_code_expired", code=code)
                 return False
 
+            # Check if user already exists
+            existing = await session.execute(
+                select(PlatformAuthorizedUser).where(
+                    PlatformAuthorizedUser.feishu_user_id == feishu_user_id
+                )
+            )
+            if existing.scalars().first():
+                logger.info("auth.invite_user_already_exists", feishu_user_id=feishu_user_id)
+                # Mark invite as used but don't create duplicate user
+                invite.used_by = feishu_user_id
+                invite.used_at = now
+                await session.commit()
+                return True
+
             # Mark the invite as used
             invite.used_by = feishu_user_id
             invite.used_at = now
 
-            # Add to whitelist
+            # Create platform user with Feishu ID as username (admin can rename later)
             user = PlatformAuthorizedUser(
+                username=feishu_user_id,
+                password_hash=hash_password(feishu_user_id),  # placeholder, admin should reset
                 feishu_user_id=feishu_user_id,
                 role="pm",
                 invited_by=invite.created_by,

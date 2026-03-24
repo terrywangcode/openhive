@@ -21,7 +21,7 @@ export interface ProjectSummary {
   project_id: string;
   project_name: string;
   status: "active" | "paused" | "archived";
-  pm_feishu_user_id: string;
+  pm_user_id: string;
   keeper_status: "active" | "idle" | "error" | "stopped";
   scout_count: number;
   forager_status: "running" | "stopped" | "error" | null;
@@ -44,7 +44,7 @@ export interface ProjectDetail {
   project_id: string;
   project_name: string;
   status: "active" | "paused" | "archived";
-  pm_feishu_user_id: string;
+  pm_user_id: string;
   created_at: string;
   agents: AgentStatus[];
   scouts: ScoutInfo[];
@@ -103,8 +103,10 @@ export interface FeedbackRecord {
 // ============================================================================
 
 export interface AuthorizedUser {
-  feishu_user_id: string;
+  username: string;
+  name: string | null;
   role: "pm" | "admin";
+  feishu_user_id: string | null;
   invited_by: string | null;
   created_at: string;
 }
@@ -119,7 +121,8 @@ export interface InviteCodeInfo {
 }
 
 export interface AddUserRequest {
-  feishu_user_id: string;
+  username: string;
+  password: string;
   role: "pm" | "admin";
 }
 
@@ -127,12 +130,17 @@ export interface CreateInviteCodeRequest {
   expires_in_hours: number;
 }
 
+export interface LoginRequest {
+  username: string;
+  password: string;
+}
+
 // ============================================================================
 // Auth Types
 // ============================================================================
 
 export interface CurrentUser {
-  feishu_user_id: string;
+  username: string;
   role: "pm" | "admin";
   projects: string[];
 }

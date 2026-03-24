@@ -18,27 +18,12 @@ def _session_factory(session_mock):
 
 
 @pytest.mark.asyncio
-async def test_is_authorized_via_project():
-    session = MagicMock()
-    project = MagicMock()
-    auth = AuthChecker(_session_factory(session))
-
-    with patch("hive.gateway.auth.queries") as q:
-        q.get_project_by_pm_user = AsyncMock(return_value=project)
-        q.get_authorized_user = AsyncMock(return_value=None)
-        result = await auth.is_authorized("ou_pm_user")
-
-    assert result is True
-
-
-@pytest.mark.asyncio
-async def test_is_authorized_via_whitelist():
+async def test_is_authorized_via_feishu_user_id():
     session = MagicMock()
     auth_user = MagicMock()
     auth = AuthChecker(_session_factory(session))
 
     with patch("hive.gateway.auth.queries") as q:
-        q.get_project_by_pm_user = AsyncMock(return_value=None)
         q.get_authorized_user = AsyncMock(return_value=auth_user)
         result = await auth.is_authorized("ou_pm_user")
 
@@ -51,7 +36,6 @@ async def test_is_not_authorized_unknown_user():
     auth = AuthChecker(_session_factory(session))
 
     with patch("hive.gateway.auth.queries") as q:
-        q.get_project_by_pm_user = AsyncMock(return_value=None)
         q.get_authorized_user = AsyncMock(return_value=None)
         result = await auth.is_authorized("ou_unknown")
 
@@ -69,6 +53,10 @@ async def test_redeem_invite_code_success():
     session = MagicMock()
     session.add = MagicMock()
     session.commit = AsyncMock()
+    # session.execute is called to check for existing user (should return None)
+    existing_result = MagicMock()
+    existing_result.scalars.return_value.first.return_value = None
+    session.execute = AsyncMock(return_value=existing_result)
 
     auth = AuthChecker(_session_factory(session))
 

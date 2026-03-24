@@ -16,11 +16,11 @@ logger = structlog.get_logger("hive.db.queries")
 
 
 async def get_project_by_pm_user(
-    session: AsyncSession, feishu_user_id: str
+    session: AsyncSession, user_id: str
 ) -> Project | None:
-    """Return the project bound to a PM's Feishu user ID, or None."""
+    """Return the project bound to a PM's username, or None."""
     stmt = select(Project).where(
-        Project.pm_feishu_user_id == feishu_user_id,
+        Project.pm_user_id == user_id,
         Project.status == "active",
     )
     result = await session.execute(stmt)
@@ -30,7 +30,7 @@ async def get_project_by_pm_user(
 async def get_authorized_user(
     session: AsyncSession, feishu_user_id: str
 ) -> PlatformAuthorizedUser | None:
-    """Return the platform-authorized user record, or None."""
+    """Return the platform-authorized user record by Feishu user ID, or None."""
     stmt = select(PlatformAuthorizedUser).where(
         PlatformAuthorizedUser.feishu_user_id == feishu_user_id
     )

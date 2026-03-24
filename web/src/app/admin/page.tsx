@@ -22,7 +22,8 @@ export default function AdminPage() {
 function UsersSection() {
   const queryClient = useQueryClient();
   const [formData, setFormData] = useState<AddUserRequest>({
-    feishu_user_id: "",
+    username: "",
+    password: "",
     role: "pm",
   });
   const [formError, setFormError] = useState<string | null>(null);
@@ -36,7 +37,7 @@ function UsersSection() {
     mutationFn: (data: AddUserRequest) => adminApi.addUser(data),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
-      setFormData({ feishu_user_id: "", role: "pm" });
+      setFormData({ username: "", password: "", role: "pm" });
       setFormError(null);
     },
     onError: (err) => {
@@ -46,7 +47,7 @@ function UsersSection() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.feishu_user_id.trim()) return;
+    if (!formData.username.trim() || !formData.password.trim()) return;
     addUser.mutate(formData);
   };
 
@@ -61,10 +62,19 @@ function UsersSection() {
       >
         <input
           type="text"
-          placeholder="Feishu user ID (e.g. ou_xxxxx)"
-          value={formData.feishu_user_id}
+          placeholder="Username"
+          value={formData.username}
           onChange={(e) =>
-            setFormData((prev) => ({ ...prev, feishu_user_id: e.target.value }))
+            setFormData((prev) => ({ ...prev, username: e.target.value }))
+          }
+          className="flex-1 border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        />
+        <input
+          type="password"
+          placeholder="Password"
+          value={formData.password}
+          onChange={(e) =>
+            setFormData((prev) => ({ ...prev, password: e.target.value }))
           }
           className="flex-1 border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
@@ -86,7 +96,7 @@ function UsersSection() {
           disabled={addUser.isPending}
           className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 disabled:opacity-60 transition-colors"
         >
-          {addUser.isPending ? "Adding…" : "Add User"}
+          {addUser.isPending ? "Adding..." : "Add User"}
         </button>
       </form>
 
@@ -98,7 +108,7 @@ function UsersSection() {
 
       {/* Users table */}
       {isPending ? (
-        <div className="text-gray-500 text-sm">Loading users…</div>
+        <div className="text-gray-500 text-sm">Loading users...</div>
       ) : error ? (
         <div className="text-red-600 text-sm">
           Failed to load users. Admin access required.
@@ -110,7 +120,7 @@ function UsersSection() {
           <table className="w-full text-sm bg-white border rounded-lg overflow-hidden">
             <thead className="bg-gray-50 border-b">
               <tr>
-                <th className="text-left px-4 py-3 font-medium text-gray-700">User ID</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Username</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Role</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Invited by</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Added</th>
@@ -118,13 +128,13 @@ function UsersSection() {
             </thead>
             <tbody className="divide-y">
               {users.map((user) => (
-                <tr key={user.feishu_user_id} className="hover:bg-gray-50">
-                  <td className="px-4 py-3 font-mono text-xs">{user.feishu_user_id}</td>
+                <tr key={user.username} className="hover:bg-gray-50">
+                  <td className="px-4 py-3 font-mono text-xs">{user.username}</td>
                   <td className="px-4 py-3">
                     <RoleBadge role={user.role} />
                   </td>
                   <td className="px-4 py-3 text-gray-600 font-mono text-xs">
-                    {user.invited_by ?? <span className="text-gray-400">—</span>}
+                    {user.invited_by ?? <span className="text-gray-400">--</span>}
                   </td>
                   <td className="px-4 py-3 text-gray-500">
                     {new Date(user.created_at).toLocaleDateString()}
@@ -186,7 +196,7 @@ function InviteCodesSection() {
           disabled={createCode.isPending}
           className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 disabled:opacity-60 transition-colors"
         >
-          {createCode.isPending ? "Generating…" : "Generate Code"}
+          {createCode.isPending ? "Generating..." : "Generate Code"}
         </button>
       </div>
 
@@ -198,7 +208,7 @@ function InviteCodesSection() {
 
       {/* Codes table */}
       {isPending ? (
-        <div className="text-gray-500 text-sm">Loading codes…</div>
+        <div className="text-gray-500 text-sm">Loading codes...</div>
       ) : error ? (
         <div className="text-red-600 text-sm">Failed to load invite codes.</div>
       ) : !codes || codes.length === 0 ? (
@@ -227,7 +237,7 @@ function InviteCodesSection() {
                     {new Date(code.expires_at).toLocaleString()}
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-gray-600">
-                    {code.used_by ?? <span className="text-gray-400">—</span>}
+                    {code.used_by ?? <span className="text-gray-400">--</span>}
                   </td>
                 </tr>
               ))}

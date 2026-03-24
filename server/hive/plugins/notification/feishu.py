@@ -5,7 +5,7 @@ from __future__ import annotations
 import structlog
 from sqlalchemy import select
 
-from hive.db.models import Project
+from hive.db.models import PlatformAuthorizedUser, Project
 from hive.plugins.base import NotificationPlugin
 
 logger = structlog.get_logger("hive.plugins.notification.feishu")
@@ -23,17 +23,32 @@ class FeishuNotificationPlugin(NotificationPlugin):
         self._feishu = feishu_client
         self._session_factory = session_factory
 
-    async def _get_pm_user_id(self, project_id: str) -> str | None:
-        """Look up the PM Feishu user ID for *project_id* from the DB."""
+    async def _get_pm_feishu_id(self, project_id: str) -> str | None:
+        """Look up the PM's Feishu user ID for *project_id*.
+
+        Goes through Project → pm_user_id → PlatformAuthorizedUser → feishu_user_id.
+        """
         async with self._session_factory() as session:
             result = await session.execute(
                 select(Project).where(Project.id == project_id)
             )
             project = result.scalars().first()
 
-        if project is None or not project.pm_feishu_user_id:
+        if project is None or not project.pm_user_id:
             return None
-        return project.pm_feishu_user_id
+
+        # Look up the PM's Feishu binding
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(PlatformAuthorizedUser.feishu_user_id).where(
+                    PlatformAuthorizedUser.username == project.pm_user_id
+                )
+            )
+            row = result.first()
+
+        if row is None or not row[0]:
+            return None
+        return row[0]
 
     async def notify_pm(
         self,
@@ -45,19 +60,19 @@ class FeishuNotificationPlugin(NotificationPlugin):
 
         Returns the PM's Feishu user_id on success, empty string on failure.
         """
-        pm_user_id = await self._get_pm_user_id(project_id)
-        if pm_user_id is None:
+        pm_feishu_id = await self._get_pm_feishu_id(project_id)
+        if pm_feishu_id is None:
             logger.warning("notification.pm_not_found", project_id=project_id)
             return ""
 
         try:
-            await self._feishu.send_text(pm_user_id, message)
+            await self._feishu.send_text(pm_feishu_id, message)
             logger.info(
                 "notification.pm_notified",
                 project_id=project_id,
-                user_id=pm_user_id,
+                feishu_user_id=pm_feishu_id,
             )
-            return pm_user_id
+            return pm_feishu_id
         except Exception as exc:
             logger.error(
                 "notification.send_failed",

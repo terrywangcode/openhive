@@ -28,13 +28,16 @@ class HiveSettings(BaseSettings):
     feishu_app_id: str = Field(default="", alias="FEISHU_APP_ID")
     feishu_app_secret: str = Field(default="", alias="FEISHU_APP_SECRET")
     feishu_verification_token: str = Field(default="", alias="FEISHU_VERIFICATION_TOKEN")
+    feishu_encrypt_key: str = Field(default="", alias="FEISHU_ENCRYPT_KEY")
 
     # Hive runtime
     hive_workspace: Path = Field(default=Path("/data/hive"), alias="HIVE_WORKSPACE")
     hive_max_active_agents: int = Field(default=20, alias="HIVE_MAX_ACTIVE_AGENTS")
     hive_agent_idle_timeout: int = Field(default=900, alias="HIVE_AGENT_IDLE_TIMEOUT")
 
-    # Bootstrap
+    # Bootstrap admin (created on first boot if not exists)
+    hive_admin_username: str = Field(default="admin", alias="HIVE_ADMIN_USERNAME")
+    hive_admin_password: str = Field(default="", alias="HIVE_ADMIN_PASSWORD")
     hive_admin_feishu_user_id: str = Field(default="", alias="HIVE_ADMIN_FEISHU_USER_ID")
 
     # Dashboard

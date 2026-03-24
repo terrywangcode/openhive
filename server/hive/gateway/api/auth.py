@@ -1,6 +1,6 @@
 """Authentication API endpoints for Dashboard.
 
-Handles Feishu OAuth 2.0 login flow and session management.
+Handles username/password login and session management.
 """
 
 from __future__ import annotations
@@ -8,11 +8,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Response
-from packages.shared.api_types import CurrentUser
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
+from packages.shared.api_types import CurrentUser, LoginRequest
 from sqlalchemy import select
 
-from hive.db.models import Project
+from hive.db.models import PlatformAuthorizedUser, Project
+from hive.gateway.middleware import encode_session_token
+from hive.gateway.password import verify_password
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,16 +24,56 @@ logger = structlog.get_logger("hive.gateway.api.auth")
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
+_SESSION_COOKIE_MAX_AGE = 7 * 24 * 3600  # 7 days
 
-# Dependency injection placeholders (will be set by app.py)
+
+# Dependency injection placeholders (will be set by app.py / main.py)
 async def get_current_user():
     """Get current authenticated user from session."""
     raise NotImplementedError("Must be overridden by app.py")
 
 
-async def get_db_session() -> AsyncSession:
+async def get_db_session():
     """Get database session."""
     raise NotImplementedError("Must be overridden by app.py")
+
+
+def get_dashboard_secret() -> str:
+    """Get the dashboard session secret."""
+    raise NotImplementedError("Must be overridden by main.py")
+
+
+@router.post("/login")
+async def login(
+    body: LoginRequest,
+    session: AsyncSession = Depends(get_db_session),
+    secret: str = Depends(get_dashboard_secret),
+):
+    """Authenticate with username and password, set session cookie."""
+    result = await session.execute(
+        select(PlatformAuthorizedUser).where(
+            PlatformAuthorizedUser.username == body.username,
+        )
+    )
+    db_user = result.scalar_one_or_none()
+
+    if db_user is None or not verify_password(body.password, db_user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    token = encode_session_token(db_user.username, db_user.role, secret)
+
+    response = JSONResponse({"message": "Login successful"})
+    response.set_cookie(
+        "session_token",
+        token,
+        httponly=True,
+        secure=False,
+        samesite="lax",
+        max_age=_SESSION_COOKIE_MAX_AGE,
+    )
+
+    logger.info("auth.login_success", username=db_user.username, role=db_user.role)
+    return response
 
 
 @router.get("/me", response_model=CurrentUser)
@@ -39,7 +82,7 @@ async def get_current_user_info(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get current authenticated user information."""
-    user_id = current_user["feishu_user_id"]
+    user_id = current_user["user_id"]
     role = current_user["role"]
 
     # Get projects accessible to this user
@@ -47,7 +90,7 @@ async def get_current_user_info(
         stmt = select(Project.id).where(Project.status == "active")
     else:
         stmt = select(Project.id).where(
-            Project.pm_feishu_user_id == user_id,
+            Project.pm_user_id == user_id,
             Project.status == "active",
         )
 
@@ -55,35 +98,15 @@ async def get_current_user_info(
     project_ids = [row[0] for row in result.all()]
 
     return CurrentUser(
-        feishu_user_id=user_id,
+        username=user_id,
         role=role,
         projects=project_ids,
     )
 
 
-@router.get("/feishu/callback")
-async def feishu_oauth_callback(
-    code: str,
-    response: Response,
-    session: AsyncSession = Depends(get_db_session),
-):
-    """Handle Feishu OAuth 2.0 callback.
-
-    Exchange authorization code for access token, verify user is authorized,
-    and create session cookie.
-    """
-    # TODO: Implement Feishu OAuth flow
-    # 1. Exchange code for access token
-    # 2. Get user info from Feishu API
-    # 3. Verify user is in platform_authorized_users
-    # 4. Create session token and set HttpOnly cookie
-    # 5. Redirect to dashboard
-
-    raise HTTPException(status_code=501, detail="OAuth flow not yet implemented")
-
-
 @router.post("/logout")
-async def logout(response: Response):
+async def logout():
     """Log out current user by clearing session cookie."""
+    response = JSONResponse({"message": "Logged out successfully"})
     response.delete_cookie("session_token", httponly=True, secure=True, samesite="lax")
-    return {"message": "Logged out successfully"}
+    return response

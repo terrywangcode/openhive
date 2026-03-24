@@ -16,9 +16,11 @@ from hive.gateway.api.admin import (
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _make_user(feishu_user_id: str = "ou_pm1", role: str = "pm"):
+def _make_user(username: str = "ou_pm1", role: str = "pm"):
     u = MagicMock()
-    u.feishu_user_id = feishu_user_id
+    u.username = username
+    u.name = None
+    u.feishu_user_id = None
     u.role = role
     u.invited_by = None
     u.created_at = datetime(2026, 1, 1)
@@ -59,7 +61,7 @@ def _build_app(role: str = "admin") -> tuple[FastAPI, AsyncMock]:
     app = FastAPI()
     app.include_router(router)
     session = AsyncMock()
-    user = {"feishu_user_id": "ou_admin", "role": role}
+    user = {"user_id": "ou_admin", "role": role}
     app.dependency_overrides[get_current_user] = lambda: user
     app.dependency_overrides[get_db_session] = _async_gen(session)
     return app, session
@@ -91,7 +93,7 @@ def test_add_user_rejects_non_admin():
     client = TestClient(app)
     resp = client.post(
         "/api/admin/users",
-        json={"feishu_user_id": "ou_new", "role": "pm"},
+        json={"username": "ou_new", "password": "secret123", "role": "pm"},
     )
     assert resp.status_code == 403
 
@@ -111,7 +113,7 @@ def test_list_users_returns_authorized_users():
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 1
-    assert data[0]["feishu_user_id"] == "ou_pm1"
+    assert data[0]["username"] == "ou_pm1"
     assert data[0]["role"] == "pm"
 
 
@@ -145,21 +147,21 @@ def test_add_user_success():
     client = TestClient(app)
     resp = client.post(
         "/api/admin/users",
-        json={"feishu_user_id": "ou_new", "role": "pm"},
+        json={"username": "ou_new", "password": "secret123", "role": "pm"},
     )
     assert resp.status_code == 200
 
 
 def test_add_user_conflict_when_already_exists():
     """Adding an existing user returns 400."""
-    existing = _make_user(feishu_user_id="ou_existing")
+    existing = _make_user(username="ou_existing")
     app, session = _build_app(role="admin")
     session.execute.return_value = _scalar_result([existing])
 
     client = TestClient(app)
     resp = client.post(
         "/api/admin/users",
-        json={"feishu_user_id": "ou_existing", "role": "pm"},
+        json={"username": "ou_existing", "password": "secret123", "role": "pm"},
     )
     assert resp.status_code == 400
 
@@ -251,8 +253,8 @@ def test_list_invite_codes_used_status():
 
 def test_list_users_multiple_roles():
     """List includes both PM and admin users."""
-    pm = _make_user(feishu_user_id="ou_pm1", role="pm")
-    admin_user = _make_user(feishu_user_id="ou_admin1", role="admin")
+    pm = _make_user(username="ou_pm1", role="pm")
+    admin_user = _make_user(username="ou_admin1", role="admin")
 
     app, session = _build_app(role="admin")
     session.execute.return_value = _scalar_result([pm, admin_user])

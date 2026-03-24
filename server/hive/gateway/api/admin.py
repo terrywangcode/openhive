@@ -19,6 +19,7 @@ from packages.shared.api_types import (
 from sqlalchemy import select
 
 from hive.db.models import InviteCode, PlatformAuthorizedUser
+from hive.gateway.password import hash_password
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,8 +59,10 @@ async def list_users(
 
     return [
         AuthorizedUser(
-            feishu_user_id=user.feishu_user_id,
+            username=user.username,
+            name=user.name,
             role=user.role,
+            feishu_user_id=user.feishu_user_id,
             invited_by=user.invited_by,
             created_at=user.created_at,
         )
@@ -73,32 +76,35 @@ async def add_user(
     admin: dict = Depends(require_admin),
     session: AsyncSession = Depends(get_db_session),
 ):
-    """Add a new authorized user."""
+    """Add a new authorized user with username and password."""
     # Check if user already exists
     stmt = select(PlatformAuthorizedUser).where(
-        PlatformAuthorizedUser.feishu_user_id == request.feishu_user_id
+        PlatformAuthorizedUser.username == request.username
     )
     result = await session.execute(stmt)
     existing = result.scalars().first()
 
     if existing:
-        raise HTTPException(status_code=400, detail="User already authorized")
+        raise HTTPException(status_code=400, detail="Username already exists")
 
     # Create new user
     user = PlatformAuthorizedUser(
-        feishu_user_id=request.feishu_user_id,
+        username=request.username,
+        password_hash=hash_password(request.password),
         role=request.role,
-        invited_by=admin["feishu_user_id"],
+        invited_by=admin["user_id"],
     )
     session.add(user)
     await session.commit()
-    await session.refresh(user)  # reload server-side defaults (created_at)
+    await session.refresh(user)
 
-    logger.info("admin.user_added", user_id=request.feishu_user_id, role=request.role)
+    logger.info("admin.user_added", username=request.username, role=request.role)
 
     return AuthorizedUser(
-        feishu_user_id=user.feishu_user_id,
+        username=user.username,
+        name=user.name,
         role=user.role,
+        feishu_user_id=user.feishu_user_id,
         invited_by=user.invited_by,
         created_at=user.created_at,
     )
@@ -138,21 +144,17 @@ async def create_invite_code(
     """Generate a new invite code."""
     import secrets
 
-    # Generate random code
     code = secrets.token_urlsafe(16)[:12].upper()
-
-    # Calculate expiration
     expires_at = datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=request.expires_in_hours)
 
-    # Create invite code
     invite = InviteCode(
         code=code,
-        created_by=admin["feishu_user_id"],
+        created_by=admin["user_id"],
         expires_at=expires_at,
     )
     session.add(invite)
     await session.commit()
-    await session.refresh(invite)  # reload server-side defaults
+    await session.refresh(invite)
 
     logger.info("admin.invite_code_created", code=code, expires_at=expires_at)
 

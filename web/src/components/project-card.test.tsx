@@ -8,7 +8,7 @@ const baseProject: ProjectSummary = {
   project_id: "proj-abc",
   project_name: "Xiaomi Auto",
   status: "active",
-  pm_feishu_user_id: "user-1",
+  pm_user_id: "user-1",
   keeper_status: "active",
   scout_count: 3,
   forager_status: "running",
