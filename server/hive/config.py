@@ -37,6 +37,12 @@ class HiveSettings(BaseSettings):
     # Bootstrap
     hive_admin_feishu_user_id: str = Field(default="", alias="HIVE_ADMIN_FEISHU_USER_ID")
 
+    # Dashboard
+    dashboard_session_secret: str = Field(
+        default="change-me-in-production",
+        alias="DASHBOARD_SESSION_SECRET",
+    )
+
     model_config = {
         "populate_by_name": True,
         "extra": "ignore",

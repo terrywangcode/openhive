@@ -1,0 +1,114 @@
+/**
+ * Gateway API client for OpenHive Dashboard.
+ *
+ * Provides type-safe access to all backend endpoints with unified
+ * error handling and cookie-based authentication.
+ *
+ * All components must use these functions — no raw fetch() in components.
+ */
+
+import type {
+  AddUserRequest,
+  AuthorizedUser,
+  ChangeRecord,
+  CreateInviteCodeRequest,
+  CurrentUser,
+  FeedbackRecord,
+  InviteCodeInfo,
+  MetricsData,
+  ProjectDetail,
+  ProjectSummary,
+} from "@/types/api";
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
+  const url = `${API_BASE_URL}${endpoint}`;
+  const response = await fetch(url, {
+    ...options,
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...options?.headers,
+    },
+  });
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => response.statusText);
+    throw new ApiError(response.status, text);
+  }
+
+  return response.json() as Promise<T>;
+}
+
+// ============================================================================
+// Projects API
+// ============================================================================
+
+export const projectsApi = {
+  list: (): Promise<ProjectSummary[]> =>
+    request("/api/projects/"),
+
+  get: (id: string): Promise<ProjectDetail> =>
+    request(`/api/projects/${id}`),
+
+  getMetrics: (id: string, metricName = "negative_count", days = 7): Promise<MetricsData> =>
+    request(`/api/projects/${id}/metrics?metric_name=${metricName}&days=${days}`),
+
+  getChanges: (id: string, limit = 50, offset = 0): Promise<ChangeRecord[]> =>
+    request(
+      `/api/projects/${id}/changes?limit=${String(limit)}&offset=${String(offset)}`,
+    ),
+
+  getFeedback: (id: string, status?: string, limit = 50): Promise<FeedbackRecord[]> => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (status) params.set("status", status);
+    return request(`/api/projects/${id}/feedback?${params.toString()}`);
+  },
+};
+
+// ============================================================================
+// Admin API
+// ============================================================================
+
+export const adminApi = {
+  listUsers: (): Promise<AuthorizedUser[]> =>
+    request("/api/admin/users"),
+
+  addUser: (data: AddUserRequest): Promise<AuthorizedUser> =>
+    request("/api/admin/users", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  listInviteCodes: (): Promise<InviteCodeInfo[]> =>
+    request("/api/admin/invite-codes"),
+
+  createInviteCode: (data: CreateInviteCodeRequest): Promise<InviteCodeInfo> =>
+    request("/api/admin/invite-codes", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+};
+
+// ============================================================================
+// Auth API
+// ============================================================================
+
+export const authApi = {
+  me: (): Promise<CurrentUser> =>
+    request("/api/auth/me"),
+
+  logout: (): Promise<{ message: string }> =>
+    request("/api/auth/logout", { method: "POST" }),
+};

@@ -1,0 +1,48 @@
+# Lessons Learned
+
+> Claude Code reads this file every session. When you hit a non-obvious problem
+> and find the fix, add it here so future sessions don't repeat the same mistake.
+>
+> **Format**: pattern-oriented, not timeline. Group by category.
+> **Rule**: only add entries confirmed by actual code/test — no speculation.
+
+---
+
+## Environment & Toolchain
+
+- **Python runtime**: 3.14 (`/usr/local/bin/python3.14`) is the test runner; 3.12 is not installed on this machine.
+- **Package manager**: `uv` (not pip). Run from `server/` dir. `uv sync --all-extras` installs deps; `uv run <cmd>` runs in venv.
+- **PyPI mirror**: PyPI unreachable directly — `server/uv.toml` sets Tsinghua mirror.
+- **Env file location**: `.env` at repo root. `HiveSettings` searches `(".env", "../.env")`.
+- **DB_PASSWORD clash**: `.env` has `DB_PASSWORD` for docker-compose only. Pydantic Settings would choke on it — `extra="ignore"` in `HiveSettings` prevents the error.
+- **Postgres**: `docker compose up -d postgres` (uses `DB_PASSWORD` from `.env`).
+- **Dev server**: `make run` → `cd server && uv run uvicorn hive.main:app --reload --port 8080`
+
+## Library Gotchas
+
+- **SQLAlchemy `metadata` conflict**: never name a column `metadata` — it clashes with `Base.metadata`. Use `extra` instead (see `FeedbackQueue.extra`).
+- **Pydantic v2 immutability**: never mutate a model after construction. Use `model_copy(update=...)`.
+- **pytest-asyncio**: requires `asyncio_mode = "auto"` in `pyproject.toml` and `@pytest.mark.asyncio` on async tests.
+- **APScheduler**: `AsyncIOScheduler` must be started after the event loop is running, not at import time.
+
+## Patterns That Failed → What Worked
+
+- **session_factory**: returning a raw session caused context leak → return an **async context manager** instead. Applied in `auth.py`, `bot.py`, `router.py`.
+- **`Optional[X]`**: project convention is `X | None` — pyright and ruff both prefer the union syntax.
+- **Agent infinite loop**: `agent.run()` without a turn limit would loop forever on tool-call chains → added `MAX_TURNS` guard that raises `HiveError` after the limit.
+- **Mocking internal code**: early tests mocked internal functions → violated "only mock external I/O" rule. Refactored to mock only LLM/Feishu/DB boundaries.
+
+## Week 5 — Dashboard API
+
+- **packages.shared importable**: `packages/shared/api_types.py` is outside `server/` — add repo root to sys.path via `server/conftest.py` (`sys.path.insert(0, str(Path(__file__).parent.parent))`).
+- **TYPE_CHECKING + response_model**: FastAPI `response_model=SomeType` needs the type at module load time. If the type is in `TYPE_CHECKING`, it raises `NameError`. Always import Pydantic models at module level in API router files.
+- **Eager __init__.py imports**: adding `from hive.gateway.api import admin, auth, projects` in `__init__.py` forces all three modules to load together, surfacing import-time errors immediately. Remove eager imports from `__init__.py`; import modules explicitly where needed.
+- **AsyncMock.add() pitfall**: `session.add()` in SQLAlchemy is sync. `AsyncMock()` auto-mocks `.add` as async, creating an unawaited coroutine warning. Fix: `session.add = MagicMock()`.
+- **server_default not set in tests**: after `session.add(obj); await session.commit()`, columns with `server_default=func.now()` remain `None` in ORM objects. Fix: add `await session.refresh(obj)` in production code, then mock `session.refresh` as `async def _refresh(obj): obj.created_at = datetime(...)` in tests.
+- **DB field names vs API names**: `Agent.role` (not `agent_type`), `Group.id`/`Group.name` (not `group_id`/`group_name`), `FeedbackQueue.processed` bool (not `status` enum), `AgentChange` has no `applied_at`. Always verify actual model columns before writing API layer code.
+
+## Architecture Traps
+
+- **Business terms in Core**: easy to accidentally add sentiment/negative/feedback-type enums in `hive/` code. Litmus test: "Would this logic apply to an e-commerce scenario?" If no → it belongs in `plugins/` or `skills/`.
+- **Bare dict crossing boundaries**: tempting to return `{"status": "ok"}` from tools → always use a typed dataclass or Pydantic model.
+- **Direct LocalAgentPool import**: upper-layer code must only use the `AgentPool` abstract type. Caught this in gateway/router.py during Week 1 review.

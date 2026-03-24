@@ -1,6 +1,7 @@
-"""FastAPI application — Feishu webhook endpoint + health check.
+"""FastAPI application — Feishu webhook endpoint + Dashboard API + health check.
 
-All Feishu events arrive here via HTTP POST /webhook/feishu.
+All Feishu events arrive via POST /webhook/feishu.
+Dashboard API endpoints are mounted under /api/.
 """
 
 from __future__ import annotations
@@ -38,9 +39,34 @@ def create_app(
     Returns:
         A configured FastAPI application ready for uvicorn.
     """
+    from hive.config import get_settings
+    from hive.gateway.api import admin as admin_api
+    from hive.gateway.api import auth as auth_api
+    from hive.gateway.api import projects as projects_api
+    from hive.gateway.middleware import make_get_current_user, make_get_db_session
     from hive.gateway.router import route_message
 
+    settings = get_settings()
     app = FastAPI(title="Hive Gateway", version="0.1.0")
+
+    # --- Dashboard API dependency implementations ---
+    get_current_user = make_get_current_user(settings.dashboard_session_secret)
+    get_db_session = make_get_db_session(session_factory)
+
+    # Override the placeholder dependencies in each API router module
+    app.dependency_overrides[projects_api.get_current_user] = get_current_user
+    app.dependency_overrides[projects_api.get_db_session] = get_db_session
+    app.dependency_overrides[admin_api.get_current_user] = get_current_user
+    app.dependency_overrides[admin_api.get_db_session] = get_db_session
+    app.dependency_overrides[auth_api.get_current_user] = get_current_user
+    app.dependency_overrides[auth_api.get_db_session] = get_db_session
+
+    # Register Dashboard API routers
+    app.include_router(projects_api.router)
+    app.include_router(admin_api.router)
+    app.include_router(auth_api.router)
+
+    # --- Core endpoints ---
 
     @app.get("/healthz")
     async def health() -> dict:

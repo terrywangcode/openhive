@@ -1,0 +1,271 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { adminApi, ApiError } from "@/lib/api";
+import type { AddUserRequest } from "@/types/api";
+
+export default function AdminPage() {
+  return (
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-10">
+      <h1 className="text-2xl font-bold text-gray-900">Admin</h1>
+      <UsersSection />
+      <InviteCodesSection />
+    </div>
+  );
+}
+
+// ============================================================================
+// Users Section
+// ============================================================================
+
+function UsersSection() {
+  const queryClient = useQueryClient();
+  const [formData, setFormData] = useState<AddUserRequest>({
+    feishu_user_id: "",
+    role: "pm",
+  });
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const { data: users, isPending, error } = useQuery({
+    queryKey: ["admin", "users"],
+    queryFn: () => adminApi.listUsers(),
+  });
+
+  const addUser = useMutation({
+    mutationFn: (data: AddUserRequest) => adminApi.addUser(data),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      setFormData({ feishu_user_id: "", role: "pm" });
+      setFormError(null);
+    },
+    onError: (err) => {
+      setFormError(err instanceof ApiError ? err.message : "Failed to add user");
+    },
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.feishu_user_id.trim()) return;
+    addUser.mutate(formData);
+  };
+
+  return (
+    <section>
+      <h2 className="text-lg font-semibold text-gray-900 mb-4">Authorized Users</h2>
+
+      {/* Add user form */}
+      <form
+        onSubmit={handleSubmit}
+        className="flex gap-3 mb-6 p-4 bg-gray-50 rounded-lg border"
+      >
+        <input
+          type="text"
+          placeholder="Feishu user ID (e.g. ou_xxxxx)"
+          value={formData.feishu_user_id}
+          onChange={(e) =>
+            setFormData((prev) => ({ ...prev, feishu_user_id: e.target.value }))
+          }
+          className="flex-1 border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        />
+        <select
+          value={formData.role}
+          onChange={(e) =>
+            setFormData((prev) => ({
+              ...prev,
+              role: e.target.value as "pm" | "admin",
+            }))
+          }
+          className="border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          <option value="pm">PM</option>
+          <option value="admin">Admin</option>
+        </select>
+        <button
+          type="submit"
+          disabled={addUser.isPending}
+          className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 disabled:opacity-60 transition-colors"
+        >
+          {addUser.isPending ? "Adding…" : "Add User"}
+        </button>
+      </form>
+
+      {formError && (
+        <div className="mb-4 px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">
+          {formError}
+        </div>
+      )}
+
+      {/* Users table */}
+      {isPending ? (
+        <div className="text-gray-500 text-sm">Loading users…</div>
+      ) : error ? (
+        <div className="text-red-600 text-sm">
+          Failed to load users. Admin access required.
+        </div>
+      ) : users.length === 0 ? (
+        <div className="text-gray-500 text-sm">No authorized users.</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm bg-white border rounded-lg overflow-hidden">
+            <thead className="bg-gray-50 border-b">
+              <tr>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">User ID</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Role</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Invited by</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Added</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {users.map((user) => (
+                <tr key={user.feishu_user_id} className="hover:bg-gray-50">
+                  <td className="px-4 py-3 font-mono text-xs">{user.feishu_user_id}</td>
+                  <td className="px-4 py-3">
+                    <RoleBadge role={user.role} />
+                  </td>
+                  <td className="px-4 py-3 text-gray-600 font-mono text-xs">
+                    {user.invited_by ?? <span className="text-gray-400">—</span>}
+                  </td>
+                  <td className="px-4 py-3 text-gray-500">
+                    {new Date(user.created_at).toLocaleDateString()}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ============================================================================
+// Invite Codes Section
+// ============================================================================
+
+function InviteCodesSection() {
+  const queryClient = useQueryClient();
+  const [expiresHours, setExpiresHours] = useState(72);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  const { data: codes, isPending, error } = useQuery({
+    queryKey: ["admin", "invite-codes"],
+    queryFn: () => adminApi.listInviteCodes(),
+  });
+
+  const createCode = useMutation({
+    mutationFn: () => adminApi.createInviteCode({ expires_in_hours: expiresHours }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["admin", "invite-codes"] });
+      setCreateError(null);
+    },
+    onError: (err) => {
+      setCreateError(
+        err instanceof ApiError ? err.message : "Failed to create invite code",
+      );
+    },
+  });
+
+  return (
+    <section>
+      <h2 className="text-lg font-semibold text-gray-900 mb-4">Invite Codes</h2>
+
+      {/* Generate form */}
+      <div className="flex gap-3 mb-6 p-4 bg-gray-50 rounded-lg border">
+        <select
+          value={expiresHours}
+          onChange={(e) => setExpiresHours(Number(e.target.value))}
+          className="border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          <option value={24}>24 hours</option>
+          <option value={72}>72 hours</option>
+          <option value={168}>7 days</option>
+        </select>
+        <button
+          onClick={() => createCode.mutate()}
+          disabled={createCode.isPending}
+          className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 disabled:opacity-60 transition-colors"
+        >
+          {createCode.isPending ? "Generating…" : "Generate Code"}
+        </button>
+      </div>
+
+      {createError && (
+        <div className="mb-4 px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">
+          {createError}
+        </div>
+      )}
+
+      {/* Codes table */}
+      {isPending ? (
+        <div className="text-gray-500 text-sm">Loading codes…</div>
+      ) : error ? (
+        <div className="text-red-600 text-sm">Failed to load invite codes.</div>
+      ) : !codes || codes.length === 0 ? (
+        <div className="text-gray-500 text-sm">No invite codes yet.</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm bg-white border rounded-lg overflow-hidden">
+            <thead className="bg-gray-50 border-b">
+              <tr>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Code</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Status</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Expires</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Used by</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {codes.map((code) => (
+                <tr key={code.code} className="hover:bg-gray-50">
+                  <td className="px-4 py-3 font-mono font-bold tracking-wider">
+                    {code.code}
+                  </td>
+                  <td className="px-4 py-3">
+                    <InviteStatusBadge status={code.status} />
+                  </td>
+                  <td className="px-4 py-3 text-gray-600">
+                    {new Date(code.expires_at).toLocaleString()}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-xs text-gray-600">
+                    {code.used_by ?? <span className="text-gray-400">—</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ============================================================================
+// Small components
+// ============================================================================
+
+function RoleBadge({ role }: { role: "pm" | "admin" }) {
+  return (
+    <span
+      className={`px-2 py-0.5 rounded text-xs font-medium ${
+        role === "admin"
+          ? "bg-purple-100 text-purple-800"
+          : "bg-blue-100 text-blue-800"
+      }`}
+    >
+      {role.toUpperCase()}
+    </span>
+  );
+}
+
+function InviteStatusBadge({ status }: { status: "active" | "used" | "expired" }) {
+  const colors = {
+    active: "bg-green-100 text-green-800",
+    used: "bg-gray-100 text-gray-600",
+    expired: "bg-red-100 text-red-700",
+  };
+  return (
+    <span className={`px-2 py-0.5 rounded text-xs font-medium ${colors[status]}`}>
+      {status}
+    </span>
+  );
+}

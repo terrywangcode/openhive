@@ -1,0 +1,266 @@
+"""Tests for Dashboard admin API endpoints."""
+
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, MagicMock
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from hive.gateway.api.admin import (
+    get_current_user,
+    get_db_session,
+    router,
+)
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _make_user(feishu_user_id: str = "ou_pm1", role: str = "pm"):
+    u = MagicMock()
+    u.feishu_user_id = feishu_user_id
+    u.role = role
+    u.invited_by = None
+    u.created_at = datetime(2026, 1, 1)
+    return u
+
+
+def _make_invite_code(
+    code: str = "TESTCODE1234",
+    created_by: str = "ou_admin",
+    expires_at: datetime | None = None,
+):
+    c = MagicMock()
+    c.code = code
+    c.created_by = created_by
+    c.used_by = None
+    c.used_at = None
+    c.expires_at = expires_at or (datetime.now(UTC).replace(tzinfo=None) + timedelta(days=3))
+    c.created_at = datetime(2026, 1, 1)
+    return c
+
+
+def _scalar_result(items: list):
+    result = MagicMock()
+    scalars = MagicMock()
+    scalars.all.return_value = items
+    scalars.first.return_value = items[0] if items else None
+    result.scalars.return_value = scalars
+    return result
+
+
+def _async_gen(session):
+    async def dep():
+        yield session
+    return dep
+
+
+def _build_app(role: str = "admin") -> tuple[FastAPI, AsyncMock]:
+    app = FastAPI()
+    app.include_router(router)
+    session = AsyncMock()
+    user = {"feishu_user_id": "ou_admin", "role": role}
+    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    return app, session
+
+
+# ---------------------------------------------------------------------------
+# Authorization enforcement
+# ---------------------------------------------------------------------------
+
+def test_list_users_rejects_non_admin():
+    """Non-admin user gets 403."""
+    app, session = _build_app(role="pm")
+    client = TestClient(app)
+    resp = client.get("/api/admin/users")
+    assert resp.status_code == 403
+
+
+def test_list_invite_codes_rejects_non_admin():
+    """Non-admin user gets 403 on invite codes endpoint."""
+    app, session = _build_app(role="pm")
+    client = TestClient(app)
+    resp = client.get("/api/admin/invite-codes")
+    assert resp.status_code == 403
+
+
+def test_add_user_rejects_non_admin():
+    """Non-admin user gets 403 when trying to add a user."""
+    app, session = _build_app(role="pm")
+    client = TestClient(app)
+    resp = client.post(
+        "/api/admin/users",
+        json={"feishu_user_id": "ou_new", "role": "pm"},
+    )
+    assert resp.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# list_users
+# ---------------------------------------------------------------------------
+
+def test_list_users_returns_authorized_users():
+    """Admin gets list of all authorized users."""
+    user = _make_user()
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([user])
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/users")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["feishu_user_id"] == "ou_pm1"
+    assert data[0]["role"] == "pm"
+
+
+def test_list_users_empty_when_no_users():
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([])
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/users")
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+# ---------------------------------------------------------------------------
+# add_user
+# ---------------------------------------------------------------------------
+
+def test_add_user_success():
+    """Admin can add a new user."""
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([])
+    session.commit = AsyncMock()
+    session.add = MagicMock()  # add() is synchronous in SQLAlchemy
+
+    # session.refresh simulates DB reloading server-side defaults (created_at)
+    async def _refresh(obj):
+        obj.created_at = datetime(2026, 1, 1)
+
+    session.refresh = _refresh
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/admin/users",
+        json={"feishu_user_id": "ou_new", "role": "pm"},
+    )
+    assert resp.status_code == 200
+
+
+def test_add_user_conflict_when_already_exists():
+    """Adding an existing user returns 400."""
+    existing = _make_user(feishu_user_id="ou_existing")
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([existing])
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/admin/users",
+        json={"feishu_user_id": "ou_existing", "role": "pm"},
+    )
+    assert resp.status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# list_invite_codes
+# ---------------------------------------------------------------------------
+
+def test_list_invite_codes_returns_active_code():
+    """Admin sees active invite codes."""
+    code = _make_invite_code()
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([code])
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/invite-codes")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["status"] == "active"
+    assert data[0]["code"] == "TESTCODE1234"
+
+
+def test_list_invite_codes_expired_status():
+    """Expired codes show status='expired'."""
+    code = _make_invite_code(
+        expires_at=datetime(2020, 1, 1)  # past date
+    )
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([code])
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/invite-codes")
+    assert resp.status_code == 200
+    assert resp.json()[0]["status"] == "expired"
+
+
+# ---------------------------------------------------------------------------
+# create_invite_code
+# ---------------------------------------------------------------------------
+
+def test_create_invite_code_success():
+    """Admin can generate a new invite code."""
+    app, session = _build_app(role="admin")
+    session.commit = AsyncMock()
+    session.add = MagicMock()  # add() is synchronous in SQLAlchemy
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/admin/invite-codes",
+        json={"expires_in_hours": 72},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "active"
+    assert data["created_by"] == "ou_admin"
+
+
+def test_create_invite_code_validates_expires_hours():
+    """expires_in_hours must be >= 1."""
+    app, session = _build_app(role="admin")
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/admin/invite-codes",
+        json={"expires_in_hours": 0},
+    )
+    assert resp.status_code == 422
+
+
+def test_list_invite_codes_used_status():
+    """Used codes (used_by is set) show status='used' regardless of expiry."""
+    code = _make_invite_code(
+        expires_at=datetime(2020, 1, 1)  # expired, but used_by overrides
+    )
+    code.used_by = "ou_user123"
+    code.used_at = datetime(2025, 6, 1)
+
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([code])
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/invite-codes")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data[0]["status"] == "used"
+    assert data[0]["used_by"] == "ou_user123"
+
+
+def test_list_users_multiple_roles():
+    """List includes both PM and admin users."""
+    pm = _make_user(feishu_user_id="ou_pm1", role="pm")
+    admin_user = _make_user(feishu_user_id="ou_admin1", role="admin")
+
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([pm, admin_user])
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/users")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 2
+    roles = {u["role"] for u in data}
+    assert roles == {"pm", "admin"}

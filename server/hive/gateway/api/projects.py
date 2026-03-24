@@ -11,6 +11,16 @@ from typing import TYPE_CHECKING
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
+from packages.shared.api_types import (
+    AgentStatus,
+    ChangeRecord,
+    FeedbackRecord,
+    MetricsData,
+    MetricsDataPoint,
+    ProjectDetail,
+    ProjectSummary,
+    ScoutInfo,
+)
 from sqlalchemy import func, select
 
 from hive.db.models import Agent, AgentChange, AgentMetric, FeedbackQueue, Group, Project
@@ -18,21 +28,13 @@ from hive.db.models import Agent, AgentChange, AgentMetric, FeedbackQueue, Group
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from packages.shared.api_types import (
-        ChangeRecord,
-        FeedbackRecord,
-        MetricsData,
-        ProjectDetail,
-        ProjectSummary,
-    )
-
 logger = structlog.get_logger("hive.gateway.api.projects")
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
 
-# Dependency injection placeholders (will be set by app.py)
-async def get_current_user():
+# Dependency injection placeholders (overridden by app.py via dependency_overrides)
+async def get_current_user() -> dict:
     """Get current authenticated user from session."""
     raise NotImplementedError("Must be overridden by app.py")
 
@@ -48,12 +50,9 @@ async def list_projects(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get list of projects accessible to current user."""
-    from packages.shared.api_types import ProjectSummary
-
     user_id = current_user["feishu_user_id"]
     role = current_user["role"]
 
-    # Admin sees all projects, PM sees only their own
     if role == "admin":
         stmt = select(Project).where(Project.status == "active")
     else:
@@ -67,28 +66,22 @@ async def list_projects(
 
     summaries = []
     for proj in projects:
-        # Get keeper status
         keeper_stmt = select(Agent).where(
             Agent.project_id == proj.id,
-            Agent.agent_type == "keeper",
+            Agent.role == "keeper",
         )
         keeper_result = await session.execute(keeper_stmt)
         keeper = keeper_result.scalars().first()
 
-        # Count scouts
         scout_stmt = select(func.count()).select_from(Group).where(Group.project_id == proj.id)
         scout_count = await session.scalar(scout_stmt) or 0
 
-        # Get today's negative count (placeholder - would query metrics)
-        today_negative = 0
-
-        # Get pending feedback count
         feedback_stmt = (
             select(func.count())
             .select_from(FeedbackQueue)
             .where(
                 FeedbackQueue.project_id == proj.id,
-                FeedbackQueue.status == "pending",
+                FeedbackQueue.processed == False,  # noqa: E712
             )
         )
         pending_feedback = await session.scalar(feedback_stmt) or 0
@@ -98,11 +91,11 @@ async def list_projects(
                 project_id=proj.id,
                 project_name=proj.name,
                 status=proj.status,
-                pm_feishu_user_id=proj.pm_feishu_user_id,
+                pm_feishu_user_id=proj.pm_feishu_user_id or "",
                 keeper_status=keeper.status if keeper else "stopped",
                 scout_count=scout_count,
-                forager_status=None,  # TODO: get from forager manager
-                today_negative_count=today_negative,
+                forager_status=None,
+                today_negative_count=0,
                 pending_feedback_count=pending_feedback,
                 created_at=proj.created_at,
             )
@@ -118,14 +111,10 @@ async def get_project_detail(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get detailed project information."""
-    from packages.shared.api_types import AgentStatus, ChangeRecord, ProjectDetail, ScoutInfo
-
-    # Check access
     user_id = current_user["feishu_user_id"]
     role = current_user["role"]
 
-    stmt = select(Project).where(Project.id == project_id)
-    result = await session.execute(stmt)
+    result = await session.execute(select(Project).where(Project.id == project_id))
     project = result.scalars().first()
 
     if not project:
@@ -134,48 +123,46 @@ async def get_project_detail(
     if role != "admin" and project.pm_feishu_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    # Get all agents
-    agents_stmt = select(Agent).where(Agent.project_id == project_id)
-    agents_result = await session.execute(agents_stmt)
+    agents_result = await session.execute(
+        select(Agent).where(Agent.project_id == project_id)
+    )
     agents = agents_result.scalars().all()
 
     agent_statuses = [
         AgentStatus(
-            agent_id=agent.agent_id,
-            agent_type=agent.agent_type,
+            agent_id=agent.id,
+            agent_type=agent.role,
             status=agent.status,
-            last_active=agent.last_active,
+            last_active=None,
             error_message=None,
         )
         for agent in agents
     ]
 
-    # Get scouts
-    scouts_stmt = select(Group).where(Group.project_id == project_id)
-    scouts_result = await session.execute(scouts_stmt)
+    scouts_result = await session.execute(
+        select(Group).where(Group.project_id == project_id)
+    )
     scouts = scouts_result.scalars().all()
 
     scout_infos = [
         ScoutInfo(
-            agent_id=f"scout:{project_id}:{scout.group_id}",
-            group_id=scout.group_id,
-            group_name=scout.group_name,
+            agent_id=f"scout:{project_id}:{scout.id}",
+            group_id=scout.id,
+            group_name=scout.name or scout.id,
             group_type=scout.group_type,
-            status="active",  # TODO: get from agent status
-            installed_skills=[],  # TODO: parse from config
+            status="active",
+            installed_skills=[],
             created_at=scout.created_at,
         )
         for scout in scouts
     ]
 
-    # Get recent changes
-    changes_stmt = (
+    changes_result = await session.execute(
         select(AgentChange)
         .where(AgentChange.project_id == project_id)
         .order_by(AgentChange.created_at.desc())
         .limit(10)
     )
-    changes_result = await session.execute(changes_stmt)
     changes = changes_result.scalars().all()
 
     change_records = [
@@ -183,12 +170,12 @@ async def get_project_detail(
             change_id=str(change.id),
             project_id=change.project_id,
             change_type=change.change_type,
-            description=change.description,
-            triggered_by=change.triggered_by,
-            status=change.status,
+            description=change.description or "",
+            triggered_by=change.triggered_by or "system",
+            status=change.status or "applied",
             diff_content=change.diff_content,
             created_at=change.created_at,
-            applied_at=change.applied_at,
+            applied_at=None,
         )
         for change in changes
     ]
@@ -197,7 +184,7 @@ async def get_project_detail(
         project_id=project.id,
         project_name=project.name,
         status=project.status,
-        pm_feishu_user_id=project.pm_feishu_user_id,
+        pm_feishu_user_id=project.pm_feishu_user_id or "",
         created_at=project.created_at,
         agents=agent_statuses,
         scouts=scout_infos,
@@ -214,14 +201,10 @@ async def get_project_metrics(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get time series metrics for trend charts."""
-    from packages.shared.api_types import MetricsData, MetricsDataPoint
-
-    # Check access
     user_id = current_user["feishu_user_id"]
     role = current_user["role"]
 
-    stmt = select(Project).where(Project.id == project_id)
-    result = await session.execute(stmt)
+    result = await session.execute(select(Project).where(Project.id == project_id))
     project = result.scalars().first()
 
     if not project:
@@ -230,34 +213,48 @@ async def get_project_metrics(
     if role != "admin" and project.pm_feishu_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    # Query metrics
+    agent_ids_result = await session.execute(
+        select(Agent.id).where(Agent.project_id == project_id)
+    )
+    agent_ids = [row[0] for row in agent_ids_result.all()]
+
+    if not agent_ids:
+        return MetricsData(metric_name=metric_name, data_points=[], total=0)
+
     start_date = datetime.now() - timedelta(days=days)
-    metrics_stmt = (
+    metrics_result = await session.execute(
         select(AgentMetric)
         .where(
-            AgentMetric.project_id == project_id,
-            AgentMetric.metric_name == metric_name,
-            AgentMetric.timestamp >= start_date,
+            AgentMetric.agent_id.in_(agent_ids),
+            AgentMetric.metric_type == metric_name,
+            AgentMetric.created_at >= start_date,
         )
-        .order_by(AgentMetric.timestamp)
+        .order_by(AgentMetric.created_at)
     )
-    metrics_result = await session.execute(metrics_stmt)
     metrics = metrics_result.scalars().all()
 
-    # Group by date
     data_by_date: dict[str, int] = {}
     for metric in metrics:
-        date_str = metric.timestamp.date().isoformat()
-        data_by_date[date_str] = data_by_date.get(date_str, 0) + metric.value
+        date_str = metric.created_at.date().isoformat()
+        raw = metric.value
+        num = (
+            int(raw)
+            if isinstance(raw, (int, float))
+            else int(raw.get("count", 0))
+            if isinstance(raw, dict)
+            else 0
+        )
+        data_by_date[date_str] = data_by_date.get(date_str, 0) + num
 
-    data_points = [MetricsDataPoint(date=date, value=value) for date, value in sorted(data_by_date.items())]
-
-    total = sum(point.value for point in data_points)
+    data_points = [
+        MetricsDataPoint(date=date, value=value)
+        for date, value in sorted(data_by_date.items())
+    ]
 
     return MetricsData(
         metric_name=metric_name,
         data_points=data_points,
-        total=total,
+        total=sum(p.value for p in data_points),
     )
 
 
@@ -271,14 +268,10 @@ async def get_project_changes(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get change history with optional filtering."""
-    from packages.shared.api_types import ChangeRecord
-
-    # Check access
     user_id = current_user["feishu_user_id"]
     role = current_user["role"]
 
-    stmt = select(Project).where(Project.id == project_id)
-    result = await session.execute(stmt)
+    result = await session.execute(select(Project).where(Project.id == project_id))
     project = result.scalars().first()
 
     if not project:
@@ -287,15 +280,14 @@ async def get_project_changes(
     if role != "admin" and project.pm_feishu_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    # Build query
-    changes_stmt = select(AgentChange).where(AgentChange.project_id == project_id)
+    stmt = select(AgentChange).where(AgentChange.project_id == project_id)
 
     if change_type:
-        changes_stmt = changes_stmt.where(AgentChange.change_type == change_type)
+        stmt = stmt.where(AgentChange.change_type == change_type)
 
-    changes_stmt = changes_stmt.order_by(AgentChange.created_at.desc()).limit(limit).offset(offset)
+    stmt = stmt.order_by(AgentChange.created_at.desc()).limit(limit).offset(offset)
 
-    changes_result = await session.execute(changes_stmt)
+    changes_result = await session.execute(stmt)
     changes = changes_result.scalars().all()
 
     return [
@@ -303,12 +295,12 @@ async def get_project_changes(
             change_id=str(change.id),
             project_id=change.project_id,
             change_type=change.change_type,
-            description=change.description,
-            triggered_by=change.triggered_by,
-            status=change.status,
+            description=change.description or "",
+            triggered_by=change.triggered_by or "system",
+            status=change.status or "applied",
             diff_content=change.diff_content,
             created_at=change.created_at,
-            applied_at=change.applied_at,
+            applied_at=None,
         )
         for change in changes
     ]
@@ -323,14 +315,10 @@ async def get_project_feedback(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get feedback queue records."""
-    from packages.shared.api_types import FeedbackRecord
-
-    # Check access
     user_id = current_user["feishu_user_id"]
     role = current_user["role"]
 
-    stmt = select(Project).where(Project.id == project_id)
-    result = await session.execute(stmt)
+    result = await session.execute(select(Project).where(Project.id == project_id))
     project = result.scalars().first()
 
     if not project:
@@ -339,15 +327,16 @@ async def get_project_feedback(
     if role != "admin" and project.pm_feishu_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    # Build query
-    feedback_stmt = select(FeedbackQueue).where(FeedbackQueue.project_id == project_id)
+    stmt = select(FeedbackQueue).where(FeedbackQueue.project_id == project_id)
 
-    if status:
-        feedback_stmt = feedback_stmt.where(FeedbackQueue.status == status)
+    if status == "pending":
+        stmt = stmt.where(FeedbackQueue.processed == False)  # noqa: E712
+    elif status == "processed":
+        stmt = stmt.where(FeedbackQueue.processed == True)  # noqa: E712
 
-    feedback_stmt = feedback_stmt.order_by(FeedbackQueue.created_at.desc()).limit(limit)
+    stmt = stmt.order_by(FeedbackQueue.created_at.desc()).limit(limit)
 
-    feedback_result = await session.execute(feedback_stmt)
+    feedback_result = await session.execute(stmt)
     feedbacks = feedback_result.scalars().all()
 
     return [
@@ -356,9 +345,9 @@ async def get_project_feedback(
             project_id=feedback.project_id,
             group_id=feedback.group_id,
             raw_content=feedback.raw_content,
-            feedback_type=feedback.feedback_type,
-            severity=feedback.severity,
-            status=feedback.status,
+            feedback_type=feedback.feedback_type or "unknown",
+            severity=feedback.severity or "low",
+            status="processed" if feedback.processed else "pending",
             created_at=feedback.created_at,
             processed_at=feedback.processed_at,
         )

@@ -1,0 +1,138 @@
+/**
+ * Shared API type definitions for OpenHive Dashboard.
+ *
+ * These TypeScript types mirror the Pydantic models in api_types.py.
+ * When api_types.py changes, update this file in the same PR.
+ */
+
+// ============================================================================
+// Project Types
+// ============================================================================
+
+export interface AgentStatus {
+  agent_id: string;
+  agent_type: "keeper" | "scout" | "forager";
+  status: "active" | "idle" | "error" | "stopped";
+  last_active: string | null;
+  error_message: string | null;
+}
+
+export interface ProjectSummary {
+  project_id: string;
+  project_name: string;
+  status: "active" | "paused" | "archived";
+  pm_feishu_user_id: string;
+  keeper_status: "active" | "idle" | "error" | "stopped";
+  scout_count: number;
+  forager_status: "running" | "stopped" | "error" | null;
+  today_negative_count: number;
+  pending_feedback_count: number;
+  created_at: string;
+}
+
+export interface ScoutInfo {
+  agent_id: string;
+  group_id: string;
+  group_name: string;
+  group_type: "internal" | "client";
+  status: "active" | "idle" | "error";
+  installed_skills: string[];
+  created_at: string;
+}
+
+export interface ProjectDetail {
+  project_id: string;
+  project_name: string;
+  status: "active" | "paused" | "archived";
+  pm_feishu_user_id: string;
+  created_at: string;
+  agents: AgentStatus[];
+  scouts: ScoutInfo[];
+  recent_changes: ChangeRecord[];
+}
+
+// ============================================================================
+// Metrics Types
+// ============================================================================
+
+export interface MetricsDataPoint {
+  date: string; // ISO date string (YYYY-MM-DD)
+  value: number;
+}
+
+export interface MetricsData {
+  metric_name: string;
+  data_points: MetricsDataPoint[];
+  total: number;
+}
+
+// ============================================================================
+// Change / Audit Types
+// ============================================================================
+
+export interface ChangeRecord {
+  change_id: string;
+  project_id: string;
+  change_type: "config_update" | "skill_install" | "forager_deploy" | "manual";
+  description: string;
+  triggered_by: "keeper" | "pm" | "system";
+  status: "pending" | "approved" | "rejected" | "applied";
+  diff_content: string | null;
+  created_at: string;
+  applied_at: string | null;
+}
+
+// ============================================================================
+// Feedback Types
+// ============================================================================
+
+export interface FeedbackRecord {
+  feedback_id: string;
+  project_id: string;
+  group_id: string;
+  raw_content: string;
+  feedback_type: string;
+  severity: "low" | "medium" | "high";
+  status: "pending" | "processed" | "ignored";
+  created_at: string;
+  processed_at: string | null;
+}
+
+// ============================================================================
+// Admin Types
+// ============================================================================
+
+export interface AuthorizedUser {
+  feishu_user_id: string;
+  role: "pm" | "admin";
+  invited_by: string | null;
+  created_at: string;
+}
+
+export interface InviteCodeInfo {
+  code: string;
+  created_by: string;
+  used_by: string | null;
+  used_at: string | null;
+  expires_at: string;
+  status: "active" | "used" | "expired";
+}
+
+export interface AddUserRequest {
+  feishu_user_id: string;
+  role: "pm" | "admin";
+}
+
+export interface CreateInviteCodeRequest {
+  expires_in_hours: number;
+}
+
+// ============================================================================
+// Auth Types
+// ============================================================================
+
+export interface CurrentUser {
+  feishu_user_id: string;
+  role: "pm" | "admin";
+  projects: string[];
+}

@@ -9,7 +9,7 @@ test:
 
 lint:
 	cd server && uv run ruff check hive/ tests/
-	cd web && npx next lint
+	cd web && npx eslint src/
 
 format:
 	cd server && uv run ruff format hive/ tests/

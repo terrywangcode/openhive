@@ -21,8 +21,9 @@ Week 1–4: focus on `server/`. Week 5+: start `web/`.
 4. `internal-docs/config-security-deploy.md` — Config, security, deployment (part 4)
 5. `internal-docs/agent-loop-design.md` — Agent loop implementation details
 6. `internal-docs/requirements-background.md` — Business context and pain points
-7. `internal-docs/ui-ux-design.md` — Feishu interaction spec, Dashboard design (read at Week 5)
-8. `internal-docs/scaffold-design.md` — Scaffold design reference
+7. `internal-docs/iteration-roadmap.md` — Post-MVP iteration plan (v1.1 → v2.0 → v3.0)
+8. `internal-docs/ui-ux-design.md` — Feishu interaction spec, Dashboard design (read at Week 5)
+9. `internal-docs/scaffold-design.md` — Scaffold design reference
 
 ## Language Rules
 
@@ -262,7 +263,15 @@ Before outputting any code, verify:
 
 ## Development Order
 Follow `internal-docs/dev-plan.md` Section 21 (Week by Week plan) strictly.
-Currently at Week 1. Report completion of each file for review.
+Currently at Week 5. Report completion of each file for review.
+
+## LESSONS.md — Institutional Memory
+Maintain `LESSONS.md` at repo root. When you encounter a non-obvious problem
+and confirm the fix, add a one-liner under the appropriate category.
+- **Do add**: environment quirks, library gotchas, patterns that failed → what worked
+- **Don't add**: obvious things, speculative fixes, session-specific notes
+- **Format**: `- **<keyword>**: <problem> → <solution>` (one line, grep-friendly)
+- Read this file at the start of every task to avoid repeating past mistakes.
 
 ## When You Are Unsure
 **Verify in code. Do not guess.** If you cannot verify a claim by reading actual source, say so.

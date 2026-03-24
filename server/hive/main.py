@@ -168,28 +168,23 @@ def _mount_routes(app: FastAPI, **deps) -> None:
 
     from fastapi import Header, HTTPException, Request, Response
 
+    from hive.config import get_settings
+    from hive.gateway.api import admin, projects
+    from hive.gateway.api import auth as auth_api
+    from hive.gateway.middleware import make_get_current_user, make_get_db_session
     from hive.gateway.router import route_message
 
-    # Mount Dashboard API routes
-    from hive.gateway.api import admin, auth as auth_api, projects
+    settings = get_settings()
+    get_current_user_dep = make_get_current_user(settings.dashboard_session_secret)
+    get_db_session_dep = make_get_db_session(session_factory)
 
-    # Override dependency injection for API routes
-    async def get_current_user_override():
-        # TODO: Implement session-based auth (read from HttpOnly cookie)
-        # For now, return a stub that raises 401
-        raise HTTPException(status_code=401, detail="Authentication required")
-
-    async def get_db_session_override():
-        async with session_factory() as session:
-            yield session
-
-    # Replace placeholder dependencies
-    projects.get_current_user = get_current_user_override
-    projects.get_db_session = get_db_session_override
-    admin.get_current_user = get_current_user_override
-    admin.get_db_session = get_db_session_override
-    auth_api.get_current_user = get_current_user_override
-    auth_api.get_db_session = get_db_session_override
+    # Wire dependencies via FastAPI's dependency_overrides (correct approach)
+    app.dependency_overrides[projects.get_current_user] = get_current_user_dep
+    app.dependency_overrides[projects.get_db_session] = get_db_session_dep
+    app.dependency_overrides[admin.get_current_user] = get_current_user_dep
+    app.dependency_overrides[admin.get_db_session] = get_db_session_dep
+    app.dependency_overrides[auth_api.get_current_user] = get_current_user_dep
+    app.dependency_overrides[auth_api.get_db_session] = get_db_session_dep
 
     # Include API routers
     app.include_router(projects.router)

@@ -10,19 +10,18 @@ from typing import TYPE_CHECKING
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
+from packages.shared.api_types import (
+    AddUserRequest,
+    AuthorizedUser,
+    CreateInviteCodeRequest,
+    InviteCodeInfo,
+)
 from sqlalchemy import select
 
 from hive.db.models import InviteCode, PlatformAuthorizedUser
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
-
-    from packages.shared.api_types import (
-        AddUserRequest,
-        AuthorizedUser,
-        CreateInviteCodeRequest,
-        InviteCodeInfo,
-    )
 
 logger = structlog.get_logger("hive.gateway.api.admin")
 
@@ -53,8 +52,6 @@ async def list_users(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get list of all authorized users."""
-    from packages.shared.api_types import AuthorizedUser
-
     stmt = select(PlatformAuthorizedUser).order_by(PlatformAuthorizedUser.created_at.desc())
     result = await session.execute(stmt)
     users = result.scalars().all()
@@ -77,8 +74,6 @@ async def add_user(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Add a new authorized user."""
-    from packages.shared.api_types import AuthorizedUser
-
     # Check if user already exists
     stmt = select(PlatformAuthorizedUser).where(
         PlatformAuthorizedUser.feishu_user_id == request.feishu_user_id
@@ -97,6 +92,7 @@ async def add_user(
     )
     session.add(user)
     await session.commit()
+    await session.refresh(user)  # reload server-side defaults (created_at)
 
     logger.info("admin.user_added", user_id=request.feishu_user_id, role=request.role)
 
@@ -114,8 +110,6 @@ async def list_invite_codes(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get list of all invite codes."""
-    from packages.shared.api_types import InviteCodeInfo
-
     stmt = select(InviteCode).order_by(InviteCode.created_at.desc())
     result = await session.execute(stmt)
     codes = result.scalars().all()
@@ -144,8 +138,6 @@ async def create_invite_code(
     """Generate a new invite code."""
     import secrets
 
-    from packages.shared.api_types import InviteCodeInfo
-
     # Generate random code
     code = secrets.token_urlsafe(16)[:12].upper()
 
@@ -160,6 +152,7 @@ async def create_invite_code(
     )
     session.add(invite)
     await session.commit()
+    await session.refresh(invite)  # reload server-side defaults
 
     logger.info("admin.invite_code_created", code=code, expires_at=expires_at)
 

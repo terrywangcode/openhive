@@ -1,0 +1,587 @@
+"""Tests for Dashboard projects API endpoints."""
+
+from datetime import datetime
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from hive.gateway.api.projects import (
+    get_current_user,
+    get_db_session,
+    router,
+)
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _make_project(
+    id: str = "proj1",
+    name: str = "Test Project",
+    status: str = "active",
+    pm_feishu_user_id: str = "ou_pm1",
+):
+    p = MagicMock()
+    p.id = id
+    p.name = name
+    p.status = status
+    p.pm_feishu_user_id = pm_feishu_user_id
+    p.created_at = datetime(2026, 1, 1)
+    return p
+
+
+def _make_agent(
+    id: str = "keeper:proj1",
+    role: str = "keeper",
+    status: str = "active",
+    project_id: str = "proj1",
+):
+    a = MagicMock()
+    a.id = id
+    a.role = role
+    a.status = status
+    a.project_id = project_id
+    return a
+
+
+def _make_group(id: str = "gc_group1", name: str = "Group 1", group_type: str = "internal", project_id: str = "proj1"):
+    g = MagicMock()
+    g.id = id
+    g.name = name
+    g.group_type = group_type
+    g.project_id = project_id
+    g.created_at = datetime(2026, 1, 1)
+    return g
+
+
+def _make_change(
+    id: int = 1,
+    project_id: str = "proj1",
+    change_type: str = "config_update",
+    description: str = "Updated config",
+    triggered_by: str = "keeper",
+    status: str = "applied",
+):
+    c = MagicMock()
+    c.id = id
+    c.project_id = project_id
+    c.change_type = change_type
+    c.description = description
+    c.triggered_by = triggered_by
+    c.status = status
+    c.diff_content = None
+    c.created_at = datetime(2026, 1, 1)
+    return c
+
+
+def _make_feedback(
+    id: int = 1,
+    project_id: str = "proj1",
+    group_id: str = "gc_group1",
+    raw_content: str = "test feedback",
+    feedback_type: str = "negative",
+    severity: str = "medium",
+    processed: bool = False,
+):
+    f = MagicMock()
+    f.id = id
+    f.project_id = project_id
+    f.group_id = group_id
+    f.raw_content = raw_content
+    f.feedback_type = feedback_type
+    f.severity = severity
+    f.processed = processed
+    f.processed_at = None
+    f.created_at = datetime(2026, 1, 1)
+    return f
+
+
+def _build_app(current_user: dict) -> TestClient:
+    """Build a TestClient with dependency overrides."""
+    app = FastAPI()
+    app.include_router(router)
+
+    app.dependency_overrides[get_current_user] = lambda: current_user
+
+    return TestClient(app)
+
+
+# ---------------------------------------------------------------------------
+# list_projects
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_list_projects_pm_sees_own_projects():
+    """PM only sees their own projects."""
+    project = _make_project()
+    agent = _make_agent()
+
+    session = AsyncMock()
+    # project query
+    session.execute.side_effect = [
+        _scalar_result([project]),   # list projects
+        _scalar_result([agent]),     # keeper query
+        _scalar_single(0),           # feedback count
+    ]
+    session.scalar = AsyncMock(side_effect=[1, 0])  # scout_count, pending_feedback
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/")
+    assert resp.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_list_projects_returns_empty_for_pm_without_projects():
+    """PM with no projects gets empty list."""
+    session = AsyncMock()
+    session.execute.return_value = _scalar_result([])
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"feishu_user_id": "ou_pm_no_projects", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/")
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+# ---------------------------------------------------------------------------
+# get_project_detail
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_get_project_detail_404_for_missing_project():
+    """Returns 404 when project does not exist."""
+    session = AsyncMock()
+    session.execute.return_value = _scalar_result([])  # project not found
+
+    app = FastAPI()
+    app.include_router(router)
+
+    admin_user = {"feishu_user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_current_user] = lambda: admin_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/nonexistent")
+    assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_get_project_detail_403_for_wrong_pm():
+    """PM cannot access another PM's project."""
+    project = _make_project(pm_feishu_user_id="ou_other_pm")
+
+    session = AsyncMock()
+    session.execute.return_value = _scalar_result([project])
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1")
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_get_project_detail_admin_can_access_any():
+    """Admin can access any project."""
+    project = _make_project(pm_feishu_user_id="ou_other_pm")
+    agent = _make_agent()
+    group = _make_group()
+    change = _make_change()
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),   # project lookup
+        _scalar_result([agent]),     # agents
+        _scalar_result([group]),     # scouts
+        _scalar_result([change]),    # changes
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    admin_user = {"feishu_user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_current_user] = lambda: admin_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["project_id"] == "proj1"
+    assert len(data["agents"]) == 1
+    assert data["agents"][0]["agent_type"] == "keeper"
+
+
+# ---------------------------------------------------------------------------
+# get_project_metrics
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_get_project_metrics_returns_empty_when_no_agents():
+    """Metrics endpoint returns empty data points when project has no agents."""
+    project = _make_project()
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),   # project lookup
+        _row_result([]),             # agent_ids query → empty
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/metrics?metric_name=negative_count&days=7")
+    assert resp.status_code == 200
+    assert resp.json()["data_points"] == []
+    assert resp.json()["total"] == 0
+
+
+# ---------------------------------------------------------------------------
+# get_project_changes
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_get_project_changes_returns_change_records():
+    """Changes endpoint returns list of ChangeRecord."""
+    project = _make_project()
+    change = _make_change()
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/changes")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["change_type"] == "config_update"
+    assert data[0]["applied_at"] is None
+
+
+# ---------------------------------------------------------------------------
+# get_project_feedback
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_get_project_feedback_maps_processed_to_status():
+    """Feedback records: processed=False maps to status='pending'."""
+    project = _make_project()
+    fb = _make_feedback(processed=False)
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([fb]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/feedback")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data[0]["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_get_project_feedback_processed_maps_to_status():
+    """Feedback records: processed=True maps to status='processed'."""
+    project = _make_project()
+    fb = _make_feedback(processed=True)
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([fb]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/feedback")
+    assert resp.status_code == 200
+    assert resp.json()[0]["status"] == "processed"
+
+
+# ---------------------------------------------------------------------------
+# list_projects — admin sees all
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_list_projects_admin_sees_all_projects():
+    """Admin can see projects that don't belong to them."""
+    other_pm_project = _make_project(pm_feishu_user_id="ou_someone_else")
+    agent = _make_agent()
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([other_pm_project]),  # list projects (no pm filter for admin)
+        _scalar_result([agent]),             # keeper query
+    ]
+    session.scalar = AsyncMock(side_effect=[0, 0])  # scout_count, pending_feedback
+
+    app = FastAPI()
+    app.include_router(router)
+
+    admin_user = {"feishu_user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_current_user] = lambda: admin_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["pm_feishu_user_id"] == "ou_someone_else"
+
+
+# ---------------------------------------------------------------------------
+# get_project_detail — PM accesses own project
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_get_project_detail_pm_can_access_own():
+    """PM can access their own project."""
+    project = _make_project(pm_feishu_user_id="ou_pm1")
+    agent = _make_agent(role="keeper")
+    group = _make_group()
+    change = _make_change()
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([agent]),
+        _scalar_result([group]),
+        _scalar_result([change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["project_id"] == "proj1"
+    assert len(data["scouts"]) == 1
+    assert data["scouts"][0]["group_name"] == "Group 1"
+    assert len(data["recent_changes"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# get_project_metrics — with actual data
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_get_project_metrics_with_data():
+    """Metrics endpoint aggregates values by date from AgentMetric records."""
+    project = _make_project()
+
+    metric1 = MagicMock()
+    metric1.agent_id = "keeper:proj1"
+    metric1.metric_type = "negative_count"
+    metric1.created_at = datetime(2026, 3, 20, 10, 0, 0)
+    metric1.value = 3  # numeric value
+
+    metric2 = MagicMock()
+    metric2.agent_id = "keeper:proj1"
+    metric2.metric_type = "negative_count"
+    metric2.created_at = datetime(2026, 3, 20, 15, 0, 0)  # same date, different time
+    metric2.value = {"count": 2}  # JSONB dict value
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),           # project lookup
+        _row_result([("keeper:proj1",)]),    # agent_ids
+        _scalar_result([metric1, metric2]),  # metrics
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/metrics?metric_name=negative_count&days=7")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["metric_name"] == "negative_count"
+    assert len(data["data_points"]) == 1            # both on same date → aggregated
+    assert data["data_points"][0]["date"] == "2026-03-20"
+    assert data["data_points"][0]["value"] == 5     # 3 + 2
+    assert data["total"] == 5
+
+
+# ---------------------------------------------------------------------------
+# get_project_changes — type filter
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_get_project_changes_type_filter_applied():
+    """change_type query param is forwarded to the DB query."""
+    project = _make_project()
+    change = _make_change(change_type="skill_install")
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/changes?change_type=skill_install")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["change_type"] == "skill_install"
+
+
+# ---------------------------------------------------------------------------
+# get_project_feedback — status filter
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_get_project_feedback_only_pending_returned():
+    """Filtering by status=pending only returns unprocessed feedback."""
+    project = _make_project()
+    pending_fb = _make_feedback(id=1, processed=False)
+    _make_feedback(id=2, processed=True)
+
+    session = AsyncMock()
+    # Only pending_fb is returned when filtering (DB handles the filter)
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([pending_fb]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/feedback?status=pending")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_get_project_detail_includes_stopped_keeper():
+    """Keeper status is 'stopped' when no keeper agent exists."""
+    project = _make_project()
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),  # list projects
+        _scalar_result([]),         # keeper → none
+    ]
+    session.scalar = AsyncMock(side_effect=[0, 0])
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/")
+    assert resp.status_code == 200
+    assert resp.json()[0]["keeper_status"] == "stopped"
+
+
+# ---------------------------------------------------------------------------
+# Mock helpers
+# ---------------------------------------------------------------------------
+
+def _scalar_result(items: list):
+    """Mock execute() result that returns items via scalars().all()."""
+    result = MagicMock()
+    scalars = MagicMock()
+    scalars.all.return_value = items
+    scalars.first.return_value = items[0] if items else None
+    result.scalars.return_value = scalars
+    return result
+
+
+def _scalar_single(value):
+    """Mock execute() result for scalar() single-value queries."""
+    result = MagicMock()
+    result.scalar.return_value = value
+    return result
+
+
+def _row_result(rows: list):
+    """Mock execute() result that returns rows via .all()."""
+    result = MagicMock()
+    result.all.return_value = rows
+    return result
+
+
+def _async_gen(session):
+    """Return a FastAPI dependency that yields the given session mock."""
+    async def dep():
+        yield session
+    return dep

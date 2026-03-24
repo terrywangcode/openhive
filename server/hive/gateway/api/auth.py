@@ -9,14 +9,13 @@ from typing import TYPE_CHECKING
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Response
+from packages.shared.api_types import CurrentUser
 from sqlalchemy import select
 
-from hive.db.models import PlatformAuthorizedUser, Project
+from hive.db.models import Project
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
-
-    from packages.shared.api_types import CurrentUser
 
 logger = structlog.get_logger("hive.gateway.api.auth")
 
@@ -40,8 +39,6 @@ async def get_current_user_info(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get current authenticated user information."""
-    from packages.shared.api_types import CurrentUser
-
     user_id = current_user["feishu_user_id"]
     role = current_user["role"]
 
