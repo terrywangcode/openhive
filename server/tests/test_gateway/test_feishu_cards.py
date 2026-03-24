@@ -1,6 +1,7 @@
-"""Tests for Feishu interactive card builders and card callback route."""
+"""Tests for Feishu interactive card builders, card handlers, and callback route."""
 
-from unittest.mock import MagicMock
+from datetime import datetime
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -191,6 +192,298 @@ def test_approval_card_change_type_labels():
         )
         content = card["elements"][0]["text"]["content"]
         assert expected_label in content, f"Expected '{expected_label}' for {change_type}"
+
+
+# ---------------------------------------------------------------------------
+# card_handlers — handle_mark_feedback
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_handle_mark_feedback_marks_rows_processed():
+    """handle_mark_feedback updates FeedbackQueue rows to processed=True."""
+    from hive.gateway.card_handlers import handle_mark_feedback
+
+    session = AsyncMock()
+    session.execute = AsyncMock()
+    session.commit = AsyncMock()
+
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def session_factory():
+        yield session
+
+    await handle_mark_feedback(
+        project_id="proj1",
+        feedback_ids=["10", "11"],
+        session_factory=session_factory,
+    )
+
+    assert session.execute.call_count == 2  # one UPDATE per feedback_id
+    session.commit.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_handle_mark_feedback_empty_list_commits_nothing():
+    """Empty feedback_ids list → no execute calls, still commits."""
+    from hive.gateway.card_handlers import handle_mark_feedback
+
+    session = AsyncMock()
+    session.execute = AsyncMock()
+    session.commit = AsyncMock()
+
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def session_factory():
+        yield session
+
+    await handle_mark_feedback(
+        project_id="proj1",
+        feedback_ids=[],
+        session_factory=session_factory,
+    )
+
+    session.execute.assert_not_called()
+    session.commit.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# card_handlers — handle_change_approval
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_handle_change_approval_approve():
+    """Approved change → status='approved', approved_by set."""
+    from hive.gateway.card_handlers import handle_change_approval
+
+    session = AsyncMock()
+    session.execute = AsyncMock()
+    session.commit = AsyncMock()
+
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def session_factory():
+        yield session
+
+    await handle_change_approval(
+        project_id="proj1",
+        change_id="42",
+        approved=True,
+        operator_id="ou_pm1",
+        pool=MagicMock(),
+        session_factory=session_factory,
+        workspace=None,
+    )
+
+    session.execute.assert_called_once()
+    session.commit.assert_called_once()
+    # Verify the UPDATE used status='approved'
+    call_args = session.execute.call_args[0][0]
+    compiled = str(call_args.compile(compile_kwargs={"literal_binds": True}))
+    assert "approved" in compiled
+
+
+@pytest.mark.asyncio
+async def test_handle_change_approval_reject():
+    """Rejected change → status='rejected'."""
+    from hive.gateway.card_handlers import handle_change_approval
+
+    session = AsyncMock()
+    session.execute = AsyncMock()
+    session.commit = AsyncMock()
+
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def session_factory():
+        yield session
+
+    await handle_change_approval(
+        project_id="proj1",
+        change_id="7",
+        approved=False,
+        operator_id="ou_pm1",
+        pool=MagicMock(),
+        session_factory=session_factory,
+        workspace=None,
+    )
+
+    session.execute.assert_called_once()
+    call_args = session.execute.call_args[0][0]
+    compiled = str(call_args.compile(compile_kwargs={"literal_binds": True}))
+    assert "rejected" in compiled
+
+
+# ---------------------------------------------------------------------------
+# feishu.py — send_card_message
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_send_card_message_posts_interactive_type():
+    """send_card_message sends msg_type=interactive with card JSON as content."""
+    import json
+
+    from hive.gateway.feishu import FeishuClient
+
+    client = FeishuClient(app_id="test_id", app_secret="test_secret")
+
+    posted_payloads = []
+
+    async def fake_post(url, *, params=None, headers=None, json=None):
+        posted_payloads.append({"url": url, "params": params, "json": json})
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.json.return_value = {"code": 0}
+        return resp
+
+    with patch.object(client, "_get_access_token", return_value="token_xyz"):
+        with patch("httpx.AsyncClient") as mock_http:
+            mock_http.return_value.__aenter__ = AsyncMock(return_value=MagicMock(post=AsyncMock(side_effect=fake_post)))
+            mock_http.return_value.__aexit__ = AsyncMock(return_value=False)
+
+            card = build_alert_card(
+                project_id="p1",
+                project_name="Test",
+                negative_count=3,
+                keywords=["k1"],
+                source_group="g1",
+                feedback_ids=["1"],
+            )
+            await client.send_card_message("chat_abc", card)
+
+    assert len(posted_payloads) == 1
+    body = posted_payloads[0]["json"]
+    assert body["msg_type"] == "interactive"
+    assert body["receive_id"] == "chat_abc"
+    parsed_card = json.loads(body["content"])
+    assert parsed_card["header"]["template"] == "red"
+
+
+# ---------------------------------------------------------------------------
+# projects.py changes endpoint — new filters
+# ---------------------------------------------------------------------------
+
+def _make_project_for_changes():
+    p = MagicMock()
+    p.id = "proj1"
+    p.name = "Test"
+    p.status = "active"
+    p.pm_feishu_user_id = "ou_pm1"
+    p.created_at = datetime(2026, 1, 1)
+    return p
+
+
+def _make_change_obj(change_type="config_update", triggered_by="keeper"):
+    c = MagicMock()
+    c.id = 1
+    c.project_id = "proj1"
+    c.change_type = change_type
+    c.description = "desc"
+    c.triggered_by = triggered_by
+    c.status = "applied"
+    c.diff_content = None
+    c.created_at = datetime(2026, 3, 1)
+    return c
+
+
+def _async_gen_changes(session):
+    async def dep():
+        yield session
+    return dep
+
+
+def _scalar_result_changes(items):
+    result = MagicMock()
+    scalars = MagicMock()
+    scalars.all.return_value = items
+    scalars.first.return_value = items[0] if items else None
+    result.scalars.return_value = scalars
+    return result
+
+
+def test_changes_endpoint_triggered_by_filter():
+    """triggered_by query param is accepted and forwarded."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from hive.gateway.api.projects import get_current_user, get_db_session, router
+
+    project = _make_project_for_changes()
+    change = _make_change_obj(triggered_by="pm")
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result_changes([project]),
+        _scalar_result_changes([change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen_changes(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/changes?triggered_by=pm")
+    assert resp.status_code == 200
+    assert resp.json()[0]["triggered_by"] == "pm"
+
+
+def test_changes_endpoint_date_range_filter():
+    """date_from and date_to query params are accepted."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from hive.gateway.api.projects import get_current_user, get_db_session, router
+
+    project = _make_project_for_changes()
+    change = _make_change_obj()
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result_changes([project]),
+        _scalar_result_changes([change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen_changes(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/changes?date_from=2026-01-01&date_to=2026-12-31")
+    assert resp.status_code == 200
+
+
+def test_changes_endpoint_combined_filters():
+    """All filters combined: change_type + triggered_by + date_from + date_to."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from hive.gateway.api.projects import get_current_user, get_db_session, router
+
+    project = _make_project_for_changes()
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result_changes([project]),
+        _scalar_result_changes([]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"feishu_user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen_changes(session)
+
+    client = TestClient(app)
+    resp = client.get(
+        "/api/projects/proj1/changes"
+        "?change_type=config_update&triggered_by=keeper"
+        "&date_from=2026-01-01&date_to=2026-03-31"
+    )
+    assert resp.status_code == 200
+    assert resp.json() == []
 
 
 # ---------------------------------------------------------------------------

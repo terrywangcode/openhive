@@ -22,7 +22,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 import structlog
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -173,8 +173,6 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     feishu_client = deps["feishu_client"]
     session_factory = deps["session_factory"]
     workspace = deps["workspace"]
-
-    from fastapi import Header, HTTPException, Request, Response
 
     from hive.config import get_settings
     from hive.gateway.api import admin, projects
