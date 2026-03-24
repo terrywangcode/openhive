@@ -34,7 +34,7 @@ Hive (platform gateway)
 ┌──────────────────── Hive Gateway (always on, LLM-free) ─────────────────────┐
 │  Feishu Webhook  →  Message Router  →  Auth Checker                         │
 │  Gateway Bot (project creation, no LLM)                                      │
-│  Credential Proxy  ·  APScheduler  ·  AgentPool                             │
+│  Card Callback  ·  Credential Proxy  ·  APScheduler  ·  AgentPool           │
 └──────────────────────────┬──────────────────────────────────────────────────┘
                            │  wake on demand
               ┌────────────┼────────────┐
@@ -49,6 +49,13 @@ Hive (platform gateway)
         │  pre-processor → classifier →       │
         │  router → handler → post-processor  │
         └─────────────────────────────────────┘
+
+┌──────────────────── Web Dashboard (Next.js) ────────────────────────────────┐
+│  /projects      — overview, keeper status, pending feedback counts           │
+│  /projects/[id] — detail: agents, trend chart, scouts, changes, feedback    │
+│  /audit         — full change history with inline diff viewer                │
+│  /admin         — user management, invite codes                              │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
 **Core design principles:**
@@ -65,15 +72,19 @@ Hive (platform gateway)
 
 - **Unified agent loop** — a single `HiveAgent` class handles all roles via `AgentConfig` injection
 - **Feishu (Lark) integration** — HMAC-verified webhook, message parsing, DM and group chat
+- **Interactive card notifications** — alert cards (negative spike), daily report cards, approval cards with action buttons
+- **Card callback route** — PM clicks "mark handled" / "approve" / "reject" directly inside Feishu
 - **Multi-turn project creation** — `GatewayBot` guides PMs through project setup without LLM
 - **Invite-code admission** — whitelist + one-time invite codes for PM onboarding
 - **Layered memory** — MEMORY.md + role files + time-decayed date logs + GLOBAL.md budget system
 - **Memory compaction** — LLM-powered MEMORY.md compression with automatic backup/restore
 - **Tool transparency** — critical Keeper operations auto-notify the PM before and after execution
-- **Config-driven scheduler** — cron schedules live in `config.yaml`; `HEARTBEAT.md` is editable without code changes
+- **Config-driven scheduler** — cron schedules live in `config.yaml`; `HEARTBEAT.md` is PM-editable without code changes
 - **Skill pipeline** — serial subprocess execution with `stage_results` chaining and timeout guards
-- **Feedback loop** — Scout writes to `feedback_queue` → Keeper analyses → `ChangeProposal` → PM approves
+- **Feedback loop** — Scout writes to `feedback_queue` → Keeper analyses → `ChangeProposal` → PM approves via card
 - **Docker Forager** — pipeline-skills run as Docker containers with drain-on-restart support
+- **Web Dashboard** — Next.js app with project overview, trend charts (ECharts), audit log with diff viewer, admin panel
+- **Dashboard auth** — HMAC-signed session cookies; no tokens stored in `localStorage`
 - **Multiple LLM providers** — Anthropic Claude, OpenAI, DeepSeek, Qwen, Ollama (OpenAI-compatible)
 
 ---
@@ -82,7 +93,7 @@ Hive (platform gateway)
 
 | Layer | Technology |
 |-------|-----------|
-| Language | Python 3.12+ |
+| Backend language | Python 3.12+ |
 | API server | FastAPI + uvicorn |
 | LLM | Anthropic Claude (Sonnet 4.6 / Haiku 4.5) |
 | Database | PostgreSQL 16 + asyncpg |
@@ -92,79 +103,95 @@ Hive (platform gateway)
 | Config | Pydantic Settings + YAML |
 | Logging | structlog |
 | Package manager | uv |
+| Frontend | Next.js 16 + React 19 + TypeScript |
+| UI styles | Tailwind CSS v4 |
+| Server state | TanStack Query v5 |
+| Charts | ECharts 6 |
+| Frontend tests | Vitest + Testing Library |
 
 ---
 
 ## Quick Start
 
+See **[docs/getting-started.md](docs/getting-started.md)** for the full setup guide with troubleshooting.
+
 ### Prerequisites
 
-- Python 3.12+
-- [uv](https://docs.astral.sh/uv/) package manager
-- Docker (for PostgreSQL and Forager pipelines)
-- A [Feishu Open Platform](https://open.feishu.cn) app (for production; not needed for local testing)
+- Python 3.12+, Node.js 18+
+- [uv](https://docs.astral.sh/uv/) (`pip install uv`)
+- Docker (PostgreSQL + Forager pipelines)
+- A [Feishu Open Platform](https://open.feishu.cn) app
 
-### 1. Clone and install
+### 1. Clone and configure
 
 ```bash
 git clone https://github.com/your-org/openhive.git
 cd openhive
-
-# Install server dependencies
-cd server
-uv sync --all-extras
+cp .env.example .env   # then edit with your values
 ```
 
-### 2. Configure environment
+Key `.env` variables:
 
-```bash
-# Copy the example .env to the repo root
-cp .env.example .env
-```
-
-Edit `.env` — at minimum set:
-
-```bash
-# Database (matches docker-compose.yml)
-DB_PASSWORD=hive
-DATABASE_URL=postgresql+asyncpg://hive:hive@localhost:5432/hive
-
-# LLM
+```dotenv
+DATABASE_URL=postgresql+asyncpg://hive:password@localhost:5432/hive
 ANTHROPIC_API_KEY=sk-ant-...
-
-# Feishu (leave as placeholders for local testing without Feishu)
 FEISHU_APP_ID=cli_xxx
 FEISHU_APP_SECRET=xxx
 FEISHU_VERIFICATION_TOKEN=xxx
+DASHBOARD_SESSION_SECRET=change-me-in-production
+HIVE_ADMIN_FEISHU_USER_ID=ou_your_feishu_id
 ```
 
-### 3. Start PostgreSQL
+### 2. Start PostgreSQL
 
 ```bash
 docker compose up -d postgres
 ```
 
-### 4. Run the server
+### 3. Install and migrate
 
 ```bash
-make run
-# → cd server && uv run uvicorn hive.main:app --reload --port 8080
+cd server && uv sync --all-extras && uv run alembic upgrade head
 ```
 
-Verify it's up:
+### 4. Run the backend
 
 ```bash
-curl http://localhost:8080/healthz
-# {"status":"ok"}
+make run        # starts http://localhost:8080
+curl http://localhost:8080/healthz   # {"status":"ok"}
 ```
 
-The server logs `main.db_ready` and `scheduler.started` on successful startup.
-
-### 5. Run tests
+### 5. Run the Dashboard
 
 ```bash
-make test
-# 283 tests, all passing
+cd web && npm install && npm run dev   # http://localhost:3000
+```
+
+API calls are proxied to `:8080` via Next.js rewrites — no CORS configuration needed in development.
+
+### 6. Generate a Dashboard session token (first login)
+
+```bash
+cd server
+python3 -c "
+import sys, os; sys.path.insert(0, '..')
+from hive.gateway.middleware import encode_session_token
+print(encode_session_token(
+    os.environ['HIVE_ADMIN_FEISHU_USER_ID'],
+    'admin',
+    os.environ.get('DASHBOARD_SESSION_SECRET', 'change-me-in-production')
+))
+"
+```
+
+Set the printed value as a `session_token` cookie in your browser, then open `http://localhost:3000`.
+
+### 7. Run tests
+
+```bash
+make test          # 332 backend unit tests (no server required)
+cd web && npm test # 41 frontend component tests
+make test-e2e      # API smoke tests (requires make run first)
 ```
 
 ---
@@ -187,24 +214,23 @@ openhive/
 │   │   │   ├── providers/        # Anthropic + OpenAI-compatible providers
 │   │   │   └── tools/            # ToolRegistry + Keeper/Scout tools
 │   │   ├── gateway/              # Platform gateway (LLM-free)
-│   │   │   ├── feishu.py         # Webhook verification + message parsing
+│   │   │   ├── feishu.py         # Webhook verification, message parsing, send_card_message()
+│   │   │   ├── feishu_cards.py   # Interactive card builders (alert, daily report, approval)
+│   │   │   ├── card_handlers.py  # Card button action handlers
+│   │   │   ├── middleware.py     # Dashboard session token encode/decode + FastAPI dependency
 │   │   │   ├── router.py         # Message routing
 │   │   │   ├── bot.py            # GatewayBot (project creation, no LLM)
 │   │   │   ├── auth.py           # AuthChecker (whitelist + invite codes)
 │   │   │   ├── scheduler.py      # Config-driven cron scheduler
-│   │   │   └── credential_proxy.py  # Per-agent credential access control
+│   │   │   ├── credential_proxy.py
+│   │   │   └── api/              # Dashboard REST API
+│   │   │       ├── projects.py   # GET /api/projects/{id}, metrics, changes, feedback
+│   │   │       ├── admin.py      # GET/POST /api/admin/users, invite-codes
+│   │   │       └── auth.py       # GET /api/auth/me, POST /api/auth/logout
 │   │   ├── pool/                 # Agent lifecycle management
 │   │   ├── plugins/              # Business-specific extensions
-│   │   │   ├── base.py           # EvolutionPlugin / DeploymentPlugin / NotificationPlugin ABCs
-│   │   │   ├── evolution/        # SentimentEvolutionPlugin
-│   │   │   ├── deployment/       # DockerDeploymentPlugin
-│   │   │   └── notification/     # FeishuNotificationPlugin
 │   │   ├── skills/               # Skill execution engine
-│   │   │   ├── registry.py       # SKILL.md loader
-│   │   │   └── pipeline.py       # Serial subprocess executor
 │   │   ├── forager/              # Pipeline engine
-│   │   │   ├── runner.py         # ForagerRunner (single pipeline execution)
-│   │   │   └── manager.py        # ForagerManager (history + status)
 │   │   ├── security/             # Content wrapping + credential resolution
 │   │   └── db/                   # ScopedDB + SQLAlchemy models + Alembic
 │   ├── skills/                   # Skill library (subprocess scripts)
@@ -214,9 +240,31 @@ openhive/
 │   │   ├── handlers/             # data-query-basic
 │   │   └── pipeline-skills/      # sentiment-classifier, alert-sender-feishu, report-generator-daily
 │   ├── projects/                 # Runtime project data (gitignored except config templates)
-│   │   ├── GLOBAL.md             # Cross-project knowledge loaded by all Keepers
-│   │   └── xiaomi_auto/          # Example project config
-│   └── tests/                    # 283 tests (pytest + pytest-asyncio)
+│   └── tests/                    # 332 unit tests (pytest + pytest-asyncio)
+├── web/
+│   └── src/
+│       ├── app/
+│       │   ├── projects/         # Project overview + detail pages
+│       │   ├── audit/            # Audit log page with diff viewer and filters
+│       │   └── admin/            # User + invite code management
+│       ├── components/
+│       │   ├── project-card.tsx  # Project summary card
+│       │   ├── agent-status.tsx  # Agent status badge + card
+│       │   ├── trend-chart.tsx   # ECharts line chart + range selector
+│       │   ├── change-diff.tsx   # Expandable inline diff viewer
+│       │   └── pagination.tsx    # Reusable pagination component
+│       ├── lib/
+│       │   ├── api.ts            # Typed API client (projectsApi, adminApi, authApi)
+│       │   └── providers.tsx     # TanStack QueryClientProvider wrapper
+│       └── types/
+│           └── api.ts            # TypeScript API types (synced with packages/shared/)
+├── packages/
+│   └── shared/
+│       ├── api_types.py          # Pydantic models — source of truth for API contract
+│       └── api_types.ts          # TypeScript types (manually synced with api_types.py)
+├── docs/
+│   ├── getting-started.md        # Full setup guide with troubleshooting
+│   └── e2e-test-checklist.md     # Manual end-to-end pipeline checklist
 ├── docker-compose.yml
 ├── Dockerfile.gateway
 ├── Makefile
@@ -264,8 +312,8 @@ Keeper wakes up → query_data (unprocessed feedback)
 SentimentEvolutionPlugin.on_feedback_event()
    → ChangeProposal list (miss rate, FP rate, high-severity)
    ↓
-Keeper notifies PM → PM approves via approve_change tool
-   ↓ git commit → Pipeline restart if needed
+Keeper sends approval card to PM → PM clicks Approve/Reject in Feishu
+   ↓ POST /webhook/feishu/card → handle_change_approval()
 ```
 
 ---
@@ -281,7 +329,6 @@ import json, sys
 def main():
     data = json.loads(sys.stdin.read())
     # data: {"message": str, "context": dict, "config": dict, "stage_results": dict}
-
     result = {"reply": f"Processed: {data['message']}", "error": None}
     print(json.dumps(result))
 
@@ -304,9 +351,9 @@ compatible_group_types:
 ---
 ```
 
-Install it into a Scout via Keeper:
+Install via Keeper:
 > PM: "Install my-skill into the internal group"
-> Keeper: ✅ Skill 'my-skill' installed into group oc_xxx.
+> Keeper: Skill 'my-skill' installed into group oc_xxx.
 
 ---
 
@@ -317,7 +364,6 @@ from hive.plugins.base import EvolutionPlugin, ChangeProposal
 
 class MyEvolutionPlugin(EvolutionPlugin):
     async def on_feedback_event(self, project_id, feedbacks):
-        # Analyse feedbacks, return proposals
         return [ChangeProposal(
             change_type="config_update",
             description="Adjust threshold",
@@ -343,9 +389,10 @@ class MyEvolutionPlugin(EvolutionPlugin):
 | `FEISHU_APP_ID` | Feishu app ID | — |
 | `FEISHU_APP_SECRET` | Feishu app secret | — |
 | `FEISHU_VERIFICATION_TOKEN` | Webhook verification token | — |
+| `DASHBOARD_SESSION_SECRET` | HMAC key for Dashboard session tokens | `change-me-in-production` |
 | `HIVE_WORKSPACE` | Project data directory | `/data/hive` |
 | `HIVE_MAX_ACTIVE_AGENTS` | Max concurrent agents | `20` |
-| `HIVE_ADMIN_FEISHU_USER_ID` | Bootstrap admin user | — |
+| `HIVE_ADMIN_FEISHU_USER_ID` | Bootstrap admin user Feishu ID | — |
 
 ### Project config (`projects/{id}/config.yaml`)
 
@@ -370,7 +417,7 @@ schedules:
     prompt: "Process the feedback queue."
   pipeline:
     cron: "0 * * * *"
-    run_forager: true             # triggers Forager before Keeper
+    run_forager: true
     prompt: "Check pipeline results."
 ```
 
@@ -379,14 +426,17 @@ schedules:
 ## Make Targets
 
 ```bash
-make run          # Start the server (hot-reload)
-make test         # Run all tests
-make lint         # ruff check
+make run          # Start the backend (hot-reload, :8080)
+make dev-web      # Start the Dashboard dev server (:3000)
+make test         # Backend unit tests (no server required)
+make test-e2e     # API smoke tests (requires make run first)
+make lint         # ruff (backend) + eslint (frontend)
 make format       # ruff format
 make migrate      # alembic upgrade head
 make db           # Start PostgreSQL via docker compose
 make db-stop      # Stop PostgreSQL
-make install      # uv sync --all-extras
+make install      # uv sync --all-extras + npm install
+make build-web    # Production build of the Dashboard
 ```
 
 ---
@@ -395,11 +445,12 @@ make install      # uv sync --all-extras
 
 | Phase | Status | Description |
 |-------|--------|-------------|
-| Week 1 | ✅ Done | Core runtime, Gateway, DB, Security |
-| Week 2 | ✅ Done | Keeper tools, Scheduler, Plugins |
-| Week 3 | ✅ Done | Scout tools, Skill engine, 6 skills |
-| Week 4 | ✅ Done | Forager pipeline, Feedback loop |
-| Week 5 | Planned | Web Dashboard (Next.js) |
+| Week 1 | Done | Core runtime, Gateway, DB, Security |
+| Week 2 | Done | Keeper tools, Scheduler, Plugins |
+| Week 3 | Done | Scout tools, Skill engine, 6 skills |
+| Week 4 | Done | Forager pipeline, Feedback loop |
+| Week 5 | Done | Web Dashboard — project overview, trend charts, admin |
+| Week 6 | Done | Feishu interactive cards, audit log, e2e test suite |
 | Phase 2 | Planned | Queen agent, Vector memory, K8s deployment |
 
 ---
