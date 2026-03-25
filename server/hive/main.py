@@ -165,15 +165,19 @@ async def _lifespan(app: FastAPI):
     )
 
     # Start Feishu WebSocket long connection for event receiving
-    _start_feishu_ws(
-        settings=settings,
-        pool=pool,
-        gateway_bot=gateway_bot,
-        auth=auth,
-        feishu_client=feishu_client,
-        session_factory=session_factory,
-        workspace=workspace,
-    )
+    # (skip if app_id is a placeholder — avoids noisy ExpiringCache GC errors)
+    if settings.feishu_app_id and "placeholder" not in settings.feishu_app_id:
+        _start_feishu_ws(
+            settings=settings,
+            pool=pool,
+            gateway_bot=gateway_bot,
+            auth=auth,
+            feishu_client=feishu_client,
+            session_factory=session_factory,
+            workspace=workspace,
+        )
+    else:
+        logger.info("main.global_feishu_ws_skipped", reason="placeholder credentials")
 
     # Start per-project Feishu WebSocket connections
     project_ws_manager = ProjectWSManager(

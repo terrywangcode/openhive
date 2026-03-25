@@ -56,10 +56,15 @@ class ProjectWSManager:
         workspace = self._workspace
         loop = self._loop
 
+        # Reuse a single FeishuClient per project to avoid ExpiringCache
+        # __del__ errors when short-lived clients are garbage collected.
+        from hive.gateway.feishu import FeishuClient
+
+        feishu = FeishuClient(app_id, app_secret)
+
         async def on_message(msg: FeishuMessage) -> None:
             from hive.agent.config import build_keeper_config
             from hive.config import load_project_config
-            from hive.gateway.feishu import FeishuClient
 
             project_config = load_project_config(project_id, workspace=workspace)
             config = build_keeper_config(project_id, project_config)
@@ -69,7 +74,6 @@ class ProjectWSManager:
                 try:
                     reply = await keeper.run(msg.text, sender=msg.sender_name)
                     if reply:
-                        feishu = FeishuClient(app_id, app_secret)
                         await feishu.send_text(msg.chat_id, reply)
                 except Exception as exc:
                     logger.error(
@@ -78,7 +82,6 @@ class ProjectWSManager:
                         error=str(exc),
                     )
                     try:
-                        feishu = FeishuClient(app_id, app_secret)
                         await feishu.send_text(
                             msg.chat_id,
                             f"Keeper encountered an error: {type(exc).__name__}. "
