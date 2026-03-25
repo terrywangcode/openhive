@@ -77,6 +77,9 @@ async def add_user(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Add a new authorized user with username and password."""
+    if request.role == "admin":
+        raise HTTPException(status_code=400, detail="Cannot create additional admin users")
+
     # Check if user already exists
     stmt = select(PlatformAuthorizedUser).where(
         PlatformAuthorizedUser.username == request.username

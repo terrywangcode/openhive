@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import type { AddUserRequest } from "@/types/api";
 
 export default function AdminPage() {
   const { user, isLoading } = useAuth();
@@ -40,11 +39,7 @@ export default function AdminPage() {
 
 function UsersSection() {
   const queryClient = useQueryClient();
-  const [formData, setFormData] = useState<AddUserRequest>({
-    username: "",
-    password: "",
-    role: "pm",
-  });
+  const [formData, setFormData] = useState({ username: "", password: "" });
   const [formError, setFormError] = useState<string | null>(null);
 
   const { data: users, isPending, error } = useQuery({
@@ -53,10 +48,10 @@ function UsersSection() {
   });
 
   const addUser = useMutation({
-    mutationFn: (data: AddUserRequest) => adminApi.addUser(data),
+    mutationFn: (data: { username: string; password: string; role: "pm" }) => adminApi.addUser(data),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
-      setFormData({ username: "", password: "", role: "pm" });
+      setFormData({ username: "", password: "" });
       setFormError(null);
     },
     onError: (err) => {
@@ -67,7 +62,7 @@ function UsersSection() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.username.trim() || !formData.password.trim()) return;
-    addUser.mutate(formData);
+    addUser.mutate({ ...formData, role: "pm" });
   };
 
   return (
@@ -97,19 +92,6 @@ function UsersSection() {
           }
           className="flex-1 border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
-        <select
-          value={formData.role}
-          onChange={(e) =>
-            setFormData((prev) => ({
-              ...prev,
-              role: e.target.value as "pm" | "admin",
-            }))
-          }
-          className="border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        >
-          <option value="pm">PM</option>
-          <option value="admin">Admin</option>
-        </select>
         <button
           type="submit"
           disabled={addUser.isPending}
