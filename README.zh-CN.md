@@ -34,9 +34,9 @@ Hive（平台网关）
 
 ```
 ┌──────────────────── Hive Gateway（常驻，无 LLM）─────────────────────────┐
-│  飞书 Webhook  →  消息路由  →  授权检查                                    │
-│  Gateway Bot（项目创建，无 LLM）                                           │
-│  卡片回调  ·  凭证代理  ·  APScheduler  ·  AgentPool                     │
+│  飞书 WebSocket（lark-oapi SDK）→  消息路由  →  授权检查                  │
+│  Gateway Bot（项目创建，无 LLM）                                         │
+│  仪表盘鉴权（用户名/密码）·  凭证代理  ·  APScheduler                    │
 └──────────────────────────┬──────────────────────────────────────────────┘
                            │  按需唤醒
               ┌────────────┼────────────┐
@@ -73,9 +73,9 @@ Hive（平台网关）
 ## 特性
 
 - **统一智能体循环** — 单个 `HiveAgent` 类通过 `AgentConfig` 注入处理所有角色
-- **飞书（Lark）集成** — HMAC 验签 webhook、消息解析、私聊和群聊
+- **飞书（Lark）集成** — 官方 `lark-oapi` SDK，WebSocket 长连接，私聊和群聊
 - **互动卡片通知** — 预警卡片（负面激增）、日报卡片、审批卡片（含操作按钮）
-- **卡片回调路由** — PM 直接在飞书中点击"已处理"/"批准"/"拒绝"
+- **卡片动作处理** — PM 直接在飞书中点击"已处理"/"批准"/"拒绝"
 - **多轮项目创建** — `GatewayBot` 引导 PM 完成项目设置，无需 LLM
 - **邀请码准入** — 白名单 + 一次性邀请码用于 PM 入驻
 - **分层记忆** — MEMORY.md + 角色文件 + 时间衰减日期日志 + GLOBAL.md 预算系统
@@ -86,7 +86,7 @@ Hive（平台网关）
 - **反馈闭环** — Scout 写入 `feedback_queue` → Keeper 分析 → `ChangeProposal` → PM 通过卡片审批
 - **Docker Forager** — pipeline-skills 作为 Docker 容器运行，支持重启时 drain
 - **Web 仪表盘** — Next.js 应用，含项目总览、趋势图（ECharts）、带 diff 查看器的审计日志、管理面板
-- **仪表盘鉴权** — HMAC 签名的 session cookie；token 不存入 `localStorage`
+- **仪表盘鉴权** — 用户名/密码登录，scrypt 密码哈希；HMAC 签名的 session cookie；管理员通过环境变量自动创建
 - **多 LLM 提供商** — Anthropic Claude、OpenAI、DeepSeek、Qwen、Ollama（OpenAI 兼容）
 
 ---
@@ -100,6 +100,7 @@ Hive（平台网关）
 | LLM | Anthropic Claude（Sonnet 4.6 / Haiku 4.5） |
 | 数据库 | PostgreSQL 16 + asyncpg |
 | ORM | SQLAlchemy 2.0（async） |
+| 飞书 SDK | lark-oapi（WebSocket 长连接） |
 | 调度器 | APScheduler |
 | 容器 | Docker（Forager 流水线） |
 | 配置 | Pydantic Settings + YAML |
@@ -122,7 +123,7 @@ Hive（平台网关）
 - Python 3.12+、Node.js 18+
 - [uv](https://docs.astral.sh/uv/)（`pip install uv`）
 - Docker（PostgreSQL + Forager 流水线）
-- [飞书开放平台](https://open.feishu.cn)应用
+- （可选）[飞书开放平台](https://open.feishu.cn)应用 — 仅 Bot 消息功能需要
 
 ### 1. 克隆并配置
 
@@ -137,11 +138,17 @@ cp .env.example .env   # 然后编辑填入实际值
 ```dotenv
 DATABASE_URL=postgresql+asyncpg://hive:password@localhost:5432/hive
 ANTHROPIC_API_KEY=sk-ant-...
+DASHBOARD_SESSION_SECRET=生产环境请修改此值
+
+# 管理员账号（首次启动时自动创建）
+HIVE_ADMIN_USERNAME=admin
+HIVE_ADMIN_PASSWORD=请修改此密码
+
+# 飞书（可选 — 仅 Bot 消息功能需要）
 FEISHU_APP_ID=cli_xxx
 FEISHU_APP_SECRET=xxx
 FEISHU_VERIFICATION_TOKEN=xxx
-DASHBOARD_SESSION_SECRET=生产环境请修改此值
-HIVE_ADMIN_FEISHU_USER_ID=ou_your_feishu_id
+FEISHU_ENCRYPT_KEY=xxx
 ```
 
 ### 2. 启动 PostgreSQL
@@ -171,27 +178,17 @@ cd web && npm install && npm run dev   # http://localhost:3000
 
 仪表盘的 API 请求通过 Next.js rewrites 代理到 `:8080`，开发环境无需配置 CORS。
 
-### 6. 生成仪表盘 session token（首次登录）
+### 6. 登录仪表盘
 
-```bash
-cd server
-python3 -c "
-import sys, os; sys.path.insert(0, '..')
-from hive.gateway.middleware import encode_session_token
-print(encode_session_token(
-    os.environ['HIVE_ADMIN_FEISHU_USER_ID'],
-    'admin',
-    os.environ.get('DASHBOARD_SESSION_SECRET', 'change-me-in-production')
-))
-"
-```
+打开 `http://localhost:3000`，会自动跳转到登录页面。
+使用 `.env` 中设置的管理员凭证（`HIVE_ADMIN_USERNAME` / `HIVE_ADMIN_PASSWORD`）登录。
 
-将输出值设为浏览器的 `session_token` cookie，然后打开 `http://localhost:3000`。
+登录后，进入 **Admin** 页面可创建 PM 用户账号（用户名 + 密码）。
 
 ### 7. 运行测试
 
 ```bash
-make test          # 332 个后端单元测试（无需启动服务器）
+make test          # 335 个后端单元测试（无需启动服务器）
 cd web && npm test # 41 个前端组件测试
 make test-e2e      # API 冒烟测试（需先执行 make run）
 ```
@@ -216,9 +213,11 @@ openhive/
 │   │   │   ├── providers/        # Anthropic + OpenAI 兼容提供商
 │   │   │   └── tools/            # ToolRegistry + Keeper/Scout 工具
 │   │   ├── gateway/              # 平台网关（无 LLM）
-│   │   │   ├── feishu.py         # Webhook 验签、消息解析、send_card_message()
+│   │   │   ├── feishu.py         # FeishuClient（lark-oapi SDK）— 发送文本 + 卡片
+│   │   │   ├── feishu_ws.py      # WebSocket 长连接事件分发器
 │   │   │   ├── feishu_cards.py   # 互动卡片构建器（预警、日报、审批）
 │   │   │   ├── card_handlers.py  # 卡片按钮动作处理器
+│   │   │   ├── password.py       # scrypt 密码哈希 + 验证
 │   │   │   ├── middleware.py     # 仪表盘 session token 编解码 + FastAPI 依赖
 │   │   │   ├── router.py         # 消息路由
 │   │   │   ├── bot.py            # GatewayBot（项目创建，无 LLM）
@@ -228,7 +227,7 @@ openhive/
 │   │   │   └── api/              # 仪表盘 REST API
 │   │   │       ├── projects.py   # GET /api/projects/{id}、metrics、changes、feedback
 │   │   │       ├── admin.py      # GET/POST /api/admin/users、invite-codes
-│   │   │       └── auth.py       # GET /api/auth/me、POST /api/auth/logout
+│   │   │       └── auth.py       # POST /api/auth/login、GET /api/auth/me、POST /api/auth/logout
 │   │   ├── pool/                 # 智能体生命周期管理
 │   │   ├── plugins/              # 业务特定扩展
 │   │   ├── skills/               # Skill 执行引擎
@@ -242,14 +241,16 @@ openhive/
 │   │   ├── handlers/             # data-query-basic
 │   │   └── pipeline-skills/      # sentiment-classifier、alert-sender-feishu、report-generator-daily
 │   ├── projects/                 # 运行时项目数据（除配置模板外 gitignore）
-│   └── tests/                    # 332 个单元测试（pytest + pytest-asyncio）
+│   └── tests/                    # 335 个单元测试（pytest + pytest-asyncio）
 ├── web/
 │   └── src/
 │       ├── app/
+│       │   ├── login/            # 用户名/密码登录页
 │       │   ├── projects/         # 项目总览 + 详情页
 │       │   ├── audit/            # 审计日志页，含 diff 查看器和筛选器
 │       │   └── admin/            # 用户 + 邀请码管理
 │       ├── components/
+│       │   ├── navbar.tsx        # 客户端导航栏，含用户菜单 + 退出登录
 │       │   ├── project-card.tsx  # 项目摘要卡片
 │       │   ├── agent-status.tsx  # 智能体状态徽章 + 卡片
 │       │   ├── trend-chart.tsx   # ECharts 折线图 + 时间范围选择器
@@ -257,7 +258,9 @@ openhive/
 │       │   └── pagination.tsx    # 通用分页组件
 │       ├── lib/
 │       │   ├── api.ts            # 类型化 API 客户端（projectsApi、adminApi、authApi）
-│       │   └── providers.tsx     # TanStack QueryClientProvider 包装器
+│       │   ├── auth-context.tsx  # AuthProvider + useAuth() hook
+│       │   └── providers.tsx     # TanStack QueryClientProvider + AuthProvider
+│       ├── middleware.ts         # Next.js 中间件（鉴权重定向）
 │       └── types/
 │           └── api.ts            # TypeScript API 类型（与 packages/shared/ 同步）
 ├── packages/
@@ -280,9 +283,13 @@ openhive/
 ### PM 入驻
 
 ```
+管理员在仪表盘（/admin）创建 PM 账号
+   ↓
+PM 使用用户名/密码登录仪表盘
+   ↓
 PM 打开飞书 → 向 Hive Bot 发送消息
    ↓
-AuthChecker：PM 在白名单中吗？
+AuthChecker：PM 的飞书 ID 是否绑定了平台用户？
    否  → "请输入邀请码"
    是 ↓
 GatewayBot：PM 有项目吗？
@@ -315,7 +322,7 @@ SentimentEvolutionPlugin.on_feedback_event()
    → ChangeProposal 列表（漏判率、误判率、高严重性）
    ↓
 Keeper 向 PM 发送审批卡片 → PM 在飞书中点击批准/拒绝
-   ↓ POST /webhook/feishu/card → handle_change_approval()
+   ↓ WebSocket card_action 事件 → handle_change_approval()
 ```
 
 ---
@@ -388,13 +395,16 @@ class MyEvolutionPlugin(EvolutionPlugin):
 |------|------|--------|
 | `DATABASE_URL` | PostgreSQL async URL | `postgresql+asyncpg://hive:password@localhost:5432/hive` |
 | `ANTHROPIC_API_KEY` | Anthropic API 密钥 | — |
-| `FEISHU_APP_ID` | 飞书应用 ID | — |
-| `FEISHU_APP_SECRET` | 飞书应用密钥 | — |
-| `FEISHU_VERIFICATION_TOKEN` | Webhook 验证 token | — |
 | `DASHBOARD_SESSION_SECRET` | 仪表盘 session token 的 HMAC 签名密钥 | `change-me-in-production` |
+| `HIVE_ADMIN_USERNAME` | 引导管理员用户名 | `admin` |
+| `HIVE_ADMIN_PASSWORD` | 引导管理员密码（自动创建时必填） | — |
+| `HIVE_ADMIN_FEISHU_USER_ID` | 管理员飞书用户 ID（可选，用于 Bot 绑定） | — |
 | `HIVE_WORKSPACE` | 项目数据目录 | `/data/hive` |
 | `HIVE_MAX_ACTIVE_AGENTS` | 最大并发智能体数 | `20` |
-| `HIVE_ADMIN_FEISHU_USER_ID` | 引导管理员的飞书用户 ID | — |
+| `FEISHU_APP_ID` | 飞书应用 ID（可选 — 仅 Bot 消息需要） | — |
+| `FEISHU_APP_SECRET` | 飞书应用密钥 | — |
+| `FEISHU_VERIFICATION_TOKEN` | 飞书验证 token | — |
+| `FEISHU_ENCRYPT_KEY` | 飞书加密密钥（用于 WebSocket 事件订阅） | — |
 
 ### 项目配置（`projects/{id}/config.yaml`）
 
@@ -404,7 +414,7 @@ project:
   name: "我的项目"
   status: active
 
-pm_feishu_user_id: "ou_xxx"
+pm_user_id: "alice"
 
 keeper_identity:
   name: "小蜂"
