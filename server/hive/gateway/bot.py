@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import structlog
 
-from hive.gateway.project_service import activate_keeper, create_project, slugify
+from hive.gateway.project_service import activate_keeper, create_project
 
 if TYPE_CHECKING:
     from hive.gateway.auth import AuthChecker
