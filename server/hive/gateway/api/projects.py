@@ -490,7 +490,7 @@ async def test_channel(
     import asyncio
 
     import lark_oapi as lark
-    from lark_oapi.api.auth.v3 import InternalTenantAccessTokenRequest
+    from lark_oapi.api.auth.v3 import InternalTenantAccessTokenRequest, InternalTenantAccessTokenRequestBody
 
     await _get_project_for_user(project_id, current_user, session)
 
@@ -503,7 +503,13 @@ async def test_channel(
             .log_level(lark.LogLevel.ERROR)
             .build()
         )
-        req = InternalTenantAccessTokenRequest.builder().build()
+        body = (
+            InternalTenantAccessTokenRequestBody.builder()
+            .app_id(request.app_id)
+            .app_secret(request.app_secret)
+            .build()
+        )
+        req = InternalTenantAccessTokenRequest.builder().request_body(body).build()
         resp = client.auth.v3.tenant_access_token.internal(req)
         return resp.success()
 
