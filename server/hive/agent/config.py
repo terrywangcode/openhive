@@ -19,7 +19,7 @@ class MemoryConfig:
 
 @dataclass
 class LLMConfig:
-    model: str = "claude-sonnet-4-6"
+    model: str = "qwen3-max"
     max_tokens: int = 4096
     temperature: float = 0.3
 
@@ -78,7 +78,7 @@ def build_keeper_config(project_id: str, project_config: dict) -> AgentConfig:
             compact_enabled=True,
             compact_threshold=0.75,
         ),
-        llm=LLMConfig(model="claude-sonnet-4-6"),
+        llm=LLMConfig(),
         tools=[
             "create_scout",
             "deploy_forager",
@@ -116,7 +116,7 @@ def build_scout_config(project_id: str, group_id: str, group_config: dict) -> Ag
             max_tokens=500,
             compact_enabled=False,
         ),
-        llm=LLMConfig(model="claude-haiku-4-5-20251001"),
+        llm=LLMConfig(),
         tools=["run_skill", "send_message", "write_feedback"],
         skills=installed_skills,
     )

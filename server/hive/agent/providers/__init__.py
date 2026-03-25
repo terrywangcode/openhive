@@ -67,6 +67,30 @@ MODEL_REGISTRY: dict[str, dict] = {
         "cost_out": 2.0,
         "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
     },
+    "qwen3-max": {
+        "provider": "qwen",
+        "context_window": 131_072,
+        "max_output": 8_192,
+        "cost_in": 1.0,
+        "cost_out": 4.0,
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    },
+    "qwen3.5-plus": {
+        "provider": "qwen",
+        "context_window": 131_072,
+        "max_output": 8_192,
+        "cost_in": 0.8,
+        "cost_out": 2.0,
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    },
+    "MiniMax-M2.5": {
+        "provider": "qwen",
+        "context_window": 131_072,
+        "max_output": 8_192,
+        "cost_in": 0.5,
+        "cost_out": 1.5,
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    },
     # Ollama (local)
     "ollama/qwen2.5:14b": {
         "provider": "ollama",

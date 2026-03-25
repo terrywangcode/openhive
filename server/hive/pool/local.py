@@ -60,7 +60,10 @@ class LocalAgentPool(AgentPool):
             # Resolve API key via CredentialProxy (Gateway is the trusted context)
             api_key: str | None = None
             if self._credential_proxy:
-                provider = config.llm.model.split("/")[0]
+                from hive.agent.providers import MODEL_REGISTRY
+
+                model_info = MODEL_REGISTRY.get(config.llm.model, {})
+                provider = model_info.get("provider", config.llm.model.split("/")[0])
                 env_key = f"{_PROVIDER_ENV_MAP.get(provider, 'ANTHROPIC')}_API_KEY"
                 try:
                     api_key = self._credential_proxy.resolve_sync(env_key)

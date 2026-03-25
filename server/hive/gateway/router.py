@@ -86,7 +86,24 @@ async def _route_private(
         project_config = load_project_config(project.id, workspace=workspace)
         config = build_keeper_config(project.id, project_config)
         keeper = await pool.get_or_create(config)
-        asyncio.create_task(keeper.run(msg.text, sender=msg.sender_name))
+
+        async def _run_keeper() -> None:
+            try:
+                reply = await keeper.run(msg.text, sender=msg.sender_name)
+                if reply:
+                    await feishu.send_text(msg.chat_id, reply)
+            except Exception as exc:
+                logger.error("router.keeper_error", project_id=project.id, error=str(exc))
+                try:
+                    await feishu.send_text(
+                        msg.chat_id,
+                        f"Keeper encountered an error: {type(exc).__name__}. "
+                        "Please check the server logs.",
+                    )
+                except Exception:
+                    pass
+
+        asyncio.create_task(_run_keeper())
     else:
         # No project yet → GatewayBot handles project creation / help
         await gateway_bot.handle(msg)
@@ -108,4 +125,11 @@ async def _route_group(
     group_config = load_group_config(group.project_id, group.id, workspace=workspace)
     config = build_scout_config(group.project_id, group.id, group_config)
     scout = await pool.get_or_create(config)
-    asyncio.create_task(scout.run(msg.text, sender=msg.sender_name))
+
+    async def _run_scout() -> None:
+        try:
+            await scout.run(msg.text, sender=msg.sender_name)
+        except Exception as exc:
+            logger.error("router.scout_error", group_id=group.id, error=str(exc))
+
+    asyncio.create_task(_run_scout())

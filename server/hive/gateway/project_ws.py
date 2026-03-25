@@ -59,11 +59,35 @@ class ProjectWSManager:
         async def on_message(msg: FeishuMessage) -> None:
             from hive.agent.config import build_keeper_config
             from hive.config import load_project_config
+            from hive.gateway.feishu import FeishuClient
 
             project_config = load_project_config(project_id, workspace=workspace)
             config = build_keeper_config(project_id, project_config)
             keeper = await pool.get_or_create(config)
-            asyncio.create_task(keeper.run(msg.text, sender=msg.sender_name))
+
+            async def _run_and_reply() -> None:
+                try:
+                    reply = await keeper.run(msg.text, sender=msg.sender_name)
+                    if reply:
+                        feishu = FeishuClient(app_id, app_secret)
+                        await feishu.send_text(msg.chat_id, reply)
+                except Exception as exc:
+                    logger.error(
+                        "project_ws.keeper_error",
+                        project_id=project_id,
+                        error=str(exc),
+                    )
+                    try:
+                        feishu = FeishuClient(app_id, app_secret)
+                        await feishu.send_text(
+                            msg.chat_id,
+                            f"Keeper encountered an error: {type(exc).__name__}. "
+                            "Please check the server logs or contact the admin.",
+                        )
+                    except Exception:
+                        pass
+
+            asyncio.create_task(_run_and_reply())
 
         async def on_card_action(action_value: dict, operator_id: str) -> None:
             pass  # Per-project card actions not wired yet

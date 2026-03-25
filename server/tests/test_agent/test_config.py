@@ -31,7 +31,7 @@ def test_build_keeper_config():
     assert cfg.memory_config.path == "projects/test_proj/MEMORY.md"
     assert "create_scout" in cfg.tools
     assert "deploy_forager" in cfg.tools
-    assert cfg.llm.model == "claude-sonnet-4-6"
+    assert cfg.llm.model == "qwen3-max"
 
 
 def test_build_scout_config():
@@ -44,7 +44,7 @@ def test_build_scout_config():
     assert cfg.memory_config.compact_enabled is False
     assert "intent-classifier-hybrid" in cfg.skills
     assert "data-query-basic" in cfg.skills
-    assert cfg.llm.model == "claude-haiku-4-5-20251001"
+    assert cfg.llm.model == "qwen3-max"
 
 
 def test_keeper_system_prompt_contains_project_name():
