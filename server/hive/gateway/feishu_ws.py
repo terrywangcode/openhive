@@ -25,6 +25,11 @@ from hive.gateway.feishu import FeishuMessage
 
 logger = structlog.get_logger("hive.gateway.feishu_ws")
 
+# Lock protects patching ws_client_module.loop — must be held from the
+# moment we replace the module-level loop until _connect() finishes
+# scheduling all internal tasks on that loop.
+_ws_module_lock = threading.Lock()
+
 
 def parse_sdk_event(event: P2ImMessageReceiveV1) -> FeishuMessage | None:
     """Convert an SDK ``P2ImMessageReceiveV1`` into our ``FeishuMessage``.
@@ -133,31 +138,62 @@ def start_ws_client(
     app_id: str,
     app_secret: str,
     handler: lark.EventDispatcherHandler,
-) -> lark.ws.Client:
+) -> None:
     """Create and start the Feishu WebSocket client in a daemon thread.
 
-    The ``ws.Client.start()`` call is blocking, so it runs in a background
-    thread.  Each thread gets its own asyncio event loop to avoid conflicts
-    with uvloop (uvicorn's default loop) which raises ``RuntimeError: this
-    event loop is already running`` if ``run_until_complete`` is called from
-    a thread sharing the main loop.
+    Both the ``lark.ws.Client`` and its event loop are created inside the
+    thread to avoid two uvloop pitfalls:
+
+    1. The lark-oapi ``ws.client`` module captures the asyncio event loop
+       at import time in a module-level variable.  Under uvicorn (uvloop),
+       that is the main running loop, and calling ``run_until_complete``
+       from a thread raises ``RuntimeError: this event loop is already
+       running``.
+    2. Internal asyncio primitives (Lock, ExpiringCache tasks) are bound to
+       the loop that was current when the ``Client`` was instantiated.  If
+       the Client is created on the main loop but run on a different loop,
+       the SDK raises ``Future attached to a different loop``.
+
+    Fix: create a ``SelectorEventLoop`` per thread, set it as current
+    **before** constructing the Client, then drive the coroutines directly.
     """
-    client = lark.ws.Client(
-        app_id=app_id,
-        app_secret=app_secret,
-        event_handler=handler,
-        log_level=lark.LogLevel.INFO,
-        auto_reconnect=True,
-    )
 
     def _run() -> None:
-        # Force a standard asyncio event loop — uvloop (used by uvicorn)
-        # doesn't support run_until_complete from background threads.
-        loop = asyncio.SelectorEventLoop()
-        asyncio.set_event_loop(loop)
-        client.start()
+        from lark_oapi.ws import client as ws_mod
+        from lark_oapi.ws.client import _select
+
+        thread_loop = asyncio.SelectorEventLoop()
+        asyncio.set_event_loop(thread_loop)
+
+        # Hold the lock while we patch the module-level ``loop`` and run
+        # ``_connect()``.  The SDK's ``_connect()`` calls
+        # ``loop.create_task(self._receive_message_loop())`` using the
+        # module-level variable, so it MUST point to our thread_loop for
+        # the entire duration of ``_connect()``.
+        with _ws_module_lock:
+            ws_mod.loop = thread_loop
+
+            client = lark.ws.Client(
+                app_id=app_id,
+                app_secret=app_secret,
+                event_handler=handler,
+                log_level=lark.LogLevel.INFO,
+                auto_reconnect=True,
+            )
+
+            try:
+                thread_loop.run_until_complete(client._connect())
+            except Exception as exc:
+                logger.warning("feishu_ws.connect_error", error=str(exc))
+                try:
+                    thread_loop.run_until_complete(client._disconnect())
+                except Exception:
+                    pass
+                return
+
+        thread_loop.create_task(client._ping_loop())
+        thread_loop.run_until_complete(_select())
 
     thread = threading.Thread(target=_run, name=f"feishu-ws-{app_id[:16]}", daemon=True)
     thread.start()
     logger.info("feishu_ws.started")
-    return client
