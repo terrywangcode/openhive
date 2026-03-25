@@ -178,6 +178,13 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(min_length=8)
 
 
+class CreateProjectRequest(BaseModel):
+    """Request to create a new project from the Dashboard."""
+
+    project_name: str = Field(min_length=1, max_length=128)
+    keywords: list[str] = Field(default_factory=list)
+
+
 # ============================================================================
 # Auth Types
 # ============================================================================

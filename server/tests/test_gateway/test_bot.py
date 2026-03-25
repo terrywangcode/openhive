@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from hive.gateway.bot import GatewayBot
+from hive.gateway.project_service import slugify
 
 
 def _make_bot(tmp_path):
@@ -128,6 +129,6 @@ async def test_try_handle_invite_code_not_matched(tmp_path):
 
 
 def test_slugify():
-    assert GatewayBot._slugify("小米汽车舆情监测") != ""
-    assert len(GatewayBot._slugify("a" * 100)) <= 64
-    assert GatewayBot._slugify("Test Project") == "test_project"
+    assert slugify("小米汽车舆情监测") != ""
+    assert len(slugify("a" * 100)) <= 64
+    assert slugify("Test Project") == "test_project"

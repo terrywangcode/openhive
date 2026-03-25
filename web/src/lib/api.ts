@@ -13,6 +13,7 @@ import type {
   ChangePasswordRequest,
   ChangeRecord,
   CreateInviteCodeRequest,
+  CreateProjectRequest,
   CurrentUser,
   FeedbackRecord,
   InviteCodeInfo,
@@ -62,6 +63,12 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
 export const projectsApi = {
   list: (): Promise<ProjectSummary[]> =>
     request("/api/projects/"),
+
+  create: (data: CreateProjectRequest): Promise<ProjectSummary> =>
+    request("/api/projects/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
 
   get: (id: string): Promise<ProjectDetail> =>
     request(`/api/projects/${id}`),

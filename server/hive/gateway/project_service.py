@@ -1,0 +1,115 @@
+"""Project creation service — shared between GatewayBot and Dashboard API.
+
+Encapsulates the logic for creating a project record, initialising its
+directory structure, and registering the Keeper agent in the pool.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import structlog
+import yaml
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from hive.pool.base import AgentPool
+
+logger = structlog.get_logger("hive.gateway.project_service")
+
+
+def slugify(name: str) -> str:
+    """Convert a display name to a URL-safe project ID (max 64 chars)."""
+    slug = re.sub(r"\W+", "_", name).strip("_").lower()
+    return slug[:64] or "project"
+
+
+async def create_project(
+    *,
+    project_name: str,
+    keywords: list[str],
+    pm_user_id: str,
+    session: AsyncSession,
+    workspace: Path,
+) -> str:
+    """Persist a new project to the DB and initialise its directory structure.
+
+    Returns the generated project_id.
+    """
+    from hive.db.models import Project as ProjectModel
+
+    project_id = slugify(project_name)
+
+    project = ProjectModel(
+        id=project_id,
+        name=project_name,
+        status="active",
+        pm_user_id=pm_user_id,
+        config_path=f"projects/{project_id}/config.yaml",
+    )
+    session.add(project)
+    await session.commit()
+
+    project_dir = workspace / project_id
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "groups").mkdir(exist_ok=True)
+    (project_dir / "pipeline").mkdir(exist_ok=True)
+    (project_dir / "memory").mkdir(exist_ok=True)
+
+    config: dict = {
+        "project": {
+            "id": project_id,
+            "name": project_name,
+            "status": "active",
+        },
+        "pm_user_id": pm_user_id,
+        "keeper_identity": {"name": "小蜂", "vibe": "专业、简洁、数据驱动"},
+        "business_config": {
+            "keywords": {"primary": keywords},
+        },
+        "schedules": {
+            "heartbeat": {
+                "cron": "0 * * * *",
+                "prompt_file": "HEARTBEAT.md",
+            },
+        },
+    }
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(config, allow_unicode=True), encoding="utf-8"
+    )
+    (project_dir / "MEMORY.md").write_text(
+        f"# {project_name}\n\n> Project just created, no memories yet.\n",
+        encoding="utf-8",
+    )
+    (project_dir / "HEARTBEAT.md").write_text(
+        "# Keeper Checklist\n\n"
+        "- [ ] Check feedback queue for unprocessed items\n"
+        "- [ ] Check Pipeline run status\n",
+        encoding="utf-8",
+    )
+    (project_dir / "SCOUTS_REGISTRY.md").write_text(
+        "# Scout Registry\n\n> No Scouts created yet.\n",
+        encoding="utf-8",
+    )
+
+    logger.info("project_service.created", project_id=project_id, pm=pm_user_id)
+    return project_id
+
+
+async def activate_keeper(
+    *,
+    project_id: str,
+    pool: AgentPool,
+    workspace: Path,
+) -> None:
+    """Register the Keeper agent in the pool so it is ready to handle messages."""
+    from hive.agent.config import build_keeper_config
+    from hive.config import load_project_config
+
+    project_config = load_project_config(project_id, workspace=workspace)
+    config = build_keeper_config(project_id, project_config)
+    await pool.get_or_create(config)
+    logger.info("project_service.keeper_activated", project_id=project_id)

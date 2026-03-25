@@ -140,6 +140,11 @@ export interface ChangePasswordRequest {
   new_password: string;
 }
 
+export interface CreateProjectRequest {
+  project_name: string;
+  keywords: string[];
+}
+
 // ============================================================================
 // Auth Types
 // ============================================================================

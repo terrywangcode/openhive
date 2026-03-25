@@ -13,10 +13,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import structlog
-import yaml
 
-from hive.agent.config import build_keeper_config
-from hive.config import load_project_config
+from hive.gateway.project_service import activate_keeper, create_project, slugify
 
 if TYPE_CHECKING:
     from hive.gateway.auth import AuthChecker
@@ -151,69 +149,14 @@ class GatewayBot:
 
     async def _create_project(self, pm_user_id: str, session: dict) -> str:
         """Persist the new project to DB and initialise the project directory structure."""
-        from hive.db.models import Project as ProjectModel
-
-        project_id = self._slugify(session["project_name"])
-
-        # Write to DB
         async with self._session_factory() as db_session:
-            project = ProjectModel(
-                id=project_id,
-                name=session["project_name"],
-                status="active",
+            return await create_project(
+                project_name=session["project_name"],
+                keywords=session["keywords"],
                 pm_user_id=pm_user_id,
-                config_path=f"projects/{project_id}/config.yaml",
+                session=db_session,
+                workspace=self._workspace,
             )
-            db_session.add(project)
-            await db_session.commit()
-
-        # Initialise directory structure
-        project_dir = self._workspace / project_id
-        project_dir.mkdir(parents=True, exist_ok=True)
-        (project_dir / "groups").mkdir(exist_ok=True)
-        (project_dir / "pipeline").mkdir(exist_ok=True)
-        (project_dir / "memory").mkdir(exist_ok=True)
-
-        # config.yaml
-        config: dict = {
-            "project": {
-                "id": project_id,
-                "name": session["project_name"],
-                "status": "active",
-            },
-            "pm_user_id": pm_user_id,
-            "keeper_identity": {"name": "小蜂", "vibe": "专业、简洁、数据驱动"},
-            "business_config": {
-                "keywords": {"primary": session["keywords"]},
-            },
-            "schedules": {
-                "heartbeat": {
-                    "cron": "0 * * * *",
-                    "prompt_file": "HEARTBEAT.md",
-                },
-            },
-        }
-        (project_dir / "config.yaml").write_text(
-            yaml.dump(config, allow_unicode=True), encoding="utf-8"
-        )
-
-        (project_dir / "MEMORY.md").write_text(
-            f"# {session['project_name']}\n\n> Project just created, no memories yet.\n",
-            encoding="utf-8",
-        )
-        (project_dir / "HEARTBEAT.md").write_text(
-            "# Keeper Checklist\n\n"
-            "- [ ] Check feedback queue for unprocessed items\n"
-            "- [ ] Check Pipeline run status\n",
-            encoding="utf-8",
-        )
-        (project_dir / "SCOUTS_REGISTRY.md").write_text(
-            "# Scout Registry\n\n> No Scouts created yet.\n",
-            encoding="utf-8",
-        )
-
-        logger.info("gateway_bot.project_created", project_id=project_id, pm=pm_user_id)
-        return project_id
 
     async def _activate_keeper(
         self, project_id: str, pm_user_id: str, pm_chat_id: str
@@ -221,11 +164,19 @@ class GatewayBot:
         """Instantiate the Keeper and trigger its introductory message to the PM."""
         import asyncio
 
+        await activate_keeper(
+            project_id=project_id,
+            pool=self.pool,
+            workspace=self._workspace,
+        )
+
+        # Fire-and-forget: Keeper introduces itself to the PM via Feishu
+        from hive.agent.config import build_keeper_config
+        from hive.config import load_project_config
+
         project_config = load_project_config(project_id, workspace=self._workspace)
         config = build_keeper_config(project_id, project_config)
         keeper = await self.pool.get_or_create(config)
-
-        # Fire-and-forget: Keeper introduces itself to the PM
         asyncio.create_task(
             keeper.run(
                 "You have just been created as the Keeper for this project. "
@@ -276,9 +227,3 @@ class GatewayBot:
     # ------------------------------------------------------------------
     # Utilities
     # ------------------------------------------------------------------
-
-    @staticmethod
-    def _slugify(name: str) -> str:
-        """Convert a display name to a URL-safe project ID (max 64 chars)."""
-        slug = re.sub(r"\W+", "_", name).strip("_").lower()
-        return slug[:64] or "project"

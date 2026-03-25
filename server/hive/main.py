@@ -256,6 +256,8 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     # Wire dependencies via FastAPI's dependency_overrides (correct approach)
     app.dependency_overrides[projects.get_current_user] = get_current_user_dep
     app.dependency_overrides[projects.get_db_session] = get_db_session_dep
+    app.dependency_overrides[projects.get_pool] = lambda: deps["pool"]
+    app.dependency_overrides[projects.get_workspace] = lambda: deps["workspace"]
     app.dependency_overrides[admin.get_current_user] = get_current_user_dep
     app.dependency_overrides[admin.get_db_session] = get_db_session_dep
     app.dependency_overrides[auth_api.get_current_user] = get_current_user_dep

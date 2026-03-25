@@ -1,10 +1,13 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { projectsApi } from "@/lib/api";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError, projectsApi } from "@/lib/api";
 import { ProjectCard } from "@/components/project-card";
 
 export default function ProjectsPage() {
+  const [showModal, setShowModal] = useState(false);
+
   const {
     data: projects,
     isPending,
@@ -34,18 +37,32 @@ export default function ProjectsPage() {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div className="flex justify-between items-center mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Projects</h1>
-        <span className="text-sm text-gray-500">
-          {projects.length} project{projects.length !== 1 ? "s" : ""}
-        </span>
+        <div className="flex items-center gap-4">
+          <span className="text-sm text-gray-500">
+            {projects.length} project{projects.length !== 1 ? "s" : ""}
+          </span>
+          <button
+            onClick={() => setShowModal(true)}
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md transition-colors"
+          >
+            + New Project
+          </button>
+        </div>
       </div>
 
       {projects.length === 0 ? (
         <div className="text-center py-20 bg-white border rounded-lg">
           <div className="text-4xl mb-4">🐝</div>
           <h2 className="text-xl font-semibold text-gray-700 mb-2">No projects yet</h2>
-          <p className="text-gray-500">
-            Create a project by chatting with the Hive Bot on Feishu.
+          <p className="text-gray-500 mb-6">
+            Create your first project to get started.
           </p>
+          <button
+            onClick={() => setShowModal(true)}
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md transition-colors"
+          >
+            + New Project
+          </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -54,6 +71,108 @@ export default function ProjectsPage() {
           ))}
         </div>
       )}
+
+      {showModal && <NewProjectModal onClose={() => setShowModal(false)} />}
+    </div>
+  );
+}
+
+// ============================================================================
+// New Project Modal
+// ============================================================================
+
+function NewProjectModal({ onClose }: { onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [projectName, setProjectName] = useState("");
+  const [keywordsRaw, setKeywordsRaw] = useState("");
+  const [formError, setFormError] = useState("");
+
+  const create = useMutation({
+    mutationFn: () =>
+      projectsApi.create({
+        project_name: projectName.trim(),
+        keywords: keywordsRaw
+          .split(",")
+          .map((k) => k.trim())
+          .filter(Boolean),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["projects"] });
+      onClose();
+    },
+    onError: (err) => {
+      setFormError(
+        err instanceof ApiError ? err.message : "Failed to create project. Please try again."
+      );
+    },
+  });
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!projectName.trim()) return;
+    setFormError("");
+    create.mutate();
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6">
+        <h2 className="text-lg font-semibold text-gray-900 mb-4">New Project</h2>
+
+        {formError && (
+          <div className="mb-4 px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">
+            {formError}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Project Name <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              placeholder="e.g. Xiaomi Auto Sentiment Monitor"
+              required
+              autoFocus
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Keywords
+              <span className="ml-1 text-xs text-gray-400">(comma-separated, optional)</span>
+            </label>
+            <input
+              type="text"
+              value={keywordsRaw}
+              onChange={(e) => setKeywordsRaw(e.target.value)}
+              placeholder="e.g. brake failure, quality issue, recall"
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            />
+          </div>
+
+          <div className="flex justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={create.isPending}
+              className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={create.isPending || !projectName.trim()}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-sm font-medium rounded-md transition-colors"
+            >
+              {create.isPending ? "Creating…" : "Create Project"}
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

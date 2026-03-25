@@ -7,6 +7,7 @@ All endpoints require authentication and enforce PM-level access control.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import structlog
@@ -14,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from packages.shared.api_types import (
     AgentStatus,
     ChangeRecord,
+    CreateProjectRequest,
     FeedbackRecord,
     MetricsData,
     MetricsDataPoint,
@@ -42,6 +44,16 @@ async def get_current_user() -> dict:
 async def get_db_session() -> AsyncSession:
     """Get database session."""
     raise NotImplementedError("Must be overridden by app.py")
+
+
+def get_pool():
+    """Get the AgentPool instance."""
+    raise NotImplementedError("Must be overridden by main.py")
+
+
+def get_workspace():
+    """Get the workspace Path."""
+    raise NotImplementedError("Must be overridden by main.py")
 
 
 @router.get("/", response_model=list[ProjectSummary])
@@ -102,6 +114,46 @@ async def list_projects(
         )
 
     return summaries
+
+
+@router.post("/", response_model=ProjectSummary, status_code=201)
+async def create_project(
+    request: CreateProjectRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    pool=Depends(get_pool),
+    workspace: Path = Depends(get_workspace),
+):
+    """Create a new project and initialise its Keeper agent."""
+    from hive.gateway.project_service import activate_keeper
+    from hive.gateway.project_service import create_project as _create_project
+
+    pm_user_id = current_user["user_id"]
+
+    project_id = await _create_project(
+        project_name=request.project_name,
+        keywords=request.keywords,
+        pm_user_id=pm_user_id,
+        session=session,
+        workspace=workspace,
+    )
+    await activate_keeper(project_id=project_id, pool=pool, workspace=workspace)
+
+    result = await session.execute(select(Project).where(Project.id == project_id))
+    project = result.scalars().first()
+
+    return ProjectSummary(
+        project_id=project.id,
+        project_name=project.name,
+        status=project.status,
+        pm_user_id=project.pm_user_id or "",
+        keeper_status="active",
+        scout_count=0,
+        forager_status=None,
+        today_negative_count=0,
+        pending_feedback_count=0,
+        created_at=project.created_at,
+    )
 
 
 @router.get("/{project_id}", response_model=ProjectDetail)
