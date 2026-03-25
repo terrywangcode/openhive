@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from hive.db.models import Project
 from hive.gateway.feishu import FeishuMessage
-from hive.gateway.feishu_ws import build_event_handler, parse_sdk_event, start_ws_client
+from hive.gateway.feishu_ws import build_event_handler, start_ws_client
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -71,6 +71,9 @@ class ProjectWSManager:
             keeper = await pool.get_or_create(config)
 
             async def _run_and_reply() -> None:
+                # Add typing indicator while Keeper processes the message
+                reaction_id = await feishu.add_reaction(msg.message_id)
+
                 try:
                     reply = await keeper.run(msg.text, sender=msg.sender_name)
                     if reply:
@@ -89,6 +92,10 @@ class ProjectWSManager:
                         )
                     except Exception:
                         pass
+                finally:
+                    # Remove typing indicator when done
+                    if reaction_id:
+                        await feishu.remove_reaction(msg.message_id, reaction_id)
 
             asyncio.create_task(_run_and_reply())
 

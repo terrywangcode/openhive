@@ -13,8 +13,11 @@ from dataclasses import dataclass
 import lark_oapi as lark
 import structlog
 from lark_oapi.api.im.v1 import (
+    CreateMessageReactionRequest,
+    CreateMessageReactionRequestBody,
     CreateMessageRequest,
     CreateMessageRequestBody,
+    DeleteMessageReactionRequest,
 )
 
 logger = structlog.get_logger("hive.gateway.feishu")
@@ -104,3 +107,37 @@ class FeishuClient:
                 code=resp.code,
                 msg=resp.msg,
             )
+
+    async def add_reaction(self, message_id: str, emoji_type: str = "Typing") -> str | None:
+        """Add an emoji reaction to a message. Returns the reaction_id or None on failure."""
+        request = (
+            CreateMessageReactionRequest.builder()
+            .message_id(message_id)
+            .request_body(
+                CreateMessageReactionRequestBody.builder()
+                .reaction_type({"emoji_type": emoji_type})
+                .build()
+            )
+            .build()
+        )
+        resp = await asyncio.to_thread(
+            self._client.im.v1.message_reaction.create, request
+        )
+        if not resp.success():
+            logger.debug("feishu.add_reaction_failed", code=resp.code, msg=resp.msg)
+            return None
+        return resp.data.reaction_id if resp.data else None
+
+    async def remove_reaction(self, message_id: str, reaction_id: str) -> None:
+        """Remove a reaction from a message."""
+        request = (
+            DeleteMessageReactionRequest.builder()
+            .message_id(message_id)
+            .reaction_id(reaction_id)
+            .build()
+        )
+        resp = await asyncio.to_thread(
+            self._client.im.v1.message_reaction.delete, request
+        )
+        if not resp.success():
+            logger.debug("feishu.remove_reaction_failed", code=resp.code, msg=resp.msg)
