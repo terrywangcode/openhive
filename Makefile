@@ -1,4 +1,4 @@
-.PHONY: run test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop
+.PHONY: run test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart
 
 # === Backend ===
 run:
@@ -43,6 +43,14 @@ sync-types:
 	@echo "MVP: manual sync is fine"
 
 # === Full stack ===
+stop:
+	@echo "Stopping backend and frontend..."
+	@-pkill -f 'uvicorn hive.main:app' 2>/dev/null || true
+	@-pkill -f 'next dev' 2>/dev/null || true
+	@sleep 1
+
+restart: stop dev
+
 dev:
 	make run & make dev-web
 
