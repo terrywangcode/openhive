@@ -50,14 +50,17 @@ export function Navbar() {
               <div className="h-4 w-24 bg-gray-200 rounded animate-pulse" />
             ) : user ? (
               <>
-                <span className="text-sm text-gray-600">
+                <Link
+                  href="/settings"
+                  className="text-sm text-gray-600 hover:text-gray-900"
+                >
                   {user.username}
                   {user.role === "admin" && (
                     <span className="ml-1.5 text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded">
                       admin
                     </span>
                   )}
-                </span>
+                </Link>
                 <button
                   onClick={logout}
                   className="text-sm text-gray-500 hover:text-gray-900"

@@ -10,6 +10,7 @@
 import type {
   AddUserRequest,
   AuthorizedUser,
+  ChangePasswordRequest,
   ChangeRecord,
   CreateInviteCodeRequest,
   CurrentUser,
@@ -132,4 +133,10 @@ export const authApi = {
 
   logout: (): Promise<{ message: string }> =>
     request("/api/auth/logout", { method: "POST" }),
+
+  changePassword: (data: ChangePasswordRequest): Promise<{ message: string }> =>
+    request("/api/auth/password", {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
 };

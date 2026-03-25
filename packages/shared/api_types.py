@@ -171,6 +171,13 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class ChangePasswordRequest(BaseModel):
+    """Request to change the current user's password."""
+
+    current_password: str
+    new_password: str = Field(min_length=8)
+
+
 # ============================================================================
 # Auth Types
 # ============================================================================

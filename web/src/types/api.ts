@@ -135,6 +135,11 @@ export interface LoginRequest {
   password: string;
 }
 
+export interface ChangePasswordRequest {
+  current_password: string;
+  new_password: string;
+}
+
 // ============================================================================
 // Auth Types
 // ============================================================================

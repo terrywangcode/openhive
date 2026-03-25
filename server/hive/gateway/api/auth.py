@@ -10,12 +10,12 @@ from typing import TYPE_CHECKING
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
-from packages.shared.api_types import CurrentUser, LoginRequest
+from packages.shared.api_types import ChangePasswordRequest, CurrentUser, LoginRequest
 from sqlalchemy import select
 
 from hive.db.models import PlatformAuthorizedUser, Project
 from hive.gateway.middleware import encode_session_token
-from hive.gateway.password import verify_password
+from hive.gateway.password import hash_password, verify_password
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -102,6 +102,30 @@ async def get_current_user_info(
         role=role,
         projects=project_ids,
     )
+
+
+@router.patch("/password")
+async def change_password(
+    body: ChangePasswordRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Change the current user's password after verifying the existing one."""
+    result = await session.execute(
+        select(PlatformAuthorizedUser).where(
+            PlatformAuthorizedUser.username == current_user["user_id"]
+        )
+    )
+    db_user = result.scalar_one_or_none()
+
+    if db_user is None or not verify_password(body.current_password, db_user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+
+    db_user.password_hash = hash_password(body.new_password)
+    await session.commit()
+
+    logger.info("auth.password_changed", username=db_user.username)
+    return {"message": "Password changed successfully"}
 
 
 @router.post("/logout")
