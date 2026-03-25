@@ -24,6 +24,7 @@ if _REPO_ROOT not in sys.path:
 import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from hive.config import get_settings
@@ -95,6 +96,13 @@ async def _lifespan(app: FastAPI):
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            # Idempotent schema additions for columns added after initial create_all
+            await conn.execute(text(
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS feishu_app_id VARCHAR(128)"
+            ))
+            await conn.execute(text(
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS feishu_app_secret_enc TEXT"
+            ))
         session_factory = async_sessionmaker(
             engine, class_=AsyncSession, expire_on_commit=False
         )
@@ -258,6 +266,7 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.dependency_overrides[projects.get_db_session] = get_db_session_dep
     app.dependency_overrides[projects.get_pool] = lambda: deps["pool"]
     app.dependency_overrides[projects.get_workspace] = lambda: deps["workspace"]
+    app.dependency_overrides[projects.get_encryption_key] = lambda: settings.dashboard_session_secret
     app.dependency_overrides[admin.get_current_user] = get_current_user_dep
     app.dependency_overrides[admin.get_db_session] = get_db_session_dep
     app.dependency_overrides[auth_api.get_current_user] = get_current_user_dep

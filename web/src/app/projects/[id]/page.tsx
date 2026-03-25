@@ -69,9 +69,17 @@ export default function ProjectDetailPage() {
         <Link href="/projects" className="text-sm text-gray-500 hover:text-gray-700 mb-2 inline-block">
           ← Projects
         </Link>
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-bold text-gray-900">{project.project_name}</h1>
-          <StatusBadge status={project.status} />
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-bold text-gray-900">{project.project_name}</h1>
+            <StatusBadge status={project.status} />
+          </div>
+          <Link
+            href={`/projects/${projectId}/settings`}
+            className="text-sm text-gray-500 hover:text-gray-700 border border-gray-300 rounded-md px-3 py-1.5 hover:bg-gray-50 transition-colors"
+          >
+            Settings
+          </Link>
         </div>
       </div>
 

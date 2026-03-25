@@ -12,6 +12,7 @@ import type {
   AuthorizedUser,
   ChangePasswordRequest,
   ChangeRecord,
+  ChannelConfig,
   CreateInviteCodeRequest,
   CreateProjectRequest,
   CurrentUser,
@@ -21,6 +22,9 @@ import type {
   MetricsData,
   ProjectDetail,
   ProjectSummary,
+  TestChannelRequest,
+  TestChannelResponse,
+  UpdateChannelRequest,
 } from "@/types/api";
 
 // Use relative URL in browser (proxied by Next.js rewrites → :8080)
@@ -92,6 +96,21 @@ export const projectsApi = {
     if (dateTo) params.set("date_to", dateTo);
     return request(`/api/projects/${id}/changes?${params.toString()}`);
   },
+
+  getChannel: (id: string): Promise<ChannelConfig> =>
+    request(`/api/projects/${id}/channel`),
+
+  updateChannel: (id: string, data: UpdateChannelRequest): Promise<ChannelConfig> =>
+    request(`/api/projects/${id}/channel`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  testChannel: (id: string, data: TestChannelRequest): Promise<TestChannelResponse> =>
+    request(`/api/projects/${id}/channel/test`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
 
   getFeedback: (id: string, status?: string, limit = 50): Promise<FeedbackRecord[]> => {
     const params = new URLSearchParams({ limit: String(limit) });

@@ -185,6 +185,29 @@ class CreateProjectRequest(BaseModel):
     keywords: list[str] = Field(default_factory=list)
 
 
+class ChannelConfig(BaseModel):
+    """Current channel configuration for a project (secret is never exposed)."""
+
+    platform: Literal["feishu"] = "feishu"
+    app_id: str | None = None
+    configured: bool = False  # True when both app_id and app_secret are saved
+
+
+class UpdateChannelRequest(BaseModel):
+    """Request to save per-project Feishu channel credentials."""
+
+    platform: Literal["feishu"] = "feishu"
+    app_id: str = Field(min_length=1, max_length=128)
+    app_secret: str = Field(min_length=1)
+
+
+class TestChannelRequest(BaseModel):
+    """Request to test Feishu credentials without saving them."""
+
+    app_id: str
+    app_secret: str
+
+
 # ============================================================================
 # Auth Types
 # ============================================================================

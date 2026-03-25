@@ -145,6 +145,28 @@ export interface CreateProjectRequest {
   keywords: string[];
 }
 
+export interface ChannelConfig {
+  platform: "feishu";
+  app_id: string | null;
+  configured: boolean;
+}
+
+export interface UpdateChannelRequest {
+  platform: "feishu";
+  app_id: string;
+  app_secret: string;
+}
+
+export interface TestChannelRequest {
+  app_id: string;
+  app_secret: string;
+}
+
+export interface TestChannelResponse {
+  valid: boolean;
+  message: string;
+}
+
 // ============================================================================
 // Auth Types
 // ============================================================================

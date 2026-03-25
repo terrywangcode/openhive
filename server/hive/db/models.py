@@ -38,6 +38,8 @@ class Project(Base):
     status = Column(String(20), nullable=False, default="active")
     pm_user_id = Column(String(128), nullable=True)
     config_path = Column(Text, nullable=False)
+    feishu_app_id = Column(String(128), nullable=True)
+    feishu_app_secret_enc = Column(Text, nullable=True)  # Fernet-encrypted
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 

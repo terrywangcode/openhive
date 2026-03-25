@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from packages.shared.api_types import (
     AgentStatus,
     ChangeRecord,
+    ChannelConfig,
     CreateProjectRequest,
     FeedbackRecord,
     MetricsData,
@@ -22,6 +23,8 @@ from packages.shared.api_types import (
     ProjectDetail,
     ProjectSummary,
     ScoutInfo,
+    TestChannelRequest,
+    UpdateChannelRequest,
 )
 from sqlalchemy import func, select
 
@@ -53,6 +56,11 @@ def get_pool():
 
 def get_workspace():
     """Get the workspace Path."""
+    raise NotImplementedError("Must be overridden by main.py")
+
+
+def get_encryption_key() -> str:
+    """Get the secret key used for encrypting channel credentials."""
     raise NotImplementedError("Must be overridden by main.py")
 
 
@@ -414,3 +422,94 @@ async def get_project_feedback(
         )
         for feedback in feedbacks
     ]
+
+
+# ============================================================================
+# Channel configuration
+# ============================================================================
+
+
+async def _get_project_for_user(
+    project_id: str, current_user: dict, session: AsyncSession
+) -> Project:
+    """Fetch a project and verify the caller has access. Raises 404/403 if not."""
+    result = await session.execute(select(Project).where(Project.id == project_id))
+    project = result.scalars().first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if current_user["role"] != "admin" and project.pm_user_id != current_user["user_id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+    return project
+
+
+@router.get("/{project_id}/channel", response_model=ChannelConfig)
+async def get_channel(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Get the current Feishu channel configuration for a project."""
+    project = await _get_project_for_user(project_id, current_user, session)
+    return ChannelConfig(
+        app_id=project.feishu_app_id,
+        configured=bool(project.feishu_app_id and project.feishu_app_secret_enc),
+    )
+
+
+@router.patch("/{project_id}/channel", response_model=ChannelConfig)
+async def update_channel(
+    project_id: str,
+    request: UpdateChannelRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    encryption_key: str = Depends(get_encryption_key),
+):
+    """Save per-project Feishu channel credentials (app_secret encrypted at rest)."""
+    from hive.gateway.crypto import encrypt_secret
+
+    project = await _get_project_for_user(project_id, current_user, session)
+    project.feishu_app_id = request.app_id
+    project.feishu_app_secret_enc = encrypt_secret(request.app_secret, encryption_key)
+    await session.commit()
+
+    logger.info("channel.updated", project_id=project_id, app_id=request.app_id)
+    return ChannelConfig(app_id=project.feishu_app_id, configured=True)
+
+
+@router.post("/{project_id}/channel/test")
+async def test_channel(
+    project_id: str,
+    request: TestChannelRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Test Feishu credentials by requesting a tenant access token.
+
+    Accepts credentials in the request body so the PM can test before saving.
+    """
+    import asyncio
+
+    import lark_oapi as lark
+    from lark_oapi.api.auth.v3 import InternalTenantAccessTokenRequest
+
+    await _get_project_for_user(project_id, current_user, session)
+
+    def _check() -> bool:
+        client = (
+            lark.Client.builder()
+            .app_id(request.app_id)
+            .app_secret(request.app_secret)
+            .domain(lark.FEISHU_DOMAIN)
+            .log_level(lark.LogLevel.ERROR)
+            .build()
+        )
+        req = InternalTenantAccessTokenRequest.builder().build()
+        resp = client.auth.v3.tenant_access_token.internal(req)
+        return resp.success()
+
+    try:
+        valid = await asyncio.to_thread(_check)
+    except Exception:
+        valid = False
+
+    return {"valid": valid, "message": "Connection successful" if valid else "Invalid credentials"}
