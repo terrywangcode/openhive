@@ -137,8 +137,10 @@ def start_ws_client(
     """Create and start the Feishu WebSocket client in a daemon thread.
 
     The ``ws.Client.start()`` call is blocking, so it runs in a background
-    thread.  The thread is marked as *daemon* so it does not prevent
-    process shutdown.
+    thread.  Each thread gets its own asyncio event loop to avoid conflicts
+    with uvloop (uvicorn's default loop) which raises ``RuntimeError: this
+    event loop is already running`` if ``run_until_complete`` is called from
+    a thread sharing the main loop.
     """
     client = lark.ws.Client(
         app_id=app_id,
@@ -148,7 +150,12 @@ def start_ws_client(
         auto_reconnect=True,
     )
 
-    thread = threading.Thread(target=client.start, name="feishu-ws", daemon=True)
+    def _run() -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        client.start()
+
+    thread = threading.Thread(target=_run, name=f"feishu-ws-{app_id[:16]}", daemon=True)
     thread.start()
     logger.info("feishu_ws.started")
     return client
