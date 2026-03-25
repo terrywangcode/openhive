@@ -152,6 +152,20 @@ def test_add_user_success():
     assert resp.status_code == 200
 
 
+def test_add_user_rejects_admin_role():
+    """Cannot create additional admin users via the API."""
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([])
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/admin/users",
+        json={"username": "new_admin", "password": "secret123", "role": "admin"},
+    )
+    assert resp.status_code == 400
+    assert "admin" in resp.json()["detail"].lower()
+
+
 def test_add_user_conflict_when_already_exists():
     """Adding an existing user returns 400."""
     existing = _make_user(username="ou_existing")

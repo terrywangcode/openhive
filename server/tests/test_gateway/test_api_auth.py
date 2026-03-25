@@ -255,6 +255,71 @@ def test_login_unknown_user():
 
 
 # ---------------------------------------------------------------------------
+# /api/auth/password (change password)
+# ---------------------------------------------------------------------------
+
+def test_change_password_success():
+    """Valid current password + new password → 200."""
+    session = AsyncMock()
+    db_user = _mock_db_user("alice", "old_pass", "pm")
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = db_user
+    session.execute.return_value = mock_result
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.patch(
+        "/api/auth/password",
+        json={"current_password": "old_pass", "new_password": "new_pass_123"},
+    )
+    assert resp.status_code == 200
+    assert "changed" in resp.json()["message"].lower()
+    # Verify the hash was actually updated
+    assert verify_password("new_pass_123", db_user.password_hash)
+
+
+def test_change_password_wrong_current():
+    """Wrong current password → 400."""
+    session = AsyncMock()
+    db_user = _mock_db_user("alice", "correct_pass", "pm")
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = db_user
+    session.execute.return_value = mock_result
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.patch(
+        "/api/auth/password",
+        json={"current_password": "wrong_pass", "new_password": "new_pass_123"},
+    )
+    assert resp.status_code == 400
+
+
+def test_change_password_too_short():
+    """New password below min length → 422."""
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "alice", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+
+    client = TestClient(app)
+    resp = client.patch(
+        "/api/auth/password",
+        json={"current_password": "old_pass", "new_password": "short"},
+    )
+    assert resp.status_code == 422
+
+
+# ---------------------------------------------------------------------------
 # /api/auth/logout
 # ---------------------------------------------------------------------------
 
