@@ -151,7 +151,9 @@ def start_ws_client(
     )
 
     def _run() -> None:
-        loop = asyncio.new_event_loop()
+        # Force a standard asyncio event loop — uvloop (used by uvicorn)
+        # doesn't support run_until_complete from background threads.
+        loop = asyncio.SelectorEventLoop()
         asyncio.set_event_loop(loop)
         client.start()
 
