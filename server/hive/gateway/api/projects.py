@@ -64,6 +64,11 @@ def get_encryption_key() -> str:
     raise NotImplementedError("Must be overridden by main.py")
 
 
+def get_project_ws_manager():
+    """Get the ProjectWSManager for starting per-project WebSocket connections."""
+    raise NotImplementedError("Must be overridden by main.py")
+
+
 @router.get("/", response_model=list[ProjectSummary])
 async def list_projects(
     current_user: dict = Depends(get_current_user),
@@ -463,6 +468,7 @@ async def update_channel(
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     encryption_key: str = Depends(get_encryption_key),
+    ws_manager=Depends(get_project_ws_manager),
 ):
     """Save per-project Feishu channel credentials (app_secret encrypted at rest)."""
     from hive.gateway.crypto import encrypt_secret
@@ -471,6 +477,9 @@ async def update_channel(
     project.feishu_app_id = request.app_id
     project.feishu_app_secret_enc = encrypt_secret(request.app_secret, encryption_key)
     await session.commit()
+
+    # Start (or restart) the WebSocket listener for this project's bot
+    ws_manager.start_project(project_id, request.app_id, request.app_secret)
 
     logger.info("channel.updated", project_id=project_id, app_id=request.app_id)
     return ChannelConfig(app_id=project.feishu_app_id, configured=True)

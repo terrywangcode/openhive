@@ -18,13 +18,41 @@ logger = structlog.get_logger("hive.db.queries")
 async def get_project_by_pm_user(
     session: AsyncSession, user_id: str
 ) -> Project | None:
-    """Return the project bound to a PM's username, or None."""
+    """Return the active project bound to a PM.
+
+    Checks two paths:
+    1. Direct match: ``Project.pm_user_id == user_id`` (projects created via Feishu
+       where pm_user_id stores the Feishu user ID directly).
+    2. Indirect match via ``platform_authorized_users``: look up the platform user
+       whose ``feishu_user_id`` matches, then find their project by username
+       (projects created via the web Dashboard where pm_user_id is the username).
+    """
+    # Direct match (legacy Feishu-created projects)
     stmt = select(Project).where(
         Project.pm_user_id == user_id,
         Project.status == "active",
     )
     result = await session.execute(stmt)
-    return result.scalars().first()
+    project = result.scalars().first()
+    if project:
+        return project
+
+    # Indirect match via platform user's feishu_user_id → username → project
+    user_result = await session.execute(
+        select(PlatformAuthorizedUser.username).where(
+            PlatformAuthorizedUser.feishu_user_id == user_id
+        )
+    )
+    username = user_result.scalar_one_or_none()
+    if not username:
+        return None
+
+    stmt2 = select(Project).where(
+        Project.pm_user_id == username,
+        Project.status == "active",
+    )
+    result2 = await session.execute(stmt2)
+    return result2.scalars().first()
 
 
 async def get_authorized_user(

@@ -39,6 +39,7 @@ async def create_project(
 
     Returns the generated project_id.
     """
+    from hive.db.models import Agent as AgentModel
     from hive.db.models import Project as ProjectModel
 
     project_id = slugify(project_name)
@@ -51,6 +52,16 @@ async def create_project(
         config_path=f"projects/{project_id}/config.yaml",
     )
     session.add(project)
+
+    # Register the Keeper agent in the DB so the dashboard can display it
+    keeper = AgentModel(
+        id=f"keeper:{project_id}",
+        project_id=project_id,
+        role="keeper",
+        config_path=f"projects/{project_id}/config.yaml",
+        status="active",
+    )
+    session.add(keeper)
     await session.commit()
 
     project_dir = workspace / project_id

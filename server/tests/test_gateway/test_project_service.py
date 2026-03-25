@@ -68,6 +68,6 @@ async def test_create_project_writes_files(tmp_path):
     assert config["business_config"]["keywords"]["primary"] == ["demo", "test"]
     assert config["pm_user_id"] == "pm_alice"
 
-    # Verify DB session was called
-    session.add.assert_called_once()
+    # Verify DB session was called (Project + Agent)
+    assert session.add.call_count == 2
     session.commit.assert_awaited_once()

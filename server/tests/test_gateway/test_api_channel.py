@@ -10,6 +10,7 @@ from hive.gateway.api.projects import (
     get_current_user,
     get_db_session,
     get_encryption_key,
+    get_project_ws_manager,
     router,
 )
 
@@ -64,6 +65,8 @@ def _build_app(
     app.dependency_overrides[get_current_user] = lambda: user
     app.dependency_overrides[get_db_session] = _async_gen(session)
     app.dependency_overrides[get_encryption_key] = lambda: ENCRYPTION_KEY
+    ws_manager = MagicMock()
+    app.dependency_overrides[get_project_ws_manager] = lambda: ws_manager
     return app, session
 
 

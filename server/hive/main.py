@@ -34,6 +34,7 @@ from hive.gateway.auth import AuthChecker
 from hive.gateway.bot import GatewayBot
 from hive.gateway.credential_proxy import CredentialProxy
 from hive.gateway.feishu import FeishuClient
+from hive.gateway.project_ws import ProjectWSManager
 from hive.gateway.scheduler import HiveScheduler
 from hive.pool.local import LocalAgentPool
 
@@ -167,6 +168,21 @@ async def _lifespan(app: FastAPI):
         workspace=workspace,
     )
 
+    # Start per-project Feishu WebSocket connections
+    project_ws_manager = ProjectWSManager(
+        pool=pool,
+        session_factory=session_factory,
+        workspace=workspace,
+        loop=asyncio.get_running_loop(),
+    )
+    try:
+        await project_ws_manager.start_all_configured(settings.dashboard_session_secret)
+    except Exception as exc:
+        logger.warning("main.project_ws_start_failed", error=str(exc))
+
+    # Make manager available to the projects API for dynamic WS management
+    app.state.project_ws_manager = project_ws_manager
+
     forager_manager = ForagerManager(workspace=workspace)
     scheduler = HiveScheduler(
         pool=pool,
@@ -185,6 +201,7 @@ async def _lifespan(app: FastAPI):
 
     yield  # --- application is running ---
 
+    project_ws_manager.stop_all()
     await scheduler.stop()
     await pool.stop()
     await engine.dispose()
@@ -267,6 +284,7 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.dependency_overrides[projects.get_pool] = lambda: deps["pool"]
     app.dependency_overrides[projects.get_workspace] = lambda: deps["workspace"]
     app.dependency_overrides[projects.get_encryption_key] = lambda: settings.dashboard_session_secret
+    app.dependency_overrides[projects.get_project_ws_manager] = lambda: app.state.project_ws_manager
     app.dependency_overrides[admin.get_current_user] = get_current_user_dep
     app.dependency_overrides[admin.get_db_session] = get_db_session_dep
     app.dependency_overrides[auth_api.get_current_user] = get_current_user_dep
