@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, projectsApi } from "@/lib/api";
+import { ApiError, platformApi, projectsApi } from "@/lib/api";
 import { ProjectCard } from "@/components/project-card";
 
 export default function ProjectsPage() {
@@ -15,6 +15,12 @@ export default function ProjectsPage() {
   } = useQuery({
     queryKey: ["projects"],
     queryFn: () => projectsApi.list(),
+  });
+
+  const { data: health } = useQuery({
+    queryKey: ["platform-health"],
+    queryFn: () => platformApi.health(),
+    refetchInterval: 60_000,  // refresh every 60 s
   });
 
   if (isPending) {
@@ -35,6 +41,8 @@ export default function ProjectsPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      {health && <PlatformStatusWidget health={health} />}
+
       <div className="flex justify-between items-center mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Projects</h1>
         <div className="flex items-center gap-4">
@@ -73,6 +81,44 @@ export default function ProjectsPage() {
       )}
 
       {showModal && <NewProjectModal onClose={() => setShowModal(false)} />}
+    </div>
+  );
+}
+
+// ============================================================================
+// Platform Status Widget
+// ============================================================================
+
+import type { PlatformHealth } from "@/types/api";
+
+function PlatformStatusWidget({ health }: { health: PlatformHealth }) {
+  const isOk = health.status === "ok";
+  const dbOk = health.db === "healthy";
+
+  return (
+    <div
+      className={`mb-6 px-4 py-3 rounded-lg border flex items-center gap-6 text-sm ${
+        isOk
+          ? "bg-green-50 border-green-200 text-green-800"
+          : "bg-amber-50 border-amber-200 text-amber-800"
+      }`}
+    >
+      <span className="font-semibold">Platform Status</span>
+      <span
+        className={`flex items-center gap-1 ${isOk ? "text-green-700" : "text-amber-700"}`}
+      >
+        <span
+          className={`inline-block w-2 h-2 rounded-full ${isOk ? "bg-green-500" : "bg-amber-500"}`}
+        />
+        {isOk ? "Healthy" : "Degraded"}
+      </span>
+      <span className="text-gray-500">
+        DB: <span className={dbOk ? "text-green-700" : "text-red-600"}>{health.db}</span>
+      </span>
+      <span className="text-gray-500">
+        Active agents:{" "}
+        <span className="font-medium text-gray-800">{health.agents.active}</span>
+      </span>
     </div>
   );
 }

@@ -17,7 +17,7 @@ import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from hive.agent.config import build_keeper_config
+from hive.agent.config import AgentConfig, build_keeper_config
 from hive.config import load_project_config
 from hive.db import queries
 
@@ -65,6 +65,21 @@ class HiveScheduler:
         self._scheduler.remove_all_jobs()
         await self._load_schedules()
         logger.info("scheduler.reloaded")
+
+    def register_queen_heartbeat(self, queen_config: AgentConfig) -> None:
+        """Register an hourly heartbeat job for the Queen platform-monitoring agent.
+
+        The job wakes Queen once per hour to check all Keeper/Scout health,
+        aggregate metrics, and auto-restart any stuck Keepers.
+        """
+        self._scheduler.add_job(
+            self._execute_queen_heartbeat,
+            trigger=CronTrigger.from_crontab("7 * * * *"),  # :07 past each hour
+            args=[queen_config],
+            id="queen:heartbeat",
+            replace_existing=True,
+        )
+        logger.info("scheduler.queen_heartbeat_registered")
 
     # ------------------------------------------------------------------
     # Internal
@@ -135,6 +150,21 @@ class HiveScheduler:
                 task=task_name,
                 error=str(exc),
             )
+
+    async def _execute_queen_heartbeat(self, queen_config: AgentConfig) -> None:
+        """Wake the Queen agent for hourly platform health check."""
+        logger.info("scheduler.queen_heartbeat_triggered")
+        try:
+            queen = await self._pool.get_or_create(queen_config)
+            await queen.run(
+                "Hourly platform heartbeat. Check all agent health. "
+                "If any Keeper is silent >30 minutes, restart it. "
+                "Aggregate and log token usage metrics. "
+                "Report only anomalies — skip normal state.",
+                sender="Scheduler",
+            )
+        except Exception as exc:
+            logger.error("scheduler.queen_heartbeat_failed", error=str(exc))
 
     def _resolve_prompt(self, project_id: str, task_config: dict) -> str:
         """Return the prompt string for a scheduled task.

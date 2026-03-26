@@ -71,7 +71,12 @@ class LocalAgentPool(AgentPool):
                 except Exception:
                     pass  # fall back to None → provider reads from env directly
 
-            agent = HiveAgent(config, api_key=api_key, session_factory=self._session_factory)
+            agent = HiveAgent(
+                config,
+                api_key=api_key,
+                session_factory=self._session_factory,
+                pool=self,
+            )
             self.active[config.agent_id] = agent
 
             # Register credential permissions

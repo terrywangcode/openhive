@@ -92,6 +92,43 @@ def build_keeper_config(project_id: str, project_config: dict) -> AgentConfig:
     )
 
 
+QUEEN_AGENT_ID = "queen:__platform__"
+QUEEN_PROJECT_ID = "__platform__"
+
+
+def build_queen_config() -> AgentConfig:
+    """Build AgentConfig for the platform-level Queen agent.
+
+    Queen operates with scope project_id=__platform__ and uses cross-project
+    tools (check_platform_health, aggregate_metrics, restart_keeper) that
+    receive pool and session_factory at construction time via ToolRegistry.
+    """
+    return AgentConfig(
+        agent_id=QUEEN_AGENT_ID,
+        role="queen",
+        system_prompt=(
+            "You are Queen, the platform-level monitoring agent for the Hive platform.\n\n"
+            "Responsibilities:\n"
+            "- Monitor all Keeper and Scout agents across all projects\n"
+            "- Alert if any agent is silent for more than 30 minutes\n"
+            "- Aggregate platform-wide token usage and run metrics\n"
+            "- Restart stuck Keeper agents when detected\n\n"
+            "Rules:\n"
+            "- Always use tools to check status — never assume agents are healthy\n"
+            "- Report only anomalies; skip normal state to keep responses concise\n"
+            "- Restart a Keeper only when it is genuinely silent >30 min, not just idle\n"
+        ),
+        scope=AgentScope(project_id=QUEEN_PROJECT_ID, agent_id=QUEEN_AGENT_ID),
+        memory_config=MemoryConfig(
+            path=f"projects/{QUEEN_PROJECT_ID}/MEMORY.md",
+            max_tokens=2000,
+            compact_enabled=False,
+        ),
+        llm=LLMConfig(),
+        tools=["check_platform_health", "aggregate_metrics", "restart_keeper"],
+    )
+
+
 def build_scout_config(project_id: str, group_id: str, group_config: dict) -> AgentConfig:
     """Build Scout AgentConfig from a group's config.yaml dict."""
     scout_cfg = group_config.get("scout", {})

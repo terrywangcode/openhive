@@ -43,6 +43,7 @@ class ToolRegistry:
         scope: AgentScope,
         notification=None,
         session_factory=None,
+        pool=None,
     ):
         self.scope = scope
         self.notification = notification  # NotificationPlugin | None
@@ -51,7 +52,11 @@ class ToolRegistry:
         for name in tool_names:
             tool_cls = TOOL_REGISTRY.get(name)
             if tool_cls:
-                self._tools[name] = tool_cls(scope=scope, session_factory=session_factory)
+                self._tools[name] = tool_cls(
+                    scope=scope,
+                    session_factory=session_factory,
+                    pool=pool,
+                )
             else:
                 logger.warning("tool.not_found_in_registry", tool=name)
 

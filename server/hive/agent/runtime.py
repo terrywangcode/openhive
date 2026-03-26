@@ -55,6 +55,7 @@ class HiveAgent:
         api_key: str | None = None,
         notification=None,
         session_factory=None,
+        pool=None,
     ):
         self.config = config
         self.scope = config.scope
@@ -67,6 +68,7 @@ class HiveAgent:
                 scope=self.scope,
                 notification=notification,
                 session_factory=session_factory,
+                pool=pool,
             )
             if config.tools
             else None

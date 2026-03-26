@@ -176,3 +176,13 @@ export interface CurrentUser {
   role: "pm" | "admin";
   projects: string[];
 }
+
+// ============================================================================
+// Platform / Health Types
+// ============================================================================
+
+export interface PlatformHealth {
+  status: "ok" | "degraded";
+  db: "healthy" | "unreachable";
+  agents: { active: number };
+}

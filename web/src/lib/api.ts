@@ -20,6 +20,7 @@ import type {
   InviteCodeInfo,
   LoginRequest,
   MetricsData,
+  PlatformHealth,
   ProjectDetail,
   ProjectSummary,
   TestChannelRequest,
@@ -165,4 +166,12 @@ export const authApi = {
       method: "PATCH",
       body: JSON.stringify(data),
     }),
+};
+
+// ============================================================================
+// Platform API
+// ============================================================================
+
+export const platformApi = {
+  health: (): Promise<PlatformHealth> => request("/healthz"),
 };

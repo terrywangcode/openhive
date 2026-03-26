@@ -241,9 +241,20 @@ async def _lifespan(app: FastAPI):
         forager_manager=forager_manager,
     )
 
+    # Ensure Queen's memory directory exists before her first heartbeat
+    queen_dir = workspace / "__platform__"
+    queen_dir.mkdir(parents=True, exist_ok=True)
+    if not (queen_dir / "MEMORY.md").exists():
+        (queen_dir / "MEMORY.md").write_text(
+            "# Queen — Platform Monitor\n\n> No memories yet.\n",
+            encoding="utf-8",
+        )
+
     await pool.start_idle_cleanup()
     try:
         await scheduler.start()
+        from hive.agent.config import build_queen_config
+        scheduler.register_queen_heartbeat(build_queen_config())
     except Exception as exc:
         logger.warning("main.scheduler_start_failed", error=str(exc))
 
