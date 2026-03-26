@@ -7,8 +7,7 @@ ToolRegistry → each tool so that keeper DB tools do not raise RuntimeError.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -21,7 +20,6 @@ from hive.agent.tools.keeper_tools import (
     QueryDataTool,
 )
 from hive.agent.tools.registry import ToolRegistry
-
 
 # ---------------------------------------------------------------------------
 # Helpers
