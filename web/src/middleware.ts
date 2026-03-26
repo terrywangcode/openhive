@@ -27,6 +27,6 @@ export const config = {
      * - favicon.ico, sitemap.xml, robots.txt
      * - api/ routes (handled by Next.js rewrites → backend)
      */
-    "/((?!_next/static|_next/image|favicon.ico|sitemap\\.xml|robots\\.txt|api/).*)",
+    "/((?!_next/static|_next/image|favicon.ico|sitemap\\.xml|robots\\.txt|api/|healthz).*)",
   ],
 };

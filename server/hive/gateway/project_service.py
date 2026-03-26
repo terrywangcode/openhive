@@ -52,6 +52,8 @@ async def create_project(
         config_path=f"projects/{project_id}/config.yaml",
     )
     session.add(project)
+    # Flush project first so the FK constraint is satisfied when we add the keeper
+    await session.flush()
 
     # Register the Keeper agent in the DB so the dashboard can display it
     keeper = AgentModel(
