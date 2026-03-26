@@ -1,8 +1,9 @@
-"""Per-project Feishu WebSocket manager.
+"""Per-channel Feishu WebSocket manager.
 
-Manages one WS long-connection per project that has its own Feishu App
-credentials configured.  All incoming messages are routed directly to
-the project's Keeper agent.
+Manages one WS long-connection per ProjectChannel that has Feishu App credentials
+configured. Incoming messages are routed:
+  - Private message → Keeper for the channel's project
+  - Group message   → Scout identified by (chat_id, app_id)
 """
 
 from __future__ import annotations
@@ -13,7 +14,8 @@ from typing import TYPE_CHECKING
 import structlog
 from sqlalchemy import select
 
-from hive.db.models import Project
+from hive.db.models import ProjectChannel
+from hive.db import queries
 from hive.gateway.feishu import FeishuMessage
 from hive.gateway.feishu_ws import build_event_handler, start_ws_client
 
@@ -28,7 +30,7 @@ logger = structlog.get_logger("hive.gateway.project_ws")
 
 
 class ProjectWSManager:
-    """Manages per-project Feishu WebSocket connections."""
+    """Manages per-channel Feishu WebSocket connections."""
 
     def __init__(
         self,
@@ -41,63 +43,44 @@ class ProjectWSManager:
         self._session_factory = session_factory
         self._workspace = workspace
         self._loop = loop
-        self._clients: dict[str, lark.ws.Client] = {}
+        self._clients: dict[str, lark.ws.Client] = {}  # keyed by channel_id
 
-    def start_project(
+    def start_channel(
         self,
+        channel_id: str,
         project_id: str,
         app_id: str,
         app_secret: str,
     ) -> None:
-        """Start (or restart) a WS listener for a project's Feishu bot."""
-        self.stop_project(project_id)
+        """Start (or restart) a WS listener for a channel."""
+        self.stop_channel(channel_id)
 
         pool = self._pool
         workspace = self._workspace
         loop = self._loop
+        session_factory = self._session_factory
 
-        # Reuse a single FeishuClient per project to avoid ExpiringCache
-        # __del__ errors when short-lived clients are garbage collected.
         from hive.gateway.feishu import FeishuClient
 
         feishu = FeishuClient(app_id, app_secret)
 
         async def on_message(msg: FeishuMessage) -> None:
-            from hive.agent.config import build_keeper_config
-            from hive.config import load_project_config
-
-            project_config = load_project_config(project_id, workspace=workspace)
-            config = build_keeper_config(project_id, project_config)
-            keeper = await pool.get_or_create(config)
-
-            async def _run_and_reply() -> None:
-                # Add typing indicator while Keeper processes the message
-                reaction_id = await feishu.add_reaction(msg.message_id)
-
-                try:
-                    reply = await keeper.run(msg.text, sender=msg.sender_name)
-                    if reply:
-                        await feishu.send_text(msg.chat_id, reply)
-                except Exception as exc:
-                    logger.error(
-                        "project_ws.keeper_error",
-                        project_id=project_id,
-                        error=str(exc),
-                    )
-                    try:
-                        await feishu.send_text(
-                            msg.chat_id,
-                            f"Keeper encountered an error: {type(exc).__name__}. "
-                            "Please check the server logs or contact the admin.",
-                        )
-                    except Exception:
-                        pass
-                finally:
-                    # Remove typing indicator when done
-                    if reaction_id:
-                        await feishu.remove_reaction(msg.message_id, reaction_id)
-
-            asyncio.create_task(_run_and_reply())
+            if msg.is_private:
+                await _handle_private(
+                    msg=msg,
+                    project_id=project_id,
+                    pool=pool,
+                    feishu=feishu,
+                    workspace=workspace,
+                )
+            else:
+                await _handle_group(
+                    msg=msg,
+                    app_id=app_id,
+                    pool=pool,
+                    session_factory=session_factory,
+                    workspace=workspace,
+                )
 
         async def on_card_action(action_value: dict, operator_id: str) -> None:
             pass  # Per-project card actions not wired yet
@@ -111,44 +94,127 @@ class ProjectWSManager:
         )
 
         client = start_ws_client(app_id, app_secret, handler)
-        self._clients[project_id] = client
-        logger.info(
-            "project_ws.started",
+        self._clients[channel_id] = client
+        logger.info("project_ws.started", channel_id=channel_id, project_id=project_id, app_id=app_id)
+
+    # Keep legacy alias so existing callers (tests, old code paths) don't break immediately
+    def start_project(self, project_id: str, app_id: str, app_secret: str) -> None:
+        """Deprecated: use start_channel. Kept for backwards compatibility."""
+        self.start_channel(
+            channel_id=f"legacy:{project_id}",
             project_id=project_id,
             app_id=app_id,
+            app_secret=app_secret,
         )
 
-    def stop_project(self, project_id: str) -> None:
-        """Stop the WS listener for a project (if running)."""
-        client = self._clients.pop(project_id, None)
+    def stop_channel(self, channel_id: str) -> None:
+        """Stop the WS listener for a channel (if running)."""
+        client = self._clients.pop(channel_id, None)
         if client is not None:
-            logger.info("project_ws.stopped", project_id=project_id)
+            logger.info("project_ws.stopped", channel_id=channel_id)
+
+    def stop_project(self, project_id: str) -> None:
+        """Deprecated: use stop_channel. Stops the legacy alias entry if present."""
+        self.stop_channel(f"legacy:{project_id}")
 
     async def start_all_configured(self, encryption_key: str) -> None:
-        """Scan DB and start WS for every project with Feishu credentials."""
+        """Scan DB and start WS for every ProjectChannel with credentials."""
         from hive.gateway.crypto import decrypt_secret
 
         async with self._session_factory() as session:
             result = await session.execute(
-                select(Project).where(
-                    Project.feishu_app_id.isnot(None),
-                    Project.feishu_app_secret_enc.isnot(None),
+                select(ProjectChannel).where(
+                    ProjectChannel.feishu_app_secret_enc.isnot(None),
                 )
             )
-            projects = result.scalars().all()
+            channels = result.scalars().all()
 
-        for proj in projects:
+        for ch in channels:
             try:
-                app_secret = decrypt_secret(proj.feishu_app_secret_enc, encryption_key)
-                self.start_project(proj.id, proj.feishu_app_id, app_secret)
+                app_secret = decrypt_secret(ch.feishu_app_secret_enc, encryption_key)
+                self.start_channel(ch.id, ch.project_id, ch.feishu_app_id, app_secret)
             except Exception as exc:
                 logger.warning(
                     "project_ws.start_failed",
-                    project_id=proj.id,
+                    channel_id=ch.id,
+                    project_id=ch.project_id,
                     error=str(exc),
                 )
 
     def stop_all(self) -> None:
-        """Stop all per-project WS clients (called on shutdown)."""
-        for pid in list(self._clients):
-            self.stop_project(pid)
+        """Stop all WS clients (called on shutdown)."""
+        for cid in list(self._clients):
+            self.stop_channel(cid)
+
+
+# ---------------------------------------------------------------------------
+# Internal message handlers
+# ---------------------------------------------------------------------------
+
+
+async def _handle_private(
+    msg: FeishuMessage,
+    project_id: str,
+    pool: AgentPool,
+    feishu,
+    workspace,
+) -> None:
+    """Route a private message to the Keeper for the channel's project."""
+    from hive.agent.config import build_keeper_config
+    from hive.config import load_project_config
+
+    project_config = load_project_config(project_id, workspace=workspace)
+    config = build_keeper_config(project_id, project_config)
+    keeper = await pool.get_or_create(config)
+
+    async def _run_and_reply() -> None:
+        reaction_id = await feishu.add_reaction(msg.message_id)
+        try:
+            reply = await keeper.run(msg.text, sender=msg.sender_name)
+            if reply:
+                await feishu.send_text(msg.chat_id, reply)
+        except Exception as exc:
+            logger.error("project_ws.keeper_error", project_id=project_id, error=str(exc))
+            try:
+                await feishu.send_text(
+                    msg.chat_id,
+                    f"Keeper encountered an error: {type(exc).__name__}. "
+                    "Please check the server logs or contact the admin.",
+                )
+            except Exception:
+                pass
+        finally:
+            if reaction_id:
+                await feishu.remove_reaction(msg.message_id, reaction_id)
+
+    asyncio.create_task(_run_and_reply())
+
+
+async def _handle_group(
+    msg: FeishuMessage,
+    app_id: str,
+    pool: AgentPool,
+    session_factory,
+    workspace,
+) -> None:
+    """Route a group message to the Scout identified by (chat_id, app_id)."""
+    from hive.agent.config import build_scout_config
+    from hive.config import load_group_config
+
+    async with session_factory() as session:
+        group = await queries.get_group_by_chat_and_app(session, msg.chat_id, app_id)
+
+    if group is None:
+        return  # unregistered group — silently ignore
+
+    group_config = load_group_config(group.project_id, group.chat_id, workspace=workspace)
+    config = build_scout_config(group.project_id, group.chat_id, group_config)
+    scout = await pool.get_or_create(config)
+
+    async def _run_scout() -> None:
+        try:
+            await scout.run(msg.text, sender=msg.sender_name)
+        except Exception as exc:
+            logger.error("project_ws.scout_error", chat_id=msg.chat_id, error=str(exc))
+
+    asyncio.create_task(_run_scout())

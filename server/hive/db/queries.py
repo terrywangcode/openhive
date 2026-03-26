@@ -10,7 +10,7 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hive.db.models import Group, InviteCode, PlatformAuthorizedUser, Project
+from hive.db.models import Group, InviteCode, PlatformAuthorizedUser, Project, ProjectChannel
 
 logger = structlog.get_logger("hive.db.queries")
 
@@ -75,11 +75,50 @@ async def get_invite_code(
     return result.scalars().first()
 
 
+async def get_group_by_chat_and_app(
+    session: AsyncSession, chat_id: str, app_id: str
+) -> Group | None:
+    """Return the group registered for (chat_id, feishu_app_id), or None.
+
+    This is the primary routing query: given the chat_id of an incoming Feishu
+    group message and the app_id that received it, find the Scout's Group record.
+    """
+    stmt = (
+        select(Group)
+        .join(ProjectChannel, Group.channel_id == ProjectChannel.id)
+        .where(Group.chat_id == chat_id, ProjectChannel.feishu_app_id == app_id)
+    )
+    result = await session.execute(stmt)
+    return result.scalars().first()
+
+
 async def get_group_by_chat_id(
     session: AsyncSession, chat_id: str
 ) -> Group | None:
-    """Return the group registered with a given Feishu chat_id, or None."""
-    stmt = select(Group).where(Group.id == chat_id)
+    """Return the group registered with a given Feishu chat_id, or None.
+
+    Used by the global Feishu bot (platform-level) where a single app_id serves
+    all projects. Prefer get_group_by_chat_and_app when app_id is known.
+    """
+    stmt = select(Group).where(Group.chat_id == chat_id)
+    result = await session.execute(stmt)
+    return result.scalars().first()
+
+
+async def list_channels(
+    session: AsyncSession, project_id: str
+) -> list[ProjectChannel]:
+    """Return all channels configured for a project."""
+    stmt = select(ProjectChannel).where(ProjectChannel.project_id == project_id)
+    result = await session.execute(stmt)
+    return list(result.scalars().all())
+
+
+async def get_channel(
+    session: AsyncSession, channel_id: str
+) -> ProjectChannel | None:
+    """Return a single channel by its PK, or None."""
+    stmt = select(ProjectChannel).where(ProjectChannel.id == channel_id)
     result = await session.execute(stmt)
     return result.scalars().first()
 

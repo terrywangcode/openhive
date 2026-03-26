@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { projectsApi } from "@/lib/api";
+import { channelsApi, projectsApi } from "@/lib/api";
 import { AgentCard } from "@/components/agent-status";
 import { TrendChart, TrendRangeSelector } from "@/components/trend-chart";
 import type { ChangeRecord, FeedbackRecord, ScoutInfo } from "@/types/api";
@@ -21,6 +21,7 @@ export default function ProjectDetailPage() {
   } = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => projectsApi.get(projectId),
+    refetchInterval: 30_000,
   });
 
   const { data: metrics } = useQuery({
@@ -38,6 +39,12 @@ export default function ProjectDetailPage() {
   const { data: feedback } = useQuery({
     queryKey: ["feedback", projectId],
     queryFn: () => projectsApi.getFeedback(projectId, "pending", 10),
+    enabled: !!project,
+  });
+
+  const { data: channels } = useQuery({
+    queryKey: ["project-channels", projectId],
+    queryFn: () => channelsApi.list(projectId),
     enabled: !!project,
   });
 
@@ -78,10 +85,14 @@ export default function ProjectDetailPage() {
             href={`/projects/${projectId}/settings`}
             className="text-sm text-gray-500 hover:text-gray-700 border border-gray-300 rounded-md px-3 py-1.5 hover:bg-gray-50 transition-colors"
           >
-            Settings
+            ⚙ Feishu Settings
           </Link>
         </div>
       </div>
+
+      {channels && channels.length === 0 && (
+        <ChannelSetupBanner projectId={projectId} />
+      )}
 
       {/* Agents */}
       <section>
@@ -95,19 +106,6 @@ export default function ProjectDetailPage() {
             ))}
           </div>
         )}
-      </section>
-
-      {/* Trend Chart */}
-      <section className="bg-white border rounded-lg p-6">
-        <div className="flex justify-between items-center mb-4">
-          <h2 className="text-lg font-semibold text-gray-900">Negative Trend</h2>
-          <TrendRangeSelector value={metricDays} onChange={setMetricDays} />
-        </div>
-        <TrendChart
-          data={metrics?.data_points ?? []}
-          title=""
-          height={280}
-        />
       </section>
 
       {/* Scouts */}
@@ -133,6 +131,19 @@ export default function ProjectDetailPage() {
           </div>
         </section>
       )}
+
+      {/* Trend Chart */}
+      <section className="bg-white border rounded-lg p-6">
+        <div className="flex justify-between items-center mb-4">
+          <h2 className="text-lg font-semibold text-gray-900">Negative Trend</h2>
+          <TrendRangeSelector value={metricDays} onChange={setMetricDays} />
+        </div>
+        <TrendChart
+          data={metrics?.data_points ?? []}
+          title=""
+          height={280}
+        />
+      </section>
 
       {/* Recent Changes */}
       {changes && changes.length > 0 && (
@@ -162,6 +173,22 @@ export default function ProjectDetailPage() {
           </div>
         </section>
       )}
+    </div>
+  );
+}
+
+function ChannelSetupBanner({ projectId }: { projectId: string }) {
+  return (
+    <div className="flex items-center justify-between gap-4 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-800">
+      <span>
+        <strong>飞书 Bot 未配置</strong> — 配置 App ID 和 App Secret 后，Keeper 和 Scout 才能通过飞书接收消息。
+      </span>
+      <Link
+        href={`/projects/${projectId}/settings`}
+        className="shrink-0 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium rounded-md transition-colors"
+      >
+        立即配置
+      </Link>
     </div>
   );
 }

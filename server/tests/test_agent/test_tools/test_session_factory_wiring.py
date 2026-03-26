@@ -129,6 +129,11 @@ async def test_create_scout_db_insert_succeeds_with_wired_factory(tmp_path):
     tool = CreateScoutTool(scope=scope, session_factory=factory, workspace=tmp_path)
     # Patch at the ScopedDB level so no real DB is needed
     tool.db.insert = AsyncMock(return_value={})
+    tool.db.get_by_id = AsyncMock(return_value=None)
+    # query("groups", chat_id=...) → no existing group; query("project_channels") → one channel
+    tool.db.query = AsyncMock(side_effect=lambda table, **_: (
+        [] if table == "groups" else [{"id": "ch_default"}]
+    ))
 
     result = await tool.execute(
         group_id="oc_123",

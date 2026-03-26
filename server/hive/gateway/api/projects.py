@@ -15,8 +15,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from packages.shared.api_types import (
     AgentStatus,
     ChangeRecord,
-    ChannelConfig,
+    ChannelInfo,
+    CreateChannelRequest,
     CreateProjectRequest,
+    CreateScoutRequest,
     FeedbackRecord,
     MetricsData,
     MetricsDataPoint,
@@ -24,11 +26,12 @@ from packages.shared.api_types import (
     ProjectSummary,
     ScoutInfo,
     TestChannelRequest,
+    TestChannelResponse,
     UpdateChannelRequest,
 )
 from sqlalchemy import func, select
 
-from hive.db.models import Agent, AgentChange, AgentMetric, FeedbackQueue, Group, Project
+from hive.db.models import Agent, AgentChange, AgentMetric, FeedbackQueue, Group, Project, ProjectChannel
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -210,6 +213,22 @@ async def get_project_detail(
     )
     scouts = scouts_result.scalars().all()
 
+    # Defensive: synthesize AgentStatus for any scout whose agents-table record is
+    # missing (e.g. partial failure during create_scout).
+    existing_agent_ids = {a.agent_id for a in agent_statuses}
+    for scout in scouts:
+        synthesized_id = f"scout:{project_id}:{scout.chat_id}"
+        if synthesized_id not in existing_agent_ids:
+            agent_statuses.append(
+                AgentStatus(
+                    agent_id=synthesized_id,
+                    agent_type="scout",
+                    status="active",
+                    last_active=None,
+                    error_message=None,
+                )
+            )
+
     def _read_installed_skills(config_path: str | None, ws: Path) -> list[str]:
         """Return skill names from the group's config.yaml, or [] on any error."""
         if not config_path:
@@ -230,9 +249,9 @@ async def get_project_detail(
 
     scout_infos = [
         ScoutInfo(
-            agent_id=f"scout:{project_id}:{scout.id}",
-            group_id=scout.id,
-            group_name=scout.name or scout.id,
+            agent_id=f"scout:{project_id}:{scout.chat_id}",
+            group_id=scout.chat_id,
+            group_name=scout.name or scout.chat_id,
             group_type=scout.group_type,
             status="active",
             installed_skills=_read_installed_skills(scout.config_path, workspace),
@@ -449,7 +468,7 @@ async def get_project_feedback(
 
 
 # ============================================================================
-# Channel configuration
+# Helpers
 # ============================================================================
 
 
@@ -466,84 +485,270 @@ async def _get_project_for_user(
     return project
 
 
-@router.get("/{project_id}/channel", response_model=ChannelConfig)
-async def get_channel(
+async def _get_channel_for_project(
+    channel_id: str, project_id: str, session: AsyncSession
+) -> ProjectChannel:
+    """Fetch a channel and verify it belongs to the project. Raises 404 if not."""
+    result = await session.execute(
+        select(ProjectChannel).where(
+            ProjectChannel.id == channel_id,
+            ProjectChannel.project_id == project_id,
+        )
+    )
+    channel = result.scalars().first()
+    if not channel:
+        raise HTTPException(status_code=404, detail="Channel not found")
+    return channel
+
+
+def _feishu_test(app_id: str, app_secret: str) -> bool:
+    """Call Feishu auth API synchronously to validate credentials. Returns True on success."""
+    import lark_oapi as lark
+    from lark_oapi.api.auth.v3 import (
+        InternalTenantAccessTokenRequest,
+        InternalTenantAccessTokenRequestBody,
+    )
+
+    client = (
+        lark.Client.builder()
+        .app_id(app_id)
+        .app_secret(app_secret)
+        .domain(lark.FEISHU_DOMAIN)
+        .log_level(lark.LogLevel.ERROR)
+        .build()
+    )
+    body = (
+        InternalTenantAccessTokenRequestBody.builder()
+        .app_id(app_id)
+        .app_secret(app_secret)
+        .build()
+    )
+    req = InternalTenantAccessTokenRequest.builder().request_body(body).build()
+    resp = client.auth.v3.tenant_access_token.internal(req)
+    return resp.success()
+
+
+# ============================================================================
+# Channel CRUD — /api/projects/{project_id}/channels
+# ============================================================================
+
+
+@router.get("/{project_id}/channels", response_model=list[ChannelInfo])
+async def list_channels(
     project_id: str,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
-    """Get the current Feishu channel configuration for a project."""
-    project = await _get_project_for_user(project_id, current_user, session)
-    return ChannelConfig(
-        app_id=project.feishu_app_id,
-        configured=bool(project.feishu_app_id and project.feishu_app_secret_enc),
+    """List all Feishu channels configured for a project."""
+    await _get_project_for_user(project_id, current_user, session)
+    result = await session.execute(
+        select(ProjectChannel).where(ProjectChannel.project_id == project_id)
     )
+    channels = result.scalars().all()
+    return [
+        ChannelInfo(channel_id=ch.id, feishu_app_id=ch.feishu_app_id, label=ch.label)
+        for ch in channels
+    ]
 
 
-@router.patch("/{project_id}/channel", response_model=ChannelConfig)
+@router.post("/{project_id}/channels", response_model=ChannelInfo, status_code=201)
+async def create_channel(
+    project_id: str,
+    request: CreateChannelRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    encryption_key: str = Depends(get_encryption_key),
+    ws_manager=Depends(get_project_ws_manager),
+):
+    """Add a new Feishu App channel to a project and start its WebSocket listener."""
+    import uuid
+
+    from hive.gateway.crypto import encrypt_secret
+
+    await _get_project_for_user(project_id, current_user, session)
+
+    # Guard: duplicate app_id within the same project
+    existing = await session.execute(
+        select(ProjectChannel).where(
+            ProjectChannel.project_id == project_id,
+            ProjectChannel.feishu_app_id == request.feishu_app_id,
+        )
+    )
+    if existing.scalars().first():
+        raise HTTPException(status_code=409, detail="Channel with this app_id already exists")
+
+    channel_id = uuid.uuid4().hex
+    channel = ProjectChannel(
+        id=channel_id,
+        project_id=project_id,
+        feishu_app_id=request.feishu_app_id,
+        feishu_app_secret_enc=encrypt_secret(request.app_secret, encryption_key),
+        label=request.label,
+    )
+    session.add(channel)
+    await session.commit()
+
+    ws_manager.start_channel(channel_id, project_id, request.feishu_app_id, request.app_secret)
+    logger.info("channel.created", project_id=project_id, channel_id=channel_id, app_id=request.feishu_app_id)
+    return ChannelInfo(channel_id=channel_id, feishu_app_id=request.feishu_app_id, label=request.label)
+
+
+@router.patch("/{project_id}/channels/{channel_id}", response_model=ChannelInfo)
 async def update_channel(
     project_id: str,
+    channel_id: str,
     request: UpdateChannelRequest,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     encryption_key: str = Depends(get_encryption_key),
     ws_manager=Depends(get_project_ws_manager),
 ):
-    """Save per-project Feishu channel credentials (app_secret encrypted at rest)."""
+    """Update a channel's app_secret and/or label. app_id is immutable."""
     from hive.gateway.crypto import encrypt_secret
 
-    project = await _get_project_for_user(project_id, current_user, session)
-    project.feishu_app_id = request.app_id
-    project.feishu_app_secret_enc = encrypt_secret(request.app_secret, encryption_key)
+    await _get_project_for_user(project_id, current_user, session)
+    channel = await _get_channel_for_project(channel_id, project_id, session)
+
+    channel.feishu_app_secret_enc = encrypt_secret(request.app_secret, encryption_key)
+    if request.label is not None:
+        channel.label = request.label
     await session.commit()
 
-    # Start (or restart) the WebSocket listener for this project's bot
-    ws_manager.start_project(project_id, request.app_id, request.app_secret)
-
-    logger.info("channel.updated", project_id=project_id, app_id=request.app_id)
-    return ChannelConfig(app_id=project.feishu_app_id, configured=True)
+    ws_manager.start_channel(channel_id, project_id, channel.feishu_app_id, request.app_secret)
+    logger.info("channel.updated", project_id=project_id, channel_id=channel_id)
+    return ChannelInfo(channel_id=channel_id, feishu_app_id=channel.feishu_app_id, label=channel.label)
 
 
-@router.post("/{project_id}/channel/test")
+@router.delete("/{project_id}/channels/{channel_id}", status_code=204)
+async def delete_channel(
+    project_id: str,
+    channel_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    ws_manager=Depends(get_project_ws_manager),
+):
+    """Delete a channel and stop its WebSocket listener."""
+    await _get_project_for_user(project_id, current_user, session)
+    channel = await _get_channel_for_project(channel_id, project_id, session)
+
+    ws_manager.stop_channel(channel_id)
+    await session.delete(channel)
+    await session.commit()
+    logger.info("channel.deleted", project_id=project_id, channel_id=channel_id)
+
+
+@router.post("/{project_id}/channels/test", response_model=TestChannelResponse)
 async def test_channel(
     project_id: str,
     request: TestChannelRequest,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
-    """Test Feishu credentials by requesting a tenant access token.
-
-    Accepts credentials in the request body so the PM can test before saving.
-    """
+    """Test Feishu credentials by requesting a tenant access token (does not save)."""
     import asyncio
 
-    import lark_oapi as lark
-    from lark_oapi.api.auth.v3 import InternalTenantAccessTokenRequest, InternalTenantAccessTokenRequestBody
+    await _get_project_for_user(project_id, current_user, session)
+    try:
+        valid = await asyncio.to_thread(_feishu_test, request.app_id, request.app_secret)
+    except Exception:
+        valid = False
+    return TestChannelResponse(
+        valid=valid,
+        message="Connection successful" if valid else "Invalid credentials",
+    )
+
+
+# ============================================================================
+# Scout binding — /api/projects/{project_id}/scouts
+# ============================================================================
+
+
+@router.post("/{project_id}/scouts", response_model=ScoutInfo, status_code=201)
+async def create_scout(
+    project_id: str,
+    request: CreateScoutRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Create a Scout binding from the Dashboard.
+
+    Equivalent to asking Keeper to call create_scout, but structured and instant.
+    Validates that the channel belongs to the project before creating the group record.
+    """
+    import uuid
+    from datetime import UTC, datetime
+
+    import yaml
 
     await _get_project_for_user(project_id, current_user, session)
 
-    def _check() -> bool:
-        client = (
-            lark.Client.builder()
-            .app_id(request.app_id)
-            .app_secret(request.app_secret)
-            .domain(lark.FEISHU_DOMAIN)
-            .log_level(lark.LogLevel.ERROR)
-            .build()
-        )
-        body = (
-            InternalTenantAccessTokenRequestBody.builder()
-            .app_id(request.app_id)
-            .app_secret(request.app_secret)
-            .build()
-        )
-        req = InternalTenantAccessTokenRequest.builder().request_body(body).build()
-        resp = client.auth.v3.tenant_access_token.internal(req)
-        return resp.success()
+    # Verify channel belongs to this project
+    await _get_channel_for_project(request.channel_id, project_id, session)
 
-    try:
-        valid = await asyncio.to_thread(_check)
-    except Exception:
-        valid = False
+    # Guard: duplicate (chat_id, channel_id) within the same project
+    existing = await session.execute(
+        select(Group).where(
+            Group.chat_id == request.chat_id,
+            Group.channel_id == request.channel_id,
+        )
+    )
+    if existing.scalars().first():
+        raise HTTPException(
+            status_code=409,
+            detail="A Scout for this group and channel already exists",
+        )
 
-    return {"valid": valid, "message": "Connection successful" if valid else "Invalid credentials"}
+    group_uuid = uuid.uuid4().hex
+    config_path = f"projects/{project_id}/groups/{request.chat_id}/config.yaml"
+
+    group = Group(
+        id=group_uuid,
+        project_id=project_id,
+        chat_id=request.chat_id,
+        channel_id=request.channel_id,
+        name=request.group_name,
+        group_type=request.group_type,
+        config_path=config_path,
+    )
+    session.add(group)
+
+    agent_id = f"scout:{project_id}:{request.chat_id}"
+    agent = Agent(
+        id=agent_id,
+        project_id=project_id,
+        role="scout",
+        group_id=request.chat_id,
+        config_path=config_path,
+        status="active",
+    )
+    session.add(agent)
+    await session.commit()
+
+    # Write group config.yaml to workspace
+    group_dir = workspace / project_id / "groups" / request.chat_id
+    group_dir.mkdir(parents=True, exist_ok=True)
+
+    group_config = {
+        "group": {"id": request.chat_id, "name": request.group_name, "type": request.group_type},
+        "scout": {"role": request.role_description},
+        "installed_skills": [],
+    }
+    (group_dir / "config.yaml").write_text(
+        yaml.dump(group_config, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
+    (group_dir / "MEMORY.md").write_text(
+        f"# {request.group_name}\n\n> Scout just created, no memories yet.\n",
+        encoding="utf-8",
+    )
+
+    logger.info("scout.created", project_id=project_id, chat_id=request.chat_id, channel_id=request.channel_id)
+    return ScoutInfo(
+        agent_id=agent_id,
+        group_id=request.chat_id,
+        group_name=request.group_name,
+        group_type=request.group_type,
+        status="active",
+        installed_skills=[],
+        created_at=datetime.now(UTC),
+    )

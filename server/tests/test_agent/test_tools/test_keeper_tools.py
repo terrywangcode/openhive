@@ -24,13 +24,22 @@ def _scope(project_id: str = "test_proj") -> AgentScope:
 # CreateScoutTool
 # ---------------------------------------------------------------------------
 
+def _mock_db_new_group(tool, channel_id: str = "ch_001") -> None:
+    """Set up ScopedDB mocks for a fresh create_scout (no existing records)."""
+    tool.db.insert = AsyncMock(return_value={})
+    tool.db.get_by_id = AsyncMock(return_value=None)
+    # query("groups", chat_id=...) → empty list (no existing group)
+    # query("project_channels") → single channel
+    tool.db.query = AsyncMock(side_effect=lambda table, **_: (
+        [] if table == "groups" else [{"id": channel_id}]
+    ))
+
+
 @pytest.mark.asyncio
 async def test_create_scout_writes_files(tmp_path):
     scope = _scope()
     tool = CreateScoutTool(scope=scope, workspace=tmp_path)
-
-    # Mock ScopedDB.insert
-    tool.db.insert = AsyncMock(return_value={})
+    _mock_db_new_group(tool)
 
     result = await tool.execute(
         group_id="oc_group_001",
@@ -63,7 +72,7 @@ async def test_create_scout_writes_files(tmp_path):
 async def test_create_scout_calls_db_insert(tmp_path):
     scope = _scope()
     tool = CreateScoutTool(scope=scope, workspace=tmp_path)
-    tool.db.insert = AsyncMock(return_value={})
+    _mock_db_new_group(tool, channel_id="ch_abc")
 
     await tool.execute(
         group_id="oc_g2",
@@ -79,10 +88,77 @@ async def test_create_scout_calls_db_insert(tmp_path):
     assert "groups" in tables
     assert "agents" in tables
 
+    # The groups insert must store chat_id (NOT use chat_id as PK)
+    group_call = next(c for c in calls if c[0][0] == "groups")
+    assert group_call[1]["chat_id"] == "oc_g2"
+    assert group_call[1]["channel_id"] == "ch_abc"
+    assert "id" in group_call[1]  # UUID PK present
+    assert group_call[1]["id"] != "oc_g2"  # PK must differ from chat_id
+
     # The agents insert must carry the correct scout agent_id and role
     agent_call = next(c for c in calls if c[0][0] == "agents")
     assert agent_call[1]["id"] == "scout:test_proj:oc_g2"
     assert agent_call[1]["role"] == "scout"
+    assert agent_call[1]["group_id"] == "oc_g2"
+
+
+@pytest.mark.asyncio
+async def test_create_scout_idempotent_returns_friendly_message(tmp_path):
+    """create_scout returns a friendly message when both group AND agent record already exist."""
+    scope = _scope()
+    tool = CreateScoutTool(scope=scope, workspace=tmp_path)
+    tool.db.insert = AsyncMock(return_value={})
+    tool.db.get_by_id = AsyncMock(
+        return_value={"id": "scout:test_proj:oc_group_001"}  # agent lookup → exists
+    )
+    # query("groups", chat_id=...) → existing row
+    tool.db.query = AsyncMock(
+        side_effect=lambda table, **_: (
+            [{"id": "uuid_abc", "chat_id": "oc_group_001", "name": "内部群"}]
+            if table == "groups"
+            else [{"id": "ch_001"}]
+        )
+    )
+
+    result = await tool.execute(
+        group_id="oc_group_001",
+        group_name="内部群",
+        group_type="internal",
+        role_description="You are the internal group assistant.",
+    )
+
+    tool.db.insert.assert_not_awaited()
+    assert "already exists" in result.lower()
+    assert "oc_group_001" in result
+
+
+@pytest.mark.asyncio
+async def test_create_scout_recovers_missing_agent_record(tmp_path):
+    """create_scout inserts only the agents record when group exists but agent is missing."""
+    scope = _scope()
+    tool = CreateScoutTool(scope=scope, workspace=tmp_path)
+    tool.db.insert = AsyncMock(return_value={})
+    tool.db.get_by_id = AsyncMock(return_value=None)  # agent lookup → missing
+    # query("groups", chat_id=...) → existing group row
+    tool.db.query = AsyncMock(
+        side_effect=lambda table, **_: (
+            [{"id": "uuid_abc", "chat_id": "oc_group_001", "name": "内部群"}]
+            if table == "groups"
+            else [{"id": "ch_001"}]
+        )
+    )
+
+    result = await tool.execute(
+        group_id="oc_group_001",
+        group_name="内部群",
+        group_type="internal",
+        role_description="You are the internal group assistant.",
+    )
+
+    # Only the agents record is inserted (recovery path, no files re-written)
+    tool.db.insert.assert_awaited_once()
+    assert tool.db.insert.call_args[0][0] == "agents"
+    assert "registered" in result.lower()
 
 
 # ---------------------------------------------------------------------------

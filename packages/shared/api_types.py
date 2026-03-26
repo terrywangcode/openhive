@@ -191,20 +191,27 @@ class CreateProjectRequest(BaseModel):
     keywords: list[str] = Field(default_factory=list)
 
 
-class ChannelConfig(BaseModel):
-    """Current channel configuration for a project (secret is never exposed)."""
+class ChannelInfo(BaseModel):
+    """A configured Feishu App channel for a project (secret is never exposed)."""
 
-    platform: Literal["feishu"] = "feishu"
-    app_id: str | None = None
-    configured: bool = False  # True when both app_id and app_secret are saved
+    channel_id: str
+    feishu_app_id: str
+    label: str | None = None
+
+
+class CreateChannelRequest(BaseModel):
+    """Request to add a new Feishu channel to a project."""
+
+    feishu_app_id: str = Field(min_length=1, max_length=128)
+    app_secret: str = Field(min_length=1)
+    label: str | None = Field(default=None, max_length=128)
 
 
 class UpdateChannelRequest(BaseModel):
-    """Request to save per-project Feishu channel credentials."""
+    """Request to update an existing channel's secret or label (app_id is immutable)."""
 
-    platform: Literal["feishu"] = "feishu"
-    app_id: str = Field(min_length=1, max_length=128)
     app_secret: str = Field(min_length=1)
+    label: str | None = Field(default=None, max_length=128)
 
 
 class TestChannelRequest(BaseModel):
@@ -212,6 +219,23 @@ class TestChannelRequest(BaseModel):
 
     app_id: str
     app_secret: str
+
+
+class TestChannelResponse(BaseModel):
+    """Result of testing Feishu credentials."""
+
+    valid: bool
+    message: str
+
+
+class CreateScoutRequest(BaseModel):
+    """Request to create a Scout binding from the Dashboard."""
+
+    chat_id: str = Field(min_length=1)             # Feishu group chat_id (oc_xxxxxxxx)
+    group_name: str = Field(min_length=1, max_length=128)
+    group_type: Literal["internal", "client"] = "internal"
+    role_description: str = Field(min_length=1)
+    channel_id: str                                 # which ProjectChannel serves this Scout
 
 
 # ============================================================================

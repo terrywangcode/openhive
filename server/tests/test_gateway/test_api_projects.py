@@ -52,10 +52,12 @@ def _make_agent(
 
 def _make_group(id: str = "gc_group1", name: str = "Group 1", group_type: str = "internal", project_id: str = "proj1"):
     g = MagicMock()
-    g.id = id
+    g.id = "uuid_" + id          # UUID PK — different from chat_id
+    g.chat_id = id                # Feishu chat_id (was old PK)
     g.name = name
     g.group_type = group_type
     g.project_id = project_id
+    g.config_path = None
     g.created_at = datetime(2026, 1, 1)
     return g
 
@@ -235,8 +237,11 @@ async def test_get_project_detail_admin_can_access_any():
     assert resp.status_code == 200
     data = resp.json()
     assert data["project_id"] == "proj1"
-    assert len(data["agents"]) == 1
-    assert data["agents"][0]["agent_type"] == "keeper"
+    # 1 keeper from agents table + 1 synthesized scout (group exists but no agent row)
+    assert len(data["agents"]) == 2
+    agent_types = {a["agent_type"] for a in data["agents"]}
+    assert "keeper" in agent_types
+    assert "scout" in agent_types
 
 
 # ---------------------------------------------------------------------------

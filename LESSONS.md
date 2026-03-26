@@ -52,6 +52,13 @@
 - **DB seed order**: SQLAlchemy batches inserts in a single flush; FK constraints fail if parent not flushed first. Call `await session.flush()` after each parent row before adding children.
 - **DB model required fields**: `Project.config_path`, `Group.config_path`, `Agent.config_path` are all `nullable=False` — always provide them in seed scripts.
 
+## Week 6 — Multi-Channel Refactor
+
+- **groups.id = chat_id PK**: using the Feishu chat_id as the groups table PK blocks multi-bot-per-group. Fix: use UUID PK + `chat_id` column + `(chat_id, channel_id)` UNIQUE constraint.
+- **Lazy import patch target**: `from hive.gateway.crypto import encrypt_secret` inside a handler function creates a local binding. `patch("hive.gateway.api.projects.encrypt_secret")` fails because the attribute doesn't exist at module level. Either patch the source module (`patch("hive.gateway.crypto.encrypt_secret")` — but only if already imported) or use `skipif` for crypto-dependent tests.
+- **ScopedDB.query vs get_by_id**: `ScopedDB.get_by_id(table, pk)` uses the PK column. After changing the groups PK from chat_id to UUID, all calls that passed `chat_id` as the lookup key must switch to `ScopedDB.query(table, chat_id=value)`.
+- **Alembic PK swap pattern**: cannot directly change a PK in Postgres without dropping/recreating the constraint. Pattern: add new UUID column → populate → drop old PK → rename columns → add new PK → drop temp column.
+
 ## Architecture Traps
 
 - **Business terms in Core**: easy to accidentally add sentiment/negative/feedback-type enums in `hive/` code. Litmus test: "Would this logic apply to an e-commerce scenario?" If no → it belongs in `plugins/` or `skills/`.

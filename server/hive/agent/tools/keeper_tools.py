@@ -10,6 +10,7 @@ All filesystem writes are within the project directory (projects/{project_id}/).
 from __future__ import annotations
 
 import subprocess
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -104,6 +105,13 @@ class CreateScoutTool(Tool):
                     "type": "string",
                     "description": "Scout role definition and communication style",
                 },
+                "channel_id": {
+                    "type": "string",
+                    "description": (
+                        "ID of the ProjectChannel (Feishu App) that serves this Scout. "
+                        "Optional when the project has exactly one channel."
+                    ),
+                },
             },
             "required": ["group_id", "group_name", "group_type", "role_description"],
         }
@@ -114,15 +122,68 @@ class CreateScoutTool(Tool):
         group_name: str,
         group_type: str,
         role_description: str,
+        channel_id: str | None = None,
         **_: Any,
     ) -> str:
         project_id = self.scope.project_id
         proj_dir = _project_dir(project_id, self._workspace)
 
-        # 1. Write to groups table
+        # Guard: check whether a scout already exists for this chat_id (any channel).
+        existing_groups = await self.db.query("groups", chat_id=group_id)
+        existing_agent = await self.db.get_by_id(
+            "agents", f"scout:{project_id}:{group_id}"
+        )
+        if existing_groups and existing_agent:
+            name = existing_groups[0].get("name", group_id) if existing_groups else group_id
+            return (
+                f"Scout for group '{group_id}' already exists "
+                f"(name: {name}). "
+                f"No action taken. To add a Scout for a different group, provide a different group_id."
+            )
+        if existing_groups and not existing_agent:
+            # Partial-failure recovery: group record exists but agent record is missing.
+            await self.db.insert(
+                "agents",
+                id=f"scout:{project_id}:{group_id}",
+                group_id=group_id,
+                role="scout",
+                config_path=f"projects/{project_id}/groups/{group_id}/config.yaml",
+                status="active",
+            )
+            logger.info(
+                "keeper_tool.create_scout_agent_recovered",
+                project_id=project_id,
+                group_id=group_id,
+            )
+            return (
+                f"Scout agent record for group '{group_id}' has been registered "
+                f"(config and files were already present)."
+            )
+
+        # Resolve channel_id: if not provided, use the project's single channel.
+        if not channel_id:
+            channels = await self.db.query("project_channels")
+            if not channels:
+                return (
+                    "No Feishu channel is configured for this project. "
+                    "Ask the PM to add a channel in Dashboard → Settings before creating a Scout."
+                )
+            if len(channels) > 1:
+                channel_ids = ", ".join(c["id"] for c in channels)
+                return (
+                    f"This project has {len(channels)} channels. "
+                    f"Specify channel_id explicitly. Available: {channel_ids}"
+                )
+            channel_id = channels[0]["id"]
+
+        group_uuid = uuid.uuid4().hex
+
+        # 1. Write to groups table (UUID PK, chat_id stored separately)
         await self.db.insert(
             "groups",
-            id=group_id,
+            id=group_uuid,
+            chat_id=group_id,
+            channel_id=channel_id,
             name=group_name,
             group_type=group_type,
             config_path=f"projects/{project_id}/groups/{group_id}/config.yaml",

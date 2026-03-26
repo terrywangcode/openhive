@@ -140,13 +140,6 @@ async def _lifespan(app: FastAPI):
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-            # Idempotent schema additions for columns added after initial create_all
-            await conn.execute(text(
-                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS feishu_app_id VARCHAR(128)"
-            ))
-            await conn.execute(text(
-                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS feishu_app_secret_enc TEXT"
-            ))
         session_factory = async_sessionmaker(
             engine, class_=AsyncSession, expire_on_commit=False
         )
@@ -307,6 +300,7 @@ def _start_feishu_ws(
             session_factory=session_factory,
             workspace=workspace,
             rate_limiter=bot_limiter,
+            app_id=settings.feishu_app_id,
         )
 
     async def on_card_action(action_value: dict, operator_id: str):

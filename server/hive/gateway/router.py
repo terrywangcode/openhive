@@ -46,18 +46,20 @@ async def route_message(
     session_factory,
     workspace=None,
     rate_limiter: GatewayRateLimiter | None = None,
+    app_id: str = "",
 ) -> None:
     """Dispatch *msg* to the appropriate agent or bot handler.
 
     Private messages are subject to authorisation checks.
     Group messages are routed to the registered Scout (if any), otherwise silently dropped.
+    app_id identifies which Feishu App received the message, used for Scout routing.
     """
     if msg.is_private:
         await _route_private(
             msg, pool, gateway_bot, auth, feishu, session_factory, workspace, rate_limiter
         )
     else:
-        await _route_group(msg, pool, session_factory, workspace, rate_limiter)
+        await _route_group(msg, pool, session_factory, workspace, rate_limiter, app_id=app_id)
 
 
 async def _route_private(
@@ -128,6 +130,7 @@ async def _route_group(
     session_factory,
     workspace,
     rate_limiter: GatewayRateLimiter | None = None,
+    app_id: str = "",
 ) -> None:
     # Per-group rate check — silently drop if exceeded
     if rate_limiter is not None and not rate_limiter.check_group(msg.chat_id):
@@ -135,14 +138,17 @@ async def _route_group(
         return
 
     async with session_factory() as session:
-        group = await queries.get_group_by_chat_id(session, msg.chat_id)
+        if app_id:
+            group = await queries.get_group_by_chat_and_app(session, msg.chat_id, app_id)
+        else:
+            group = await queries.get_group_by_chat_id(session, msg.chat_id)
 
     if group is None:
         # Unregistered group — silently ignore
         return
 
-    group_config = load_group_config(group.project_id, group.id, workspace=workspace)
-    config = build_scout_config(group.project_id, group.id, group_config)
+    group_config = load_group_config(group.project_id, group.chat_id, workspace=workspace)
+    config = build_scout_config(group.project_id, group.chat_id, group_config)
     scout = await pool.get_or_create(config)
 
     async def _run_scout() -> None:

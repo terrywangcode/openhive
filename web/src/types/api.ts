@@ -145,16 +145,21 @@ export interface CreateProjectRequest {
   keywords: string[];
 }
 
-export interface ChannelConfig {
-  platform: "feishu";
-  app_id: string | null;
-  configured: boolean;
+export interface ChannelInfo {
+  channel_id: string;
+  feishu_app_id: string;
+  label: string | null;
+}
+
+export interface CreateChannelRequest {
+  feishu_app_id: string;
+  app_secret: string;
+  label?: string;
 }
 
 export interface UpdateChannelRequest {
-  platform: "feishu";
-  app_id: string;
   app_secret: string;
+  label?: string;
 }
 
 export interface TestChannelRequest {
@@ -165,6 +170,14 @@ export interface TestChannelRequest {
 export interface TestChannelResponse {
   valid: boolean;
   message: string;
+}
+
+export interface CreateScoutRequest {
+  chat_id: string;
+  group_name: string;
+  group_type: "internal" | "client";
+  role_description: string;
+  channel_id: string;
 }
 
 // ============================================================================

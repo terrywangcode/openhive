@@ -38,10 +38,28 @@ class Project(Base):
     status = Column(String(20), nullable=False, default="active")
     pm_user_id = Column(String(128), nullable=True)
     config_path = Column(Text, nullable=False)
-    feishu_app_id = Column(String(128), nullable=True)
-    feishu_app_secret_enc = Column(Text, nullable=True)  # Fernet-encrypted
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+# ---------------------------------------------------------------------------
+# project_channels — per-project Feishu App credentials (N per project)
+# ---------------------------------------------------------------------------
+
+class ProjectChannel(Base):
+    __tablename__ = "project_channels"
+
+    id = Column(String(64), primary_key=True)                                  # uuid4
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    feishu_app_id = Column(String(128), nullable=False)
+    feishu_app_secret_enc = Column(Text, nullable=False)                       # Fernet-encrypted
+    label = Column(String(128), nullable=True)                                 # human-readable, e.g. "采集Bot"
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "feishu_app_id", name="uq_channel_project_app"),
+        Index("idx_channels_project", "project_id"),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -73,15 +91,20 @@ class Agent(Base):
 class Group(Base):
     __tablename__ = "groups"
 
-    id = Column(String(128), primary_key=True)
+    id = Column(String(64), primary_key=True)                                   # uuid4
     project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    chat_id = Column(String(128), nullable=False)                               # Feishu group chat_id
+    channel_id = Column(String(64), ForeignKey("project_channels.id"), nullable=True)
     name = Column(String(128), nullable=True)
     group_type = Column(String(20), nullable=False, default="internal")
     im_platform = Column(String(20), nullable=False, default="feishu")
     config_path = Column(Text, nullable=False)
     created_at = Column(DateTime, server_default=func.now())
 
-    __table_args__ = (Index("idx_groups_project", "project_id"),)
+    __table_args__ = (
+        Index("idx_groups_project", "project_id"),
+        UniqueConstraint("chat_id", "channel_id", name="uq_group_chat_channel"),
+    )
 
 
 # ---------------------------------------------------------------------------

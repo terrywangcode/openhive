@@ -12,9 +12,11 @@ import type {
   AuthorizedUser,
   ChangePasswordRequest,
   ChangeRecord,
-  ChannelConfig,
+  ChannelInfo,
+  CreateChannelRequest,
   CreateInviteCodeRequest,
   CreateProjectRequest,
+  CreateScoutRequest,
   CurrentUser,
   FeedbackRecord,
   InviteCodeInfo,
@@ -24,6 +26,7 @@ import type {
   ProjectDetail,
   ResetPasswordRequest,
   ProjectSummary,
+  ScoutInfo,
   TestChannelRequest,
   TestChannelResponse,
   UpdateChannelRequest,
@@ -99,26 +102,53 @@ export const projectsApi = {
     return request(`/api/projects/${id}/changes?${params.toString()}`);
   },
 
-  getChannel: (id: string): Promise<ChannelConfig> =>
-    request(`/api/projects/${id}/channel`),
-
-  updateChannel: (id: string, data: UpdateChannelRequest): Promise<ChannelConfig> =>
-    request(`/api/projects/${id}/channel`, {
-      method: "PATCH",
-      body: JSON.stringify(data),
-    }),
-
-  testChannel: (id: string, data: TestChannelRequest): Promise<TestChannelResponse> =>
-    request(`/api/projects/${id}/channel/test`, {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
-
   getFeedback: (id: string, status?: string, limit = 50): Promise<FeedbackRecord[]> => {
     const params = new URLSearchParams({ limit: String(limit) });
     if (status) params.set("status", status);
     return request(`/api/projects/${id}/feedback?${params.toString()}`);
   },
+};
+
+// ============================================================================
+// Channels API
+// ============================================================================
+
+export const channelsApi = {
+  list: (projectId: string): Promise<ChannelInfo[]> =>
+    request(`/api/projects/${projectId}/channels`),
+
+  create: (projectId: string, data: CreateChannelRequest): Promise<ChannelInfo> =>
+    request(`/api/projects/${projectId}/channels`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  update: (projectId: string, channelId: string, data: UpdateChannelRequest): Promise<ChannelInfo> =>
+    request(`/api/projects/${projectId}/channels/${channelId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  delete: (projectId: string, channelId: string): Promise<void> =>
+    request(`/api/projects/${projectId}/channels/${channelId}`, { method: "DELETE" }),
+
+  test: (projectId: string, data: TestChannelRequest): Promise<TestChannelResponse> =>
+    request(`/api/projects/${projectId}/channels/test`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+};
+
+// ============================================================================
+// Scouts API
+// ============================================================================
+
+export const scoutsApi = {
+  create: (projectId: string, data: CreateScoutRequest): Promise<ScoutInfo> =>
+    request(`/api/projects/${projectId}/scouts`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
 };
 
 // ============================================================================
