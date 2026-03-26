@@ -92,7 +92,7 @@ class ToolRegistry:
                 output = await tool.execute(**call.arguments)
                 result: dict = {
                     "role": "tool",
-                    "tool_use_id": call.id,
+                    "tool_call_id": call.id,
                     "content": output,
                 }
             except Exception as exc:
@@ -136,7 +136,7 @@ class ToolRegistry:
     def _error_result(self, call: ToolCall, error: str) -> dict:
         return {
             "role": "tool",
-            "tool_use_id": call.id,
+            "tool_call_id": call.id,
             "content": f"Error: {error}",
             "is_error": True,
         }

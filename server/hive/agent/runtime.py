@@ -11,6 +11,7 @@ Design references:
 
 from __future__ import annotations
 
+import json
 import re
 import time
 
@@ -139,13 +140,20 @@ class HiveAgent:
                 messages.append({"role": "assistant", "content": resp.text})
                 break
 
-            # Record assistant message with tool calls
+            # Record assistant message with tool calls in OpenAI wire format
             messages.append(
                 {
                     "role": "assistant",
                     "content": resp.text or "",
                     "tool_calls": [
-                        {"id": tc.id, "name": tc.name, "arguments": tc.arguments}
+                        {
+                            "id": tc.id,
+                            "type": "function",
+                            "function": {
+                                "name": tc.name,
+                                "arguments": json.dumps(tc.arguments),
+                            },
+                        }
                         for tc in resp.tool_calls
                     ],
                 }

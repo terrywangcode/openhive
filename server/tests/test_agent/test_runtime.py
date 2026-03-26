@@ -204,6 +204,52 @@ async def test_run_writes_session_metrics_to_db(tmp_path):
     assert value["session_duration_ms"] >= 0
 
 
+@pytest.mark.asyncio
+async def test_tool_calls_use_openai_wire_format(tmp_path):
+    """Assistant tool-call messages must use OpenAI wire format: {id, type, function:{name, arguments}}."""
+    import json as _json
+
+    from hive.agent.providers.base import ToolCall
+    from hive.agent.tools.registry import ToolRegistry
+
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+
+    registry_mock = MagicMock(spec=ToolRegistry)
+    registry_mock.schemas.return_value = []
+    registry_mock.execute = AsyncMock(
+        return_value=[{"role": "tool", "tool_call_id": "call_1", "content": "done"}]
+    )
+    agent.tools = registry_mock
+
+    all_messages: list[list] = []
+    call_count = 0
+
+    async def mock_chat(messages, tools=None):
+        nonlocal call_count
+        all_messages.append(list(messages))
+        call_count += 1
+        if call_count == 1:
+            return _llm_response(
+                "",
+                tool_calls=[ToolCall(id="call_1", name="some_tool", arguments={"key": "val"})],
+            )
+        return _llm_response("done")
+
+    with patch.object(agent.llm, "chat", new=mock_chat):
+        await agent.run("do something")
+
+    # Second LLM call should include the assistant message with correct tool_calls format
+    second_call_msgs = all_messages[1]
+    assistant_msg = next(m for m in second_call_msgs if m["role"] == "assistant")
+    assert "tool_calls" in assistant_msg
+    tc = assistant_msg["tool_calls"][0]
+    assert tc["type"] == "function"
+    assert "function" in tc
+    assert tc["function"]["name"] == "some_tool"
+    assert _json.loads(tc["function"]["arguments"]) == {"key": "val"}
+
+
 def test_is_idle_false_initially(tmp_path):
     config = _make_config(tmp_path)
     agent = HiveAgent(config)

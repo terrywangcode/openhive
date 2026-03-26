@@ -15,6 +15,7 @@ export default function ProjectsPage() {
   } = useQuery({
     queryKey: ["projects"],
     queryFn: () => projectsApi.list(),
+    refetchInterval: 30_000,
   });
 
   const { data: health } = useQuery({
