@@ -1,6 +1,7 @@
 """Tests for Dashboard projects API endpoints."""
 
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -10,8 +11,11 @@ from fastapi.testclient import TestClient
 from hive.gateway.api.projects import (
     get_current_user,
     get_db_session,
+    get_workspace,
     router,
 )
+
+_FAKE_WORKSPACE = Path("/tmp/test_workspace")
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -174,6 +178,7 @@ async def test_get_project_detail_404_for_missing_project():
     admin_user = {"user_id": "ou_admin", "role": "admin"}
     app.dependency_overrides[get_current_user] = lambda: admin_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
 
     client = TestClient(app)
     resp = client.get("/api/projects/nonexistent")
@@ -194,6 +199,7 @@ async def test_get_project_detail_403_for_wrong_pm():
     pm_user = {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
 
     client = TestClient(app)
     resp = client.get("/api/projects/proj1")
@@ -222,6 +228,7 @@ async def test_get_project_detail_admin_can_access_any():
     admin_user = {"user_id": "ou_admin", "role": "admin"}
     app.dependency_overrides[get_current_user] = lambda: admin_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
 
     client = TestClient(app)
     resp = client.get("/api/projects/proj1")
@@ -406,6 +413,7 @@ async def test_get_project_detail_pm_can_access_own():
     pm_user = {"user_id": "ou_pm1", "role": "pm"}
     app.dependency_overrides[get_current_user] = lambda: pm_user
     app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
 
     client = TestClient(app)
     resp = client.get("/api/projects/proj1")
