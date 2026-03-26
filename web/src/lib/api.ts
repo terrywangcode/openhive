@@ -149,6 +149,11 @@ export const scoutsApi = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+
+  delete: (projectId: string, chatId: string): Promise<void> =>
+    request(`/api/projects/${projectId}/scouts/${encodeURIComponent(chatId)}`, {
+      method: "DELETE",
+    }),
 };
 
 // ============================================================================

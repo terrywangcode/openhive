@@ -255,6 +255,7 @@ async def get_project_detail(
             group_type=scout.group_type,
             status="active",
             installed_skills=_read_installed_skills(scout.config_path, workspace),
+            channel_id=scout.channel_id,
             created_at=scout.created_at,
         )
         for scout in scouts
@@ -603,18 +604,42 @@ async def update_channel(
     encryption_key: str = Depends(get_encryption_key),
     ws_manager=Depends(get_project_ws_manager),
 ):
-    """Update a channel's app_secret and/or label. app_id is immutable."""
+    """Update a channel's app_id, app_secret, and/or label.
+
+    - app_secret is required when changing feishu_app_id.
+    - label-only edits do not require app_secret.
+    """
     from hive.gateway.crypto import encrypt_secret
 
     await _get_project_for_user(project_id, current_user, session)
     channel = await _get_channel_for_project(channel_id, project_id, session)
 
-    channel.feishu_app_secret_enc = encrypt_secret(request.app_secret, encryption_key)
+    app_id_changed = request.feishu_app_id and request.feishu_app_id != channel.feishu_app_id
+    if app_id_changed and not request.app_secret:
+        raise HTTPException(status_code=422, detail="app_secret is required when changing feishu_app_id")
+
+    if app_id_changed:
+        # Check uniqueness of new app_id within the project
+        dup = await session.execute(
+            select(ProjectChannel).where(
+                ProjectChannel.project_id == project_id,
+                ProjectChannel.feishu_app_id == request.feishu_app_id,
+                ProjectChannel.id != channel_id,
+            )
+        )
+        if dup.scalars().first():
+            raise HTTPException(status_code=409, detail="Channel with this app_id already exists")
+        channel.feishu_app_id = request.feishu_app_id
+
+    if request.app_secret:
+        channel.feishu_app_secret_enc = encrypt_secret(request.app_secret, encryption_key)
     if request.label is not None:
         channel.label = request.label
     await session.commit()
 
-    ws_manager.start_channel(channel_id, project_id, channel.feishu_app_id, request.app_secret)
+    # Restart WS if credentials changed (need the plaintext secret)
+    if request.app_secret:
+        ws_manager.start_channel(channel_id, project_id, channel.feishu_app_id, request.app_secret)
     logger.info("channel.updated", project_id=project_id, channel_id=channel_id)
     return ChannelInfo(channel_id=channel_id, feishu_app_id=channel.feishu_app_id, label=channel.label)
 
@@ -750,5 +775,41 @@ async def create_scout(
         group_type=request.group_type,
         status="active",
         installed_skills=[],
+        channel_id=request.channel_id,
         created_at=datetime.now(UTC),
     )
+
+
+@router.delete("/{project_id}/scouts/{chat_id}", status_code=204)
+async def delete_scout(
+    project_id: str,
+    chat_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Delete a Scout binding — removes the group and agent records.
+
+    Config files on disk are retained so the data can be recovered if needed.
+    """
+    await _get_project_for_user(project_id, current_user, session)
+
+    group_result = await session.execute(
+        select(Group).where(Group.project_id == project_id, Group.chat_id == chat_id)
+    )
+    group = group_result.scalars().first()
+    if not group:
+        raise HTTPException(status_code=404, detail="Scout not found")
+
+    agent_result = await session.execute(
+        select(Agent).where(
+            Agent.project_id == project_id,
+            Agent.id == f"scout:{project_id}:{chat_id}",
+        )
+    )
+    agent = agent_result.scalars().first()
+
+    if agent:
+        await session.delete(agent)
+    await session.delete(group)
+    await session.commit()
+    logger.info("scout.deleted", project_id=project_id, chat_id=chat_id)

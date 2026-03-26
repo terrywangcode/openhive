@@ -62,6 +62,7 @@ class ScoutInfo(BaseModel):
     group_type: Literal["internal", "client"]
     status: Literal["active", "idle", "error"]
     installed_skills: list[str]
+    channel_id: str | None = None   # which ProjectChannel this Scout uses
     created_at: datetime
 
 
@@ -208,9 +209,13 @@ class CreateChannelRequest(BaseModel):
 
 
 class UpdateChannelRequest(BaseModel):
-    """Request to update an existing channel's secret or label (app_id is immutable)."""
+    """Request to update an existing channel's credentials or label.
 
-    app_secret: str = Field(min_length=1)
+    app_secret is required when feishu_app_id changes; optional for label-only edits.
+    """
+
+    feishu_app_id: str | None = Field(default=None, min_length=1, max_length=128)
+    app_secret: str | None = Field(default=None, min_length=1)
     label: str | None = Field(default=None, max_length=128)
 
 

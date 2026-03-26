@@ -37,6 +37,7 @@ export interface ScoutInfo {
   group_type: "internal" | "client";
   status: "active" | "idle" | "error";
   installed_skills: string[];
+  channel_id: string | null;
   created_at: string;
 }
 
@@ -158,7 +159,8 @@ export interface CreateChannelRequest {
 }
 
 export interface UpdateChannelRequest {
-  app_secret: string;
+  feishu_app_id?: string;
+  app_secret?: string;
   label?: string;
 }
 
