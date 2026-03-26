@@ -43,6 +43,7 @@ from hive.gateway.bot import GatewayBot
 from hive.gateway.credential_proxy import CredentialProxy
 from hive.gateway.feishu import FeishuClient
 from hive.gateway.project_ws import ProjectWSManager
+from hive.gateway.rate_limiter import ApiRateLimitMiddleware, GatewayRateLimiter, SlidingWindowLimiter
 from hive.gateway.scheduler import HiveScheduler
 from hive.pool.local import LocalAgentPool
 
@@ -188,9 +189,21 @@ async def _lifespan(app: FastAPI):
         workspace=workspace,
     )
 
-    # Expose pool and engine on app.state for healthz and other handlers
+    # Rate limiters
+    bot_limiter = GatewayRateLimiter(
+        user_limit=settings.rate_limit_bot_per_user,
+        group_limit=settings.rate_limit_bot_per_group,
+    )
+    api_limiter = SlidingWindowLimiter(
+        limit=settings.rate_limit_api_per_user,
+        window_seconds=60,
+    )
+    app.state.api_limiter = api_limiter
+
+    # Expose pool, engine, and session_secret on app.state
     app.state.pool = pool
     app.state.engine = engine
+    app.state.session_secret = settings.dashboard_session_secret
 
     # Attach routes to the already-created app instance
     _mount_routes(
@@ -214,6 +227,7 @@ async def _lifespan(app: FastAPI):
             feishu_client=feishu_client,
             session_factory=session_factory,
             workspace=workspace,
+            bot_limiter=bot_limiter,
         )
     else:
         logger.info("main.global_feishu_ws_skipped", reason="placeholder credentials")
@@ -269,7 +283,9 @@ async def _lifespan(app: FastAPI):
     logger.info("main.shutdown")
 
 
-def _start_feishu_ws(*, settings, pool, gateway_bot, auth, feishu_client, session_factory, workspace) -> None:
+def _start_feishu_ws(
+    *, settings, pool, gateway_bot, auth, feishu_client, session_factory, workspace, bot_limiter=None
+) -> None:
     """Build event handlers and start the Feishu WebSocket client."""
     from hive.gateway.card_handlers import handle_change_approval, handle_mark_feedback
     from hive.gateway.feishu_ws import build_event_handler, start_ws_client
@@ -290,6 +306,7 @@ def _start_feishu_ws(*, settings, pool, gateway_bot, auth, feishu_client, sessio
             feishu=feishu_client,
             session_factory=session_factory,
             workspace=workspace,
+            rate_limiter=bot_limiter,
         )
 
     async def on_card_action(action_value: dict, operator_id: str):
@@ -391,8 +408,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-# TraceMiddleware must be outermost (added last) so trace_id is set
-# before any other middleware or route handler runs.
+# Middleware stack (innermost added first, outermost added last).
+# ApiRateLimitMiddleware reads limiter + secret from app.state (set in lifespan).
+app.add_middleware(ApiRateLimitMiddleware)
+# TraceMiddleware must be outermost so trace_id is set before everything else.
 app.add_middleware(TraceMiddleware)
 
 

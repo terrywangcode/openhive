@@ -46,6 +46,11 @@ class HiveSettings(BaseSettings):
         alias="DASHBOARD_SESSION_SECRET",
     )
 
+    # Rate limiting
+    rate_limit_api_per_user: int = Field(default=60, alias="RATE_LIMIT_API_PER_USER")
+    rate_limit_bot_per_user: int = Field(default=10, alias="RATE_LIMIT_BOT_PER_USER")
+    rate_limit_bot_per_group: int = Field(default=30, alias="RATE_LIMIT_BOT_PER_GROUP")
+
     model_config = {
         "populate_by_name": True,
         "extra": "ignore",

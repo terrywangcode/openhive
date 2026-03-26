@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from hive.gateway.auth import AuthChecker
     from hive.gateway.bot import GatewayBot
     from hive.gateway.feishu import FeishuClient, FeishuMessage
+    from hive.gateway.rate_limiter import GatewayRateLimiter
     from hive.pool.base import AgentPool
 
 logger = structlog.get_logger("hive.gateway.router")
@@ -44,6 +45,7 @@ async def route_message(
     feishu: FeishuClient,
     session_factory,
     workspace=None,
+    rate_limiter: GatewayRateLimiter | None = None,
 ) -> None:
     """Dispatch *msg* to the appropriate agent or bot handler.
 
@@ -52,10 +54,10 @@ async def route_message(
     """
     if msg.is_private:
         await _route_private(
-            msg, pool, gateway_bot, auth, feishu, session_factory, workspace
+            msg, pool, gateway_bot, auth, feishu, session_factory, workspace, rate_limiter
         )
     else:
-        await _route_group(msg, pool, session_factory, workspace)
+        await _route_group(msg, pool, session_factory, workspace, rate_limiter)
 
 
 async def _route_private(
@@ -66,7 +68,18 @@ async def _route_private(
     feishu: FeishuClient,
     session_factory,
     workspace,
+    rate_limiter: GatewayRateLimiter | None = None,
 ) -> None:
+    # Step 0: Per-user rate check (private messages)
+    if rate_limiter is not None and not rate_limiter.check_user(msg.sender_id):
+        logger.warning("router.rate_limited_user", sender_id=msg.sender_id)
+        await feishu.reply(
+            msg,
+            "消息发送太频繁，请稍后再试。"
+            f"（限速：{rate_limiter.user_retry_after(msg.sender_id)} 秒后恢复）",
+        )
+        return
+
     # Step 1: Authorisation check
     is_authed = await auth.is_authorized(msg.sender_id)
 
@@ -114,7 +127,13 @@ async def _route_group(
     pool: AgentPool,
     session_factory,
     workspace,
+    rate_limiter: GatewayRateLimiter | None = None,
 ) -> None:
+    # Per-group rate check — silently drop if exceeded
+    if rate_limiter is not None and not rate_limiter.check_group(msg.chat_id):
+        logger.warning("router.rate_limited_group", chat_id=msg.chat_id)
+        return
+
     async with session_factory() as session:
         group = await queries.get_group_by_chat_id(session, msg.chat_id)
 
