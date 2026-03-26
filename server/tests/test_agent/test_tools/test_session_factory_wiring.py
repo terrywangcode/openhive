@@ -1,0 +1,175 @@
+"""Regression tests for session_factory DI chain: Issue #23.
+
+Verifies that session_factory is threaded from LocalAgentPool → HiveAgent →
+ToolRegistry → each tool so that keeper DB tools do not raise RuntimeError.
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
+from hive.agent.runtime import HiveAgent
+from hive.agent.scope import AgentScope
+from hive.agent.tools.keeper_tools import (
+    ApproveChangeTool,
+    CreateScoutTool,
+    QueryDataTool,
+)
+from hive.agent.tools.registry import ToolRegistry
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _scope(project_id: str = "test_proj") -> AgentScope:
+    return AgentScope(project_id=project_id, agent_id=f"keeper:{project_id}")
+
+
+def _fake_session_factory():
+    """Async context-manager factory returning a mock session."""
+    mock_session = AsyncMock()
+
+    @asynccontextmanager
+    async def factory():
+        yield mock_session
+
+    return factory
+
+
+# ---------------------------------------------------------------------------
+# Regression: tools receive session_factory=None when not wired (old behavior)
+# ---------------------------------------------------------------------------
+
+
+def test_tool_registry_without_session_factory_gives_tools_none():
+    """ToolRegistry created without session_factory → tools.db._session_factory is None."""
+    scope = _scope()
+    registry = ToolRegistry(
+        tool_names=["create_scout", "query_data"],
+        scope=scope,
+        # session_factory intentionally omitted — old behavior
+    )
+
+    create_tool = registry._tools.get("create_scout")
+    query_tool = registry._tools.get("query_data")
+    assert create_tool is not None
+    assert query_tool is not None
+
+    # ScopedDB should have no session_factory wired
+    assert create_tool.db._session_factory is None  # type: ignore[union-attr]
+    assert query_tool.db._session_factory is None  # type: ignore[union-attr]
+
+
+# ---------------------------------------------------------------------------
+# Fix: session_factory propagates from ToolRegistry → tool
+# ---------------------------------------------------------------------------
+
+
+def test_tool_registry_with_session_factory_wires_tools():
+    """ToolRegistry created with session_factory → tools.db._session_factory is set."""
+    scope = _scope()
+    factory = _fake_session_factory()
+
+    registry = ToolRegistry(
+        tool_names=["create_scout", "query_data", "approve_change"],
+        scope=scope,
+        session_factory=factory,
+    )
+
+    for name in ("create_scout", "query_data", "approve_change"):
+        tool = registry._tools.get(name)
+        assert tool is not None, f"Tool {name!r} not found in registry"
+        assert tool.db._session_factory is factory, (  # type: ignore[union-attr]
+            f"Tool {name!r}.db._session_factory not wired"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Fix: HiveAgent passes session_factory to ToolRegistry
+# ---------------------------------------------------------------------------
+
+
+def test_hive_agent_threads_session_factory_to_registry(tmp_path):
+    """HiveAgent(session_factory=...) → ToolRegistry → tool gets session_factory."""
+    (tmp_path / "MEMORY.md").write_text("", encoding="utf-8")
+    config = AgentConfig(
+        agent_id="keeper:test",
+        role="keeper",
+        system_prompt="Test keeper",
+        scope=_scope(),
+        memory_config=MemoryConfig(path=str(tmp_path / "MEMORY.md")),
+        llm=LLMConfig(model="qwen3-max"),
+        tools=["create_scout", "query_data"],
+    )
+    factory = _fake_session_factory()
+    agent = HiveAgent(config, session_factory=factory)
+
+    assert agent.tools is not None
+    create_tool = agent.tools._tools.get("create_scout")
+    assert create_tool is not None
+    assert create_tool.db._session_factory is factory  # type: ignore[union-attr]
+
+
+# ---------------------------------------------------------------------------
+# Integration: create_scout tool calls db.insert without RuntimeError
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_create_scout_db_insert_succeeds_with_wired_factory(tmp_path):
+    """create_scout.execute() reaches db.insert without raising RuntimeError."""
+    scope = _scope()
+    factory = _fake_session_factory()
+
+    tool = CreateScoutTool(scope=scope, session_factory=factory, workspace=tmp_path)
+    # Patch at the ScopedDB level so no real DB is needed
+    tool.db.insert = AsyncMock(return_value={})
+
+    result = await tool.execute(
+        group_id="oc_123",
+        group_name="Test Group",
+        group_type="internal",
+        role_description="Group assistant for testing.",
+    )
+
+    tool.db.insert.assert_awaited_once()
+    call_kwargs = tool.db.insert.call_args
+    assert call_kwargs.args[0] == "groups"
+    assert "Group" in result or "created" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_query_data_feedback_count_with_wired_factory():
+    """query_data tool runs without RuntimeError when session_factory is wired."""
+    scope = _scope()
+    factory = _fake_session_factory()
+
+    tool = QueryDataTool(scope=scope, session_factory=factory)
+    tool.db.query = AsyncMock(return_value=[{"processed": True}, {"processed": False}])
+
+    result = await tool.execute(query_type="feedback_count")
+
+    assert "2" in result or "Total" in result
+
+
+@pytest.mark.asyncio
+async def test_approve_change_with_wired_factory():
+    """approve_change tool runs without RuntimeError when session_factory is wired."""
+    scope = _scope()
+    factory = _fake_session_factory()
+
+    tool = ApproveChangeTool(scope=scope, session_factory=factory)
+    tool.db.update_one = AsyncMock(return_value=None)
+
+    result = await tool.execute(change_id=42, approved=True, comment="LGTM")
+
+    tool.db.update_one.assert_awaited_once()
+    assert "42" in result
+    assert "approved" in result.lower() or "applied" in result.lower()

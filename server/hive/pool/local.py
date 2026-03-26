@@ -33,10 +33,11 @@ class LocalAgentPool(AgentPool):
     MAX_ACTIVE = 20
     IDLE_TIMEOUT = 900  # 15 minutes
 
-    def __init__(self, credential_proxy: CredentialProxy | None = None):
+    def __init__(self, credential_proxy: CredentialProxy | None = None, session_factory=None):
         self.active: dict[str, HiveAgent] = {}
         self._lock = asyncio.Lock()
         self._credential_proxy = credential_proxy
+        self._session_factory = session_factory
         self._cleanup_task: asyncio.Task | None = None
 
     # ------------------------------------------------------------------
@@ -70,7 +71,7 @@ class LocalAgentPool(AgentPool):
                 except Exception:
                     pass  # fall back to None → provider reads from env directly
 
-            agent = HiveAgent(config, api_key=api_key)
+            agent = HiveAgent(config, api_key=api_key, session_factory=self._session_factory)
             self.active[config.agent_id] = agent
 
             # Register credential permissions

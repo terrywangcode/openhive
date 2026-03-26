@@ -54,6 +54,7 @@ class HiveAgent:
         config: AgentConfig,
         api_key: str | None = None,
         notification=None,
+        session_factory=None,
     ):
         self.config = config
         self.scope = config.scope
@@ -61,7 +62,12 @@ class HiveAgent:
         self.memory = MemorySystem(config.memory_config, llm_client=self.llm)
         self.context_mgr = ContextManager(self.llm)
         self.tools: ToolRegistry | None = (
-            ToolRegistry(config.tools, scope=self.scope, notification=notification)
+            ToolRegistry(
+                config.tools,
+                scope=self.scope,
+                notification=notification,
+                session_factory=session_factory,
+            )
             if config.tools
             else None
         )
@@ -158,6 +164,16 @@ class HiveAgent:
                 agent_id=self.config.agent_id,
                 max_turns=self.MAX_TURNS,
             )
+            # Phase 3 (error path): persist whatever partial response we have before raising
+            if resp is not None:
+                try:
+                    await self.memory.maybe_save(input_msg, resp, messages)
+                except Exception as save_exc:
+                    logger.warning(
+                        "agent.memory_save_failed_on_error",
+                        agent_id=self.config.agent_id,
+                        error=str(save_exc),
+                    )
             raise HiveError(
                 f"Agent {self.config.agent_id!r} produced no response after "
                 f"{self.MAX_TURNS} turns — possible infinite tool-call loop"

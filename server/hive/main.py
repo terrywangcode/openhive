@@ -139,7 +139,7 @@ async def _lifespan(app: FastAPI):
 
     # Wire dependencies
     credential_proxy = CredentialProxy()
-    pool = LocalAgentPool(credential_proxy=credential_proxy)
+    pool = LocalAgentPool(credential_proxy=credential_proxy, session_factory=session_factory)
     feishu_client = FeishuClient(
         app_id=settings.feishu_app_id,
         app_secret=settings.feishu_app_secret,
