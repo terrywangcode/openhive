@@ -1,0 +1,187 @@
+# OpenHive — Operations Guide
+
+## Process Management
+
+### Gateway auto-restart
+
+The Gateway service is configured with `restart: always` in `docker-compose.yml`.
+Docker will automatically restart it after crashes, OOM kills, or host reboots.
+
+```bash
+# Start all services
+docker compose up -d
+
+# Check service status
+docker compose ps
+
+# View Gateway logs (last 100 lines, follow)
+docker compose logs -f --tail=100 gateway
+
+# Manual restart
+docker compose restart gateway
+```
+
+### Graceful shutdown
+
+```bash
+# Stop all services (data volumes preserved)
+docker compose stop
+
+# Stop and remove containers (data volumes preserved)
+docker compose down
+```
+
+---
+
+## Backup & Recovery
+
+### Automated daily backup
+
+The backup script (`scripts/backup.sh`) handles:
+
+| What | Where |
+|------|-------|
+| PostgreSQL full dump | `/var/backups/hive/db/hive-TIMESTAMP.sql.gz` |
+| `projects/` directory | `/var/backups/hive/projects/projects-TIMESTAMP.tar.gz` |
+
+**Retention**: last 7 days. Older files are deleted automatically.
+
+### Setting up the cron job
+
+```bash
+# 1. Make the script executable (done once)
+chmod +x /opt/openhive/scripts/backup.sh
+
+# 2. Open the crontab editor
+crontab -e
+
+# 3. Add this line (runs at 02:15 local time daily)
+15 2 * * * /opt/openhive/scripts/backup.sh >> /var/log/hive-backup.log 2>&1
+```
+
+The script reads credentials from environment variables. Set them in `/etc/environment`
+or a cron-specific env file:
+
+```bash
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=hive
+DB_USER=hive
+DB_PASSWORD=<your-password>
+HIVE_PROJECTS_DIR=/opt/openhive/server/projects
+HIVE_BACKUP_DIR=/var/backups/hive
+```
+
+### Manual backup
+
+```bash
+# Run immediately (uses defaults from env)
+./scripts/backup.sh
+
+# Override backup directory
+./scripts/backup.sh /mnt/external/backups
+```
+
+### Restoring from backup
+
+**Restore database:**
+
+```bash
+# Stop the Gateway first to prevent writes during restore
+docker compose stop gateway
+
+# Decompress and restore
+gunzip -c /var/backups/hive/db/hive-TIMESTAMP.sql.gz | \
+  PGPASSWORD=$DB_PASSWORD psql \
+    --host=localhost --port=5432 \
+    --username=hive hive
+
+# Restart Gateway
+docker compose start gateway
+```
+
+**Restore projects directory:**
+
+```bash
+# Decompress the archive into the correct location
+tar --extract --gzip \
+    --file=/var/backups/hive/projects/projects-TIMESTAMP.tar.gz \
+    --directory=/opt/openhive/server/
+```
+
+---
+
+## Health Checks
+
+### `/healthz` endpoint
+
+The Gateway exposes a health endpoint at `GET /healthz`:
+
+```json
+{
+  "status": "ok",
+  "db": "healthy",
+  "agents": { "active": 2 }
+}
+```
+
+| Field | Values |
+|-------|--------|
+| `status` | `"ok"` or `"degraded"` |
+| `db` | `"healthy"` or `"unreachable"` |
+| `agents.active` | Number of currently active agent instances |
+
+```bash
+# Quick check
+curl http://localhost:8080/healthz | jq .
+```
+
+### Request tracing
+
+Every HTTP request and Feishu WebSocket event is assigned a `trace_id`.
+All log lines within a request chain carry the same `trace_id` field.
+
+```bash
+# Correlate all log lines for a single request
+docker compose logs gateway | grep '"trace_id": "abc123def456"'
+```
+
+HTTP responses include the trace ID in the `X-Trace-Id` header for
+easy correlation from client logs.
+
+---
+
+## Log Management
+
+Structlog outputs JSON-formatted lines to stdout. Docker captures them.
+
+```bash
+# Stream all logs
+docker compose logs -f gateway
+
+# Filter by log level
+docker compose logs gateway 2>&1 | grep '"log_level": "error"'
+
+# Last 1000 lines
+docker compose logs --tail=1000 gateway
+```
+
+For production, consider shipping logs to a centralised store (Loki, Datadog, etc.)
+by configuring the Docker logging driver in `docker-compose.yml`.
+
+---
+
+## Disk Space
+
+Monitor the backup directory and Docker volumes:
+
+```bash
+# Backup sizes
+du -sh /var/backups/hive/db/* /var/backups/hive/projects/*
+
+# Docker volume (PostgreSQL data)
+docker system df -v | grep pgdata
+
+# Projects directory
+du -sh server/projects/
+```
