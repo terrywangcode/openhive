@@ -28,6 +28,7 @@ from packages.shared.api_types import (
     TestChannelRequest,
     TestChannelResponse,
     UpdateChannelRequest,
+    UpdateScoutRequest,
 )
 from sqlalchemy import func, select
 
@@ -229,10 +230,10 @@ async def get_project_detail(
                 )
             )
 
-    def _read_installed_skills(config_path: str | None, ws: Path) -> list[str]:
-        """Return skill names from the group's config.yaml, or [] on any error."""
+    def _read_group_config(config_path: str | None, ws: Path) -> dict:
+        """Return parsed config.yaml for a group, or {} on any error."""
         if not config_path:
-            return []
+            return {}
         try:
             import yaml
 
@@ -240,26 +241,26 @@ async def get_project_detail(
             if not full.exists():
                 full = Path(config_path)
             if not full.exists():
-                return []
-            data = yaml.safe_load(full.read_text(encoding="utf-8")) or {}
-            raw: list = data.get("installed_skills", [])
-            return [s["name"] if isinstance(s, dict) else str(s) for s in raw]
+                return {}
+            return yaml.safe_load(full.read_text(encoding="utf-8")) or {}
         except Exception:
-            return []
+            return {}
 
-    scout_infos = [
-        ScoutInfo(
+    scout_infos = []
+    for scout in scouts:
+        cfg = _read_group_config(scout.config_path, workspace)
+        raw_skills: list = cfg.get("installed_skills", [])
+        scout_infos.append(ScoutInfo(
             agent_id=f"scout:{project_id}:{scout.chat_id}",
             group_id=scout.chat_id,
             group_name=scout.name or scout.chat_id,
             group_type=scout.group_type,
             status="active",
-            installed_skills=_read_installed_skills(scout.config_path, workspace),
+            installed_skills=[s["name"] if isinstance(s, dict) else str(s) for s in raw_skills],
             channel_id=scout.channel_id,
+            role_description=cfg.get("scout", {}).get("role"),
             created_at=scout.created_at,
-        )
-        for scout in scouts
-    ]
+        ))
 
     changes_result = await session.execute(
         select(AgentChange)
@@ -813,3 +814,79 @@ async def delete_scout(
     await session.delete(group)
     await session.commit()
     logger.info("scout.deleted", project_id=project_id, chat_id=chat_id)
+
+
+@router.patch("/{project_id}/scouts/{chat_id}", response_model=ScoutInfo)
+async def update_scout(
+    project_id: str,
+    chat_id: str,
+    request: UpdateScoutRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Update a Scout's name, type, role description, or channel binding.
+
+    chat_id is immutable. Only provided fields are updated.
+    """
+    import yaml
+
+    await _get_project_for_user(project_id, current_user, session)
+
+    group_result = await session.execute(
+        select(Group).where(Group.project_id == project_id, Group.chat_id == chat_id)
+    )
+    group = group_result.scalars().first()
+    if not group:
+        raise HTTPException(status_code=404, detail="Scout not found")
+
+    # Validate new channel belongs to this project
+    if request.channel_id:
+        await _get_channel_for_project(request.channel_id, project_id, session)
+        group.channel_id = request.channel_id
+
+    if request.group_name is not None:
+        group.name = request.group_name
+    if request.group_type is not None:
+        group.group_type = request.group_type
+
+    await session.commit()
+
+    # Update config.yaml on disk if name, type, or role changed
+    config_path = workspace / project_id / "groups" / chat_id / "config.yaml"
+    if config_path.exists():
+        try:
+            cfg = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+            if request.group_name is not None:
+                cfg.setdefault("group", {})["name"] = request.group_name
+            if request.group_type is not None:
+                cfg.setdefault("group", {})["type"] = request.group_type
+            if request.role_description is not None:
+                cfg.setdefault("scout", {})["role"] = request.role_description
+            config_path.write_text(
+                yaml.dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8"
+            )
+        except Exception as exc:
+            logger.warning("scout.update_config_failed", project_id=project_id, chat_id=chat_id, error=str(exc))
+
+    # Re-read config for the response
+    role_description: str | None = None
+    if config_path.exists():
+        try:
+            cfg = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+            role_description = cfg.get("scout", {}).get("role")
+        except Exception:
+            pass
+
+    logger.info("scout.updated", project_id=project_id, chat_id=chat_id)
+    return ScoutInfo(
+        agent_id=f"scout:{project_id}:{chat_id}",
+        group_id=chat_id,
+        group_name=group.name or chat_id,
+        group_type=group.group_type,
+        status="active",
+        installed_skills=[],
+        channel_id=group.channel_id,
+        role_description=role_description,
+        created_at=group.created_at,
+    )

@@ -17,6 +17,7 @@ import type {
   CreateInviteCodeRequest,
   CreateProjectRequest,
   CreateScoutRequest,
+  UpdateScoutRequest,
   CurrentUser,
   FeedbackRecord,
   InviteCodeInfo,
@@ -147,6 +148,12 @@ export const scoutsApi = {
   create: (projectId: string, data: CreateScoutRequest): Promise<ScoutInfo> =>
     request(`/api/projects/${projectId}/scouts`, {
       method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  update: (projectId: string, chatId: string, data: UpdateScoutRequest): Promise<ScoutInfo> =>
+    request(`/api/projects/${projectId}/scouts/${encodeURIComponent(chatId)}`, {
+      method: "PATCH",
       body: JSON.stringify(data),
     }),
 

@@ -62,7 +62,8 @@ class ScoutInfo(BaseModel):
     group_type: Literal["internal", "client"]
     status: Literal["active", "idle", "error"]
     installed_skills: list[str]
-    channel_id: str | None = None   # which ProjectChannel this Scout uses
+    channel_id: str | None = None       # which ProjectChannel this Scout uses
+    role_description: str | None = None # from config.yaml, for pre-filling the edit form
     created_at: datetime
 
 
@@ -241,6 +242,20 @@ class CreateScoutRequest(BaseModel):
     group_type: Literal["internal", "client"] = "internal"
     role_description: str = Field(min_length=1)
     channel_id: str                                 # which ProjectChannel serves this Scout
+
+
+class UpdateScoutRequest(BaseModel):
+    """Request to update an existing Scout's configuration.
+
+    All fields optional — only provided fields are updated.
+    role_description, if omitted, leaves the existing config.yaml untouched.
+    chat_id is immutable (it is the group's identity).
+    """
+
+    group_name: str | None = Field(default=None, min_length=1, max_length=128)
+    group_type: Literal["internal", "client"] | None = None
+    role_description: str | None = Field(default=None, min_length=1)
+    channel_id: str | None = None
 
 
 # ============================================================================

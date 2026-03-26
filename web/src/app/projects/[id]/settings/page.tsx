@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { ApiError, channelsApi, projectsApi, scoutsApi } from "@/lib/api";
-import type { ChannelInfo, CreateScoutRequest, ScoutInfo } from "@/types/api";
+import type { ChannelInfo, CreateScoutRequest, ScoutInfo, UpdateScoutRequest } from "@/types/api";
 
 export default function ProjectSettingsPage() {
   const params = useParams();
@@ -16,6 +16,12 @@ export default function ProjectSettingsPage() {
     queryFn: () => channelsApi.list(projectId),
   });
 
+  const { data: project } = useQuery({
+    queryKey: ["project", projectId],
+    queryFn: () => projectsApi.get(projectId),
+    enabled: !!channels,
+  });
+
   if (isPending) {
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8">
@@ -23,6 +29,8 @@ export default function ProjectSettingsPage() {
       </div>
     );
   }
+
+  const scouts = project?.scouts ?? [];
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8 space-y-8">
@@ -33,8 +41,8 @@ export default function ProjectSettingsPage() {
         <h1 className="text-2xl font-bold text-gray-900 mt-2">Project Settings</h1>
       </div>
 
-      <ChannelsSection projectId={projectId} channels={channels ?? []} />
-      <ScoutsSection projectId={projectId} channels={channels ?? []} />
+      <ChannelsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />
+      <ScoutsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />
     </div>
   );
 }
@@ -43,8 +51,27 @@ export default function ProjectSettingsPage() {
 // Channels Section
 // ============================================================================
 
-function ChannelsSection({ projectId, channels }: { projectId: string; channels: ChannelInfo[] }) {
+function ChannelsSection({
+  projectId,
+  channels,
+  scouts,
+}: {
+  projectId: string;
+  channels: ChannelInfo[];
+  scouts: ScoutInfo[];
+}) {
   const [showForm, setShowForm] = useState(channels.length === 0);
+
+  // Build channel_id → scout names map
+  const channelScouts = new Map<string, string[]>();
+  for (const ch of channels) {
+    channelScouts.set(ch.channel_id, []);
+  }
+  for (const s of scouts) {
+    if (s.channel_id) {
+      channelScouts.get(s.channel_id)?.push(s.group_name);
+    }
+  }
 
   return (
     <section className="bg-white border border-gray-200 rounded-lg p-6">
@@ -52,15 +79,20 @@ function ChannelsSection({ projectId, channels }: { projectId: string; channels:
         <h2 className="text-base font-semibold text-gray-900">Feishu Channels</h2>
         <span className="text-xs text-gray-400">{channels.length} configured</span>
       </div>
-      <p className="text-sm text-gray-500 mb-1">
-        Each channel is a Feishu App (app_id + app_secret). Scouts are bound to a specific channel;
-        Keeper receives private messages from all channels.
+      <p className="text-sm text-gray-500 mb-4">
+        Each channel is a Feishu App (app_id + app_secret). Scouts are bound to a specific channel.
+        <span className="text-gray-400"> Keeper responds to PM private messages on all channels.</span>
       </p>
 
       {channels.length > 0 && (
-        <div className="mb-4 mt-4 divide-y border rounded-md">
+        <div className="mb-4 divide-y border rounded-md">
           {channels.map((ch) => (
-            <ChannelRow key={ch.channel_id} projectId={projectId} channel={ch} />
+            <ChannelRow
+              key={ch.channel_id}
+              projectId={projectId}
+              channel={ch}
+              scoutNames={channelScouts.get(ch.channel_id) ?? []}
+            />
           ))}
         </div>
       )}
@@ -84,7 +116,15 @@ function ChannelsSection({ projectId, channels }: { projectId: string; channels:
   );
 }
 
-function ChannelRow({ projectId, channel }: { projectId: string; channel: ChannelInfo }) {
+function ChannelRow({
+  projectId,
+  channel,
+  scoutNames,
+}: {
+  projectId: string;
+  channel: ChannelInfo;
+  scoutNames: string[];
+}) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [newAppId, setNewAppId] = useState(channel.feishu_app_id);
@@ -192,20 +232,25 @@ function ChannelRow({ projectId, channel }: { projectId: string; channel: Channe
   }
 
   return (
-    <div className="px-4 py-3 flex items-center justify-between gap-3">
-      <div>
+    <div className="px-4 py-3 flex items-start justify-between gap-3">
+      <div className="min-w-0">
         <div className="text-sm font-mono text-gray-800">{channel.feishu_app_id}</div>
         {channel.label && <div className="text-xs text-gray-400">{channel.label}</div>}
+        {/* Usage tags */}
+        <div className="flex flex-wrap gap-1 mt-1">
+          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-purple-50 text-purple-700">
+            Keeper
+          </span>
+          {scoutNames.map((name) => (
+            <span key={name} className="inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-blue-50 text-blue-700">
+              {name}
+            </span>
+          ))}
+        </div>
         {error && <div className="text-xs text-red-600 mt-0.5">{error}</div>}
       </div>
-      <div className="flex gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={() => setEditing(true)}
-          className="text-xs text-gray-500 hover:text-gray-800"
-        >
-          Edit
-        </button>
+      <div className="flex gap-2 shrink-0 mt-0.5">
+        <button type="button" onClick={() => setEditing(true)} className="text-xs text-gray-500 hover:text-gray-800">Edit</button>
         <button
           type="button"
           onClick={() => remove.mutate()}
@@ -269,9 +314,7 @@ function AddChannelForm({
 
   return (
     <div className="space-y-3 pt-2">
-      {error && (
-        <div className="px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">{error}</div>
-      )}
+      {error && <div className="px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">{error}</div>}
       {testResult && (
         <div className={`px-3 py-2 text-sm rounded border ${testResult.valid ? "bg-green-50 text-green-700 border-green-200" : "bg-red-50 text-red-700 border-red-200"}`}>
           {testResult.valid ? "✓ " : "✗ "}{testResult.message}
@@ -319,20 +362,17 @@ function AddChannelForm({
 // Scouts Section
 // ============================================================================
 
-function ScoutsSection({ projectId, channels }: { projectId: string; channels: ChannelInfo[] }) {
+function ScoutsSection({
+  projectId,
+  channels,
+  scouts,
+}: {
+  projectId: string;
+  channels: ChannelInfo[];
+  scouts: ScoutInfo[];
+}) {
   const [showForm, setShowForm] = useState(false);
-
-  const { data: project } = useQuery({
-    queryKey: ["project", projectId],
-    queryFn: () => projectsApi.get(projectId),
-  });
-
-  const scouts = project?.scouts ?? [];
-
-  // Build a lookup map: channel_id → display label
-  const channelLabel = new Map(
-    channels.map((ch) => [ch.channel_id, ch.label ?? ch.feishu_app_id])
-  );
+  const channelLabel = new Map(channels.map((ch) => [ch.channel_id, ch.label ?? ch.feishu_app_id]));
 
   return (
     <section className="bg-white border border-gray-200 rounded-lg p-6">
@@ -345,28 +385,16 @@ function ScoutsSection({ projectId, channels }: { projectId: string; channels: C
       </p>
 
       {scouts.length > 0 && (
-        <div className="mb-4 overflow-x-auto">
-          <table className="w-full text-sm border rounded-md overflow-hidden">
-            <thead className="bg-gray-50 border-b">
-              <tr>
-                <th className="text-left px-3 py-2 font-medium text-gray-700">Group</th>
-                <th className="text-left px-3 py-2 font-medium text-gray-700">Chat ID</th>
-                <th className="text-left px-3 py-2 font-medium text-gray-700">Channel (Bot)</th>
-                <th className="text-left px-3 py-2 font-medium text-gray-700">Type</th>
-                <th className="px-3 py-2"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {scouts.map((scout) => (
-                <ScoutRow
-                  key={scout.agent_id}
-                  projectId={projectId}
-                  scout={scout}
-                  channelLabel={channelLabel}
-                />
-              ))}
-            </tbody>
-          </table>
+        <div className="mb-4 divide-y border rounded-md">
+          {scouts.map((scout) => (
+            <ScoutRow
+              key={scout.agent_id}
+              projectId={projectId}
+              scout={scout}
+              channels={channels}
+              channelLabel={channelLabel}
+            />
+          ))}
         </div>
       )}
 
@@ -382,11 +410,7 @@ function ScoutsSection({ projectId, channels }: { projectId: string; channels: C
           onCancel={() => setShowForm(false)}
         />
       ) : (
-        <button
-          type="button"
-          onClick={() => setShowForm(true)}
-          className="text-sm text-blue-600 hover:text-blue-800"
-        >
+        <button type="button" onClick={() => setShowForm(true)} className="text-sm text-blue-600 hover:text-blue-800">
           + Add Scout
         </button>
       )}
@@ -397,45 +421,126 @@ function ScoutsSection({ projectId, channels }: { projectId: string; channels: C
 function ScoutRow({
   projectId,
   scout,
+  channels,
   channelLabel,
 }: {
   projectId: string;
   scout: ScoutInfo;
+  channels: ChannelInfo[];
   channelLabel: Map<string, string>;
 }) {
   const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [groupName, setGroupName] = useState(scout.group_name);
+  const [groupType, setGroupType] = useState<"internal" | "client">(scout.group_type);
+  const [roleDescription, setRoleDescription] = useState(scout.role_description ?? "");
+  const [channelId, setChannelId] = useState(scout.channel_id ?? channels[0]?.channel_id ?? "");
   const [error, setError] = useState("");
+
+  const update = useMutation({
+    mutationFn: () => {
+      const payload: UpdateScoutRequest = {};
+      if (groupName.trim() !== scout.group_name) payload.group_name = groupName.trim();
+      if (groupType !== scout.group_type) payload.group_type = groupType;
+      if (roleDescription.trim() && roleDescription.trim() !== (scout.role_description ?? ""))
+        payload.role_description = roleDescription.trim();
+      if (channelId !== scout.channel_id) payload.channel_id = channelId;
+      return scoutsApi.update(projectId, scout.group_id, payload);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+      setEditing(false);
+      setError("");
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Update failed"),
+  });
 
   const remove = useMutation({
     mutationFn: () => scoutsApi.delete(projectId, scout.group_id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
-    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["project", projectId] }),
     onError: (err) => setError(err instanceof ApiError ? err.message : "Delete failed"),
   });
 
   const channelDisplay = scout.channel_id
     ? (channelLabel.get(scout.channel_id) ?? scout.channel_id)
-    : <span className="text-gray-400">—</span>;
+    : "—";
+
+  if (editing) {
+    return (
+      <div className="px-4 py-3 space-y-2 bg-gray-50">
+        {error && <div className="text-xs text-red-600">{error}</div>}
+        <div className="text-xs font-mono text-gray-400">{scout.group_id}</div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-xs text-gray-500 mb-0.5">Group Name</label>
+            <input type="text" value={groupName} onChange={(e) => setGroupName(e.target.value)}
+              className="w-full px-2 py-1 border rounded text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs text-gray-500 mb-0.5">Channel (Bot)</label>
+            <select value={channelId} onChange={(e) => setChannelId(e.target.value)}
+              className="w-full px-2 py-1 border rounded text-sm">
+              {channels.map((ch) => (
+                <option key={ch.channel_id} value={ch.channel_id}>
+                  {ch.label ?? ch.feishu_app_id}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-xs text-gray-500 mb-0.5">Group Type</label>
+            <select value={groupType} onChange={(e) => setGroupType(e.target.value as "internal" | "client")}
+              className="w-full px-2 py-1 border rounded text-sm">
+              <option value="internal">Internal</option>
+              <option value="client">Client</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label className="block text-xs text-gray-500 mb-0.5">
+            Role Description
+            <span className="ml-1 text-gray-400">(leave blank to keep existing)</span>
+          </label>
+          <textarea value={roleDescription} onChange={(e) => setRoleDescription(e.target.value)} rows={2}
+            className="w-full px-2 py-1 border rounded text-sm" />
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => update.mutate()} disabled={update.isPending}
+            className="px-3 py-1 bg-blue-600 text-white text-xs rounded disabled:opacity-50">
+            {update.isPending ? "Saving…" : "Save"}
+          </button>
+          <button type="button" onClick={() => { setEditing(false); setError(""); }}
+            className="px-3 py-1 text-xs text-gray-600 border rounded">
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <tr className="hover:bg-gray-50">
-      <td className="px-3 py-2 font-medium">{scout.group_name}</td>
-      <td className="px-3 py-2 font-mono text-xs text-gray-500">{scout.group_id}</td>
-      <td className="px-3 py-2 text-xs text-gray-600">{channelDisplay}</td>
-      <td className="px-3 py-2 text-gray-600 capitalize text-xs">{scout.group_type}</td>
-      <td className="px-3 py-2 text-right">
-        {error && <span className="text-xs text-red-600 mr-2">{error}</span>}
-        <button
-          type="button"
-          onClick={() => remove.mutate()}
-          disabled={remove.isPending}
-          className="text-xs text-red-500 hover:text-red-700 disabled:opacity-50"
-        >
+    <div className="px-4 py-3 flex items-center gap-3">
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium text-gray-800">{scout.group_name}</span>
+          <span className="text-xs text-gray-400 font-mono">{scout.group_id}</span>
+        </div>
+        <div className="flex items-center gap-3 mt-0.5 text-xs text-gray-500">
+          <span>Channel: <span className="text-gray-700">{channelDisplay}</span></span>
+          <span className="capitalize">{scout.group_type}</span>
+        </div>
+      </div>
+      <div className="flex gap-2 shrink-0">
+        {error && <span className="text-xs text-red-600">{error}</span>}
+        <button type="button" onClick={() => setEditing(true)} className="text-xs text-gray-500 hover:text-gray-800">Edit</button>
+        <button type="button" onClick={() => remove.mutate()} disabled={remove.isPending}
+          className="text-xs text-red-500 hover:text-red-700 disabled:opacity-50">
           {remove.isPending ? "…" : "Delete"}
         </button>
-      </td>
-    </tr>
+      </div>
+    </div>
   );
 }
 
@@ -478,10 +583,7 @@ function AddScoutForm({
 
   return (
     <div className="space-y-3 pt-2">
-      {error && (
-        <div className="px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">{error}</div>
-      )}
-
+      {error && <div className="px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">{error}</div>}
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Group Chat ID <span className="text-red-500">*</span>
@@ -490,7 +592,6 @@ function AddScoutForm({
           className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500" />
         <p className="text-xs text-gray-400 mt-1">Get this from Feishu group info or bot events.</p>
       </div>
-
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Group Name <span className="text-red-500">*</span>
@@ -498,7 +599,6 @@ function AddScoutForm({
         <input type="text" value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="e.g. 小米汽车用户反馈群"
           className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
       </div>
-
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Group Type</label>
@@ -513,14 +613,11 @@ function AddScoutForm({
           <select value={channelId} onChange={(e) => setChannelId(e.target.value)}
             className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
             {channels.map((ch) => (
-              <option key={ch.channel_id} value={ch.channel_id}>
-                {ch.label ?? ch.feishu_app_id}
-              </option>
+              <option key={ch.channel_id} value={ch.channel_id}>{ch.label ?? ch.feishu_app_id}</option>
             ))}
           </select>
         </div>
       </div>
-
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Role Description <span className="text-red-500">*</span>
@@ -529,7 +626,6 @@ function AddScoutForm({
           placeholder="e.g. 你是小米汽车用户群的助手，负责收集用户反馈并回答常见问题。"
           className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
       </div>
-
       <div className="flex gap-3 pt-1">
         <button type="button" onClick={() => create.mutate()} disabled={!canSave || create.isPending}
           className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-sm font-medium rounded-md">

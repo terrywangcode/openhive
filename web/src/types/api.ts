@@ -38,7 +38,15 @@ export interface ScoutInfo {
   status: "active" | "idle" | "error";
   installed_skills: string[];
   channel_id: string | null;
+  role_description: string | null;
   created_at: string;
+}
+
+export interface UpdateScoutRequest {
+  group_name?: string;
+  group_type?: "internal" | "client";
+  role_description?: string;
+  channel_id?: string;
 }
 
 export interface ProjectDetail {
