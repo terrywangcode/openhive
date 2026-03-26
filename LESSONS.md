@@ -20,6 +20,8 @@
 
 ## Library Gotchas
 
+- **lark-oapi + uvloop**: `ws.Client` captures the event loop at import time in a module-level variable. Under uvicorn (uvloop), calling `run_until_complete` from a thread raises `RuntimeError: this event loop is already running`. Fix: create a `SelectorEventLoop` per daemon thread, set it as current **before** constructing `Client`, patch `ws_mod.loop` under `_ws_module_lock`, then run `client._connect()` and `_select()` on that thread-local loop. See `feishu_ws.start_ws_client`.
+- **Callbacks into closed loop**: `asyncio.run_coroutine_threadsafe(coro, loop)` raises `RuntimeError: Event loop is closed` during shutdown. Fix: guard with `if not loop.is_closed()` before calling. Use the `schedule_on_loop()` helper in `feishu_ws.py`.
 - **SQLAlchemy `metadata` conflict**: never name a column `metadata` — it clashes with `Base.metadata`. Use `extra` instead (see `FeedbackQueue.extra`).
 - **Pydantic v2 immutability**: never mutate a model after construction. Use `model_copy(update=...)`.
 - **pytest-asyncio**: requires `asyncio_mode = "auto"` in `pyproject.toml` and `@pytest.mark.asyncio` on async tests.

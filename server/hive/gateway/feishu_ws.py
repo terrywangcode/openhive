@@ -25,6 +25,21 @@ from hive.gateway.feishu import FeishuMessage
 
 logger = structlog.get_logger("hive.gateway.feishu_ws")
 
+
+def schedule_on_loop(
+    coro: Awaitable,
+    loop: asyncio.AbstractEventLoop,
+) -> asyncio.Future | None:
+    """Schedule *coro* on *loop* from a sync thread.
+
+    Returns the ``Future`` on success, or ``None`` if the loop is already
+    closed (e.g. during server shutdown).  Never raises.
+    """
+    if loop.is_closed():
+        logger.warning("feishu_ws.loop_closed_dropping_event")
+        return None
+    return asyncio.run_coroutine_threadsafe(coro, loop)
+
 # Lock protects patching ws_client_module.loop — must be held from the
 # moment we replace the module-level loop until _connect() finishes
 # scheduling all internal tasks on that loop.
@@ -103,7 +118,7 @@ def build_event_handler(
     def handle_message(event: P2ImMessageReceiveV1) -> None:
         msg = parse_sdk_event(event)
         if msg is not None:
-            asyncio.run_coroutine_threadsafe(on_message(msg), loop)
+            schedule_on_loop(on_message(msg), loop)
 
     def handle_card_action(event: P2CardActionTrigger) -> P2CardActionTriggerResponse:
         action_value: dict = {}
@@ -119,9 +134,7 @@ def build_event_handler(
                 operator_id = operator.open_id or ""
 
         if action_value:
-            asyncio.run_coroutine_threadsafe(
-                on_card_action(action_value, operator_id), loop,
-            )
+            schedule_on_loop(on_card_action(action_value, operator_id), loop)
 
         return P2CardActionTriggerResponse()
 

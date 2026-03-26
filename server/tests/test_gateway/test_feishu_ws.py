@@ -1,9 +1,17 @@
 """Tests for Feishu WebSocket event dispatcher (feishu_ws.py)."""
 
+import asyncio
 import json
 from unittest.mock import MagicMock
 
-from hive.gateway.feishu_ws import parse_sdk_event
+import pytest
+
+# lark_oapi is an optional runtime dep not installed in the CI test environment.
+# pytest.importorskip at module level causes the whole file to be skipped when
+# the package is absent, which is the correct behaviour for these integration tests.
+lark_oapi = pytest.importorskip("lark_oapi", reason="lark_oapi not installed")
+
+from hive.gateway.feishu_ws import parse_sdk_event, schedule_on_loop  # noqa: E402
 
 
 def _make_sdk_event(
@@ -107,3 +115,32 @@ def test_parse_strips_whitespace():
     msg = parse_sdk_event(event)
     assert msg is not None
     assert msg.text == "hello world"
+
+
+# ---------------------------------------------------------------------------
+# schedule_on_loop — graceful degradation when loop is closed
+# ---------------------------------------------------------------------------
+
+
+async def _noop() -> None:
+    pass
+
+
+def test_schedule_on_loop_schedules_when_open():
+    """schedule_on_loop submits coroutine when loop is running."""
+    loop = asyncio.new_event_loop()
+    try:
+        future = schedule_on_loop(_noop(), loop)
+        assert future is not None
+        loop.run_until_complete(asyncio.wrap_future(future, loop=loop))
+    finally:
+        loop.close()
+
+
+def test_schedule_on_loop_drops_silently_when_closed():
+    """schedule_on_loop must not raise RuntimeError when loop is already closed."""
+    loop = asyncio.new_event_loop()
+    loop.close()
+    # Should return None and log a warning, never raise
+    result = schedule_on_loop(_noop(), loop)
+    assert result is None
