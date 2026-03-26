@@ -26,6 +26,10 @@ server/projects/*/groups/
 # Internal design docs (Chinese, not for public repo)
 internal-docs/
 
+# Personal workflow (not for public repo)
+DASHBOARD.md
+sprints/
+
 # IDE
 .vscode/
 .idea/
