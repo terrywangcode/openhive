@@ -27,35 +27,54 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # ── 1. Create project_channels table ──────────────────────────────────
-    op.create_table(
-        "project_channels",
-        sa.Column("id", sa.String(64), primary_key=True),
-        sa.Column("project_id", sa.String(64), sa.ForeignKey("projects.id"), nullable=False),
-        sa.Column("feishu_app_id", sa.String(128), nullable=False),
-        sa.Column("feishu_app_secret_enc", sa.Text, nullable=False),
-        sa.Column("label", sa.String(128), nullable=True),
-        sa.Column("created_at", sa.DateTime, server_default=sa.func.now()),
-    )
-    op.create_unique_constraint(
-        "uq_channel_project_app", "project_channels", ["project_id", "feishu_app_id"]
-    )
-    op.create_index("idx_channels_project", "project_channels", ["project_id"])
+    # ── 1. Create project_channels table (skip if already created by create_all) ──
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    existing_tables = inspector.get_table_names()
+
+    if "project_channels" not in existing_tables:
+        op.create_table(
+            "project_channels",
+            sa.Column("id", sa.String(64), primary_key=True),
+            sa.Column("project_id", sa.String(64), sa.ForeignKey("projects.id"), nullable=False),
+            sa.Column("feishu_app_id", sa.String(128), nullable=False),
+            sa.Column("feishu_app_secret_enc", sa.Text, nullable=False),
+            sa.Column("label", sa.String(128), nullable=True),
+            sa.Column("created_at", sa.DateTime, server_default=sa.func.now()),
+        )
+        op.create_unique_constraint(
+            "uq_channel_project_app", "project_channels", ["project_id", "feishu_app_id"]
+        )
+        op.create_index("idx_channels_project", "project_channels", ["project_id"])
+    else:
+        # Table already exists (created by SQLAlchemy create_all) — ensure constraints exist
+        existing_indexes = {idx["name"] for idx in inspector.get_indexes("project_channels")}
+        if "idx_channels_project" not in existing_indexes:
+            op.create_index("idx_channels_project", "project_channels", ["project_id"])
+        existing_constraints = {c["name"] for c in inspector.get_unique_constraints("project_channels")}
+        if "uq_channel_project_app" not in existing_constraints:
+            op.create_unique_constraint(
+                "uq_channel_project_app", "project_channels", ["project_id", "feishu_app_id"]
+            )
 
     # ── 2. Migrate existing per-project Feishu credentials ────────────────
-    # Requires feishu_app_id / feishu_app_secret_enc columns to still exist on projects.
+    # Only migrate rows that don't already exist in project_channels (idempotent).
     op.execute(
         """
         INSERT INTO project_channels (id, project_id, feishu_app_id, feishu_app_secret_enc, label)
         SELECT
-            encode(gen_random_bytes(32), 'hex') AS id,
-            id AS project_id,
-            feishu_app_id,
-            feishu_app_secret_enc,
+            gen_random_uuid()::text AS id,
+            p.id AS project_id,
+            p.feishu_app_id,
+            p.feishu_app_secret_enc,
             'Default'
-        FROM projects
-        WHERE feishu_app_id IS NOT NULL
-          AND feishu_app_secret_enc IS NOT NULL
+        FROM projects p
+        WHERE p.feishu_app_id IS NOT NULL
+          AND p.feishu_app_secret_enc IS NOT NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM project_channels pc
+              WHERE pc.project_id = p.id AND pc.feishu_app_id = p.feishu_app_id
+          )
         """
     )
 
