@@ -29,10 +29,11 @@ load_dotenv(Path(_REPO_ROOT) / ".env")
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 import structlog
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from hive.config import get_settings
 from hive.db.models import Base, PlatformAuthorizedUser
@@ -46,6 +47,40 @@ from hive.gateway.scheduler import HiveScheduler
 from hive.pool.local import LocalAgentPool
 
 logger = structlog.get_logger("hive.main")
+
+
+class TraceMiddleware:
+    """ASGI middleware that generates a trace_id for every HTTP request.
+
+    The trace_id is:
+    - Stored in structlog contextvars so all downstream log lines carry it.
+    - Returned to the caller via the ``X-Trace-Id`` response header.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        from hive.tracing import generate_trace_id, set_trace_id
+
+        structlog.contextvars.clear_contextvars()
+        trace_id = generate_trace_id()
+        set_trace_id(trace_id)
+
+        trace_header = trace_id.encode()
+
+        async def _send_with_trace(message: dict) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                headers.append((b"x-trace-id", trace_header))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self._app(scope, receive, _send_with_trace)
 
 
 def _configure_logging() -> None:
@@ -153,6 +188,10 @@ async def _lifespan(app: FastAPI):
         workspace=workspace,
     )
 
+    # Expose pool and engine on app.state for healthz and other handlers
+    app.state.pool = pool
+    app.state.engine = engine
+
     # Attach routes to the already-created app instance
     _mount_routes(
         app,
@@ -228,6 +267,10 @@ def _start_feishu_ws(*, settings, pool, gateway_bot, auth, feishu_client, sessio
     loop = asyncio.get_running_loop()
 
     async def on_message(msg):
+        from hive.tracing import generate_trace_id, set_trace_id
+
+        structlog.contextvars.clear_contextvars()
+        set_trace_id(generate_trace_id())
         await route_message(
             msg=msg,
             pool=pool,
@@ -308,8 +351,24 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.include_router(auth_api.router)
 
     @app.get("/healthz")
-    async def health() -> dict:
-        return {"status": "ok"}
+    async def health(request: Request) -> dict:
+        pool = request.app.state.pool
+        engine = request.app.state.engine
+
+        db_ok = True
+        try:
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+        except Exception:
+            db_ok = False
+
+        active_agents = await pool.list_agents()
+
+        return {
+            "status": "ok" if db_ok else "degraded",
+            "db": "healthy" if db_ok else "unreachable",
+            "agents": {"active": len(active_agents)},
+        }
 
 
 # Module-level app — uvicorn imports this directly
@@ -321,6 +380,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# TraceMiddleware must be outermost (added last) so trace_id is set
+# before any other middleware or route handler runs.
+app.add_middleware(TraceMiddleware)
 
 
 if __name__ == "__main__":

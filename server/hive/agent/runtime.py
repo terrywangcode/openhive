@@ -71,7 +71,7 @@ class HiveAgent:
             if config.tools
             else None
         )
-        self.db = ScopedDB(self.scope)
+        self.db = ScopedDB(self.scope, session_factory)
         self._last_active = time.time()
 
     async def run(self, input_msg: str, sender: str | None = None) -> str:
@@ -182,7 +182,7 @@ class HiveAgent:
         # Phase 3: Post-Processing
         if resp is not None:
             await self.memory.maybe_save(input_msg, resp, messages)
-            self._report_metrics(total_usage)
+            await self._report_metrics(total_usage)
             return resp.text
 
         raise HiveError(
@@ -213,7 +213,7 @@ class HiveAgent:
             role=self.config.role,
         )
 
-    def _report_metrics(self, usage: TokenUsage) -> None:
+    async def _report_metrics(self, usage: TokenUsage) -> None:
         logger.info(
             "agent.run_complete",
             agent_id=self.config.agent_id,
@@ -221,6 +221,26 @@ class HiveAgent:
             output_tokens=usage.output_tokens,
             total_tokens=usage.total_tokens,
         )
+        if self.db._session_factory is not None:
+            try:
+                await self.db.insert(
+                    "agent_metrics",
+                    agent_id=self.config.agent_id,
+                    metric_type="token_usage",
+                    value={
+                        "input_tokens": usage.input_tokens,
+                        "output_tokens": usage.output_tokens,
+                        "total_tokens": usage.total_tokens,
+                        "cache_read_tokens": usage.cache_read_tokens,
+                        "cache_write_tokens": usage.cache_write_tokens,
+                    },
+                )
+            except Exception as exc:
+                logger.warning(
+                    "agent.metrics_write_failed",
+                    agent_id=self.config.agent_id,
+                    error=str(exc),
+                )
 
     def touch(self) -> None:
         """Mark the agent as recently active (resets idle timer)."""
