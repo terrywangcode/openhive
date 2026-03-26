@@ -77,7 +77,7 @@ async def create_project(
             "status": "active",
         },
         "pm_user_id": pm_user_id,
-        "keeper_identity": {"name": "小蜂", "vibe": "专业、简洁、数据驱动"},
+        "keeper_identity": {"name": "Keeper", "vibe": "professional, concise, data-driven"},
         "business_config": {
             "keywords": {"primary": keywords},
         },
