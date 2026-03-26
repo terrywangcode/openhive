@@ -109,6 +109,9 @@ class HiveAgent:
         # Phase 2: Agent Loop
         total_usage = TokenUsage()
         resp = None
+        session_start = time.time()
+        llm_calls = 0
+        tool_calls = 0
 
         for turn in range(self.MAX_TURNS):
             fitted = self.context_mgr.fit_messages(system_prompt, messages)
@@ -129,6 +132,7 @@ class HiveAgent:
                     continue
                 raise
 
+            llm_calls += 1
             self._accumulate_usage(total_usage, resp.usage)
 
             if not resp.tool_calls:
@@ -154,6 +158,7 @@ class HiveAgent:
                     agent_id=self.config.agent_id,
                 )
                 break
+            tool_calls += len(resp.tool_calls)
             tool_results = await self.tools.execute(resp.tool_calls)
             messages.extend(tool_results)
 
@@ -184,7 +189,8 @@ class HiveAgent:
         # Phase 3: Post-Processing
         if resp is not None:
             await self.memory.maybe_save(input_msg, resp, messages)
-            await self._report_metrics(total_usage)
+            duration_ms = int((time.time() - session_start) * 1000)
+            await self._report_metrics(total_usage, llm_calls, tool_calls, duration_ms)
             return resp.text
 
         raise HiveError(
@@ -215,26 +221,36 @@ class HiveAgent:
             role=self.config.role,
         )
 
-    async def _report_metrics(self, usage: TokenUsage) -> None:
+    async def _report_metrics(
+        self,
+        usage: TokenUsage,
+        llm_calls: int,
+        tool_calls: int,
+        duration_ms: int,
+    ) -> None:
         logger.info(
             "agent.run_complete",
             agent_id=self.config.agent_id,
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
             total_tokens=usage.total_tokens,
+            llm_calls=llm_calls,
+            tool_calls=tool_calls,
+            duration_ms=duration_ms,
         )
         if self.db._session_factory is not None:
             try:
                 await self.db.insert(
                     "agent_metrics",
                     agent_id=self.config.agent_id,
-                    metric_type="token_usage",
+                    metric_type="session",
                     value={
-                        "input_tokens": usage.input_tokens,
-                        "output_tokens": usage.output_tokens,
-                        "total_tokens": usage.total_tokens,
-                        "cache_read_tokens": usage.cache_read_tokens,
-                        "cache_write_tokens": usage.cache_write_tokens,
+                        "session_total_tokens": usage.total_tokens,
+                        "session_input_tokens": usage.input_tokens,
+                        "session_output_tokens": usage.output_tokens,
+                        "session_llm_calls": llm_calls,
+                        "session_tool_calls": tool_calls,
+                        "session_duration_ms": duration_ms,
                     },
                 )
             except Exception as exc:

@@ -161,6 +161,49 @@ async def test_memory_saved_even_when_run_raises_hive_error(tmp_path):
     assert maybe_save_called, "maybe_save must be called even when run() raises HiveError"
 
 
+@pytest.mark.asyncio
+async def test_run_writes_session_metrics_to_db(tmp_path):
+    """agent.run() records session metrics (tokens, llm_calls, tool_calls, duration_ms)."""
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock as _AsyncMock
+
+    (tmp_path / "MEMORY.md").write_text("", encoding="utf-8")
+    config = AgentConfig(
+        agent_id="keeper:metrics_test",
+        role="keeper",
+        system_prompt="Test keeper",
+        scope=AgentScope(project_id="metrics_test", agent_id="keeper:metrics_test"),
+        memory_config=MemoryConfig(path=str(tmp_path / "MEMORY.md")),
+        llm=LLMConfig(model="qwen3-max"),
+        tools=[],
+    )
+
+    mock_session = _AsyncMock()
+
+    @asynccontextmanager
+    async def fake_factory():
+        yield mock_session
+
+    agent = HiveAgent(config, session_factory=fake_factory)
+    agent.db.insert = _AsyncMock(return_value={})
+
+    with patch.object(agent.llm, "chat", new=_AsyncMock(return_value=_llm_response("Done!"))):
+        await agent.run("hello")
+
+    agent.db.insert.assert_awaited_once()
+    call = agent.db.insert.call_args
+    assert call.args[0] == "agent_metrics"
+    assert call.kwargs["metric_type"] == "session"
+    value = call.kwargs["value"]
+    assert "session_total_tokens" in value
+    assert "session_llm_calls" in value
+    assert value["session_llm_calls"] == 1
+    assert "session_tool_calls" in value
+    assert value["session_tool_calls"] == 0
+    assert "session_duration_ms" in value
+    assert value["session_duration_ms"] >= 0
+
+
 def test_is_idle_false_initially(tmp_path):
     config = _make_config(tmp_path)
     agent = HiveAgent(config)
