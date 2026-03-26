@@ -107,6 +107,60 @@ async def test_run_stops_after_max_turns_and_raises(tmp_path):
             await agent.run("run forever")
 
 
+@pytest.mark.asyncio
+async def test_memory_saved_even_when_run_raises_hive_error(tmp_path):
+    """maybe_save must be called even when the agent loop raises HiveError (MAX_TURNS)."""
+    from hive.agent.providers.base import ToolCall
+    from hive.agent.tools.registry import ToolRegistry
+    from hive.errors import HiveError
+
+    config = _make_config(tmp_path)
+    config = AgentConfig(
+        agent_id="keeper:test",
+        role="keeper",
+        system_prompt="Test keeper",
+        scope=AgentScope(project_id="test", agent_id="keeper:test"),
+        memory_config=MemoryConfig(
+            path=str(tmp_path / "MEMORY.md"),
+            compact_enabled=True,
+        ),
+        llm=LLMConfig(model="qwen3-max"),
+        tools=[],
+    )
+    agent = HiveAgent(config)
+
+    maybe_save_called = False
+    original_maybe_save = agent.memory.maybe_save
+
+    async def spy_maybe_save(*args, **kwargs):
+        nonlocal maybe_save_called
+        maybe_save_called = True
+        return await original_maybe_save(*args, **kwargs)
+
+    agent.memory.maybe_save = spy_maybe_save
+
+    # Stub the registry so the loop never ends naturally (always returns tool calls)
+    registry_mock = MagicMock(spec=ToolRegistry)
+    registry_mock.schemas.return_value = []
+    registry_mock.execute = AsyncMock(return_value=[])
+    agent.tools = registry_mock
+
+    call_count = 0
+
+    async def mock_chat(messages, tools=None):
+        nonlocal call_count
+        call_count += 1
+        return _llm_response(
+            "partial", tool_calls=[ToolCall(id=f"id_{call_count}", name="noop", arguments={})]
+        )
+
+    with patch.object(agent.llm, "chat", new=mock_chat):
+        with pytest.raises(HiveError):
+            await agent.run("run forever")
+
+    assert maybe_save_called, "maybe_save must be called even when run() raises HiveError"
+
+
 def test_is_idle_false_initially(tmp_path):
     config = _make_config(tmp_path)
     agent = HiveAgent(config)

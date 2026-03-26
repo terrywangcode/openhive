@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -126,9 +127,18 @@ class MemorySystem:
     async def _write_date_log(self, input_msg: str, response: LLMResponse) -> None:
         today_log = self.project_dir / "memory" / f"{date.today().isoformat()}.md"
         today_log.parent.mkdir(parents=True, exist_ok=True)
-        summary_line = f"- {input_msg[:100]} → {response.text[:200]}\n"
-        with today_log.open("a", encoding="utf-8") as f:
-            f.write(summary_line)
+
+        # Escape embedded newlines so each log entry is exactly one line
+        safe_input = input_msg[:200].replace("\n", " ").replace("\r", "")
+        safe_reply = response.text[:500].replace("\n", " ").replace("\r", "")
+        summary_line = f"- {safe_input} → {safe_reply}\n"
+
+        # Non-blocking file append to avoid stalling the async event loop
+        def _append() -> None:
+            with today_log.open("a", encoding="utf-8") as f:
+                f.write(summary_line)
+
+        await asyncio.to_thread(_append)
 
     async def save_on_release(self) -> None:
         """Called by AgentPool before releasing an agent. Ensures memory is flushed.

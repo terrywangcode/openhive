@@ -117,6 +117,52 @@ async def test_maybe_compact_returns_false_when_disabled(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_date_log_newlines_are_escaped(tmp_path):
+    """Response text with embedded newlines must not break the single-line log format."""
+    mem_file = tmp_path / "MEMORY.md"
+    mem_file.write_text("", encoding="utf-8")
+
+    config = _make_config(str(mem_file), compact=True)
+    mem = MemorySystem(config)
+
+    multiline_reply = "Line one.\nLine two.\nLine three."
+    resp = _make_response(multiline_reply)
+    await mem.maybe_save("user asked something", resp, [])
+
+    from datetime import date
+
+    log_file = tmp_path / "memory" / f"{date.today().isoformat()}.md"
+    content = log_file.read_text(encoding="utf-8")
+    lines = [ln for ln in content.splitlines() if ln.strip()]
+    # Every non-empty line must start with "- " (one bullet per turn)
+    for line in lines:
+        assert line.startswith("- "), f"Log line does not start with '- ': {line!r}"
+
+
+@pytest.mark.asyncio
+async def test_date_log_truncation_limits_are_generous(tmp_path):
+    """Log entry truncation limits must be large enough for typical LLM replies."""
+    mem_file = tmp_path / "MEMORY.md"
+    mem_file.write_text("", encoding="utf-8")
+
+    config = _make_config(str(mem_file), compact=True)
+    mem = MemorySystem(config)
+
+    long_reply = "A" * 600  # well over the old 200-char limit
+    resp = _make_response(long_reply)
+    await mem.maybe_save("x" * 250, resp, [])  # input over old 100-char limit
+
+    from datetime import date
+
+    log_file = tmp_path / "memory" / f"{date.today().isoformat()}.md"
+    content = log_file.read_text(encoding="utf-8")
+    # At least 400 chars of the reply must be present (generous limit)
+    assert "A" * 400 in content
+    # At least 150 chars of the input must be present (generous limit)
+    assert "x" * 150 in content
+
+
+@pytest.mark.asyncio
 async def test_global_md_loaded_when_budget_allows(tmp_path):
     project_dir = tmp_path / "projects" / "test_proj"
     project_dir.mkdir(parents=True)
