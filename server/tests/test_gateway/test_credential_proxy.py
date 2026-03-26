@@ -68,3 +68,79 @@ def test_resolve_sync_resolves_env_var(proxy, monkeypatch):
     monkeypatch.setenv("DIRECT_KEY", "direct_value")
     result = proxy.resolve_sync("DIRECT_KEY")
     assert result == "direct_value"
+
+
+# ---------------------------------------------------------------------------
+# TTL tests  (Issue #7)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_expired_token_raises_auth_error(proxy, monkeypatch):
+    """Token issued and then fetched after TTL expiry must raise AuthorizationError."""
+    import hive.gateway.credential_proxy as cp_module
+
+    monkeypatch.setenv("SOME_KEY", "value")
+    proxy.register_agent("keeper:ttl_test", {"SOME_KEY"})
+
+    # Issue token at t=0
+    token = await proxy.issue_token("keeper:ttl_test")
+
+    # Advance clock beyond TOKEN_TTL_SECONDS
+    original_monotonic = cp_module.time.monotonic
+    monkeypatch.setattr(
+        cp_module.time, "monotonic",
+        lambda: original_monotonic() + cp_module.TOKEN_TTL_SECONDS + 1,
+    )
+
+    with pytest.raises(AuthorizationError, match="expired"):
+        await proxy.get_credential(token, "SOME_KEY")
+
+
+@pytest.mark.asyncio
+async def test_evict_expired_removes_stale_tokens(proxy, monkeypatch):
+    """_evict_expired() removes tokens past their TTL from _tokens."""
+    import hive.gateway.credential_proxy as cp_module
+
+    proxy.register_agent("keeper:evict_test", {"*"})
+    token = await proxy.issue_token("keeper:evict_test")
+
+    assert token in proxy._tokens
+
+    original_monotonic = cp_module.time.monotonic
+    monkeypatch.setattr(
+        cp_module.time, "monotonic",
+        lambda: original_monotonic() + cp_module.TOKEN_TTL_SECONDS + 1,
+    )
+
+    proxy._evict_expired()
+    assert token not in proxy._tokens
+
+
+@pytest.mark.asyncio
+async def test_token_still_valid_within_ttl(proxy, monkeypatch):
+    """Token used just before TTL expiry must succeed."""
+    monkeypatch.setenv("VALID_KEY", "ok")
+    proxy.register_agent("keeper:valid", {"VALID_KEY"})
+    token = await proxy.issue_token("keeper:valid")
+    result = await proxy.get_credential(token, "VALID_KEY")
+    assert result == "ok"
+
+
+@pytest.mark.asyncio
+async def test_issue_token_evicts_old_tokens(proxy, monkeypatch):
+    """Calling issue_token() evicts any already-expired tokens."""
+    import hive.gateway.credential_proxy as cp_module
+
+    proxy.register_agent("keeper:evict2", {"*"})
+    old_token = await proxy.issue_token("keeper:evict2")
+
+    original_monotonic = cp_module.time.monotonic
+    monkeypatch.setattr(
+        cp_module.time, "monotonic",
+        lambda: original_monotonic() + cp_module.TOKEN_TTL_SECONDS + 1,
+    )
+
+    # Issuing a new token should trigger eviction of the old one
+    await proxy.issue_token("keeper:evict2")
+    assert old_token not in proxy._tokens

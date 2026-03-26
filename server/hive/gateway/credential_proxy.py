@@ -8,6 +8,7 @@ Inspired by HiClaw's Higress Consumer model:
 """
 
 import secrets
+import time
 
 import structlog
 
@@ -16,13 +17,27 @@ from hive.security import credential_resolver
 
 logger = structlog.get_logger("hive.gateway.credential_proxy")
 
+# Tokens not consumed within this window are automatically evicted.
+TOKEN_TTL_SECONDS: int = 60
+
 
 class CredentialProxy:
     """Gateway-managed credential store with per-agent access control."""
 
     def __init__(self) -> None:
-        self._tokens: dict[str, str] = {}        # one-time token → agent_id
+        # token → (agent_id, issued_at_monotonic)
+        self._tokens: dict[str, tuple[str, float]] = {}
         self._permissions: dict[str, set[str]] = {}  # agent_id → allowed credential keys
+
+    def _evict_expired(self) -> None:
+        """Remove tokens that have exceeded TOKEN_TTL_SECONDS without being consumed."""
+        now = time.monotonic()
+        expired = [t for t, (_, issued_at) in self._tokens.items()
+                   if now - issued_at > TOKEN_TTL_SECONDS]
+        for t in expired:
+            del self._tokens[t]
+        if expired:
+            logger.info("credential_proxy.tokens_evicted", count=len(expired))
 
     # ------------------------------------------------------------------
     # Lifecycle (called by LocalAgentPool)
@@ -50,13 +65,15 @@ class CredentialProxy:
         """Issue a single-use token for one credential fetch.
 
         Returns a 32-char hex token that can be passed to ``get_credential``.
+        Evicts any already-expired tokens as a side-effect (lazy eviction).
         """
         if agent_id not in self._permissions:
             raise AuthorizationError(
                 f"Agent {agent_id!r} is not registered with CredentialProxy"
             )
+        self._evict_expired()
         token = secrets.token_hex(16)
-        self._tokens[token] = agent_id
+        self._tokens[token] = (agent_id, time.monotonic())
         return token
 
     async def get_credential(self, token: str, key_name: str) -> str:
@@ -73,8 +90,12 @@ class CredentialProxy:
             AuthorizationError: if the token is invalid/expired, or the agent
                 does not have permission to access ``key_name``.
         """
-        agent_id = self._tokens.pop(token, None)
-        if not agent_id:
+        self._evict_expired()
+        entry = self._tokens.pop(token, None)
+        if not entry:
+            raise AuthorizationError("Invalid or expired credential token")
+        agent_id, issued_at = entry
+        if time.monotonic() - issued_at > TOKEN_TTL_SECONDS:
             raise AuthorizationError("Invalid or expired credential token")
 
         allowed = self._permissions.get(agent_id, set())
