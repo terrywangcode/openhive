@@ -128,6 +128,16 @@ class CreateScoutTool(Tool):
             config_path=f"projects/{project_id}/groups/{group_id}/config.yaml",
         )
 
+        # 1b. Register the Scout in the agents table so the Dashboard can display it
+        await self.db.insert(
+            "agents",
+            id=f"scout:{project_id}:{group_id}",
+            group_id=group_id,
+            role="scout",
+            config_path=f"projects/{project_id}/groups/{group_id}/config.yaml",
+            status="active",
+        )
+
         # 2. Generate groups/{group_id}/config.yaml
         group_dir = proj_dir / "groups" / group_id
         group_dir.mkdir(parents=True, exist_ok=True)

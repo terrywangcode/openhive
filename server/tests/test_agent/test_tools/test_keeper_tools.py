@@ -72,10 +72,17 @@ async def test_create_scout_calls_db_insert(tmp_path):
         role_description="Client assistant.",
     )
 
-    tool.db.insert.assert_called_once()
-    call_kwargs = tool.db.insert.call_args
-    assert call_kwargs[0][0] == "groups"
-    assert call_kwargs[1]["id"] == "oc_g2"
+    # Must insert both the groups row AND an agents row
+    assert tool.db.insert.await_count == 2
+    calls = tool.db.insert.call_args_list
+    tables = [c[0][0] for c in calls]
+    assert "groups" in tables
+    assert "agents" in tables
+
+    # The agents insert must carry the correct scout agent_id and role
+    agent_call = next(c for c in calls if c[0][0] == "agents")
+    assert agent_call[1]["id"] == "scout:test_proj:oc_g2"
+    assert agent_call[1]["role"] == "scout"
 
 
 # ---------------------------------------------------------------------------

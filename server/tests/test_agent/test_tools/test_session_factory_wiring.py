@@ -137,9 +137,11 @@ async def test_create_scout_db_insert_succeeds_with_wired_factory(tmp_path):
         role_description="Group assistant for testing.",
     )
 
-    tool.db.insert.assert_awaited_once()
-    call_kwargs = tool.db.insert.call_args
-    assert call_kwargs.args[0] == "groups"
+    # create_scout inserts both a groups row and an agents row
+    assert tool.db.insert.await_count == 2
+    tables = [c.args[0] for c in tool.db.insert.call_args_list]
+    assert "groups" in tables
+    assert "agents" in tables
     assert "Group" in result or "created" in result.lower()
 
 

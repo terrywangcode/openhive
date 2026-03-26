@@ -174,6 +174,7 @@ async def get_project_detail(
     project_id: str,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
 ):
     """Get detailed project information."""
     user_id = current_user["user_id"]
@@ -209,6 +210,24 @@ async def get_project_detail(
     )
     scouts = scouts_result.scalars().all()
 
+    def _read_installed_skills(config_path: str | None, ws: Path) -> list[str]:
+        """Return skill names from the group's config.yaml, or [] on any error."""
+        if not config_path:
+            return []
+        try:
+            import yaml
+
+            full = ws / Path(config_path).relative_to("projects")
+            if not full.exists():
+                full = Path(config_path)
+            if not full.exists():
+                return []
+            data = yaml.safe_load(full.read_text(encoding="utf-8")) or {}
+            raw: list = data.get("installed_skills", [])
+            return [s["name"] if isinstance(s, dict) else str(s) for s in raw]
+        except Exception:
+            return []
+
     scout_infos = [
         ScoutInfo(
             agent_id=f"scout:{project_id}:{scout.id}",
@@ -216,7 +235,7 @@ async def get_project_detail(
             group_name=scout.name or scout.id,
             group_type=scout.group_type,
             status="active",
-            installed_skills=[],
+            installed_skills=_read_installed_skills(scout.config_path, workspace),
             created_at=scout.created_at,
         )
         for scout in scouts
