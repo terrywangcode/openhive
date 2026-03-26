@@ -280,3 +280,61 @@ def test_list_users_multiple_roles():
     assert len(data) == 2
     roles = {u["role"] for u in data}
     assert roles == {"pm", "admin"}
+
+
+# ---------------------------------------------------------------------------
+# Admin reset-password
+# ---------------------------------------------------------------------------
+
+
+def test_reset_password_success():
+    """Admin can reset another user's password."""
+    target = _make_user(username="ou_pm1", role="pm")
+
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([target])
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/admin/users/ou_pm1/reset-password",
+        json={"new_password": "newpassword123"},
+    )
+    assert resp.status_code == 200
+    assert "reset" in resp.json()["message"].lower()
+    # password_hash must be updated on the user object
+    assert target.password_hash is not None
+
+
+def test_reset_password_rejects_non_admin():
+    """Non-admin cannot reset passwords."""
+    app, session = _build_app(role="pm")
+    client = TestClient(app)
+    resp = client.post(
+        "/api/admin/users/someone/reset-password",
+        json={"new_password": "newpassword123"},
+    )
+    assert resp.status_code == 403
+
+
+def test_reset_password_user_not_found():
+    """Returns 404 when target user doesn't exist."""
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([])
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/admin/users/nonexistent/reset-password",
+        json={"new_password": "newpassword123"},
+    )
+    assert resp.status_code == 404
+
+
+def test_reset_password_rejects_short_password():
+    """Password shorter than 8 chars is rejected by schema validation."""
+    app, session = _build_app(role="admin")
+    client = TestClient(app)
+    resp = client.post(
+        "/api/admin/users/ou_pm1/reset-password",
+        json={"new_password": "short"},
+    )
+    assert resp.status_code == 422

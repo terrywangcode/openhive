@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import type { AuthorizedUser } from "@/types/api";
 
 export default function AdminPage() {
   const { user, isLoading } = useAuth();
@@ -41,6 +42,7 @@ function UsersSection() {
   const queryClient = useQueryClient();
   const [formData, setFormData] = useState({ username: "", password: "" });
   const [formError, setFormError] = useState<string | null>(null);
+  const [resetTarget, setResetTarget] = useState<AuthorizedUser | null>(null);
 
   const { data: users, isPending, error } = useQuery({
     queryKey: ["admin", "users"],
@@ -125,6 +127,7 @@ function UsersSection() {
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Role</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Invited by</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Added</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -140,10 +143,25 @@ function UsersSection() {
                   <td className="px-4 py-3 text-gray-500">
                     {new Date(user.created_at).toLocaleDateString()}
                   </td>
+                  <td className="px-4 py-3">
+                    <button
+                      onClick={() => setResetTarget(user)}
+                      className="text-xs text-amber-600 hover:text-amber-800 hover:underline"
+                    >
+                      Reset Password
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+
+          {resetTarget && (
+            <ResetPasswordModal
+              user={resetTarget}
+              onClose={() => setResetTarget(null)}
+            />
+          )}
         </div>
       )}
     </section>
@@ -278,5 +296,115 @@ function InviteStatusBadge({ status }: { status: "active" | "used" | "expired" }
     <span className={`px-2 py-0.5 rounded text-xs font-medium ${colors[status]}`}>
       {status}
     </span>
+  );
+}
+
+// ============================================================================
+// Reset Password Modal
+// ============================================================================
+
+function ResetPasswordModal({
+  user,
+  onClose,
+}: {
+  user: AuthorizedUser;
+  onClose: () => void;
+}) {
+  const [newPassword, setNewPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState(false);
+
+  const reset = useMutation({
+    mutationFn: () =>
+      adminApi.resetPassword(user.username, { new_password: newPassword }),
+    onSuccess: () => setSuccess(true),
+    onError: (err) => {
+      setError(err instanceof ApiError ? err.message : "Failed to reset password");
+    },
+  });
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (newPassword.length < 8) {
+      setError("Password must be at least 8 characters");
+      return;
+    }
+    if (newPassword !== confirm) {
+      setError("Passwords do not match");
+      return;
+    }
+    reset.mutate();
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-sm p-6">
+        <h2 className="text-base font-semibold text-gray-900 mb-1">Reset Password</h2>
+        <p className="text-sm text-gray-500 mb-4">
+          Set a new password for{" "}
+          <span className="font-mono font-medium">{user.username}</span>
+        </p>
+
+        {success ? (
+          <div className="mb-4 px-3 py-2 bg-green-50 text-green-700 text-sm rounded border border-green-200">
+            Password reset successfully.
+          </div>
+        ) : (
+          <>
+            {error && (
+              <div className="mb-4 px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">
+                {error}
+              </div>
+            )}
+            <form onSubmit={handleSubmit} className="space-y-3">
+              <input
+                type="password"
+                placeholder="New password (min 8 chars)"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                required
+                autoFocus
+                className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <input
+                type="password"
+                placeholder="Confirm new password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                required
+                className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <div className="flex gap-3 pt-1">
+                <button
+                  type="submit"
+                  disabled={reset.isPending}
+                  className="flex-1 bg-amber-600 hover:bg-amber-700 disabled:bg-amber-400 text-white text-sm font-medium py-2 rounded-md transition-colors"
+                >
+                  {reset.isPending ? "Resetting..." : "Reset Password"}
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 text-sm text-gray-600 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </>
+        )}
+
+        {success && (
+          <button
+            onClick={onClose}
+            className="w-full mt-3 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
+          >
+            Close
+          </button>
+        )}
+      </div>
+    </div>
   );
 }

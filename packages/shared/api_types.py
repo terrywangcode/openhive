@@ -178,6 +178,12 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(min_length=8)
 
 
+class ResetPasswordRequest(BaseModel):
+    """Admin request to reset another user's password (no current password required)."""
+
+    new_password: str = Field(min_length=8)
+
+
 class CreateProjectRequest(BaseModel):
     """Request to create a new project from the Dashboard."""
 

@@ -22,6 +22,7 @@ import type {
   MetricsData,
   PlatformHealth,
   ProjectDetail,
+  ResetPasswordRequest,
   ProjectSummary,
   TestChannelRequest,
   TestChannelResponse,
@@ -139,6 +140,12 @@ export const adminApi = {
 
   createInviteCode: (data: CreateInviteCodeRequest): Promise<InviteCodeInfo> =>
     request("/api/admin/invite-codes", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  resetPassword: (username: string, data: ResetPasswordRequest): Promise<{ message: string }> =>
+    request(`/api/admin/users/${encodeURIComponent(username)}/reset-password`, {
       method: "POST",
       body: JSON.stringify(data),
     }),

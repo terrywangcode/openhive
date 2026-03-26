@@ -15,6 +15,7 @@ from packages.shared.api_types import (
     AuthorizedUser,
     CreateInviteCodeRequest,
     InviteCodeInfo,
+    ResetPasswordRequest,
 )
 from sqlalchemy import select
 
@@ -111,6 +112,34 @@ async def add_user(
         invited_by=user.invited_by,
         created_at=user.created_at,
     )
+
+
+@router.post("/users/{username}/reset-password")
+async def reset_user_password(
+    username: str,
+    request: ResetPasswordRequest,
+    admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Reset another user's password (admin only, no current password required)."""
+    result = await session.execute(
+        select(PlatformAuthorizedUser).where(
+            PlatformAuthorizedUser.username == username
+        )
+    )
+    db_user = result.scalars().first()
+    if db_user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    db_user.password_hash = hash_password(request.new_password)
+    await session.commit()
+
+    logger.info(
+        "admin.password_reset",
+        target=username,
+        by=admin["user_id"],
+    )
+    return {"message": f"Password reset for {username}"}
 
 
 @router.get("/invite-codes", response_model=list[InviteCodeInfo])

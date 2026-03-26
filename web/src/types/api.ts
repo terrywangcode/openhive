@@ -181,6 +181,10 @@ export interface CurrentUser {
 // Platform / Health Types
 // ============================================================================
 
+export interface ResetPasswordRequest {
+  new_password: string;
+}
+
 export interface PlatformHealth {
   status: "ok" | "degraded";
   db: "healthy" | "unreachable";
