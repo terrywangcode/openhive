@@ -292,13 +292,13 @@ async def _handle_group(
                 logger.info("project_ws.scout_reply_sent", chat_id=msg.chat_id, reply_length=len(reply))
             else:
                 # Scout didn't generate a reply - send a fallback message
-                fallback_msg = "抱歉，我暂时无法处理这个请求。我的能力包括：回答问题、查询数据、记录反馈。如有需要，请联系 Keeper。"
+                fallback_msg = "Sorry, I couldn't process that request. My capabilities include: answering questions, querying data, and recording feedback. If needed, please contact the Keeper."
                 await feishu.send_text(msg.chat_id, fallback_msg)
                 logger.info("project_ws.scout_fallback", chat_id=msg.chat_id)
         except Exception as exc:
             logger.error("project_ws.scout_error", chat_id=msg.chat_id, error=str(exc), exc_info=True)
             # Send error message to user
-            error_msg = "处理消息时出现错误，请稍后重试或联系管理员。"
+            error_msg = "An error occurred while processing your request. Please try again later or contact the administrator."
             try:
                 await feishu.send_text(msg.chat_id, error_msg)
             except Exception:
