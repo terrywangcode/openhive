@@ -141,16 +141,22 @@ class ProjectWSManager:
         """Deprecated: use stop_channel. Stops the legacy alias entry if present."""
         self.stop_channel(f"legacy:{project_id}")
 
-    async def start_all_configured(self, encryption_key: str) -> None:
-        """Scan DB and start WS for every ProjectChannel with credentials."""
+    async def start_all_configured(self, encryption_key: str, global_app_id: str = "") -> None:
+        """Scan DB and start WS for every ProjectChannel with credentials.
+
+        Args:
+            encryption_key: Key used to decrypt channel app_secrets.
+            global_app_id: Platform-level app_id to exclude (handled by global WS).
+        """
         from hive.gateway.crypto import decrypt_secret
 
         async with self._session_factory() as session:
-            result = await session.execute(
-                select(ProjectChannel).where(
-                    ProjectChannel.feishu_app_secret_enc.isnot(None),
-                )
+            stmt = select(ProjectChannel).where(
+                ProjectChannel.feishu_app_secret_enc.isnot(None),
             )
+            if global_app_id:
+                stmt = stmt.where(ProjectChannel.feishu_app_id != global_app_id)
+            result = await session.execute(stmt)
             channels = result.scalars().all()
 
         for ch in channels:

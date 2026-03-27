@@ -233,7 +233,10 @@ async def _lifespan(app: FastAPI):
         loop=asyncio.get_running_loop(),
     )
     try:
-        await project_ws_manager.start_all_configured(settings.dashboard_session_secret)
+        await project_ws_manager.start_all_configured(
+            encryption_key=settings.dashboard_session_secret,
+            global_app_id=settings.feishu_app_id,
+        )
     except Exception as exc:
         logger.warning("main.project_ws_start_failed", error=str(exc))
 
