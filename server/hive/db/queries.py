@@ -82,6 +82,10 @@ async def get_group_by_chat_and_app(
 
     This is the primary routing query: given the chat_id of an incoming Feishu
     group message and the app_id that received it, find the Scout's Group record.
+
+    Falls back to a chat_id-only lookup ONLY when channel_id is NULL (e.g. legacy
+    groups created before channel binding was required). Does NOT fall back when
+    channel_id points to a different app_id (that would be a misconfiguration).
     """
     stmt = (
         select(Group)
@@ -89,7 +93,25 @@ async def get_group_by_chat_and_app(
         .where(Group.chat_id == chat_id, ProjectChannel.feishu_app_id == app_id)
     )
     result = await session.execute(stmt)
-    return result.scalars().first()
+    group = result.scalars().first()
+    if group is not None:
+        return group
+
+    # Fallback only when channel_id is NULL (legacy groups, not misconfigured).
+    # Don't fallback when channel_id points to a different app_id - that's a
+    # misconfiguration that should be fixed via Dashboard.
+    stmt2 = select(Group).where(Group.chat_id == chat_id, Group.channel_id.is_(None))
+    result2 = await session.execute(stmt2)
+    fallback = result2.scalars().first()
+    if fallback is not None:
+        logger.warning(
+            "queries.get_group_by_chat_and_app.fallback",
+            chat_id=chat_id,
+            app_id=app_id,
+            group_id=fallback.id,
+            hint="Legacy group without channel binding. Consider adding channel binding via Dashboard.",
+        )
+    return fallback
 
 
 async def get_group_by_chat_id(
