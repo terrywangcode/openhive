@@ -2,15 +2,19 @@
 
 Feishu events arrive via WebSocket long connection (see feishu_ws.py).
 Dashboard API endpoints are mounted under /api/.
+Card button callbacks arrive at POST /webhook/feishu/card.
 """
 
 from __future__ import annotations
 
+import asyncio
+import json
 from pathlib import Path
 
 import structlog
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 
 logger = structlog.get_logger("hive.gateway.app")
 
@@ -75,5 +79,54 @@ def create_app(
     @app.get("/healthz")
     async def health() -> dict:
         return {"status": "ok"}
+
+    # --- Feishu card callback ---
+
+    from hive.gateway.card_handlers import handle_change_approval, handle_mark_feedback
+
+    @app.post("/webhook/feishu/card")
+    async def feishu_card_callback(request: Request) -> Response:
+        """Dispatch interactive card button clicks to the appropriate handler.
+
+        Feishu sends a POST with JSON payload containing action.value.action.
+        We respond immediately with 200 and process the action asynchronously.
+        """
+        try:
+            payload = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Invalid JSON") from exc
+
+        action_value: dict = payload.get("action", {}).get("value", {})
+        action: str = action_value.get("action", "")
+        operator_id: str = payload.get("open_id", "")
+
+        if action == "mark_feedback_handled":
+            asyncio.create_task(
+                handle_mark_feedback(
+                    project_id=action_value.get("project_id", ""),
+                    feedback_ids=action_value.get("feedback_ids", []),
+                    session_factory=session_factory,
+                )
+            )
+        elif action in ("approve_change", "reject_change"):
+            asyncio.create_task(
+                handle_change_approval(
+                    project_id=action_value.get("project_id", ""),
+                    change_id=action_value.get("change_id", ""),
+                    approved=(action == "approve_change"),
+                    operator_id=operator_id,
+                    pool=pool,
+                    session_factory=session_factory,
+                    workspace=workspace,
+                )
+            )
+        else:
+            logger.debug("app.card_callback.unknown_action", action=action)
+
+        # Respond with challenge echo (Feishu webhook verification) or empty JSON
+        return Response(
+            content=json.dumps({"challenge": payload.get("challenge", "")}),
+            media_type="application/json",
+        )
 
     return app

@@ -79,6 +79,16 @@ class NotificationPlugin(ABC):
         """
         ...
 
+    async def notify_pm_with_card(self, project_id: str, card: dict) -> str:
+        """Send an interactive card to the PM bound to *project_id*.
+
+        *card* is a dict built by feishu_cards.py helpers.
+        Default implementation falls back to notify_pm with a plain-text summary.
+        Concrete subclasses should override this to use the native card API.
+        Returns sender ID on success, empty string on failure.
+        """
+        return await self.notify_pm(project_id, "[card notification not supported]")
+
     @abstractmethod
     async def send_to_group(self, group_id: str, message: str) -> None:
         """Send a plain-text message to a group chat."""

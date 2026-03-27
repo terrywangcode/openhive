@@ -81,6 +81,38 @@ class FeishuNotificationPlugin(NotificationPlugin):
             )
             return ""
 
+    async def notify_pm_with_card(
+        self,
+        project_id: str,
+        card: dict,
+    ) -> str:
+        """Send an interactive card to the PM bound to *project_id*.
+
+        *card* is a dict built by feishu_cards.py helpers
+        (build_alert_card, build_daily_report_card, build_approval_card).
+        Returns the PM's Feishu user_id on success, empty string on failure.
+        """
+        pm_feishu_id = await self._get_pm_feishu_id(project_id)
+        if pm_feishu_id is None:
+            logger.warning("notification.pm_not_found", project_id=project_id)
+            return ""
+
+        try:
+            await self._feishu.send_card_message(pm_feishu_id, card)
+            logger.info(
+                "notification.pm_card_sent",
+                project_id=project_id,
+                feishu_user_id=pm_feishu_id,
+            )
+            return pm_feishu_id
+        except Exception as exc:
+            logger.error(
+                "notification.card_send_failed",
+                project_id=project_id,
+                error=str(exc),
+            )
+            return ""
+
     async def send_to_group(self, group_id: str, message: str) -> None:
         """Send a plain-text message to a Feishu group chat."""
         try:

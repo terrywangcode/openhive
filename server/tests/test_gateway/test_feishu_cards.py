@@ -626,10 +626,14 @@ def test_create_app_registers_card_callback_route():
         session_factory=MagicMock(),
     )
 
-    routes = {(r.path, list(r.methods or [])): r for r in app.routes}
+    route_paths = {
+        (r.path, frozenset(r.methods or []))
+        for r in app.routes
+        if hasattr(r, "methods")
+    }
     assert any(
         path == "/webhook/feishu/card" and "POST" in methods
-        for (path, methods) in routes
+        for (path, methods) in route_paths
     ), (
         "POST /webhook/feishu/card not found in app routes. "
         "Add it to create_app() in hive/gateway/app.py."
