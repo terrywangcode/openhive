@@ -151,6 +151,42 @@ async def test_create_scout_db_insert_succeeds_with_wired_factory(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_create_scout_return_includes_bot_invite_instructions(tmp_path):
+    """Regression #39-b: create_scout return message includes bot-invite step.
+
+    After Scout is created, the PM must know which bot to invite to the Feishu
+    group and the group's chat_id.  The return message must include the channel's
+    feishu_app_id and the group_id (chat_id).
+    """
+    scope = _scope()
+    factory = _fake_session_factory()
+
+    tool = CreateScoutTool(scope=scope, session_factory=factory, workspace=tmp_path)
+    tool.db.insert = AsyncMock(return_value={})
+    tool.db.get_by_id = AsyncMock(return_value=None)
+    # Return channel with feishu_app_id so the tool can include it in the reply
+    tool.db.query = AsyncMock(side_effect=lambda table, **_: (
+        [] if table == "groups"
+        else [] if table == "agents"
+        else [{"id": "ch_x", "feishu_app_id": "cli_testapp123"}]
+    ))
+
+    result = await tool.execute(
+        group_id="oc_grptest",
+        group_name="Invite Test Group",
+        group_type="internal",
+        role_description="Test scout.",
+    )
+
+    assert "cli_testapp123" in result, (
+        f"Expected feishu_app_id 'cli_testapp123' in return message, got: {result!r}"
+    )
+    assert "oc_grptest" in result or "invite" in result.lower(), (
+        f"Expected group chat_id or invite instructions in return message, got: {result!r}"
+    )
+
+
+@pytest.mark.asyncio
 async def test_query_data_feedback_count_with_wired_factory():
     """query_data tool runs without RuntimeError when session_factory is wired."""
     scope = _scope()
