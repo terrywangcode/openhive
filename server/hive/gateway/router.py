@@ -175,8 +175,13 @@ async def _route_group(
 
     async def _run_scout() -> None:
         try:
-            await scout.run(msg.text, sender=msg.sender_name)
+            logger.info("router.scout_start", group_id=group.id, message=msg.text[:50])
+            reply = await scout.run(msg.text, sender=msg.sender_name)
+            if reply:
+                logger.info("router.scout_reply_sent", group_id=group.id, reply_length=len(reply))
+            else:
+                logger.info("router.scout_no_reply", group_id=group.id, message=msg.text[:50])
         except Exception as exc:
-            logger.error("router.scout_error", group_id=group.id, error=str(exc))
+            logger.error("router.scout_error", group_id=group.id, error=str(exc), exc_info=True)
 
     asyncio.create_task(_run_scout())

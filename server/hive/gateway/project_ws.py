@@ -285,11 +285,15 @@ async def _handle_group(
     async def _run_scout() -> None:
         reaction_id = await feishu.add_reaction(msg.message_id)
         try:
+            logger.info("project_ws.scout_start", chat_id=msg.chat_id, message=msg.text[:50])
             reply = await scout.run(msg.text, sender=msg.sender_name)
             if reply:
                 await feishu.send_text(msg.chat_id, reply)
+                logger.info("project_ws.scout_reply_sent", chat_id=msg.chat_id, reply_length=len(reply))
+            else:
+                logger.info("project_ws.scout_no_reply", chat_id=msg.chat_id, message=msg.text[:50])
         except Exception as exc:
-            logger.error("project_ws.scout_error", chat_id=msg.chat_id, error=str(exc))
+            logger.error("project_ws.scout_error", chat_id=msg.chat_id, error=str(exc), exc_info=True)
         finally:
             if reaction_id:
                 await feishu.remove_reaction(msg.message_id, reaction_id)
