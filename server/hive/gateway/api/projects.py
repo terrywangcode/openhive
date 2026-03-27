@@ -587,6 +587,7 @@ async def create_channel(
         feishu_app_id=request.feishu_app_id,
         feishu_app_secret_enc=encrypt_secret(request.app_secret, encryption_key),
         label=request.label,
+        is_keeper=False,
     )
     session.add(channel)
     await session.commit()

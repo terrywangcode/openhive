@@ -57,17 +57,47 @@ async def test_get_group_by_chat_and_app_found():
 
 @pytest.mark.asyncio
 async def test_get_group_by_chat_and_app_wrong_app_returns_none():
-    """Returns None when the JOIN finds no matching row."""
+    """Returns None when both the JOIN and the fallback find no matching row."""
     from hive.db.queries import get_group_by_chat_and_app
 
     mock_result = MagicMock()
     mock_result.scalars.return_value.first.return_value = None
 
     session = AsyncMock()
+    # Two execute calls: primary JOIN + fallback chat_id-only query
     session.execute = AsyncMock(return_value=mock_result)
 
     result = await get_group_by_chat_and_app(session, "oc_xyz", "app_wrong")
     assert result is None
+    assert session.execute.await_count == 2  # JOIN + fallback
+
+
+@pytest.mark.asyncio
+async def test_get_group_by_chat_and_app_null_channel_id_fallback():
+    """Returns the group via fallback when channel_id is NULL or mismatched.
+
+    Regression: before the fix, a group with channel_id=NULL would cause
+    get_group_by_chat_and_app to return None and silently drop the message.
+    """
+    from hive.db.models import Group
+    from hive.db.queries import get_group_by_chat_and_app
+
+    mock_group = MagicMock(spec=Group)
+    mock_group.id = "grp_001"
+    mock_group.chat_id = "oc_nolink"
+    mock_group.channel_id = None  # NULL — mislinked group
+
+    join_miss = MagicMock()
+    join_miss.scalars.return_value.first.return_value = None  # JOIN finds nothing
+
+    fallback_hit = MagicMock()
+    fallback_hit.scalars.return_value.first.return_value = mock_group  # fallback finds it
+
+    session = AsyncMock()
+    session.execute = AsyncMock(side_effect=[join_miss, fallback_hit])
+
+    result = await get_group_by_chat_and_app(session, "oc_nolink", "app_abc")
+    assert result is mock_group, "Expected fallback to return the group with NULL channel_id"
 
 
 @pytest.mark.asyncio
@@ -267,12 +297,12 @@ async def test_project_ws_start_all_configured(tmp_path):
 
     started: list[str] = []
 
-    def _fake_start(channel_id, project_id, app_id, app_secret):
+    def _fake_start(channel_id, project_id, app_id, app_secret, **kwargs):
         started.append(channel_id)
 
     manager.start_channel = _fake_start  # type: ignore[method-assign]
 
-    with patch("hive.gateway.project_ws.decrypt_secret", return_value="plain_secret"):
+    with patch("hive.gateway.crypto.decrypt_secret", return_value="plain_secret"):
         await manager.start_all_configured("enc_key")
 
     assert set(started) == {"ch_a", "ch_b"}
