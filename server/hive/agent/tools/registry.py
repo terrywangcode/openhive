@@ -12,12 +12,22 @@ from typing import TYPE_CHECKING
 import structlog
 
 from hive.agent.tools.base import TOOL_REGISTRY, Tool
+from hive.db.scoped import ScopedDB
 
 if TYPE_CHECKING:
     from hive.agent.providers.base import ToolCall
     from hive.agent.scope import AgentScope
 
 logger = structlog.get_logger("hive.agent.tools")
+
+
+_TOOL_TO_CHANGE_TYPE: dict[str, str] = {
+    "create_scout": "skill_update",
+    "install_skill": "skill_update",
+    "deploy_forager": "config_update",
+    "update_config": "config_update",
+    "approve_change": "prompt_update",
+}
 
 
 class ToolRegistry:
@@ -48,6 +58,7 @@ class ToolRegistry:
     ):
         self.scope = scope
         self.notification = notification  # NotificationPlugin | None
+        self._session_factory = session_factory
         self._tools: dict[str, Tool] = {}
 
         for name in tool_names:
@@ -122,11 +133,15 @@ class ToolRegistry:
         return None
 
     async def _after_tool_call(self, call: ToolCall, result: dict) -> None:
-        """Post-execution hook. Sends completion notification for critical tools."""
-        if call.name in self.NOTIFY_PM_TOOLS and self.notification:
-            content = str(result.get("content", ""))[:200]
-            is_error = result.get("is_error", False)
-            status = "Failed" if is_error else "Done"
+        """Post-execution hook. Sends PM notification and writes audit record for critical tools."""
+        if call.name not in self.NOTIFY_PM_TOOLS:
+            return
+
+        content = str(result.get("content", ""))[:200]
+        is_error = result.get("is_error", False)
+        status = "Failed" if is_error else "Done"
+
+        if self.notification:
             try:
                 await self.notification.notify_pm(
                     self.scope.project_id,
@@ -134,6 +149,27 @@ class ToolRegistry:
                 )
             except Exception as exc:
                 logger.warning("tool.notify_pm_failed", tool=call.name, error=str(exc))
+
+        if self._session_factory is not None:
+            try:
+                db = ScopedDB(self.scope, self._session_factory)
+                await db.insert(
+                    "agent_changes",
+                    agent_id=self.scope.agent_id,
+                    change_type=_TOOL_TO_CHANGE_TYPE.get(call.name, "manual"),
+                    description=f"{call.name}: {content}",
+                    triggered_by="keeper",
+                    status="failed" if is_error else "applied",
+                    diff_content=json.dumps(call.arguments, ensure_ascii=False)[:2000],
+                )
+                logger.info(
+                    "tool.audit_written",
+                    tool=call.name,
+                    project_id=self.scope.project_id,
+                    status=status,
+                )
+            except Exception as exc:
+                logger.warning("tool.audit_write_failed", tool=call.name, error=str(exc))
 
     def _error_result(self, call: ToolCall, error: str) -> dict:
         return {
