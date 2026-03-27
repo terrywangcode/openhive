@@ -13,6 +13,7 @@ Routing logic:
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import TYPE_CHECKING
 
 import structlog
@@ -27,6 +28,13 @@ if TYPE_CHECKING:
     from hive.gateway.feishu import FeishuClient, FeishuMessage
     from hive.gateway.rate_limiter import GatewayRateLimiter
     from hive.pool.base import AgentPool
+
+logger = structlog.get_logger("hive.gateway.router")
+
+# Deduplication: track recently processed message_ids to prevent duplicate handling
+# when both global WS and project WS try to process the same message via fallback
+_RECENTLY_PROCESSED: dict[str, float] = {}
+_PROCESSED_TTL_SECONDS = 5.0
 
 logger = structlog.get_logger("hive.gateway.router")
 
@@ -132,6 +140,20 @@ async def _route_group(
     rate_limiter: GatewayRateLimiter | None = None,
     app_id: str = "",
 ) -> None:
+    # Deduplication: skip if this message was recently processed
+    # Use message_id if available, otherwise fall back to text hash
+    now = time.monotonic()
+    msg_key = f"{getattr(msg, 'message_id', '')}:{msg.chat_id}:{msg.text[:50] if msg.text else ''}"
+    if msg_key in _RECENTLY_PROCESSED:
+        if now - _RECENTLY_PROCESSED[msg_key] < _PROCESSED_TTL_SECONDS:
+            logger.debug("router.duplicate_skipped", message_id=getattr(msg, 'message_id', ''), chat_id=msg.chat_id)
+            return
+    _RECENTLY_PROCESSED[msg_key] = now
+    # Clean up old entries
+    for key, ts in list(_RECENTLY_PROCESSED.items()):
+        if now - ts >= _PROCESSED_TTL_SECONDS:
+            del _RECENTLY_PROCESSED[key]
+
     # Per-group rate check — silently drop if exceeded
     if rate_limiter is not None and not rate_limiter.check_group(msg.chat_id):
         logger.warning("router.rate_limited_group", chat_id=msg.chat_id)

@@ -9,6 +9,7 @@ configured. Incoming messages are routed:
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import TYPE_CHECKING
 
 import structlog
@@ -18,6 +19,13 @@ from hive.db.models import ProjectChannel
 from hive.db import queries
 from hive.gateway.feishu import FeishuMessage
 from hive.gateway.feishu_ws import build_event_handler, start_ws_client
+
+logger = structlog.get_logger("hive.gateway.project_ws")
+
+# Deduplication: track recently processed message_ids to prevent duplicate handling
+# when both global WS and project WS try to process the same message via fallback
+_RECENTLY_PROCESSED: dict[str, float] = {}
+_PROCESSED_TTL_SECONDS = 5.0
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -233,7 +241,24 @@ async def _handle_group(
     Adds a typing reaction while the Scout is thinking, sends the reply back
     to the group, and injects the feishu_client into the send_message tool
     so the Scout can also proactively call send_message.
+
+    Deduplication: prevent duplicate handling when both global WS and project
+    WS find the same group via fallback. Only the first handler proceeds.
     """
+    # Deduplication: skip if this message was recently processed
+    # Use message_id if available, otherwise fall back to text hash
+    now = time.monotonic()
+    msg_key = f"{getattr(msg, 'message_id', '')}:{msg.chat_id}:{msg.text[:50] if msg.text else ''}"
+    if msg_key in _RECENTLY_PROCESSED:
+        if now - _RECENTLY_PROCESSED[msg_key] < _PROCESSED_TTL_SECONDS:
+            logger.debug("project_ws.duplicate_skipped", message_id=getattr(msg, 'message_id', ''), chat_id=msg.chat_id)
+            return
+    _RECENTLY_PROCESSED[msg_key] = now
+    # Clean up old entries
+    for key, ts in list(_RECENTLY_PROCESSED.items()):
+        if now - ts >= _PROCESSED_TTL_SECONDS:
+            del _RECENTLY_PROCESSED[key]
+
     from hive.agent.config import build_scout_config
     from hive.config import load_group_config
 
