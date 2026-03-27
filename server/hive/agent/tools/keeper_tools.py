@@ -161,6 +161,7 @@ class CreateScoutTool(Tool):
             )
 
         # Resolve channel_id: if not provided, use the project's single channel.
+        feishu_app_id: str = ""
         if not channel_id:
             channels = await self.db.query("project_channels")
             if not channels:
@@ -175,6 +176,12 @@ class CreateScoutTool(Tool):
                     f"Specify channel_id explicitly. Available: {channel_ids}"
                 )
             channel_id = channels[0]["id"]
+            feishu_app_id = channels[0].get("feishu_app_id", "")
+        else:
+            # channel_id provided explicitly — look up feishu_app_id
+            channels = await self.db.query("project_channels", id=channel_id)
+            if channels:
+                feishu_app_id = channels[0].get("feishu_app_id", "")
 
         group_uuid = uuid.uuid4().hex
 
@@ -246,9 +253,18 @@ class CreateScoutTool(Tool):
             project_id=project_id,
             group_id=group_id,
         )
+        invite_step = (
+            f"\n\nNext step: invite the project bot (app_id: {feishu_app_id}) "
+            f"to Feishu group '{group_name}' (chat_id: {group_id}). "
+            "Once the bot is a member of the group, Scout will start responding automatically."
+        ) if feishu_app_id else (
+            f"\n\nNext step: invite the project bot to Feishu group '{group_name}' "
+            f"(chat_id: {group_id}) so Scout can start responding."
+        )
         return (
             f"Scout created for group '{group_name}' (id: {group_id}, type: {group_type}). "
             f"config.yaml and MEMORY.md initialised. SCOUTS_REGISTRY.md updated."
+            + invite_step
         )
 
 
