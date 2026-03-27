@@ -51,7 +51,7 @@ export function ProjectCard({ project }: ProjectCardProps) {
         </div>
 
         <div className="mt-4 text-xs text-gray-400">
-          Created {new Date(project.created_at).toLocaleDateString()}
+          Created {new Date(project.created_at).toLocaleDateString()} · PM: {project.pm_user_id}
         </div>
       </div>
     </Link>
