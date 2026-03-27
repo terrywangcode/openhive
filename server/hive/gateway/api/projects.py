@@ -548,7 +548,7 @@ async def list_channels(
     )
     channels = result.scalars().all()
     return [
-        ChannelInfo(channel_id=ch.id, feishu_app_id=ch.feishu_app_id, label=ch.label)
+        ChannelInfo(channel_id=ch.id, feishu_app_id=ch.feishu_app_id, label=ch.label, is_keeper=ch.is_keeper)
         for ch in channels
     ]
 
@@ -590,9 +590,9 @@ async def create_channel(
     session.add(channel)
     await session.commit()
 
-    ws_manager.start_channel(channel_id, project_id, request.feishu_app_id, request.app_secret)
+    ws_manager.start_channel(channel_id, project_id, request.feishu_app_id, request.app_secret, is_keeper=channel.is_keeper)
     logger.info("channel.created", project_id=project_id, channel_id=channel_id, app_id=request.feishu_app_id)
-    return ChannelInfo(channel_id=channel_id, feishu_app_id=request.feishu_app_id, label=request.label)
+    return ChannelInfo(channel_id=channel_id, feishu_app_id=request.feishu_app_id, label=request.label, is_keeper=channel.is_keeper)
 
 
 @router.patch("/{project_id}/channels/{channel_id}", response_model=ChannelInfo)
@@ -640,9 +640,9 @@ async def update_channel(
 
     # Restart WS if credentials changed (need the plaintext secret)
     if request.app_secret:
-        ws_manager.start_channel(channel_id, project_id, channel.feishu_app_id, request.app_secret)
+        ws_manager.start_channel(channel_id, project_id, channel.feishu_app_id, request.app_secret, is_keeper=channel.is_keeper)
     logger.info("channel.updated", project_id=project_id, channel_id=channel_id)
-    return ChannelInfo(channel_id=channel_id, feishu_app_id=channel.feishu_app_id, label=channel.label)
+    return ChannelInfo(channel_id=channel_id, feishu_app_id=channel.feishu_app_id, label=channel.label, is_keeper=channel.is_keeper)
 
 
 @router.delete("/{project_id}/channels/{channel_id}", status_code=204)
@@ -661,6 +661,59 @@ async def delete_channel(
     await session.delete(channel)
     await session.commit()
     logger.info("channel.deleted", project_id=project_id, channel_id=channel_id)
+
+
+@router.post("/{project_id}/channels/{channel_id}/set-keeper", response_model=ChannelInfo)
+async def set_keeper_channel(
+    project_id: str,
+    channel_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    encryption_key: str = Depends(get_encryption_key),
+    ws_manager=Depends(get_project_ws_manager),
+):
+    """Designate one channel as the Keeper channel for this project.
+
+    Atomically unsets is_keeper on all other channels, sets it on this one,
+    and restarts both old and new keeper WS connections with updated routing.
+    Only the keeper channel routes PM private messages to the Keeper agent.
+    """
+    from hive.gateway.crypto import decrypt_secret
+
+    await _get_project_for_user(project_id, current_user, session)
+    target = await _get_channel_for_project(channel_id, project_id, session)
+
+    # Unset existing keeper channel(s) for this project
+    old_keeper_result = await session.execute(
+        select(ProjectChannel).where(
+            ProjectChannel.project_id == project_id,
+            ProjectChannel.is_keeper == True,  # noqa: E712
+            ProjectChannel.id != channel_id,
+        )
+    )
+    old_keepers = old_keeper_result.scalars().all()
+    for old in old_keepers:
+        old.is_keeper = False
+
+    target.is_keeper = True
+    await session.commit()
+
+    # Restart WS for changed channels so routing takes effect immediately
+    for old in old_keepers:
+        try:
+            secret = decrypt_secret(old.feishu_app_secret_enc, encryption_key)
+            ws_manager.start_channel(old.id, project_id, old.feishu_app_id, secret, is_keeper=False)
+        except Exception as exc:
+            logger.warning("set_keeper.restart_old_failed", channel_id=old.id, error=str(exc))
+
+    try:
+        secret = decrypt_secret(target.feishu_app_secret_enc, encryption_key)
+        ws_manager.start_channel(channel_id, project_id, target.feishu_app_id, secret, is_keeper=True)
+    except Exception as exc:
+        logger.warning("set_keeper.restart_new_failed", channel_id=channel_id, error=str(exc))
+
+    logger.info("channel.set_keeper", project_id=project_id, channel_id=channel_id)
+    return ChannelInfo(channel_id=channel_id, feishu_app_id=target.feishu_app_id, label=target.label, is_keeper=True)
 
 
 @router.post("/{project_id}/channels/test", response_model=TestChannelResponse)

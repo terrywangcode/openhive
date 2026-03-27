@@ -51,8 +51,14 @@ class ProjectWSManager:
         project_id: str,
         app_id: str,
         app_secret: str,
+        is_keeper: bool = False,
     ) -> None:
-        """Start (or restart) a WS listener for a channel."""
+        """Start (or restart) a WS listener for a channel.
+
+        is_keeper controls whether private messages are routed to the Keeper agent.
+        If False, private messages on this channel are silently ignored — the channel
+        is used only for Scout group messages.
+        """
         self.stop_channel(channel_id)
 
         pool = self._pool
@@ -66,6 +72,14 @@ class ProjectWSManager:
 
         async def on_message(msg: FeishuMessage) -> None:
             if msg.is_private:
+                if not is_keeper:
+                    # This channel is Scout-only; ignore private messages.
+                    logger.debug(
+                        "project_ws.private_ignored_non_keeper",
+                        channel_id=channel_id,
+                        sender_id=msg.sender_id,
+                    )
+                    return
                 await _handle_private(
                     msg=msg,
                     project_id=project_id,
@@ -95,7 +109,13 @@ class ProjectWSManager:
 
         client = start_ws_client(app_id, app_secret, handler)
         self._clients[channel_id] = client
-        logger.info("project_ws.started", channel_id=channel_id, project_id=project_id, app_id=app_id)
+        logger.info(
+            "project_ws.started",
+            channel_id=channel_id,
+            project_id=project_id,
+            app_id=app_id,
+            is_keeper=is_keeper,
+        )
 
     # Keep legacy alias so existing callers (tests, old code paths) don't break immediately
     def start_project(self, project_id: str, app_id: str, app_secret: str) -> None:
@@ -132,7 +152,7 @@ class ProjectWSManager:
         for ch in channels:
             try:
                 app_secret = decrypt_secret(ch.feishu_app_secret_enc, encryption_key)
-                self.start_channel(ch.id, ch.project_id, ch.feishu_app_id, app_secret)
+                self.start_channel(ch.id, ch.project_id, ch.feishu_app_id, app_secret, is_keeper=ch.is_keeper)
             except Exception as exc:
                 logger.warning(
                     "project_ws.start_failed",

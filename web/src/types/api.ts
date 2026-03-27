@@ -158,6 +158,7 @@ export interface ChannelInfo {
   channel_id: string;
   feishu_app_id: string;
   label: string | null;
+  is_keeper: boolean;
 }
 
 export interface CreateChannelRequest {

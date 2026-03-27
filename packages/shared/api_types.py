@@ -199,6 +199,7 @@ class ChannelInfo(BaseModel):
     channel_id: str
     feishu_app_id: str
     label: str | None = None
+    is_keeper: bool = False  # True = PM uses this channel to talk to Keeper
 
 
 class CreateChannelRequest(BaseModel):

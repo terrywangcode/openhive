@@ -61,16 +61,13 @@ function ChannelsSection({
   scouts: ScoutInfo[];
 }) {
   const [showForm, setShowForm] = useState(channels.length === 0);
+  const hasKeeper = channels.some((ch) => ch.is_keeper);
 
   // Build channel_id → scout names map
   const channelScouts = new Map<string, string[]>();
-  for (const ch of channels) {
-    channelScouts.set(ch.channel_id, []);
-  }
+  for (const ch of channels) channelScouts.set(ch.channel_id, []);
   for (const s of scouts) {
-    if (s.channel_id) {
-      channelScouts.get(s.channel_id)?.push(s.group_name);
-    }
+    if (s.channel_id) channelScouts.get(s.channel_id)?.push(s.group_name);
   }
 
   return (
@@ -79,10 +76,18 @@ function ChannelsSection({
         <h2 className="text-base font-semibold text-gray-900">Feishu Channels</h2>
         <span className="text-xs text-gray-400">{channels.length} configured</span>
       </div>
-      <p className="text-sm text-gray-500 mb-4">
-        Each channel is a Feishu App (app_id + app_secret). Scouts are bound to a specific channel.
-        <span className="text-gray-400"> Keeper responds to PM private messages on all channels.</span>
+      <p className="text-sm text-gray-500 mb-3">
+        Each channel is a Feishu App (app_id + app_secret).
+        Designate one as the <strong>Keeper channel</strong> — the PM adds that bot as a contact and sends private messages to talk to Keeper.
+        Other channels are Scout-only and only handle group messages.
       </p>
+
+      {channels.length > 0 && !hasKeeper && (
+        <div className="mb-3 px-3 py-2 bg-amber-50 border border-amber-200 rounded text-sm text-amber-700">
+          ⚠️ No Keeper channel configured. PM cannot message Keeper until one channel is designated.
+          Click <strong>Set as Keeper</strong> on the channel you want the PM to use.
+        </div>
+      )}
 
       {channels.length > 0 && (
         <div className="mb-4 divide-y border rounded-md">
@@ -162,6 +167,14 @@ function ChannelRow({
     onError: (err) => setError(err instanceof ApiError ? err.message : "Delete failed"),
   });
 
+  const setKeeper = useMutation({
+    mutationFn: () => channelsApi.setKeeper(projectId, channel.channel_id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["project-channels", projectId] });
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Failed to set Keeper channel"),
+  });
+
   if (editing) {
     return (
       <div className="px-4 py-3 space-y-2">
@@ -236,11 +249,22 @@ function ChannelRow({
       <div className="min-w-0">
         <div className="text-sm font-mono text-gray-800">{channel.feishu_app_id}</div>
         {channel.label && <div className="text-xs text-gray-400">{channel.label}</div>}
-        {/* Usage tags */}
-        <div className="flex flex-wrap gap-1 mt-1">
-          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-purple-50 text-purple-700">
-            Keeper
-          </span>
+        {/* Role + Scout tags */}
+        <div className="flex flex-wrap gap-1 mt-1.5">
+          {channel.is_keeper ? (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs bg-green-100 text-green-700 font-medium">
+              ✓ Keeper channel
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setKeeper.mutate()}
+              disabled={setKeeper.isPending}
+              className="inline-flex items-center px-1.5 py-0.5 rounded text-xs border border-gray-300 text-gray-500 hover:border-green-400 hover:text-green-700 disabled:opacity-50 transition-colors"
+            >
+              {setKeeper.isPending ? "Setting…" : "Set as Keeper"}
+            </button>
+          )}
           {scoutNames.map((name) => (
             <span key={name} className="inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-blue-50 text-blue-700">
               {name}

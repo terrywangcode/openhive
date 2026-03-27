@@ -133,6 +133,9 @@ export const channelsApi = {
   delete: (projectId: string, channelId: string): Promise<void> =>
     request(`/api/projects/${projectId}/channels/${channelId}`, { method: "DELETE" }),
 
+  setKeeper: (projectId: string, channelId: string): Promise<ChannelInfo> =>
+    request(`/api/projects/${projectId}/channels/${channelId}/set-keeper`, { method: "POST" }),
+
   test: (projectId: string, data: TestChannelRequest): Promise<TestChannelResponse> =>
     request(`/api/projects/${projectId}/channels/test`, {
       method: "POST",
