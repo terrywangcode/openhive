@@ -54,6 +54,7 @@ def _make_group(id: str = "gc_group1", name: str = "Group 1", group_type: str = 
     g = MagicMock()
     g.id = "uuid_" + id          # UUID PK — different from chat_id
     g.chat_id = id                # Feishu chat_id (was old PK)
+    g.channel_id = None          # must be str | None for Pydantic
     g.name = name
     g.group_type = group_type
     g.project_id = project_id

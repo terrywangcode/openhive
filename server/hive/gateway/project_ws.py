@@ -244,7 +244,7 @@ async def _handle_group(
         return
 
     group_config = load_group_config(group.project_id, group.chat_id, workspace=workspace)
-    config = build_scout_config(group.project_id, group.chat_id, group_config)
+    config = build_scout_config(group.project_id, group.chat_id, group_config, group_uuid=group.id)
     scout = await pool.get_or_create(config)
 
     # Inject the feishu_client into send_message tool so Scout can reply proactively

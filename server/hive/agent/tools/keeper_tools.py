@@ -130,9 +130,8 @@ class CreateScoutTool(Tool):
 
         # Guard: check whether a scout already exists for this chat_id (any channel).
         existing_groups = await self.db.query("groups", chat_id=group_id)
-        existing_agent = await self.db.get_by_id(
-            "agents", f"scout:{project_id}:{group_id}"
-        )
+        existing_agent_rows = await self.db.query("agents", group_id=group_id, role="scout")
+        existing_agent = existing_agent_rows[0] if existing_agent_rows else None
         if existing_groups and existing_agent:
             name = existing_groups[0].get("name", group_id) if existing_groups else group_id
             return (
@@ -142,9 +141,10 @@ class CreateScoutTool(Tool):
             )
         if existing_groups and not existing_agent:
             # Partial-failure recovery: group record exists but agent record is missing.
+            existing_group_uuid = existing_groups[0].get("id", group_id)
             await self.db.insert(
                 "agents",
-                id=f"scout:{project_id}:{group_id}",
+                id=f"scout:{project_id}:{existing_group_uuid}",
                 group_id=group_id,
                 role="scout",
                 config_path=f"projects/{project_id}/groups/{group_id}/config.yaml",
@@ -189,10 +189,12 @@ class CreateScoutTool(Tool):
             config_path=f"projects/{project_id}/groups/{group_id}/config.yaml",
         )
 
-        # 1b. Register the Scout in the agents table so the Dashboard can display it
+        # 1b. Register the Scout in the agents table so the Dashboard can display it.
+        # Use group_uuid (not group_id/chat_id) so the agent_id is unique even when
+        # two bots share the same Feishu group (same chat_id, different channels).
         await self.db.insert(
             "agents",
-            id=f"scout:{project_id}:{group_id}",
+            id=f"scout:{project_id}:{group_uuid}",
             group_id=group_id,
             role="scout",
             config_path=f"projects/{project_id}/groups/{group_id}/config.yaml",

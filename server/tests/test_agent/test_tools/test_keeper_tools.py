@@ -29,9 +29,10 @@ def _mock_db_new_group(tool, channel_id: str = "ch_001") -> None:
     tool.db.insert = AsyncMock(return_value={})
     tool.db.get_by_id = AsyncMock(return_value=None)
     # query("groups", chat_id=...) → empty list (no existing group)
+    # query("agents", ...) → empty list (no existing agent)
     # query("project_channels") → single channel
     tool.db.query = AsyncMock(side_effect=lambda table, **_: (
-        [] if table == "groups" else [{"id": channel_id}]
+        [] if table in ("groups", "agents") else [{"id": channel_id}]
     ))
 
 
@@ -95,9 +96,11 @@ async def test_create_scout_calls_db_insert(tmp_path):
     assert "id" in group_call[1]  # UUID PK present
     assert group_call[1]["id"] != "oc_g2"  # PK must differ from chat_id
 
-    # The agents insert must carry the correct scout agent_id and role
+    # The agents insert must carry the group UUID as agent_id (not chat_id)
     agent_call = next(c for c in calls if c[0][0] == "agents")
-    assert agent_call[1]["id"] == "scout:test_proj:oc_g2"
+    group_call = next(c for c in calls if c[0][0] == "groups")
+    group_uuid = group_call[1]["id"]
+    assert agent_call[1]["id"] == f"scout:test_proj:{group_uuid}"
     assert agent_call[1]["role"] == "scout"
     assert agent_call[1]["group_id"] == "oc_g2"
 
@@ -138,12 +141,15 @@ async def test_create_scout_recovers_missing_agent_record(tmp_path):
     scope = _scope()
     tool = CreateScoutTool(scope=scope, workspace=tmp_path)
     tool.db.insert = AsyncMock(return_value={})
-    tool.db.get_by_id = AsyncMock(return_value=None)  # agent lookup → missing
+    tool.db.get_by_id = AsyncMock(return_value=None)  # unused but kept for safety
     # query("groups", chat_id=...) → existing group row
+    # query("agents", ...) → empty (agent record missing — recovery path)
+    # query("project_channels") → single channel
     tool.db.query = AsyncMock(
         side_effect=lambda table, **_: (
             [{"id": "uuid_abc", "chat_id": "oc_group_001", "name": "内部群"}]
             if table == "groups"
+            else [] if table == "agents"
             else [{"id": "ch_001"}]
         )
     )

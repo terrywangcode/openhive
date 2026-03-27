@@ -218,7 +218,8 @@ async def get_project_detail(
     # missing (e.g. partial failure during create_scout).
     existing_agent_ids = {a.agent_id for a in agent_statuses}
     for scout in scouts:
-        synthesized_id = f"scout:{project_id}:{scout.chat_id}"
+        # Use group UUID for agent_id (matches build_scout_config with group_uuid)
+        synthesized_id = f"scout:{project_id}:{scout.id}"
         if synthesized_id not in existing_agent_ids:
             agent_statuses.append(
                 AgentStatus(
@@ -251,7 +252,7 @@ async def get_project_detail(
         cfg = _read_group_config(scout.config_path, workspace)
         raw_skills: list = cfg.get("installed_skills", [])
         scout_infos.append(ScoutInfo(
-            agent_id=f"scout:{project_id}:{scout.chat_id}",
+            agent_id=f"scout:{project_id}:{scout.id}",
             group_id=scout.chat_id,
             group_name=scout.name or scout.chat_id,
             group_type=scout.group_type,
@@ -792,7 +793,9 @@ async def create_scout(
     )
     session.add(group)
 
-    agent_id = f"scout:{project_id}:{request.chat_id}"
+    # Use group UUID as agent_id so two Scouts in the same Feishu group
+    # (same chat_id, different channels) have distinct pool entries.
+    agent_id = f"scout:{project_id}:{group_uuid}"
     agent = Agent(
         id=agent_id,
         project_id=project_id,
@@ -854,10 +857,13 @@ async def delete_scout(
     if not group:
         raise HTTPException(status_code=404, detail="Scout not found")
 
+    # Look up agent by group_id (chat_id) — works for both old (chat_id-based)
+    # and new (group-uuid-based) agent_id formats.
     agent_result = await session.execute(
         select(Agent).where(
             Agent.project_id == project_id,
-            Agent.id == f"scout:{project_id}:{chat_id}",
+            Agent.role == "scout",
+            Agent.group_id == chat_id,
         )
     )
     agent = agent_result.scalars().first()
@@ -919,13 +925,16 @@ async def update_scout(
         group.chat_id = new_chat_id
         group.config_path = new_config_path
 
-        # Update agent record: rename agent_id and group_id
-        old_agent_id = f"scout:{project_id}:{chat_id}"
-        new_agent_id = f"scout:{project_id}:{new_chat_id}"
+        # Update agent record: update group_id (and config_path).
+        # We do NOT rename agents.id because it's now UUID-based and stays stable.
         await session.execute(
             sa_update(Agent)
-            .where(Agent.id == old_agent_id)
-            .values(id=new_agent_id, group_id=new_chat_id, config_path=new_config_path)
+            .where(
+                Agent.project_id == project_id,
+                Agent.role == "scout",
+                Agent.group_id == chat_id,
+            )
+            .values(group_id=new_chat_id, config_path=new_config_path)
         )
         effective_chat_id = new_chat_id
 
@@ -971,7 +980,7 @@ async def update_scout(
 
     logger.info("scout.updated", project_id=project_id, chat_id=effective_chat_id)
     return ScoutInfo(
-        agent_id=f"scout:{project_id}:{effective_chat_id}",
+        agent_id=f"scout:{project_id}:{group.id}",
         group_id=effective_chat_id,
         group_name=group.name or effective_chat_id,
         group_type=group.group_type,

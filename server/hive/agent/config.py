@@ -129,15 +129,30 @@ def build_queen_config() -> AgentConfig:
     )
 
 
-def build_scout_config(project_id: str, group_id: str, group_config: dict) -> AgentConfig:
-    """Build Scout AgentConfig from a group's config.yaml dict."""
+def build_scout_config(
+    project_id: str,
+    group_id: str,
+    group_config: dict,
+    *,
+    group_uuid: str | None = None,
+) -> AgentConfig:
+    """Build Scout AgentConfig from a group's config.yaml dict.
+
+    group_id: the Feishu chat_id — used for DB scope filtering and file paths.
+    group_uuid: the groups.id (UUID PK) — used as the agent_id so that two
+        different bots in the same group (same chat_id) have distinct agents.
+        Falls back to group_id for backwards compatibility.
+    """
     scout_cfg = group_config.get("scout", {})
     installed_skills: list[str] = [
         s["name"] if isinstance(s, dict) else s
         for s in group_config.get("installed_skills", [])
     ]
+    # Use group UUID as the unique agent identifier when available.
+    # This allows multiple Scouts in the same Feishu group (different channels).
+    agent_id = f"scout:{project_id}:{group_uuid or group_id}"
     return AgentConfig(
-        agent_id=f"scout:{project_id}:{group_id}",
+        agent_id=agent_id,
         role="scout",
         system_prompt=scout_cfg.get(
             "role",
@@ -146,7 +161,7 @@ def build_scout_config(project_id: str, group_id: str, group_config: dict) -> Ag
         scope=AgentScope(
             project_id=project_id,
             group_id=group_id,
-            agent_id=f"scout:{project_id}:{group_id}",
+            agent_id=agent_id,
         ),
         memory_config=MemoryConfig(
             path=f"projects/{project_id}/groups/{group_id}/MEMORY.md",

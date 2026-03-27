@@ -148,7 +148,7 @@ async def _route_group(
         return
 
     group_config = load_group_config(group.project_id, group.chat_id, workspace=workspace)
-    config = build_scout_config(group.project_id, group.chat_id, group_config)
+    config = build_scout_config(group.project_id, group.chat_id, group_config, group_uuid=group.id)
     scout = await pool.get_or_create(config)
 
     async def _run_scout() -> None:
