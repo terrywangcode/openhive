@@ -909,24 +909,44 @@ async def update_scout(
 
     # Handle chat_id change
     if request.chat_id and request.chat_id != chat_id:
+        import sqlalchemy.exc as sa_exc
+
         new_chat_id = request.chat_id
-        # Uniqueness check: (new_chat_id, channel_id) must not already exist
+        effective_channel = request.channel_id or group.channel_id
+
+        # Fast-path dup check: catch the common case before touching the ORM.
+        # Excludes the current group (group.id) to allow "no-op" updates.
         dup = await session.execute(
             select(Group).where(
                 Group.project_id == project_id,
                 Group.chat_id == new_chat_id,
-                Group.channel_id == (request.channel_id or group.channel_id),
+                Group.channel_id == effective_channel,
+                Group.id != group.id,
             )
         )
         if dup.scalars().first():
-            raise HTTPException(status_code=409, detail="A Scout with this chat_id already exists")
+            raise HTTPException(
+                status_code=409,
+                detail=f"A Scout with chat_id '{new_chat_id}' already exists for this channel",
+            )
 
         new_config_path = f"projects/{project_id}/groups/{new_chat_id}/config.yaml"
         group.chat_id = new_chat_id
         group.config_path = new_config_path
 
-        # Update agent record: update group_id (and config_path).
-        # We do NOT rename agents.id because it's now UUID-based and stays stable.
+        # Flush the group change now so any remaining constraint violation surfaces
+        # here as a handled 409, not as an unhandled 500 via autoflush below.
+        try:
+            await session.flush()
+        except sa_exc.IntegrityError:
+            await session.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail=f"A Scout with chat_id '{new_chat_id}' already exists for this channel",
+            )
+
+        # Update agent group_id to match new chat_id.
+        # agents.id stays stable (UUID-based, no rename needed).
         await session.execute(
             sa_update(Agent)
             .where(
