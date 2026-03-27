@@ -37,12 +37,12 @@ def _msg(text: str, sender: str = "ou_alice", chat_id: str = "p2p_001"):
 @pytest.mark.asyncio
 async def test_handle_creates_project_flow_on_create_keyword(tmp_path):
     bot, feishu = _make_bot(tmp_path)
-    msg = _msg("创建项目")
+    msg = _msg("create project")
     await bot.handle(msg)
 
     feishu.reply.assert_called_once()
     call_text = feishu.reply.call_args[0][1]
-    assert "项目名称" in call_text
+    assert "project name" in call_text.lower()
     assert "ou_alice" in bot._sessions
 
 
@@ -51,18 +51,18 @@ async def test_handle_create_flow_multi_step(tmp_path):
     bot, feishu = _make_bot(tmp_path)
 
     # Step 1: trigger create
-    await bot.handle(_msg("创建"))
+    await bot.handle(_msg("create"))
     assert "ou_alice" in bot._sessions
 
     # Step 2: provide project name
-    await bot.handle(_msg("小米汽车舆情"))
+    await bot.handle(_msg("Xiaomi Auto Monitor"))
     assert bot._sessions["ou_alice"]["step"] == "keywords"
-    assert bot._sessions["ou_alice"]["project_name"] == "小米汽车舆情"
+    assert bot._sessions["ou_alice"]["project_name"] == "Xiaomi Auto Monitor"
 
     # Step 3: provide keywords
-    await bot.handle(_msg("小米SU7, 小米汽车"))
+    await bot.handle(_msg("Xiaomi SU7, Xiaomi Auto"))
     assert bot._sessions["ou_alice"]["step"] == "confirm"
-    assert "小米SU7" in bot._sessions["ou_alice"]["keywords"]
+    assert "Xiaomi SU7" in bot._sessions["ou_alice"]["keywords"]
 
 
 @pytest.mark.asyncio
@@ -70,19 +70,19 @@ async def test_handle_create_flow_cancel(tmp_path):
     bot, feishu = _make_bot(tmp_path)
     bot._sessions["ou_alice"] = {"step": "confirm", "project_name": "Test", "keywords": []}
 
-    await bot.handle(_msg("取消"))
+    await bot.handle(_msg("cancel"))
     assert "ou_alice" not in bot._sessions
     call_text = feishu.reply.call_args[0][1]
-    assert "取消" in call_text
+    assert "cancelled" in call_text.lower()
 
 
 @pytest.mark.asyncio
 async def test_handle_help(tmp_path):
     bot, feishu = _make_bot(tmp_path)
-    await bot.handle(_msg("帮助"))
+    await bot.handle(_msg("help"))
 
     call_text = feishu.reply.call_args[0][1]
-    assert "创建项目" in call_text
+    assert "create project" in call_text.lower()
 
 
 @pytest.mark.asyncio
@@ -98,12 +98,12 @@ async def test_try_handle_invite_code_success(tmp_path):
     bot, feishu = _make_bot(tmp_path)
     bot.auth.redeem_invite_code = AsyncMock(return_value=True)
 
-    msg = _msg("邀请码 ABC123")
+    msg = _msg("invite code ABC123")
     result = await bot.try_handle_invite_code(msg)
 
     assert result is True
     call_text = feishu.reply.call_args[0][1]
-    assert "验证成功" in call_text
+    assert "verified" in call_text.lower()
 
 
 @pytest.mark.asyncio
@@ -111,12 +111,12 @@ async def test_try_handle_invite_code_invalid(tmp_path):
     bot, feishu = _make_bot(tmp_path)
     bot.auth.redeem_invite_code = AsyncMock(return_value=False)
 
-    msg = _msg("邀请码 BADCODE")
+    msg = _msg("invite code BADCODE")
     result = await bot.try_handle_invite_code(msg)
 
     assert result is True
     call_text = feishu.reply.call_args[0][1]
-    assert "无效" in call_text
+    assert "invalid" in call_text.lower()
 
 
 @pytest.mark.asyncio

@@ -39,9 +39,9 @@ _PROCESSED_TTL_SECONDS = 5.0
 logger = structlog.get_logger("hive.gateway.router")
 
 _UNAUTHORIZED_MSG = (
-    "你好，Hive 平台目前仅对授权用户开放。\n\n"
-    "如果你有邀请码，请回复：邀请码 XXXX\n"
-    "如果没有，请联系平台管理员获取权限。"
+    "Hello, Hive platform is currently only available to authorized users.\n\n"
+    "If you have an invite code, please reply: invite code XXXX\n"
+    "If not, please contact the platform administrator to get access."
 )
 
 
@@ -85,8 +85,8 @@ async def _route_private(
         logger.warning("router.rate_limited_user", sender_id=msg.sender_id)
         await feishu.reply(
             msg,
-            "消息发送太频繁，请稍后再试。"
-            f"（限速：{rate_limiter.user_retry_after(msg.sender_id)} 秒后恢复）",
+            "Message sent too frequently. Please try again later."
+            f" (Rate limit: {rate_limiter.user_retry_after(msg.sender_id)} seconds)",
         )
         return
 

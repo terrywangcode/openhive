@@ -67,14 +67,14 @@ async def test_unauthorized_user_gets_prompt(deps):
 
     deps["feishu"].reply.assert_called_once()
     call_text = deps["feishu"].reply.call_args[0][1]
-    assert "邀请码" in call_text
+    assert "invite code" in call_text.lower()
 
 
 @pytest.mark.asyncio
 async def test_unauthorized_user_invite_code_handled(deps):
     deps["auth"].is_authorized = AsyncMock(return_value=False)
     deps["gateway_bot"].try_handle_invite_code = AsyncMock(return_value=True)
-    msg = _private_msg(text="邀请码 ABC123")
+    msg = _private_msg(text="invite code ABC123")
 
     await route_message(msg, **deps)
 
