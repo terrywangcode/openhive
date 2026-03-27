@@ -907,20 +907,25 @@ async def update_scout(
 
     effective_chat_id = chat_id  # may be updated below
 
+    # Apply channel change first so the flush below sees the final (chat_id, channel_id) pair.
+    # If channel_id were updated after the flush, the constraint check would use the OLD
+    # channel and incorrectly conflict when two Scouts share the same chat_id on different bots.
+    if request.channel_id:
+        await _get_channel_for_project(request.channel_id, project_id, session)
+        group.channel_id = request.channel_id
+
     # Handle chat_id change
     if request.chat_id and request.chat_id != chat_id:
         import sqlalchemy.exc as sa_exc
 
         new_chat_id = request.chat_id
-        effective_channel = request.channel_id or group.channel_id
 
-        # Fast-path dup check: catch the common case before touching the ORM.
-        # Excludes the current group (group.id) to allow "no-op" updates.
+        # Fast-path dup check against the final channel_id (already updated above if provided).
         dup = await session.execute(
             select(Group).where(
                 Group.project_id == project_id,
                 Group.chat_id == new_chat_id,
-                Group.channel_id == effective_channel,
+                Group.channel_id == group.channel_id,
                 Group.id != group.id,
             )
         )
@@ -934,8 +939,8 @@ async def update_scout(
         group.chat_id = new_chat_id
         group.config_path = new_config_path
 
-        # Flush the group change now so any remaining constraint violation surfaces
-        # here as a handled 409, not as an unhandled 500 via autoflush below.
+        # Flush now — both chat_id and channel_id are in their final state so the
+        # UNIQUE(chat_id, channel_id) constraint is evaluated correctly.
         try:
             await session.flush()
         except sa_exc.IntegrityError:
@@ -958,11 +963,6 @@ async def update_scout(
         )
         effective_chat_id = new_chat_id
 
-    # Validate new channel belongs to this project
-    if request.channel_id:
-        await _get_channel_for_project(request.channel_id, project_id, session)
-        group.channel_id = request.channel_id
-
     if request.group_name is not None:
         group.name = request.group_name
     if request.group_type is not None:
@@ -970,7 +970,25 @@ async def update_scout(
 
     await session.commit()
 
-    # Update config.yaml on disk — use old path if files haven't been moved yet
+    # When chat_id changed, move the whole group directory so load_group_config
+    # can find config.yaml at the new path.  Do this before the config-update
+    # block below so that block always works against the final location.
+    if effective_chat_id != chat_id:
+        old_dir = workspace / project_id / "groups" / chat_id
+        new_dir = workspace / project_id / "groups" / effective_chat_id
+        if old_dir.exists() and not new_dir.exists():
+            try:
+                old_dir.rename(new_dir)
+            except Exception as exc:
+                logger.warning(
+                    "scout.rename_dir_failed",
+                    project_id=project_id,
+                    old=str(old_dir),
+                    new=str(new_dir),
+                    error=str(exc),
+                )
+
+    # Update config.yaml on disk — use old path if the rename above failed
     old_config_path = workspace / project_id / "groups" / chat_id / "config.yaml"
     new_config_path_fs = workspace / project_id / "groups" / effective_chat_id / "config.yaml"
     config_path = old_config_path if old_config_path.exists() else new_config_path_fs

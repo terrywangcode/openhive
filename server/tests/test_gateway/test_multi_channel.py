@@ -352,3 +352,101 @@ async def test_create_scout_api_writes_files_and_db(tmp_path):
     config_path = tmp_path / "proj_api" / "groups" / "oc_apitest" / "config.yaml"
     assert config_path.exists(), f"config.yaml not found at {config_path}"
     assert resp.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_update_scout_chat_id_and_channel_simultaneously(tmp_path):
+    """PATCH /projects/{id}/scouts/{chat_id} — changing chat_id + channel_id in one request.
+
+    Regression: when Scout B (channel C1) wants to adopt chat_id already used by Scout A
+    (channel C1) while also switching to channel C2, the flush must use the NEW channel_id
+    so UNIQUE(chat_id, channel_id) is evaluated against (new_chat_id, C2), not (new_chat_id, C1).
+    """
+    from fastapi.testclient import TestClient
+    from fastapi import FastAPI
+    from hive.gateway.api import projects as projects_api
+
+    app = FastAPI()
+
+    async def _fake_user():
+        return {"user_id": "pm_test", "role": "pm"}
+
+    mock_project = MagicMock()
+    mock_project.id = "proj_x"
+    mock_project.pm_user_id = "pm_test"
+
+    mock_channel_c2 = MagicMock()
+    mock_channel_c2.id = "ch_c2"
+    mock_channel_c2.project_id = "proj_x"
+
+    from datetime import datetime, UTC
+
+    # Scout B: currently chat_id="oc_old", channel_id="ch_c1"
+    mock_group = MagicMock()
+    mock_group.id = "grp_b"
+    mock_group.project_id = "proj_x"
+    mock_group.chat_id = "oc_old"
+    mock_group.channel_id = "ch_c1"
+    mock_group.name = "Group B"
+    mock_group.group_type = "internal"
+    mock_group.config_path = "projects/proj_x/groups/oc_old/config.yaml"
+    mock_group.created_at = datetime(2025, 1, 1, tzinfo=UTC)
+    mock_group.role_description = None
+
+    empty_result = MagicMock()
+    empty_result.scalars.return_value.first.return_value = None
+
+    group_result = MagicMock()
+    group_result.scalars.return_value.first.return_value = mock_group
+
+    execute_calls: list[MagicMock] = []
+
+    async def _fake_session_gen():
+        s = AsyncMock(spec=AsyncSession)
+
+        async def _execute(stmt):
+            execute_calls.append(stmt)
+            # First call: look up the group by chat_id → return mock_group
+            if len(execute_calls) == 1:
+                return group_result
+            # All subsequent calls (dup check, agent update): return empty
+            return empty_result
+
+        s.execute = _execute
+        s.flush = AsyncMock()
+        s.commit = AsyncMock()
+        s.rollback = AsyncMock()
+        yield s
+
+    app.dependency_overrides[projects_api.get_current_user] = _fake_user
+    app.dependency_overrides[projects_api.get_db_session] = _fake_session_gen
+    app.dependency_overrides[projects_api.get_workspace] = lambda: tmp_path
+
+    # Write a stub config.yaml so the disk update doesn't fail
+    config_dir = tmp_path / "proj_x" / "groups" / "oc_old"
+    config_dir.mkdir(parents=True)
+    (config_dir / "config.yaml").write_text("role_description: old\n")
+
+    app.include_router(projects_api.router)
+
+    with (
+        patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=mock_project)),
+        patch.object(projects_api, "_get_channel_for_project", AsyncMock(return_value=mock_channel_c2)),
+    ):
+        client = TestClient(app)
+        resp = client.patch(
+            "/api/projects/proj_x/scouts/oc_old",
+            json={"chat_id": "oc_new", "channel_id": "ch_c2"},
+            cookies={"session": "fake"},
+        )
+
+    assert resp.status_code == 200, resp.text
+    # channel_id must be updated to ch_c2 before the flush so the constraint
+    # sees (oc_new, ch_c2), not (oc_new, ch_c1).
+    assert mock_group.channel_id == "ch_c2"
+    assert mock_group.chat_id == "oc_new"
+    # Config directory must be moved to the new chat_id path so load_group_config
+    # can find config.yaml after the rename.  Without the fix, the Scout silently
+    # fails to reply because NotFoundError is swallowed in _run_scout.
+    assert not (tmp_path / "proj_x" / "groups" / "oc_old").exists(), "old dir should be gone"
+    assert (tmp_path / "proj_x" / "groups" / "oc_new" / "config.yaml").exists(), "config missing at new path"
