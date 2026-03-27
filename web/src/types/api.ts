@@ -43,6 +43,7 @@ export interface ScoutInfo {
 }
 
 export interface UpdateScoutRequest {
+  chat_id?: string;
   group_name?: string;
   group_type?: "internal" | "client";
   role_description?: string;

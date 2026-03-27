@@ -455,6 +455,7 @@ function ScoutRow({
 }) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const [chatId, setChatId] = useState(scout.group_id);
   const [groupName, setGroupName] = useState(scout.group_name);
   const [groupType, setGroupType] = useState<"internal" | "client">(scout.group_type);
   const [roleDescription, setRoleDescription] = useState(scout.role_description ?? "");
@@ -464,6 +465,7 @@ function ScoutRow({
   const update = useMutation({
     mutationFn: () => {
       const payload: UpdateScoutRequest = {};
+      if (chatId.trim() !== scout.group_id) payload.chat_id = chatId.trim();
       if (groupName.trim() !== scout.group_name) payload.group_name = groupName.trim();
       if (groupType !== scout.group_type) payload.group_type = groupType;
       if (roleDescription.trim() && roleDescription.trim() !== (scout.role_description ?? ""))
@@ -493,7 +495,17 @@ function ScoutRow({
     return (
       <div className="px-4 py-3 space-y-2 bg-gray-50">
         {error && <div className="text-xs text-red-600">{error}</div>}
-        <div className="text-xs font-mono text-gray-400">{scout.group_id}</div>
+        <div>
+          <label className="block text-xs text-gray-500 mb-0.5">Group Chat ID</label>
+          <input type="text" value={chatId} onChange={(e) => setChatId(e.target.value)}
+            placeholder="oc_xxxxxxxxxxxxxxxx"
+            className="w-full px-2 py-1 border rounded text-sm font-mono" />
+          {chatId.trim() !== scout.group_id && (
+            <p className="text-xs text-amber-600 mt-0.5">
+              Changing this updates the routing key — make sure it matches the real Feishu group.
+            </p>
+          )}
+        </div>
         <div className="grid grid-cols-2 gap-2">
           <div>
             <label className="block text-xs text-gray-500 mb-0.5">Group Name</label>
@@ -535,7 +547,7 @@ function ScoutRow({
             className="px-3 py-1 bg-blue-600 text-white text-xs rounded disabled:opacity-50">
             {update.isPending ? "Saving…" : "Save"}
           </button>
-          <button type="button" onClick={() => { setEditing(false); setError(""); }}
+          <button type="button" onClick={() => { setEditing(false); setChatId(scout.group_id); setError(""); }}
             className="px-3 py-1 text-xs text-gray-600 border rounded">
             Cancel
           </button>

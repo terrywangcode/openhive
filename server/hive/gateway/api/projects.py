@@ -878,10 +878,16 @@ async def update_scout(
     session: AsyncSession = Depends(get_db_session),
     workspace: Path = Depends(get_workspace),
 ):
-    """Update a Scout's name, type, role description, or channel binding.
+    """Update a Scout's chat_id, name, type, role description, or channel binding.
 
-    chat_id is immutable. Only provided fields are updated.
+    The URL parameter {chat_id} identifies the current Scout.
+    If request.chat_id is provided and differs, the routing key is updated:
+    - groups.chat_id is changed
+    - agents.group_id and agents.id are updated to the new chat_id
+    - config_path in groups is updated to the new path
+    - Config files on disk are kept at their old path (content is intact)
     """
+    from sqlalchemy import update as sa_update
     import yaml
 
     await _get_project_for_user(project_id, current_user, session)
@@ -892,6 +898,36 @@ async def update_scout(
     group = group_result.scalars().first()
     if not group:
         raise HTTPException(status_code=404, detail="Scout not found")
+
+    effective_chat_id = chat_id  # may be updated below
+
+    # Handle chat_id change
+    if request.chat_id and request.chat_id != chat_id:
+        new_chat_id = request.chat_id
+        # Uniqueness check: (new_chat_id, channel_id) must not already exist
+        dup = await session.execute(
+            select(Group).where(
+                Group.project_id == project_id,
+                Group.chat_id == new_chat_id,
+                Group.channel_id == (request.channel_id or group.channel_id),
+            )
+        )
+        if dup.scalars().first():
+            raise HTTPException(status_code=409, detail="A Scout with this chat_id already exists")
+
+        new_config_path = f"projects/{project_id}/groups/{new_chat_id}/config.yaml"
+        group.chat_id = new_chat_id
+        group.config_path = new_config_path
+
+        # Update agent record: rename agent_id and group_id
+        old_agent_id = f"scout:{project_id}:{chat_id}"
+        new_agent_id = f"scout:{project_id}:{new_chat_id}"
+        await session.execute(
+            sa_update(Agent)
+            .where(Agent.id == old_agent_id)
+            .values(id=new_agent_id, group_id=new_chat_id, config_path=new_config_path)
+        )
+        effective_chat_id = new_chat_id
 
     # Validate new channel belongs to this project
     if request.channel_id:
@@ -905,8 +941,10 @@ async def update_scout(
 
     await session.commit()
 
-    # Update config.yaml on disk if name, type, or role changed
-    config_path = workspace / project_id / "groups" / chat_id / "config.yaml"
+    # Update config.yaml on disk — use old path if files haven't been moved yet
+    old_config_path = workspace / project_id / "groups" / chat_id / "config.yaml"
+    new_config_path_fs = workspace / project_id / "groups" / effective_chat_id / "config.yaml"
+    config_path = old_config_path if old_config_path.exists() else new_config_path_fs
     if config_path.exists():
         try:
             cfg = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
@@ -931,11 +969,11 @@ async def update_scout(
         except Exception:
             pass
 
-    logger.info("scout.updated", project_id=project_id, chat_id=chat_id)
+    logger.info("scout.updated", project_id=project_id, chat_id=effective_chat_id)
     return ScoutInfo(
-        agent_id=f"scout:{project_id}:{chat_id}",
-        group_id=chat_id,
-        group_name=group.name or chat_id,
+        agent_id=f"scout:{project_id}:{effective_chat_id}",
+        group_id=effective_chat_id,
+        group_name=group.name or effective_chat_id,
         group_type=group.group_type,
         status="active",
         installed_skills=[],

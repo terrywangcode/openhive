@@ -249,10 +249,11 @@ class UpdateScoutRequest(BaseModel):
     """Request to update an existing Scout's configuration.
 
     All fields optional — only provided fields are updated.
-    role_description, if omitted, leaves the existing config.yaml untouched.
-    chat_id is immutable (it is the group's identity).
+    Changing chat_id updates the routing key; the old config files on disk
+    are kept at their original path (config_path is updated in the DB).
     """
 
+    chat_id: str | None = Field(default=None, min_length=1)
     group_name: str | None = Field(default=None, min_length=1, max_length=128)
     group_type: Literal["internal", "client"] | None = None
     role_description: str | None = Field(default=None, min_length=1)
