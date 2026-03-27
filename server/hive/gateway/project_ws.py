@@ -73,9 +73,12 @@ class ProjectWSManager:
         async def on_message(msg: FeishuMessage) -> None:
             if msg.is_private:
                 if not is_keeper:
-                    # This channel is Scout-only; ignore private messages.
-                    logger.debug(
+                    # Scout-only channel — private messages are not supported.
+                    # Scout only handles group messages. To talk to Keeper, use
+                    # the dedicated Keeper channel.
+                    logger.info(
                         "project_ws.private_ignored_non_keeper",
+                        hint="Scout channels only handle group messages. Add the bot to a Feishu group to use Scout.",
                         channel_id=channel_id,
                         sender_id=msg.sender_id,
                     )
@@ -232,7 +235,13 @@ async def _handle_group(
         group = await queries.get_group_by_chat_and_app(session, msg.chat_id, app_id)
 
     if group is None:
-        return  # unregistered group — silently ignore
+        logger.info(
+            "project_ws.group_not_found",
+            hint="Add this chat_id as a Scout in Settings → Scouts → Add Scout",
+            chat_id=msg.chat_id,
+            app_id=app_id,
+        )
+        return
 
     group_config = load_group_config(group.project_id, group.chat_id, workspace=workspace)
     config = build_scout_config(group.project_id, group.chat_id, group_config)
