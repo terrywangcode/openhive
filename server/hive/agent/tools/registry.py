@@ -44,6 +44,7 @@ class ToolRegistry:
         notification=None,
         session_factory=None,
         pool=None,
+        feishu_client=None,
     ):
         self.scope = scope
         self.notification = notification  # NotificationPlugin | None
@@ -56,6 +57,7 @@ class ToolRegistry:
                     scope=scope,
                     session_factory=session_factory,
                     pool=pool,
+                    feishu_client=feishu_client,
                 )
             else:
                 logger.warning("tool.not_found_in_registry", tool=name)

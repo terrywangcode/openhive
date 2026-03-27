@@ -92,6 +92,7 @@ class ProjectWSManager:
                     msg=msg,
                     app_id=app_id,
                     pool=pool,
+                    feishu=feishu,
                     session_factory=session_factory,
                     workspace=workspace,
                 )
@@ -214,10 +215,16 @@ async def _handle_group(
     msg: FeishuMessage,
     app_id: str,
     pool: AgentPool,
+    feishu,
     session_factory,
     workspace,
 ) -> None:
-    """Route a group message to the Scout identified by (chat_id, app_id)."""
+    """Route a group message to the Scout identified by (chat_id, app_id).
+
+    Adds a typing reaction while the Scout is thinking, sends the reply back
+    to the group, and injects the feishu_client into the send_message tool
+    so the Scout can also proactively call send_message.
+    """
     from hive.agent.config import build_scout_config
     from hive.config import load_group_config
 
@@ -231,10 +238,20 @@ async def _handle_group(
     config = build_scout_config(group.project_id, group.chat_id, group_config)
     scout = await pool.get_or_create(config)
 
+    # Inject the feishu_client into send_message tool so Scout can reply proactively
+    if scout.tools and "send_message" in scout.tools._tools:
+        scout.tools._tools["send_message"]._feishu = feishu
+
     async def _run_scout() -> None:
+        reaction_id = await feishu.add_reaction(msg.message_id)
         try:
-            await scout.run(msg.text, sender=msg.sender_name)
+            reply = await scout.run(msg.text, sender=msg.sender_name)
+            if reply:
+                await feishu.send_text(msg.chat_id, reply)
         except Exception as exc:
             logger.error("project_ws.scout_error", chat_id=msg.chat_id, error=str(exc))
+        finally:
+            if reaction_id:
+                await feishu.remove_reaction(msg.message_id, reaction_id)
 
     asyncio.create_task(_run_scout())
