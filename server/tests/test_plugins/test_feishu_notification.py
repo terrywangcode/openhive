@@ -99,3 +99,74 @@ async def test_send_to_group_swallows_exception():
 
     # Should not raise
     await plugin.send_to_group("oc_group_001", "message")
+
+
+# ---------------------------------------------------------------------------
+# notify_pm_with_card — regression for "wire cards" sprint task
+# ---------------------------------------------------------------------------
+
+
+def _make_plugin_with_card():
+    """Like _make_plugin but with send_card_message mocked."""
+    feishu = MagicMock()
+    feishu.send_text = AsyncMock()
+    feishu.send_card_message = AsyncMock()
+
+    project_mock = MagicMock()
+    project_mock.pm_user_id = "alice"
+
+    session_mock = MagicMock()
+
+    @asynccontextmanager
+    async def session_factory():
+        yield session_mock
+
+    project_result = MagicMock()
+    project_result.scalars.return_value.first.return_value = project_mock
+
+    user_result = MagicMock()
+    user_result.first.return_value = ("ou_alice",)
+
+    session_mock.execute = AsyncMock(side_effect=[project_result, user_result])
+    plugin = FeishuNotificationPlugin(feishu_client=feishu, session_factory=session_factory)
+    return plugin, feishu
+
+
+@pytest.mark.asyncio
+async def test_notify_pm_with_card_sends_card_not_text():
+    """notify_pm_with_card() uses send_card_message, not send_text.
+
+    Regression: the NotificationPlugin lacked a card-sending method, so
+    alert/approval cards built by feishu_cards.py had no delivery path.
+    """
+    plugin, feishu = _make_plugin_with_card()
+
+    card = {"header": {"template": "red"}, "elements": []}
+    result = await plugin.notify_pm_with_card("proj_x", card)
+
+    feishu.send_card_message.assert_called_once_with("ou_alice", card)
+    feishu.send_text.assert_not_called()
+    assert result == "ou_alice"
+
+
+@pytest.mark.asyncio
+async def test_notify_pm_with_card_returns_empty_when_pm_not_found():
+    """notify_pm_with_card returns empty string when PM Feishu ID is unknown."""
+    plugin, feishu = _make_plugin_with_card()
+
+    # Override session to return no PM
+    session_mock = MagicMock()
+    result_mock = MagicMock()
+    result_mock.scalars.return_value.first.return_value = None
+    session_mock.execute = AsyncMock(return_value=result_mock)
+
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def empty_factory():
+        yield session_mock
+
+    plugin._session_factory = empty_factory
+    result = await plugin.notify_pm_with_card("missing_proj", {})
+    assert result == ""
+    feishu.send_card_message.assert_not_called()

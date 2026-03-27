@@ -602,3 +602,63 @@ def test_card_callback_invalid_json_returns_400(card_app):
         headers={"Content-Type": "application/json"},
     )
     assert resp.status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# Regression: POST /webhook/feishu/card must be registered in create_app()
+# ---------------------------------------------------------------------------
+
+
+def test_create_app_registers_card_callback_route():
+    """app.create_app() must include POST /webhook/feishu/card.
+
+    Regression: the route was tested via a local fixture but never wired
+    into the actual app factory, so card callbacks would return 404 in prod.
+    """
+    from unittest.mock import MagicMock
+    from hive.gateway.app import create_app
+
+    app = create_app(
+        pool=MagicMock(),
+        gateway_bot=MagicMock(),
+        auth=MagicMock(),
+        feishu_client=MagicMock(),
+        session_factory=MagicMock(),
+    )
+
+    routes = {(r.path, list(r.methods or [])): r for r in app.routes}
+    assert any(
+        path == "/webhook/feishu/card" and "POST" in methods
+        for (path, methods) in routes
+    ), (
+        "POST /webhook/feishu/card not found in app routes. "
+        "Add it to create_app() in hive/gateway/app.py."
+    )
+
+
+def test_create_app_card_callback_accepts_approval_payload():
+    """The card route registered by create_app handles approval payloads (returns 200)."""
+    from unittest.mock import MagicMock
+    from hive.gateway.app import create_app
+
+    app = create_app(
+        pool=MagicMock(),
+        gateway_bot=MagicMock(),
+        auth=MagicMock(),
+        feishu_client=MagicMock(),
+        session_factory=MagicMock(),
+    )
+
+    client = TestClient(app)
+    payload = {
+        "open_id": "ou_pm1",
+        "action": {
+            "value": {
+                "action": "approve_change",
+                "project_id": "proj1",
+                "change_id": "42",
+            }
+        },
+    }
+    resp = client.post("/webhook/feishu/card", json=payload)
+    assert resp.status_code == 200
