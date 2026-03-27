@@ -96,6 +96,7 @@ class Group(Base):
     project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
     chat_id = Column(String(128), nullable=False)                               # Feishu group chat_id
     channel_id = Column(String(64), ForeignKey("project_channels.id"), nullable=True)
+    feishu_app_id = Column(String(128), nullable=True)                          # denorm: which bot serves this group
     name = Column(String(128), nullable=True)
     group_type = Column(String(20), nullable=False, default="internal")
     im_platform = Column(String(20), nullable=False, default="feishu")
@@ -171,7 +172,7 @@ class AgentChange(Base):
     __tablename__ = "agent_changes"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    project_id = Column(String(64), nullable=False)
+    project_id = Column(String(64), nullable=True)    # NULL for platform-level audit events
     agent_id = Column(String(128), nullable=False)
     change_type = Column(String(32), nullable=False)   # prompt_update | config_update | skill_update
     description = Column(Text, nullable=True)
