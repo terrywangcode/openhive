@@ -67,7 +67,7 @@ async def route_message(
             msg, pool, gateway_bot, auth, feishu, session_factory, workspace, rate_limiter
         )
     else:
-        await _route_group(msg, pool, session_factory, workspace, rate_limiter, app_id=app_id)
+        await _route_group(msg, pool, feishu, session_factory, workspace, rate_limiter, app_id=app_id)
 
 
 async def _route_private(
@@ -135,6 +135,7 @@ async def _route_private(
 async def _route_group(
     msg: FeishuMessage,
     pool: AgentPool,
+    feishu: FeishuClient,
     session_factory,
     workspace,
     rate_limiter: GatewayRateLimiter | None = None,
@@ -173,15 +174,31 @@ async def _route_group(
     config = build_scout_config(group.project_id, group.chat_id, group_config, group_uuid=group.id)
     scout = await pool.get_or_create(config)
 
+    # Inject the feishu_client into send_message tool so Scout can reply proactively
+    if scout.tools and "send_message" in scout.tools._tools:
+        scout.tools._tools["send_message"]._feishu = feishu
+
     async def _run_scout() -> None:
         try:
             logger.info("router.scout_start", group_id=group.id, message=msg.text[:50])
             reply = await scout.run(msg.text, sender=msg.sender_name)
             if reply:
+                await feishu.send_text(msg.chat_id, reply)
                 logger.info("router.scout_reply_sent", group_id=group.id, reply_length=len(reply))
             else:
-                logger.info("router.scout_no_reply", group_id=group.id, message=msg.text[:50])
+                # Scout didn't generate a reply - send a fallback message
+                fallback_msg = "Sorry, I couldn't process that request. My capabilities include: answering questions, querying data, and recording feedback. If needed, please contact the Keeper."
+                await feishu.send_text(msg.chat_id, fallback_msg)
+                logger.info("router.scout_fallback", group_id=group.id)
         except Exception as exc:
             logger.error("router.scout_error", group_id=group.id, error=str(exc), exc_info=True)
+            # Send error message to user
+            try:
+                await feishu.send_text(
+                    msg.chat_id,
+                    "An error occurred while processing your request. Please try again later.",
+                )
+            except Exception:
+                pass
 
     asyncio.create_task(_run_scout())

@@ -151,7 +151,7 @@ def start_ws_client(
     app_id: str,
     app_secret: str,
     handler: lark.EventDispatcherHandler,
-) -> None:
+) -> "lark.ws.Client | None":
     """Create and start the Feishu WebSocket client in a daemon thread.
 
     Both the ``lark.ws.Client`` and its event loop are created inside the
@@ -169,7 +169,13 @@ def start_ws_client(
 
     Fix: create a ``SelectorEventLoop`` per thread, set it as current
     **before** constructing the Client, then drive the coroutines directly.
+
+    Returns the ``lark.ws.Client`` instance so callers can stop it later,
+    or ``None`` if the thread failed to construct a client within the
+    handshake timeout (2 s).
     """
+    client_ref: list[lark.ws.Client] = []
+    client_ready = threading.Event()
 
     def _run() -> None:
         from lark_oapi.ws import client as ws_mod
@@ -193,6 +199,10 @@ def start_ws_client(
                 log_level=lark.LogLevel.INFO,
                 auto_reconnect=True,
             )
+            # Publish the client reference before blocking on _connect() so
+            # callers receive it even if the connection takes a while.
+            client_ref.append(client)
+            client_ready.set()
 
             try:
                 thread_loop.run_until_complete(client._connect())
@@ -209,4 +219,8 @@ def start_ws_client(
 
     thread = threading.Thread(target=_run, name=f"feishu-ws-{app_id[:16]}", daemon=True)
     thread.start()
+    # Wait briefly for the thread to construct the client (non-blocking on the
+    # main thread beyond the 2 s handshake window).
+    client_ready.wait(timeout=2)
     logger.info("feishu_ws.started")
+    return client_ref[0] if client_ref else None

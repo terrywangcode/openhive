@@ -151,6 +151,8 @@ async def test_route_group_dispatches_to_scout_when_app_id_matches():
     mock_scout.run = AsyncMock(return_value=None)
     mock_pool.get_or_create = AsyncMock(return_value=mock_scout)
 
+    mock_feishu = AsyncMock()
+
     mock_session = AsyncMock()
     mock_session.__aenter__ = AsyncMock(return_value=mock_session)
     mock_session.__aexit__ = AsyncMock(return_value=None)
@@ -170,6 +172,7 @@ async def test_route_group_dispatches_to_scout_when_app_id_matches():
         await _route_group(
             msg=msg,
             pool=mock_pool,
+            feishu=mock_feishu,
             session_factory=session_factory,
             workspace=Path("/tmp"),
             app_id="app_001",
@@ -186,6 +189,7 @@ async def test_route_group_silently_drops_when_no_group():
     from hive.gateway.feishu import FeishuMessage
 
     mock_pool = MagicMock()
+    mock_feishu = AsyncMock()
 
     mock_session = AsyncMock()
     mock_session.__aenter__ = AsyncMock(return_value=mock_session)
@@ -202,6 +206,7 @@ async def test_route_group_silently_drops_when_no_group():
         await _route_group(
             msg=msg,
             pool=mock_pool,
+            feishu=mock_feishu,
             session_factory=session_factory,
             workspace=Path("/tmp"),
             app_id="app_001",
@@ -306,6 +311,128 @@ async def test_project_ws_start_all_configured(tmp_path):
         await manager.start_all_configured("enc_key")
 
     assert set(started) == {"ch_a", "ch_b"}
+
+
+# ---------------------------------------------------------------------------
+# Regression #39-a: project_ws.on_message routes group msgs to Scout, not Keeper
+# ---------------------------------------------------------------------------
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_project_ws_group_message_routes_to_scout_not_keeper():
+    """Group message received by project WS → _handle_group called, NOT _handle_private.
+
+    Regression: before the fix, on_message lacked an is_private check and
+    unconditionally called _handle_private (Keeper), silently ignoring Scout routing.
+    """
+    import asyncio
+    from hive.gateway.project_ws import ProjectWSManager
+    from hive.gateway.feishu import FeishuMessage
+
+    captured_on_message: list = []
+
+    def _fake_build_event_handler(encrypt_key, verification_token, on_message, on_card_action, loop):
+        captured_on_message.append(on_message)
+        return MagicMock()
+
+    loop = asyncio.get_event_loop()
+    manager = ProjectWSManager(
+        pool=MagicMock(),
+        session_factory=MagicMock(),
+        workspace=Path("/tmp"),
+        loop=loop,
+    )
+
+    with (
+        patch("hive.gateway.project_ws.build_event_handler", side_effect=_fake_build_event_handler),
+        patch("hive.gateway.project_ws.start_ws_client", return_value=MagicMock()),
+    ):
+        manager.start_channel("ch_grp", "proj_g", "app_g", "secret_g", is_keeper=True)
+
+    assert captured_on_message, "build_event_handler was not called"
+    on_message = captured_on_message[0]
+
+    group_msg = MagicMock(spec=FeishuMessage)
+    group_msg.is_private = False
+    group_msg.chat_id = "oc_group"
+    group_msg.text = "hello scout"
+    group_msg.sender_name = "User"
+    group_msg.message_id = "msg_001"
+
+    handle_group_calls: list = []
+    handle_private_calls: list = []
+
+    async def _fake_handle_group(**kwargs):
+        handle_group_calls.append(kwargs)
+
+    async def _fake_handle_private(**kwargs):
+        handle_private_calls.append(kwargs)
+
+    with (
+        patch("hive.gateway.project_ws._handle_group", side_effect=_fake_handle_group),
+        patch("hive.gateway.project_ws._handle_private", side_effect=_fake_handle_private),
+    ):
+        await on_message(group_msg)
+
+    assert len(handle_group_calls) == 1, "Expected _handle_group to be called once"
+    assert len(handle_private_calls) == 0, "Expected _handle_private NOT to be called for group msg"
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_project_ws_private_message_routes_to_keeper_not_scout():
+    """Private message received by project WS (is_keeper=True) → _handle_private called."""
+    import asyncio
+    from hive.gateway.project_ws import ProjectWSManager
+    from hive.gateway.feishu import FeishuMessage
+
+    captured_on_message: list = []
+
+    def _fake_build_event_handler(encrypt_key, verification_token, on_message, on_card_action, loop):
+        captured_on_message.append(on_message)
+        return MagicMock()
+
+    loop = asyncio.get_event_loop()
+    manager = ProjectWSManager(
+        pool=MagicMock(),
+        session_factory=MagicMock(),
+        workspace=Path("/tmp"),
+        loop=loop,
+    )
+
+    with (
+        patch("hive.gateway.project_ws.build_event_handler", side_effect=_fake_build_event_handler),
+        patch("hive.gateway.project_ws.start_ws_client", return_value=MagicMock()),
+    ):
+        manager.start_channel("ch_keeper", "proj_k", "app_k", "secret_k", is_keeper=True)
+
+    on_message = captured_on_message[0]
+
+    private_msg = MagicMock(spec=FeishuMessage)
+    private_msg.is_private = True
+    private_msg.chat_id = "p2p_chat"
+    private_msg.text = "hello keeper"
+    private_msg.sender_name = "PM"
+    private_msg.message_id = "msg_002"
+
+    handle_group_calls: list = []
+    handle_private_calls: list = []
+
+    async def _fake_handle_group(**kwargs):
+        handle_group_calls.append(kwargs)
+
+    async def _fake_handle_private(**kwargs):
+        handle_private_calls.append(kwargs)
+
+    with (
+        patch("hive.gateway.project_ws._handle_group", side_effect=_fake_handle_group),
+        patch("hive.gateway.project_ws._handle_private", side_effect=_fake_handle_private),
+    ):
+        await on_message(private_msg)
+
+    assert len(handle_private_calls) == 1, "Expected _handle_private to be called once"
+    assert len(handle_group_calls) == 0, "Expected _handle_group NOT to be called for private msg"
 
 
 # ---------------------------------------------------------------------------
