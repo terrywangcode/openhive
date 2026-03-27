@@ -71,4 +71,10 @@ describe("ProjectCard", () => {
     // The date string includes "Created" prefix
     expect(screen.getByText(/Created/)).toBeInTheDocument();
   });
+
+  it("renders PM user id alongside created date", () => {
+    render(<ProjectCard project={baseProject} />);
+    // Footer shows "Created <date> · PM: user-1"
+    expect(screen.getByText(/PM: user-1/)).toBeInTheDocument();
+  });
 });

@@ -159,16 +159,21 @@ EOF
 ## 8. Running Tests
 
 ```bash
-# Unit + integration tests (no server needed)
-cd server && python3.14 -m pytest tests/ -m "not integration" -q
+# Unit tests (no server needed — recommended for development)
+cd server && uv run python -m pytest tests/ --ignore=tests/integration --ignore=tests/test_e2e -q
 
 # E2E smoke tests (requires running server + DB)
 export TEST_ADMIN_TOKEN="<token from step 6>"
-cd server && python3.14 -m pytest tests/test_e2e/ -m integration -v
+cd server && uv run python -m pytest tests/test_e2e/ -v
 
-# Frontend component tests
+# Frontend component tests (vitest)
 cd web && npm test
+# or for a single run:
+cd web && npx vitest run
 ```
+
+After setup, visit the **Audit Log** tab in the Dashboard to see a timeline of Keeper tool
+executions (create Scout, install skill, deploy forager, update config) with expandable diffs.
 
 ---
 
