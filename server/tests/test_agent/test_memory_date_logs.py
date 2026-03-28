@@ -111,12 +111,12 @@ async def test_date_logs_budget_stops_loading_more(tmp_path):
     log_dir.mkdir()
 
     today = date.today()
-    # 2940 chars ≈ 980 tokens; budget is 1000 → leaves only 20 tokens
-    (log_dir / f"{today.isoformat()}.md").write_text("a" * 2940, encoding="utf-8")
+    # 2400 chars → int(2400/3*1.2) = 960 tokens; budget is 1000 → leaves ~40 tokens
+    (log_dir / f"{today.isoformat()}.md").write_text("a" * 2400, encoding="utf-8")
 
     yesterday = today - timedelta(days=1)
-    # 100 chars ≈ 33 tokens; 980 + 33 > 1000 → should not load
-    (log_dir / f"{yesterday.isoformat()}.md").write_text("b" * 100, encoding="utf-8")
+    # 200 chars → int(200/3*1.2) = 80 tokens; 960 + 80 > 1000 → should not load
+    (log_dir / f"{yesterday.isoformat()}.md").write_text("b" * 200, encoding="utf-8")
 
     config = MemoryConfig(path=str(mem_file), max_tokens=1000, compact_enabled=True)
     mem = MemorySystem(config)

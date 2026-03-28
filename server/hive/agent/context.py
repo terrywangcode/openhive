@@ -11,6 +11,12 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger("hive.agent.context")
 
+# 20% safety buffer on all token budget calculations.
+# Token estimation from character counting undercounts by 30-50% for mixed
+# Chinese/English/JSON.  Shrinking the budget prevents context overflow and
+# the catastrophic Layer 3 fallback (drop to last 2 messages).
+SAFETY_MARGIN: float = 1.2
+
 
 class ContextManager:
     """Manages context window usage for an agent's message list.
@@ -23,8 +29,8 @@ class ContextManager:
 
     def __init__(self, llm_client: LLMClient):
         self.llm = llm_client
-        # Reserve 15 % for output tokens
-        self.max_input_tokens: int = int(llm_client.context_window * 0.85)
+        # Reserve 15 % for output tokens, then apply safety margin for estimation errors
+        self.max_input_tokens: int = int(llm_client.context_window * 0.85 / SAFETY_MARGIN)
 
     def fit_messages(self, system_prompt: str, messages: list[dict]) -> list[dict]:
         """Trim ``messages`` so that system_prompt + messages fit within budget.

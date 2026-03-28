@@ -277,5 +277,9 @@ class MemorySystem:
         return ""
 
     def _estimate_tokens(self, text: str) -> int:
-        """Rough token estimate: ~3 chars per token for mixed Chinese/English."""
-        return len(text) // 3
+        """Rough token estimate with 1.2x safety margin.
+
+        Base rate: ~3 chars per token for mixed Chinese/English.
+        Margin accounts for undercounting in JSON, code blocks, and dense text.
+        """
+        return int(len(text) / 3 * 1.2)
