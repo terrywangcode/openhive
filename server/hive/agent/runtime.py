@@ -170,8 +170,10 @@ class HiveAgent:
             tool_results = await self.tools.execute(resp.tool_calls)
             messages.extend(tool_results)
 
-            # Mid-loop context compaction
-            messages = await self.context_mgr.compact_if_needed(system_prompt, messages)
+            # Mid-loop context compaction (passes memory_system so pre-compaction flush fires)
+            messages = await self.context_mgr.compact_if_needed(
+                system_prompt, messages, memory_system=self.memory
+            )
 
         else:
             logger.warning(

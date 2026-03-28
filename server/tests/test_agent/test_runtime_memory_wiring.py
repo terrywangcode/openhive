@@ -34,13 +34,24 @@ async def test_runtime_passes_memory_system_to_compact_if_needed(tmp_path):
     """HiveAgent.run() must pass memory_system=self.memory to compact_if_needed."""
     config = _make_config(tmp_path)
 
-    llm_resp = MagicMock()
-    llm_resp.text = "Done"
-    llm_resp.tool_calls = []
-    llm_resp.usage = MagicMock(input_tokens=10, output_tokens=5)
+    # First turn: LLM returns a tool call so the loop continues past the early break
+    tool_call = MagicMock()
+    tool_call.id = "tc_1"
+    tool_call.name = "query_data"
+    tool_call.arguments = {"query_type": "feedback_count"}
+
+    resp_with_tool = MagicMock()
+    resp_with_tool.text = ""
+    resp_with_tool.tool_calls = [tool_call]
+    resp_with_tool.usage = MagicMock(input_tokens=10, output_tokens=5)
+
+    resp_final = MagicMock()
+    resp_final.text = "Done"
+    resp_final.tool_calls = []
+    resp_final.usage = MagicMock(input_tokens=10, output_tokens=5)
 
     mock_llm = AsyncMock()
-    mock_llm.chat = AsyncMock(return_value=llm_resp)
+    mock_llm.chat = AsyncMock(side_effect=[resp_with_tool, resp_final])
     mock_llm.context_window = 200_000
     mock_llm.count_tokens = MagicMock(return_value=10)
 
@@ -50,8 +61,15 @@ async def test_runtime_passes_memory_system_to_compact_if_needed(tmp_path):
         compact_kwargs.append({"memory_system": memory_system})
         return messages
 
+    mock_tools = AsyncMock()
+    mock_tools.schemas = MagicMock(return_value=[])
+    mock_tools.execute = AsyncMock(return_value=[{
+        "role": "tool", "tool_call_id": "tc_1", "content": "2 items"
+    }])
+
     with patch("hive.agent.llm.create_provider", return_value=mock_llm):
         agent = HiveAgent(config)
+        agent.tools = mock_tools
         agent.context_mgr.compact_if_needed = _fake_compact
         await agent.run("hello", sender="Test")
 
