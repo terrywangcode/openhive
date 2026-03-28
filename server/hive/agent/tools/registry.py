@@ -13,6 +13,7 @@ import structlog
 
 from hive.agent.tools.base import TOOL_REGISTRY, Tool
 from hive.db.scoped import ScopedDB
+from hive.security.skill_call_validator import SkillCallValidator
 
 if TYPE_CHECKING:
     from hive.agent.providers.base import ToolCall
@@ -59,6 +60,7 @@ class ToolRegistry:
         self.scope = scope
         self.notification = notification  # NotificationPlugin | None
         self._session_factory = session_factory
+        self._validator = SkillCallValidator()
         self._tools: dict[str, Tool] = {}
 
         for name in tool_names:
@@ -92,6 +94,35 @@ class ToolRegistry:
             tool = self._tools.get(call.name)
             if not tool:
                 results.append(self._error_result(call, f"Unknown tool: {call.name}"))
+                continue
+
+            # Security gate: validate before any hook fires
+            allowed, reject_reason = self._validator.validate(
+                self.scope, call.name, call.arguments
+            )
+            if not allowed:
+                logger.warning(
+                    "tool.blocked_by_validator",
+                    tool=call.name,
+                    agent_id=self.scope.agent_id,
+                    reason=reject_reason,
+                )
+                results.append(self._error_result(call, f"Blocked: {reject_reason}"))
+                # Write audit record for blocked call
+                if self._session_factory is not None:
+                    try:
+                        db = ScopedDB(self.scope, self._session_factory)
+                        await db.insert(
+                            "agent_changes",
+                            agent_id=self.scope.agent_id,
+                            change_type="manual",
+                            description=f"BLOCKED {call.name}: {reject_reason[:200]}",
+                            triggered_by="validator",
+                            status="rejected",
+                            diff_content=json.dumps(call.arguments, ensure_ascii=False)[:2000],
+                        )
+                    except Exception as exc:
+                        logger.warning("tool.validator_audit_failed", error=str(exc))
                 continue
 
             # Before hook
