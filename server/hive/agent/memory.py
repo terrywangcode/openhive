@@ -51,6 +51,12 @@ class MemorySystem:
             sections.append(("## Agent Identity", identity_content))
         # NOTE: budget is NOT decremented here — IDENTITY.md is outside the token budget.
 
+        # Ensure HEARTBEAT.md stub exists for Keeper projects (Keeper uses it for proactive monitoring)
+        if self.config.compact_enabled and self.project_dir.exists():
+            hb_path = self.project_dir / "HEARTBEAT.md"
+            if not hb_path.exists():
+                self._ensure_heartbeat_md(hb_path)
+
         # Layer 1: MEMORY.md (mandatory)
         memory_content = self._read_file(self.path)
         if memory_content:
@@ -307,6 +313,27 @@ class MemorySystem:
             )
         except Exception as exc:
             logger.warning("vector_store.index_failed", error=str(exc))
+
+    def _ensure_heartbeat_md(self, path: Path) -> None:
+        """Write a default HEARTBEAT.md inspection checklist if it doesn't exist.
+
+        The PM edits this file to customise proactive health checks.
+        The scheduler reads it as a prompt_file every 30 minutes.
+        """
+        stub = (
+            "# Inspection Checklist\n\n"
+            "> Keeper runs this checklist every 30 minutes automatically.\n"
+            "> Edit the items below to customise what Keeper monitors.\n\n"
+            "- [ ] Check all Scouts responded within the last hour\n"
+            "- [ ] Check `feedback_queue` for unprocessed urgent items\n"
+            "- [ ] Verify last Forager pipeline execution succeeded\n"
+            "- [ ] If anomalies found, notify PM with a brief summary\n"
+        )
+        try:
+            path.write_text(stub, encoding="utf-8")
+            logger.info("memory.heartbeat_md_created", path=str(path))
+        except OSError as exc:
+            logger.warning("memory.heartbeat_md_create_failed", path=str(path), error=str(exc))
 
     def _ensure_identity_md(self, path: Path) -> None:
         """Write a minimal IDENTITY.md stub if it does not already exist.

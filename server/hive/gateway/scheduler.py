@@ -66,6 +66,30 @@ class HiveScheduler:
         await self._load_schedules()
         logger.info("scheduler.reloaded")
 
+    def register_keeper_heartbeat(self, project_id: str, keeper_config: AgentConfig) -> None:
+        """Register a 30-minute proactive health-check job for a Keeper agent.
+
+        The job wakes Keeper with HEARTBEAT.md as its prompt, letting the PM
+        customise inspection tasks by editing the file without code changes.
+        """
+        task_config = {
+            "prompt_file": "HEARTBEAT.md",
+            "cron": "*/30 * * * *",
+        }
+        job_id = f"{project_id}:keeper:heartbeat"
+        self._scheduler.add_job(
+            self._execute_task,
+            trigger=CronTrigger.from_crontab("*/30 * * * *"),
+            args=[project_id, "heartbeat", task_config],
+            id=job_id,
+            replace_existing=True,
+        )
+        logger.info(
+            "scheduler.keeper_heartbeat_registered",
+            project_id=project_id,
+            job_id=job_id,
+        )
+
     def register_queen_heartbeat(self, queen_config: AgentConfig) -> None:
         """Register an hourly heartbeat job for the Queen platform-monitoring agent.
 
