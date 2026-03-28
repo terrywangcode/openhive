@@ -1,11 +1,37 @@
-FROM python:3.12-slim
+# ── Stage 1: dependency builder ─────────────────────────────────────────────
+# Install all Python dependencies into a virtual environment using uv.
+# This stage includes uv and build tools — none of which belong in production.
+FROM python:3.12-slim AS builder
 
 WORKDIR /app
 
-COPY pyproject.toml .
-RUN pip install --no-cache-dir -e .
+# Install uv (fast Python package manager)
+RUN pip install --no-cache-dir uv
 
-COPY . .
+# Copy only the dependency manifests first to leverage layer caching.
+# Re-running uv sync is only needed when these files change.
+COPY server/pyproject.toml server/uv.lock* ./
+
+# Sync all runtime dependencies into /app/.venv
+RUN uv sync --no-dev --no-editable
+
+# ── Stage 2: runtime ────────────────────────────────────────────────────────
+# Lean production image — no build tools, no uv, no source caches.
+FROM python:3.12-slim AS runtime
+
+WORKDIR /app
+
+# Copy the pre-built virtual environment from the builder stage
+COPY --from=builder /app/.venv /app/.venv
+
+# Copy application source
+COPY server/hive ./hive
+COPY packages ./packages
+
+# Activate the venv by prepending it to PATH
+ENV PATH="/app/.venv/bin:$PATH"
+ENV PYTHONPATH="/app"
 
 EXPOSE 8080
+
 CMD ["python", "-m", "hive.main"]
