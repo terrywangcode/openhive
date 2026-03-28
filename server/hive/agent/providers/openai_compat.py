@@ -19,7 +19,7 @@ class OpenAICompatibleProvider(LLMProvider):
     def __init__(self, model: str, api_key: str | None = None, base_url: str | None = None):
         self.model = model
         self.client = openai.AsyncOpenAI(api_key=api_key or "none", base_url=base_url)
-        self._info: dict = MODEL_REGISTRY[model]
+        self._info: dict = MODEL_REGISTRY.get(model, {})
 
     async def chat(
         self,

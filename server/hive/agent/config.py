@@ -22,6 +22,7 @@ class LLMConfig:
     model: str = "qwen3-max"
     max_tokens: int = 4096
     temperature: float = 0.3
+    provider: str | None = None  # explicit provider name; None → auto-detect from MODEL_REGISTRY
 
 
 @dataclass
