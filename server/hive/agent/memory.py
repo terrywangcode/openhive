@@ -41,6 +41,16 @@ class MemorySystem:
         budget = self.config.max_tokens
         sections: list[tuple[str, str]] = []
 
+        # Layer 0: IDENTITY.md — always loaded, never counted against budget, never compacted.
+        # Contains agent name, personality, and role — must survive compaction intact.
+        identity_path = self.project_dir / "IDENTITY.md"
+        if not identity_path.exists() and self.config.compact_enabled and self.project_dir.exists():
+            self._ensure_identity_md(identity_path)
+        identity_content = self._read_file(identity_path)
+        if identity_content:
+            sections.append(("## Agent Identity", identity_content))
+        # NOTE: budget is NOT decremented here — IDENTITY.md is outside the token budget.
+
         # Layer 1: MEMORY.md (mandatory)
         memory_content = self._read_file(self.path)
         if memory_content:
@@ -239,6 +249,27 @@ class MemorySystem:
             )
         except Exception as exc:
             logger.warning("vector_store.index_failed", error=str(exc))
+
+    def _ensure_identity_md(self, path: Path) -> None:
+        """Write a minimal IDENTITY.md stub if it does not already exist.
+
+        The PM is expected to customise this file.  We write a safe default so
+        agents always have a Layer 0 section even on a fresh project.
+        """
+        project_name = self.project_dir.name  # best guess from directory name
+        stub = (
+            f"# Agent Identity\n\n"
+            f"**Project**: {project_name}\n"
+            f"**Role**: Keeper (PM Agent)\n"
+            f"**Style**: Professional, concise, data-driven\n\n"
+            f"> Edit this file to customise the agent's name, personality, and key context.\n"
+            f"> This file is never compacted — all content here persists permanently.\n"
+        )
+        try:
+            path.write_text(stub, encoding="utf-8")
+            logger.info("memory.identity_md_created", path=str(path))
+        except OSError as exc:
+            logger.warning("memory.identity_md_create_failed", path=str(path), error=str(exc))
 
     def _read_file(self, path: Path) -> str:
         if path.exists():
