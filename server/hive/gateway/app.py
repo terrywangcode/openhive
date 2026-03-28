@@ -78,7 +78,35 @@ def create_app(
 
     @app.get("/healthz")
     async def health() -> dict:
-        return {"status": "ok"}
+        """Return platform health status.
+
+        Fields:
+          status: 'ok' always (service is responding)
+          db:     'ok' | 'error' — result of a lightweight DB probe
+          agents_active: number of agents currently in the pool
+          version: app version string
+        """
+        # DB probe
+        db_status = "ok"
+        try:
+            from sqlalchemy import text
+            async with session_factory() as _session:
+                await _session.execute(text("SELECT 1"))
+        except Exception:
+            db_status = "error"
+
+        # Agent count
+        try:
+            agents_active = len(pool.active) if hasattr(pool, "active") else 0
+        except Exception:
+            agents_active = -1
+
+        return {
+            "status": "ok",
+            "db": db_status,
+            "agents_active": agents_active,
+            "version": settings.app_version if hasattr(settings, "app_version") else "0.1.0",
+        }
 
     # --- Feishu card callback ---
 
