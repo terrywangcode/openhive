@@ -284,6 +284,17 @@ async def _handle_group(
         )
         return
 
+    # S1/S2/S3 sensitivity gate — classify before entering LLM context
+    from hive.security.message_classifier import MessageClassifier
+    _sensitivity, _text_for_scout = MessageClassifier().classify(msg.text)
+    if _sensitivity == "S3":
+        logger.warning(
+            "project_ws.s3_message_blocked",
+            chat_id=msg.chat_id,
+            preview=msg.text[:40],
+        )
+        return  # Drop silently
+
     group_config = load_group_config(group.project_id, group.chat_id, workspace=workspace)
     config = build_scout_config(group.project_id, group.chat_id, group_config, group_uuid=group.id)
     scout = await pool.get_or_create(config)
@@ -295,8 +306,8 @@ async def _handle_group(
     async def _run_scout() -> None:
         reaction_id = await feishu.add_reaction(msg.message_id)
         try:
-            logger.info("project_ws.scout_start", chat_id=msg.chat_id, message=msg.text[:50])
-            reply = await scout.run(msg.text, sender=msg.sender_name)
+            logger.info("project_ws.scout_start", chat_id=msg.chat_id, message=_text_for_scout[:50])
+            reply = await scout.run(_text_for_scout, sender=msg.sender_name)
             if reply:
                 await feishu.send_text(msg.chat_id, reply)
                 logger.info("project_ws.scout_reply_sent", chat_id=msg.chat_id, reply_length=len(reply))

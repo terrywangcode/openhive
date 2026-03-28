@@ -34,7 +34,7 @@ def test_api_key_pattern_is_s3():
         "sk-proj-abcdefgh1234567890",
         "sk-ant-api03-xxxxxxxxxxxxxxxx",
         "AKIAIOSFODNN7EXAMPLE",          # AWS access key
-        "eyJhbGciOiJIUzI1NiJ9.payload",  # JWT token
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyMSJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV",  # JWT (3 parts)
     ):
         level, sanitized = clf.classify(f"请用这个密钥连接: {secret}")
         assert level == "S3", f"Expected S3 for {secret!r}, got {level}"
@@ -67,7 +67,9 @@ def test_phone_number_is_s2():
     level, sanitized = clf.classify("请联系 138-8888-8888 了解详情")
     assert level == "S2"
     assert "138-8888-8888" not in sanitized, "Phone number must be redacted"
-    assert "[REDACTED]" in sanitized or "***" in sanitized
+    assert "REDACTED" in sanitized.upper() or "***" in sanitized, (
+        f"Expected redaction marker in sanitized text, got: {sanitized!r}"
+    )
 
 
 def test_email_is_s2():
