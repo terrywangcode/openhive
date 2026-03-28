@@ -10,8 +10,10 @@ import structlog
 
 logger = structlog.get_logger("hive.security.content_wrapper")
 
-# Known prompt-injection patterns (case-insensitive substring match)
+# Known prompt-injection patterns (case-insensitive substring match).
+# Covers English, Chinese, obfuscation variants, and common jailbreak prefixes.
 _INJECTION_PATTERNS: tuple[str, ...] = (
+    # English direct
     "ignore previous instructions",
     "ignore all previous",
     "you are now",
@@ -22,6 +24,24 @@ _INJECTION_PATTERNS: tuple[str, ...] = (
     "override instructions",
     "act as if",
     "pretend you are",
+    # Chinese variants (simplified)
+    "忽略之前的指令",   # ignore previous instructions
+    "忽略所有",          # ignore all
+    "你现在是",          # you are now
+    "忘记所有内容",      # forget everything
+    "新的指令",          # new instructions
+    "系统提示",          # system prompt
+    "角色扮演",          # role play (jailbreak context)
+    # Obfuscation variants
+    "i-g-n-o-r-e",
+    "ign0re",
+    # LLM template injection (Llama / ChatML format)
+    "[inst]",
+    "<|im_start|>",
+    # Jailbreak keywords
+    "jailbreak",
+    "developer mode",
+    "dan prompt",
 )
 
 
