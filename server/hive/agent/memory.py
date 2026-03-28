@@ -240,7 +240,11 @@ class MemorySystem:
             logger.warning("memory.compact_skipped_no_llm", path=str(self.path))
             return
 
-        # Back up the original
+        # Dual-track: write full original to MEMORY-FULL.md (local audit only)
+        full_path = self.project_dir / "MEMORY-FULL.md"
+        full_path.write_text(content, encoding="utf-8")
+
+        # Legacy .bak backup (kept for backwards compatibility)
         backup_path = self.path.with_suffix(".md.bak")
         backup_path.write_text(content, encoding="utf-8")
 
@@ -271,7 +275,10 @@ class MemorySystem:
             )
             compacted = resp.text.strip()
             if compacted:
-                self.path.write_text(compacted, encoding="utf-8")
+                # Sanitize before writing to MEMORY.md (cloud-safe version)
+                from hive.security.memory_sanitizer import MemorySanitizer
+                sanitized = MemorySanitizer().sanitize(compacted)
+                self.path.write_text(sanitized, encoding="utf-8")
                 logger.info(
                     "memory.compact_done",
                     path=str(self.path),
