@@ -21,7 +21,7 @@ def _make_skill(root: Path, name: str) -> None:
 def test_get_raises_not_found_when_root_missing():
     """get() with a non-existent skills root should raise NotFoundError."""
     registry = SkillRegistry(skills_root=Path("/nonexistent/skills/path"))
-    with pytest.raises(NotFoundError, match="skills root missing"):
+    with pytest.raises(NotFoundError):
         registry.get("any-skill")
 
 

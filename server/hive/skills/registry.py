@@ -2,6 +2,15 @@
 
 Skills are discovered from the skills/ directory at the server root.
 The registry is shared by Scout (interactive) and Forager (pipeline) callers.
+
+Version handling
+----------------
+Each SKILL.md declares a ``version`` field (semver).  Multiple directories
+may declare the same skill name with different versions — they coexist in the
+cache keyed by ``(name, version)``.
+
+``get(name)``              → returns the highest semver available ("latest")
+``get(name, version=X)``   → returns exactly that version, or NotFoundError
 """
 
 from __future__ import annotations
@@ -12,6 +21,7 @@ from pathlib import Path
 
 import structlog
 import yaml
+from packaging.version import Version
 
 from hive.errors import NotFoundError, SkillError
 
@@ -40,15 +50,22 @@ class SkillRegistry:
     """Discovers and loads skill metadata from the skills/ directory.
 
     Skills are NOT imported — they are always run as subprocesses.
+
+    The internal cache is keyed by ``(name, version)`` to support multiple
+    versions of the same skill coexisting on disk.
     """
 
     def __init__(self, skills_root: Path | None = None):
         # Default: server/skills/ (sibling of hive/)
         self._root = skills_root or (Path(__file__).parent.parent.parent / "skills")
-        self._cache: dict[str, SkillMeta] = {}
+        self._cache: dict[tuple[str, str], SkillMeta] = {}
 
-    def load_all(self) -> dict[str, SkillMeta]:
-        """Scan the skills root and load all SKILL.md files. Returns name → SkillMeta."""
+    def load_all(self) -> dict[tuple[str, str], SkillMeta]:
+        """Scan the skills root and load all SKILL.md files.
+
+        Returns:
+            Mapping of ``(name, version)`` → SkillMeta.
+        """
         self._cache.clear()
         if not self._root.exists():
             logger.warning("skills.root_missing", path=str(self._root))
@@ -57,47 +74,92 @@ class SkillRegistry:
         for skill_md in self._root.rglob("SKILL.md"):
             try:
                 meta = self._parse_skill_md(skill_md)
-                self._cache[meta.name] = meta
-                logger.debug("skills.loaded", name=meta.name, type=meta.skill_type)
+                self._cache[(meta.name, meta.version)] = meta
+                logger.debug("skills.loaded", name=meta.name, version=meta.version, type=meta.skill_type)
             except Exception as exc:
                 logger.warning("skills.load_failed", path=str(skill_md), error=str(exc))
 
         logger.info("skills.registry_loaded", count=len(self._cache))
         return self._cache
 
-    def get(self, skill_name: str) -> SkillMeta:
-        """Return SkillMeta for *skill_name*, loading from disk if not cached.
+    def get(self, skill_name: str, version: str = "latest") -> SkillMeta:
+        """Return SkillMeta for *skill_name* at *version*.
+
+        Args:
+            skill_name: Skill name as declared in SKILL.md.
+            version: Exact semver string, or ``"latest"`` (default) to resolve
+                     the highest available version.
 
         Raises:
-            NotFoundError: if the skill does not exist.
+            NotFoundError: if the skill (or requested version) is not found.
         """
-        if skill_name in self._cache:
-            return self._cache[skill_name]
+        # Populate cache lazily on first access
+        if not self._cache:
+            self._lazy_scan()
 
-        # Lazy search: find SKILL.md that declares this name
-        if not self._root.exists():
-            raise NotFoundError(f"Skill not found: {skill_name!r} (skills root missing)")
+        if version == "latest":
+            return self._resolve_latest(skill_name)
 
-        for skill_md in self._root.rglob("SKILL.md"):
-            try:
-                meta = self._parse_skill_md(skill_md)
-                self._cache[meta.name] = meta
-                if meta.name == skill_name:
-                    return meta
-            except Exception:
-                pass
+        key = (skill_name, version)
+        if key in self._cache:
+            return self._cache[key]
 
-        raise NotFoundError(f"Skill not found: {skill_name!r}")
+        # Not found in cache — do a fresh lazy scan in case new skills appeared
+        if self._root.exists():
+            for skill_md in self._root.rglob("SKILL.md"):
+                try:
+                    meta = self._parse_skill_md(skill_md)
+                    self._cache[(meta.name, meta.version)] = meta
+                    if meta.name == skill_name and meta.version == version:
+                        return meta
+                except Exception:
+                    pass
+
+        raise NotFoundError(f"Skill not found: {skill_name!r} version={version!r}")
 
     def list_names(self) -> list[str]:
-        """Return all discovered skill names (triggers a full scan if cache is empty)."""
+        """Return unique skill names (triggers a full scan if cache is empty)."""
         if not self._cache:
             self.load_all()
-        return list(self._cache.keys())
+        seen: set[str] = set()
+        result: list[str] = []
+        for name, _ver in self._cache:
+            if name not in seen:
+                seen.add(name)
+                result.append(name)
+        return result
 
     # ------------------------------------------------------------------
     # Internal
     # ------------------------------------------------------------------
+
+    def _lazy_scan(self) -> None:
+        """Scan disk without clearing existing cache entries."""
+        if not self._root.exists():
+            return
+        for skill_md in self._root.rglob("SKILL.md"):
+            try:
+                meta = self._parse_skill_md(skill_md)
+                self._cache.setdefault((meta.name, meta.version), meta)
+            except Exception:
+                pass
+
+    def _resolve_latest(self, skill_name: str) -> SkillMeta:
+        """Return the SkillMeta with the highest semver for *skill_name*."""
+        candidates = [
+            meta for (name, _ver), meta in self._cache.items()
+            if name == skill_name
+        ]
+        if not candidates:
+            raise NotFoundError(f"Skill not found: {skill_name!r}")
+
+        def _sort_key(m: SkillMeta) -> Version:
+            try:
+                return Version(m.version)
+            except Exception:
+                return Version("0.0.0")
+
+        return max(candidates, key=_sort_key)
 
     def _parse_skill_md(self, skill_md_path: Path) -> SkillMeta:
         """Parse YAML frontmatter from a SKILL.md file."""

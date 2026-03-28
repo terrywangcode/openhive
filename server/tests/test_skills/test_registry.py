@@ -30,8 +30,8 @@ def test_load_all_discovers_skills(tmp_path):
     _make_skill(tmp_path, "skill-b", skill_type="classifier")
     registry = SkillRegistry(skills_root=tmp_path)
     skills = registry.load_all()
-    assert "skill-a" in skills
-    assert "skill-b" in skills
+    assert ("skill-a", "1.0.0") in skills
+    assert ("skill-b", "1.0.0") in skills
 
 
 def test_load_all_returns_empty_for_missing_root(tmp_path):

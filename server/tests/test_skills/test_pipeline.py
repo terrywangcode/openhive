@@ -124,7 +124,7 @@ async def test_run_passes_stage_results_between_steps(tmp_path):
     m2 = _make_meta("skill-2", s2)
 
     registry = MagicMock(spec=SkillRegistry)
-    registry.get.side_effect = lambda name: {"skill-1": m1, "skill-2": m2}[name]
+    registry.get.side_effect = lambda name, **kw: {"skill-1": m1, "skill-2": m2}[name]
 
     pipeline = SkillPipeline(registry=registry)
     result = await pipeline.run(["skill-1", "skill-2"], message="test")

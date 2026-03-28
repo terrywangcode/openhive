@@ -43,6 +43,7 @@ class SkillPipeline:
         message: str,
         context: dict | None = None,
         skill_configs: dict[str, dict] | None = None,
+        skill_versions: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Run a list of skills in order.
 
@@ -51,6 +52,8 @@ class SkillPipeline:
             message: The original user message text.
             context: Ambient context dict (group_id, sender, etc.).
             skill_configs: Per-skill config overrides keyed by skill name.
+            skill_versions: Per-skill pinned version keyed by skill name.
+                            Defaults to ``"latest"`` for any skill not listed.
 
         Returns:
             Dict with ``stage_results`` (per-step output) and ``final_result``
@@ -61,10 +64,11 @@ class SkillPipeline:
         """
         ctx = context or {}
         configs = skill_configs or {}
+        versions = skill_versions or {}
         stage_results: dict[str, Any] = {}
 
         for skill_name in skill_names:
-            meta = self.registry.get(skill_name)
+            meta = self.registry.get(skill_name, version=versions.get(skill_name, "latest"))
             input_data = {
                 "message": message,
                 "context": ctx,
@@ -94,6 +98,7 @@ class SkillPipeline:
         skill_name: str,
         input_data: dict,
         scope=None,
+        version: str = "latest",
     ) -> dict[str, Any]:
         """Run a single skill directly (used by RunSkillTool).
 
@@ -101,11 +106,12 @@ class SkillPipeline:
             skill_name: Name of the skill to run.
             input_data: Raw input dict (passed directly to the script).
             scope: AgentScope (unused in MVP, reserved for sandbox checks).
+            version: Pinned version to run, defaults to ``"latest"``.
 
         Returns:
             The parsed JSON output from the skill script.
         """
-        meta = self.registry.get(skill_name)
+        meta = self.registry.get(skill_name, version=version)
         return await self._run_step(meta, input_data)
 
     async def _run_step(self, meta: SkillMeta, input_data: dict) -> dict[str, Any]:

@@ -14,16 +14,25 @@ def _scope(project_id: str = "test_proj") -> AgentScope:
     return AgentScope(project_id=project_id, agent_id=f"keeper:{project_id}")
 
 
-def _make_skill_dir(root: Path, skill_name: str, version: str = "1.0.0") -> Path:
-    """Create a minimal skill directory that SkillRegistry can parse."""
-    skill_dir = root / skill_name
-    (skill_dir / "scripts").mkdir(parents=True, exist_ok=True)
+def _make_skill_dir(tmp_path: Path, skill_name: str, version: str = "1.0.0") -> Path:
+    """Create a minimal skill directory that SkillRegistry can parse.
+
+    The skill dir is created under tmp_path (unique per test). We also ensure
+    tmp_path.parent / "skills" exists so that InstallSkillTool's skills_root
+    existence check passes (skills_root = workspace / project_id / .. / .. / skills
+    = tmp_path.parent / "skills" when workspace=tmp_path and project_id="test_proj").
+    The rglob mock then returns this skill_dir regardless of actual filesystem layout.
+    """
+    # Ensure the skills_root exists for skills_root.exists() check in execute()
+    (tmp_path.parent / "skills").mkdir(parents=True, exist_ok=True)
+    # Place actual skill dir under tmp_path (unique per test)
+    skill_dir = tmp_path / skill_name
+    skill_dir.mkdir(parents=True, exist_ok=True)
     (skill_dir / "SKILL.md").write_text(
         f"---\nname: {skill_name}\nversion: {version}\ndescription: x\n"
         f"skill_type: handler\n---\n",
         encoding="utf-8",
     )
-    (skill_dir / "scripts" / "run.py").write_text("", encoding="utf-8")
     return skill_dir
 
 
@@ -50,9 +59,8 @@ async def test_install_skill_pins_version(tmp_path):
     proj_dir = tmp_path / "test_proj"
     group_dir = _make_group_config(proj_dir, "oc_g1")
 
-    # Create skill library with SKILL.md declaring version 1.2.0
-    skills_root = tmp_path / "skills"
-    skill_dir = _make_skill_dir(skills_root / "classifiers", "intent-classifier", "1.2.0")
+    # Create skill directory under tmp_path (returned by mock rglob)
+    skill_dir = _make_skill_dir(tmp_path, "intent-classifier", "1.2.0")
 
     tool = InstallSkillTool(scope=scope, workspace=tmp_path)
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
@@ -77,8 +85,7 @@ async def test_install_skill_respects_explicit_version(tmp_path):
     proj_dir = tmp_path / "test_proj"
     group_dir = _make_group_config(proj_dir, "oc_g1")
 
-    skills_root = tmp_path / "skills"
-    skill_dir = _make_skill_dir(skills_root / "classifiers", "intent-classifier", "1.0.0")
+    skill_dir = _make_skill_dir(tmp_path, "intent-classifier", "1.0.0")
 
     tool = InstallSkillTool(scope=scope, workspace=tmp_path)
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):

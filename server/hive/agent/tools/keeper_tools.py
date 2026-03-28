@@ -46,6 +46,32 @@ def _read_yaml(path: Path) -> dict:
         return yaml.safe_load(f) or {}
 
 
+def _read_skill_version(skill_dir: Path, skill_name: str, requested: str | None) -> str:
+    """Return the version to pin for a skill install.
+
+    If *requested* is provided it is used as-is.  Otherwise, parse SKILL.md
+    from *skill_dir* and return the declared version (falls back to "1.0.0").
+    """
+    import re as _re
+    import yaml as _yaml
+    _FM = _re.compile(r"^---\s*\n(.*?)\n---", _re.DOTALL)
+    if requested:
+        return requested
+    # Check for SKILL.md directly in skill_dir (most common case)
+    skill_md = (skill_dir / "SKILL.md") if skill_dir.is_dir() else skill_dir
+    if not skill_md.exists():
+        return "1.0.0"
+    try:
+        content = skill_md.read_text(encoding="utf-8")
+        m = _FM.match(content)
+        if m:
+            data = _yaml.safe_load(m.group(1)) or {}
+            return str(data.get("version", "1.0.0"))
+    except Exception:
+        pass
+    return "1.0.0"
+
+
 def _git_commit(repo_dir: Path, message: str) -> str | None:
     """Stage all changes in *repo_dir* and commit. Returns commit hash or None."""
     try:
@@ -299,6 +325,10 @@ class InstallSkillTool(Tool):
                     "type": "string",
                     "description": "Skill name as it appears in the skills/ directory",
                 },
+                "version": {
+                    "type": "string",
+                    "description": "Skill version to pin (e.g. '1.2.0'). Omit to pin the latest available version.",
+                },
                 "config_overrides": {
                     "type": "object",
                     "description": "Optional skill configuration overrides",
@@ -311,6 +341,7 @@ class InstallSkillTool(Tool):
         self,
         group_id: str,
         skill_name: str,
+        version: str | None = None,
         config_overrides: dict | None = None,
         **_: Any,
     ) -> str:
@@ -325,8 +356,8 @@ class InstallSkillTool(Tool):
                 f"Skill '{skill_name}' not found in the skills library. Available skills: check the skills/ directory."
             )
 
-        # 2. Read SKILL.md for compatibility info
-        # (MVP: skip deep SKILL.md parsing; trust PM's intent)
+        # 2. Read SKILL.md to resolve actual version
+        resolved_version = _read_skill_version(skill_dirs[0], skill_name, version)
 
         # 3. Update groups/{group_id}/config.yaml
         group_config_path = proj_dir / "groups" / group_id / "config.yaml"
@@ -341,7 +372,9 @@ class InstallSkillTool(Tool):
         if skill_name in existing_names:
             return f"Skill '{skill_name}' is already installed in group {group_id}."
 
-        skill_entry: dict | str = {"name": skill_name, "config": config_overrides} if config_overrides else skill_name
+        skill_entry: dict = {"name": skill_name, "version": resolved_version}
+        if config_overrides:
+            skill_entry["config"] = config_overrides
         installed.append(skill_entry)
         config["installed_skills"] = installed
         _write_yaml(group_config_path, config)
@@ -382,6 +415,94 @@ class InstallSkillTool(Tool):
             skill=skill_name,
         )
         return f"Skill '{skill_name}' installed into group {group_id}. config.yaml updated."
+
+
+# ---------------------------------------------------------------------------
+# upgrade_skill
+# ---------------------------------------------------------------------------
+
+
+@register_tool
+class UpgradeSkillTool(Tool):
+    """Upgrade a Skill's pinned version in a Scout's group configuration."""
+
+    name = "upgrade_skill"
+    description = (
+        "Upgrade a Skill to a new version in a Scout's group configuration. "
+        "Updates the pinned version in config.yaml without touching the skill config."
+    )
+
+    def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self._workspace = workspace or Path("projects")
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "group_id": {
+                    "type": "string",
+                    "description": "Target group chat_id",
+                },
+                "skill_name": {
+                    "type": "string",
+                    "description": "Name of the installed skill to upgrade",
+                },
+                "target_version": {
+                    "type": "string",
+                    "description": "New semver version string (e.g. '2.0.0')",
+                },
+            },
+            "required": ["group_id", "skill_name", "target_version"],
+        }
+
+    async def execute(
+        self,
+        group_id: str,
+        skill_name: str,
+        target_version: str,
+        **_: Any,
+    ) -> str:
+        project_id = self.scope.project_id
+        proj_dir = _project_dir(project_id, self._workspace)
+
+        group_config_path = proj_dir / "groups" / group_id / "config.yaml"
+        if not group_config_path.exists():
+            return f"Group {group_id} not found. Create the Scout first with create_scout."
+
+        config = _read_yaml(group_config_path)
+        installed: list = config.get("installed_skills", [])
+
+        updated = False
+        for i, entry in enumerate(installed):
+            name = entry["name"] if isinstance(entry, dict) else entry
+            if name == skill_name:
+                if isinstance(entry, dict):
+                    entry["version"] = target_version
+                else:
+                    installed[i] = {"name": skill_name, "version": target_version}
+                updated = True
+                break
+
+        if not updated:
+            return f"Skill '{skill_name}' is not installed in group {group_id}. Install it first."
+
+        config["installed_skills"] = installed
+        _write_yaml(group_config_path, config)
+
+        _git_commit(
+            proj_dir,
+            f"feat(skill): upgrade {skill_name} to {target_version} in group {group_id}",
+        )
+
+        logger.info(
+            "keeper_tool.upgrade_skill",
+            project_id=project_id,
+            group_id=group_id,
+            skill=skill_name,
+            version=target_version,
+        )
+        return f"Skill '{skill_name}' upgraded to version {target_version} in group {group_id}."
 
 
 # ---------------------------------------------------------------------------

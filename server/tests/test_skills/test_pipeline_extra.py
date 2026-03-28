@@ -83,7 +83,7 @@ async def test_run_continues_after_non_fatal_step_error(tmp_path):
     m1 = _meta("step1", s1)
     m2 = _meta("step2", s2)
     registry = MagicMock(spec=SkillRegistry)
-    registry.get.side_effect = lambda n: {"step1": m1, "step2": m2}[n]
+    registry.get.side_effect = lambda n, **kw: {"step1": m1, "step2": m2}[n]
 
     pipeline = SkillPipeline(registry=registry)
     result = await pipeline.run(["step1", "step2"], message="hi")
@@ -108,7 +108,7 @@ async def test_run_stops_at_fatal_step_error(tmp_path):
     m1 = _meta("step1", s1)
     m2 = _meta("step2", s2)
     registry = MagicMock(spec=SkillRegistry)
-    registry.get.side_effect = lambda n: {"step1": m1, "step2": m2}[n]
+    registry.get.side_effect = lambda n, **kw: {"step1": m1, "step2": m2}[n]
 
     pipeline = SkillPipeline(registry=registry)
     result = await pipeline.run(["step1", "step2"], message="hi")
