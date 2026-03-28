@@ -187,7 +187,11 @@ class ContextManager:
                         "You are a conversation summariser. Condense the conversation below "
                         "into a concise bullet-point summary.\n"
                         "Must keep: key decisions, configuration changes, action items, user preferences.\n"
-                        "May omit: pleasantries, repeated confirmations, intermediate reasoning.\n"
+                        "Must keep: agent identity adjustments, personality or style changes requested by the user.\n"
+                        "Must keep: all opaque identifiers exactly as written — "
+                        "project IDs, group IDs, user IDs, commit hashes, file paths, URLs "
+                        "(never paraphrase or abbreviate these).\n"
+                        "May omit: pleasantries, repeated confirmations, intermediate reasoning steps.\n"
                         "Output format: bullet list, one sentence each."
                     ),
                 },

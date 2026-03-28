@@ -207,7 +207,11 @@ class MemorySystem:
                             "Compress the following MEMORY.md file into a concise bullet-point summary. "
                             "Rules:\n"
                             "- MUST keep: key decisions, user preferences, project constraints, action items\n"
-                            "- MAY drop: verbose explanations, redundant history, resolved tasks\n"
+                            "- MUST keep: agent personality traits, communication style preferences, behavioural rules\n"
+                            "- MUST keep: all identifiers exactly as written — project IDs, group IDs, user IDs, "
+                            "URLs, file paths, commit hashes (never paraphrase or abbreviate these)\n"
+                            "- MUST keep: customer-specific context (company name, team structure, reporting preferences)\n"
+                            "- MAY drop: verbose explanations, redundant history, resolved tasks, intermediate reasoning\n"
                             "- Output: valid Markdown with clear section headers\n"
                             "- Target length: under half the original"
                         ),
