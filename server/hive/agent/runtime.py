@@ -76,6 +76,7 @@ class HiveAgent:
         )
         self.db = ScopedDB(self.scope, session_factory)
         self._last_active = time.time()
+        self._session_messages: list[dict] = []  # accumulated across run() calls; used by save_on_release
 
     async def run(self, input_msg: str, sender: str | None = None) -> str:
         """Core agent loop shared by all roles.
@@ -199,6 +200,8 @@ class HiveAgent:
         # Phase 3: Post-Processing
         if resp is not None:
             await self.memory.maybe_save(input_msg, resp, messages)
+            # Accumulate messages for save_on_release() at pool eviction time
+            self._session_messages.extend(messages[-10:])  # keep recent 10 per run
             duration_ms = int((time.time() - session_start) * 1000)
             await self._report_metrics(total_usage, llm_calls, tool_calls, duration_ms)
             return resp.text

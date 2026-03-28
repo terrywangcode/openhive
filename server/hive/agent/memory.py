@@ -150,12 +150,59 @@ class MemorySystem:
 
         await asyncio.to_thread(_append)
 
-    async def save_on_release(self) -> None:
-        """Called by AgentPool before releasing an agent. Ensures memory is flushed.
+    async def save_on_release(self, recent_messages: list[dict] | None = None) -> None:
+        """Extract durable facts from the last session before the agent is released.
 
-        MVP: date logs are already written in maybe_save; nothing extra needed.
-        Phase 2: trigger MEMORY.md long-term fact extraction here.
+        Called by LocalAgentPool just before evicting an idle agent.  Any facts
+        learned during the session that were NOT already written to MEMORY.md
+        or date logs are preserved here so they survive the next cold-start.
+
+        Args:
+            recent_messages: Last N messages from the agent's run() session.
+                Skip extraction when None or fewer than 3 messages.
         """
+        if not recent_messages or len(recent_messages) < 3:
+            return
+        if self._llm_client is None:
+            return
+
+        conversation_text = "\n".join(
+            f"[{m['role']}] {str(m.get('content', ''))[:400]}"
+            for m in recent_messages[-20:]
+            if m.get("content")
+        )
+        try:
+            resp = await self._llm_client.chat(
+                [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a memory extraction assistant. "
+                            "Review this conversation and extract DURABLE FACTS that should "
+                            "persist across sessions:\n"
+                            "- Customer preferences and behavioural rules\n"
+                            "- Decisions made and their rationale\n"
+                            "- Deadlines, schedules, recurring patterns\n"
+                            "- Configuration changes\n\n"
+                            "Do NOT include: greetings, debugging steps, transient status.\n"
+                            "Output: bullet-point list. Reply exactly 'NONE' if nothing is worth preserving."
+                        ),
+                    },
+                    {"role": "user", "content": conversation_text},
+                ]
+            )
+            text = resp.text.strip()
+            if text.upper() == "NONE" or not text:
+                return
+
+            today_log = self.project_dir / "memory" / f"{date.today().isoformat()}.md"
+            today_log.parent.mkdir(parents=True, exist_ok=True)
+            with today_log.open("a", encoding="utf-8") as f:
+                f.write(f"\n<!-- save_on_release -->\n{text}\n")
+
+            logger.info("memory.save_on_release_done", log=str(today_log))
+        except Exception as exc:
+            logger.warning("memory.save_on_release_failed", error=str(exc))
 
     async def maybe_compact(self) -> bool:
         """Keeper only: compact MEMORY.md if it exceeds the token threshold.

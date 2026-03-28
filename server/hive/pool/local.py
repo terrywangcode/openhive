@@ -98,7 +98,9 @@ class LocalAgentPool(AgentPool):
                 return
 
             try:
-                await agent.memory.save_on_release()
+                await agent.memory.save_on_release(
+                    recent_messages=getattr(agent, "_session_messages", None)
+                )
             except Exception as exc:
                 logger.error(
                     "pool.release_memory_error", agent_id=agent_id, error=str(exc)
