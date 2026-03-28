@@ -40,6 +40,7 @@ class Project(Base):
     config_path = Column(Text, nullable=False)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    deleted_at = Column(DateTime, nullable=True, default=None)  # NULL = active
 
 
 # ---------------------------------------------------------------------------
@@ -78,6 +79,7 @@ class Agent(Base):
     status = Column(String(20), nullable=False, default="active")
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    deleted_at = Column(DateTime, nullable=True, default=None)  # NULL = active
 
     __table_args__ = (
         Index("idx_agents_project", "project_id"),
@@ -102,6 +104,7 @@ class Group(Base):
     im_platform = Column(String(20), nullable=False, default="feishu")
     config_path = Column(Text, nullable=False)
     created_at = Column(DateTime, server_default=func.now())
+    deleted_at = Column(DateTime, nullable=True, default=None)  # NULL = active
 
     __table_args__ = (
         Index("idx_groups_project", "project_id"),
@@ -158,6 +161,7 @@ class FeedbackQueue(Base):
     processed = Column(Boolean, default=False)
     processed_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, server_default=func.now())
+    deleted_at = Column(DateTime, nullable=True, default=None)  # NULL = active
 
     __table_args__ = (
         Index("idx_feedback_project_processed", "project_id", "processed"),

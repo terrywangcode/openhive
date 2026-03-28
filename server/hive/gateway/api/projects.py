@@ -910,9 +910,12 @@ async def delete_scout(
     )
     agent = agent_result.scalars().first()
 
+    # Soft delete: set deleted_at instead of hard delete to preserve audit trail
+    from datetime import datetime, UTC
+    now = datetime.now(UTC)
     if agent:
-        await session.delete(agent)
-    await session.delete(group)
+        agent.deleted_at = now
+    group.deleted_at = now
     await session.commit()
     logger.info("scout.deleted", project_id=project_id, chat_id=chat_id)
 

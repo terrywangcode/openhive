@@ -49,6 +49,9 @@ _PROJECT_SCOPED = {"agents", "groups", "scout_tasks", "feedback_queue", "agent_c
 # Tables that are additionally scoped by group_id (Scout-level isolation)
 _GROUP_SCOPED = {"scout_tasks", "feedback_queue"}
 
+# Tables with soft-delete support (deleted_at column; query() auto-filters active rows)
+_SOFT_DELETE_TABLES = {"projects", "agents", "groups", "feedback_queue"}
+
 
 class ScopedDB:
     """Scope-enforced async database operations.
@@ -91,6 +94,10 @@ class ScopedDB:
         stmt = select(model)
         for col, val in scoped_filters.items():
             stmt = stmt.where(getattr(model, col) == val)
+
+        # Soft-delete filter: exclude rows where deleted_at IS NOT NULL
+        if table in _SOFT_DELETE_TABLES and hasattr(model, "deleted_at"):
+            stmt = stmt.where(model.deleted_at.is_(None))
 
         async with self._get_session() as session:
             result = await session.execute(stmt)
@@ -159,6 +166,39 @@ class ScopedDB:
             for col, val in data.items():
                 setattr(row, col, val)
             await session.commit()
+
+    async def delete(self, table: str, row_id: Any) -> None:
+        """Soft-delete a row by setting ``deleted_at = now()``.
+
+        For tables in ``_SOFT_DELETE_TABLES`` this is a soft delete (sets
+        ``deleted_at``).  For all other tables it raises NotImplementedError.
+        Scope enforcement still applies — the row must belong to this agent's scope.
+        """
+        from datetime import datetime, UTC
+
+        if table not in _SOFT_DELETE_TABLES:
+            raise NotImplementedError(
+                f"Soft delete is not enabled for table {table!r}. "
+                f"Supported: {sorted(_SOFT_DELETE_TABLES)}"
+            )
+
+        model = self._resolve_model(table)
+        scoped_filters = self._apply_scope(table, {"id": row_id})
+
+        stmt = select(model)
+        for col, val in scoped_filters.items():
+            stmt = stmt.where(getattr(model, col) == val)
+
+        async with self._get_session() as session:
+            result = await session.execute(stmt)
+            row = result.scalars().first()
+            if row is None:
+                raise NotFoundError(
+                    f"Row id={row_id!r} not found in {table!r} within scope {self.scope!r}"
+                )
+            row.deleted_at = datetime.now(UTC)
+            await session.commit()
+            logger.info("db.soft_deleted", table=table, row_id=row_id)
 
     async def get_by_id(self, table: str, row_id: Any) -> dict | None:
         """Fetch a single row by primary key, returning None if out of scope or absent."""
