@@ -35,3 +35,12 @@ class SkillError(HiveError):
 
 class PoolError(HiveError):
     """Agent pool error (capacity limit, lifecycle error, etc.)."""
+
+
+class CredentialUnavailableError(HiveError):
+    """Credential resolution failed — API key env var missing or proxy unreachable.
+
+    Raised by LocalAgentPool.get_or_create() when CredentialProxy cannot resolve
+    the LLM API key.  Callers (router, project_ws) must catch this and surface
+    a user-readable message rather than silently creating a broken agent.
+    """

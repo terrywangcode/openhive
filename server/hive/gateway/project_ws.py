@@ -200,10 +200,20 @@ async def _handle_private(
     """Route a private message to the Keeper for the channel's project."""
     from hive.agent.config import build_keeper_config
     from hive.config import load_project_config
+    from hive.errors import CredentialUnavailableError
 
     project_config = load_project_config(project_id, workspace=workspace)
     config = build_keeper_config(project_id, project_config)
-    keeper = await pool.get_or_create(config)
+    try:
+        keeper = await pool.get_or_create(config)
+    except CredentialUnavailableError as exc:
+        logger.error("project_ws.keeper_credential_error", project_id=project_id, error=str(exc))
+        await feishu.send_text(
+            msg.chat_id,
+            "Keeper is currently unavailable: the LLM API key is not configured. "
+            "Please ask the platform administrator to check the server environment.",
+        )
+        return
 
     async def _run_and_reply() -> None:
         reaction_id = await feishu.add_reaction(msg.message_id)

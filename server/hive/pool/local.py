@@ -14,7 +14,7 @@ import structlog
 
 from hive.agent.config import AgentConfig
 from hive.agent.runtime import HiveAgent
-from hive.errors import PoolError
+from hive.errors import CredentialUnavailableError, PoolError
 from hive.pool.base import AgentPool
 
 if TYPE_CHECKING:
@@ -68,8 +68,11 @@ class LocalAgentPool(AgentPool):
                 env_key = f"{_PROVIDER_ENV_MAP.get(provider, 'ANTHROPIC')}_API_KEY"
                 try:
                     api_key = self._credential_proxy.resolve_sync(env_key)
-                except Exception:
-                    pass  # fall back to None → provider reads from env directly
+                except Exception as exc:
+                    raise CredentialUnavailableError(
+                        f"Cannot resolve LLM API key {env_key!r} for agent "
+                        f"{config.agent_id!r}: {exc}"
+                    ) from exc
 
             agent = HiveAgent(
                 config,

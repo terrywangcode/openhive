@@ -121,7 +121,9 @@ async def test_router_keeper_sends_user_message_on_credential_error():
     msg.chat_id = "p2p_chat"
     msg.text = "hello"
     msg.sender_name = "PM"
+    msg.sender_id = "ou_pm1"
     msg.message_id = "msg_fc"
+    msg.is_private = True
 
     with (
         patch("hive.gateway.router.queries.get_project_by_pm_user", AsyncMock(return_value=mock_project)),

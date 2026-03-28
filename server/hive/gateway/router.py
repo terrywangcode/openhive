@@ -21,6 +21,7 @@ import structlog
 from hive.agent.config import build_keeper_config, build_scout_config
 from hive.config import load_group_config, load_project_config
 from hive.db import queries
+from hive.errors import CredentialUnavailableError
 
 if TYPE_CHECKING:
     from hive.gateway.auth import AuthChecker
@@ -108,7 +109,16 @@ async def _route_private(
         # Bound to a project → route to Keeper
         project_config = load_project_config(project.id, workspace=workspace)
         config = build_keeper_config(project.id, project_config)
-        keeper = await pool.get_or_create(config)
+        try:
+            keeper = await pool.get_or_create(config)
+        except CredentialUnavailableError as exc:
+            logger.error("router.keeper_credential_error", project_id=project.id, error=str(exc))
+            await feishu.send_text(
+                msg.chat_id,
+                "Keeper is currently unavailable: the LLM API key is not configured. "
+                "Please ask the platform administrator to check the server environment.",
+            )
+            return
 
         async def _run_keeper() -> None:
             try:
