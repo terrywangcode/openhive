@@ -31,6 +31,8 @@ class ContextManager:
         self.llm = llm_client
         # Reserve 15 % for output tokens, then apply safety margin for estimation errors
         self.max_input_tokens: int = int(llm_client.context_window * 0.85 / SAFETY_MARGIN)
+        # Track whether flush has already run in the current compaction cycle
+        self._flush_done_for_current_compaction: bool = False
 
     def fit_messages(self, system_prompt: str, messages: list[dict]) -> list[dict]:
         """Trim ``messages`` so that system_prompt + messages fit within budget.
@@ -73,10 +75,17 @@ class ContextManager:
         system_prompt: str,
         messages: list[dict],
         threshold: float = 0.75,
+        memory_system=None,
     ) -> list[dict]:
         """Summarise the oldest 60 % of messages when token usage exceeds ``threshold``.
 
         Called inside the agent loop after each tool round to avoid mid-conversation overflow.
+
+        Args:
+            memory_system: Optional MemorySystem instance.  When provided, a memory
+                flush is performed once per compaction cycle before summarisation —
+                extracting durable facts to memory/YYYY-MM-DD.md so they survive
+                the lossy compaction step.
         """
         total = self.llm.count_tokens(
             [{"role": "system", "content": system_prompt}] + messages
@@ -84,6 +93,8 @@ class ContextManager:
         usage_ratio = total / self.max_input_tokens
 
         if usage_ratio < threshold:
+            # Usage is back under threshold — a new compaction cycle can start.
+            self._flush_done_for_current_compaction = False
             return messages
 
         split_point = max(int(len(messages) * 0.6), 2)
@@ -97,12 +108,69 @@ class ContextManager:
             recent_count=len(recent_messages),
         )
 
+        # Memory flush: extract durable facts before the lossy summarisation step.
+        # Runs at most once per compaction cycle so we don't hammer the LLM.
+        if memory_system is not None and not self._flush_done_for_current_compaction:
+            await self._memory_flush(messages, memory_system)
+            self._flush_done_for_current_compaction = True
+
         summary = await self._summarize(old_messages)
+        # _flush_done_for_current_compaction stays True until ratio drops below threshold
 
         return [
             {"role": "user", "content": f"[Conversation history summary]\n{summary}"},
             {"role": "assistant", "content": "Understood, I have reviewed the prior conversation."},
         ] + recent_messages
+
+    async def _memory_flush(self, messages: list[dict], memory_system) -> None:
+        """Extract durable facts from messages and append to today's memory log.
+
+        Runs a single cheap LLM call before compaction. Any one-time critical
+        information (deadlines, preferences, config decisions) is written to
+        memory/YYYY-MM-DD.md so it survives the lossy summarisation step.
+
+        Silently skips when the memory_system has no LLM client.
+        """
+        from datetime import date
+
+        if not hasattr(memory_system, "_llm_client") or memory_system._llm_client is None:
+            logger.debug("context.flush_skipped_no_llm")
+            return
+
+        conversation_text = "\n".join(
+            f"[{m['role']}] {str(m.get('content', ''))[:400]}"
+            for m in messages
+            if m.get("content")
+        )
+        try:
+            resp = await memory_system._llm_client.chat(
+                [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a memory extraction assistant. "
+                            "Context is about to be compressed. Review ALL messages below and "
+                            "extract any critical facts worth preserving: key decisions, deadlines, "
+                            "customer preferences, configuration choices, action items. "
+                            "Output: bullet list, one sentence each. "
+                            "Reply with exactly '<NOTHING>' if nothing is worth preserving."
+                        ),
+                    },
+                    {"role": "user", "content": conversation_text},
+                ]
+            )
+            text = resp.text.strip()
+            if "<NOTHING>" in text:
+                return
+
+            today_log = memory_system.project_dir / "memory" / f"{date.today().isoformat()}.md"
+            today_log.parent.mkdir(parents=True, exist_ok=True)
+            with today_log.open("a", encoding="utf-8") as f:
+                f.write(f"\n<!-- flush before compaction -->\n{text}\n")
+
+            logger.info("context.memory_flushed", log=str(today_log))
+        except Exception as exc:
+            logger.warning("context.flush_failed", error=str(exc))
 
     async def _summarize(self, messages: list[dict]) -> str:
         """Ask the LLM to produce a compact summary of ``messages``."""
