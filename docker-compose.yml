@@ -33,5 +33,28 @@ services:
     environment:
       HIVE_WORKSPACE: /data
 
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_HOST: postgres
+      DB_NAME: hive
+      DB_USER: hive
+      HIVE_PROJECTS_DIR: /data/projects
+      HIVE_BACKUP_DIR: /backups
+    volumes:
+      - ./scripts/backup.sh:/scripts/backup.sh:ro
+      - ./server/projects:/data/projects:ro
+      - backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Run daily at 02:15 (off-peak)
+    entrypoint: >
+      sh -c "echo '15 2 * * * /scripts/backup.sh >> /var/log/hive-backup.log 2>&1'
+             | crontab - && crond -f"
+
 volumes:
   pgdata:
+  backups:

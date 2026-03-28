@@ -177,7 +177,24 @@ executions (create Scout, install skill, deploy forager, update config) with exp
 
 ---
 
-## 9. Feishu Webhook Setup
+## 9. Backup
+
+The `docker-compose.yml` includes a `backup` service that runs `scripts/backup.sh` daily at **02:15**. It backs up:
+- PostgreSQL database (`pg_dump → gzip`)
+- `projects/` directory (MEMORY.md, config.yaml, date logs, registries)
+
+Backups are written to the `backups` Docker volume (or `$HIVE_BACKUP_DIR` on the host).
+
+To run a one-off backup manually:
+```bash
+DB_PASSWORD=<your_password> ./scripts/backup.sh /path/to/backup/dir
+```
+
+Retention: last 7 days of each type. Older files are deleted automatically.
+
+---
+
+## 10. Feishu Webhook Setup
 
 1. In Feishu Open Platform, set the **Event Subscription** URL to:
    `https://your-domain.com/webhook/feishu`
