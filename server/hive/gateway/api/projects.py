@@ -421,6 +421,47 @@ async def get_project_changes(
     ]
 
 
+@router.get("/{project_id}/changes/{change_id}", response_model=ChangeRecord)
+async def get_project_change_detail(
+    project_id: str,
+    change_id: int,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Get a single change record by ID, including full diff_content."""
+    user_id = current_user["user_id"]
+    role = current_user["role"]
+
+    result = await session.execute(select(Project).where(Project.id == project_id))
+    project = result.scalars().first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if role != "admin" and project.pm_user_id != user_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    ch_result = await session.execute(
+        select(AgentChange).where(
+            AgentChange.id == change_id,
+            AgentChange.project_id == project_id,
+        )
+    )
+    change = ch_result.scalars().first()
+    if not change:
+        raise HTTPException(status_code=404, detail="Change not found")
+
+    return ChangeRecord(
+        change_id=str(change.id),
+        project_id=change.project_id,
+        change_type=change.change_type,
+        description=change.description or "",
+        triggered_by=change.triggered_by or "system",
+        status=change.status or "applied",
+        diff_content=change.diff_content,
+        created_at=change.created_at,
+        applied_at=None,
+    )
+
+
 @router.get("/{project_id}/feedback", response_model=list[FeedbackRecord])
 async def get_project_feedback(
     project_id: str,

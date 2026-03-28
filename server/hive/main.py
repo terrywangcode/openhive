@@ -263,8 +263,22 @@ async def _lifespan(app: FastAPI):
     await pool.start_idle_cleanup()
     try:
         await scheduler.start()
-        from hive.agent.config import build_queen_config
+        from hive.agent.config import build_queen_config, build_keeper_config
         scheduler.register_queen_heartbeat(build_queen_config())
+        # Register a 30-min HEARTBEAT.md inspection job for every active project
+        async with session_factory() as _sess:
+            _projects = await queries.list_active_projects(_sess)
+        for _proj in _projects:
+            try:
+                _proj_config = load_project_config(_proj.id, workspace=workspace)
+                _keeper_cfg = build_keeper_config(_proj.id, _proj_config)
+                scheduler.register_keeper_heartbeat(_proj.id, _keeper_cfg)
+            except Exception as _exc:
+                logger.warning(
+                    "main.keeper_heartbeat_register_failed",
+                    project_id=_proj.id,
+                    error=str(_exc),
+                )
     except Exception as exc:
         logger.warning("main.scheduler_start_failed", error=str(exc))
 
