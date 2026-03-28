@@ -7,6 +7,7 @@ the PM-transparency pattern from HiClaw: critical operations auto-notify the PM.
 from __future__ import annotations
 
 import json
+import time
 from typing import TYPE_CHECKING
 
 import structlog
@@ -131,7 +132,8 @@ class ToolRegistry:
                 results.append(self._error_result(call, blocked))
                 continue
 
-            # Execute
+            # Execute (timed for metrics)
+            _t_start = time.monotonic()
             try:
                 output = await tool.execute(**call.arguments)
                 result: dict = {
@@ -142,11 +144,12 @@ class ToolRegistry:
             except Exception as exc:
                 logger.error("tool.execute_error", tool=call.name, error=str(exc))
                 result = self._error_result(call, f"Tool execution failed: {exc}")
+            _duration_ms = int((time.monotonic() - _t_start) * 1000)
 
             results.append(result)
 
-            # After hook
-            await self._after_tool_call(call, result)
+            # After hook (passes measured duration for metrics)
+            await self._after_tool_call(call, result, duration_ms=_duration_ms)
 
         return results
 
@@ -163,13 +166,31 @@ class ToolRegistry:
                 logger.warning("tool.notify_pm_failed", tool=call.name, error=str(exc))
         return None
 
-    async def _after_tool_call(self, call: ToolCall, result: dict) -> None:
-        """Post-execution hook. Sends PM notification and writes audit record for critical tools."""
+    async def _after_tool_call(self, call: ToolCall, result: dict, duration_ms: int = 0) -> None:
+        """Post-execution hook. Records tool metrics; sends PM notification and writes audit record for critical tools."""
+        is_error = result.get("is_error", False)
+
+        # Always write per-tool latency metric
+        if self._session_factory is not None:
+            try:
+                db = ScopedDB(self.scope, self._session_factory)
+                await db.insert(
+                    "agent_metrics",
+                    agent_id=self.scope.agent_id,
+                    metric_type="tool",
+                    value={
+                        "tool": call.name,
+                        "duration_ms": duration_ms,
+                        "success": not is_error,
+                    },
+                )
+            except Exception as exc:
+                logger.warning("tool.metrics_write_failed", tool=call.name, error=str(exc))
+
         if call.name not in self.NOTIFY_PM_TOOLS:
             return
 
         content = str(result.get("content", ""))[:200]
-        is_error = result.get("is_error", False)
         status = "Failed" if is_error else "Done"
 
         if self.notification:

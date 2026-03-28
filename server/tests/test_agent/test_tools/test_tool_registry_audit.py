@@ -71,12 +71,14 @@ async def test_after_tool_call_writes_agent_changes_for_notify_pm_tools():
 
         await registry._after_tool_call(call, result)
 
-    mock_db_instance.insert.assert_awaited_once()
-    call_args = mock_db_instance.insert.call_args
-    assert call_args.args[0] == "agent_changes", (
-        f"Expected insert into 'agent_changes', got {call_args.args[0]!r}"
+    # _after_tool_call now writes: agent_metrics (always) + agent_changes (NOTIFY_PM_TOOLS only)
+    all_calls = mock_db_instance.insert.call_args_list
+    tables_written = [c.args[0] for c in all_calls]
+    assert "agent_changes" in tables_written, (
+        f"Expected insert into 'agent_changes', got: {tables_written}"
     )
-    kwargs = call_args.kwargs
+    changes_call = next(c for c in all_calls if c.args[0] == "agent_changes")
+    kwargs = changes_call.kwargs
     assert kwargs.get("triggered_by") == "keeper"
     assert "create_scout" in kwargs.get("description", "")
 
@@ -98,7 +100,11 @@ async def test_after_tool_call_skips_audit_for_non_notify_tools():
 
         await registry._after_tool_call(call, result)
 
-    mock_db_instance.insert.assert_not_awaited()
+    # Non-NOTIFY_PM tool: agent_metrics IS written (latency), agent_changes is NOT
+    tables_written = [c.args[0] for c in mock_db_instance.insert.call_args_list]
+    assert "agent_changes" not in tables_written, (
+        f"agent_changes must NOT be written for non-NOTIFY_PM tools, got: {tables_written}"
+    )
 
 
 @pytest.mark.asyncio
