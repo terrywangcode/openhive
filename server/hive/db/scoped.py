@@ -16,6 +16,7 @@ from hive.agent.scope import AgentScope
 from hive.db.models import (
     Agent,
     AgentChange,
+    AgentCheckpoint,
     AgentMetric,
     FeedbackQueue,
     Group,
@@ -37,6 +38,7 @@ _TABLE_MAP: dict[str, Any] = {
     "feedback_queue": FeedbackQueue,
     "agent_changes": AgentChange,
     "agent_metrics": AgentMetric,
+    "agent_checkpoints": AgentCheckpoint,
     "platform_authorized_users": PlatformAuthorizedUser,
     "invite_codes": InviteCode,
 }
@@ -113,6 +115,30 @@ class ScopedDB:
             await session.commit()
             await session.refresh(row)
             return row.__dict__
+
+    async def upsert(self, table: str, pk_col: str = "agent_id", **data) -> None:
+        """INSERT or UPDATE a row using PostgreSQL ON CONFLICT DO UPDATE.
+
+        Intended for checkpoint-style tables (e.g. agent_checkpoints) that use
+        agent_id as the primary key and need idempotent upserts.
+
+        Args:
+            table:  ORM table name.
+            pk_col: Column name of the primary key (default: "agent_id").
+            **data: Column values to write.
+        """
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+        model = self._resolve_model(table)
+        async with self._get_session() as session:
+            stmt = pg_insert(model).values(**data)
+            update_cols = {k: v for k, v in data.items() if k != pk_col}
+            stmt = stmt.on_conflict_do_update(
+                index_elements=[pk_col],
+                set_=update_cols,
+            )
+            await session.execute(stmt)
+            await session.commit()
 
     async def update_one(self, table: str, row_id: Any, **data) -> None:
         """UPDATE a single row identified by *row_id*, enforcing scope ownership."""

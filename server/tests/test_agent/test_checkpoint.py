@@ -93,12 +93,18 @@ async def test_runtime_saves_checkpoint_after_tool_cycle(tmp_path):
     async def _fake_upsert(table: str, **kwargs):
         upsert_calls.append({"table": table, **kwargs})
 
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def fake_sf():
+        yield AsyncMock()
+
     with patch("hive.agent.llm.create_provider", return_value=MagicMock(
         context_window=200_000,
         count_tokens=MagicMock(return_value=0),
         chat=AsyncMock(side_effect=[resp_with_tool, resp_final]),
     )):
-        agent = HiveAgent(config)
+        agent = HiveAgent(config, session_factory=fake_sf)
         agent.tools = mock_tools
         agent.db.upsert = _fake_upsert
         await agent.run("hello", sender="Test")

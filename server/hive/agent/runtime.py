@@ -176,6 +176,9 @@ class HiveAgent:
                 system_prompt, messages, memory_system=self.memory
             )
 
+            # Checkpoint: persist last 20 messages for crash recovery (best-effort)
+            await self._save_checkpoint(messages)
+
         else:
             logger.warning(
                 "agent.max_turns_reached",
@@ -213,6 +216,25 @@ class HiveAgent:
     # -------------------------------------------------------------------------
     # Helpers
     # -------------------------------------------------------------------------
+
+    async def _save_checkpoint(self, messages: list[dict]) -> None:
+        """Persist the last 20 messages to agent_checkpoints for crash recovery.
+
+        Best-effort: never raises; failures are logged as warnings.
+        """
+        if self.db._session_factory is None:
+            return
+        try:
+            memory_snapshot = self.memory._read_file(self.memory.path)
+            await self.db.upsert(
+                "agent_checkpoints",
+                pk_col="agent_id",
+                agent_id=self.config.agent_id,
+                conversation_jsonb=messages[-20:],
+                memory_md_snapshot=memory_snapshot[:50_000],  # cap at 50 KB
+            )
+        except Exception as exc:
+            logger.warning("agent.checkpoint_save_failed", agent_id=self.config.agent_id, error=str(exc))
 
     def _init_messages(self, input_msg: str, sender: str | None) -> list[dict]:
         user_content = f"[From: {sender}] {input_msg}" if sender else input_msg

@@ -189,6 +189,19 @@ class AgentChange(Base):
 
 
 # ---------------------------------------------------------------------------
+# agent_checkpoints — crash recovery state (last N conversation turns)
+# ---------------------------------------------------------------------------
+
+class AgentCheckpoint(Base):
+    __tablename__ = "agent_checkpoints"
+
+    agent_id = Column(String(128), primary_key=True)       # same as agents.id
+    conversation_jsonb = Column(JSONB, nullable=False, default=list)  # last 20 messages
+    memory_md_snapshot = Column(Text, nullable=True)        # MEMORY.md at checkpoint time
+    saved_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+# ---------------------------------------------------------------------------
 # agent_metrics — heartbeat + performance data (Phase 2: Queen reads these)
 # ---------------------------------------------------------------------------
 

@@ -80,6 +80,15 @@ class LocalAgentPool(AgentPool):
                 session_factory=self._session_factory,
                 pool=self,
             )
+            # Restore checkpoint if one exists (best-effort; never raises)
+            checkpoint = await self._load_checkpoint(config.agent_id)
+            if checkpoint:
+                agent._checkpoint_messages = checkpoint.get("conversation_jsonb", [])
+                logger.info(
+                    "pool.checkpoint_restored",
+                    agent_id=config.agent_id,
+                    turns=len(agent._checkpoint_messages),
+                )
             self.active[config.agent_id] = agent
 
             # Register credential permissions
@@ -164,6 +173,36 @@ class LocalAgentPool(AgentPool):
                     "Try again later."
                 )
             await asyncio.sleep(0.5)
+
+    # ------------------------------------------------------------------
+    # Checkpoint helpers
+    # ------------------------------------------------------------------
+
+    async def _load_checkpoint(self, agent_id: str) -> dict | None:
+        """Return the most recent checkpoint dict for *agent_id*, or None.
+
+        Best-effort: returns None on any error so agent creation is never blocked.
+        """
+        if self._session_factory is None:
+            return None
+        try:
+            from sqlalchemy import select
+            from hive.db.models import AgentCheckpoint
+
+            async with self._session_factory() as session:
+                result = await session.execute(
+                    select(AgentCheckpoint).where(AgentCheckpoint.agent_id == agent_id)
+                )
+                row = result.scalars().first()
+                if row is None:
+                    return None
+                return {
+                    "conversation_jsonb": row.conversation_jsonb or [],
+                    "memory_md_snapshot": row.memory_md_snapshot,
+                }
+        except Exception as exc:
+            logger.warning("pool.checkpoint_load_failed", agent_id=agent_id, error=str(exc))
+            return None
 
     # ------------------------------------------------------------------
     # Credential permission helpers
