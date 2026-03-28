@@ -7,6 +7,7 @@ trigger_intent: "query"
 compatible_group_types:
   - internal
   - client
+network_access: true
 config_schema:
   allowed_queries:
     type: list

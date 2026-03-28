@@ -33,6 +33,7 @@ class SkillMeta:
     config_schema: dict = field(default_factory=dict)
     compatible_group_types: list[str] = field(default_factory=lambda: ["internal", "client"])
     trigger_intent: str = "*"
+    network_access: bool = False              # True → skip unshare --net isolation
 
 
 class SkillRegistry:
@@ -121,4 +122,5 @@ class SkillRegistry:
             config_schema=data.get("config_schema", {}),
             compatible_group_types=data.get("compatible_group_types", ["internal", "client"]),
             trigger_intent=data.get("trigger_intent", "*"),
+            network_access=bool(data.get("network_access", False)),
         )

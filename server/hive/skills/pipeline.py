@@ -113,12 +113,20 @@ class SkillPipeline:
 
         Returns the parsed JSON result, or an error dict on failure.
         """
+        import sys as _sys
+
         input_json = json.dumps(input_data, ensure_ascii=False)
+
+        # Network isolation: wrap with unshare --net on Linux for skills that
+        # declare network_access=False (the safe default).  No-op on macOS/CI
+        # because unshare is Linux-only.
+        base_cmd = ["python3", str(meta.script_path)]
+        if _sys.platform == "linux" and not meta.network_access:
+            base_cmd = ["unshare", "--net", "--"] + base_cmd
 
         try:
             proc = await asyncio.create_subprocess_exec(
-                "python3",
-                str(meta.script_path),
+                *base_cmd,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
