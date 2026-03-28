@@ -109,9 +109,17 @@ export default function ProjectDetailPage() {
       </section>
 
       {/* Scouts */}
-      {project.scouts.length > 0 && (
-        <section>
-          <h2 className="text-lg font-semibold text-gray-900 mb-3">Scouts</h2>
+      <section>
+        <h2 className="text-lg font-semibold text-gray-900 mb-3">Scouts</h2>
+        {project.scouts.length === 0 ? (
+          <div className="bg-white border rounded-lg p-8 text-center">
+            <div className="text-3xl mb-3">🤖</div>
+            <p className="text-gray-600 font-medium mb-1">No Scouts yet</p>
+            <p className="text-gray-400 text-sm">
+              Ask Keeper to create a Scout: &ldquo;Create a Scout for group [chat_id]&rdquo;
+            </p>
+          </div>
+        ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm bg-white border rounded-lg overflow-hidden">
               <thead className="bg-gray-50 border-b">
@@ -129,8 +137,8 @@ export default function ProjectDetailPage() {
               </tbody>
             </table>
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
       {/* Trend Chart */}
       <section className="bg-white border rounded-lg p-6">
@@ -158,21 +166,27 @@ export default function ProjectDetailPage() {
       )}
 
       {/* Pending Feedback */}
-      {feedback && feedback.length > 0 && (
-        <section>
-          <h2 className="text-lg font-semibold text-gray-900 mb-3">
-            Pending Feedback
+      <section>
+        <h2 className="text-lg font-semibold text-gray-900 mb-3">
+          Pending Feedback
+          {feedback && feedback.length > 0 && (
             <span className="ml-2 text-sm font-normal text-gray-500">
               ({feedback.length})
             </span>
-          </h2>
+          )}
+        </h2>
+        {!feedback || feedback.length === 0 ? (
+          <div className="bg-white border rounded-lg p-8 text-center">
+            <p className="text-gray-400 text-sm">No pending feedback items.</p>
+          </div>
+        ) : (
           <div className="bg-white border rounded-lg divide-y">
             {feedback.map((item) => (
               <FeedbackRow key={item.feedback_id} feedback={item} />
             ))}
           </div>
-        </section>
-      )}
+        )}
+      </section>
     </div>
   );
 }
