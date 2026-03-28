@@ -126,6 +126,29 @@ class FeedbackRecord(BaseModel):
 
 
 # ============================================================================
+# Prompt Shadow Testing Types
+# ============================================================================
+
+
+class PromptTestRecord(BaseModel):
+    """Shadow prompt A/B test result record."""
+
+    test_id: str
+    project_id: str
+    forager_id: str
+    run_at: datetime
+    production_prompt: str | None = None
+    shadow_prompt: str
+    input_sample: list = Field(default_factory=list)
+    production_output: list = Field(default_factory=list)
+    shadow_output: list = Field(default_factory=list)
+    diff_count: int
+    total_count: int
+    status: Literal["pending", "approved", "rejected"]
+    created_at: datetime
+
+
+# ============================================================================
 # Admin Types
 # ============================================================================
 

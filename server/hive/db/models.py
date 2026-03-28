@@ -257,3 +257,29 @@ class InviteCode(Base):
     used_at = Column(DateTime, nullable=True)
     expires_at = Column(DateTime, nullable=False)
     created_at = Column(DateTime, server_default=func.now())
+
+
+# ---------------------------------------------------------------------------
+# prompt_test_results — shadow prompt A/B comparison (v1.2)
+# ---------------------------------------------------------------------------
+
+class PromptTestResult(Base):
+    __tablename__ = "prompt_test_results"
+
+    id = Column(String(64), primary_key=True)                           # uuid4
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    forager_id = Column(String(128), nullable=False)                    # e.g. "forager:proj1"
+    run_at = Column(DateTime, nullable=False, server_default=func.now())
+    production_prompt = Column(Text, nullable=True)                     # prompt used in production run
+    shadow_prompt = Column(Text, nullable=False)                        # candidate prompt being tested
+    input_sample = Column(JSONB, nullable=False, default=list)          # first 20 inputs
+    production_output = Column(JSONB, nullable=False, default=list)     # production results
+    shadow_output = Column(JSONB, nullable=False, default=list)         # shadow results (never sent to users)
+    diff_count = Column(BigInteger, nullable=False, default=0)          # inputs where outputs differ
+    total_count = Column(BigInteger, nullable=False, default=0)         # total inputs processed
+    status = Column(String(20), nullable=False, default="pending")      # pending | approved | rejected
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_prompt_tests_project_status", "project_id", "status"),
+    )

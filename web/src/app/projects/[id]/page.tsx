@@ -81,12 +81,20 @@ export default function ProjectDetailPage() {
             <h1 className="text-2xl font-bold text-gray-900">{project.project_name}</h1>
             <StatusBadge status={project.status} />
           </div>
-          <Link
-            href={`/projects/${projectId}/settings`}
-            className="text-sm text-gray-500 hover:text-gray-700 border border-gray-300 rounded-md px-3 py-1.5 hover:bg-gray-50 transition-colors"
-          >
-            ⚙ Feishu Settings
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href={`/projects/${projectId}/prompts`}
+              className="text-sm text-gray-500 hover:text-gray-700 border border-gray-300 rounded-md px-3 py-1.5 hover:bg-gray-50 transition-colors"
+            >
+              🔬 Prompt Tests
+            </Link>
+            <Link
+              href={`/projects/${projectId}/settings`}
+              className="text-sm text-gray-500 hover:text-gray-700 border border-gray-300 rounded-md px-3 py-1.5 hover:bg-gray-50 transition-colors"
+            >
+              ⚙ Feishu Settings
+            </Link>
+          </div>
         </div>
       </div>
 

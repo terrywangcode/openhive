@@ -22,6 +22,14 @@ config_schema:
   source_name:
     type: string
     default: "data_platform"
+  production_prompt:
+    type: string
+    default: null
+    description: "Active system prompt override (used in production run). If omitted, the script's built-in prompt is used."
+  shadow_prompt:
+    type: string
+    default: null
+    description: "Candidate prompt for shadow A/B testing. When set, ForagerRunner runs the pipeline a second time with this prompt, stores the diff in prompt_test_results, and never sends shadow results to users."
 ---
 
 # sentiment-classifier

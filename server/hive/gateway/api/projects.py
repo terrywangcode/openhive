@@ -24,6 +24,7 @@ from packages.shared.api_types import (
     MetricsDataPoint,
     ProjectDetail,
     ProjectSummary,
+    PromptTestRecord,
     ScoutInfo,
     TestChannelRequest,
     TestChannelResponse,
@@ -32,7 +33,7 @@ from packages.shared.api_types import (
 )
 from sqlalchemy import func, select
 
-from hive.db.models import Agent, AgentChange, AgentMetric, FeedbackQueue, Group, Project, ProjectChannel
+from hive.db.models import Agent, AgentChange, AgentMetric, FeedbackQueue, Group, Project, ProjectChannel, PromptTestResult
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -509,6 +510,136 @@ async def get_project_feedback(
         )
         for feedback in feedbacks
     ]
+
+
+# ============================================================================
+# Prompt Shadow Testing
+# ============================================================================
+
+
+@router.get("/{project_id}/prompt-tests", response_model=list[PromptTestRecord])
+async def list_prompt_tests(
+    project_id: str,
+    limit: int = 20,
+    current_user: dict = Depends(get_current_user),
+    session: "AsyncSession" = Depends(get_db_session),
+):
+    """List shadow prompt test results for a project (latest 20, pending first)."""
+    project = await session.get(Project, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if current_user.get("role") != "admin" and project.pm_user_id != current_user["user_id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    stmt = (
+        select(PromptTestResult)
+        .where(PromptTestResult.project_id == project_id)
+        .order_by(
+            # pending first, then by created_at desc
+            PromptTestResult.status.asc(),
+            PromptTestResult.created_at.desc(),
+        )
+        .limit(limit)
+    )
+    result = await session.execute(stmt)
+    rows = result.scalars().all()
+
+    return [
+        PromptTestRecord(
+            test_id=row.id,
+            project_id=row.project_id,
+            forager_id=row.forager_id,
+            run_at=row.run_at,
+            production_prompt=row.production_prompt,
+            shadow_prompt=row.shadow_prompt,
+            input_sample=row.input_sample or [],
+            production_output=row.production_output or [],
+            shadow_output=row.shadow_output or [],
+            diff_count=row.diff_count,
+            total_count=row.total_count,
+            status=row.status,
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+
+
+@router.post("/{project_id}/prompt-tests/{test_id}/approve", response_model=PromptTestRecord)
+async def approve_prompt_test(
+    project_id: str,
+    test_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: "AsyncSession" = Depends(get_db_session),
+):
+    """Approve a shadow prompt test — marks it as approved."""
+    project = await session.get(Project, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if current_user.get("role") != "admin" and project.pm_user_id != current_user["user_id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    row = await session.get(PromptTestResult, test_id)
+    if not row or row.project_id != project_id:
+        raise HTTPException(status_code=404, detail="Prompt test not found")
+
+    row.status = "approved"
+    await session.commit()
+    await session.refresh(row)
+
+    return PromptTestRecord(
+        test_id=row.id,
+        project_id=row.project_id,
+        forager_id=row.forager_id,
+        run_at=row.run_at,
+        production_prompt=row.production_prompt,
+        shadow_prompt=row.shadow_prompt,
+        input_sample=row.input_sample or [],
+        production_output=row.production_output or [],
+        shadow_output=row.shadow_output or [],
+        diff_count=row.diff_count,
+        total_count=row.total_count,
+        status=row.status,
+        created_at=row.created_at,
+    )
+
+
+@router.post("/{project_id}/prompt-tests/{test_id}/reject", response_model=PromptTestRecord)
+async def reject_prompt_test(
+    project_id: str,
+    test_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: "AsyncSession" = Depends(get_db_session),
+):
+    """Reject a shadow prompt test — marks it as rejected."""
+    project = await session.get(Project, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if current_user.get("role") != "admin" and project.pm_user_id != current_user["user_id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    row = await session.get(PromptTestResult, test_id)
+    if not row or row.project_id != project_id:
+        raise HTTPException(status_code=404, detail="Prompt test not found")
+
+    row.status = "rejected"
+    await session.commit()
+    await session.refresh(row)
+
+    return PromptTestRecord(
+        test_id=row.id,
+        project_id=row.project_id,
+        forager_id=row.forager_id,
+        run_at=row.run_at,
+        production_prompt=row.production_prompt,
+        shadow_prompt=row.shadow_prompt,
+        input_sample=row.input_sample or [],
+        production_output=row.production_output or [],
+        shadow_output=row.shadow_output or [],
+        diff_count=row.diff_count,
+        total_count=row.total_count,
+        status=row.status,
+        created_at=row.created_at,
+    )
 
 
 # ============================================================================

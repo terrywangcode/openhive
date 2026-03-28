@@ -109,6 +109,26 @@ export interface FeedbackRecord {
 }
 
 // ============================================================================
+// Prompt Shadow Testing Types
+// ============================================================================
+
+export interface PromptTestRecord {
+  test_id: string;
+  project_id: string;
+  forager_id: string;
+  run_at: string;
+  production_prompt: string | null;
+  shadow_prompt: string;
+  input_sample: unknown[];
+  production_output: unknown[];
+  shadow_output: unknown[];
+  diff_count: number;
+  total_count: number;
+  status: 'pending' | 'approved' | 'rejected';
+  created_at: string;
+}
+
+// ============================================================================
 // Admin Types
 // ============================================================================
 

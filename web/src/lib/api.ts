@@ -25,6 +25,7 @@ import type {
   MetricsData,
   PlatformHealth,
   ProjectDetail,
+  PromptTestRecord,
   ResetPasswordRequest,
   ProjectSummary,
   ScoutInfo,
@@ -108,6 +109,15 @@ export const projectsApi = {
     if (status) params.set("status", status);
     return request(`/api/projects/${id}/feedback?${params.toString()}`);
   },
+
+  listPromptTests: (id: string, limit = 20): Promise<PromptTestRecord[]> =>
+    request(`/api/projects/${id}/prompt-tests?limit=${limit}`),
+
+  approvePromptTest: (id: string, testId: string): Promise<PromptTestRecord> =>
+    request(`/api/projects/${id}/prompt-tests/${testId}/approve`, { method: "POST" }),
+
+  rejectPromptTest: (id: string, testId: string): Promise<PromptTestRecord> =>
+    request(`/api/projects/${id}/prompt-tests/${testId}/reject`, { method: "POST" }),
 };
 
 // ============================================================================
