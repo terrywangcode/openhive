@@ -2,10 +2,7 @@
 
 from pathlib import Path
 
-import pytest
 import yaml
-
-from hive.errors import NotFoundError
 
 
 def _write_template(root: Path, name: str, data: dict) -> None:

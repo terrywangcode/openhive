@@ -65,9 +65,9 @@ async def test_after_tool_call_writes_agent_changes_for_notify_pm_tools():
     result = {"role": "tool", "tool_call_id": "tc_create_scout", "content": "Scout created"}
 
     # Patch ScopedDB.insert so we can verify it was called
-    with patch("hive.agent.tools.registry.ScopedDB") as MockScopedDB:
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
         mock_db_instance = AsyncMock()
-        MockScopedDB.return_value = mock_db_instance
+        mock_scoped_db_cls.return_value = mock_db_instance
 
         await registry._after_tool_call(call, result)
 
@@ -94,9 +94,9 @@ async def test_after_tool_call_skips_audit_for_non_notify_tools():
     call = _make_tool_call("query_data", {"query_type": "feedback_count"})
     result = {"role": "tool", "content": "Total: 0"}
 
-    with patch("hive.agent.tools.registry.ScopedDB") as MockScopedDB:
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
         mock_db_instance = AsyncMock()
-        MockScopedDB.return_value = mock_db_instance
+        mock_scoped_db_cls.return_value = mock_db_instance
 
         await registry._after_tool_call(call, result)
 
@@ -117,9 +117,9 @@ async def test_after_tool_call_skips_audit_when_no_session_factory():
     result = {"role": "tool", "content": "Scout created"}
 
     # Should not raise even without a session_factory
-    with patch("hive.agent.tools.registry.ScopedDB") as MockScopedDB:
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
         mock_db_instance = AsyncMock()
-        MockScopedDB.return_value = mock_db_instance
+        mock_scoped_db_cls.return_value = mock_db_instance
 
         await registry._after_tool_call(call, result)
 

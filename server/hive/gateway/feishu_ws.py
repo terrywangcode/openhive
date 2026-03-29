@@ -151,7 +151,7 @@ def start_ws_client(
     app_id: str,
     app_secret: str,
     handler: lark.EventDispatcherHandler,
-) -> "lark.ws.Client | None":
+) -> lark.ws.Client | None:
     """Create and start the Feishu WebSocket client in a daemon thread.
 
     Both the ``lark.ws.Client`` and its event loop are created inside the

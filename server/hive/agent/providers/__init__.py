@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Union
+from typing import TYPE_CHECKING
 
 from hive.agent.providers.base import LLMProvider
 
@@ -110,7 +110,7 @@ def _resolve_base_url(provider_name: str, registry_base_url: str | None) -> str 
 
 
 def create_provider(
-    model_or_config: "Union[str, LLMConfig]",
+    model_or_config: str | LLMConfig,
     api_key: str | None = None,
 ) -> LLMProvider:
     """Factory: instantiate the correct Provider for a given model or LLMConfig.

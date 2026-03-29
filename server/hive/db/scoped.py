@@ -174,7 +174,7 @@ class ScopedDB:
         ``deleted_at``).  For all other tables it raises NotImplementedError.
         Scope enforcement still applies — the row must belong to this agent's scope.
         """
-        from datetime import datetime, UTC
+        from datetime import UTC, datetime
 
         if table not in _SOFT_DELETE_TABLES:
             raise NotImplementedError(

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import pytest
 
-
 # ---------------------------------------------------------------------------
 # #29-a — MessageClassifier.classify()
 # ---------------------------------------------------------------------------
@@ -123,9 +122,10 @@ async def test_route_group_drops_s3_message():
     """S3 message → router._route_group drops the message without calling Scout."""
     from pathlib import Path
     from unittest.mock import AsyncMock, MagicMock, patch
+
     from hive.db.models import Group
-    from hive.gateway.router import _route_group
     from hive.gateway.feishu import FeishuMessage
+    from hive.gateway.router import _route_group
 
     mock_group = MagicMock(spec=Group)
     mock_group.project_id = "proj_sec"
@@ -149,7 +149,9 @@ async def test_route_group_drops_s3_message():
 
     with (
         patch("hive.gateway.router.queries.get_group_by_chat_and_app", AsyncMock(return_value=mock_group)),
-        patch("hive.gateway.router.load_group_config", return_value={"scout": {"role": "test"}, "installed_skills": []}),
+        patch("hive.gateway.router.load_group_config", return_value={
+            "scout": {"role": "test"}, "installed_skills": [],
+        }),
         patch("hive.gateway.router.build_scout_config", return_value=MagicMock()),
     ):
         await _route_group(
@@ -169,9 +171,10 @@ async def test_route_group_sanitizes_s2_message():
     """S2 message → Scout receives sanitized text, not the original with PII."""
     from pathlib import Path
     from unittest.mock import AsyncMock, MagicMock, patch
+
     from hive.db.models import Group
-    from hive.gateway.router import _route_group
     from hive.gateway.feishu import FeishuMessage
+    from hive.gateway.router import _route_group
 
     mock_group = MagicMock(spec=Group)
     mock_group.project_id = "proj_s2"
@@ -207,7 +210,9 @@ async def test_route_group_sanitizes_s2_message():
 
     with (
         patch("hive.gateway.router.queries.get_group_by_chat_and_app", AsyncMock(return_value=mock_group)),
-        patch("hive.gateway.router.load_group_config", return_value={"scout": {"role": "test"}, "installed_skills": []}),
+        patch("hive.gateway.router.load_group_config", return_value={
+            "scout": {"role": "test"}, "installed_skills": [],
+        }),
         patch("hive.gateway.router.build_scout_config", return_value=MagicMock()),
     ):
         await _route_group(

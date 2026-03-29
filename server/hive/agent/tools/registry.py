@@ -167,7 +167,7 @@ class ToolRegistry:
         return None
 
     async def _after_tool_call(self, call: ToolCall, result: dict, duration_ms: int = 0) -> None:
-        """Post-execution hook. Records tool metrics; sends PM notification and writes audit record for critical tools."""
+        """Post-execution hook. Records metrics; sends PM notification and writes audit record for critical tools."""
         is_error = result.get("is_error", False)
 
         # Always write per-tool latency metric

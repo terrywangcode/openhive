@@ -302,8 +302,14 @@ class ForagerRunner:
                 project_id=config.project_id,
                 forager_id=f"forager:{config.project_id}",
                 run_at=datetime.now(UTC),
-                production_prompt=json.dumps(production_prompts) if len(production_prompts) > 1 else next(iter(production_prompts.values()), ""),
-                shadow_prompt=json.dumps(shadow_prompts) if len(shadow_prompts) > 1 else next(iter(shadow_prompts.values()), ""),
+                production_prompt=(
+                    json.dumps(production_prompts) if len(production_prompts) > 1
+                    else next(iter(production_prompts.values()), "")
+                ),
+                shadow_prompt=(
+                    json.dumps(shadow_prompts) if len(shadow_prompts) > 1
+                    else next(iter(shadow_prompts.values()), "")
+                ),
                 input_sample=[],
                 production_output=[_serialize(prod_stages.get(s, {})) for s in shadow_configs],
                 shadow_output=[_serialize(shad_stages.get(s, {})) for s in shadow_configs],

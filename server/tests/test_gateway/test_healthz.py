@@ -4,12 +4,10 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock
 
-import pytest
 from fastapi.testclient import TestClient
 
 
 def _make_app(pool_agent_count: int = 3, db_ok: bool = True):
-    from unittest.mock import AsyncMock, MagicMock, patch
     from hive.gateway.app import create_app
 
     pool = MagicMock()

@@ -1,7 +1,9 @@
 """Tests for project channel configuration API endpoints (multi-channel)."""
 
+# cryptography may not be installed in the bare test environment
+import importlib.util
 from datetime import datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -15,12 +17,7 @@ from hive.gateway.api.projects import (
     router,
 )
 
-# cryptography may not be installed in the bare test environment
-try:
-    from hive.gateway.crypto import encrypt_secret as _enc, decrypt_secret as _dec
-    _HAS_CRYPTO = True
-except (ImportError, ModuleNotFoundError):
-    _HAS_CRYPTO = False
+_HAS_CRYPTO = importlib.util.find_spec("cryptography") is not None
 
 _requires_crypto = pytest.mark.skipif(not _HAS_CRYPTO, reason="cryptography not installed")
 _FAKE_ENC = "FAKEENC::"

@@ -7,11 +7,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-import pytest
-
 from hive.agent.config import MemoryConfig
 from hive.agent.memory import MemorySystem
-
 
 # ---------------------------------------------------------------------------
 # #47-a — ContextManager applies 1.2x safety margin
@@ -51,7 +48,6 @@ def test_context_manager_safety_margin_constant_documented():
 
 def test_estimate_tokens_includes_safety_margin():
     """_estimate_tokens must return int(len // 3 * 1.2), not just len // 3."""
-    from pathlib import Path
 
     mem = MemorySystem(MemoryConfig(path="/tmp/MEMORY.md"))
 
@@ -66,7 +62,6 @@ def test_estimate_tokens_includes_safety_margin():
 
 def test_estimate_tokens_overestimates_not_underestimates():
     """With safety margin, estimate must always be >= naive (len // 3)."""
-    from pathlib import Path
 
     mem = MemorySystem(MemoryConfig(path="/tmp/MEMORY.md"))
 

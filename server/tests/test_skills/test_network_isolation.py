@@ -9,12 +9,10 @@ Verifies:
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 from textwrap import dedent
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # #26-a — SkillMeta.network_access field + SKILL.md parsing

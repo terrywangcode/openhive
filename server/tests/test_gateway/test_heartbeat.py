@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from textwrap import dedent
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -73,6 +72,7 @@ async def test_ensure_heartbeat_md_not_created_for_scout(tmp_path):
 def test_register_keeper_heartbeat_adds_scheduled_job(tmp_path):
     """register_keeper_heartbeat adds a cron job that fires every 30 minutes."""
     from contextlib import asynccontextmanager
+
     from hive.gateway.scheduler import HiveScheduler
 
     pool = MagicMock()
@@ -96,6 +96,7 @@ def test_register_keeper_heartbeat_adds_scheduled_job(tmp_path):
 def test_register_keeper_heartbeat_uses_heartbeat_md_as_prompt(tmp_path):
     """The registered job uses HEARTBEAT.md as its prompt_file."""
     from contextlib import asynccontextmanager
+
     from hive.gateway.scheduler import HiveScheduler
 
     pool = MagicMock()

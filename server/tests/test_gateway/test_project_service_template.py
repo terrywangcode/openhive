@@ -1,6 +1,5 @@
 """Tests for create_project() template wiring — reproduces #50."""
 
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest

@@ -34,7 +34,16 @@ from packages.shared.api_types import (
 )
 from sqlalchemy import func, select
 
-from hive.db.models import Agent, AgentChange, AgentMetric, FeedbackQueue, Group, Project, ProjectChannel, PromptTestResult
+from hive.db.models import (
+    Agent,
+    AgentChange,
+    AgentMetric,
+    FeedbackQueue,
+    Group,
+    Project,
+    ProjectChannel,
+    PromptTestResult,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -540,7 +549,7 @@ async def list_prompt_tests(
     project_id: str,
     limit: int = 20,
     current_user: dict = Depends(get_current_user),
-    session: "AsyncSession" = Depends(get_db_session),
+    session: AsyncSession = Depends(get_db_session),
 ):
     """List shadow prompt test results for a project (latest 20, pending first)."""
     project = await session.get(Project, project_id)
@@ -587,7 +596,7 @@ async def approve_prompt_test(
     project_id: str,
     test_id: str,
     current_user: dict = Depends(get_current_user),
-    session: "AsyncSession" = Depends(get_db_session),
+    session: AsyncSession = Depends(get_db_session),
 ):
     """Approve a shadow prompt test — marks it as approved."""
     project = await session.get(Project, project_id)
@@ -626,7 +635,7 @@ async def reject_prompt_test(
     project_id: str,
     test_id: str,
     current_user: dict = Depends(get_current_user),
-    session: "AsyncSession" = Depends(get_db_session),
+    session: AsyncSession = Depends(get_db_session),
 ):
     """Reject a shadow prompt test — marks it as rejected."""
     project = await session.get(Project, project_id)
@@ -782,9 +791,15 @@ async def create_channel(
     session.add(channel)
     await session.commit()
 
-    ws_manager.start_channel(channel_id, project_id, request.feishu_app_id, request.app_secret, is_keeper=channel.is_keeper)
+    ws_manager.start_channel(
+        channel_id, project_id, request.feishu_app_id, request.app_secret,
+        is_keeper=channel.is_keeper,
+    )
     logger.info("channel.created", project_id=project_id, channel_id=channel_id, app_id=request.feishu_app_id)
-    return ChannelInfo(channel_id=channel_id, feishu_app_id=request.feishu_app_id, label=request.label, is_keeper=channel.is_keeper)
+    return ChannelInfo(
+        channel_id=channel_id, feishu_app_id=request.feishu_app_id,
+        label=request.label, is_keeper=channel.is_keeper,
+    )
 
 
 @router.patch("/{project_id}/channels/{channel_id}", response_model=ChannelInfo)
@@ -832,9 +847,15 @@ async def update_channel(
 
     # Restart WS if credentials changed (need the plaintext secret)
     if request.app_secret:
-        ws_manager.start_channel(channel_id, project_id, channel.feishu_app_id, request.app_secret, is_keeper=channel.is_keeper)
+        ws_manager.start_channel(
+            channel_id, project_id, channel.feishu_app_id, request.app_secret,
+            is_keeper=channel.is_keeper,
+        )
     logger.info("channel.updated", project_id=project_id, channel_id=channel_id)
-    return ChannelInfo(channel_id=channel_id, feishu_app_id=channel.feishu_app_id, label=channel.label, is_keeper=channel.is_keeper)
+    return ChannelInfo(
+        channel_id=channel_id, feishu_app_id=channel.feishu_app_id,
+        label=channel.label, is_keeper=channel.is_keeper,
+    )
 
 
 @router.delete("/{project_id}/channels/{channel_id}", status_code=204)
@@ -1060,7 +1081,7 @@ async def delete_scout(
     agent = agent_result.scalars().first()
 
     # Soft delete: set deleted_at instead of hard delete to preserve audit trail
-    from datetime import datetime, UTC
+    from datetime import UTC, datetime
     now = datetime.now(UTC)
     if agent:
         agent.deleted_at = now
@@ -1087,8 +1108,8 @@ async def update_scout(
     - config_path in groups is updated to the new path
     - Config files on disk are kept at their old path (content is intact)
     """
-    from sqlalchemy import update as sa_update
     import yaml
+    from sqlalchemy import update as sa_update
 
     await _get_project_for_user(project_id, current_user, session)
 

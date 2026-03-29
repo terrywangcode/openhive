@@ -53,8 +53,9 @@ def _read_skill_version(skill_dir: Path, skill_name: str, requested: str | None)
     from *skill_dir* and return the declared version (falls back to "1.0.0").
     """
     import re as _re
+
     import yaml as _yaml
-    _FM = _re.compile(r"^---\s*\n(.*?)\n---", _re.DOTALL)
+    _fm = _re.compile(r"^---\s*\n(.*?)\n---", _re.DOTALL)
     if requested:
         return requested
     # Check for SKILL.md directly in skill_dir (most common case)
@@ -63,7 +64,7 @@ def _read_skill_version(skill_dir: Path, skill_name: str, requested: str | None)
         return "1.0.0"
     try:
         content = skill_md.read_text(encoding="utf-8")
-        m = _FM.match(content)
+        m = _fm.match(content)
         if m:
             data = _yaml.safe_load(m.group(1)) or {}
             return str(data.get("version", "1.0.0"))

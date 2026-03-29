@@ -53,9 +53,9 @@ async def test_after_tool_call_writes_tool_metrics_to_agent_metrics():
     call = _make_call("query_data")
     result = {"role": "tool", "tool_call_id": "tc_query_data", "content": "2 items"}
 
-    with patch("hive.agent.tools.registry.ScopedDB") as MockScopedDB:
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
         mock_db = AsyncMock()
-        MockScopedDB.return_value = mock_db
+        mock_scoped_db_cls.return_value = mock_db
 
         await registry._after_tool_call(call, result)
 
@@ -88,9 +88,9 @@ async def test_after_tool_call_records_failure_on_error_result():
         "is_error": True,
     }
 
-    with patch("hive.agent.tools.registry.ScopedDB") as MockScopedDB:
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
         mock_db = AsyncMock()
-        MockScopedDB.return_value = mock_db
+        mock_scoped_db_cls.return_value = mock_db
 
         await registry._after_tool_call(call, error_result)
 
@@ -106,7 +106,6 @@ async def test_after_tool_call_records_failure_on_error_result():
 @pytest.mark.asyncio
 async def test_execute_measures_duration_per_call():
     """execute() measures wall-clock duration per tool call."""
-    import time
 
     scope = _scope()
     registry = ToolRegistry(tool_names=[], scope=scope)
