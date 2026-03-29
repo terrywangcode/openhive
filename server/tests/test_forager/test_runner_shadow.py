@@ -112,7 +112,7 @@ async def test_shadow_prompt_writes_prompt_test_result(tmp_path):
     with patch("hive.forager.runner.AsyncSessionFactory") as mock_factory:
         mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_factory.return_value.__aexit__ = AsyncMock(return_value=False)
-        result = await runner.run("proj_b")
+        await runner.run("proj_b")
 
     from hive.db.models import PromptTestResult
     ptest_rows = [o for o in added_objects if isinstance(o, PromptTestResult)]
@@ -141,8 +141,14 @@ async def test_shadow_output_not_forwarded_to_notification(tmp_path):
 
     runner = ForagerRunner(workspace=tmp_path)
 
-    production_result = {"stage_results": {"sentiment-classifier": {"result": "negative"}}, "final_result": {"result": "negative"}}
-    shadow_result = {"stage_results": {"sentiment-classifier": {"result": "positive"}}, "final_result": {"result": "positive"}}
+    production_result = {
+        "stage_results": {"sentiment-classifier": {"result": "negative"}},
+        "final_result": {"result": "negative"},
+    }
+    shadow_result = {
+        "stage_results": {"sentiment-classifier": {"result": "positive"}},
+        "final_result": {"result": "positive"},
+    }
 
     call_count = 0
     async def mock_run(*args, **kwargs):
@@ -166,7 +172,7 @@ async def test_shadow_output_not_forwarded_to_notification(tmp_path):
     with patch("hive.forager.runner.AsyncSessionFactory") as mock_factory:
         mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_factory.return_value.__aexit__ = AsyncMock(return_value=False)
-        result = await runner.run("proj_c", notification_plugin=mock_notification)
+        await runner.run("proj_c", notification_plugin=mock_notification)
 
     # If notification was called, it must only use production results, not shadow
     for call_args, call_kwargs in notification_calls:

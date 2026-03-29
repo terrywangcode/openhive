@@ -16,8 +16,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hive.agent.scope import AgentScope
-
 # lark_oapi is required for project_ws and router tests — skip if not installed
 try:
     import lark_oapi  # noqa: F401
@@ -139,8 +137,8 @@ async def test_get_group_by_chat_and_app_different_bots_same_group():
 async def test_route_group_dispatches_to_scout_when_app_id_matches():
     """_route_group creates a scout task when (chat_id, app_id) resolves to a group."""
     from hive.db.models import Group
-    from hive.gateway.router import _route_group
     from hive.gateway.feishu import FeishuMessage
+    from hive.gateway.router import _route_group
 
     mock_group = MagicMock(spec=Group)
     mock_group.project_id = "proj_1"
@@ -166,7 +164,9 @@ async def test_route_group_dispatches_to_scout_when_app_id_matches():
 
     with (
         patch("hive.gateway.router.queries.get_group_by_chat_and_app", AsyncMock(return_value=mock_group)),
-        patch("hive.gateway.router.load_group_config", return_value={"scout": {"role": "assistant"}, "installed_skills": []}),
+        patch("hive.gateway.router.load_group_config", return_value={
+            "scout": {"role": "assistant"}, "installed_skills": [],
+        }),
         patch("hive.gateway.router.build_scout_config", return_value=MagicMock()),
     ):
         await _route_group(
@@ -185,8 +185,8 @@ async def test_route_group_dispatches_to_scout_when_app_id_matches():
 @pytest.mark.asyncio
 async def test_route_group_silently_drops_when_no_group():
     """_route_group does nothing when (chat_id, app_id) is not registered."""
-    from hive.gateway.router import _route_group
     from hive.gateway.feishu import FeishuMessage
+    from hive.gateway.router import _route_group
 
     mock_pool = MagicMock()
     mock_feishu = AsyncMock()
@@ -224,6 +224,7 @@ async def test_route_group_silently_drops_when_no_group():
 def test_project_ws_manager_start_channel_registers_client():
     """start_channel stores a client keyed by channel_id."""
     import asyncio
+
     from hive.gateway.project_ws import ProjectWSManager
 
     mock_pool = MagicMock()
@@ -250,6 +251,7 @@ def test_project_ws_manager_start_channel_registers_client():
 def test_project_ws_manager_stop_channel_removes_client():
     """stop_channel removes the client entry."""
     import asyncio
+
     from hive.gateway.project_ws import ProjectWSManager
 
     mock_pool = MagicMock()
@@ -269,8 +271,9 @@ def test_project_ws_manager_stop_channel_removes_client():
 async def test_project_ws_start_all_configured(tmp_path):
     """start_all_configured starts one WS per channel row in project_channels."""
     import asyncio
-    from hive.gateway.project_ws import ProjectWSManager
+
     from hive.db.models import ProjectChannel
+    from hive.gateway.project_ws import ProjectWSManager
 
     ch1 = MagicMock(spec=ProjectChannel)
     ch1.id = "ch_a"
@@ -327,8 +330,9 @@ async def test_project_ws_group_message_routes_to_scout_not_keeper():
     unconditionally called _handle_private (Keeper), silently ignoring Scout routing.
     """
     import asyncio
-    from hive.gateway.project_ws import ProjectWSManager
+
     from hive.gateway.feishu import FeishuMessage
+    from hive.gateway.project_ws import ProjectWSManager
 
     captured_on_message: list = []
 
@@ -384,8 +388,9 @@ async def test_project_ws_group_message_routes_to_scout_not_keeper():
 async def test_project_ws_private_message_routes_to_keeper_not_scout():
     """Private message received by project WS (is_keeper=True) → _handle_private called."""
     import asyncio
-    from hive.gateway.project_ws import ProjectWSManager
+
     from hive.gateway.feishu import FeishuMessage
+    from hive.gateway.project_ws import ProjectWSManager
 
     captured_on_message: list = []
 
@@ -443,10 +448,10 @@ async def test_project_ws_private_message_routes_to_keeper_not_scout():
 @pytest.mark.asyncio
 async def test_create_scout_api_writes_files_and_db(tmp_path):
     """POST /projects/{id}/scouts creates group + agent records and writes config files."""
-    from fastapi.testclient import TestClient
     from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
     from hive.gateway.api import projects as projects_api
-    from packages.shared.api_types import CreateScoutRequest
 
     # Minimal in-process app wiring
     app = FastAPI()
@@ -463,7 +468,7 @@ async def test_create_scout_api_writes_files_and_db(tmp_path):
     app.dependency_overrides[projects_api.get_workspace] = lambda: tmp_path
     app.include_router(projects_api.router)
 
-    from hive.db.models import Group, Project, ProjectChannel, Agent
+    from hive.db.models import Project, ProjectChannel
 
     mock_project = MagicMock(spec=Project)
     mock_project.id = "proj_api"
@@ -479,7 +484,6 @@ async def test_create_scout_api_writes_files_and_db(tmp_path):
         patch("hive.gateway.api.projects.select", MagicMock()),  # bypass duplicate guard
     ):
         # Patch the session.execute for the duplicate guard to return no result
-        from unittest.mock import AsyncMock as AM
 
         async def _fake_session_execute_override():
             s = AsyncMock(spec=AsyncSession)
@@ -519,8 +523,9 @@ async def test_update_scout_chat_id_and_channel_simultaneously(tmp_path):
     (channel C1) while also switching to channel C2, the flush must use the NEW channel_id
     so UNIQUE(chat_id, channel_id) is evaluated against (new_chat_id, C2), not (new_chat_id, C1).
     """
-    from fastapi.testclient import TestClient
     from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
     from hive.gateway.api import projects as projects_api
 
     app = FastAPI()
@@ -536,7 +541,7 @@ async def test_update_scout_chat_id_and_channel_simultaneously(tmp_path):
     mock_channel_c2.id = "ch_c2"
     mock_channel_c2.project_id = "proj_x"
 
-    from datetime import datetime, UTC
+    from datetime import UTC, datetime
 
     # Scout B: currently chat_id="oc_old", channel_id="ch_c1"
     mock_group = MagicMock()

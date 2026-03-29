@@ -616,6 +616,7 @@ def test_create_app_registers_card_callback_route():
     into the actual app factory, so card callbacks would return 404 in prod.
     """
     from unittest.mock import MagicMock
+
     from hive.gateway.app import create_app
 
     app = create_app(
@@ -643,6 +644,7 @@ def test_create_app_registers_card_callback_route():
 def test_create_app_card_callback_accepts_approval_payload():
     """The card route registered by create_app handles approval payloads (returns 200)."""
     from unittest.mock import MagicMock
+
     from hive.gateway.app import create_app
 
     app = create_app(

@@ -45,8 +45,9 @@ def test_agent_checkpoint_model_exists():
 
 def test_agent_checkpoint_has_required_columns():
     """AgentCheckpoint must have agent_id PK, conversation_jsonb, memory_md_snapshot."""
-    from hive.db.models import AgentCheckpoint
     from sqlalchemy import inspect
+
+    from hive.db.models import AgentCheckpoint
 
     cols = {c.key for c in inspect(AgentCheckpoint).columns}
     assert "agent_id" in cols
@@ -93,7 +94,6 @@ async def test_runtime_saves_checkpoint_after_tool_cycle(tmp_path):
     async def _fake_upsert(table: str, **kwargs):
         upsert_calls.append({"table": table, **kwargs})
 
-    from contextlib import asynccontextmanager
 
     @asynccontextmanager
     async def fake_sf():

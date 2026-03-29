@@ -208,7 +208,10 @@ async def _route_group(
                 logger.info("router.scout_reply_sent", group_id=group.id, reply_length=len(reply))
             else:
                 # Scout didn't generate a reply - send a fallback message
-                fallback_msg = "Sorry, I couldn't process that request. My capabilities include: answering questions, querying data, and recording feedback. If needed, please contact the Keeper."
+                fallback_msg = (
+                    "Sorry, I couldn't process that request. My capabilities include: answering questions, "
+                    "querying data, and recording feedback. If needed, please contact the Keeper."
+                )
                 await feishu.send_text(msg.chat_id, fallback_msg)
                 logger.info("router.scout_fallback", group_id=group.id)
         except Exception as exc:

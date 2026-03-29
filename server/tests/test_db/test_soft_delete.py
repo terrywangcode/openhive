@@ -56,7 +56,8 @@ async def test_scoped_db_has_delete_method():
 async def test_scoped_db_delete_sets_deleted_at():
     """ScopedDB.delete() must UPDATE deleted_at rather than removing the row."""
     from contextlib import asynccontextmanager
-    from unittest.mock import AsyncMock, MagicMock, patch
+    from unittest.mock import AsyncMock, MagicMock
+
     from hive.agent.scope import AgentScope
     from hive.db.scoped import ScopedDB
 

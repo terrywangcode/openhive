@@ -187,6 +187,7 @@ class LocalAgentPool(AgentPool):
             return None
         try:
             from sqlalchemy import select
+
             from hive.db.models import AgentCheckpoint
 
             async with self._session_factory() as session:

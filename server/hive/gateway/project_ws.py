@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING
 import structlog
 from sqlalchemy import select
 
-from hive.db.models import ProjectChannel
 from hive.db import queries
+from hive.db.models import ProjectChannel
 from hive.gateway.feishu import FeishuMessage
 from hive.gateway.feishu_ws import build_event_handler, start_ws_client
 
@@ -313,13 +313,21 @@ async def _handle_group(
                 logger.info("project_ws.scout_reply_sent", chat_id=msg.chat_id, reply_length=len(reply))
             else:
                 # Scout didn't generate a reply - send a fallback message
-                fallback_msg = "Sorry, I couldn't process that request. My capabilities include: answering questions, querying data, and recording feedback. If needed, please contact the Keeper."
+                fallback_msg = (
+                    "Sorry, I couldn't process that request. My capabilities include: answering questions, "
+                    "querying data, and recording feedback. If needed, please contact the Keeper."
+                )
                 await feishu.send_text(msg.chat_id, fallback_msg)
                 logger.info("project_ws.scout_fallback", chat_id=msg.chat_id)
         except Exception as exc:
-            logger.error("project_ws.scout_error", chat_id=msg.chat_id, error=str(exc), exc_info=True)
+            logger.error(
+                "project_ws.scout_error", chat_id=msg.chat_id, error=str(exc), exc_info=True
+            )
             # Send error message to user
-            error_msg = "An error occurred while processing your request. Please try again later or contact the administrator."
+            error_msg = (
+                "An error occurred while processing your request. "
+                "Please try again later or contact the administrator."
+            )
             try:
                 await feishu.send_text(msg.chat_id, error_msg)
             except Exception:

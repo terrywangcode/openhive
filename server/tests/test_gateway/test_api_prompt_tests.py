@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 
 from hive.gateway.api.projects import get_current_user, get_db_session, get_workspace, router
 
-
 _FAKE_WORKSPACE = Path("/tmp/test_workspace")
 
 
@@ -67,7 +66,9 @@ async def test_list_prompt_tests_empty(tmp_path):
     project = _make_project()
     session = AsyncMock()
     session.get = AsyncMock(return_value=project)
-    session.execute = AsyncMock(return_value=MagicMock(scalars=MagicMock(return_value=MagicMock(all=MagicMock(return_value=[])))))
+    session.execute = AsyncMock(return_value=MagicMock(
+        scalars=MagicMock(return_value=MagicMock(all=MagicMock(return_value=[])))
+    ))
 
     user = {"user_id": "ou_pm1", "is_admin": False}
     client = _build_app(user, session)

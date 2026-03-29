@@ -7,11 +7,9 @@ Both compaction prompts must instruct the LLM to preserve:
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock
-from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # #45-a — _compact_memory_md preserves identity + identifiers

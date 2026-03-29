@@ -12,9 +12,6 @@ from __future__ import annotations
 import os
 from unittest.mock import patch
 
-import pytest
-
-
 # ---------------------------------------------------------------------------
 # #38-a — LLMConfig.provider field
 # ---------------------------------------------------------------------------
@@ -22,8 +19,9 @@ import pytest
 
 def test_llm_config_has_provider_field():
     """LLMConfig must have provider: str | None = None."""
-    from hive.agent.config import LLMConfig
     import dataclasses
+
+    from hive.agent.config import LLMConfig
 
     fields = {f.name: f for f in dataclasses.fields(LLMConfig)}
     assert "provider" in fields, "LLMConfig is missing 'provider' field (issue #38-a)"

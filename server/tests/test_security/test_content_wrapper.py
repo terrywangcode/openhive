@@ -1,5 +1,8 @@
 """Tests for ExternalContentWrapper — injection detection and envelope format."""
 
+import logging
+
+import pytest
 
 from hive.security.content_wrapper import wrap
 
@@ -64,10 +67,6 @@ def test_wrap_task_description_from_caller():
 # ---------------------------------------------------------------------------
 # Multilingual injection detection — issue W19
 # ---------------------------------------------------------------------------
-
-
-import logging
-import pytest
 
 
 @pytest.mark.parametrize("chinese_text", [

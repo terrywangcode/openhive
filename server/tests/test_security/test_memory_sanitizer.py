@@ -6,11 +6,9 @@ MEMORY-FULL.md keeps the original unmodified content for local audit.
 
 from __future__ import annotations
 
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-
 
 # ---------------------------------------------------------------------------
 # #28-a — MemorySanitizer.sanitize()

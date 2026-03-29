@@ -55,7 +55,8 @@ class ProjectChannel(Base):
     feishu_app_id = Column(String(128), nullable=False)
     feishu_app_secret_enc = Column(Text, nullable=False)                       # Fernet-encrypted
     label = Column(String(128), nullable=True)                                 # human-readable, e.g. "采集Bot"
-    is_keeper = Column(Boolean, nullable=False, default=False)                 # True = PM uses this channel to talk to Keeper
+    # True = PM uses this channel to talk to Keeper
+    is_keeper = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, server_default=func.now())
 
     __table_args__ = (

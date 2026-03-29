@@ -8,9 +8,6 @@ Verifies the three rule layers:
 
 from __future__ import annotations
 
-import time
-from unittest.mock import MagicMock
-
 import pytest
 
 from hive.agent.scope import AgentScope

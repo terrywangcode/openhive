@@ -263,7 +263,9 @@ async def _lifespan(app: FastAPI):
     await pool.start_idle_cleanup()
     try:
         await scheduler.start()
-        from hive.agent.config import build_queen_config, build_keeper_config
+        from hive.agent.config import build_keeper_config, build_queen_config
+        from hive.config import load_project_config
+        from hive.db import queries
         scheduler.register_queen_heartbeat(build_queen_config())
         # Register a 30-min HEARTBEAT.md inspection job for every active project
         async with session_factory() as _sess:
