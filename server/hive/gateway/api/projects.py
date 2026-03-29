@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger("hive.gateway.api.projects")
 
-router = APIRouter(prefix="/api/projects", tags=["projects"])
+router = APIRouter(prefix="/api/projects", tags=["projects"], redirect_slashes=False)
 
 
 # Dependency injection placeholders (overridden by app.py via dependency_overrides)
@@ -100,7 +100,7 @@ async def list_templates(workspace: Path = Depends(get_workspace)):
     ]
 
 
-@router.get("/", response_model=list[ProjectSummary])
+@router.get("", response_model=list[ProjectSummary])
 async def list_projects(
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
@@ -160,7 +160,7 @@ async def list_projects(
     return summaries
 
 
-@router.post("/", response_model=ProjectSummary, status_code=201)
+@router.post("", response_model=ProjectSummary, status_code=201)
 async def create_project(
     request: CreateProjectRequest,
     current_user: dict = Depends(get_current_user),

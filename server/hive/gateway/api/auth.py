@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger("hive.gateway.api.auth")
 
-router = APIRouter(prefix="/api/auth", tags=["auth"])
+router = APIRouter(prefix="/api/auth", tags=["auth"], redirect_slashes=False)
 
 _SESSION_COOKIE_MAX_AGE = 7 * 24 * 3600  # 7 days
 

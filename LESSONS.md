@@ -59,6 +59,14 @@
 - **ScopedDB.query vs get_by_id**: `ScopedDB.get_by_id(table, pk)` uses the PK column. After changing the groups PK from chat_id to UUID, all calls that passed `chat_id` as the lookup key must switch to `ScopedDB.query(table, chat_id=value)`.
 - **Alembic PK swap pattern**: cannot directly change a PK in Postgres without dropping/recreating the constraint. Pattern: add new UUID column → populate → drop old PK → rename columns → add new PK → drop temp column.
 
+## Playwright E2E Testing
+
+- **redirect_slashes loop**: Next.js (default `trailingSlash: false`) strips trailing slashes via 308. FastAPI (default `redirect_slashes=True`) adds them back via 307. Result: infinite redirect loop in browser. Fix: add `redirect_slashes=False` to `FastAPI(...)` in `hive/main.py` AND to each `APIRouter(...)`, then change `"/"` collection routes to `""` so they match the stripped path.
+- **app.py vs main.py (again)**: `create_app()` in `app.py` is dead code — the live app is the module-level `FastAPI` instance in `hive/main.py`. Fixes to `app.py` silently have no effect.
+- **Alembic stamp-then-migrate pitfall**: `alembic stamp <rev>` skips all intermediate migrations without running them. If you stamp over unapplied migrations and then the next `upgrade head` call fails mid-run, PostgreSQL's transactional DDL rolls back all changes in that transaction. The result: alembic thinks it's at head but the schema is missing columns. Fix: apply missing DDL manually via SQL, then stamp to the correct revision.
+- **Playwright Chrome session lock**: Playwright MCP uses a persistent Chrome profile. If a previous session left Chrome running, a new `browser_navigate` call fails with "Opening in existing browser session." Fix: `pkill -f "mcp-chrome-<hash>"` to release the profile lock.
+- **Browser 308 cache**: 308 Permanent Redirect is cached by the browser. After fixing a redirect loop on the server side, the browser still loops from cached 308s. Fix: use `Network.clearBrowserCache` via CDP: `const client = await page.context().newCDPSession(page); await client.send('Network.clearBrowserCache')`.
+
 ## Architecture Traps
 
 - **Business terms in Core**: easy to accidentally add sentiment/negative/feedback-type enums in `hive/` code. Litmus test: "Would this logic apply to an e-commerce scenario?" If no → it belongs in `plugins/` or `skills/`.

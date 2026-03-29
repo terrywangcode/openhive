@@ -47,7 +47,7 @@ def create_app(
     from hive.gateway.middleware import make_get_current_user, make_get_db_session
 
     settings = get_settings()
-    app = FastAPI(title="Hive Gateway", version="0.1.0")
+    app = FastAPI(title="Hive Gateway", version="0.1.0", redirect_slashes=False)
 
     app.add_middleware(
         CORSMiddleware,

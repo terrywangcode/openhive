@@ -414,7 +414,7 @@ def _mount_routes(app: FastAPI, **deps) -> None:
 
 
 # Module-level app — uvicorn imports this directly
-app = FastAPI(title="Hive Gateway", version="0.1.0", lifespan=_lifespan)
+app = FastAPI(title="Hive Gateway", version="0.1.0", lifespan=_lifespan, redirect_slashes=False)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000"],

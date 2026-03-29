@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger("hive.gateway.api.admin")
 
-router = APIRouter(prefix="/api/admin", tags=["admin"])
+router = APIRouter(prefix="/api/admin", tags=["admin"], redirect_slashes=False)
 
 
 # Dependency injection placeholders (will be set by app.py)
