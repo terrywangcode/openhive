@@ -29,6 +29,7 @@ import type {
   ResetPasswordRequest,
   ProjectSummary,
   ScoutInfo,
+  TemplateInfo,
   TestChannelRequest,
   TestChannelResponse,
   UpdateChannelRequest,
@@ -118,6 +119,14 @@ export const projectsApi = {
 
   rejectPromptTest: (id: string, testId: string): Promise<PromptTestRecord> =>
     request(`/api/projects/${id}/prompt-tests/${testId}/reject`, { method: "POST" }),
+};
+
+// ============================================================================
+// Templates API (public — no auth required)
+// ============================================================================
+
+export const templatesApi = {
+  list: (): Promise<TemplateInfo[]> => request("/api/templates"),
 };
 
 // ============================================================================

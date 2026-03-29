@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, platformApi, projectsApi } from "@/lib/api";
+import { ApiError, platformApi, projectsApi, templatesApi } from "@/lib/api";
 import { ProjectCard } from "@/components/project-card";
 
 export default function ProjectsPage() {
@@ -132,7 +132,13 @@ function NewProjectModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const [projectName, setProjectName] = useState("");
   const [keywordsRaw, setKeywordsRaw] = useState("");
+  const [templateName, setTemplateName] = useState<string | null>(null);
   const [formError, setFormError] = useState("");
+
+  const { data: templates = [] } = useQuery({
+    queryKey: ["templates"],
+    queryFn: () => templatesApi.list(),
+  });
 
   const create = useMutation({
     mutationFn: () =>
@@ -142,6 +148,7 @@ function NewProjectModal({ onClose }: { onClose: () => void }) {
           .split(",")
           .map((k) => k.trim())
           .filter(Boolean),
+        template_name: templateName,
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["projects"] });
@@ -173,6 +180,23 @@ function NewProjectModal({ onClose }: { onClose: () => void }) {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Template
+            </label>
+            <select
+              value={templateName ?? ""}
+              onChange={(e) => setTemplateName(e.target.value || null)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white"
+            >
+              <option value="">Custom — start from scratch</option>
+              {templates.map((t) => (
+                <option key={t.key} value={t.key}>
+                  {t.name}{t.description ? ` — ${t.description}` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Project Name <span className="text-red-500">*</span>

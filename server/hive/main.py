@@ -385,6 +385,7 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.dependency_overrides[auth_api.get_dashboard_secret] = lambda: settings.dashboard_session_secret
 
     # Include API routers
+    app.include_router(projects.templates_router)
     app.include_router(projects.router)
     app.include_router(admin.router)
     app.include_router(auth_api.router)

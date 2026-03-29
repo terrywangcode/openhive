@@ -42,24 +42,32 @@ async def test_handle_creates_project_flow_on_create_keyword(tmp_path):
 
     feishu.reply.assert_called_once()
     call_text = feishu.reply.call_args[0][1]
-    assert "project name" in call_text.lower()
+    # Flow now starts with template selection
+    assert "template" in call_text.lower() or "custom" in call_text.lower()
     assert "ou_alice" in bot._sessions
+    assert bot._sessions["ou_alice"]["step"] == "template"
 
 
 @pytest.mark.asyncio
 async def test_handle_create_flow_multi_step(tmp_path):
     bot, feishu = _make_bot(tmp_path)
 
-    # Step 1: trigger create
+    # Step 1: trigger create → template selection
     await bot.handle(_msg("create"))
     assert "ou_alice" in bot._sessions
+    assert bot._sessions["ou_alice"]["step"] == "template"
 
-    # Step 2: provide project name
+    # Step 2: select custom template → go to name
+    await bot.handle(_msg("custom"))
+    assert bot._sessions["ou_alice"]["step"] == "name"
+    assert bot._sessions["ou_alice"]["template_name"] is None
+
+    # Step 3: provide project name
     await bot.handle(_msg("Xiaomi Auto Monitor"))
     assert bot._sessions["ou_alice"]["step"] == "keywords"
     assert bot._sessions["ou_alice"]["project_name"] == "Xiaomi Auto Monitor"
 
-    # Step 3: provide keywords
+    # Step 4: provide keywords
     await bot.handle(_msg("Xiaomi SU7, Xiaomi Auto"))
     assert bot._sessions["ou_alice"]["step"] == "confirm"
     assert "Xiaomi SU7" in bot._sessions["ou_alice"]["keywords"]

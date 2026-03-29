@@ -170,9 +170,16 @@ export interface ChangePasswordRequest {
   new_password: string;
 }
 
+export interface TemplateInfo {
+  key: string;
+  name: string;
+  description: string;
+}
+
 export interface CreateProjectRequest {
   project_name: string;
   keywords: string[];
+  template_name?: string | null;
 }
 
 export interface ChannelInfo {

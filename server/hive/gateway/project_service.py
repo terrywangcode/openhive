@@ -34,13 +34,28 @@ async def create_project(
     pm_user_id: str,
     session: AsyncSession,
     workspace: Path,
+    template_name: str | None = None,
+    templates_root: Path | None = None,
 ) -> str:
     """Persist a new project to the DB and initialise its directory structure.
 
-    Returns the generated project_id.
+    Args:
+        project_name: Human-readable project name (used to generate project_id).
+        keywords: Primary keywords for content filtering.
+        pm_user_id: Feishu user ID of the PM who owns the project.
+        session: Active async DB session.
+        workspace: Root directory for project files (e.g. ``projects/``).
+        template_name: Optional template key (e.g. ``"sentiment-monitoring"``).
+            When supplied, template defaults are merged into config.yaml and
+            pipeline/pipeline.yaml is written from template.pipeline_steps.
+        templates_root: Override for templates directory (used in tests).
+
+    Returns:
+        The generated project_id string.
     """
     from hive.db.models import Agent as AgentModel
     from hive.db.models import Project as ProjectModel
+    from hive.gateway.template_service import apply_template, get_template
 
     project_id = slugify(project_name)
 
@@ -90,9 +105,41 @@ async def create_project(
             },
         },
     }
+
+    # Apply template defaults (skills, schedules, keeper vibe)
+    template = None
+    if template_name:
+        try:
+            template = get_template(template_name, templates_root)
+            apply_template(config, template)
+            logger.info(
+                "project_service.template_applied",
+                project_id=project_id,
+                template=template_name,
+            )
+        except Exception as exc:
+            logger.warning(
+                "project_service.template_failed",
+                template=template_name,
+                error=str(exc),
+            )
+
     (project_dir / "config.yaml").write_text(
         yaml.dump(config, allow_unicode=True), encoding="utf-8"
     )
+
+    # Write pipeline.yaml from template steps when available
+    if template and template.pipeline_steps:
+        pipeline_config = {
+            "project_id": project_id,
+            "pipeline_name": "main",
+            "schedule": "0 * * * *",
+            "steps": template.pipeline_steps,
+            "step_configs": {},
+        }
+        (project_dir / "pipeline" / "pipeline.yaml").write_text(
+            yaml.dump(pipeline_config, allow_unicode=True), encoding="utf-8"
+        )
     (project_dir / "MEMORY.md").write_text(
         f"# {project_name}\n\n> Project just created, no memories yet.\n",
         encoding="utf-8",

@@ -10,7 +10,7 @@
 
 ## Environment & Toolchain
 
-- **Python runtime**: 3.14 (`/usr/local/bin/python3.14`) is the test runner; 3.12 is not installed on this machine.
+- **Python runtime**: The venv under `server/.venv/` uses Python 3.12. Run tests via `cd server && .venv/bin/python -m pytest`. Do NOT use `python3.14 -m pytest` — 3.14 has a separate env without project deps. Exclude `tests/test_e2e/` which requires a live server.
 - **Package manager**: `uv` (not pip). Run from `server/` dir. `uv sync --all-extras` installs deps; `uv run <cmd>` runs in venv.
 - **PyPI mirror**: PyPI unreachable directly — `server/uv.toml` sets Tsinghua mirror.
 - **Env file location**: `.env` at repo root. `HiveSettings` searches `(".env", "../.env")`.

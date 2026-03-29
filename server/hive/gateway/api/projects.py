@@ -26,6 +26,7 @@ from packages.shared.api_types import (
     ProjectSummary,
     PromptTestRecord,
     ScoutInfo,
+    TemplateInfo,
     TestChannelRequest,
     TestChannelResponse,
     UpdateChannelRequest,
@@ -72,6 +73,22 @@ def get_encryption_key() -> str:
 def get_project_ws_manager():
     """Get the ProjectWSManager for starting per-project WebSocket connections."""
     raise NotImplementedError("Must be overridden by main.py")
+
+
+templates_router = APIRouter(tags=["templates"])
+
+
+@templates_router.get("/api/templates", response_model=list[TemplateInfo])
+async def list_templates(workspace: Path = Depends(get_workspace)):
+    """Return available project templates (public — no auth required)."""
+    from hive.gateway.template_service import load_templates
+
+    templates_root = workspace.parent / "templates"
+    templates = load_templates(templates_root)
+    return [
+        TemplateInfo(key=key, name=tmpl.name, description=tmpl.description)
+        for key, tmpl in templates.items()
+    ]
 
 
 @router.get("/", response_model=list[ProjectSummary])
@@ -154,6 +171,7 @@ async def create_project(
         pm_user_id=pm_user_id,
         session=session,
         workspace=workspace,
+        template_name=request.template_name,
     )
     await activate_keeper(project_id=project_id, pool=pool, workspace=workspace)
 

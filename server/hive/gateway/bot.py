@@ -38,18 +38,30 @@ class GatewayBot:
     def __init__(
         self,
         pool: AgentPool,
-        auth: AuthChecker,
-        feishu: FeishuClient,
-        session_factory,
+        auth: AuthChecker | None = None,
+        feishu: FeishuClient | None = None,
+        session_factory=None,
         workspace: Path | None = None,
+        templates_root: Path | None = None,
     ):
         self.pool = pool
         self.auth = auth
         self.feishu = feishu
         self._session_factory = session_factory
         self._workspace = workspace or Path("projects")
+        self._templates_root = templates_root  # None → uses default server/templates/
         # Per-user create-flow session state (not persisted — restarts on process restart)
         self._sessions: dict[str, dict] = {}
+
+    def _detect_intent(self, text: str) -> str:
+        """Return the intent label for *text* using rule matching (no LLM)."""
+        if any(p in text for p in self.CREATE_PATTERNS):
+            return "create_project"
+        if any(p in text for p in self.LIST_PATTERNS):
+            return "list_projects"
+        if any(p in text.lower() for p in self.HELP_PATTERNS):
+            return "help"
+        return "default"
 
     async def handle(self, msg: FeishuMessage) -> None:
         """Route message to the appropriate handler."""
@@ -61,14 +73,19 @@ class GatewayBot:
             await self._continue_create_flow(msg)
             return
 
-        if any(p in text for p in self.CREATE_PATTERNS):
+        intent = self._detect_intent(text)
+        if intent == "create_project":
             await self._start_create_flow(msg)
-        elif any(p in text for p in self.LIST_PATTERNS):
+        elif intent == "list_projects":
             await self._list_projects(msg)
-        elif any(p in text.lower() for p in self.HELP_PATTERNS):
+        elif intent == "help":
             await self._send_help(msg)
         else:
             await self._send_default(msg)
+
+    # Alias for compatibility with tests that call handle_message
+    async def handle_message(self, msg: FeishuMessage) -> None:
+        await self.handle(msg)
 
     async def try_handle_invite_code(self, msg: FeishuMessage) -> bool:
         """Try to process an invite code message.
@@ -100,17 +117,80 @@ class GatewayBot:
     # Project creation flow (multi-turn)
     # ------------------------------------------------------------------
 
+    def _build_template_menu(self) -> tuple[list[tuple[str, str]], str]:
+        """Load available templates and build the numbered menu string.
+
+        Returns:
+            (options, menu_text) where options is a list of (key, display_name) tuples
+            (Custom appended at end) and menu_text is the reply string.
+        """
+        from hive.gateway.template_service import load_templates
+
+        templates = load_templates(self._templates_root)
+        # Sort by key for deterministic numbering
+        options: list[tuple[str, str]] = [
+            (key, tmpl.name) for key, tmpl in sorted(templates.items())
+        ]
+        lines = ["Please select a project template:\n"]
+        for i, (_, display_name) in enumerate(options, start=1):
+            lines.append(f"{i}: {display_name}")
+        lines.append(f"{len(options) + 1}: Custom — start from scratch")
+        lines.append("\nReply with a number or type 'custom'.")
+        return options, "\n".join(lines)
+
     async def _start_create_flow(self, msg: FeishuMessage) -> None:
-        self._sessions[msg.sender_id] = {"step": "name"}
-        await self.feishu.reply(
-            msg,
-            "Let's create a new project.\n\n"
-            "Please tell me the project name (e.g., Xiaomi Auto Sentiment Monitor):",
-        )
+        options, menu_text = self._build_template_menu()
+        self._sessions[msg.sender_id] = {
+            "step": "template",
+            "_template_options": options,
+        }
+        await self.feishu.reply(msg, "Let's create a new project.\n\n" + menu_text)
 
     async def _continue_create_flow(self, msg: FeishuMessage) -> None:
         session = self._sessions[msg.sender_id]
         text = msg.text.strip()
+
+        if session["step"] == "template":
+            if "_template_options" not in session:
+                from hive.gateway.template_service import load_templates
+                templates = load_templates(self._templates_root)
+                session["_template_options"] = [
+                    (key, tmpl.name) for key, tmpl in sorted(templates.items())
+                ]
+            options: list[tuple[str, str]] = session["_template_options"]
+            template_name: str | None = None
+            chosen = False
+
+            if text.lower() in ("custom", "自定义"):
+                chosen = True
+                template_name = None
+            else:
+                try:
+                    idx = int(text)
+                    if 1 <= idx <= len(options):
+                        template_name = options[idx - 1][0]
+                        chosen = True
+                    elif idx == len(options) + 1:
+                        chosen = True
+                        template_name = None
+                except ValueError:
+                    pass
+
+            if chosen:
+                session["template_name"] = template_name
+                session["step"] = "name"
+                session.pop("_template_options", None)
+                await self.feishu.reply(
+                    msg,
+                    "Please tell me the project name (e.g., Xiaomi Auto Sentiment Monitor):",
+                )
+            else:
+                _, menu_text = self._build_template_menu()
+                await self.feishu.reply(
+                    msg,
+                    "Invalid selection. " + menu_text,
+                )
+            return
 
         if session["step"] == "name":
             session["project_name"] = text
@@ -156,6 +236,8 @@ class GatewayBot:
                 pm_user_id=pm_user_id,
                 session=db_session,
                 workspace=self._workspace,
+                template_name=session.get("template_name"),
+                templates_root=self._templates_root,
             )
 
     async def _activate_keeper(
