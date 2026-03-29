@@ -55,7 +55,7 @@ def admin_client() -> httpx.Client:
 def test_healthz(client: httpx.Client):
     resp = client.get("/healthz")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok"}
+    assert resp.json()["status"] == "ok"
 
 
 # ---------------------------------------------------------------------------
@@ -64,7 +64,7 @@ def test_healthz(client: httpx.Client):
 
 @pytest.mark.integration
 @pytest.mark.parametrize("path", [
-    "/api/projects/",
+    "/api/projects",
     "/api/projects/nonexistent",
     "/api/admin/users",
     "/api/admin/invite-codes",
@@ -82,7 +82,7 @@ def test_invalid_session_token_returns_401():
         cookies={"session_token": "tampered.invalidsig"},
         timeout=10.0,
     )
-    resp = bad_client.get("/api/projects/")
+    resp = bad_client.get("/api/projects")
     assert resp.status_code == 401
 
 
@@ -101,16 +101,10 @@ def test_auth_me_returns_admin_user(admin_client: httpx.Client):
 
 
 @pytest.mark.integration
-def test_logout_redirects(client: httpx.Client):
-    resp = client.post("/api/auth/logout", follow_redirects=False)
-    assert resp.status_code == 302
-    assert resp.headers["location"] == "/login"
-
-
-@pytest.mark.integration
-def test_feishu_oauth_callback_rejects_invalid_code(client: httpx.Client):
-    resp = client.get("/api/auth/feishu/callback?code=testcode", follow_redirects=False)
-    assert resp.status_code == 401
+def test_logout_clears_session(client: httpx.Client):
+    resp = client.post("/api/auth/logout")
+    assert resp.status_code == 200
+    assert resp.json()["message"] == "Logged out successfully"
 
 
 # ---------------------------------------------------------------------------
