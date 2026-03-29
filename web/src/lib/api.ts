@@ -74,10 +74,10 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
 
 export const projectsApi = {
   list: (): Promise<ProjectSummary[]> =>
-    request("/api/projects/"),
+    request("/api/projects"),
 
   create: (data: CreateProjectRequest): Promise<ProjectSummary> =>
-    request("/api/projects/", {
+    request("/api/projects", {
       method: "POST",
       body: JSON.stringify(data),
     }),
