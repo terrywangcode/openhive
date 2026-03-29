@@ -3,10 +3,13 @@
 import json
 
 import openai
+import structlog
 
 from hive.agent.providers import MODEL_REGISTRY
 from hive.agent.providers.base import LLMProvider, LLMResponse, TokenUsage, ToolCall
 from hive.errors import ProviderError
+
+logger = structlog.get_logger("hive.agent.providers.openai_compat")
 
 
 class OpenAICompatibleProvider(LLMProvider):
@@ -28,21 +31,63 @@ class OpenAICompatibleProvider(LLMProvider):
         temperature: float = 0.3,
         max_tokens: int = 4096,
     ) -> LLMResponse:
+        converted = [self._convert_message(m) for m in messages]
         kwargs: dict = {
             "model": self.model,
-            "messages": messages,
+            "messages": converted,
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
         if tools:
             kwargs["tools"] = self._convert_tools(tools)
 
+        # Log message roles being sent (helps trace tool-call conversation flow)
+        msg_roles = [f"{m['role']}{'(tool_calls)' if m.get('tool_calls') else ''}" for m in converted]
+        logger.info(
+            "provider.chat_request",
+            model=self.model,
+            message_roles=msg_roles,
+            tool_count=len(tools) if tools else 0,
+        )
+
         try:
             response = await self.client.chat.completions.create(**kwargs)
         except openai.APIError as exc:
+            logger.error("provider.api_error", model=self.model, error=str(exc))
             raise ProviderError(f"OpenAI-compatible API error: {exc}") from exc
+        except Exception as exc:
+            logger.error(
+                "provider.unexpected_error",
+                model=self.model,
+                error_type=type(exc).__name__,
+                error=str(exc),
+            )
+            raise
 
-        return self._to_llm_response(response)
+        result = self._to_llm_response(response)
+        logger.info(
+            "provider.chat_response",
+            model=self.model,
+            has_tool_calls=bool(result.tool_calls),
+            stop_reason=result.stop_reason,
+            text_length=len(result.text),
+        )
+        return result
+
+    @staticmethod
+    def _convert_message(msg: dict) -> dict:
+        """Convert unified message format to OpenAI format.
+
+        The unified format uses ``tool_use_id`` (Anthropic convention).
+        OpenAI expects ``tool_call_id`` for tool-result messages.
+        """
+        if msg["role"] == "tool":
+            return {
+                "role": "tool",
+                "tool_call_id": msg["tool_use_id"],
+                "content": msg["content"],
+            }
+        return msg
 
     def _convert_tools(self, tools: list[dict]) -> list[dict]:
         """Convert unified tool schema to OpenAI function-calling format."""
@@ -78,8 +123,22 @@ class OpenAICompatibleProvider(LLMProvider):
         if choice.finish_reason == "length":
             stop_reason = "length"
 
+        text = message.content or ""
+        # Qwen3-max (and other thinking-mode models) sometimes write the final
+        # explanation in `reasoning_content` and leave `content` empty when no
+        # tool calls remain.  Fall back to reasoning_content so the caller
+        # always receives a non-empty text for final-turn responses.
+        if not text and tool_calls is None:
+            reasoning: str | None = getattr(message, "reasoning_content", None)
+            if reasoning is None:
+                reasoning = (getattr(message, "model_extra", None) or {}).get(
+                    "reasoning_content"
+                )
+            if reasoning:
+                text = str(reasoning)
+
         return LLMResponse(
-            text=message.content or "",
+            text=text,
             tool_calls=tool_calls,
             usage=TokenUsage(
                 input_tokens=response.usage.prompt_tokens,

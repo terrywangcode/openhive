@@ -11,7 +11,11 @@ import pytest
 # the package is absent, which is the correct behaviour for these integration tests.
 lark_oapi = pytest.importorskip("lark_oapi", reason="lark_oapi not installed")
 
-from hive.gateway.feishu_ws import parse_sdk_event, schedule_on_loop  # noqa: E402
+from hive.gateway.feishu_ws import (  # noqa: E402
+    _extract_text_from_post,
+    parse_sdk_event,
+    schedule_on_loop,
+)
 
 
 def _make_sdk_event(
@@ -20,6 +24,7 @@ def _make_sdk_event(
     message_id: str = "om_001",
     content: str | None = None,
     sender_user_id: str = "ou_alice",
+    message_type: str = "text",
 ) -> MagicMock:
     """Build a mock P2ImMessageReceiveV1 matching the SDK's structure."""
     if content is None:
@@ -36,6 +41,7 @@ def _make_sdk_event(
     message.chat_id = chat_id
     message.chat_type = chat_type
     message.content = content
+    message.message_type = message_type
 
     data = MagicMock()
     data.message = message
@@ -115,6 +121,105 @@ def test_parse_strips_whitespace():
     msg = parse_sdk_event(event)
     assert msg is not None
     assert msg.text == "hello world"
+
+
+# ---------------------------------------------------------------------------
+# post (rich text) message parsing
+# ---------------------------------------------------------------------------
+
+
+def test_parse_post_message_flat():
+    """Post message with flat content structure is parsed to plain text."""
+    content = {
+        "title": "",
+        "content": [
+            [
+                {"tag": "text", "text": "run "},
+                {"tag": "text", "text": "pwd"},
+                {"tag": "text", "text": " and show me the results"},
+            ]
+        ],
+    }
+    event = _make_sdk_event(
+        content=json.dumps(content),
+        message_type="post",
+        chat_type="p2p",
+    )
+    msg = parse_sdk_event(event)
+    assert msg is not None
+    assert msg.text == "run pwd and show me the results"
+
+
+def test_parse_post_message_locale_wrapped():
+    """Post message wrapped in locale key (zh_cn) is parsed correctly."""
+    content = {
+        "zh_cn": {
+            "title": "",
+            "content": [
+                [{"tag": "text", "text": "hello"}],
+                [{"tag": "text", "text": "world"}],
+            ],
+        }
+    }
+    event = _make_sdk_event(
+        content=json.dumps(content),
+        message_type="post",
+        chat_type="p2p",
+    )
+    msg = parse_sdk_event(event)
+    assert msg is not None
+    assert msg.text == "hello\nworld"
+
+
+def test_parse_post_message_with_at_mention():
+    """Post message with @mention extracts text and at-mention text."""
+    content = {
+        "content": [
+            [
+                {"tag": "at", "text": "@Bot"},
+                {"tag": "text", "text": " run pwd"},
+            ]
+        ],
+    }
+    event = _make_sdk_event(
+        content=json.dumps(content),
+        message_type="post",
+    )
+    msg = parse_sdk_event(event)
+    assert msg is not None
+    assert msg.text == "@Bot run pwd"
+
+
+def test_parse_post_message_empty_paragraphs():
+    """Post message with empty paragraphs returns None."""
+    content = {"content": []}
+    event = _make_sdk_event(
+        content=json.dumps(content),
+        message_type="post",
+    )
+    assert parse_sdk_event(event) is None
+
+
+def test_extract_text_from_post_with_links():
+    """Elements with tag 'a' (hyperlinks) carry text that should be extracted."""
+    content = {
+        "content": [
+            [
+                {"tag": "text", "text": "check "},
+                {"tag": "a", "text": "this link", "href": "https://example.com"},
+            ]
+        ],
+    }
+    assert _extract_text_from_post(content) == "check this link"
+
+
+def test_parse_unsupported_msg_type_returns_none():
+    """Image/file/etc. message types are dropped."""
+    event = _make_sdk_event(
+        content=json.dumps({"image_key": "img_xxx"}),
+        message_type="image",
+    )
+    assert parse_sdk_event(event) is None
 
 
 # ---------------------------------------------------------------------------

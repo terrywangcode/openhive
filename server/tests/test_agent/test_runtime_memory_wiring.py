@@ -64,7 +64,7 @@ async def test_runtime_passes_memory_system_to_compact_if_needed(tmp_path):
     mock_tools = AsyncMock()
     mock_tools.schemas = MagicMock(return_value=[])
     mock_tools.execute = AsyncMock(return_value=[{
-        "role": "tool", "tool_call_id": "tc_1", "content": "2 items"
+        "role": "tool", "tool_use_id": "tc_1", "content": "2 items"
     }])
 
     with patch("hive.agent.llm.create_provider", return_value=mock_llm):

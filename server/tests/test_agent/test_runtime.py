@@ -218,7 +218,7 @@ async def test_tool_calls_use_openai_wire_format(tmp_path):
     registry_mock = MagicMock(spec=ToolRegistry)
     registry_mock.schemas.return_value = []
     registry_mock.execute = AsyncMock(
-        return_value=[{"role": "tool", "tool_call_id": "call_1", "content": "done"}]
+        return_value=[{"role": "tool", "tool_use_id": "call_1", "content": "done"}]
     )
     agent.tools = registry_mock
 

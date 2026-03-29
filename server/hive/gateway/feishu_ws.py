@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+import time
 from collections.abc import Awaitable, Callable
 
 import lark_oapi as lark
@@ -24,6 +25,36 @@ from lark_oapi.event.callback.model.p2_card_action_trigger import (
 from hive.gateway.feishu import FeishuMessage
 
 logger = structlog.get_logger("hive.gateway.feishu_ws")
+
+
+# ---------------------------------------------------------------------------
+# Cross-WS message deduplication
+# ---------------------------------------------------------------------------
+# Both the global WS and per-project WS connections receive events for the
+# same Feishu group.  Without dedup, each message is processed twice.
+# We track recently seen message_ids in a module-level dict shared by ALL
+# handle_message closures.  A threading.Lock is used because the WS SDK
+# delivers events from daemon threads, not from the asyncio event loop.
+
+_SEEN_MESSAGE_IDS: dict[str, float] = {}
+_SEEN_TTL = 30.0  # seconds
+_SEEN_LOCK = threading.Lock()
+
+
+def _is_duplicate(message_id: str) -> bool:
+    """Return True if *message_id* was already seen within the TTL window."""
+    if not message_id:
+        return False  # no id → can't dedup, let it through
+    now = time.monotonic()
+    with _SEEN_LOCK:
+        # Evict stale entries (cheap: usually < 50 entries)
+        stale = [k for k, ts in _SEEN_MESSAGE_IDS.items() if now - ts > _SEEN_TTL]
+        for k in stale:
+            del _SEEN_MESSAGE_IDS[k]
+        if message_id in _SEEN_MESSAGE_IDS:
+            return True
+        _SEEN_MESSAGE_IDS[message_id] = now
+        return False
 
 
 def schedule_on_loop(
@@ -46,10 +77,54 @@ def schedule_on_loop(
 _ws_module_lock = threading.Lock()
 
 
+def _extract_text_from_post(content: dict) -> str:
+    """Extract plain text from a Feishu ``post`` (rich text) message.
+
+    Feishu rich-text content comes in two flavours:
+
+    Locale-wrapped (most common)::
+
+        {"zh_cn": {"title": "...", "content": [[{tag, text}, ...]]}}
+
+    Flat::
+
+        {"title": "...", "content": [[{tag, text}, ...]]}
+
+    We walk every paragraph and concatenate the ``text`` of each element
+    that carries a ``text`` field (tag=text, a, at, etc.), separating
+    paragraphs with newlines.
+    """
+    # Unwrap locale envelope if present
+    paragraphs: list = []
+    if "content" in content:
+        paragraphs = content["content"]
+    else:
+        # Try first locale key
+        for value in content.values():
+            if isinstance(value, dict) and "content" in value:
+                paragraphs = value["content"]
+                break
+
+    parts: list[str] = []
+    for para in paragraphs:
+        if not isinstance(para, list):
+            continue
+        line_parts: list[str] = []
+        for elem in para:
+            if isinstance(elem, dict) and "text" in elem:
+                line_parts.append(elem["text"])
+        if line_parts:
+            parts.append("".join(line_parts))
+    return "\n".join(parts)
+
+
 def parse_sdk_event(event: P2ImMessageReceiveV1) -> FeishuMessage | None:
     """Convert an SDK ``P2ImMessageReceiveV1`` into our ``FeishuMessage``.
 
     Returns ``None`` for events that don't carry a usable text message.
+
+    Supports both ``text`` and ``post`` (rich text) message types.
+    Other types (image, file, etc.) are logged and dropped.
     """
     data = event.event
     if data is None:
@@ -60,14 +135,37 @@ def parse_sdk_event(event: P2ImMessageReceiveV1) -> FeishuMessage | None:
     if message is None or sender is None:
         return None
 
+    msg_type = message.message_type or "text"
+
     # Parse content JSON — Feishu sends content as a JSON string
     try:
         content = json.loads(message.content or "{}")
-        text = content.get("text", "").strip()
     except (json.JSONDecodeError, AttributeError):
-        text = ""
+        logger.warning(
+            "feishu_ws.content_parse_failed",
+            message_id=message.message_id,
+            msg_type=msg_type,
+        )
+        return None
+
+    if msg_type == "text":
+        text = content.get("text", "").strip()
+    elif msg_type == "post":
+        text = _extract_text_from_post(content).strip()
+    else:
+        logger.debug(
+            "feishu_ws.unsupported_msg_type",
+            msg_type=msg_type,
+            message_id=message.message_id,
+        )
+        return None
 
     if not text:
+        logger.debug(
+            "feishu_ws.empty_text_dropped",
+            msg_type=msg_type,
+            message_id=message.message_id,
+        )
         return None
 
     chat_type = message.chat_type or ""
@@ -115,10 +213,38 @@ def build_event_handler(
         The asyncio event loop on which to schedule async callbacks.
     """
 
+    def _log_future_error(future: asyncio.Future) -> None:
+        """Log any exception from a coroutine scheduled via run_coroutine_threadsafe."""
+        try:
+            exc = future.exception()
+            if exc is not None:
+                logger.error(
+                    "feishu_ws.coroutine_error",
+                    error_type=type(exc).__name__,
+                    error=str(exc),
+                )
+        except (asyncio.CancelledError, asyncio.InvalidStateError):
+            pass
+
     def handle_message(event: P2ImMessageReceiveV1) -> None:
         msg = parse_sdk_event(event)
-        if msg is not None:
-            schedule_on_loop(on_message(msg), loop)
+        if msg is None:
+            return
+        if _is_duplicate(msg.message_id):
+            logger.debug(
+                "feishu_ws.duplicate_skipped",
+                message_id=msg.message_id,
+            )
+            return
+        logger.info(
+            "feishu_ws.message_received",
+            is_private=msg.is_private,
+            sender_id=msg.sender_id[:16] if msg.sender_id else "",
+            text_preview=msg.text[:40] if msg.text else "",
+        )
+        future = schedule_on_loop(on_message(msg), loop)
+        if future is not None:
+            future.add_done_callback(_log_future_error)
 
     def handle_card_action(event: P2CardActionTrigger) -> P2CardActionTriggerResponse:
         action_value: dict = {}

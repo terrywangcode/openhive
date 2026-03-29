@@ -86,7 +86,7 @@ async def test_runtime_saves_checkpoint_after_tool_cycle(tmp_path):
     mock_tools = AsyncMock()
     mock_tools.schemas = MagicMock(return_value=[])
     mock_tools.execute = AsyncMock(return_value=[
-        {"role": "tool", "tool_call_id": "tc_1", "content": "2 items"}
+        {"role": "tool", "tool_use_id": "tc_1", "content": "2 items"}
     ])
 
     upsert_calls: list[dict] = []

@@ -62,7 +62,7 @@ async def test_after_tool_call_writes_agent_changes_for_notify_pm_tools():
     )
 
     call = _make_tool_call("create_scout", {"group_id": "oc_test", "group_name": "T"})
-    result = {"role": "tool", "tool_call_id": "tc_create_scout", "content": "Scout created"}
+    result = {"role": "tool", "tool_use_id": "tc_create_scout", "content": "Scout created"}
 
     # Patch ScopedDB.insert so we can verify it was called
     with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:

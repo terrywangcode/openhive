@@ -100,6 +100,15 @@ class HiveAgent:
         self._last_active = time.time()
         self._report_heartbeat()
 
+        logger.info(
+            "agent.run_started",
+            agent_id=self.config.agent_id,
+            input_preview=input_msg[:80],
+            sender=sender,
+            model=self.config.llm.model,
+            tool_count=len(self.config.tools),
+        )
+
         # Phase 1: Context Assembly
         memory_context = await self.memory.load()
         system_prompt = self.config.system_prompt
@@ -117,6 +126,12 @@ class HiveAgent:
 
         for turn in range(self.MAX_TURNS):
             fitted = self.context_mgr.fit_messages(system_prompt, messages)
+            logger.info(
+                "agent.turn_started",
+                agent_id=self.config.agent_id,
+                turn=turn,
+                message_count=len(fitted),
+            )
 
             try:
                 resp = await self.llm.chat(
@@ -124,6 +139,13 @@ class HiveAgent:
                     tools=self.tools.schemas() if self.tools else None,
                 )
             except Exception as exc:
+                logger.error(
+                    "agent.llm_call_failed",
+                    agent_id=self.config.agent_id,
+                    turn=turn,
+                    error_type=type(exc).__name__,
+                    error=str(exc),
+                )
                 if self._is_overflow_error(exc):
                     logger.warning(
                         "agent.overflow_retry",
@@ -136,6 +158,15 @@ class HiveAgent:
 
             llm_calls += 1
             self._accumulate_usage(total_usage, resp.usage)
+            logger.info(
+                "agent.llm_call_ok",
+                agent_id=self.config.agent_id,
+                turn=turn,
+                has_tool_calls=bool(resp.tool_calls),
+                tool_call_names=[tc.name for tc in resp.tool_calls] if resp.tool_calls else [],
+                reply_preview=resp.text[:80] if resp.text else "",
+                stop_reason=resp.stop_reason,
+            )
 
             if not resp.tool_calls:
                 messages.append({"role": "assistant", "content": resp.text})
@@ -168,7 +199,20 @@ class HiveAgent:
                 )
                 break
             tool_calls += len(resp.tool_calls)
+            logger.info(
+                "agent.tool_exec_started",
+                agent_id=self.config.agent_id,
+                turn=turn,
+                tools=[tc.name for tc in resp.tool_calls],
+            )
             tool_results = await self.tools.execute(resp.tool_calls)
+            logger.info(
+                "agent.tool_exec_done",
+                agent_id=self.config.agent_id,
+                turn=turn,
+                result_count=len(tool_results),
+                results_preview=[r.get("content", "")[:60] for r in tool_results],
+            )
             messages.extend(tool_results)
 
             # Mid-loop context compaction (passes memory_system so pre-compaction flush fires)

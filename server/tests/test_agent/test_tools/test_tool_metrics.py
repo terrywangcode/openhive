@@ -51,7 +51,7 @@ async def test_after_tool_call_writes_tool_metrics_to_agent_metrics():
     registry = ToolRegistry(tool_names=[], scope=scope, session_factory=factory)
 
     call = _make_call("query_data")
-    result = {"role": "tool", "tool_call_id": "tc_query_data", "content": "2 items"}
+    result = {"role": "tool", "tool_use_id": "tc_query_data", "content": "2 items"}
 
     with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
         mock_db = AsyncMock()
@@ -83,7 +83,7 @@ async def test_after_tool_call_records_failure_on_error_result():
     call = _make_call("create_scout")
     error_result = {
         "role": "tool",
-        "tool_call_id": "tc_create_scout",
+        "tool_use_id": "tc_create_scout",
         "content": "Error: something failed",
         "is_error": True,
     }

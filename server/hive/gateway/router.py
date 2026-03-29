@@ -37,6 +37,11 @@ logger = structlog.get_logger("hive.gateway.router")
 _RECENTLY_PROCESSED: dict[str, float] = {}
 _PROCESSED_TTL_SECONDS = 5.0
 
+# Keep strong references to background agent tasks to prevent GC before completion.
+# Python's event loop only holds weak references to tasks; without this set a
+# long-running task (e.g. multi-turn tool calls) can be garbage-collected mid-flight.
+_BACKGROUND_TASKS: set[asyncio.Task] = set()
+
 logger = structlog.get_logger("hive.gateway.router")
 
 _UNAUTHORIZED_MSG = (
@@ -107,6 +112,12 @@ async def _route_private(
 
     if project:
         # Bound to a project → route to Keeper
+        logger.info(
+            "router.private_to_keeper",
+            project_id=project.id,
+            sender_id=msg.sender_id,
+            text_preview=msg.text[:60],
+        )
         project_config = load_project_config(project.id, workspace=workspace)
         config = build_keeper_config(project.id, project_config)
         try:
@@ -122,11 +133,31 @@ async def _route_private(
 
         async def _run_keeper() -> None:
             try:
+                logger.info("router.keeper_run_started", project_id=project.id)
                 reply = await keeper.run(msg.text, sender=msg.sender_name)
+                logger.info(
+                    "router.keeper_run_finished",
+                    project_id=project.id,
+                    reply_length=len(reply) if reply else 0,
+                    reply_preview=reply[:80] if reply else "<empty>",
+                )
                 if reply:
                     await feishu.send_text(msg.chat_id, reply)
+                    logger.info("router.keeper_reply_sent", project_id=project.id)
+                else:
+                    await feishu.send_text(
+                        msg.chat_id,
+                        "I processed your request but couldn't generate a response. "
+                        "Please rephrase or try again.",
+                    )
             except Exception as exc:
-                logger.error("router.keeper_error", project_id=project.id, error=str(exc))
+                logger.error(
+                    "router.keeper_error",
+                    project_id=project.id,
+                    error_type=type(exc).__name__,
+                    error=str(exc),
+                    exc_info=True,
+                )
                 try:
                     await feishu.send_text(
                         msg.chat_id,
@@ -136,7 +167,9 @@ async def _route_private(
                 except Exception:
                     pass
 
-        asyncio.create_task(_run_keeper())
+        task = asyncio.create_task(_run_keeper())
+        _BACKGROUND_TASKS.add(task)
+        task.add_done_callback(_BACKGROUND_TASKS.discard)
     else:
         # No project yet → GatewayBot handles project creation / help
         await gateway_bot.handle(msg)
@@ -195,9 +228,13 @@ async def _route_group(
     config = build_scout_config(group.project_id, group.chat_id, group_config, group_uuid=group.id)
     scout = await pool.get_or_create(config)
 
-    # Inject the feishu_client into send_message tool so Scout can reply proactively
+    # Inject the feishu_client into send_message tool so Scout can reply proactively.
+    # Also reset the per-turn sent flag so the fallback logic is accurate.
+    _send_msg_tool = None
     if scout.tools and "send_message" in scout.tools._tools:
-        scout.tools._tools["send_message"]._feishu = feishu
+        _send_msg_tool = scout.tools._tools["send_message"]
+        _send_msg_tool._feishu = feishu
+        _send_msg_tool._sent_this_turn = False
 
     async def _run_scout() -> None:
         try:
@@ -206,8 +243,11 @@ async def _route_group(
             if reply:
                 await feishu.send_text(msg.chat_id, reply)
                 logger.info("router.scout_reply_sent", group_id=group.id, reply_length=len(reply))
+            elif _send_msg_tool and _send_msg_tool._sent_this_turn:
+                # Scout already delivered the reply via send_message — no fallback needed.
+                logger.info("router.scout_replied_via_tool", group_id=group.id)
             else:
-                # Scout didn't generate a reply - send a fallback message
+                # Scout produced no text reply and didn't call send_message — send fallback.
                 fallback_msg = (
                     "Sorry, I couldn't process that request. My capabilities include: answering questions, "
                     "querying data, and recording feedback. If needed, please contact the Keeper."
@@ -225,4 +265,6 @@ async def _route_group(
             except Exception:
                 pass
 
-    asyncio.create_task(_run_scout())
+    task = asyncio.create_task(_run_scout())
+    _BACKGROUND_TASKS.add(task)
+    task.add_done_callback(_BACKGROUND_TASKS.discard)

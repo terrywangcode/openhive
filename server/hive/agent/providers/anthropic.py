@@ -1,11 +1,15 @@
 """Anthropic Claude provider implementation."""
 
+import json
 
 import anthropic as anthropic_sdk
+import structlog
 
 from hive.agent.providers import MODEL_REGISTRY
 from hive.agent.providers.base import LLMProvider, LLMResponse, TokenUsage, ToolCall
 from hive.errors import ProviderError
+
+logger = structlog.get_logger("hive.agent.providers.anthropic")
 
 
 class AnthropicProvider(LLMProvider):
@@ -43,12 +47,29 @@ class AnthropicProvider(LLMProvider):
         if tools:
             kwargs["tools"] = self._convert_tools(tools)
 
+        msg_roles = [m["role"] for m in conversation]
+        logger.info(
+            "provider.chat_request",
+            model=self.model,
+            message_roles=msg_roles,
+            tool_count=len(tools) if tools else 0,
+        )
+
         try:
             response = await self.client.messages.create(**kwargs)
         except anthropic_sdk.APIError as exc:
+            logger.error("provider.api_error", model=self.model, error=str(exc))
             raise ProviderError(f"Anthropic API error: {exc}") from exc
 
-        return self._to_llm_response(response)
+        result = self._to_llm_response(response)
+        logger.info(
+            "provider.chat_response",
+            model=self.model,
+            has_tool_calls=bool(result.tool_calls),
+            stop_reason=result.stop_reason,
+            text_length=len(result.text),
+        )
+        return result
 
     def _convert_message(self, msg: dict) -> dict:
         """Convert unified message format to Anthropic format."""
@@ -68,12 +89,16 @@ class AnthropicProvider(LLMProvider):
             if msg.get("content"):
                 content.append({"type": "text", "text": msg["content"]})
             for tc in msg["tool_calls"]:
+                # Runtime stores tool_calls in OpenAI wire format:
+                # {"id", "type", "function": {"name", "arguments"(JSON str)}}
+                fn = tc.get("function", {})
+                raw_args = fn.get("arguments", "{}")
                 content.append(
                     {
                         "type": "tool_use",
                         "id": tc["id"],
-                        "name": tc["name"],
-                        "input": tc["arguments"],
+                        "name": fn["name"],
+                        "input": json.loads(raw_args) if isinstance(raw_args, str) else raw_args,
                     }
                 )
             return {"role": "assistant", "content": content}
