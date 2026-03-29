@@ -41,19 +41,23 @@ _SEEN_TTL = 30.0  # seconds
 _SEEN_LOCK = threading.Lock()
 
 
-def _is_duplicate(message_id: str) -> bool:
-    """Return True if *message_id* was already seen within the TTL window."""
-    if not message_id:
-        return False  # no id → can't dedup, let it through
+def _is_duplicate(msg: FeishuMessage) -> bool:
+    """Return True if this message was already seen within the TTL window.
+
+    Uses ``message_id`` when available; falls back to a content-based key
+    (chat_id + text prefix) so dedup still works when the SDK delivers an
+    event with an empty message_id.
+    """
+    key = msg.message_id or f"{msg.chat_id}:{msg.text[:80]}"
     now = time.monotonic()
     with _SEEN_LOCK:
         # Evict stale entries (cheap: usually < 50 entries)
         stale = [k for k, ts in _SEEN_MESSAGE_IDS.items() if now - ts > _SEEN_TTL]
         for k in stale:
             del _SEEN_MESSAGE_IDS[k]
-        if message_id in _SEEN_MESSAGE_IDS:
+        if key in _SEEN_MESSAGE_IDS:
             return True
-        _SEEN_MESSAGE_IDS[message_id] = now
+        _SEEN_MESSAGE_IDS[key] = now
         return False
 
 
@@ -230,7 +234,7 @@ def build_event_handler(
         msg = parse_sdk_event(event)
         if msg is None:
             return
-        if _is_duplicate(msg.message_id):
+        if _is_duplicate(msg):
             logger.debug(
                 "feishu_ws.duplicate_skipped",
                 message_id=msg.message_id,
@@ -238,6 +242,7 @@ def build_event_handler(
             return
         logger.info(
             "feishu_ws.message_received",
+            message_id=msg.message_id,
             is_private=msg.is_private,
             sender_id=msg.sender_id[:16] if msg.sender_id else "",
             text_preview=msg.text[:40] if msg.text else "",

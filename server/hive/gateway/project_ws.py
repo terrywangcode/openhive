@@ -27,6 +27,9 @@ logger = structlog.get_logger("hive.gateway.project_ws")
 _RECENTLY_PROCESSED: dict[str, float] = {}
 _PROCESSED_TTL_SECONDS = 5.0
 
+# Strong references to background agent tasks (same pattern as router.py)
+_BACKGROUND_TASKS: set[asyncio.Task] = set()
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -235,7 +238,9 @@ async def _handle_private(
             if reaction_id:
                 await feishu.remove_reaction(msg.message_id, reaction_id)
 
-    asyncio.create_task(_run_and_reply())
+    task = asyncio.create_task(_run_and_reply())
+    _BACKGROUND_TASKS.add(task)
+    task.add_done_callback(_BACKGROUND_TASKS.discard)
 
 
 async def _handle_group(
@@ -336,4 +341,6 @@ async def _handle_group(
             if reaction_id:
                 await feishu.remove_reaction(msg.message_id, reaction_id)
 
-    asyncio.create_task(_run_scout())
+    task = asyncio.create_task(_run_scout())
+    _BACKGROUND_TASKS.add(task)
+    task.add_done_callback(_BACKGROUND_TASKS.discard)
