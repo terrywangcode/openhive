@@ -67,6 +67,19 @@
 - **Playwright Chrome session lock**: Playwright MCP uses a persistent Chrome profile. If a previous session left Chrome running, a new `browser_navigate` call fails with "Opening in existing browser session." Fix: `pkill -f "mcp-chrome-<hash>"` to release the profile lock.
 - **Browser 308 cache**: 308 Permanent Redirect is cached by the browser. After fixing a redirect loop on the server side, the browser still loops from cached 308s. Fix: use `Network.clearBrowserCache` via CDP: `const client = await page.context().newCDPSession(page); await client.send('Network.clearBrowserCache')`.
 
+## Feishu Message Handling
+
+- **Rich-text messages silently dropped**: `parse_sdk_event` only handled `msg_type="text"`. Backticks, bold, @mentions, or multi-line input cause Feishu to send `msg_type="post"` (rich text) with a nested paragraph structure instead of a top-level `"text"` key → `content.get("text", "")` returns `""` → message dropped with zero logs. Fix: check `message.message_type` and add `_extract_text_from_post()` to walk `[[{tag, text}, ...]]` paragraphs. Also handle locale-wrapped variant (`{"zh_cn": {"content": [...]}}`).
+- **Dual-WS duplicate processing**: both the global WS and per-project WS receive events for the same group. Each creates its own `build_event_handler` closure, so `_route_group`'s dedup dict doesn't help. Fix: module-level `_SEEN_MESSAGE_IDS` dict in `feishu_ws.py` with `threading.Lock` (WS callbacks run from daemon threads), checked in `handle_message` before dispatching. 30s TTL.
+- **Fire-and-forget asyncio.create_task**: `asyncio.create_task(_run_keeper())` without storing the reference lets Python GC collect the task mid-flight (event loop only holds weak refs). Long-running tool-call loops are especially vulnerable. Fix: `_BACKGROUND_TASKS` set in `router.py` with `task.add_done_callback(_BACKGROUND_TASKS.discard)`.
+
+## Agent Reply Handling
+
+- **Keeper missing fallback**: `_run_keeper` had no `else` clause — when `agent.run()` returns `""`, Keeper sent nothing. Always mirror Scout's fallback pattern in `_run_keeper`.
+- **Qwen3 thinking mode empty content**: Qwen3-max sometimes writes its full explanation in `reasoning_content` and leaves `content = None/""` for final-turn responses. `OpenAICompatibleProvider._to_llm_response` now falls back to `reasoning_content` when `content` is empty and there are no tool calls.
+- **Tool-call wire format mismatch**: runtime stores tool_calls in OpenAI format (`tc["function"]["name"]`), but `AnthropicProvider._convert_message` read them flat (`tc["name"]`) → KeyError on second LLM turn. Also, `ToolRegistry` used `"tool_call_id"` but Anthropic expects `"tool_use_id"`. Fix: unified internal format on `"tool_use_id"`; each provider converts to its wire format. Added `_convert_message` to `OpenAICompatibleProvider` for the reverse translation.
+- **Scout send_message double-reply**: If Scout calls `send_message` (tool) to answer the user AND returns `resp.text = ""`, the router's fallback fires on top — sending two messages. Fix: track `_sent_this_turn` on `SendMessageTool`, reset it before each `run()`, suppress fallback when the tool already sent a reply. Also: update `send_message` tool description to explicitly say "do NOT use this to reply to the current user request".
+
 ## Architecture Traps
 
 - **Business terms in Core**: easy to accidentally add sentiment/negative/feedback-type enums in `hive/` code. Litmus test: "Would this logic apply to an e-commerce scenario?" If no → it belongs in `plugins/` or `skills/`.
