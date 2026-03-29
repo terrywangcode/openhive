@@ -74,7 +74,9 @@ Hive (platform gateway)
 - **Feishu (Lark) integration** — official `lark-oapi` SDK with WebSocket long connection, DM and group chat
 - **Interactive card notifications** — alert cards (negative spike), daily report cards, approval cards with action buttons
 - **Card action handling** — PM clicks "mark handled" / "approve" / "reject" directly inside Feishu
-- **Multi-turn project creation** — `GatewayBot` guides PMs through project setup without LLM
+- **Multi-channel Feishu support** — multiple Feishu apps per project; one channel designated as Keeper DM
+- **Template-driven project creation** — `GatewayBot` offers pre-built templates (e.g. Sentiment Monitoring); PM picks a number or selects Custom; `GET /api/templates` exposes the same list in the Dashboard
+- **Multi-turn project creation** — `GatewayBot` guides PMs through template → name → keywords → confirm without LLM
 - **Invite-code admission** — whitelist + one-time invite codes for PM onboarding
 - **Layered memory** — MEMORY.md + role files + time-decayed date logs + GLOBAL.md budget system
 - **Memory compaction** — LLM-powered MEMORY.md compression with automatic backup/restore
@@ -82,8 +84,12 @@ Hive (platform gateway)
 - **Config-driven scheduler** — cron schedules live in `config.yaml`; `HEARTBEAT.md` is PM-editable without code changes
 - **Skill pipeline** — serial subprocess execution with `stage_results` chaining and timeout guards
 - **Feedback loop** — Scout writes to `feedback_queue` → Keeper analyses → `ChangeProposal` → PM approves via card
+- **Skill version isolation** — each project pins its own skill version; upgrades are opt-in and non-disruptive
+- **Prompt shadow testing** — Forager runs both production and shadow prompts in parallel, diffs outputs, stores results for PM review via Dashboard
+- **Soft delete** — projects, groups, and agents are logically deleted (deleted_at) rather than hard-removed, preserving audit trails
+- **Rate limiting** — sliding-window per-user rate limiter on Gateway and Dashboard API
 - **Docker Forager** — pipeline-skills run as Docker containers with drain-on-restart support
-- **Web Dashboard** — Next.js app with project overview, trend charts (ECharts), audit log with diff viewer, admin panel
+- **Web Dashboard** — Next.js app with project overview, trend charts (ECharts), audit log with diff viewer, admin panel, prompt-test review
 - **Dashboard auth** — username/password login with scrypt-hashed passwords; HMAC-signed session cookies; admin bootstrapped from env vars
 - **Multiple LLM providers** — Anthropic Claude, OpenAI, DeepSeek, Qwen, Ollama (OpenAI-compatible)
 
@@ -186,8 +192,8 @@ Once logged in, go to **Admin** to create PM user accounts (username + password)
 ### 7. Run tests
 
 ```bash
-make test          # 335 backend unit tests (no server required)
-cd web && npm test # 41 frontend component tests
+make test          # 591 backend unit tests (no server required)
+cd web && npm test # frontend component tests
 make test-e2e      # API smoke tests (requires make run first)
 ```
 
@@ -221,9 +227,11 @@ openhive/
 │   │   │   ├── bot.py            # GatewayBot (project creation, no LLM)
 │   │   │   ├── auth.py           # AuthChecker (whitelist + invite codes)
 │   │   │   ├── scheduler.py      # Config-driven cron scheduler
+│   │   │   ├── template_service.py  # load_templates / apply_template
+│   │   │   ├── project_service.py   # create_project (shared by bot + API)
 │   │   │   ├── credential_proxy.py
 │   │   │   └── api/              # Dashboard REST API
-│   │   │       ├── projects.py   # GET /api/projects/{id}, metrics, changes, feedback
+│   │   │       ├── projects.py   # /api/projects + /api/templates (public)
 │   │   │       ├── admin.py      # GET/POST /api/admin/users, invite-codes
 │   │   │       └── auth.py       # POST /api/auth/login, GET /api/auth/me, POST /api/auth/logout
 │   │   ├── pool/                 # Agent lifecycle management
@@ -232,6 +240,8 @@ openhive/
 │   │   ├── forager/              # Pipeline engine
 │   │   ├── security/             # Content wrapping + credential resolution
 │   │   └── db/                   # ScopedDB + SQLAlchemy models + Alembic
+│   ├── templates/                # Project templates (YAML, one per use-case)
+│   │   └── sentiment-monitoring.yaml
 │   ├── skills/                   # Skill library (subprocess scripts)
 │   │   ├── core/                 # pre-processor, router, post-processor
 │   │   ├── classifiers/          # intent-classifier-hybrid
@@ -239,7 +249,7 @@ openhive/
 │   │   ├── handlers/             # data-query-basic
 │   │   └── pipeline-skills/      # sentiment-classifier, alert-sender-feishu, report-generator-daily
 │   ├── projects/                 # Runtime project data (gitignored except config templates)
-│   └── tests/                    # 335 unit tests (pytest + pytest-asyncio)
+│   └── tests/                    # 591 unit tests (pytest + pytest-asyncio)
 ├── web/
 │   └── src/
 │       ├── app/
@@ -291,7 +301,7 @@ AuthChecker: is PM's Feishu ID bound to a platform user?
    No  → "Enter your invite code"
    Yes ↓
 GatewayBot: does PM have a project?
-   No  → multi-turn create flow (name → keywords → confirm)
+   No  → multi-turn create flow (template → name → keywords → confirm)
    Yes → route to Keeper
    ↓
 Keeper initialised → sends intro DM to PM
@@ -455,13 +465,17 @@ make build-web    # Production build of the Dashboard
 
 | Phase | Status | Description |
 |-------|--------|-------------|
-| Week 1 | Done | Core runtime, Gateway, DB, Security |
-| Week 2 | Done | Keeper tools, Scheduler, Plugins |
-| Week 3 | Done | Scout tools, Skill engine, 6 skills |
-| Week 4 | Done | Forager pipeline, Feedback loop |
-| Week 5 | Done | Web Dashboard — project overview, trend charts, admin |
-| Week 6 | Done | Feishu interactive cards, audit log, e2e test suite |
-| Phase 2 | Planned | Queen agent, Vector memory, K8s deployment |
+| Week 1–4 | Done | Core runtime, Gateway, DB, Security, Keeper/Scout tools, Forager pipeline |
+| Week 5–6 | Done | Web Dashboard, Feishu interactive cards, audit log, e2e test suite |
+| W14 | Done | Multi-channel Feishu support, Dashboard channel config UI |
+| W15 | Done | Soft delete, rate limiting, Dashboard auth hardening |
+| W16 | Done | Prompt shadow testing (Forager + Dashboard review) |
+| W17 | Done | Scout management UI, channel-scout linking |
+| W18 | Done | Queen heartbeat, platform health endpoint |
+| W19 | Done | Multilingual injection detection, memory sanitization |
+| W20 | Done | Skill version isolation, prompt shadow test review in Dashboard |
+| W21 | Done | Project template mechanism — 5-minute onboarding (#50), lint clean |
+| v2.0 | Planned | Queen agent, Vector memory (PgVector), K8s NetworkPolicy + OPA |
 
 ---
 
