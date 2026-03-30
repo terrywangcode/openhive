@@ -35,7 +35,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from hive.config import get_settings
+from hive.agent.config import build_keeper_config, build_queen_config, build_scout_config
+from hive.config import get_settings, load_group_config, load_project_config
+from hive.db import queries
 from hive.db.models import Base, PlatformAuthorizedUser
 from hive.forager.manager import ForagerManager
 from hive.gateway.auth import AuthChecker
@@ -144,8 +146,6 @@ async def _recover_pending_messages(
     pending row is replayed as a background task so startup is not blocked.
     Errors are logged per-row and never crash the platform.
     """
-    from hive.db import queries
-
     async with session_factory() as session:
         rows = await queries.get_pending_inbox_messages(session)
 
@@ -157,9 +157,6 @@ async def _recover_pending_messages(
     for row in rows:
         async def _replay(r=row) -> None:
             try:
-                from hive.agent.config import build_keeper_config, build_scout_config
-                from hive.config import load_group_config, load_project_config
-
                 if r.role == "keeper":
                     project_config = load_project_config(r.project_id, workspace=workspace)
                     config = build_keeper_config(r.project_id, project_config)
@@ -347,9 +344,6 @@ async def _lifespan(app: FastAPI):
     await pool.start_idle_cleanup()
     try:
         await scheduler.start()
-        from hive.agent.config import build_keeper_config, build_queen_config
-        from hive.config import load_project_config
-        from hive.db import queries
         scheduler.register_queen_heartbeat(build_queen_config())
         # Register a 30-min HEARTBEAT.md inspection job for every active project
         async with session_factory() as _sess:

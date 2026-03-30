@@ -117,7 +117,7 @@ def deps(tmp_path):
 @_requires_lark
 @pytest.mark.asyncio
 async def test_router_keeper_persists_before_dispatch(deps):
-    """insert_inbox_message is called before pool.get_or_create."""
+    """insert_inbox_message is called before agent.run() (the actual dispatch)."""
     call_order: list[str] = []
     inbox_row = MagicMock(id=1)
 
@@ -125,14 +125,15 @@ async def test_router_keeper_persists_before_dispatch(deps):
         call_order.append("insert")
         return inbox_row
 
-    async def _fake_get_or_create(config):
-        call_order.append("get_or_create")
-        m = MagicMock()
-        m.run = AsyncMock(return_value="reply")
-        m.tools = None
-        return m
+    agent_mock = MagicMock()
 
-    deps["pool"].get_or_create = _fake_get_or_create
+    async def _fake_run(*args, **kwargs):
+        call_order.append("agent_run")
+        return "reply"
+
+    agent_mock.run = _fake_run
+    agent_mock.tools = None
+    deps["pool"].get_or_create = AsyncMock(return_value=agent_mock)
 
     with (
         patch("hive.gateway.router.queries") as mock_q,
@@ -148,7 +149,7 @@ async def test_router_keeper_persists_before_dispatch(deps):
         await asyncio.sleep(0)
 
     assert call_order[0] == "insert", "WAL insert must happen before agent dispatch"
-    assert "get_or_create" in call_order
+    assert "agent_run" in call_order
 
 
 @_requires_lark
@@ -207,6 +208,7 @@ async def test_router_keeper_marks_failed_on_exception(deps):
 @_requires_lark
 @pytest.mark.asyncio
 async def test_router_scout_persists_before_dispatch(deps):
+    """insert_inbox_message is called before agent.run() (the actual dispatch)."""
     call_order: list[str] = []
     inbox_row = MagicMock(id=10)
 
@@ -214,14 +216,15 @@ async def test_router_scout_persists_before_dispatch(deps):
         call_order.append("insert")
         return inbox_row
 
-    async def _fake_get_or_create(config):
-        call_order.append("get_or_create")
-        m = MagicMock()
-        m.run = AsyncMock(return_value="reply")
-        m.tools = None
-        return m
+    agent_mock = MagicMock()
 
-    deps["pool"].get_or_create = _fake_get_or_create
+    async def _fake_run(*args, **kwargs):
+        call_order.append("agent_run")
+        return "reply"
+
+    agent_mock.run = _fake_run
+    agent_mock.tools = None
+    deps["pool"].get_or_create = AsyncMock(return_value=agent_mock)
 
     with (
         patch("hive.gateway.router.queries") as mock_q,
@@ -237,14 +240,23 @@ async def test_router_scout_persists_before_dispatch(deps):
         await route_message(_group_msg(), **deps)
         await asyncio.sleep(0)
 
-    assert call_order[0] == "insert"
-    assert "get_or_create" in call_order
+    assert call_order[0] == "insert", "WAL insert must happen before agent dispatch"
+    assert "agent_run" in call_order
 
 
 @_requires_lark
 @pytest.mark.asyncio
 async def test_router_scout_dedup_skips_dispatch(deps):
-    """When insert returns None (duplicate), agent must NOT be called."""
+    """When insert returns None (duplicate), agent.run() must NOT be called.
+
+    Note: pool.get_or_create IS called (scout is created before WAL check),
+    but the background task with agent.run() must not be scheduled.
+    """
+    scout_mock = MagicMock()
+    scout_mock.run = AsyncMock(return_value="reply")
+    scout_mock.tools = None
+    deps["pool"].get_or_create = AsyncMock(return_value=scout_mock)
+
     with (
         patch("hive.gateway.router.queries") as mock_q,
         patch("hive.gateway.router.load_group_config", return_value={}),
@@ -260,7 +272,7 @@ async def test_router_scout_dedup_skips_dispatch(deps):
         await route_message(msg, **deps)
         await asyncio.sleep(0)
 
-    deps["pool"].get_or_create.assert_not_called()
+    scout_mock.run.assert_not_called()
 
 
 @_requires_lark

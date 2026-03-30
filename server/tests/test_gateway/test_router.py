@@ -140,6 +140,9 @@ async def test_keeper_sends_fallback_when_reply_is_empty(deps):
          patch("hive.gateway.router.load_project_config", return_value={}), \
          patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()):
         mock_queries.get_project_by_pm_user = AsyncMock(return_value=_project_row())
+        mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
+        mock_queries.mark_inbox_done = AsyncMock()
+        mock_queries.mark_inbox_failed = AsyncMock()
         msg = _private_msg(text="run pwd and show me the results")
         await route_message(msg, **deps)
         await asyncio.sleep(0)  # flush the background task
@@ -162,6 +165,9 @@ async def test_keeper_sends_reply_when_agent_returns_text(deps):
          patch("hive.gateway.router.load_project_config", return_value={}), \
          patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()):
         mock_queries.get_project_by_pm_user = AsyncMock(return_value=_project_row())
+        mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
+        mock_queries.mark_inbox_done = AsyncMock()
+        mock_queries.mark_inbox_failed = AsyncMock()
         msg = _private_msg(text="run pwd and show me the results")
         await route_message(msg, **deps)
         await asyncio.sleep(0)
@@ -200,6 +206,10 @@ async def test_scout_no_fallback_when_send_message_tool_fired(deps):
          patch("hive.gateway.router.load_group_config", return_value={}), \
          patch("hive.gateway.router.build_scout_config", return_value=MagicMock()):
         mock_queries.get_group_by_chat_id = AsyncMock(return_value=_group_row())
+        mock_queries.get_group_by_chat_and_app = AsyncMock(return_value=_group_row())
+        mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
+        mock_queries.mark_inbox_done = AsyncMock()
+        mock_queries.mark_inbox_failed = AsyncMock()
         msg = _group_msg(text="run pwd and show me the results")
         await route_message(msg, **deps)
         await asyncio.sleep(0)
@@ -238,6 +248,10 @@ async def test_scout_sends_fallback_when_no_reply_and_no_tool(deps):
          patch("hive.gateway.router.load_group_config", return_value={}), \
          patch("hive.gateway.router.build_scout_config", return_value=MagicMock()):
         mock_queries.get_group_by_chat_id = AsyncMock(return_value=_group_row())
+        mock_queries.get_group_by_chat_and_app = AsyncMock(return_value=_group_row())
+        mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
+        mock_queries.mark_inbox_done = AsyncMock()
+        mock_queries.mark_inbox_failed = AsyncMock()
         await route_message(msg, **deps)
         await asyncio.sleep(0)
 
@@ -270,6 +284,10 @@ async def test_scout_suppresses_final_reply_when_send_message_tool_already_sent(
          patch("hive.gateway.router.load_group_config", return_value={}), \
          patch("hive.gateway.router.build_scout_config", return_value=MagicMock()):
         mock_queries.get_group_by_chat_id = AsyncMock(return_value=_group_row())
+        mock_queries.get_group_by_chat_and_app = AsyncMock(return_value=_group_row())
+        mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
+        mock_queries.mark_inbox_done = AsyncMock()
+        mock_queries.mark_inbox_failed = AsyncMock()
         msg = _group_msg(chat_id="oc_group_003", text="how is going?")
         msg.message_id = "om_tool_then_text"
         await route_message(msg, **deps)

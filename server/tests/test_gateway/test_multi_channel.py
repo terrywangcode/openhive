@@ -181,9 +181,14 @@ async def test_route_group_dispatches_to_scout_when_app_id_matches():
     msg.chat_id = "oc_tgt"
     msg.text = "hello"
     msg.sender_name = "User"
+    msg.message_id = "om_test"
+    msg.sender_id = "ou_test"
 
     with (
         patch("hive.gateway.router.queries.get_group_by_chat_and_app", AsyncMock(return_value=mock_group)),
+        patch("hive.gateway.router.queries.insert_inbox_message", AsyncMock(return_value=MagicMock(id=1))),
+        patch("hive.gateway.router.queries.mark_inbox_done", AsyncMock()),
+        patch("hive.gateway.router.queries.mark_inbox_failed", AsyncMock()),
         patch("hive.gateway.router.load_group_config", return_value={
             "scout": {"role": "assistant"}, "installed_skills": [],
         }),
