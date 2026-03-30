@@ -15,6 +15,7 @@ import structlog
 from hive.agent.tools.base import TOOL_REGISTRY, Tool
 from hive.db.scoped import ScopedDB
 from hive.security.skill_call_validator import SkillCallValidator
+from hive.tracing import span
 
 if TYPE_CHECKING:
     from hive.agent.providers.base import ToolCall
@@ -135,7 +136,8 @@ class ToolRegistry:
             # Execute (timed for metrics)
             _t_start = time.monotonic()
             try:
-                output = await tool.execute(**call.arguments)
+                async with span("tool.execute", tool_name=call.name):
+                    output = await tool.execute(**call.arguments)
                 result: dict = {
                     "role": "tool",
                     "tool_use_id": call.id,

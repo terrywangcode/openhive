@@ -306,6 +306,42 @@ class UpdateScoutRequest(BaseModel):
 # ============================================================================
 
 
+# ============================================================================
+# Trace / Span Types
+# ============================================================================
+
+
+class SpanDetail(BaseModel):
+    """One span within a trace."""
+
+    span_id: str
+    parent_span_id: str | None = None
+    operation: str
+    status: str
+    start_time: datetime
+    duration_ms: int
+    attributes: dict = Field(default_factory=dict)
+
+
+class TraceListItem(BaseModel):
+    """Summary of one root span for the trace list view."""
+
+    trace_id: str
+    agent_id: str
+    operation: str
+    status: str
+    duration_ms: int
+    created_at: datetime
+
+
+class TraceDetail(BaseModel):
+    """Full trace with all child spans."""
+
+    trace_id: str
+    project_id: str
+    spans: list[SpanDetail]
+
+
 class CurrentUser(BaseModel):
     """Current authenticated user info."""
 

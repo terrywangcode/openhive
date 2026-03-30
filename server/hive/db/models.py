@@ -336,3 +336,30 @@ class MessageInbox(Base):
         Index("idx_inbox_state_created", "state", "created_at"),
         Index("idx_inbox_project", "project_id", "state"),
     )
+
+
+# ---------------------------------------------------------------------------
+# execution_spans — hierarchical span tracing for agent runs
+# ---------------------------------------------------------------------------
+
+
+class ExecutionSpan(Base):
+    __tablename__ = "execution_spans"
+
+    id = Column(String(64), primary_key=True)               # uuid4 hex
+    trace_id = Column(String(32), nullable=False)
+    span_id = Column(String(32), nullable=False)
+    parent_span_id = Column(String(32), nullable=True)       # NULL = root span
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    operation = Column(String(64), nullable=False)           # agent.run | llm.chat | tool.execute | context.compact
+    status = Column(String(20), nullable=False, server_default="ok")
+    start_time = Column(DateTime, nullable=False)
+    duration_ms = Column(BigInteger, nullable=False)
+    attributes = Column(JSONB, default={})
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_spans_trace", "trace_id"),
+        Index("idx_spans_project_created", "project_id", "created_at"),
+    )

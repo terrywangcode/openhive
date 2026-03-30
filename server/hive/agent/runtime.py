@@ -26,7 +26,7 @@ from hive.agent.providers.base import TokenUsage
 from hive.agent.tools.registry import ToolRegistry
 from hive.db.scoped import ScopedDB
 from hive.errors import HiveError
-from hive.tracing import get_trace_id
+from hive.tracing import drain_span_collector, flush_spans, get_trace_id, init_span_collector, span
 
 logger = structlog.get_logger("hive.agent")
 
@@ -101,6 +101,7 @@ class HiveAgent:
         """
         self._last_active = time.time()
         self._report_heartbeat()
+        init_span_collector()
 
         logger.info(
             "agent.run_started",
@@ -111,154 +112,171 @@ class HiveAgent:
             tool_count=len(self.config.tools),
         )
 
-        # Phase 1: Context Assembly
-        memory_context = await self.memory.load()
-        system_prompt = self.config.system_prompt
-        if memory_context:
-            system_prompt = f"{system_prompt}\n\n{memory_context}"
+        try:
+            result = await self._run_inner(input_msg, sender)
+        finally:
+            # Flush collected spans to DB (best-effort)
+            collected = drain_span_collector()
+            await flush_spans(collected, self.db._session_factory)
 
-        messages = self._init_messages(input_msg, sender)
+        return result
 
-        # Phase 2: Agent Loop
-        total_usage = TokenUsage()
-        resp = None
-        session_start = time.time()
-        llm_calls = 0
-        tool_calls = 0
+    async def _run_inner(self, input_msg: str, sender: str | None) -> str:
+        """Core agent loop body, wrapped by run() for span collection."""
+        async with span(
+            "agent.run",
+            project_id=self.scope.project_id,
+            agent_id=self.config.agent_id,
+            sender=sender or "",
+        ):
+            # Phase 1: Context Assembly
+            memory_context = await self.memory.load()
+            system_prompt = self.config.system_prompt
+            if memory_context:
+                system_prompt = f"{system_prompt}\n\n{memory_context}"
 
-        for turn in range(self.MAX_TURNS):
-            fitted = self.context_mgr.fit_messages(system_prompt, messages)
-            logger.info(
-                "agent.turn_started",
-                agent_id=self.config.agent_id,
-                turn=turn,
-                message_count=len(fitted),
-            )
+            messages = self._init_messages(input_msg, sender)
 
-            try:
-                resp = await self.llm.chat(
-                    [{"role": "system", "content": system_prompt}] + fitted,
-                    tools=self.tools.schemas() if self.tools else None,
-                )
-            except Exception as exc:
-                logger.error(
-                    "agent.llm_call_failed",
+            # Phase 2: Agent Loop
+            total_usage = TokenUsage()
+            resp = None
+            session_start = time.time()
+            llm_calls = 0
+            tool_calls = 0
+
+            for turn in range(self.MAX_TURNS):
+                fitted = self.context_mgr.fit_messages(system_prompt, messages)
+                logger.info(
+                    "agent.turn_started",
                     agent_id=self.config.agent_id,
                     turn=turn,
-                    error_type=type(exc).__name__,
-                    error=str(exc),
+                    message_count=len(fitted),
                 )
-                if self._is_overflow_error(exc):
-                    logger.warning(
-                        "agent.overflow_retry",
+
+                try:
+                    resp = await self.llm.chat(
+                        [{"role": "system", "content": system_prompt}] + fitted,
+                        tools=self.tools.schemas() if self.tools else None,
+                    )
+                except Exception as exc:
+                    logger.error(
+                        "agent.llm_call_failed",
                         agent_id=self.config.agent_id,
                         turn=turn,
+                        error_type=type(exc).__name__,
+                        error=str(exc),
                     )
-                    messages = messages[-2:]
-                    continue
-                raise
+                    if self._is_overflow_error(exc):
+                        logger.warning(
+                            "agent.overflow_retry",
+                            agent_id=self.config.agent_id,
+                            turn=turn,
+                        )
+                        messages = messages[-2:]
+                        continue
+                    raise
 
-            llm_calls += 1
-            self._accumulate_usage(total_usage, resp.usage)
-            await self._record_llm_usage(resp.usage)
-            logger.info(
-                "agent.llm_call_ok",
-                agent_id=self.config.agent_id,
-                turn=turn,
-                has_tool_calls=bool(resp.tool_calls),
-                tool_call_names=[tc.name for tc in resp.tool_calls] if resp.tool_calls else [],
-                reply_preview=resp.text[:80] if resp.text else "",
-                stop_reason=resp.stop_reason,
-            )
-
-            if not resp.tool_calls:
-                messages.append({"role": "assistant", "content": resp.text})
-                break
-
-            # Record assistant message with tool calls in OpenAI wire format
-            messages.append(
-                {
-                    "role": "assistant",
-                    "content": resp.text or "",
-                    "tool_calls": [
-                        {
-                            "id": tc.id,
-                            "type": "function",
-                            "function": {
-                                "name": tc.name,
-                                "arguments": json.dumps(tc.arguments),
-                            },
-                        }
-                        for tc in resp.tool_calls
-                    ],
-                }
-            )
-
-            # Execute tools
-            if self.tools is None:
-                logger.error(
-                    "agent.tool_call_without_registry",
+                llm_calls += 1
+                self._accumulate_usage(total_usage, resp.usage)
+                await self._record_llm_usage(resp.usage)
+                logger.info(
+                    "agent.llm_call_ok",
                     agent_id=self.config.agent_id,
+                    turn=turn,
+                    has_tool_calls=bool(resp.tool_calls),
+                    tool_call_names=[tc.name for tc in resp.tool_calls] if resp.tool_calls else [],
+                    reply_preview=resp.text[:80] if resp.text else "",
+                    stop_reason=resp.stop_reason,
                 )
-                break
-            tool_calls += len(resp.tool_calls)
-            logger.info(
-                "agent.tool_exec_started",
-                agent_id=self.config.agent_id,
-                turn=turn,
-                tools=[tc.name for tc in resp.tool_calls],
-            )
-            tool_results = await self.tools.execute(resp.tool_calls)
-            logger.info(
-                "agent.tool_exec_done",
-                agent_id=self.config.agent_id,
-                turn=turn,
-                result_count=len(tool_results),
-                results_preview=[r.get("content", "")[:60] for r in tool_results],
-            )
-            messages.extend(tool_results)
 
-            # Mid-loop context compaction (passes memory_system so pre-compaction flush fires)
-            messages = await self.context_mgr.compact_if_needed(
-                system_prompt, messages, memory_system=self.memory
-            )
+                if not resp.tool_calls:
+                    messages.append({"role": "assistant", "content": resp.text})
+                    break
 
-            # Checkpoint: persist last 20 messages for crash recovery (best-effort)
-            await self._save_checkpoint(messages)
+                # Record assistant message with tool calls in OpenAI wire format
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": resp.text or "",
+                        "tool_calls": [
+                            {
+                                "id": tc.id,
+                                "type": "function",
+                                "function": {
+                                    "name": tc.name,
+                                    "arguments": json.dumps(tc.arguments),
+                                },
+                            }
+                            for tc in resp.tool_calls
+                        ],
+                    }
+                )
 
-        else:
-            logger.warning(
-                "agent.max_turns_reached",
-                agent_id=self.config.agent_id,
-                max_turns=self.MAX_TURNS,
-            )
-            # Phase 3 (error path): persist whatever partial response we have before raising
-            if resp is not None:
-                try:
-                    await self.memory.maybe_save(input_msg, resp, messages)
-                except Exception as save_exc:
-                    logger.warning(
-                        "agent.memory_save_failed_on_error",
+                # Execute tools
+                if self.tools is None:
+                    logger.error(
+                        "agent.tool_call_without_registry",
                         agent_id=self.config.agent_id,
-                        error=str(save_exc),
                     )
+                    break
+                tool_calls += len(resp.tool_calls)
+                logger.info(
+                    "agent.tool_exec_started",
+                    agent_id=self.config.agent_id,
+                    turn=turn,
+                    tools=[tc.name for tc in resp.tool_calls],
+                )
+                tool_results = await self.tools.execute(resp.tool_calls)
+                logger.info(
+                    "agent.tool_exec_done",
+                    agent_id=self.config.agent_id,
+                    turn=turn,
+                    result_count=len(tool_results),
+                    results_preview=[r.get("content", "")[:60] for r in tool_results],
+                )
+                messages.extend(tool_results)
+
+                # Mid-loop context compaction (passes memory_system so pre-compaction flush fires)
+                messages = await self.context_mgr.compact_if_needed(
+                    system_prompt, messages, memory_system=self.memory
+                )
+
+                # Checkpoint: persist last 20 messages for crash recovery (best-effort)
+                await self._save_checkpoint(messages)
+
+            else:
+                logger.warning(
+                    "agent.max_turns_reached",
+                    agent_id=self.config.agent_id,
+                    max_turns=self.MAX_TURNS,
+                )
+                # Phase 3 (error path): persist whatever partial response we have before raising
+                if resp is not None:
+                    try:
+                        await self.memory.maybe_save(input_msg, resp, messages)
+                    except Exception as save_exc:
+                        logger.warning(
+                            "agent.memory_save_failed_on_error",
+                            agent_id=self.config.agent_id,
+                            error=str(save_exc),
+                        )
+                raise HiveError(
+                    f"Agent {self.config.agent_id!r} produced no response after "
+                    f"{self.MAX_TURNS} turns — possible infinite tool-call loop"
+                )
+
+            # Phase 3: Post-Processing
+            if resp is not None:
+                await self.memory.maybe_save(input_msg, resp, messages)
+                # Accumulate messages for save_on_release() at pool eviction time
+                self._session_messages.extend(messages[-10:])  # keep recent 10 per run
+                duration_ms = int((time.time() - session_start) * 1000)
+                await self._report_metrics(total_usage, llm_calls, tool_calls, duration_ms)
+                return resp.text
+
             raise HiveError(
-                f"Agent {self.config.agent_id!r} produced no response after "
-                f"{self.MAX_TURNS} turns — possible infinite tool-call loop"
+                f"Agent {self.config.agent_id!r} produced no response after {self.MAX_TURNS} turns"
             )
-
-        # Phase 3: Post-Processing
-        if resp is not None:
-            await self.memory.maybe_save(input_msg, resp, messages)
-            # Accumulate messages for save_on_release() at pool eviction time
-            self._session_messages.extend(messages[-10:])  # keep recent 10 per run
-            duration_ms = int((time.time() - session_start) * 1000)
-            await self._report_metrics(total_usage, llm_calls, tool_calls, duration_ms)
-            return resp.text
-
-        raise HiveError(
-            f"Agent {self.config.agent_id!r} produced no response after {self.MAX_TURNS} turns"
-        )
 
     # -------------------------------------------------------------------------
     # Helpers

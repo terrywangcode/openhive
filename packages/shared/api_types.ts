@@ -173,6 +173,35 @@ export interface TokenUsageDayRow {
 }
 
 // ============================================================================
+// Trace / Span Types
+// ============================================================================
+
+export interface SpanDetail {
+  span_id: string;
+  parent_span_id: string | null;
+  operation: string;
+  status: string;
+  start_time: string;
+  duration_ms: number;
+  attributes: Record<string, unknown>;
+}
+
+export interface TraceListItem {
+  trace_id: string;
+  agent_id: string;
+  operation: string;
+  status: string;
+  duration_ms: number;
+  created_at: string;
+}
+
+export interface TraceDetail {
+  trace_id: string;
+  project_id: string;
+  spans: SpanDetail[];
+}
+
+// ============================================================================
 // Auth Types
 // ============================================================================
 

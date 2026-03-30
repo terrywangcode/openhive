@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hive.db.models import Group, InviteCode, LlmUsage, MessageInbox, PlatformAuthorizedUser, Project, ProjectChannel
+from hive.db.models import ExecutionSpan, Group, InviteCode, LlmUsage, MessageInbox, PlatformAuthorizedUser, Project, ProjectChannel
 
 logger = structlog.get_logger("hive.db.queries")
 
@@ -286,6 +286,68 @@ async def get_pending_inbox_messages(
         select(MessageInbox)
         .where(MessageInbox.state == "pending", MessageInbox.created_at >= since)
         .order_by(MessageInbox.created_at.asc())
+    )
+    result = await session.execute(stmt)
+    return list(result.scalars().all())
+
+
+# ---------------------------------------------------------------------------
+# Execution span / trace queries
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class TraceListRow:
+    """One root span summarising an agent execution trace."""
+
+    trace_id: str
+    agent_id: str
+    operation: str
+    status: str
+    duration_ms: int
+    created_at: datetime
+
+
+async def list_traces(
+    session: AsyncSession, project_id: str, days: int = 7, limit: int = 50
+) -> list[TraceListRow]:
+    """Return root spans (parent_span_id IS NULL) for a project, newest first."""
+    since = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=days)
+    stmt = (
+        select(ExecutionSpan)
+        .where(
+            ExecutionSpan.project_id == project_id,
+            ExecutionSpan.parent_span_id.is_(None),
+            ExecutionSpan.created_at >= since,
+        )
+        .order_by(ExecutionSpan.created_at.desc())
+        .limit(limit)
+    )
+    result = await session.execute(stmt)
+    return [
+        TraceListRow(
+            trace_id=row.trace_id,
+            agent_id=row.agent_id,
+            operation=row.operation,
+            status=row.status,
+            duration_ms=row.duration_ms,
+            created_at=row.created_at,
+        )
+        for row in result.scalars().all()
+    ]
+
+
+async def get_trace_spans(
+    session: AsyncSession, project_id: str, trace_id: str
+) -> list[ExecutionSpan]:
+    """Return all spans for a given trace_id, scoped to project, ordered by start_time."""
+    stmt = (
+        select(ExecutionSpan)
+        .where(
+            ExecutionSpan.project_id == project_id,
+            ExecutionSpan.trace_id == trace_id,
+        )
+        .order_by(ExecutionSpan.start_time.asc())
     )
     result = await session.execute(stmt)
     return list(result.scalars().all())

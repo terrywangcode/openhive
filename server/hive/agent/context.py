@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from hive.tracing import span
+
 if TYPE_CHECKING:
     from hive.agent.llm import LLMClient
 
@@ -114,7 +116,8 @@ class ContextManager:
             await self._memory_flush(messages, memory_system)
             self._flush_done_for_current_compaction = True
 
-        summary = await self._summarize(old_messages)
+        async with span("context.compact"):
+            summary = await self._summarize(old_messages)
         # _flush_done_for_current_compaction stays True until ratio drops below threshold
 
         return [

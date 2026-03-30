@@ -26,10 +26,13 @@ from packages.shared.api_types import (
     ProjectSummary,
     PromptTestRecord,
     ScoutInfo,
+    SpanDetail,
     TemplateInfo,
     TestChannelRequest,
     TestChannelResponse,
     TokenUsageDayRow,
+    TraceDetail,
+    TraceListItem,
     UpdateChannelRequest,
     UpdateScoutRequest,
 )
@@ -45,7 +48,7 @@ from hive.db.models import (
     ProjectChannel,
     PromptTestResult,
 )
-from hive.db.queries import get_token_usage
+from hive.db.queries import get_token_usage, get_trace_spans, list_traces
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -1270,4 +1273,63 @@ async def update_scout(
         channel_id=group.channel_id,
         role_description=role_description,
         created_at=group.created_at,
+    )
+
+
+# ============================================================================
+# Traces — /api/projects/{project_id}/traces
+# ============================================================================
+
+
+@router.get("/{project_id}/traces", response_model=list[TraceListItem])
+async def list_project_traces(
+    project_id: str,
+    days: int = 7,
+    limit: int = 50,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return root spans for agent executions in a project."""
+    await _get_project_for_user(project_id, current_user, session)
+    rows = await list_traces(session, project_id=project_id, days=days, limit=limit)
+    return [
+        TraceListItem(
+            trace_id=r.trace_id,
+            agent_id=r.agent_id,
+            operation=r.operation,
+            status=r.status,
+            duration_ms=r.duration_ms,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
+@router.get("/{project_id}/traces/{trace_id}", response_model=TraceDetail)
+async def get_trace_detail(
+    project_id: str,
+    trace_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return all spans for one trace."""
+    await _get_project_for_user(project_id, current_user, session)
+    spans = await get_trace_spans(session, project_id=project_id, trace_id=trace_id)
+    if not spans:
+        raise HTTPException(status_code=404, detail="Trace not found")
+    return TraceDetail(
+        trace_id=trace_id,
+        project_id=project_id,
+        spans=[
+            SpanDetail(
+                span_id=s.span_id,
+                parent_span_id=s.parent_span_id,
+                operation=s.operation,
+                status=s.status,
+                start_time=s.start_time,
+                duration_ms=s.duration_ms,
+                attributes=s.attributes or {},
+            )
+            for s in spans
+        ],
     )

@@ -16,6 +16,7 @@ from hive.agent.config import LLMConfig
 from hive.agent.providers import create_provider
 from hive.agent.providers.base import LLMProvider, LLMResponse
 from hive.errors import ProviderError
+from hive.tracing import span
 
 logger = structlog.get_logger("hive.agent.llm")
 
@@ -48,6 +49,14 @@ class LLMClient:
         )
 
     async def chat(
+        self,
+        messages: list[dict],
+        tools: list[dict] | None = None,
+    ) -> LLMResponse:
+        async with span("llm.chat", model=self.config.model):
+            return await self._chat_with_retry(messages, tools)
+
+    async def _chat_with_retry(
         self,
         messages: list[dict],
         tools: list[dict] | None = None,
