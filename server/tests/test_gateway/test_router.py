@@ -178,10 +178,9 @@ async def test_keeper_sends_reply_when_agent_returns_text(deps):
 @pytest.mark.asyncio
 async def test_scout_no_fallback_when_send_message_tool_fired(deps):
     """When Scout calls send_message and returns '', the fallback must NOT fire."""
-    from hive.agent.tools.scout_tools import SendMessageTool
+    from hive.agent.tools.scout_tools import SendMessageTool, send_message_fired
 
     send_msg_tool = MagicMock(spec=SendMessageTool)
-    send_msg_tool._sent_this_turn = False
 
     tools_mock = MagicMock()
     tools_mock._tools = {"send_message": send_msg_tool}
@@ -190,7 +189,7 @@ async def test_scout_no_fallback_when_send_message_tool_fired(deps):
 
     async def _run_and_set_flag(*args, **kwargs):
         # Simulate Scout calling send_message during the run
-        send_msg_tool._sent_this_turn = True
+        send_message_fired.set(True)
         return ""  # LLM returned empty text after using the tool
 
     agent_mock.run = AsyncMock(side_effect=_run_and_set_flag)
@@ -215,7 +214,6 @@ async def test_scout_sends_fallback_when_no_reply_and_no_tool(deps):
     from hive.agent.tools.scout_tools import SendMessageTool
 
     send_msg_tool = MagicMock(spec=SendMessageTool)
-    send_msg_tool._sent_this_turn = False
 
     tools_mock = MagicMock()
     tools_mock._tools = {"send_message": send_msg_tool}
@@ -246,3 +244,35 @@ async def test_scout_sends_fallback_when_no_reply_and_no_tool(deps):
     deps["feishu"].send_text.assert_called_once()
     sent_text = deps["feishu"].send_text.call_args[0][1]
     assert "sorry" in sent_text.lower() or "couldn't" in sent_text.lower()
+
+
+@pytest.mark.asyncio
+async def test_scout_suppresses_final_reply_when_send_message_tool_already_sent(deps):
+    """When Scout already sent a reply via tool, router must not send the final text too."""
+    from hive.agent.tools.scout_tools import SendMessageTool, send_message_fired
+
+    send_msg_tool = MagicMock(spec=SendMessageTool)
+
+    tools_mock = MagicMock()
+    tools_mock._tools = {"send_message": send_msg_tool}
+
+    agent_mock = MagicMock()
+
+    async def _run_and_return_text(*args, **kwargs):
+        send_message_fired.set(True)
+        return "I am doing well! How can I assist you today?"
+
+    agent_mock.run = AsyncMock(side_effect=_run_and_return_text)
+    agent_mock.tools = tools_mock
+    deps["pool"].get_or_create = AsyncMock(return_value=agent_mock)
+
+    with patch("hive.gateway.router.queries") as mock_queries, \
+         patch("hive.gateway.router.load_group_config", return_value={}), \
+         patch("hive.gateway.router.build_scout_config", return_value=MagicMock()):
+        mock_queries.get_group_by_chat_id = AsyncMock(return_value=_group_row())
+        msg = _group_msg(chat_id="oc_group_003", text="how is going?")
+        msg.message_id = "om_tool_then_text"
+        await route_message(msg, **deps)
+        await asyncio.sleep(0)
+
+    deps["feishu"].send_text.assert_not_called()

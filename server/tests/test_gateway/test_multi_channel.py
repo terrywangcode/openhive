@@ -71,6 +71,26 @@ async def test_get_group_by_chat_and_app_wrong_app_returns_none():
 
 
 @pytest.mark.asyncio
+async def test_get_group_by_chat_and_app_does_not_fallback_to_bound_group_with_wrong_app():
+    """A channel-bound group must not be returned when the app_id does not match."""
+    from hive.db.queries import get_group_by_chat_and_app
+
+    join_miss = MagicMock()
+    join_miss.scalars.return_value.first.return_value = None
+
+    fallback_miss = MagicMock()
+    fallback_miss.scalars.return_value.first.return_value = None
+
+    session = AsyncMock()
+    session.execute = AsyncMock(side_effect=[join_miss, fallback_miss])
+
+    result = await get_group_by_chat_and_app(session, "oc_xyz", "app_wrong")
+
+    assert result is None
+    assert session.execute.await_count == 2
+
+
+@pytest.mark.asyncio
 async def test_get_group_by_chat_and_app_null_channel_id_fallback():
     """Returns the group via fallback when channel_id is NULL or mismatched.
 

@@ -37,7 +37,7 @@ logger = structlog.get_logger("hive.gateway.feishu_ws")
 # delivers events from daemon threads, not from the asyncio event loop.
 
 _SEEN_MESSAGE_IDS: dict[str, float] = {}
-_SEEN_TTL = 30.0  # seconds
+_SEEN_TTL = 600.0  # seconds
 _SEEN_LOCK = threading.Lock()
 
 
