@@ -1,0 +1,200 @@
+"""Tests for _recover_pending_messages startup recovery in main.py."""
+
+from __future__ import annotations
+
+import asyncio
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+# hive.main imports lark_oapi transitively — skip tests if it is not installed
+try:
+    from hive.main import _recover_pending_messages
+    _HAS_LARK = True
+except ImportError:
+    _HAS_LARK = False
+    _recover_pending_messages = None  # type: ignore[assignment]
+
+_requires_lark = pytest.mark.skipif(not _HAS_LARK, reason="lark_oapi not installed")
+
+
+def _make_keeper_row(**overrides) -> MagicMock:
+    row = MagicMock()
+    row.id = 1
+    row.feishu_message_id = "om_k001"
+    row.chat_id = "p2p_alice"
+    row.sender_id = "ou_alice"
+    row.sender_name = "Alice"
+    row.text = "hello keeper"
+    row.is_private = True
+    row.role = "keeper"
+    row.project_id = "proj_1"
+    row.group_id = None
+    for k, v in overrides.items():
+        setattr(row, k, v)
+    return row
+
+
+def _make_scout_row(**overrides) -> MagicMock:
+    row = MagicMock()
+    row.id = 2
+    row.feishu_message_id = "om_s001"
+    row.chat_id = "oc_group"
+    row.sender_id = "ou_bob"
+    row.sender_name = "Bob"
+    row.text = "hello scout"
+    row.is_private = False
+    row.role = "scout"
+    row.project_id = "proj_1"
+    row.group_id = "grp_1"
+    for k, v in overrides.items():
+        setattr(row, k, v)
+    return row
+
+
+def _make_session_factory(rows: list) -> MagicMock:
+    session = AsyncMock()
+    session.__aenter__ = AsyncMock(return_value=session)
+    session.__aexit__ = AsyncMock(return_value=None)
+    session_factory = MagicMock(return_value=session)
+    return session_factory
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_recover_keeper_message(tmp_path):
+    """Pending keeper row → keeper.run() called + mark_inbox_done."""
+    rows = [_make_keeper_row()]
+    session_factory = _make_session_factory(rows)
+
+    agent_mock = MagicMock()
+    agent_mock.run = AsyncMock(return_value="recovered reply")
+
+    pool = MagicMock()
+    pool.get_or_create = AsyncMock(return_value=agent_mock)
+
+    feishu_client = MagicMock()
+    feishu_client.send_text = AsyncMock()
+
+    with (
+        patch("hive.main.queries") as mock_q,
+        patch("hive.main.load_project_config", return_value={}),
+        patch("hive.main.build_keeper_config", return_value=MagicMock()),
+    ):
+        mock_q.get_pending_inbox_messages = AsyncMock(return_value=rows)
+        mock_q.mark_inbox_done = AsyncMock()
+        mock_q.mark_inbox_failed = AsyncMock()
+
+        await _recover_pending_messages(
+            session_factory=session_factory,
+            pool=pool,
+            workspace=tmp_path,
+            feishu_client=feishu_client,
+        )
+        await asyncio.sleep(0)
+
+    agent_mock.run.assert_awaited_once_with("hello keeper", sender="Alice")
+    feishu_client.send_text.assert_awaited_once_with("p2p_alice", "recovered reply")
+    mock_q.mark_inbox_done.assert_awaited_once()
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_recover_scout_message(tmp_path):
+    """Pending scout row → scout.run() called + mark_inbox_done."""
+    rows = [_make_scout_row()]
+    session_factory = _make_session_factory(rows)
+
+    agent_mock = MagicMock()
+    agent_mock.run = AsyncMock(return_value="scout reply")
+
+    pool = MagicMock()
+    pool.get_or_create = AsyncMock(return_value=agent_mock)
+
+    feishu_client = MagicMock()
+    feishu_client.send_text = AsyncMock()
+
+    with (
+        patch("hive.main.queries") as mock_q,
+        patch("hive.main.load_group_config", return_value={}),
+        patch("hive.main.build_scout_config", return_value=MagicMock()),
+    ):
+        mock_q.get_pending_inbox_messages = AsyncMock(return_value=rows)
+        mock_q.mark_inbox_done = AsyncMock()
+        mock_q.mark_inbox_failed = AsyncMock()
+
+        await _recover_pending_messages(
+            session_factory=session_factory,
+            pool=pool,
+            workspace=tmp_path,
+            feishu_client=feishu_client,
+        )
+        await asyncio.sleep(0)
+
+    agent_mock.run.assert_awaited_once_with("hello scout", sender="Bob")
+    feishu_client.send_text.assert_awaited_once_with("oc_group", "scout reply")
+    mock_q.mark_inbox_done.assert_awaited_once()
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_recover_no_pending_messages(tmp_path):
+    """Empty pending list → no tasks, no agent calls."""
+    session_factory = _make_session_factory([])
+    pool = MagicMock()
+    pool.get_or_create = AsyncMock()
+    feishu_client = MagicMock()
+
+    with patch("hive.main.queries") as mock_q:
+        mock_q.get_pending_inbox_messages = AsyncMock(return_value=[])
+        mock_q.mark_inbox_done = AsyncMock()
+
+        await _recover_pending_messages(
+            session_factory=session_factory,
+            pool=pool,
+            workspace=tmp_path,
+            feishu_client=feishu_client,
+        )
+        await asyncio.sleep(0)
+
+    pool.get_or_create.assert_not_called()
+    mock_q.mark_inbox_done.assert_not_called()
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_recover_marks_failed_on_exception(tmp_path):
+    """When agent.run() raises, mark_inbox_failed is called."""
+    rows = [_make_keeper_row()]
+    session_factory = _make_session_factory(rows)
+
+    agent_mock = MagicMock()
+    agent_mock.run = AsyncMock(side_effect=RuntimeError("crash"))
+
+    pool = MagicMock()
+    pool.get_or_create = AsyncMock(return_value=agent_mock)
+
+    feishu_client = MagicMock()
+    feishu_client.send_text = AsyncMock()
+
+    with (
+        patch("hive.main.queries") as mock_q,
+        patch("hive.main.load_project_config", return_value={}),
+        patch("hive.main.build_keeper_config", return_value=MagicMock()),
+    ):
+        mock_q.get_pending_inbox_messages = AsyncMock(return_value=rows)
+        mock_q.mark_inbox_done = AsyncMock()
+        mock_q.mark_inbox_failed = AsyncMock()
+
+        await _recover_pending_messages(
+            session_factory=session_factory,
+            pool=pool,
+            workspace=tmp_path,
+            feishu_client=feishu_client,
+        )
+        await asyncio.sleep(0)
+
+    mock_q.mark_inbox_done.assert_not_called()
+    mock_q.mark_inbox_failed.assert_awaited_once()
+    error_arg = str(mock_q.mark_inbox_failed.call_args)
+    assert "crash" in error_arg

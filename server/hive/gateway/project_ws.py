@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import structlog
 from sqlalchemy import select
 
+from hive.agent.tools.scout_tools import send_message_fired
 from hive.db import queries
 from hive.db.models import ProjectChannel
 from hive.gateway.feishu import FeishuMessage
@@ -100,6 +101,7 @@ class ProjectWSManager:
                     pool=pool,
                     feishu=feishu,
                     workspace=workspace,
+                    session_factory=session_factory,
                 )
             else:
                 await _handle_group(
@@ -199,10 +201,12 @@ async def _handle_private(
     pool: AgentPool,
     feishu,
     workspace,
+    session_factory=None,
 ) -> None:
     """Route a private message to the Keeper for the channel's project."""
     from hive.agent.config import build_keeper_config
     from hive.config import load_project_config
+    from hive.db import queries
     from hive.errors import CredentialUnavailableError
 
     project_config = load_project_config(project_id, workspace=workspace)
@@ -218,14 +222,41 @@ async def _handle_private(
         )
         return
 
+    # WAL: persist before dispatch
+    inbox_id: int | None = None
+    if session_factory is not None and msg.message_id:
+        async with session_factory() as _s:
+            _row = await queries.insert_inbox_message(
+                _s,
+                feishu_message_id=msg.message_id,
+                chat_id=msg.chat_id,
+                sender_id=msg.sender_id,
+                sender_name=msg.sender_name,
+                text=msg.text,
+                is_private=True,
+                role="keeper",
+                project_id=project_id,
+                group_id=None,
+            )
+        if _row is None:
+            logger.debug("project_ws.private_dedup_by_inbox", message_id=msg.message_id)
+            return
+        inbox_id = _row.id
+
     async def _run_and_reply() -> None:
         reaction_id = await feishu.add_reaction(msg.message_id)
         try:
             reply = await keeper.run(msg.text, sender=msg.sender_name)
             if reply:
                 await feishu.send_text(msg.chat_id, reply)
+            if inbox_id is not None:
+                async with session_factory() as _s:
+                    await queries.mark_inbox_done(_s, inbox_id)
         except Exception as exc:
             logger.error("project_ws.keeper_error", project_id=project_id, error=str(exc))
+            if inbox_id is not None:
+                async with session_factory() as _s:
+                    await queries.mark_inbox_failed(_s, inbox_id, f"{type(exc).__name__}: {exc}")
             try:
                 await feishu.send_text(
                     msg.chat_id,
@@ -304,18 +335,45 @@ async def _handle_group(
     config = build_scout_config(group.project_id, group.chat_id, group_config, group_uuid=group.id)
     scout = await pool.get_or_create(config)
 
-    # Inject the feishu_client into send_message tool so Scout can reply proactively
+    # WAL: persist post-classification text before dispatch
+    scout_inbox_id: int | None = None
+    if msg.message_id:
+        async with session_factory() as _s:
+            _row = await queries.insert_inbox_message(
+                _s,
+                feishu_message_id=msg.message_id,
+                chat_id=msg.chat_id,
+                sender_id=msg.sender_id,
+                sender_name=msg.sender_name,
+                text=_text_for_scout,
+                is_private=False,
+                role="scout",
+                project_id=group.project_id,
+                group_id=group.id,
+            )
+        if _row is None:
+            logger.debug("project_ws.group_dedup_by_inbox", message_id=msg.message_id)
+            return
+        scout_inbox_id = _row.id
+
+    # Inject the feishu_client into send_message tool so Scout can reply proactively.
     if scout.tools and "send_message" in scout.tools._tools:
         scout.tools._tools["send_message"]._feishu = feishu
 
     async def _run_scout() -> None:
         reaction_id = await feishu.add_reaction(msg.message_id)
+        send_flag_token = send_message_fired.set(False)
         try:
             logger.info("project_ws.scout_start", chat_id=msg.chat_id, message=_text_for_scout[:50])
             reply = await scout.run(_text_for_scout, sender=msg.sender_name)
             if reply:
-                await feishu.send_text(msg.chat_id, reply)
-                logger.info("project_ws.scout_reply_sent", chat_id=msg.chat_id, reply_length=len(reply))
+                if send_message_fired.get():
+                    logger.info("project_ws.scout_reply_suppressed_after_tool_send", chat_id=msg.chat_id)
+                else:
+                    await feishu.send_text(msg.chat_id, reply)
+                    logger.info("project_ws.scout_reply_sent", chat_id=msg.chat_id, reply_length=len(reply))
+            elif send_message_fired.get():
+                logger.info("project_ws.scout_replied_via_tool", chat_id=msg.chat_id)
             else:
                 # Scout didn't generate a reply - send a fallback message
                 fallback_msg = (
@@ -324,10 +382,16 @@ async def _handle_group(
                 )
                 await feishu.send_text(msg.chat_id, fallback_msg)
                 logger.info("project_ws.scout_fallback", chat_id=msg.chat_id)
+            if scout_inbox_id is not None:
+                async with session_factory() as _s:
+                    await queries.mark_inbox_done(_s, scout_inbox_id)
         except Exception as exc:
             logger.error(
                 "project_ws.scout_error", chat_id=msg.chat_id, error=str(exc), exc_info=True
             )
+            if scout_inbox_id is not None:
+                async with session_factory() as _s:
+                    await queries.mark_inbox_failed(_s, scout_inbox_id, f"{type(exc).__name__}: {exc}")
             # Send error message to user
             error_msg = (
                 "An error occurred while processing your request. "
@@ -338,6 +402,7 @@ async def _handle_group(
             except Exception:
                 pass
         finally:
+            send_message_fired.reset(send_flag_token)
             if reaction_id:
                 await feishu.remove_reaction(msg.message_id, reaction_id)
 

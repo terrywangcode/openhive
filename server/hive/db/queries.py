@@ -11,9 +11,10 @@ from datetime import UTC, datetime, timedelta
 
 import structlog
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hive.db.models import Group, InviteCode, LlmUsage, PlatformAuthorizedUser, Project, ProjectChannel
+from hive.db.models import Group, InviteCode, LlmUsage, MessageInbox, PlatformAuthorizedUser, Project, ProjectChannel
 
 logger = structlog.get_logger("hive.db.queries")
 
@@ -101,10 +102,10 @@ async def get_group_by_chat_and_app(
     if group is not None:
         return group
 
-    # Fallback: check if there's a group with this chat_id (any channel).
-    # This handles legacy groups and edge cases where channel binding might
-    # not be set up correctly but the Scout should still respond.
-    stmt2 = select(Group).where(Group.chat_id == chat_id)
+    # Fallback only for truly legacy rows that have no channel binding.
+    # Never ignore app_id for channel-bound groups, otherwise one message can
+    # be routed to the wrong Scout when multiple bots share the same chat.
+    stmt2 = select(Group).where(Group.chat_id == chat_id, Group.channel_id.is_(None))
     result2 = await session.execute(stmt2)
     fallback = result2.scalars().first()
     if fallback is not None:
@@ -203,3 +204,88 @@ async def get_token_usage(
         )
         for row in result
     ]
+
+
+# ---------------------------------------------------------------------------
+# Message inbox (write-ahead log) queries
+# ---------------------------------------------------------------------------
+
+
+async def insert_inbox_message(
+    session: AsyncSession,
+    *,
+    feishu_message_id: str,
+    chat_id: str,
+    sender_id: str | None,
+    sender_name: str | None,
+    text: str,
+    is_private: bool,
+    role: str,
+    project_id: str,
+    group_id: str | None,
+) -> MessageInbox | None:
+    """Insert a new inbox row and return it, or None on duplicate feishu_message_id."""
+    row = MessageInbox(
+        feishu_message_id=feishu_message_id,
+        chat_id=chat_id,
+        sender_id=sender_id,
+        sender_name=sender_name,
+        text=text,
+        is_private=is_private,
+        role=role,
+        project_id=project_id,
+        group_id=group_id,
+    )
+    session.add(row)
+    try:
+        await session.flush()
+    except IntegrityError:
+        await session.rollback()
+        return None
+    return row
+
+
+async def mark_inbox_done(session: AsyncSession, inbox_id: int) -> None:
+    """Mark an inbox row as done."""
+    from sqlalchemy import update
+
+    stmt = (
+        update(MessageInbox)
+        .where(MessageInbox.id == inbox_id)
+        .values(state="done", completed_at=datetime.now(UTC))
+    )
+    await session.execute(stmt)
+    await session.commit()
+
+
+async def mark_inbox_failed(
+    session: AsyncSession, inbox_id: int, error_message: str
+) -> None:
+    """Mark an inbox row as failed and store the error message."""
+    from sqlalchemy import update
+
+    stmt = (
+        update(MessageInbox)
+        .where(MessageInbox.id == inbox_id)
+        .values(
+            state="failed",
+            error_message=error_message,
+            completed_at=datetime.now(UTC),
+        )
+    )
+    await session.execute(stmt)
+    await session.commit()
+
+
+async def get_pending_inbox_messages(
+    session: AsyncSession, max_age_hours: int = 24
+) -> list[MessageInbox]:
+    """Return all pending inbox rows created within the last max_age_hours, oldest first."""
+    since = datetime.now(UTC) - timedelta(hours=max_age_hours)
+    stmt = (
+        select(MessageInbox)
+        .where(MessageInbox.state == "pending", MessageInbox.created_at >= since)
+        .order_by(MessageInbox.created_at.asc())
+    )
+    result = await session.execute(stmt)
+    return list(result.scalars().all())

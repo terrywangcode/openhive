@@ -306,3 +306,33 @@ class PromptTestResult(Base):
     __table_args__ = (
         Index("idx_prompt_tests_project_status", "project_id", "status"),
     )
+
+
+# ---------------------------------------------------------------------------
+# message_inbox — write-ahead log for crash recovery
+# ---------------------------------------------------------------------------
+
+
+class MessageInbox(Base):
+    __tablename__ = "message_inbox"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    feishu_message_id = Column(String(128), nullable=False)
+    chat_id = Column(String(128), nullable=False)
+    sender_id = Column(String(128), nullable=True)
+    sender_name = Column(String(128), nullable=True)
+    text = Column(Text, nullable=False)          # post-classification text for Scout
+    is_private = Column(Boolean, nullable=False)
+    role = Column(String(20), nullable=False)    # "keeper" | "scout"
+    project_id = Column(String(64), nullable=False)
+    group_id = Column(String(128), nullable=True)  # NULL for Keeper messages
+    state = Column(String(20), nullable=False, server_default="pending")
+    error_message = Column(Text, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    completed_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("feishu_message_id", name="uq_inbox_feishu_message_id"),
+        Index("idx_inbox_state_created", "state", "created_at"),
+        Index("idx_inbox_project", "project_id", "state"),
+    )

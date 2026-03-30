@@ -49,6 +49,9 @@ from hive.pool.local import LocalAgentPool
 
 logger = structlog.get_logger("hive.main")
 
+# Strong references to recovery tasks so they're not GC'd before completion.
+_BACKGROUND_TASKS: set[asyncio.Task] = set()
+
 
 class TraceMiddleware:
     """ASGI middleware that generates a trace_id for every HTTP request.
@@ -127,6 +130,76 @@ async def _bootstrap_admin(
         ))
         await session.commit()
         logger.info("main.admin_bootstrapped", username=username)
+
+
+async def _recover_pending_messages(
+    session_factory,
+    pool,
+    workspace,
+    feishu_client,
+) -> None:
+    """Re-dispatch any inbox rows that were still pending at last shutdown.
+
+    Called once at startup after all WS connections are established.  Each
+    pending row is replayed as a background task so startup is not blocked.
+    Errors are logged per-row and never crash the platform.
+    """
+    from hive.db import queries
+
+    async with session_factory() as session:
+        rows = await queries.get_pending_inbox_messages(session)
+
+    if not rows:
+        return
+
+    logger.info("main.recovery_start", pending_count=len(rows))
+
+    for row in rows:
+        async def _replay(r=row) -> None:
+            try:
+                from hive.agent.config import build_keeper_config, build_scout_config
+                from hive.config import load_group_config, load_project_config
+
+                if r.role == "keeper":
+                    project_config = load_project_config(r.project_id, workspace=workspace)
+                    config = build_keeper_config(r.project_id, project_config)
+                    agent = await pool.get_or_create(config)
+                    reply = await agent.run(r.text, sender=r.sender_name or "")
+                    if reply:
+                        await feishu_client.send_text(r.chat_id, reply)
+                elif r.role == "scout":
+                    group_config = load_group_config(r.project_id, r.chat_id, workspace=workspace)
+                    config = build_scout_config(
+                        r.project_id, r.chat_id, group_config, group_uuid=r.group_id or ""
+                    )
+                    agent = await pool.get_or_create(config)
+                    reply = await agent.run(r.text, sender=r.sender_name or "")
+                    if reply:
+                        await feishu_client.send_text(r.chat_id, reply)
+                else:
+                    logger.warning("main.recovery_unknown_role", inbox_id=r.id, role=r.role)
+                    return
+
+                async with session_factory() as _s:
+                    await queries.mark_inbox_done(_s, r.id)
+                logger.info("main.recovery_replayed", inbox_id=r.id, role=r.role)
+
+            except Exception as exc:
+                logger.error(
+                    "main.recovery_failed_row",
+                    inbox_id=r.id,
+                    role=r.role,
+                    error=str(exc),
+                )
+                try:
+                    async with session_factory() as _s:
+                        await queries.mark_inbox_failed(_s, r.id, f"{type(exc).__name__}: {exc}")
+                except Exception:
+                    pass
+
+        task = asyncio.create_task(_replay())
+        _BACKGROUND_TASKS.add(task)
+        task.add_done_callback(_BACKGROUND_TASKS.discard)
 
 
 @asynccontextmanager
@@ -242,6 +315,17 @@ async def _lifespan(app: FastAPI):
 
     # Make manager available to the projects API for dynamic WS management
     app.state.project_ws_manager = project_ws_manager
+
+    # Startup recovery: re-dispatch messages that were pending at last crash
+    try:
+        await _recover_pending_messages(
+            session_factory=session_factory,
+            pool=pool,
+            workspace=workspace,
+            feishu_client=feishu_client,
+        )
+    except Exception as exc:
+        logger.warning("main.recovery_failed", error=str(exc))
 
     forager_manager = ForagerManager(workspace=workspace)
     scheduler = HiveScheduler(
