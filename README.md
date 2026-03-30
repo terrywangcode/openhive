@@ -1,5 +1,7 @@
 # OpenHive
 
+[![CI](https://github.com/TerryWongCode/openhive/actions/workflows/ci.yml/badge.svg)](https://github.com/TerryWongCode/openhive/actions/workflows/ci.yml)
+
 **A general-purpose multi-agent platform for business automation.**
 
 OpenHive lets you deploy AI agents that collaborate through a messaging platform (Feishu/Lark). A **Keeper** agent manages each project, spawning **Scout** assistants that live inside group chats, while **Forager** pipelines run automated data-processing workflows in the background — all without writing a single line of agent logic.
