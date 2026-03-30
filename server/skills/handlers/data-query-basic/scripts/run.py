@@ -20,8 +20,8 @@ def _infer_query_type(text: str, allowed: list[str]) -> str:
 
 def query_via_proxy(proxy_url: str, query_type: str, params: dict) -> dict:
     """Call the Keeper proxy API to fetch query results."""
-    import urllib.request
     import urllib.error
+    import urllib.request
 
     payload = json.dumps({"query_type": query_type, "params": params}).encode()
     req = urllib.request.Request(

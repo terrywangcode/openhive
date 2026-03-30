@@ -67,7 +67,7 @@ def classify_by_llm(text: str, intents: list[str], model: str) -> tuple[str, flo
             if intent not in intents:
                 intent = "unknown"
             return intent, float(result.get("confidence", 0.5))
-    except Exception as exc:
+    except Exception:
         # LLM fallback failed — return unknown
         pass
 

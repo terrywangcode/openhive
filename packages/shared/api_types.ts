@@ -73,7 +73,7 @@ export interface MetricsData {
 export interface ChangeRecord {
   change_id: string;
   project_id: string;
-  change_type: "config_update" | "skill_install" | "forager_deploy" | "manual";
+  change_type: "config_update" | "prompt_update" | "skill_update" | "skill_install" | "forager_deploy" | "manual";
   description: string;
   triggered_by: "keeper" | "pm" | "system";
   status: "pending" | "approved" | "rejected" | "applied";

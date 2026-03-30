@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, call, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -10,7 +10,6 @@ from hive.agent.config import LLMConfig, RetryConfig
 from hive.agent.llm import LLMClient, _is_retryable
 from hive.agent.providers.base import LLMResponse, TokenUsage
 from hive.errors import ProviderError
-
 
 # ---------------------------------------------------------------------------
 # Fixtures

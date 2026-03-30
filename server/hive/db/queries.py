@@ -252,7 +252,7 @@ async def mark_inbox_done(session: AsyncSession, inbox_id: int) -> None:
     stmt = (
         update(MessageInbox)
         .where(MessageInbox.id == inbox_id)
-        .values(state="done", completed_at=datetime.now(UTC))
+        .values(state="done", completed_at=datetime.now(UTC).replace(tzinfo=None))
     )
     await session.execute(stmt)
     await session.commit()
@@ -270,7 +270,7 @@ async def mark_inbox_failed(
         .values(
             state="failed",
             error_message=error_message,
-            completed_at=datetime.now(UTC),
+            completed_at=datetime.now(UTC).replace(tzinfo=None),
         )
     )
     await session.execute(stmt)
@@ -281,7 +281,7 @@ async def get_pending_inbox_messages(
     session: AsyncSession, max_age_hours: int = 24
 ) -> list[MessageInbox]:
     """Return all pending inbox rows created within the last max_age_hours, oldest first."""
-    since = datetime.now(UTC) - timedelta(hours=max_age_hours)
+    since = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=max_age_hours)
     stmt = (
         select(MessageInbox)
         .where(MessageInbox.state == "pending", MessageInbox.created_at >= since)
