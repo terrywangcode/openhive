@@ -29,6 +29,7 @@ from packages.shared.api_types import (
     TemplateInfo,
     TestChannelRequest,
     TestChannelResponse,
+    TokenUsageDayRow,
     UpdateChannelRequest,
     UpdateScoutRequest,
 )
@@ -44,6 +45,7 @@ from hive.db.models import (
     ProjectChannel,
     PromptTestResult,
 )
+from hive.db.queries import get_token_usage
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -733,6 +735,32 @@ def _feishu_test(app_id: str, app_secret: str) -> bool:
 # ============================================================================
 # Channel CRUD — /api/projects/{project_id}/channels
 # ============================================================================
+
+
+@router.get("/{project_id}/token-usage", response_model=list[TokenUsageDayRow])
+async def get_project_token_usage(
+    project_id: str,
+    days: int = 7,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return daily token consumption aggregated by model for the last N days."""
+    project = await session.get(Project, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if current_user.get("role") != "admin" and project.pm_user_id != current_user["user_id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    rows = await get_token_usage(session, project_id=project_id, days=days)
+    return [
+        TokenUsageDayRow(
+            date=row.date,
+            model=row.model,
+            input_tokens=row.input_tokens,
+            output_tokens=row.output_tokens,
+        )
+        for row in rows
+    ]
 
 
 @router.get("/{project_id}/channels", response_model=list[ChannelInfo])

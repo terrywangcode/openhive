@@ -52,6 +52,12 @@ class OpenAICompatibleProvider(LLMProvider):
 
         try:
             response = await self.client.chat.completions.create(**kwargs)
+        except openai.APIStatusError as exc:
+            logger.error("provider.api_error", model=self.model, status_code=exc.status_code, error=str(exc))
+            raise ProviderError(f"OpenAI-compatible API error: {exc}", status_code=exc.status_code) from exc
+        except (openai.APIConnectionError, openai.APITimeoutError) as exc:
+            logger.error("provider.api_error", model=self.model, error_type=type(exc).__name__, error=str(exc))
+            raise ProviderError(f"OpenAI-compatible connection/timeout error: {exc}") from exc
         except openai.APIError as exc:
             logger.error("provider.api_error", model=self.model, error=str(exc))
             raise ProviderError(f"OpenAI-compatible API error: {exc}") from exc

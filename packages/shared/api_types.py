@@ -217,6 +217,15 @@ class TemplateInfo(BaseModel):
     description: str
 
 
+class TokenUsageDayRow(BaseModel):
+    """Aggregated token consumption for one model on one calendar day."""
+
+    date: str          # ISO date string, e.g. "2026-05-26"
+    model: str
+    input_tokens: int
+    output_tokens: int
+
+
 class CreateProjectRequest(BaseModel):
     """Request to create a new project from the Dashboard."""
 

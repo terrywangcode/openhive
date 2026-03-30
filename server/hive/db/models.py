@@ -264,6 +264,28 @@ class InviteCode(Base):
 # prompt_test_results — shadow prompt A/B comparison (v1.2)
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# llm_usage — per-LLM-call token consumption for cost tracking
+# ---------------------------------------------------------------------------
+
+class LlmUsage(Base):
+    __tablename__ = "llm_usage"
+
+    id = Column(String(64), primary_key=True)               # uuid4
+    trace_id = Column(String(32), nullable=False, default="")
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    model = Column(String(128), nullable=False)
+    input_tokens = Column(BigInteger, nullable=False, default=0)
+    output_tokens = Column(BigInteger, nullable=False, default=0)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_llm_usage_project_created", "project_id", "created_at"),
+        Index("idx_llm_usage_agent", "agent_id", "created_at"),
+    )
+
+
 class PromptTestResult(Base):
     __tablename__ = "prompt_test_results"
 

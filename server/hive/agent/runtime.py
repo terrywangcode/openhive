@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import uuid
 
 import structlog
 
@@ -25,6 +26,7 @@ from hive.agent.providers.base import TokenUsage
 from hive.agent.tools.registry import ToolRegistry
 from hive.db.scoped import ScopedDB
 from hive.errors import HiveError
+from hive.tracing import get_trace_id
 
 logger = structlog.get_logger("hive.agent")
 
@@ -158,6 +160,7 @@ class HiveAgent:
 
             llm_calls += 1
             self._accumulate_usage(total_usage, resp.usage)
+            await self._record_llm_usage(resp.usage)
             logger.info(
                 "agent.llm_call_ok",
                 agent_id=self.config.agent_id,
@@ -338,6 +341,23 @@ class HiveAgent:
                     agent_id=self.config.agent_id,
                     error=str(exc),
                 )
+
+    async def _record_llm_usage(self, usage: TokenUsage) -> None:
+        """Persist one LLM call's token counts to llm_usage. Best-effort; never raises."""
+        if self.db._session_factory is None:
+            return
+        try:
+            await self.db.insert(
+                "llm_usage",
+                id=uuid.uuid4().hex,
+                trace_id=get_trace_id(),
+                agent_id=self.config.agent_id,
+                model=self.config.llm.model,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+            )
+        except Exception as exc:
+            logger.warning("agent.llm_usage_write_failed", agent_id=self.config.agent_id, error=str(exc))
 
     def touch(self) -> None:
         """Mark the agent as recently active (resets idle timer)."""

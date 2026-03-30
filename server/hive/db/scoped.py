@@ -21,6 +21,7 @@ from hive.db.models import (
     FeedbackQueue,
     Group,
     InviteCode,
+    LlmUsage,
     PlatformAuthorizedUser,
     Project,
     ScoutTask,
@@ -39,12 +40,13 @@ _TABLE_MAP: dict[str, Any] = {
     "agent_changes": AgentChange,
     "agent_metrics": AgentMetric,
     "agent_checkpoints": AgentCheckpoint,
+    "llm_usage": LlmUsage,
     "platform_authorized_users": PlatformAuthorizedUser,
     "invite_codes": InviteCode,
 }
 
 # Tables that are scoped by project_id
-_PROJECT_SCOPED = {"agents", "groups", "scout_tasks", "feedback_queue", "agent_changes"}
+_PROJECT_SCOPED = {"agents", "groups", "scout_tasks", "feedback_queue", "agent_changes", "llm_usage"}
 
 # Tables that are additionally scoped by group_id (Scout-level isolation)
 _GROUP_SCOPED = {"scout_tasks", "feedback_queue"}

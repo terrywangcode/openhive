@@ -24,6 +24,10 @@ class ConfigError(HiveError):
 class ProviderError(HiveError):
     """LLM provider error (API call failure, rate limit, etc.)."""
 
+    def __init__(self, message: str, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
 
 class ScopeViolationError(HiveError):
     """Attempted DB operation outside the agent's scope boundary."""

@@ -1,0 +1,6 @@
+pipeline_name: hourly-sentiment-classify
+schedule: 0 * * * *
+steps:
+- fetch_xiaomi_auto_posts
+- classify_sentiment
+- store_results

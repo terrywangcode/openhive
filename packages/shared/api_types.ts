@@ -165,6 +165,13 @@ export interface TemplateInfo {
   description: string;
 }
 
+export interface TokenUsageDayRow {
+  date: string;        // ISO date string, e.g. "2026-05-26"
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+}
+
 // ============================================================================
 // Auth Types
 // ============================================================================

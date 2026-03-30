@@ -6,11 +6,14 @@ without belonging to any particular agent's scope.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
 import structlog
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hive.db.models import Group, InviteCode, PlatformAuthorizedUser, Project, ProjectChannel
+from hive.db.models import Group, InviteCode, LlmUsage, PlatformAuthorizedUser, Project, ProjectChannel
 
 logger = structlog.get_logger("hive.db.queries")
 
@@ -152,3 +155,51 @@ async def list_active_projects(session: AsyncSession) -> list[Project]:
     stmt = select(Project).where(Project.status == "active")
     result = await session.execute(stmt)
     return list(result.scalars().all())
+
+
+# ---------------------------------------------------------------------------
+# Token usage queries
+# ---------------------------------------------------------------------------
+
+@dataclass
+class TokenUsageDayRow:
+    """Aggregated token consumption for one model on one calendar day (UTC)."""
+
+    date: str        # ISO date string, e.g. "2026-05-26"
+    model: str
+    input_tokens: int
+    output_tokens: int
+
+
+async def get_token_usage(
+    session: AsyncSession, project_id: str, days: int = 7
+) -> list[TokenUsageDayRow]:
+    """Return daily token usage aggregated by model for the last *days* days.
+
+    Results are sorted by date ascending, then model name.
+    """
+    since = datetime.now(UTC) - timedelta(days=days)
+    stmt = (
+        select(
+            func.date(LlmUsage.created_at).label("date"),
+            LlmUsage.model,
+            func.sum(LlmUsage.input_tokens).label("input_tokens"),
+            func.sum(LlmUsage.output_tokens).label("output_tokens"),
+        )
+        .where(
+            LlmUsage.project_id == project_id,
+            LlmUsage.created_at >= since,
+        )
+        .group_by(func.date(LlmUsage.created_at), LlmUsage.model)
+        .order_by(func.date(LlmUsage.created_at), LlmUsage.model)
+    )
+    result = await session.execute(stmt)
+    return [
+        TokenUsageDayRow(
+            date=str(row.date),
+            model=row.model,
+            input_tokens=int(row.input_tokens),
+            output_tokens=int(row.output_tokens),
+        )
+        for row in result
+    ]

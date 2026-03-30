@@ -18,11 +18,22 @@ class MemoryConfig:
 
 
 @dataclass
+class RetryConfig:
+    """Exponential backoff retry settings for LLM calls."""
+
+    max_retries: int = 3
+    base_delay: float = 1.0   # seconds
+    max_delay: float = 30.0   # seconds cap
+
+
+@dataclass
 class LLMConfig:
     model: str = "qwen3-max"
     max_tokens: int = 4096
     temperature: float = 0.3
-    provider: str | None = None  # explicit provider name; None → auto-detect from MODEL_REGISTRY
+    provider: str | None = None       # explicit provider name; None → auto-detect from MODEL_REGISTRY
+    fallback_model: str | None = None  # tried once when all retries on primary model are exhausted
+    retry_config: RetryConfig = field(default_factory=RetryConfig)
 
 
 @dataclass
