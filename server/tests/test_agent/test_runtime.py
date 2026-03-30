@@ -190,7 +190,9 @@ async def test_run_writes_session_metrics_to_db(tmp_path):
     with patch.object(agent.llm, "chat", new=_AsyncMock(return_value=_llm_response("Done!"))):
         await agent.run("hello")
 
-    agent.db.insert.assert_awaited_once()
+    # insert is called twice: once for llm_usage (per LLM call) and once for agent_metrics (end of run)
+    assert agent.db.insert.await_count == 2
+    # The last call must be the session-level agent_metrics write
     call = agent.db.insert.call_args
     assert call.args[0] == "agent_metrics"
     assert call.kwargs["metric_type"] == "session"
