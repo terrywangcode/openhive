@@ -6,6 +6,7 @@ or deploy pipelines.  All DB writes go through the scope-bound ScopedDB.
 
 from __future__ import annotations
 
+import contextvars
 import json
 from typing import Any
 
@@ -15,6 +16,13 @@ from hive.agent.tools.base import Tool, register_tool
 from hive.db.scoped import ScopedDB
 
 logger = structlog.get_logger("hive.agent.tools.scout")
+
+# Per-task flag: True when send_message fired at least once in this asyncio Task.
+# asyncio.create_task() copies the current context, so each Scout task gets its
+# own False default — no explicit reset required and no shared-state race condition.
+send_message_fired: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "hive.send_message_fired", default=False
+)
 
 
 # ---------------------------------------------------------------------------
@@ -70,12 +78,15 @@ class RunSkillTool(Tool):
 
 @register_tool
 class SendMessageTool(Tool):
-    """Send a text message to the Scout's group chat."""
+    """Send a proactive text message to the Scout's group chat."""
 
     name = "send_message"
     description = (
-        "Send a text message to the group chat this Scout is assigned to. "
-        "Use this to deliver query results, notifications, or follow-up questions."
+        "Proactively send a text message to the group chat. "
+        "Use ONLY for unsolicited notifications or follow-up messages that are NOT "
+        "the direct reply to the current user request. "
+        "To reply to what the user just said, return your answer as plain text — "
+        "do NOT call this tool for that."
     )
 
     def __init__(self, scope, feishu_client=None, **kwargs):
@@ -101,15 +112,18 @@ class SendMessageTool(Tool):
 
         if self._feishu is None:
             logger.info("send_message.no_client", group_id=group_id, preview=text[:80])
-            return f"[no Feishu client — message logged]: {text}"
+            result: str = f"[no Feishu client — message logged]: {text}"
+        else:
+            try:
+                await self._feishu.send_text(group_id, text)
+                logger.info("send_message.sent", group_id=group_id, length=len(text))
+                result = f"Message sent to group {group_id}."
+            except Exception as exc:
+                logger.error("send_message.failed", group_id=group_id, error=str(exc))
+                return f"Failed to send message: {exc}"
 
-        try:
-            await self._feishu.send_text(group_id, text)
-            logger.info("send_message.sent", group_id=group_id, length=len(text))
-            return f"Message sent to group {group_id}."
-        except Exception as exc:
-            logger.error("send_message.failed", group_id=group_id, error=str(exc))
-            return f"Failed to send message: {exc}"
+        send_message_fired.set(True)
+        return result
 
 
 # ---------------------------------------------------------------------------

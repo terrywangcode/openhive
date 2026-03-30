@@ -1,5 +1,6 @@
 """Tests for Gateway router — authorisation checks and message routing."""
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -42,6 +43,7 @@ def deps(tmp_path):
     auth = MagicMock()
     feishu = MagicMock()
     feishu.reply = AsyncMock()
+    feishu.send_text = AsyncMock()
 
     session = AsyncMock()
     session.__aenter__ = AsyncMock(return_value=session)
@@ -56,6 +58,24 @@ def deps(tmp_path):
         "session_factory": session_factory,
         "workspace": tmp_path,
     }
+
+
+def _project_row(pm_user_id: str = "ou_alice") -> MagicMock:
+    """Minimal project DB row for routing tests."""
+    p = MagicMock()
+    p.id = "proj_test"
+    p.pm_user_id = pm_user_id
+    return p
+
+
+def _group_row() -> MagicMock:
+    """Minimal group DB row for routing tests."""
+    g = MagicMock()
+    g.id = "grp_uuid_001"
+    g.chat_id = "oc_group_001"
+    g.project_id = "proj_test"
+    g.channel_id = "ch_001"
+    return g
 
 
 @pytest.mark.asyncio
@@ -101,3 +121,128 @@ async def test_group_message_to_unregistered_group_is_ignored(deps):
         await route_message(msg, **deps)
 
     deps["pool"].get_or_create.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Regression: Keeper must reply even when agent.run() returns empty string
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_keeper_sends_fallback_when_reply_is_empty(deps):
+    """_run_keeper must send a fallback message when agent.run() returns ''."""
+    agent_mock = MagicMock()
+    agent_mock.run = AsyncMock(return_value="")  # LLM returned empty text
+    agent_mock.tools = None
+    deps["pool"].get_or_create = AsyncMock(return_value=agent_mock)
+    deps["auth"].is_authorized = AsyncMock(return_value=True)
+
+    with patch("hive.gateway.router.queries") as mock_queries, \
+         patch("hive.gateway.router.load_project_config", return_value={}), \
+         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()):
+        mock_queries.get_project_by_pm_user = AsyncMock(return_value=_project_row())
+        msg = _private_msg(text="run pwd and show me the results")
+        await route_message(msg, **deps)
+        await asyncio.sleep(0)  # flush the background task
+
+    deps["feishu"].send_text.assert_called_once()
+    sent_text = deps["feishu"].send_text.call_args[0][1]
+    assert len(sent_text) > 0, "fallback message must not be empty"
+
+
+@pytest.mark.asyncio
+async def test_keeper_sends_reply_when_agent_returns_text(deps):
+    """_run_keeper sends the agent's text response when non-empty."""
+    agent_mock = MagicMock()
+    agent_mock.run = AsyncMock(return_value="I cannot run shell commands.")
+    agent_mock.tools = None
+    deps["pool"].get_or_create = AsyncMock(return_value=agent_mock)
+    deps["auth"].is_authorized = AsyncMock(return_value=True)
+
+    with patch("hive.gateway.router.queries") as mock_queries, \
+         patch("hive.gateway.router.load_project_config", return_value={}), \
+         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()):
+        mock_queries.get_project_by_pm_user = AsyncMock(return_value=_project_row())
+        msg = _private_msg(text="run pwd and show me the results")
+        await route_message(msg, **deps)
+        await asyncio.sleep(0)
+
+    deps["feishu"].send_text.assert_called_once()
+    sent_text = deps["feishu"].send_text.call_args[0][1]
+    assert sent_text == "I cannot run shell commands."
+
+
+# ---------------------------------------------------------------------------
+# Regression: Scout must not send duplicate message when send_message was used
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_scout_no_fallback_when_send_message_tool_fired(deps):
+    """When Scout calls send_message and returns '', the fallback must NOT fire."""
+    from hive.agent.tools.scout_tools import SendMessageTool
+
+    send_msg_tool = MagicMock(spec=SendMessageTool)
+    send_msg_tool._sent_this_turn = False
+
+    tools_mock = MagicMock()
+    tools_mock._tools = {"send_message": send_msg_tool}
+
+    agent_mock = MagicMock()
+
+    async def _run_and_set_flag(*args, **kwargs):
+        # Simulate Scout calling send_message during the run
+        send_msg_tool._sent_this_turn = True
+        return ""  # LLM returned empty text after using the tool
+
+    agent_mock.run = AsyncMock(side_effect=_run_and_set_flag)
+    agent_mock.tools = tools_mock
+    deps["pool"].get_or_create = AsyncMock(return_value=agent_mock)
+
+    with patch("hive.gateway.router.queries") as mock_queries, \
+         patch("hive.gateway.router.load_group_config", return_value={}), \
+         patch("hive.gateway.router.build_scout_config", return_value=MagicMock()):
+        mock_queries.get_group_by_chat_id = AsyncMock(return_value=_group_row())
+        msg = _group_msg(text="run pwd and show me the results")
+        await route_message(msg, **deps)
+        await asyncio.sleep(0)
+
+    # send_text should NOT be called by the router (Scout already replied via tool)
+    deps["feishu"].send_text.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_scout_sends_fallback_when_no_reply_and_no_tool(deps):
+    """Scout sends fallback when agent returns '' and send_message was never called."""
+    from hive.agent.tools.scout_tools import SendMessageTool
+
+    send_msg_tool = MagicMock(spec=SendMessageTool)
+    send_msg_tool._sent_this_turn = False
+
+    tools_mock = MagicMock()
+    tools_mock._tools = {"send_message": send_msg_tool}
+
+    agent_mock = MagicMock()
+    agent_mock.run = AsyncMock(return_value="")
+    agent_mock.tools = tools_mock
+    deps["pool"].get_or_create = AsyncMock(return_value=agent_mock)
+
+    # Use a distinct message_id to avoid the deduplication cache from the previous test
+    msg = FeishuMessage(
+        message_id="om_fallback_unique",
+        chat_id="oc_group_002",
+        sender_id="ou_alice",
+        sender_name="Alice",
+        text="run pwd and show me the results",
+        is_private=False,
+        raw={},
+    )
+
+    with patch("hive.gateway.router.queries") as mock_queries, \
+         patch("hive.gateway.router.load_group_config", return_value={}), \
+         patch("hive.gateway.router.build_scout_config", return_value=MagicMock()):
+        mock_queries.get_group_by_chat_id = AsyncMock(return_value=_group_row())
+        await route_message(msg, **deps)
+        await asyncio.sleep(0)
+
+    deps["feishu"].send_text.assert_called_once()
+    sent_text = deps["feishu"].send_text.call_args[0][1]
+    assert "sorry" in sent_text.lower() or "couldn't" in sent_text.lower()
