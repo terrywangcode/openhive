@@ -14,7 +14,16 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hive.db.models import ExecutionSpan, Group, InviteCode, LlmUsage, MessageInbox, PlatformAuthorizedUser, Project, ProjectChannel
+from hive.db.models import (
+    ExecutionSpan,
+    Group,
+    InviteCode,
+    LlmUsage,
+    MessageInbox,
+    PlatformAuthorizedUser,
+    Project,
+    ProjectChannel,
+)
 
 logger = structlog.get_logger("hive.db.queries")
 
