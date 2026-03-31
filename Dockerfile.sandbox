@@ -1,0 +1,25 @@
+# ── Stage 1: dependency builder ─────────────────────────────────────────────
+FROM python:3.12-slim AS builder
+
+WORKDIR /app
+
+RUN pip install --no-cache-dir uv
+
+COPY server/pyproject.toml server/uv.lock* ./
+RUN uv sync --no-dev --no-editable
+
+# ── Stage 2: runtime ────────────────────────────────────────────────────────
+FROM python:3.12-slim AS runtime
+
+WORKDIR /app
+
+COPY --from=builder /app/.venv /app/.venv
+COPY server/hive ./hive
+COPY server/skills ./skills
+
+ENV PATH="/app/.venv/bin:$PATH"
+ENV PYTHONPATH="/app"
+
+EXPOSE 8091
+
+CMD ["python", "-m", "uvicorn", "hive.container.sandbox_entrypoint:app", "--host", "0.0.0.0", "--port", "8091"]

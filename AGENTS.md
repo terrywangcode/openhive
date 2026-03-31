@@ -1,0 +1,105 @@
+# OpenHive Agent Guide
+
+This file is the canonical instruction layer for all coding agents working in this
+repository, including Codex and Claude Code.
+
+## Read Order
+
+Before making changes, read in this order:
+
+1. This `AGENTS.md`
+2. `LESSONS.md`
+3. The nearest scoped `AGENTS.md` in the directory you will edit
+4. Internal docs under `internal-docs/` when the task depends on architecture or product behavior
+
+Instruction precedence is:
+
+1. Nearest scoped `AGENTS.md`
+2. Root `AGENTS.md`
+3. `LESSONS.md`
+4. Tool-specific entry files such as `CLAUDE.md`
+
+Tool-specific files must not redefine repo policy.
+
+## Project Overview
+
+OpenHive is a general-purpose business Agent platform. The core runtime is
+scenario-agnostic; business behavior is injected through Plugins and Skills.
+
+Monorepo layout:
+
+- `server/` — Python backend (FastAPI + HiveAgent runtime)
+- `web/` — Next.js dashboard
+- `packages/shared/` — shared API types
+- `docs/` — public technical docs
+- `internal-docs/` — internal design docs
+
+Current implementation priority is backend correctness first. Frontend work must
+still preserve API contracts and shared types.
+
+## Non-Negotiable Architecture Rules
+
+- `HiveAgent` is the only agent runtime. Keeper, Scout, and Queen are configured instances, not separate agent classes.
+- All scoped database access must go through `ScopedDB`. Do not bypass scope isolation.
+- Code under `server/hive/` must remain scenario-agnostic. Business-specific logic belongs in plugins or skills.
+- Gateway code is LLM-free. Do not add LLM calls to gateway flows or the Gateway Bot.
+- Real secrets may only exist in gateway process memory. Never expose secrets in logs, prompts, tests, or committed files.
+- Agent lifecycle operations must go through the `AgentPool` abstraction, not a concrete pool type.
+- Breaking changes to `packages/shared/` require coordinated server and web updates in the same change.
+
+## Working Rules
+
+- Repo-facing text is English: code comments, docstrings, logs, commit messages, `AGENTS.md`, `SKILL.md`, README, and docs.
+- Prefer explicit, readable code over compact cleverness.
+- Fail loudly with typed exceptions. Do not swallow errors or return `None` to signal failure.
+- Use strict typing. Avoid `Any`, untyped variadics, and bare dict/list payloads across boundaries.
+- Use Pydantic v2 at external boundaries. Do not mutate Pydantic models after construction; use `model_copy(update=...)`.
+- Keep abstractions minimal. Build only what the current task requires.
+
+## Backend Commands
+
+Run backend commands from `server/` unless noted otherwise:
+
+- Install deps: `uv sync --all-extras`
+- Run dev server: `uv run uvicorn hive.main:app --reload --port 8080`
+- Run tests: `uv run pytest tests/ -v --tb=short -m "not integration"`
+- Run e2e tests: `uv run pytest tests/test_e2e/ -v --tb=short -m integration`
+- Lint: `uv run ruff check hive/ tests/`
+- Format: `uv run ruff format hive/ tests/`
+- Migrate DB: `uv run alembic upgrade head`
+
+Important environment notes live in `LESSONS.md`. Follow them exactly for Python version, venv, mirrors, and test pitfalls.
+
+## Frontend Commands
+
+Run frontend commands from `web/`:
+
+- Install deps: `npm install`
+- Run dev server: `npm run dev`
+- Build: `npm run build`
+- Lint: `npm run lint`
+- Unit tests: `npm run test`
+- E2E tests: `npm run test:e2e`
+
+Frontend work must import shared API types from `packages/shared/` and use the project API layer instead of raw per-component fetch logic.
+
+## Testing Workflow
+
+- For bug fixes, add a failing regression test first, then implement the fix.
+- Mock only external I/O boundaries such as LLM APIs, Feishu APIs, databases, or network calls.
+- Do not mock internal code you own unless there is no safer alternative.
+- Backend test files should mirror source layout where practical.
+- Pay special attention to scope isolation, auth boundaries, and multi-channel message routing.
+
+## Doc Roles
+
+- `AGENTS.md` files define operating rules and local architectural constraints.
+- `LESSONS.md` stores confirmed environment quirks, migration traps, and non-obvious fixes.
+- `README.md` is for human onboarding, not agent policy.
+- `CLAUDE.md` is a compatibility shim for Claude Code and must defer to `AGENTS.md`.
+
+## When Editing
+
+- Check for a nearer scoped `AGENTS.md` before changing files in a subdirectory.
+- Reuse established commands and patterns from this repo instead of introducing parallel workflows.
+- Do not create duplicate policy in multiple agent-facing files; update the canonical source and keep references pointing to it.

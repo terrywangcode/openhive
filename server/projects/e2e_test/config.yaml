@@ -15,3 +15,6 @@ schedules:
   heartbeat:
     cron: 0 * * * *
     prompt_file: HEARTBEAT.md
+keeper:
+  checklist:
+    feedback_checked: 'True'

@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: hive-agent
+  namespace: hive-agents
+spec:
+  selector:
+    app.kubernetes.io/name: openhive
+    app.kubernetes.io/component: agent
+  ports:
+    - name: http
+      port: 8090
+      targetPort: http

@@ -1,4 +1,4 @@
-.PHONY: run test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart
+.PHONY: run test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate
 
 # === Backend ===
 run:
@@ -57,3 +57,8 @@ dev:
 install:
 	cd server && uv sync --all-extras
 	cd web && npm install
+
+k8s-validate:
+	kubectl kustomize deploy/k8s/base >/dev/null
+	kubectl kustomize deploy/k8s/overlays/sandbox-whitelist-example >/dev/null
+	sh scripts/k8s/verify-bootstrap.sh

@@ -21,6 +21,11 @@ docker compose logs -f --tail=100 gateway
 docker compose restart gateway
 ```
 
+### Kubernetes baseline
+
+The v2.0 containerization baseline lives under `deploy/k8s/`.
+Use [docs/deploy-k8s.md](/Users/terrywong/Downloads/vibe_coding/openhive/docs/deploy-k8s.md) for namespace layout, NetworkPolicy checks, and init-container bootstrap verification.
+
 ### Graceful shutdown
 
 ```bash

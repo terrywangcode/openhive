@@ -33,6 +33,7 @@ sprints/
 # IDE
 .vscode/
 .idea/
+.DS_Store
 
 # Test
 .coverage

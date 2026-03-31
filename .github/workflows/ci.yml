@@ -7,6 +7,20 @@ on:
     branches: [main]
 
 jobs:
+  k8s:
+    name: K8s manifests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.30.0
+
+      - name: Validate kustomize renders
+        run: make k8s-validate
+
   backend:
     name: Backend (Python 3.12)
     runs-on: ubuntu-latest
