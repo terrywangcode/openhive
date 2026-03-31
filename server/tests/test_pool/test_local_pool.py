@@ -106,3 +106,19 @@ async def test_capacity_limit_raises_after_timeout():
     with patch("hive.pool.local.HiveAgent"):
         with pytest.raises(PoolError, match="capacity"):
             await pool.get_or_create(_config("keeper:new"))
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_threads_rate_limit_backend():
+    backend = MagicMock()
+    pool = LocalAgentPool(rate_limit_backend=backend)
+    with patch("hive.pool.local.HiveAgent") as mock_agent:
+        instance = MagicMock()
+        instance.memory = MagicMock()
+        instance.memory.save_on_release = AsyncMock()
+        instance._last_active = time.time()
+        mock_agent.return_value = instance
+
+        await pool.get_or_create(_config())
+
+    assert mock_agent.call_args.kwargs["rate_limit_backend"] is backend

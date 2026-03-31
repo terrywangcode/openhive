@@ -41,6 +41,18 @@ class PoolError(HiveError):
     """Agent pool error (capacity limit, lifecycle error, etc.)."""
 
 
+class RateLimitError(HiveError):
+    """Rate limit exceeded — request or token budget exhausted.
+
+    Attributes:
+        retry_after: Seconds the caller should wait before retrying.
+    """
+
+    def __init__(self, message: str, retry_after: int = 60) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
 class CredentialUnavailableError(HiveError):
     """Credential resolution failed — API key env var missing or proxy unreachable.
 

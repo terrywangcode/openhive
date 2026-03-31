@@ -22,7 +22,7 @@ from hive.agent.config import build_keeper_config, build_scout_config
 from hive.agent.tools.scout_tools import send_message_fired
 from hive.config import load_group_config, load_project_config
 from hive.db import queries
-from hive.errors import CredentialUnavailableError
+from hive.errors import CredentialUnavailableError, NotFoundError
 
 if TYPE_CHECKING:
     from hive.gateway.auth import AuthChecker
@@ -253,7 +253,17 @@ async def _route_group(
         return  # Drop silently; PM notification is a Phase 2 enhancement
 
     group_config = load_group_config(group.project_id, group.chat_id, workspace=workspace)
-    config = build_scout_config(group.project_id, group.chat_id, group_config, group_uuid=group.id)
+    try:
+        project_config = load_project_config(group.project_id, workspace=workspace)
+    except NotFoundError:
+        project_config = {}
+    config = build_scout_config(
+        group.project_id,
+        group.chat_id,
+        group_config,
+        group_uuid=group.id,
+        project_config=project_config,
+    )
     scout = await pool.get_or_create(config)
 
     # WAL: persist post-classification text before dispatch

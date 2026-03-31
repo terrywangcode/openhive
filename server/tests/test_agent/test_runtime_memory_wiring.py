@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
+from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig, RateLimitConfig
 from hive.agent.runtime import HiveAgent
 from hive.agent.scope import AgentScope
 
@@ -80,3 +80,28 @@ async def test_runtime_passes_memory_system_to_compact_if_needed(tmp_path):
     assert compact_kwargs[0]["memory_system"] is agent.memory, (
         "memory_system must be the agent's own MemorySystem instance"
     )
+
+
+def test_runtime_threads_rate_limit_backend_and_config(tmp_path):
+    """HiveAgent must thread project rate limits into LLMClient."""
+    config = _make_config(tmp_path)
+    config.rate_limits = RateLimitConfig(
+        default_rpm=25,
+        default_tph=5000,
+        per_model={"qwen3-max": {"requests_per_minute": 7, "tokens_per_hour": 700}},
+    )
+    backend = MagicMock()
+
+    mock_provider = MagicMock()
+    mock_provider.context_window = 200_000
+    mock_provider.count_tokens = MagicMock(return_value=10)
+
+    with patch("hive.agent.llm.create_provider", return_value=mock_provider):
+        agent = HiveAgent(config, rate_limit_backend=backend)
+
+    assert agent.llm._rate_backend is backend
+    assert agent.llm._rate_key_prefix == "proj_wiring"
+    assert agent.llm._rate_config is not None
+    assert agent.llm._rate_config.default.requests_per_minute == 25
+    assert agent.llm._rate_config.default.tokens_per_hour == 5000
+    assert agent.llm._rate_config.policy_for("qwen3-max").requests_per_minute == 7

@@ -306,7 +306,8 @@ async def _handle_group(
             del _RECENTLY_PROCESSED[key]
 
     from hive.agent.config import build_scout_config
-    from hive.config import load_group_config
+    from hive.config import load_group_config, load_project_config
+    from hive.errors import NotFoundError
 
     async with session_factory() as session:
         group = await queries.get_group_by_chat_and_app(session, msg.chat_id, app_id)
@@ -332,7 +333,17 @@ async def _handle_group(
         return  # Drop silently
 
     group_config = load_group_config(group.project_id, group.chat_id, workspace=workspace)
-    config = build_scout_config(group.project_id, group.chat_id, group_config, group_uuid=group.id)
+    try:
+        project_config = load_project_config(group.project_id, workspace=workspace)
+    except NotFoundError:
+        project_config = {}
+    config = build_scout_config(
+        group.project_id,
+        group.chat_id,
+        group_config,
+        group_uuid=group.id,
+        project_config=project_config,
+    )
     scout = await pool.get_or_create(config)
 
     # WAL: persist post-classification text before dispatch

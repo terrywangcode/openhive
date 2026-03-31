@@ -1,16 +1,21 @@
 """Sliding-window rate limiter for Gateway bot messages and Dashboard API.
 
-Two components:
-- SlidingWindowLimiter: generic per-key limiter.
+Components:
+- SlidingWindowLimiter: generic per-key limiter (unchanged).
+- RateLimitPolicy / RateLimitConfig: per-project rate limit settings.
+- RateLimitBackend (ABC): pluggable backend for request + token budgets.
+- InMemoryRateLimitBackend: default implementation wrapping SlidingWindowLimiter.
 - GatewayRateLimiter: bot-message wrapper (per-user + per-group).
 - ApiRateLimitMiddleware: ASGI middleware for Dashboard HTTP endpoints.
 """
 
 from __future__ import annotations
 
+import abc
 import json
 import time
 from collections import defaultdict, deque
+from dataclasses import dataclass, field
 
 import structlog
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -18,6 +23,11 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from hive.gateway.middleware import decode_session_token
 
 logger = structlog.get_logger("hive.gateway.rate_limiter")
+
+
+# ---------------------------------------------------------------------------
+# Low-level limiter (unchanged from original)
+# ---------------------------------------------------------------------------
 
 
 class SlidingWindowLimiter:
@@ -55,12 +65,144 @@ class SlidingWindowLimiter:
         return True
 
     def retry_after(self, key: str) -> int:
-        """Seconds until the oldest entry in the window expires (≥ 0)."""
+        """Seconds until the oldest entry in the window expires (>= 0)."""
         bucket = self._buckets.get(key)
         if not bucket:
             return 0
         now = time.monotonic()
         return max(0, int(self._window - (now - bucket[0])) + 1)
+
+
+# ---------------------------------------------------------------------------
+# Policy + Config dataclasses
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class RateLimitPolicy:
+    """Rate limit policy for a single scope (default or per-model)."""
+
+    requests_per_minute: int = 60
+    tokens_per_hour: int | None = None
+
+
+@dataclass
+class RateLimitConfig:
+    """Per-project rate limit configuration."""
+
+    default: RateLimitPolicy = field(default_factory=RateLimitPolicy)
+    per_model: dict[str, RateLimitPolicy] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> RateLimitConfig:
+        """Create from a plain dict (e.g. loaded from config.yaml)."""
+        default_data = data.get("default", {})
+        default_policy = RateLimitPolicy(
+            requests_per_minute=default_data.get("requests_per_minute", 60),
+            tokens_per_hour=default_data.get("tokens_per_hour"),
+        )
+        per_model: dict[str, RateLimitPolicy] = {}
+        for model_name, model_data in data.get("per_model", {}).items():
+            per_model[model_name] = RateLimitPolicy(
+                requests_per_minute=model_data.get("requests_per_minute", default_policy.requests_per_minute),
+                tokens_per_hour=model_data.get("tokens_per_hour", default_policy.tokens_per_hour),
+            )
+        return cls(default=default_policy, per_model=per_model)
+
+    def policy_for(self, model: str) -> RateLimitPolicy:
+        """Return the policy for *model*, falling back to the default."""
+        return self.per_model.get(model, self.default)
+
+
+# ---------------------------------------------------------------------------
+# Pluggable backend ABC
+# ---------------------------------------------------------------------------
+
+
+class RateLimitBackend(abc.ABC):
+    """Abstract backend for rate limiting.
+
+    Implementations must be safe for concurrent use within the same process.
+    """
+
+    @abc.abstractmethod
+    def check_request(self, key: str, policy: RateLimitPolicy) -> bool:
+        """Return True if a new request is within the RPM limit."""
+
+    @abc.abstractmethod
+    def check_tokens(self, key: str, policy: RateLimitPolicy) -> bool:
+        """Return True if the token budget has capacity (or is unlimited)."""
+
+    @abc.abstractmethod
+    def record_tokens(self, key: str, tokens: int) -> None:
+        """Record *tokens* consumed against the hourly budget for *key*."""
+
+    @abc.abstractmethod
+    def retry_after(self, key: str) -> int:
+        """Seconds to wait before the earliest window slot opens."""
+
+    @abc.abstractmethod
+    def reset(self, key: str) -> None:
+        """Clear all tracked state for *key*."""
+
+
+# ---------------------------------------------------------------------------
+# In-memory implementation
+# ---------------------------------------------------------------------------
+
+
+class InMemoryRateLimitBackend(RateLimitBackend):
+    """In-memory backend using SlidingWindowLimiter for both RPM and token budgets."""
+
+    def __init__(self) -> None:
+        # Keyed by (key, "rpm") → SlidingWindowLimiter
+        self._rpm_limiters: dict[str, SlidingWindowLimiter] = {}
+        # Token tracking: key → deque of (monotonic_time, token_count) within 1h window
+        self._token_buckets: dict[str, deque[tuple[float, int]]] = defaultdict(deque)
+
+    def _get_rpm_limiter(self, key: str, policy: RateLimitPolicy) -> SlidingWindowLimiter:
+        rpm_key = f"{key}:rpm"
+        limiter = self._rpm_limiters.get(rpm_key)
+        if limiter is None or limiter._limit != policy.requests_per_minute:
+            limiter = SlidingWindowLimiter(policy.requests_per_minute, 60)
+            self._rpm_limiters[rpm_key] = limiter
+        return limiter
+
+    def check_request(self, key: str, policy: RateLimitPolicy) -> bool:
+        limiter = self._get_rpm_limiter(key, policy)
+        return limiter.is_allowed(key)
+
+    def check_tokens(self, key: str, policy: RateLimitPolicy) -> bool:
+        if policy.tokens_per_hour is None:
+            return True
+        now = time.monotonic()
+        bucket = self._token_buckets[key]
+        cutoff = now - 3600
+        while bucket and bucket[0][0] < cutoff:
+            bucket.popleft()
+        total = sum(t for _, t in bucket)
+        return total < policy.tokens_per_hour
+
+    def record_tokens(self, key: str, tokens: int) -> None:
+        now = time.monotonic()
+        self._token_buckets[key].append((now, tokens))
+
+    def retry_after(self, key: str) -> int:
+        rpm_key = f"{key}:rpm"
+        limiter = self._rpm_limiters.get(rpm_key)
+        if limiter is None:
+            return 0
+        return limiter.retry_after(key)
+
+    def reset(self, key: str) -> None:
+        rpm_key = f"{key}:rpm"
+        self._rpm_limiters.pop(rpm_key, None)
+        self._token_buckets.pop(key, None)
+
+
+# ---------------------------------------------------------------------------
+# GatewayRateLimiter (backward-compatible wrapper for bot messages)
+# ---------------------------------------------------------------------------
 
 
 class GatewayRateLimiter:
@@ -88,6 +230,11 @@ class GatewayRateLimiter:
 
     def group_retry_after(self, group_id: str) -> int:
         return self._group.retry_after(group_id)
+
+
+# ---------------------------------------------------------------------------
+# ASGI middleware (backward-compatible)
+# ---------------------------------------------------------------------------
 
 
 class ApiRateLimitMiddleware:

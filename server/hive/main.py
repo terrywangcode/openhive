@@ -39,13 +39,19 @@ from hive.agent.config import build_keeper_config, build_queen_config, build_sco
 from hive.config import get_settings, load_group_config, load_project_config
 from hive.db import queries
 from hive.db.models import Base, PlatformAuthorizedUser
+from hive.errors import NotFoundError
 from hive.forager.manager import ForagerManager
 from hive.gateway.auth import AuthChecker
 from hive.gateway.bot import GatewayBot
 from hive.gateway.credential_proxy import CredentialProxy
 from hive.gateway.feishu import FeishuClient
 from hive.gateway.project_ws import ProjectWSManager
-from hive.gateway.rate_limiter import ApiRateLimitMiddleware, GatewayRateLimiter, SlidingWindowLimiter
+from hive.gateway.rate_limiter import (
+    ApiRateLimitMiddleware,
+    GatewayRateLimiter,
+    InMemoryRateLimitBackend,
+    SlidingWindowLimiter,
+)
 from hive.gateway.scheduler import HiveScheduler
 from hive.pool.local import LocalAgentPool
 
@@ -166,8 +172,16 @@ async def _recover_pending_messages(
                         await feishu_client.send_text(r.chat_id, reply)
                 elif r.role == "scout":
                     group_config = load_group_config(r.project_id, r.chat_id, workspace=workspace)
+                    try:
+                        project_config = load_project_config(r.project_id, workspace=workspace)
+                    except NotFoundError:
+                        project_config = {}
                     config = build_scout_config(
-                        r.project_id, r.chat_id, group_config, group_uuid=r.group_id or ""
+                        r.project_id,
+                        r.chat_id,
+                        group_config,
+                        group_uuid=r.group_id or "",
+                        project_config=project_config,
                     )
                     agent = await pool.get_or_create(config)
                     reply = await agent.run(r.text, sender=r.sender_name or "")
@@ -238,7 +252,12 @@ async def _lifespan(app: FastAPI):
 
     # Wire dependencies
     credential_proxy = CredentialProxy()
-    pool = LocalAgentPool(credential_proxy=credential_proxy, session_factory=session_factory)
+    rate_limit_backend = InMemoryRateLimitBackend()
+    pool = LocalAgentPool(
+        credential_proxy=credential_proxy,
+        session_factory=session_factory,
+        rate_limit_backend=rate_limit_backend,
+    )
     feishu_client = FeishuClient(
         app_id=settings.feishu_app_id,
         app_secret=settings.feishu_app_secret,
@@ -262,6 +281,9 @@ async def _lifespan(app: FastAPI):
         window_seconds=60,
     )
     app.state.api_limiter = api_limiter
+
+    # Pluggable rate-limit backend for per-project/per-model token budgets
+    app.state.rate_limit_backend = rate_limit_backend
 
     # Expose pool, engine, and session_secret on app.state
     app.state.pool = pool

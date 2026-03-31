@@ -33,11 +33,17 @@ class LocalAgentPool(AgentPool):
     MAX_ACTIVE = 20
     IDLE_TIMEOUT = 900  # 15 minutes
 
-    def __init__(self, credential_proxy: CredentialProxy | None = None, session_factory=None):
+    def __init__(
+        self,
+        credential_proxy: CredentialProxy | None = None,
+        session_factory=None,
+        rate_limit_backend=None,
+    ):
         self.active: dict[str, HiveAgent] = {}
         self._lock = asyncio.Lock()
         self._credential_proxy = credential_proxy
         self._session_factory = session_factory
+        self._rate_limit_backend = rate_limit_backend
         self._cleanup_task: asyncio.Task | None = None
 
     # ------------------------------------------------------------------
@@ -79,6 +85,7 @@ class LocalAgentPool(AgentPool):
                 api_key=api_key,
                 session_factory=self._session_factory,
                 pool=self,
+                rate_limit_backend=self._rate_limit_backend,
             )
             # Restore checkpoint if one exists (best-effort; never raises)
             checkpoint = await self._load_checkpoint(config.agent_id)

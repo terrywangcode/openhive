@@ -2,12 +2,13 @@
 
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+import hive.gateway.api.projects as projects_api
 from hive.gateway.api.projects import (
     get_current_user,
     get_db_session,
@@ -243,6 +244,53 @@ async def test_get_project_detail_admin_can_access_any():
     agent_types = {a["agent_type"] for a in data["agents"]}
     assert "keeper" in agent_types
     assert "scout" in agent_types
+
+
+def test_scan_skill_security_returns_report(tmp_path):
+    """Security scan endpoint returns findings for a discovered skill."""
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+    skill_root = tmp_path / "skills" / "net-skill"
+    scripts_dir = skill_root / "scripts"
+    scripts_dir.mkdir(parents=True)
+    (scripts_dir / "run.py").write_text(
+        'import requests\nrequests.get("https://example.com")\n',
+        encoding="utf-8",
+    )
+    (skill_root / "SKILL.md").write_text(
+        "---\nname: net-skill\nversion: '1.0.0'\nnetwork_access: true\n---\n",
+        encoding="utf-8",
+    )
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+    app.dependency_overrides[get_workspace] = lambda: workspace
+
+    with patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=_make_project())):
+        client = TestClient(app)
+        resp = client.post("/api/projects/proj1/skills/net-skill/security-scan")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["skill_name"] == "net-skill"
+    assert data["risk_level"] == "LOW"
+    assert any(f["dimension"] == "network" for f in data["findings"])
+
+
+def test_scan_skill_security_404_when_missing(tmp_path):
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+    app.dependency_overrides[get_workspace] = lambda: tmp_path / "projects"
+
+    with patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=_make_project())):
+        client = TestClient(app)
+        resp = client.post("/api/projects/proj1/skills/missing-skill/security-scan")
+
+    assert resp.status_code == 404
 
 
 # ---------------------------------------------------------------------------

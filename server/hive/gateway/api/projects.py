@@ -1333,3 +1333,59 @@ async def get_trace_detail(
             for s in spans
         ],
     )
+
+
+# ============================================================================
+# Skill security scan — /api/projects/{project_id}/skills/{skill_name}/security-scan
+# ============================================================================
+
+
+@router.post("/{project_id}/skills/{skill_name}/security-scan")
+async def scan_skill_security(
+    project_id: str,
+    skill_name: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Run a security scan on a skill and return the report."""
+    await _get_project_for_user(project_id, current_user, session)
+
+    from hive.security.skill_scanner import scan_skill
+
+    skills_root = workspace / ".." / "skills"
+    if not skills_root.exists():
+        skills_root = Path("skills")
+
+    skill_dirs = list(skills_root.rglob(skill_name)) if skills_root.exists() else []
+    if not skill_dirs:
+        raise HTTPException(status_code=404, detail=f"Skill '{skill_name}' not found")
+
+    skill_dir = skill_dirs[0]
+
+    # Check network_access from SKILL.md
+    network_access = False
+    skill_md = skill_dir / "SKILL.md" if skill_dir.is_dir() else skill_dir
+    if skill_md.exists():
+        try:
+            raw = skill_md.read_text(encoding="utf-8")
+            if "network_access: true" in raw or "network_access: True" in raw:
+                network_access = True
+        except Exception:
+            pass
+
+    report = scan_skill(skill_dir, network_access=network_access)
+    return {
+        "skill_name": report.skill_name,
+        "risk_level": report.risk_level.value,
+        "findings": [
+            {
+                "dimension": f.dimension.value,
+                "severity": f.severity.value,
+                "file_path": f.file_path,
+                "line": f.line,
+                "detail": f.detail,
+            }
+            for f in report.findings
+        ],
+    }

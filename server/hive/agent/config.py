@@ -4,6 +4,8 @@ All Keeper / Scout / Queen differences are expressed here via configuration;
 the HiveAgent runtime itself is fully scenario-agnostic.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 
 from hive.agent.scope import AgentScope
@@ -37,6 +39,19 @@ class LLMConfig:
 
 
 @dataclass
+class RateLimitConfig:
+    """Per-project rate limit configuration (mirrors gateway RateLimitConfig).
+
+    Loaded from project config.yaml ``rate_limits`` section while staying
+    decoupled from the gateway implementation types.
+    """
+
+    default_rpm: int = 60
+    default_tph: int | None = None  # tokens per hour (None = unlimited)
+    per_model: dict[str, dict] = field(default_factory=dict)
+
+
+@dataclass
 class AgentConfig:
     agent_id: str                      # e.g. "keeper:xiaomi_auto"
     role: str                          # "keeper" | "scout" | "queen"
@@ -46,6 +61,7 @@ class AgentConfig:
     llm: LLMConfig                     # LLM configuration
     tools: list[str]                   # Allowed tool names
     skills: list[str] = field(default_factory=list)  # Installed skills (Scout)
+    rate_limits: RateLimitConfig | None = None  # Per-project rate limits
 
 
 # ---------------------------------------------------------------------------
@@ -76,6 +92,21 @@ def _build_keeper_prompt(project_id: str, project_config: dict, identity: dict) 
 # Factory functions
 # ---------------------------------------------------------------------------
 
+
+def _build_rate_limits(project_config: dict) -> RateLimitConfig | None:
+    """Return normalized rate limit config from project config, if present."""
+    raw = project_config.get("rate_limits")
+    if not raw:
+        return None
+
+    default = raw.get("default", {})
+    return RateLimitConfig(
+        default_rpm=default.get("requests_per_minute", 60),
+        default_tph=default.get("tokens_per_hour"),
+        per_model=raw.get("per_model", {}),
+    )
+
+
 def build_keeper_config(project_id: str, project_config: dict) -> AgentConfig:
     """Build Keeper AgentConfig from a project's config.yaml dict."""
     identity = project_config.get("keeper_identity", {})
@@ -101,6 +132,7 @@ def build_keeper_config(project_id: str, project_config: dict) -> AgentConfig:
             "get_forager_status",
             "notify_pm",
         ],
+        rate_limits=_build_rate_limits(project_config),
     )
 
 
@@ -147,6 +179,7 @@ def build_scout_config(
     group_config: dict,
     *,
     group_uuid: str | None = None,
+    project_config: dict | None = None,
 ) -> AgentConfig:
     """Build Scout AgentConfig from a group's config.yaml dict.
 
@@ -183,4 +216,5 @@ def build_scout_config(
         llm=LLMConfig(),
         tools=["run_skill", "send_message", "write_feedback"],
         skills=installed_skills,
+        rate_limits=_build_rate_limits(project_config or {}),
     )

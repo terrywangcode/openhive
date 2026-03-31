@@ -19,6 +19,7 @@ import uuid
 import structlog
 
 from hive.agent.config import AgentConfig
+from hive.agent.config import RateLimitConfig as AgentRateLimitConfig
 from hive.agent.context import ContextManager
 from hive.agent.llm import LLMClient
 from hive.agent.memory import MemorySystem
@@ -52,6 +53,29 @@ class HiveAgent:
 
     MAX_TURNS = 20
 
+    @staticmethod
+    def _build_llm_rate_limit_config(config: AgentRateLimitConfig | None):
+        """Convert agent config rate limits into the shared gateway config shape."""
+        if config is None:
+            return None
+
+        from hive.gateway.rate_limiter import RateLimitConfig, RateLimitPolicy
+
+        per_model = {
+            model: RateLimitPolicy(
+                requests_per_minute=model_cfg.get("requests_per_minute", config.default_rpm),
+                tokens_per_hour=model_cfg.get("tokens_per_hour", config.default_tph),
+            )
+            for model, model_cfg in config.per_model.items()
+        }
+        return RateLimitConfig(
+            default=RateLimitPolicy(
+                requests_per_minute=config.default_rpm,
+                tokens_per_hour=config.default_tph,
+            ),
+            per_model=per_model,
+        )
+
     def __init__(
         self,
         config: AgentConfig,
@@ -59,10 +83,17 @@ class HiveAgent:
         notification=None,
         session_factory=None,
         pool=None,
+        rate_limit_backend=None,
     ):
         self.config = config
         self.scope = config.scope
-        self.llm = LLMClient(config.llm, api_key=api_key)
+        self.llm = LLMClient(
+            config.llm,
+            api_key=api_key,
+            rate_limit_backend=rate_limit_backend,
+            rate_limit_config=self._build_llm_rate_limit_config(config.rate_limits),
+            rate_limit_key_prefix=self.scope.project_id,
+        )
         self.memory = MemorySystem(config.memory_config, llm_client=self.llm)
         self.context_mgr = ContextManager(self.llm)
         self.tools: ToolRegistry | None = (

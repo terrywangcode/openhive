@@ -8,6 +8,12 @@ _SAMPLE_PROJECT_CONFIG = {
     "pm_user_id": "ou_test",
     "keeper_identity": {"name": "TestKeeper", "vibe": "professional"},
     "business_config": {"keywords": {"primary": ["test"]}},
+    "rate_limits": {
+        "default": {"requests_per_minute": 30, "tokens_per_hour": 10_000},
+        "per_model": {
+            "qwen3-max": {"requests_per_minute": 5, "tokens_per_hour": 1_000},
+        },
+    },
 }
 
 _SAMPLE_GROUP_CONFIG = {
@@ -32,10 +38,19 @@ def test_build_keeper_config():
     assert "create_scout" in cfg.tools
     assert "deploy_forager" in cfg.tools
     assert cfg.llm.model == "qwen3-max"
+    assert cfg.rate_limits is not None
+    assert cfg.rate_limits.default_rpm == 30
+    assert cfg.rate_limits.default_tph == 10_000
+    assert cfg.rate_limits.per_model["qwen3-max"]["requests_per_minute"] == 5
 
 
 def test_build_scout_config():
-    cfg = build_scout_config("test_proj", "oc_group_001", _SAMPLE_GROUP_CONFIG)
+    cfg = build_scout_config(
+        "test_proj",
+        "oc_group_001",
+        _SAMPLE_GROUP_CONFIG,
+        project_config=_SAMPLE_PROJECT_CONFIG,
+    )
 
     assert cfg.agent_id == "scout:test_proj:oc_group_001"
     assert cfg.role == "scout"
@@ -45,6 +60,8 @@ def test_build_scout_config():
     assert "intent-classifier-hybrid" in cfg.skills
     assert "data-query-basic" in cfg.skills
     assert cfg.llm.model == "qwen3-max"
+    assert cfg.rate_limits is not None
+    assert cfg.rate_limits.default_rpm == 30
 
 
 def test_keeper_system_prompt_contains_project_name():

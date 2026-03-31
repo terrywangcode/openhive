@@ -357,6 +357,45 @@ class InstallSkillTool(Tool):
                 f"Skill '{skill_name}' not found in the skills library. Available skills: check the skills/ directory."
             )
 
+        # 1b. Security scan before installation
+        from hive.security.skill_scanner import Severity, scan_skill
+
+        skill_dir = skill_dirs[0]
+        # Check if skill declares network_access via SKILL.md
+        _network = False
+        _skill_md = skill_dir / "SKILL.md" if skill_dir.is_dir() else skill_dir
+        if _skill_md.exists():
+            try:
+                _raw = _skill_md.read_text(encoding="utf-8")
+                if "network_access: true" in _raw or "network_access: True" in _raw:
+                    _network = True
+            except Exception:
+                pass
+        report = scan_skill(skill_dir, network_access=_network)
+
+        if report.risk_level == Severity.CRITICAL:
+            finding_details = "; ".join(f.detail for f in report.findings if f.severity == Severity.CRITICAL)
+            logger.warning(
+                "keeper_tool.install_skill.blocked",
+                skill=skill_name,
+                risk=report.risk_level.value,
+                findings=finding_details,
+            )
+            return (
+                f"Skill '{skill_name}' blocked: CRITICAL security risk detected. "
+                f"Findings: {finding_details}. "
+                "Fix the security issues and try again."
+            )
+
+        if report.risk_level == Severity.HIGH:
+            logger.warning(
+                "keeper_tool.install_skill.high_risk",
+                skill=skill_name,
+                risk=report.risk_level.value,
+            )
+            # Warn but proceed
+            logger.info("keeper_tool.install_skill.proceeding_with_warning", skill=skill_name)
+
         # 2. Read SKILL.md to resolve actual version
         resolved_version = _read_skill_version(skill_dirs[0], skill_name, version)
 
