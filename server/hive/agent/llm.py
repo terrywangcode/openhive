@@ -3,6 +3,10 @@
 Adds exponential-backoff retry and optional model fallback on top of the
 raw provider call.  Retry/fallback config lives in LLMConfig.retry_config
 and LLMConfig.fallback_model respectively.
+
+When a ``RateLimitBackend`` and ``RateLimitConfig`` are provided, the client
+checks per-model request + token budgets before each call, and records
+consumed tokens after a successful response.
 """
 
 from __future__ import annotations
@@ -15,7 +19,7 @@ import structlog
 from hive.agent.config import LLMConfig
 from hive.agent.providers import create_provider
 from hive.agent.providers.base import LLMProvider, LLMResponse
-from hive.errors import ProviderError
+from hive.errors import ProviderError, RateLimitError
 from hive.tracing import span
 
 logger = structlog.get_logger("hive.agent.llm")
@@ -36,9 +40,24 @@ def _is_retryable(exc: Exception) -> bool:
 
 
 class LLMClient:
-    """Agent-facing LLM client. Selects the correct Provider from LLMConfig."""
+    """Agent-facing LLM client. Selects the correct Provider from LLMConfig.
 
-    def __init__(self, config: LLMConfig, api_key: str | None = None):
+    Args:
+        config: LLM configuration (model, temperature, retry, fallback).
+        api_key: API key for the provider.
+        rate_limit_backend: Optional pluggable rate-limit backend.
+        rate_limit_config: Optional per-project rate-limit config.
+        rate_limit_key_prefix: Prefix for rate-limit keys (e.g. project_id).
+    """
+
+    def __init__(
+        self,
+        config: LLMConfig,
+        api_key: str | None = None,
+        rate_limit_backend: object | None = None,
+        rate_limit_config: object | None = None,
+        rate_limit_key_prefix: str = "",
+    ):
         self.config = config
         self._api_key = api_key
         self.provider: LLMProvider = create_provider(config.model, api_key=api_key)
@@ -47,6 +66,9 @@ class LLMClient:
             if config.fallback_model
             else None
         )
+        self._rate_backend = rate_limit_backend
+        self._rate_config = rate_limit_config
+        self._rate_key_prefix = rate_limit_key_prefix
 
     async def chat(
         self,
@@ -54,7 +76,60 @@ class LLMClient:
         tools: list[dict] | None = None,
     ) -> LLMResponse:
         async with span("llm.chat", model=self.config.model):
-            return await self._chat_with_retry(messages, tools)
+            self._check_rate_limit()
+            response = await self._chat_with_retry(messages, tools)
+            self._record_tokens(response)
+            return response
+
+    def _check_rate_limit(self) -> None:
+        """Raise RateLimitError if request or token budget is exhausted."""
+        rate_backend = getattr(self, "_rate_backend", None)
+        rate_config = getattr(self, "_rate_config", None)
+        rate_key_prefix = getattr(self, "_rate_key_prefix", "")
+
+        if rate_backend is None or rate_config is None:
+            return
+
+        from hive.gateway.rate_limiter import RateLimitBackend, RateLimitConfig
+
+        backend: RateLimitBackend = rate_backend  # type: ignore[assignment]
+        config: RateLimitConfig = rate_config  # type: ignore[assignment]
+
+        model = self.config.model
+        policy = config.policy_for(model)
+        key = f"{rate_key_prefix}:{model}" if rate_key_prefix else model
+
+        if not backend.check_request(key, policy):
+            retry = backend.retry_after(key)
+            raise RateLimitError(
+                f"Request rate limit exceeded for model {model!r}",
+                retry_after=retry,
+            )
+
+        if not backend.check_tokens(key, policy):
+            raise RateLimitError(
+                f"Token budget exhausted for model {model!r}",
+                retry_after=60,
+            )
+
+    def _record_tokens(self, response: LLMResponse) -> None:
+        """Record token usage against the budget after a successful call."""
+        rate_backend = getattr(self, "_rate_backend", None)
+        rate_config = getattr(self, "_rate_config", None)
+        rate_key_prefix = getattr(self, "_rate_key_prefix", "")
+
+        if rate_backend is None or rate_config is None:
+            return
+
+        from hive.gateway.rate_limiter import RateLimitBackend
+
+        backend: RateLimitBackend = rate_backend  # type: ignore[assignment]
+        model = self.config.model
+        key = f"{rate_key_prefix}:{model}" if rate_key_prefix else model
+
+        total_tokens = response.usage.total_tokens if hasattr(response, "usage") else 0
+        if total_tokens > 0:
+            backend.record_tokens(key, total_tokens)
 
     async def _chat_with_retry(
         self,

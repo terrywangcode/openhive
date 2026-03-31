@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from typing import Any
 
 import structlog
@@ -127,7 +128,8 @@ class SkillPipeline:
         # declare network_access=False (the safe default).  No-op on macOS/CI
         # because unshare is Linux-only.
         base_cmd = ["python3", str(meta.script_path)]
-        if _sys.platform == "linux" and not meta.network_access:
+        # Only use unshare in local development, not CI
+        if _sys.platform == "linux" and not meta.network_access and not os.getenv("CI"):
             base_cmd = ["unshare", "--net", "--"] + base_cmd
 
         try:
