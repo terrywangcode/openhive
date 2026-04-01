@@ -128,7 +128,7 @@ See **[docs/getting-started.md](docs/getting-started.md)** for the full setup gu
 
 - Python 3.12+, Node.js 18+
 - [uv](https://docs.astral.sh/uv/) (`pip install uv`)
-- Docker (PostgreSQL + Forager pipelines)
+- Docker (pgvector-backed PostgreSQL + Forager pipelines)
 - (Optional) A [Feishu Open Platform](https://open.feishu.cn) app — only needed for bot messaging
 
 ### 1. Clone and configure
@@ -163,10 +163,20 @@ FEISHU_ENCRYPT_KEY=xxx
 docker compose up -d postgres
 ```
 
+The bundled `docker-compose.yml` uses `pgvector/pgvector:pg16`, so the local
+database supports the `vector` extension required by hybrid memory search.
+
 ### 3. Install and migrate
 
 ```bash
 cd server && uv sync --all-extras && uv run alembic upgrade head
+```
+
+Alembic honors `DATABASE_URL`, so you can point migrations at an alternate
+database instance when needed:
+
+```bash
+cd server && DATABASE_URL=postgresql+asyncpg://hive:password@localhost:5432/hive uv run alembic upgrade head
 ```
 
 ### 4. Run the backend
@@ -196,7 +206,7 @@ Once logged in, go to **Admin** to create PM user accounts (username + password)
 ```bash
 make test          # 591 backend unit tests (no server required)
 cd web && npm test # frontend component tests
-make test-e2e      # API smoke tests (requires make run first)
+make test-e2e      # API smoke tests (requires a live backend server)
 ```
 
 ---
@@ -451,11 +461,11 @@ schedules:
 make run          # Start the backend (hot-reload, :8080)
 make dev-web      # Start the Dashboard dev server (:3000)
 make test         # Backend unit tests (no server required)
-make test-e2e     # API smoke tests (requires make run first)
+make test-e2e     # API smoke tests (requires a live backend server)
 make lint         # ruff (backend) + eslint (frontend)
 make format       # ruff format
 make migrate      # alembic upgrade head
-make db           # Start PostgreSQL via docker compose
+make db           # Start pgvector-backed PostgreSQL via docker compose
 make db-stop      # Stop PostgreSQL
 make install      # uv sync --all-extras + npm install
 make build-web    # Production build of the Dashboard
@@ -477,7 +487,7 @@ make build-web    # Production build of the Dashboard
 | W19 | Done | Multilingual injection detection, memory sanitization |
 | W20 | Done | Skill version isolation, prompt shadow test review in Dashboard |
 | W21 | Done | Project template mechanism — 5-minute onboarding (#50), lint clean |
-| v2.0 | Planned | Queen agent, Vector memory (PgVector), K8s NetworkPolicy + OPA |
+| v2.0 | In Progress | Queen agent, K8s NetworkPolicy, and follow-on platform work after shipped OPA policy runtime and PgVector hybrid memory search |
 
 ---
 
