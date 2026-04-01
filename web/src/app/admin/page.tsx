@@ -43,6 +43,7 @@ function UsersSection() {
   const [formData, setFormData] = useState({ username: "", password: "" });
   const [formError, setFormError] = useState<string | null>(null);
   const [resetTarget, setResetTarget] = useState<AuthorizedUser | null>(null);
+  const [bindingTarget, setBindingTarget] = useState<AuthorizedUser | null>(null);
 
   const { data: users, isPending, error } = useQuery({
     queryKey: ["admin", "users"],
@@ -125,6 +126,7 @@ function UsersSection() {
               <tr>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Username</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Role</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Feishu ID</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Invited by</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Added</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Actions</th>
@@ -137,6 +139,9 @@ function UsersSection() {
                   <td className="px-4 py-3">
                     <RoleBadge role={user.role} />
                   </td>
+                  <td className="px-4 py-3 font-mono text-xs text-gray-600">
+                    {user.feishu_user_id ?? <span className="text-gray-400">--</span>}
+                  </td>
                   <td className="px-4 py-3 text-gray-600 font-mono text-xs">
                     {user.invited_by ?? <span className="text-gray-400">--</span>}
                   </td>
@@ -144,17 +149,32 @@ function UsersSection() {
                     {new Date(user.created_at).toLocaleDateString()}
                   </td>
                   <td className="px-4 py-3">
-                    <button
-                      onClick={() => setResetTarget(user)}
-                      className="text-xs text-amber-600 hover:text-amber-800 hover:underline"
-                    >
-                      Reset Password
-                    </button>
+                    <div className="flex flex-wrap gap-3">
+                      <button
+                        onClick={() => setBindingTarget(user)}
+                        className="text-xs text-blue-600 hover:text-blue-800 hover:underline"
+                      >
+                        {user.feishu_user_id ? "Edit Feishu ID" : "Bind Feishu ID"}
+                      </button>
+                      <button
+                        onClick={() => setResetTarget(user)}
+                        className="text-xs text-amber-600 hover:text-amber-800 hover:underline"
+                      >
+                        Reset Password
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+
+          {bindingTarget && (
+            <FeishuBindingModal
+              user={bindingTarget}
+              onClose={() => setBindingTarget(null)}
+            />
+          )}
 
           {resetTarget && (
             <ResetPasswordModal
@@ -296,6 +316,93 @@ function InviteStatusBadge({ status }: { status: "active" | "used" | "expired" }
     <span className={`px-2 py-0.5 rounded text-xs font-medium ${colors[status]}`}>
       {status}
     </span>
+  );
+}
+
+function FeishuBindingModal({
+  user,
+  onClose,
+}: {
+  user: AuthorizedUser;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [feishuUserId, setFeishuUserId] = useState(user.feishu_user_id ?? "");
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState(false);
+
+  const updateBinding = useMutation({
+    mutationFn: () =>
+      adminApi.updateFeishuBinding(user.username, {
+        feishu_user_id: feishuUserId.trim() || null,
+      }),
+    onSuccess: async () => {
+      setSuccess(true);
+      setError("");
+      await queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+    },
+    onError: (err) => {
+      setError(err instanceof ApiError ? err.message : "Failed to update Feishu binding");
+    },
+  });
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    updateBinding.mutate();
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6">
+        <h2 className="text-base font-semibold text-gray-900 mb-1">Bind Feishu User</h2>
+        <p className="text-sm text-gray-500 mb-4">
+          Update the Feishu user ID for{" "}
+          <span className="font-mono font-medium">{user.username}</span>.
+        </p>
+
+        {success && (
+          <div className="mb-4 px-3 py-2 bg-green-50 text-green-700 text-sm rounded border border-green-200">
+            Feishu binding updated.
+          </div>
+        )}
+        {error && (
+          <div className="mb-4 px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <input
+            type="text"
+            placeholder="ou_xxxxxxxxxxxxx"
+            value={feishuUserId}
+            onChange={(e) => setFeishuUserId(e.target.value)}
+            autoFocus
+            className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <p className="text-xs text-gray-500">
+            Leave empty to clear the binding.
+          </p>
+          <div className="flex gap-3 pt-1">
+            <button
+              type="submit"
+              disabled={updateBinding.isPending}
+              className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-sm font-medium py-2 rounded-md transition-colors"
+            >
+              {updateBinding.isPending ? "Saving..." : "Save Binding"}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-sm text-gray-600 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }
 

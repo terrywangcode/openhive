@@ -71,6 +71,31 @@ def _group_row() -> MagicMock:
     return g
 
 
+def _conversation_row() -> MagicMock:
+    row = MagicMock()
+    row.id = "sess_1"
+    row.project_id = "proj_test"
+    row.agent_id = "keeper:proj_test"
+    row.agent_role = "keeper"
+    row.source = "feishu_private"
+    row.counterparty_id = "ou_alice"
+    row.counterparty_name = "Alice"
+    row.group_id = None
+    row.status = "active"
+    row.message_count = 1
+    row.started_at = None
+    row.last_message_at = None
+    row.last_trace_id = ""
+    return row
+
+
+def _stub_transcript_queries(mock_q) -> None:
+    conversation = _conversation_row()
+    mock_q.choose_conversation_session = AsyncMock(return_value=conversation)
+    mock_q.append_conversation_message = AsyncMock()
+    mock_q.get_conversation_session = AsyncMock(return_value=conversation)
+
+
 def _make_session_factory(inbox_row: MagicMock | None = None) -> tuple[MagicMock, MagicMock]:
     """Return (session_factory, session_mock). inbox_row is what insert returns."""
     inbox_row = inbox_row if inbox_row is not None else MagicMock(id=99)
@@ -144,6 +169,7 @@ async def test_router_keeper_persists_before_dispatch(deps):
         mock_q.insert_inbox_message = _fake_insert
         mock_q.mark_inbox_done = AsyncMock()
         mock_q.mark_inbox_failed = AsyncMock()
+        _stub_transcript_queries(mock_q)
 
         await route_message(_private_msg(), **deps)
         await asyncio.sleep(0)
@@ -166,6 +192,7 @@ async def test_router_keeper_marks_done_after_success(deps):
         mock_q.insert_inbox_message = AsyncMock(return_value=inbox_row)
         mock_q.mark_inbox_done = AsyncMock()
         mock_q.mark_inbox_failed = AsyncMock()
+        _stub_transcript_queries(mock_q)
 
         await route_message(_private_msg(), **deps)
         await asyncio.sleep(0)
@@ -191,6 +218,7 @@ async def test_router_keeper_marks_failed_on_exception(deps):
         mock_q.insert_inbox_message = AsyncMock(return_value=inbox_row)
         mock_q.mark_inbox_done = AsyncMock()
         mock_q.mark_inbox_failed = AsyncMock()
+        _stub_transcript_queries(mock_q)
 
         await route_message(_private_msg(), **deps)
         await asyncio.sleep(0)
@@ -236,6 +264,7 @@ async def test_router_scout_persists_before_dispatch(deps):
         mock_q.insert_inbox_message = _fake_insert
         mock_q.mark_inbox_done = AsyncMock()
         mock_q.mark_inbox_failed = AsyncMock()
+        _stub_transcript_queries(mock_q)
 
         await route_message(_group_msg(), **deps)
         await asyncio.sleep(0)
@@ -267,6 +296,7 @@ async def test_router_scout_dedup_skips_dispatch(deps):
         mock_q.insert_inbox_message = AsyncMock(return_value=None)  # duplicate
         mock_q.mark_inbox_done = AsyncMock()
         mock_q.mark_inbox_failed = AsyncMock()
+        _stub_transcript_queries(mock_q)
 
         msg = _group_msg(message_id="om_dup_001")
         await route_message(msg, **deps)
@@ -288,6 +318,7 @@ async def test_router_skips_wal_when_message_id_empty(deps):
         mock_q.insert_inbox_message = AsyncMock()
         mock_q.mark_inbox_done = AsyncMock()
         mock_q.mark_inbox_failed = AsyncMock()
+        _stub_transcript_queries(mock_q)
 
         # message_id="" — WAL must be skipped
         msg = _private_msg(message_id="")

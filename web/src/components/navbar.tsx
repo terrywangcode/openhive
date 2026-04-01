@@ -34,6 +34,12 @@ export function Navbar() {
               >
                 Audit Log
               </Link>
+              <Link
+                href="/usage"
+                className="text-sm font-medium text-gray-500 hover:text-gray-900 inline-flex items-center border-b-2 border-transparent hover:border-gray-300 h-16"
+              >
+                Usage
+              </Link>
               {user?.role === "admin" && (
                 <Link
                   href="/admin"

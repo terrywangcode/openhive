@@ -189,6 +189,21 @@ class AddUserRequest(BaseModel):
     role: Literal["pm", "admin"] = "pm"
 
 
+class UpdateUserFeishuBindingRequest(BaseModel):
+    """Admin request to update a platform user's Feishu binding."""
+
+    feishu_user_id: str | None = Field(default=None, max_length=128)
+
+
+class KeeperPairingCodeInfo(BaseModel):
+    """One-time code used to bind a PM's Feishu account to a project Keeper bot."""
+
+    code: str
+    project_id: str
+    expires_at: datetime
+    status: Literal["active", "used", "expired"]
+
+
 class LoginRequest(BaseModel):
     """Request to log in with username and password."""
 
@@ -224,6 +239,16 @@ class TokenUsageDayRow(BaseModel):
     model: str
     input_tokens: int
     output_tokens: int
+
+
+class TokenUsageScopeRow(BaseModel):
+    """Aggregated token consumption for one scope (agent/session) and model."""
+
+    scope_id: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    request_count: int
 
 
 class CreateProjectRequest(BaseModel):
@@ -304,6 +329,53 @@ class UpdateScoutRequest(BaseModel):
 # ============================================================================
 # Auth Types
 # ============================================================================
+
+
+class ConversationSessionListItem(BaseModel):
+    """Summary row for one stored conversation session."""
+
+    session_id: str
+    project_id: str
+    agent_id: str
+    agent_role: Literal["keeper", "scout", "queen", "forager"] | str
+    source: Literal["feishu_private", "feishu_group", "web"]
+    counterparty_id: str | None = None
+    counterparty_name: str | None = None
+    group_id: str | None = None
+    status: str
+    message_count: int
+    started_at: datetime
+    last_message_at: datetime
+    last_trace_id: str | None = None
+
+
+class ConversationMessageItem(BaseModel):
+    """One message within a stored conversation transcript."""
+
+    message_id: str
+    session_id: str
+    project_id: str
+    agent_id: str
+    trace_id: str | None = None
+    role: Literal["user", "assistant", "tool", "system"] | str
+    sender_id: str | None = None
+    sender_name: str | None = None
+    content_text: str
+    content_json: dict = Field(default_factory=dict)
+    message_source_id: str | None = None
+    created_at: datetime
+
+
+class ConversationSessionDetail(ConversationSessionListItem):
+    """Full transcript view for one conversation session."""
+
+    messages: list[ConversationMessageItem]
+
+
+class PostSessionMessageRequest(BaseModel):
+    """Post one user-authored message from the dashboard into a Keeper session."""
+
+    content_text: str = Field(min_length=1, max_length=20000)
 
 
 # ============================================================================

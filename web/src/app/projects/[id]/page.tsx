@@ -1,18 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { channelsApi, projectsApi } from "@/lib/api";
 import { AgentCard } from "@/components/agent-status";
 import { TrendChart, TrendRangeSelector } from "@/components/trend-chart";
-import type { ChangeRecord, FeedbackRecord, ScoutInfo } from "@/types/api";
+import type { ChangeRecord, FeedbackRecord, KeeperPairingCodeInfo, ScoutInfo } from "@/types/api";
 
 export default function ProjectDetailPage() {
   const params = useParams();
   const projectId = params.id as string;
   const [metricDays, setMetricDays] = useState(7);
+  const [pairingCode, setPairingCode] = useState<KeeperPairingCodeInfo | null>(null);
+  const [pairingError, setPairingError] = useState<string | null>(null);
+  const [pairingCopyState, setPairingCopyState] = useState<"idle" | "copied" | "error">("idle");
 
   const {
     data: project,
@@ -48,6 +51,18 @@ export default function ProjectDetailPage() {
     enabled: !!project,
   });
 
+  const createPairingCode = useMutation({
+    mutationFn: () => projectsApi.createKeeperPairingCode(projectId),
+    onSuccess: (data) => {
+      setPairingCode(data);
+      setPairingError(null);
+      setPairingCopyState("idle");
+    },
+    onError: (error) => {
+      setPairingError(error instanceof Error ? error.message : "Failed to generate pairing code.");
+    },
+  });
+
   if (projectPending) {
     return (
       <div className="flex items-center justify-center min-h-64">
@@ -69,6 +84,21 @@ export default function ProjectDetailPage() {
     );
   }
 
+  const pairingCommand = pairingCode ? `pair ${pairingCode.code}` : "";
+
+  async function copyPairingCommand() {
+    if (!pairingCommand) return;
+    try {
+      await navigator.clipboard.writeText(pairingCommand);
+      setPairingCopyState("copied");
+      window.setTimeout(() => {
+        setPairingCopyState((current) => (current === "copied" ? "idle" : current));
+      }, 2000);
+    } catch {
+      setPairingCopyState("error");
+    }
+  }
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       {/* Header */}
@@ -82,6 +112,18 @@ export default function ProjectDetailPage() {
             <StatusBadge status={project.status} />
           </div>
           <div className="flex items-center gap-2">
+            <Link
+              href={`/projects/${projectId}/usage`}
+              className="text-sm text-gray-500 hover:text-gray-700 border border-gray-300 rounded-md px-3 py-1.5 hover:bg-gray-50 transition-colors"
+            >
+              📊 Usage
+            </Link>
+            <Link
+              href={`/projects/${projectId}/sessions`}
+              className="text-sm text-gray-500 hover:text-gray-700 border border-gray-300 rounded-md px-3 py-1.5 hover:bg-gray-50 transition-colors"
+            >
+              🧵 Sessions
+            </Link>
             <Link
               href={`/projects/${projectId}/prompts`}
               className="text-sm text-gray-500 hover:text-gray-700 border border-gray-300 rounded-md px-3 py-1.5 hover:bg-gray-50 transition-colors"
@@ -101,6 +143,80 @@ export default function ProjectDetailPage() {
       {channels && channels.length === 0 && (
         <ChannelSetupBanner projectId={projectId} />
       )}
+
+      <section className="rounded-lg border border-blue-200 bg-blue-50/70 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-gray-900">Keeper Pairing</h2>
+            <p className="mt-1 text-sm text-gray-600">
+              Generate a one-time command, then send it to the dedicated Keeper Feishu bot exactly as shown.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => createPairingCode.mutate()}
+            disabled={createPairingCode.isPending}
+            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:bg-blue-300"
+          >
+            {createPairingCode.isPending ? "Generating..." : "Generate Pairing Code"}
+          </button>
+        </div>
+        {pairingError && (
+          <div className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {pairingError}
+          </div>
+        )}
+        {pairingCode && (
+          <div className="mt-4 rounded-md border border-blue-200 bg-white px-4 py-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-xs uppercase tracking-wide text-gray-500">Send This Exact Message</div>
+                <div className="mt-1 rounded-md bg-gray-900 px-3 py-2 font-mono text-xl font-semibold text-white">
+                  {pairingCommand}
+                </div>
+                <div className="mt-2 text-sm text-gray-600">
+                  Do not send only the code. Keeper expects the full <span className="font-mono">pair ...</span> command.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void copyPairingCommand()}
+                className={`inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
+                  pairingCopyState === "copied"
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                    : "border-gray-300 text-gray-700 hover:bg-gray-50"
+                }`}
+              >
+                {pairingCopyState === "copied" ? (
+                  <>
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 16 16"
+                      className="h-4 w-4 fill-current"
+                    >
+                      <path d="M6.4 11.7 2.7 8l1.1-1.1 2.6 2.6 5.8-5.8L13.3 5z" />
+                    </svg>
+                    Copied
+                  </>
+                ) : (
+                  "Copy Command"
+                )}
+              </button>
+            </div>
+            <div className="mt-3 text-sm text-gray-600">
+              {pairingCopyState === "copied" && "Pairing command copied."}
+              {pairingCopyState === "error" && "Failed to copy. Please copy the full command manually."}
+            </div>
+            <div className="mt-3 text-xs uppercase tracking-wide text-gray-500">Raw One-Time Code</div>
+            <div className="mt-1 font-mono text-lg font-semibold tracking-widest text-gray-900">
+              {pairingCode.code}
+            </div>
+            <div className="mt-2 text-sm text-gray-600">
+              Expires at {new Date(pairingCode.expires_at).toLocaleString()}
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Agents */}
       <section>

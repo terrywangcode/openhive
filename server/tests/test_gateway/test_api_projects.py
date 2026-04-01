@@ -614,6 +614,35 @@ async def test_get_project_detail_includes_stopped_keeper():
     assert resp.json()[0]["keeper_status"] == "stopped"
 
 
+def test_create_keeper_pairing_code_returns_active_code():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    code_row = MagicMock()
+    code_row.code = "ABC123DEF456"
+    code_row.expires_at = datetime(2026, 4, 1, 12, 0, 0)
+
+    with (
+        patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob"))),
+        patch.object(projects_api, "create_keeper_pairing_code", AsyncMock(return_value=code_row)),
+    ):
+        client = TestClient(app)
+        resp = client.post("/api/projects/proj1/keeper-pairing-code")
+
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["code"] == "ABC123DEF456"
+    assert body["project_id"] == "proj1"
+    assert body["status"] == "active"
+
+
 # ---------------------------------------------------------------------------
 # Mock helpers
 # ---------------------------------------------------------------------------

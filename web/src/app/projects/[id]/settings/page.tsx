@@ -619,6 +619,10 @@ function AddScoutForm({
 
   return (
     <div className="space-y-3 pt-2">
+      <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        Scout security model: a Scout bot only responds inside the specific Feishu group you register here.
+        Private DM to a Scout-only bot is ignored, and unregistered groups are ignored even if the bot is invited.
+      </div>
       {error && <div className="px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">{error}</div>}
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">

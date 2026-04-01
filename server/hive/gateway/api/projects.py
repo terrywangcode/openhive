@@ -16,12 +16,17 @@ from packages.shared.api_types import (
     AgentStatus,
     ChangeRecord,
     ChannelInfo,
+    ConversationMessageItem,
+    ConversationSessionDetail,
+    ConversationSessionListItem,
     CreateChannelRequest,
     CreateProjectRequest,
     CreateScoutRequest,
     FeedbackRecord,
+    KeeperPairingCodeInfo,
     MetricsData,
     MetricsDataPoint,
+    PostSessionMessageRequest,
     ProjectDetail,
     ProjectSummary,
     PromptTestRecord,
@@ -31,6 +36,7 @@ from packages.shared.api_types import (
     TestChannelRequest,
     TestChannelResponse,
     TokenUsageDayRow,
+    TokenUsageScopeRow,
     TraceDetail,
     TraceListItem,
     UpdateChannelRequest,
@@ -38,6 +44,8 @@ from packages.shared.api_types import (
 )
 from sqlalchemy import func, select
 
+from hive.agent.config import build_keeper_config
+from hive.config import load_project_config
 from hive.db.models import (
     Agent,
     AgentChange,
@@ -48,7 +56,22 @@ from hive.db.models import (
     ProjectChannel,
     PromptTestResult,
 )
-from hive.db.queries import get_token_usage, get_trace_spans, list_traces
+from hive.db.queries import (
+    append_conversation_message,
+    choose_conversation_session,
+    create_keeper_pairing_code,
+    get_account_token_usage,
+    get_conversation_session,
+    get_agent_token_usage_summary,
+    get_project_token_usage_summary,
+    get_token_usage,
+    get_trace_spans,
+    get_session_token_usage_summary,
+    list_conversation_messages,
+    list_conversation_sessions,
+    list_traces,
+)
+from hive.tracing import get_trace_id
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -163,6 +186,54 @@ async def list_projects(
         )
 
     return summaries
+
+
+@router.get("/account-token-usage", response_model=list[TokenUsageDayRow])
+async def get_account_token_usage_view(
+    days: int = 7,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return daily token usage aggregated across all projects visible to the current user."""
+    if current_user["role"] == "admin":
+        stmt = select(Project.id).where(Project.status == "active")
+    else:
+        stmt = select(Project.id).where(
+            Project.pm_user_id == current_user["user_id"],
+            Project.status == "active",
+        )
+    result = await session.execute(stmt)
+    project_ids = [row[0] for row in result.all()]
+    return await get_account_token_usage(session, project_ids=project_ids, days=days)
+
+
+@router.get("/account-token-usage/projects", response_model=list[TokenUsageScopeRow])
+async def get_account_project_token_usage_view(
+    days: int = 7,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return token usage aggregated by visible project and model."""
+    if current_user["role"] == "admin":
+        stmt = select(Project.id).where(Project.status == "active")
+    else:
+        stmt = select(Project.id).where(
+            Project.pm_user_id == current_user["user_id"],
+            Project.status == "active",
+        )
+    result = await session.execute(stmt)
+    project_ids = [row[0] for row in result.all()]
+    rows = await get_project_token_usage_summary(session, project_ids=project_ids, days=days)
+    return [
+        TokenUsageScopeRow(
+            scope_id=row.scope_id,
+            model=row.model,
+            input_tokens=row.input_tokens,
+            output_tokens=row.output_tokens,
+            request_count=row.request_count,
+        )
+        for row in rows
+    ]
 
 
 @router.post("", response_model=ProjectSummary, status_code=201)
@@ -708,6 +779,296 @@ async def _get_channel_for_project(
     return channel
 
 
+@router.get("/{project_id}/sessions", response_model=list[ConversationSessionListItem])
+async def list_project_sessions(
+    project_id: str,
+    agent_id: str | None = None,
+    source: str | None = None,
+    limit: int = 50,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return stored conversation sessions for a project."""
+    await _get_project_for_user(project_id, current_user, session)
+    rows = await list_conversation_sessions(
+        session,
+        project_id=project_id,
+        agent_id=agent_id,
+        source=source,
+        limit=limit,
+    )
+    return [
+        ConversationSessionListItem(
+            session_id=row.id,
+            project_id=row.project_id,
+            agent_id=row.agent_id,
+            agent_role=row.agent_role,
+            source=row.source,
+            counterparty_id=row.counterparty_id,
+            counterparty_name=row.counterparty_name,
+            group_id=row.group_id,
+            status=row.status,
+            message_count=int(row.message_count),
+            started_at=row.started_at,
+            last_message_at=row.last_message_at,
+            last_trace_id=row.last_trace_id or None,
+        )
+        for row in rows
+    ]
+
+
+@router.get("/{project_id}/sessions/{session_id}", response_model=ConversationSessionDetail)
+async def get_project_session_detail(
+    project_id: str,
+    session_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return one conversation session with its ordered messages."""
+    await _get_project_for_user(project_id, current_user, session)
+    conversation = await get_conversation_session(session, project_id=project_id, session_id=session_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    return await _build_conversation_session_detail(session, conversation)
+
+
+@router.post("/{project_id}/keeper-pairing-code", response_model=KeeperPairingCodeInfo, status_code=201)
+async def create_project_keeper_pairing_code(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Create a short-lived pairing code for binding a PM to the project Keeper bot."""
+    project = await _get_project_for_user(project_id, current_user, session)
+    expires_at = datetime.now() + timedelta(minutes=10)
+    code = await create_keeper_pairing_code(
+        session,
+        project_id=project_id,
+        username=project.pm_user_id or current_user["user_id"],
+        created_by=current_user["user_id"],
+        expires_at=expires_at,
+    )
+    await session.commit()
+    return KeeperPairingCodeInfo(
+        code=code.code,
+        project_id=project_id,
+        expires_at=code.expires_at,
+        status="active",
+    )
+
+
+@router.post("/{project_id}/keeper-sessions", response_model=ConversationSessionDetail, status_code=201)
+async def create_keeper_web_session(
+    project_id: str,
+    request: PostSessionMessageRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    pool=Depends(get_pool),
+    workspace: Path = Depends(get_workspace),
+):
+    """Start a fresh dashboard-native Keeper session and send the first message."""
+    await _get_project_for_user(project_id, current_user, session)
+
+    content_text = request.content_text.strip()
+    if not content_text:
+        raise HTTPException(status_code=400, detail="Message content cannot be empty")
+
+    project_config = load_project_config(project_id, workspace=workspace)
+    config = build_keeper_config(project_id, project_config)
+    keeper = await pool.get_or_create(config)
+
+    conversation = await choose_conversation_session(
+        session,
+        project_id=project_id,
+        agent_id=config.agent_id,
+        agent_role="keeper",
+        source="web",
+        counterparty_id=current_user["user_id"],
+        counterparty_name=current_user["user_id"],
+        group_id=None,
+        manual_reset=True,
+    )
+    await append_conversation_message(
+        session,
+        conversation=conversation,
+        project_id=project_id,
+        agent_id=config.agent_id,
+        trace_id=get_trace_id(),
+        role="user",
+        content_text=content_text,
+        sender_id=current_user["user_id"],
+        sender_name=current_user["user_id"],
+        message_source_id=None,
+    )
+    reply = await _run_keeper_dashboard_turn(
+        session=session,
+        keeper=keeper,
+        conversation=conversation,
+        project_id=project_id,
+        agent_id=config.agent_id,
+        content_text=content_text,
+        sender_name=current_user["user_id"],
+    )
+    logger.info(
+        "projects.create_keeper_web_session",
+        project_id=project_id,
+        session_id=conversation.id,
+        reply_length=len(reply),
+    )
+    return await _build_conversation_session_detail(session, conversation)
+
+
+@router.post("/{project_id}/sessions/{session_id}/messages", response_model=ConversationSessionDetail)
+async def post_project_session_message(
+    project_id: str,
+    session_id: str,
+    request: PostSessionMessageRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    pool=Depends(get_pool),
+    workspace: Path = Depends(get_workspace),
+):
+    """Append a dashboard-authored message to an existing Keeper web session."""
+    await _get_project_for_user(project_id, current_user, session)
+    conversation = await get_conversation_session(session, project_id=project_id, session_id=session_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if conversation.agent_role != "keeper":
+        raise HTTPException(status_code=400, detail="Only keeper sessions can be continued from the dashboard")
+    if conversation.source != "web":
+        raise HTTPException(status_code=400, detail="Only web sessions can be continued from the dashboard")
+    if conversation.status != "active":
+        raise HTTPException(status_code=409, detail="This session is no longer active")
+
+    content_text = request.content_text.strip()
+    if not content_text:
+        raise HTTPException(status_code=400, detail="Message content cannot be empty")
+
+    project_config = load_project_config(project_id, workspace=workspace)
+    config = build_keeper_config(project_id, project_config)
+    keeper = await pool.get_or_create(config)
+
+    await append_conversation_message(
+        session,
+        conversation=conversation,
+        project_id=project_id,
+        agent_id=config.agent_id,
+        trace_id=get_trace_id(),
+        role="user",
+        content_text=content_text,
+        sender_id=current_user["user_id"],
+        sender_name=current_user["user_id"],
+        message_source_id=None,
+    )
+    reply = await _run_keeper_dashboard_turn(
+        session=session,
+        keeper=keeper,
+        conversation=conversation,
+        project_id=project_id,
+        agent_id=config.agent_id,
+        content_text=content_text,
+        sender_name=current_user["user_id"],
+    )
+    logger.info(
+        "projects.post_project_session_message",
+        project_id=project_id,
+        session_id=session_id,
+        reply_length=len(reply),
+    )
+    return await _build_conversation_session_detail(session, conversation)
+
+
+async def _build_conversation_session_detail(
+    session: AsyncSession,
+    conversation,
+) -> ConversationSessionDetail:
+    """Return a typed session detail payload for the given conversation row."""
+    messages = await list_conversation_messages(
+        session,
+        project_id=conversation.project_id,
+        session_id=conversation.id,
+    )
+    return ConversationSessionDetail(
+        session_id=conversation.id,
+        project_id=conversation.project_id,
+        agent_id=conversation.agent_id,
+        agent_role=conversation.agent_role,
+        source=conversation.source,
+        counterparty_id=conversation.counterparty_id,
+        counterparty_name=conversation.counterparty_name,
+        group_id=conversation.group_id,
+        status=conversation.status,
+        message_count=int(conversation.message_count),
+        started_at=conversation.started_at,
+        last_message_at=conversation.last_message_at,
+        last_trace_id=conversation.last_trace_id or None,
+        messages=[
+            ConversationMessageItem(
+                message_id=msg.id,
+                session_id=msg.session_id,
+                project_id=msg.project_id,
+                agent_id=msg.agent_id,
+                trace_id=msg.trace_id or None,
+                role=msg.role,
+                sender_id=msg.sender_id,
+                sender_name=msg.sender_name,
+                content_text=msg.content_text,
+                content_json=msg.content_json or {},
+                message_source_id=msg.message_source_id,
+                created_at=msg.created_at,
+            )
+            for msg in messages
+        ],
+    )
+
+
+async def _run_keeper_dashboard_turn(
+    *,
+    session: AsyncSession,
+    keeper,
+    conversation,
+    project_id: str,
+    agent_id: str,
+    content_text: str,
+    sender_name: str,
+) -> str:
+    """Execute one Keeper turn for a dashboard-authored message and persist the reply."""
+    try:
+        reply = await keeper.run(content_text, sender=sender_name)
+        if not reply:
+            reply = (
+                "I processed your request but couldn't generate a response. "
+                "Please rephrase or try again."
+            )
+    except Exception as exc:
+        logger.error(
+            "projects.keeper_dashboard_turn_failed",
+            project_id=project_id,
+            session_id=conversation.id,
+            error=str(exc),
+        )
+        reply = (
+            f"Keeper encountered an error: {type(exc).__name__}. "
+            "Please check the server logs or contact the admin."
+        )
+
+    await append_conversation_message(
+        session,
+        conversation=conversation,
+        project_id=project_id,
+        agent_id=agent_id,
+        trace_id=get_trace_id(),
+        role="assistant",
+        content_text=reply,
+        sender_id=None,
+        sender_name="Keeper",
+        message_source_id=None,
+    )
+    await session.commit()
+    return reply
+
+
 def _feishu_test(app_id: str, app_secret: str) -> bool:
     """Call Feishu auth API synchronously to validate credentials. Returns True on success."""
     import lark_oapi as lark
@@ -744,6 +1105,7 @@ def _feishu_test(app_id: str, app_secret: str) -> bool:
 async def get_project_token_usage(
     project_id: str,
     days: int = 7,
+    agent_id: str | None = None,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
@@ -754,13 +1116,67 @@ async def get_project_token_usage(
     if current_user.get("role") != "admin" and project.pm_user_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    rows = await get_token_usage(session, project_id=project_id, days=days)
+    rows = await get_token_usage(session, project_id=project_id, days=days, agent_id=agent_id)
     return [
         TokenUsageDayRow(
             date=row.date,
             model=row.model,
             input_tokens=row.input_tokens,
             output_tokens=row.output_tokens,
+        )
+        for row in rows
+    ]
+
+
+@router.get("/{project_id}/token-usage/agents", response_model=list[TokenUsageScopeRow])
+async def get_project_agent_token_usage(
+    project_id: str,
+    days: int = 7,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return token usage aggregated by agent_id and model for a project."""
+    project = await session.get(Project, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if current_user.get("role") != "admin" and project.pm_user_id != current_user["user_id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    rows = await get_agent_token_usage_summary(session, project_id=project_id, days=days)
+    return [
+        TokenUsageScopeRow(
+            scope_id=row.scope_id,
+            model=row.model,
+            input_tokens=row.input_tokens,
+            output_tokens=row.output_tokens,
+            request_count=row.request_count,
+        )
+        for row in rows
+    ]
+
+
+@router.get("/{project_id}/token-usage/sessions", response_model=list[TokenUsageScopeRow])
+async def get_project_session_token_usage(
+    project_id: str,
+    days: int = 7,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return token usage aggregated by session_id and model for a project."""
+    project = await session.get(Project, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if current_user.get("role") != "admin" and project.pm_user_id != current_user["user_id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    rows = await get_session_token_usage_summary(session, project_id=project_id, days=days)
+    return [
+        TokenUsageScopeRow(
+            scope_id=row.scope_id,
+            model=row.model,
+            input_tokens=row.input_tokens,
+            output_tokens=row.output_tokens,
+            request_count=row.request_count,
         )
         for row in rows
     ]

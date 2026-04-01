@@ -180,6 +180,50 @@ def test_add_user_conflict_when_already_exists():
     assert resp.status_code == 400
 
 
+def test_update_user_feishu_binding_success():
+    user = _make_user(username="pm_bob")
+    app, session = _build_app(role="admin")
+    session.execute.side_effect = [
+        _scalar_result([user]),
+        _scalar_result([]),
+    ]
+    session.commit = AsyncMock()
+
+    async def _refresh(obj):
+        return None
+
+    session.refresh = _refresh
+
+    client = TestClient(app)
+    resp = client.patch(
+        "/api/admin/users/pm_bob/feishu-binding",
+        json={"feishu_user_id": "ou_pm_bob_real"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["feishu_user_id"] == "ou_pm_bob_real"
+
+
+def test_update_user_feishu_binding_rejects_duplicate_binding():
+    user = _make_user(username="pm_bob")
+    duplicate = _make_user(username="pm_alice")
+    duplicate.feishu_user_id = "ou_duplicate"
+    app, session = _build_app(role="admin")
+    session.execute.side_effect = [
+        _scalar_result([user]),
+        _scalar_result([duplicate]),
+    ]
+
+    client = TestClient(app)
+    resp = client.patch(
+        "/api/admin/users/pm_bob/feishu-binding",
+        json={"feishu_user_id": "ou_duplicate"},
+    )
+
+    assert resp.status_code == 409
+    assert "already bound" in resp.json()["detail"].lower()
+
+
 # ---------------------------------------------------------------------------
 # list_invite_codes
 # ---------------------------------------------------------------------------

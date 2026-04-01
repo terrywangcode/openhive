@@ -16,6 +16,7 @@ from packages.shared.api_types import (
     CreateInviteCodeRequest,
     InviteCodeInfo,
     ResetPasswordRequest,
+    UpdateUserFeishuBindingRequest,
 )
 from sqlalchemy import select
 
@@ -111,6 +112,56 @@ async def add_user(
         feishu_user_id=user.feishu_user_id,
         invited_by=user.invited_by,
         created_at=user.created_at,
+    )
+
+
+@router.patch("/users/{username}/feishu-binding", response_model=AuthorizedUser)
+async def update_user_feishu_binding(
+    username: str,
+    request: UpdateUserFeishuBindingRequest,
+    admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Set or clear the Feishu user binding for a platform user."""
+    result = await session.execute(
+        select(PlatformAuthorizedUser).where(
+            PlatformAuthorizedUser.username == username
+        )
+    )
+    db_user = result.scalars().first()
+    if db_user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    normalized_feishu_user_id = request.feishu_user_id.strip() if request.feishu_user_id else None
+    if normalized_feishu_user_id:
+        duplicate = await session.execute(
+            select(PlatformAuthorizedUser).where(
+                PlatformAuthorizedUser.feishu_user_id == normalized_feishu_user_id,
+                PlatformAuthorizedUser.username != username,
+            )
+        )
+        existing = duplicate.scalars().first()
+        if existing is not None:
+            raise HTTPException(status_code=409, detail="Feishu user ID is already bound to another account")
+
+    db_user.feishu_user_id = normalized_feishu_user_id
+    await session.commit()
+    await session.refresh(db_user)
+
+    logger.info(
+        "admin.user_feishu_binding_updated",
+        username=username,
+        feishu_user_id=normalized_feishu_user_id,
+        by=admin["user_id"],
+    )
+
+    return AuthorizedUser(
+        username=db_user.username,
+        name=db_user.name,
+        role=db_user.role,
+        feishu_user_id=db_user.feishu_user_id,
+        invited_by=db_user.invited_by,
+        created_at=db_user.created_at,
     )
 
 

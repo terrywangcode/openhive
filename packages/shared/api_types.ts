@@ -40,6 +40,45 @@ export interface ScoutInfo {
   created_at: string;
 }
 
+export interface ConversationSessionListItem {
+  session_id: string;
+  project_id: string;
+  agent_id: string;
+  agent_role: string;
+  source: "feishu_private" | "feishu_group" | "web";
+  counterparty_id: string | null;
+  counterparty_name: string | null;
+  group_id: string | null;
+  status: string;
+  message_count: number;
+  started_at: string;
+  last_message_at: string;
+  last_trace_id: string | null;
+}
+
+export interface ConversationMessageItem {
+  message_id: string;
+  session_id: string;
+  project_id: string;
+  agent_id: string;
+  trace_id: string | null;
+  role: string;
+  sender_id: string | null;
+  sender_name: string | null;
+  content_text: string;
+  content_json: Record<string, unknown>;
+  message_source_id: string | null;
+  created_at: string;
+}
+
+export interface ConversationSessionDetail extends ConversationSessionListItem {
+  messages: ConversationMessageItem[];
+}
+
+export interface PostSessionMessageRequest {
+  content_text: string;
+}
+
 export interface ProjectDetail {
   project_id: string;
   project_name: string;
@@ -146,6 +185,17 @@ export interface AddUserRequest {
   role: "pm" | "admin";
 }
 
+export interface UpdateUserFeishuBindingRequest {
+  feishu_user_id: string | null;
+}
+
+export interface KeeperPairingCodeInfo {
+  code: string;
+  project_id: string;
+  expires_at: string;
+  status: "active" | "used" | "expired";
+}
+
 export interface CreateInviteCodeRequest {
   expires_in_hours: number;
 }
@@ -170,6 +220,14 @@ export interface TokenUsageDayRow {
   model: string;
   input_tokens: number;
   output_tokens: number;
+}
+
+export interface TokenUsageScopeRow {
+  scope_id: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  request_count: number;
 }
 
 // ============================================================================

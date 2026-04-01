@@ -40,3 +40,13 @@ sprints/
 htmlcov/
 .mcp.json
 .playwright-mcp/
+
+# Local E2E screenshots
+login-error.png
+login-fixed.png
+login-page.png
+login-username-password.png
+pm-admin-denied.png
+project-detail.png
+projects-after-login.png
+projects-page.png

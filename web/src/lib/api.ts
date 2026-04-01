@@ -13,6 +13,8 @@ import type {
   ChangePasswordRequest,
   ChangeRecord,
   ChannelInfo,
+  ConversationSessionDetail,
+  ConversationSessionListItem,
   CreateChannelRequest,
   CreateInviteCodeRequest,
   CreateProjectRequest,
@@ -21,9 +23,11 @@ import type {
   CurrentUser,
   FeedbackRecord,
   InviteCodeInfo,
+  KeeperPairingCodeInfo,
   LoginRequest,
   MetricsData,
   PlatformHealth,
+  PostSessionMessageRequest,
   ProjectDetail,
   PromptTestRecord,
   ResetPasswordRequest,
@@ -32,6 +36,11 @@ import type {
   TemplateInfo,
   TestChannelRequest,
   TestChannelResponse,
+  TokenUsageDayRow,
+  TokenUsageScopeRow,
+  TraceDetail,
+  TraceListItem,
+  UpdateUserFeishuBindingRequest,
   UpdateChannelRequest,
 } from "@/types/api";
 
@@ -113,6 +122,69 @@ export const projectsApi = {
 
   listPromptTests: (id: string, limit = 20): Promise<PromptTestRecord[]> =>
     request(`/api/projects/${id}/prompt-tests?limit=${limit}`),
+
+  listSessions: (
+    id: string,
+    params?: { agentId?: string; source?: string; limit?: number },
+  ): Promise<ConversationSessionListItem[]> => {
+    const search = new URLSearchParams();
+    if (params?.agentId) search.set("agent_id", params.agentId);
+    if (params?.source) search.set("source", params.source);
+    if (params?.limit) search.set("limit", String(params.limit));
+    const qs = search.toString();
+    return request(`/api/projects/${id}/sessions${qs ? `?${qs}` : ""}`);
+  },
+
+  getSession: (id: string, sessionId: string): Promise<ConversationSessionDetail> =>
+    request(`/api/projects/${id}/sessions/${sessionId}`),
+
+  createKeeperPairingCode: (id: string): Promise<KeeperPairingCodeInfo> =>
+    request(`/api/projects/${id}/keeper-pairing-code`, {
+      method: "POST",
+    }),
+
+  createKeeperSession: (
+    id: string,
+    data: PostSessionMessageRequest,
+  ): Promise<ConversationSessionDetail> =>
+    request(`/api/projects/${id}/keeper-sessions`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  postSessionMessage: (
+    id: string,
+    sessionId: string,
+    data: PostSessionMessageRequest,
+  ): Promise<ConversationSessionDetail> =>
+    request(`/api/projects/${id}/sessions/${sessionId}/messages`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  getTokenUsage: (id: string, days = 7, agentId?: string): Promise<TokenUsageDayRow[]> => {
+    const params = new URLSearchParams({ days: String(days) });
+    if (agentId) params.set("agent_id", agentId);
+    return request(`/api/projects/${id}/token-usage?${params.toString()}`);
+  },
+
+  getAgentTokenUsage: (id: string, days = 7): Promise<TokenUsageScopeRow[]> =>
+    request(`/api/projects/${id}/token-usage/agents?days=${days}`),
+
+  getSessionTokenUsage: (id: string, days = 7): Promise<TokenUsageScopeRow[]> =>
+    request(`/api/projects/${id}/token-usage/sessions?days=${days}`),
+
+  getAccountTokenUsage: (days = 7): Promise<TokenUsageDayRow[]> =>
+    request(`/api/projects/account-token-usage?days=${days}`),
+
+  getAccountProjectTokenUsage: (days = 7): Promise<TokenUsageScopeRow[]> =>
+    request(`/api/projects/account-token-usage/projects?days=${days}`),
+
+  listTraces: (id: string, days = 7, limit = 50): Promise<TraceListItem[]> =>
+    request(`/api/projects/${id}/traces?days=${days}&limit=${limit}`),
+
+  getTrace: (id: string, traceId: string): Promise<TraceDetail> =>
+    request(`/api/projects/${id}/traces/${traceId}`),
 
   approvePromptTest: (id: string, testId: string): Promise<PromptTestRecord> =>
     request(`/api/projects/${id}/prompt-tests/${testId}/approve`, { method: "POST" }),
@@ -196,6 +268,15 @@ export const adminApi = {
   addUser: (data: AddUserRequest): Promise<AuthorizedUser> =>
     request("/api/admin/users", {
       method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  updateFeishuBinding: (
+    username: string,
+    data: UpdateUserFeishuBindingRequest,
+  ): Promise<AuthorizedUser> =>
+    request(`/api/admin/users/${encodeURIComponent(username)}/feishu-binding`, {
+      method: "PATCH",
       body: JSON.stringify(data),
     }),
 

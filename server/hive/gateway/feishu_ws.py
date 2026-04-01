@@ -178,7 +178,11 @@ def parse_sdk_event(event: P2ImMessageReceiveV1) -> FeishuMessage | None:
     sender_id_obj = sender.sender_id
     sender_id = ""
     if sender_id_obj is not None:
-        sender_id = getattr(sender_id_obj, "user_id", "") or ""
+        for attr_name in ("user_id", "open_id", "union_id"):
+            value = getattr(sender_id_obj, attr_name, "") or ""
+            if value:
+                sender_id = value
+                break
 
     return FeishuMessage(
         message_id=message.message_id or "",

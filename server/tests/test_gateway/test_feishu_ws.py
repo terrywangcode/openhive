@@ -25,6 +25,8 @@ def _make_sdk_event(
     content: str | None = None,
     sender_user_id: str = "ou_alice",
     message_type: str = "text",
+    sender_open_id: str = "",
+    sender_union_id: str = "",
 ) -> MagicMock:
     """Build a mock P2ImMessageReceiveV1 matching the SDK's structure."""
     if content is None:
@@ -32,6 +34,8 @@ def _make_sdk_event(
 
     sender_id_obj = MagicMock()
     sender_id_obj.user_id = sender_user_id
+    sender_id_obj.open_id = sender_open_id
+    sender_id_obj.union_id = sender_union_id
 
     sender = MagicMock()
     sender.sender_id = sender_id_obj
@@ -70,6 +74,22 @@ def test_parse_group_message():
     assert msg is not None
     assert msg.is_private is False
     assert msg.chat_id == "oc_group1"
+
+
+def test_parse_sender_id_falls_back_to_open_id():
+    """When user_id is absent, parser should fall back to open_id."""
+    event = _make_sdk_event(sender_user_id="", sender_open_id="ou_open_fallback")
+    msg = parse_sdk_event(event)
+    assert msg is not None
+    assert msg.sender_id == "ou_open_fallback"
+
+
+def test_parse_sender_id_falls_back_to_union_id():
+    """When user_id/open_id are absent, parser should fall back to union_id."""
+    event = _make_sdk_event(sender_user_id="", sender_open_id="", sender_union_id="union_123")
+    msg = parse_sdk_event(event)
+    assert msg is not None
+    assert msg.sender_id == "union_123"
 
 
 def test_parse_empty_text_returns_none():

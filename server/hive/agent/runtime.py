@@ -131,7 +131,7 @@ class HiveAgent:
             Exception: on unexpected LLM / infrastructure errors (caller must handle).
         """
         self._last_active = time.time()
-        self._report_heartbeat()
+        self._report_activity()
         init_span_collector()
 
         logger.info(
@@ -345,9 +345,9 @@ class HiveAgent:
         total.cache_read_tokens += delta.cache_read_tokens
         total.cache_write_tokens += delta.cache_write_tokens
 
-    def _report_heartbeat(self) -> None:
+    def _report_activity(self) -> None:
         logger.info(
-            "agent.heartbeat",
+            "agent.activity",
             agent_id=self.config.agent_id,
             role=self.config.role,
         )
