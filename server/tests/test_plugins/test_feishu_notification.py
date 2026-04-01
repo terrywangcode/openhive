@@ -1,6 +1,7 @@
 """Tests for FeishuNotificationPlugin."""
 
 from contextlib import asynccontextmanager
+from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -14,6 +15,7 @@ def _make_plugin(pm_user_id: str | None = "alice", feishu_user_id: str | None = 
 
     project_mock = MagicMock()
     project_mock.pm_user_id = pm_user_id
+    project_mock.id = "proj_x"
 
     session_mock = MagicMock()
 
@@ -21,17 +23,17 @@ def _make_plugin(pm_user_id: str | None = "alice", feishu_user_id: str | None = 
     async def session_factory():
         yield session_mock
 
-    # Two-step lookup: first execute returns project, second returns feishu_user_id row
+    # Two-step lookup: first execute returns project, second returns project binding row
     project_result = MagicMock()
     project_result.scalars.return_value.first.return_value = project_mock
 
-    user_result = MagicMock()
+    binding_result = MagicMock()
     if feishu_user_id:
-        user_result.first.return_value = (feishu_user_id,)
+        binding_result.first.return_value = (feishu_user_id,)
     else:
-        user_result.first.return_value = None
+        binding_result.first.return_value = None
 
-    session_mock.execute = AsyncMock(side_effect=[project_result, user_result])
+    session_mock.execute = AsyncMock(side_effect=[project_result, binding_result])
 
     plugin = FeishuNotificationPlugin(feishu_client=feishu, session_factory=session_factory)
     return plugin, feishu, project_mock
@@ -114,6 +116,7 @@ def _make_plugin_with_card():
 
     project_mock = MagicMock()
     project_mock.pm_user_id = "alice"
+    project_mock.id = "proj_x"
 
     session_mock = MagicMock()
 
@@ -124,10 +127,10 @@ def _make_plugin_with_card():
     project_result = MagicMock()
     project_result.scalars.return_value.first.return_value = project_mock
 
-    user_result = MagicMock()
-    user_result.first.return_value = ("ou_alice",)
+    binding_result = MagicMock()
+    binding_result.first.return_value = ("ou_alice",)
 
-    session_mock.execute = AsyncMock(side_effect=[project_result, user_result])
+    session_mock.execute = AsyncMock(side_effect=[project_result, binding_result])
     plugin = FeishuNotificationPlugin(feishu_client=feishu, session_factory=session_factory)
     return plugin, feishu
 

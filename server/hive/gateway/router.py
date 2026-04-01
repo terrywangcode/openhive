@@ -23,6 +23,7 @@ from hive.agent.tools.scout_tools import send_message_fired
 from hive.config import load_group_config, load_project_config
 from hive.db import queries
 from hive.errors import CredentialUnavailableError, NotFoundError
+from hive.tracing import get_trace_id
 
 if TYPE_CHECKING:
     from hive.gateway.auth import AuthChecker
@@ -50,6 +51,11 @@ _UNAUTHORIZED_MSG = (
     "If you have an invite code, please reply: invite code XXXX\n"
     "If not, please contact the platform administrator to get access."
 )
+
+
+def _is_manual_session_reset(text: str) -> bool:
+    """Return True when the message explicitly asks for a fresh session."""
+    return text.strip() == "/new"
 
 
 async def route_message(
@@ -109,7 +115,25 @@ async def _route_private(
 
     # Step 2: Check project binding
     async with session_factory() as session:
-        project = await queries.get_project_by_pm_user(session, msg.sender_id)
+        bound_projects = await queries.list_projects_for_pm_feishu_user(
+            session,
+            feishu_user_id=msg.sender_id,
+        )
+
+    project = bound_projects[0] if len(bound_projects) == 1 else None
+
+    if len(bound_projects) > 1:
+        logger.info(
+            "router.private_multi_project_binding",
+            sender_id=msg.sender_id,
+            project_ids=[project.id for project in bound_projects],
+        )
+        await feishu.send_text(
+            msg.chat_id,
+            "This Feishu account is paired with multiple projects. "
+            "Please use the dedicated Keeper bot for the specific project instead of the global bot.",
+        )
+        return
 
     if project:
         # Bound to a project → route to Keeper
@@ -134,6 +158,7 @@ async def _route_private(
 
         # WAL: persist before dispatch so recovery can replay on crash
         inbox_id: int | None = None
+        conversation_id: str | None = None
         if msg.message_id:
             async with session_factory() as _s:
                 _row = await queries.insert_inbox_message(
@@ -152,6 +177,32 @@ async def _route_private(
                 logger.debug("router.private_dedup_by_inbox", message_id=msg.message_id)
                 return
             inbox_id = _row.id
+        async with session_factory() as _s:
+            conversation = await queries.choose_conversation_session(
+                _s,
+                project_id=project.id,
+                agent_id=config.agent_id,
+                agent_role="keeper",
+                source="feishu_private",
+                counterparty_id=msg.sender_id,
+                counterparty_name=msg.sender_name,
+                group_id=None,
+                manual_reset=_is_manual_session_reset(msg.text),
+            )
+            await queries.append_conversation_message(
+                _s,
+                conversation=conversation,
+                project_id=project.id,
+                agent_id=config.agent_id,
+                trace_id=get_trace_id(),
+                role="user",
+                content_text=msg.text,
+                sender_id=msg.sender_id,
+                sender_name=msg.sender_name,
+                message_source_id=msg.message_id,
+            )
+            await _s.commit()
+            conversation_id = conversation.id
 
         async def _run_keeper() -> None:
             try:
@@ -166,12 +217,53 @@ async def _route_private(
                 if reply:
                     await feishu.send_text(msg.chat_id, reply)
                     logger.info("router.keeper_reply_sent", project_id=project.id)
+                    if conversation_id is not None:
+                        async with session_factory() as _s:
+                            conversation = await queries.get_conversation_session(
+                                _s, project_id=project.id, session_id=conversation_id
+                            )
+                            if conversation is not None:
+                                await queries.append_conversation_message(
+                                    _s,
+                                    conversation=conversation,
+                                    project_id=project.id,
+                                    agent_id=config.agent_id,
+                                    trace_id=get_trace_id(),
+                                    role="assistant",
+                                    content_text=reply,
+                                    sender_id=None,
+                                    sender_name="Keeper",
+                                    message_source_id=None,
+                                )
+                                await _s.commit()
                 else:
+                    fallback = (
+                        "I processed your request but couldn't generate a response. "
+                        "Please rephrase or try again."
+                    )
                     await feishu.send_text(
                         msg.chat_id,
-                        "I processed your request but couldn't generate a response. "
-                        "Please rephrase or try again.",
+                        fallback,
                     )
+                    if conversation_id is not None:
+                        async with session_factory() as _s:
+                            conversation = await queries.get_conversation_session(
+                                _s, project_id=project.id, session_id=conversation_id
+                            )
+                            if conversation is not None:
+                                await queries.append_conversation_message(
+                                    _s,
+                                    conversation=conversation,
+                                    project_id=project.id,
+                                    agent_id=config.agent_id,
+                                    trace_id=get_trace_id(),
+                                    role="assistant",
+                                    content_text=fallback,
+                                    sender_id=None,
+                                    sender_name="Keeper",
+                                    message_source_id=None,
+                                )
+                                await _s.commit()
                 if inbox_id is not None:
                     async with session_factory() as _s:
                         await queries.mark_inbox_done(_s, inbox_id)
@@ -187,11 +279,33 @@ async def _route_private(
                     async with session_factory() as _s:
                         await queries.mark_inbox_failed(_s, inbox_id, f"{type(exc).__name__}: {exc}")
                 try:
+                    error_text = (
+                        f"Keeper encountered an error: {type(exc).__name__}. "
+                        "Please check the server logs."
+                    )
                     await feishu.send_text(
                         msg.chat_id,
-                        f"Keeper encountered an error: {type(exc).__name__}. "
-                        "Please check the server logs.",
+                        error_text,
                     )
+                    if conversation_id is not None:
+                        async with session_factory() as _s:
+                            conversation = await queries.get_conversation_session(
+                                _s, project_id=project.id, session_id=conversation_id
+                            )
+                            if conversation is not None:
+                                await queries.append_conversation_message(
+                                    _s,
+                                    conversation=conversation,
+                                    project_id=project.id,
+                                    agent_id=config.agent_id,
+                                    trace_id=get_trace_id(),
+                                    role="assistant",
+                                    content_text=error_text,
+                                    sender_id=None,
+                                    sender_name="Keeper",
+                                    message_source_id=None,
+                                )
+                                await _s.commit()
                 except Exception:
                     pass
 
@@ -268,6 +382,7 @@ async def _route_group(
 
     # WAL: persist post-classification text before dispatch
     scout_inbox_id: int | None = None
+    conversation_id: str | None = None
     if msg.message_id:
         async with session_factory() as _s:
             _row = await queries.insert_inbox_message(
@@ -286,6 +401,32 @@ async def _route_group(
             logger.debug("router.group_dedup_by_inbox", message_id=msg.message_id)
             return
         scout_inbox_id = _row.id
+    async with session_factory() as _s:
+        conversation = await queries.choose_conversation_session(
+            _s,
+            project_id=group.project_id,
+            agent_id=config.agent_id,
+            agent_role="scout",
+            source="feishu_group",
+            counterparty_id=None,
+            counterparty_name=group.name,
+            group_id=group.id,
+            manual_reset=_is_manual_session_reset(msg.text),
+        )
+        await queries.append_conversation_message(
+            _s,
+            conversation=conversation,
+            project_id=group.project_id,
+            agent_id=config.agent_id,
+            trace_id=get_trace_id(),
+            role="user",
+            content_text=_text_for_scout,
+            sender_id=msg.sender_id,
+            sender_name=msg.sender_name,
+            message_source_id=msg.message_id,
+        )
+        await _s.commit()
+        conversation_id = conversation.id
 
     # Inject the feishu_client into send_message tool so Scout can reply proactively.
     _send_msg_tool = None
@@ -304,6 +445,25 @@ async def _route_group(
                 else:
                     await feishu.send_text(msg.chat_id, reply)
                     logger.info("router.scout_reply_sent", group_id=group.id, reply_length=len(reply))
+                    if conversation_id is not None:
+                        async with session_factory() as _s:
+                            conversation = await queries.get_conversation_session(
+                                _s, project_id=group.project_id, session_id=conversation_id
+                            )
+                            if conversation is not None:
+                                await queries.append_conversation_message(
+                                    _s,
+                                    conversation=conversation,
+                                    project_id=group.project_id,
+                                    agent_id=config.agent_id,
+                                    trace_id=get_trace_id(),
+                                    role="assistant",
+                                    content_text=reply,
+                                    sender_id=None,
+                                    sender_name="Scout",
+                                    message_source_id=None,
+                                )
+                                await _s.commit()
             elif _send_msg_tool and send_message_fired.get():
                 # Scout already delivered the reply via send_message — no fallback needed.
                 logger.info("router.scout_replied_via_tool", group_id=group.id)
@@ -315,6 +475,25 @@ async def _route_group(
                 )
                 await feishu.send_text(msg.chat_id, fallback_msg)
                 logger.info("router.scout_fallback", group_id=group.id)
+                if conversation_id is not None:
+                    async with session_factory() as _s:
+                        conversation = await queries.get_conversation_session(
+                            _s, project_id=group.project_id, session_id=conversation_id
+                        )
+                        if conversation is not None:
+                            await queries.append_conversation_message(
+                                _s,
+                                conversation=conversation,
+                                project_id=group.project_id,
+                                agent_id=config.agent_id,
+                                trace_id=get_trace_id(),
+                                role="assistant",
+                                content_text=fallback_msg,
+                                sender_id=None,
+                                sender_name="Scout",
+                                message_source_id=None,
+                            )
+                            await _s.commit()
             if scout_inbox_id is not None:
                 async with session_factory() as _s:
                     await queries.mark_inbox_done(_s, scout_inbox_id)
@@ -325,10 +504,30 @@ async def _route_group(
                     await queries.mark_inbox_failed(_s, scout_inbox_id, f"{type(exc).__name__}: {exc}")
             # Send error message to user
             try:
+                error_text = "An error occurred while processing your request. Please try again later."
                 await feishu.send_text(
                     msg.chat_id,
-                    "An error occurred while processing your request. Please try again later.",
+                    error_text,
                 )
+                if conversation_id is not None:
+                    async with session_factory() as _s:
+                        conversation = await queries.get_conversation_session(
+                            _s, project_id=group.project_id, session_id=conversation_id
+                        )
+                        if conversation is not None:
+                            await queries.append_conversation_message(
+                                _s,
+                                conversation=conversation,
+                                project_id=group.project_id,
+                                agent_id=config.agent_id,
+                                trace_id=get_trace_id(),
+                                role="assistant",
+                                content_text=error_text,
+                                sender_id=None,
+                                sender_name="Scout",
+                                message_source_id=None,
+                            )
+                            await _s.commit()
             except Exception:
                 pass
         finally:

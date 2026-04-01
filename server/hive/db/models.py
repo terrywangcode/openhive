@@ -306,6 +306,39 @@ class InviteCode(Base):
     created_at = Column(DateTime, server_default=func.now())
 
 
+class KeeperPairingCode(Base):
+    __tablename__ = "keeper_pairing_codes"
+
+    code = Column(String(32), primary_key=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    username = Column(String(128), nullable=False)
+    created_by = Column(String(128), nullable=False)
+    used_by_feishu_user_id = Column(String(128), nullable=True)
+    used_at = Column(DateTime, nullable=True)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_keeper_pairing_project_created", "project_id", "created_at"),
+        Index("idx_keeper_pairing_username_created", "username", "created_at"),
+    )
+
+
+class ProjectPmBinding(Base):
+    __tablename__ = "project_pm_bindings"
+
+    project_id = Column(String(64), ForeignKey("projects.id"), primary_key=True)
+    username = Column(String(128), nullable=False)
+    feishu_user_id = Column(String(128), nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("idx_project_pm_bindings_username", "username"),
+        Index("idx_project_pm_bindings_feishu", "feishu_user_id"),
+    )
+
+
 # ---------------------------------------------------------------------------
 # prompt_test_results — shadow prompt A/B comparison (v1.2)
 # ---------------------------------------------------------------------------
@@ -406,6 +439,59 @@ class MessageInbox(Base):
         UniqueConstraint("feishu_message_id", name="uq_inbox_feishu_message_id"),
         Index("idx_inbox_state_created", "state", "created_at"),
         Index("idx_inbox_project", "project_id", "state"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# conversation_sessions / conversation_messages — transcript persistence
+# ---------------------------------------------------------------------------
+
+
+class ConversationSession(Base):
+    __tablename__ = "conversation_sessions"
+
+    id = Column(String(64), primary_key=True)               # uuid4 hex
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    agent_role = Column(String(20), nullable=False)
+    source = Column(String(32), nullable=False)             # feishu_private | feishu_group | web
+    counterparty_id = Column(String(128), nullable=True)
+    counterparty_name = Column(String(128), nullable=True)
+    group_id = Column(String(128), nullable=True)
+    status = Column(String(20), nullable=False, server_default="active")
+    message_count = Column(BigInteger, nullable=False, server_default="0")
+    started_at = Column(DateTime, nullable=False, server_default=func.now())
+    last_message_at = Column(DateTime, nullable=False, server_default=func.now())
+    last_trace_id = Column(String(32), nullable=False, server_default="")
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_conversation_sessions_project_last", "project_id", "last_message_at"),
+        Index("idx_conversation_sessions_agent_last", "agent_id", "last_message_at"),
+        Index("idx_conversation_sessions_group_last", "group_id", "last_message_at"),
+    )
+
+
+class ConversationMessage(Base):
+    __tablename__ = "conversation_messages"
+
+    id = Column(String(64), primary_key=True)               # uuid4 hex
+    session_id = Column(String(64), ForeignKey("conversation_sessions.id"), nullable=False)
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    trace_id = Column(String(32), nullable=False, server_default="")
+    role = Column(String(20), nullable=False)               # user | assistant | tool | system
+    sender_id = Column(String(128), nullable=True)
+    sender_name = Column(String(128), nullable=True)
+    content_text = Column(Text, nullable=False)
+    content_json = Column(JSONB, default={})
+    message_source_id = Column(String(128), nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_conversation_messages_session_created", "session_id", "created_at"),
+        Index("idx_conversation_messages_project_created", "project_id", "created_at"),
+        Index("idx_conversation_messages_trace", "trace_id"),
     )
 
 

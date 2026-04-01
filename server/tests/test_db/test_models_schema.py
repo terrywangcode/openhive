@@ -75,3 +75,41 @@ def test_memory_chunk_tsv_is_server_generated():
         "memory_chunks.tsv must be declared as a computed/generated column so "
         "SQLAlchemy matches the live PostgreSQL schema."
     )
+
+
+def test_conversation_session_model_has_rotation_fields():
+    """conversation_sessions must carry the fields required for rotation and listing."""
+    from hive.db.models import ConversationSession
+
+    for name in ["source", "status", "message_count", "last_message_at", "last_trace_id"]:
+        assert _col(ConversationSession, name) is not None, (
+            f"ConversationSession is missing required field {name!r} for transcript persistence."
+        )
+
+
+def test_conversation_message_model_has_trace_and_source_id():
+    """conversation_messages must retain trace linkage and source message identity."""
+    from hive.db.models import ConversationMessage
+
+    assert _col(ConversationMessage, "trace_id") is not None
+    assert _col(ConversationMessage, "message_source_id") is not None
+
+
+def test_keeper_pairing_code_model_has_expiry_and_usage_fields():
+    """keeper_pairing_codes must support one-time secure bot pairing."""
+    from hive.db.models import KeeperPairingCode
+
+    for name in ["project_id", "username", "used_by_feishu_user_id", "used_at", "expires_at"]:
+        assert _col(KeeperPairingCode, name) is not None, (
+            f"KeeperPairingCode is missing required field {name!r}."
+        )
+
+
+def test_project_pm_binding_model_has_project_scoped_feishu_binding():
+    """project_pm_bindings must store Keeper pairing per project, not globally."""
+    from hive.db.models import ProjectPmBinding
+
+    for name in ["project_id", "username", "feishu_user_id", "updated_at"]:
+        assert _col(ProjectPmBinding, name) is not None, (
+            f"ProjectPmBinding is missing required field {name!r}."
+        )

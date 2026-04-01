@@ -9,6 +9,7 @@ configured. Incoming messages are routed:
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 import time
 from typing import TYPE_CHECKING
 
@@ -20,6 +21,7 @@ from hive.db import queries
 from hive.db.models import ProjectChannel
 from hive.gateway.feishu import FeishuMessage
 from hive.gateway.feishu_ws import build_event_handler, start_ws_client
+from hive.tracing import get_trace_id
 
 logger = structlog.get_logger("hive.gateway.project_ws")
 
@@ -39,6 +41,23 @@ if TYPE_CHECKING:
     from hive.pool.base import AgentPool
 
 logger = structlog.get_logger("hive.gateway.project_ws")
+
+
+def _is_manual_session_reset(text: str) -> bool:
+    """Return True when the message explicitly asks for a fresh session."""
+    return text.strip() == "/new"
+
+
+def _extract_pairing_code(text: str) -> str | None:
+    """Extract a Keeper pairing code from a DM like ``pair ABC123``."""
+    normalized = text.strip()
+    if not normalized:
+        return None
+    upper = normalized.upper()
+    for prefix in ("PAIR ", "BIND "):
+        if upper.startswith(prefix):
+            return normalized[len(prefix):].strip().upper() or None
+    return None
 
 
 class ProjectWSManager:
@@ -209,6 +228,87 @@ async def _handle_private(
     from hive.db import queries
     from hive.errors import CredentialUnavailableError
 
+    if session_factory is not None:
+        async with session_factory() as _s:
+            project, pm_binding = await queries.get_project_pm_binding(_s, project_id)
+
+            if project is None or pm_binding is None:
+                await feishu.send_text(
+                    msg.chat_id,
+                    "This Keeper bot is not fully configured yet. Please contact the administrator.",
+                )
+                return
+
+            if pm_binding.feishu_user_id:
+                if pm_binding.feishu_user_id != msg.sender_id:
+                    await feishu.send_text(
+                        msg.chat_id,
+                        "This Keeper bot is bound to a different PM account. "
+                        "Please use your assigned project bot or contact the administrator.",
+                    )
+                    logger.warning(
+                        "project_ws.private_sender_rejected",
+                        project_id=project_id,
+                        sender_id=msg.sender_id,
+                        expected_feishu_user_id=pm_binding.feishu_user_id,
+                    )
+                    return
+            else:
+                pairing_code = _extract_pairing_code(msg.text)
+                if pairing_code is None:
+                    await feishu.send_text(
+                        msg.chat_id,
+                        "This Keeper bot is not paired yet. Generate a pairing code in the dashboard "
+                        "and send `pair YOUR_CODE` here to bind your Feishu account.",
+                    )
+                    logger.info(
+                        "project_ws.private_pairing_required",
+                        project_id=project_id,
+                        sender_id=msg.sender_id,
+                    )
+                    return
+
+                code_row = await queries.get_keeper_pairing_code(
+                    _s,
+                    project_id=project_id,
+                    code=pairing_code,
+                )
+                if code_row is None or code_row.username != pm_binding.username:
+                    await feishu.send_text(
+                        msg.chat_id,
+                        "Invalid pairing code. Please generate a new code in the dashboard and try again.",
+                    )
+                    return
+                if code_row.used_at is not None:
+                    await feishu.send_text(
+                        msg.chat_id,
+                        "This pairing code has already been used. Generate a new one in the dashboard.",
+                    )
+                    return
+                if code_row.expires_at < datetime.now().replace(tzinfo=None):
+                    await feishu.send_text(
+                        msg.chat_id,
+                        "This pairing code has expired. Generate a new one in the dashboard.",
+                    )
+                    return
+
+                pm_binding.feishu_user_id = msg.sender_id
+                code_row.used_by_feishu_user_id = msg.sender_id
+                code_row.used_at = datetime.now().replace(tzinfo=None)
+                await _s.commit()
+                await feishu.send_text(
+                    msg.chat_id,
+                    "Pairing successful. This Feishu account is now bound to the project Keeper bot. "
+                    "Send your next message normally to talk to Keeper.",
+                )
+                logger.info(
+                    "project_ws.private_paired",
+                    project_id=project_id,
+                    username=pm_binding.username,
+                    feishu_user_id=msg.sender_id,
+                )
+                return
+
     project_config = load_project_config(project_id, workspace=workspace)
     config = build_keeper_config(project_id, project_config)
     try:
@@ -224,6 +324,7 @@ async def _handle_private(
 
     # WAL: persist before dispatch
     inbox_id: int | None = None
+    conversation_id: str | None = None
     if session_factory is not None and msg.message_id:
         async with session_factory() as _s:
             _row = await queries.insert_inbox_message(
@@ -242,6 +343,33 @@ async def _handle_private(
             logger.debug("project_ws.private_dedup_by_inbox", message_id=msg.message_id)
             return
         inbox_id = _row.id
+    if session_factory is not None:
+        async with session_factory() as _s:
+            conversation = await queries.choose_conversation_session(
+                _s,
+                project_id=project_id,
+                agent_id=config.agent_id,
+                agent_role="keeper",
+                source="feishu_private",
+                counterparty_id=msg.sender_id,
+                counterparty_name=msg.sender_name,
+                group_id=None,
+                manual_reset=_is_manual_session_reset(msg.text),
+            )
+            await queries.append_conversation_message(
+                _s,
+                conversation=conversation,
+                project_id=project_id,
+                agent_id=config.agent_id,
+                trace_id=get_trace_id(),
+                role="user",
+                content_text=msg.text,
+                sender_id=msg.sender_id,
+                sender_name=msg.sender_name,
+                message_source_id=msg.message_id,
+            )
+            await _s.commit()
+            conversation_id = conversation.id
 
     async def _run_and_reply() -> None:
         reaction_id = await feishu.add_reaction(msg.message_id)
@@ -249,6 +377,25 @@ async def _handle_private(
             reply = await keeper.run(msg.text, sender=msg.sender_name)
             if reply:
                 await feishu.send_text(msg.chat_id, reply)
+                if conversation_id is not None:
+                    async with session_factory() as _s:
+                        conversation = await queries.get_conversation_session(
+                            _s, project_id=project_id, session_id=conversation_id
+                        )
+                        if conversation is not None:
+                            await queries.append_conversation_message(
+                                _s,
+                                conversation=conversation,
+                                project_id=project_id,
+                                agent_id=config.agent_id,
+                                trace_id=get_trace_id(),
+                                role="assistant",
+                                content_text=reply,
+                                sender_id=None,
+                                sender_name="Keeper",
+                                message_source_id=None,
+                            )
+                            await _s.commit()
             if inbox_id is not None:
                 async with session_factory() as _s:
                     await queries.mark_inbox_done(_s, inbox_id)
@@ -258,11 +405,33 @@ async def _handle_private(
                 async with session_factory() as _s:
                     await queries.mark_inbox_failed(_s, inbox_id, f"{type(exc).__name__}: {exc}")
             try:
+                error_text = (
+                    f"Keeper encountered an error: {type(exc).__name__}. "
+                    "Please check the server logs or contact the admin."
+                )
                 await feishu.send_text(
                     msg.chat_id,
-                    f"Keeper encountered an error: {type(exc).__name__}. "
-                    "Please check the server logs or contact the admin.",
+                    error_text,
                 )
+                if conversation_id is not None:
+                    async with session_factory() as _s:
+                        conversation = await queries.get_conversation_session(
+                            _s, project_id=project_id, session_id=conversation_id
+                        )
+                        if conversation is not None:
+                            await queries.append_conversation_message(
+                                _s,
+                                conversation=conversation,
+                                project_id=project_id,
+                                agent_id=config.agent_id,
+                                trace_id=get_trace_id(),
+                                role="assistant",
+                                content_text=error_text,
+                                sender_id=None,
+                                sender_name="Keeper",
+                                message_source_id=None,
+                            )
+                            await _s.commit()
             except Exception:
                 pass
         finally:
@@ -348,6 +517,7 @@ async def _handle_group(
 
     # WAL: persist post-classification text before dispatch
     scout_inbox_id: int | None = None
+    conversation_id: str | None = None
     if msg.message_id:
         async with session_factory() as _s:
             _row = await queries.insert_inbox_message(
@@ -366,6 +536,32 @@ async def _handle_group(
             logger.debug("project_ws.group_dedup_by_inbox", message_id=msg.message_id)
             return
         scout_inbox_id = _row.id
+    async with session_factory() as _s:
+        conversation = await queries.choose_conversation_session(
+            _s,
+            project_id=group.project_id,
+            agent_id=config.agent_id,
+            agent_role="scout",
+            source="feishu_group",
+            counterparty_id=None,
+            counterparty_name=group.name,
+            group_id=group.id,
+            manual_reset=_is_manual_session_reset(msg.text),
+        )
+        await queries.append_conversation_message(
+            _s,
+            conversation=conversation,
+            project_id=group.project_id,
+            agent_id=config.agent_id,
+            trace_id=get_trace_id(),
+            role="user",
+            content_text=_text_for_scout,
+            sender_id=msg.sender_id,
+            sender_name=msg.sender_name,
+            message_source_id=msg.message_id,
+        )
+        await _s.commit()
+        conversation_id = conversation.id
 
     # Inject the feishu_client into send_message tool so Scout can reply proactively.
     if scout.tools and "send_message" in scout.tools._tools:
@@ -383,6 +579,25 @@ async def _handle_group(
                 else:
                     await feishu.send_text(msg.chat_id, reply)
                     logger.info("project_ws.scout_reply_sent", chat_id=msg.chat_id, reply_length=len(reply))
+                    if conversation_id is not None:
+                        async with session_factory() as _s:
+                            conversation = await queries.get_conversation_session(
+                                _s, project_id=group.project_id, session_id=conversation_id
+                            )
+                            if conversation is not None:
+                                await queries.append_conversation_message(
+                                    _s,
+                                    conversation=conversation,
+                                    project_id=group.project_id,
+                                    agent_id=config.agent_id,
+                                    trace_id=get_trace_id(),
+                                    role="assistant",
+                                    content_text=reply,
+                                    sender_id=None,
+                                    sender_name="Scout",
+                                    message_source_id=None,
+                                )
+                                await _s.commit()
             elif send_message_fired.get():
                 logger.info("project_ws.scout_replied_via_tool", chat_id=msg.chat_id)
             else:
@@ -393,6 +608,25 @@ async def _handle_group(
                 )
                 await feishu.send_text(msg.chat_id, fallback_msg)
                 logger.info("project_ws.scout_fallback", chat_id=msg.chat_id)
+                if conversation_id is not None:
+                    async with session_factory() as _s:
+                        conversation = await queries.get_conversation_session(
+                            _s, project_id=group.project_id, session_id=conversation_id
+                        )
+                        if conversation is not None:
+                            await queries.append_conversation_message(
+                                _s,
+                                conversation=conversation,
+                                project_id=group.project_id,
+                                agent_id=config.agent_id,
+                                trace_id=get_trace_id(),
+                                role="assistant",
+                                content_text=fallback_msg,
+                                sender_id=None,
+                                sender_name="Scout",
+                                message_source_id=None,
+                            )
+                            await _s.commit()
             if scout_inbox_id is not None:
                 async with session_factory() as _s:
                     await queries.mark_inbox_done(_s, scout_inbox_id)
@@ -410,6 +644,25 @@ async def _handle_group(
             )
             try:
                 await feishu.send_text(msg.chat_id, error_msg)
+                if conversation_id is not None:
+                    async with session_factory() as _s:
+                        conversation = await queries.get_conversation_session(
+                            _s, project_id=group.project_id, session_id=conversation_id
+                        )
+                        if conversation is not None:
+                            await queries.append_conversation_message(
+                                _s,
+                                conversation=conversation,
+                                project_id=group.project_id,
+                                agent_id=config.agent_id,
+                                trace_id=get_trace_id(),
+                                role="assistant",
+                                content_text=error_msg,
+                                sender_id=None,
+                                sender_name="Scout",
+                                message_source_id=None,
+                            )
+                            await _s.commit()
             except Exception:
                 pass
         finally:

@@ -10,6 +10,7 @@ Covers:
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -187,6 +188,8 @@ async def test_route_group_dispatches_to_scout_when_app_id_matches():
     with (
         patch("hive.gateway.router.queries.get_group_by_chat_and_app", AsyncMock(return_value=mock_group)),
         patch("hive.gateway.router.queries.insert_inbox_message", AsyncMock(return_value=MagicMock(id=1))),
+        patch("hive.gateway.router.queries.choose_conversation_session", AsyncMock(return_value=MagicMock(id="sess_1"))),
+        patch("hive.gateway.router.queries.append_conversation_message", AsyncMock()),
         patch("hive.gateway.router.queries.mark_inbox_done", AsyncMock()),
         patch("hive.gateway.router.queries.mark_inbox_failed", AsyncMock()),
         patch("hive.gateway.router.load_group_config", return_value={
@@ -463,6 +466,149 @@ async def test_project_ws_private_message_routes_to_keeper_not_scout():
 
     assert len(handle_private_calls) == 1, "Expected _handle_private to be called once"
     assert len(handle_group_calls) == 0, "Expected _handle_group NOT to be called for private msg"
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_project_ws_private_message_ignored_for_scout_only_channel():
+    """Private messages to a Scout-only bot must be ignored completely."""
+    import asyncio
+
+    from hive.gateway.feishu import FeishuMessage
+    from hive.gateway.project_ws import ProjectWSManager
+
+    captured_on_message: list = []
+
+    def _fake_build_event_handler(encrypt_key, verification_token, on_message, on_card_action, loop):
+        captured_on_message.append(on_message)
+        return MagicMock()
+
+    loop = asyncio.get_event_loop()
+    manager = ProjectWSManager(
+        pool=MagicMock(),
+        session_factory=MagicMock(),
+        workspace=Path("/tmp"),
+        loop=loop,
+    )
+
+    with (
+        patch("hive.gateway.project_ws.build_event_handler", side_effect=_fake_build_event_handler),
+        patch("hive.gateway.project_ws.start_ws_client", return_value=MagicMock()),
+    ):
+        manager.start_channel("ch_scout", "proj_s", "app_s", "secret_s", is_keeper=False)
+
+    on_message = captured_on_message[0]
+
+    private_msg = MagicMock(spec=FeishuMessage)
+    private_msg.is_private = True
+    private_msg.chat_id = "p2p_chat"
+    private_msg.text = "hello scout"
+    private_msg.sender_name = "User"
+    private_msg.sender_id = "ou_user"
+    private_msg.message_id = "msg_private_scout"
+
+    with (
+        patch("hive.gateway.project_ws._handle_group", AsyncMock()) as mock_group,
+        patch("hive.gateway.project_ws._handle_private", AsyncMock()) as mock_private,
+    ):
+        await on_message(private_msg)
+
+    mock_group.assert_not_awaited()
+    mock_private.assert_not_awaited()
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_project_ws_private_message_rejects_sender_not_bound_to_project_pm():
+    from hive.gateway.project_ws import _handle_private
+
+    msg = MagicMock()
+    msg.chat_id = "p2p_chat"
+    msg.sender_id = "ou_intruder"
+    msg.sender_name = "Intruder"
+    msg.text = "hello keeper"
+    msg.message_id = "msg_intruder"
+
+    pool = MagicMock()
+    feishu = AsyncMock()
+    session = AsyncMock()
+    session.__aenter__ = AsyncMock(return_value=session)
+    session.__aexit__ = AsyncMock(return_value=None)
+    session_factory = MagicMock(return_value=session)
+
+    project = MagicMock()
+    project.id = "proj_secure"
+    pm_binding = MagicMock()
+    pm_binding.username = "pm_bob"
+    pm_binding.feishu_user_id = "ou_pm_bob"
+
+    with patch("hive.gateway.project_ws.queries.get_project_pm_binding", AsyncMock(return_value=(project, pm_binding))):
+        await _handle_private(
+            msg=msg,
+            project_id="proj_secure",
+            pool=pool,
+            feishu=feishu,
+            workspace=Path("/tmp"),
+            session_factory=session_factory,
+        )
+
+    pool.get_or_create.assert_not_called()
+    feishu.send_text.assert_awaited_once()
+    sent_text = feishu.send_text.await_args.args[1]
+    assert "bound to a different PM account" in sent_text
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_project_ws_private_pair_command_binds_feishu_user():
+    from hive.gateway.project_ws import _handle_private
+
+    msg = MagicMock()
+    msg.chat_id = "p2p_chat"
+    msg.sender_id = "ou_pm_bob_real"
+    msg.sender_name = "Bob"
+    msg.text = "pair ABC123DEF456"
+    msg.message_id = "msg_pair"
+
+    pool = MagicMock()
+    feishu = AsyncMock()
+    session = AsyncMock()
+    session.__aenter__ = AsyncMock(return_value=session)
+    session.__aexit__ = AsyncMock(return_value=None)
+    session.commit = AsyncMock()
+    session_factory = MagicMock(return_value=session)
+
+    project = MagicMock()
+    project.id = "proj_secure"
+    pm_binding = MagicMock()
+    pm_binding.username = "pm_bob"
+    pm_binding.feishu_user_id = None
+
+    code_row = MagicMock()
+    code_row.username = "pm_bob"
+    code_row.used_at = None
+    code_row.expires_at = datetime.max.replace(tzinfo=None)
+
+    with (
+        patch("hive.gateway.project_ws.queries.get_project_pm_binding", AsyncMock(return_value=(project, pm_binding))),
+        patch("hive.gateway.project_ws.queries.get_keeper_pairing_code", AsyncMock(return_value=code_row)),
+    ):
+        await _handle_private(
+            msg=msg,
+            project_id="proj_secure",
+            pool=pool,
+            feishu=feishu,
+            workspace=Path("/tmp"),
+            session_factory=session_factory,
+        )
+
+    assert pm_binding.feishu_user_id == "ou_pm_bob_real"
+    assert code_row.used_by_feishu_user_id == "ou_pm_bob_real"
+    session.commit.assert_awaited_once()
+    pool.get_or_create.assert_not_called()
+    feishu.send_text.assert_awaited_once()
+    sent_text = feishu.send_text.await_args.args[1]
+    assert "Pairing successful" in sent_text
 
 
 # ---------------------------------------------------------------------------

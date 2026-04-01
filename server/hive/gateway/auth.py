@@ -44,9 +44,8 @@ class AuthChecker:
             if user:
                 return True
 
-            # No direct user record — could still be a PM with a project
-            # (legacy path, but generally users should have a platform account)
-            return False
+            # Also allow users who are bound to at least one project-scoped Keeper.
+            return await queries.has_project_pm_binding(session, feishu_user_id)
 
     async def redeem_invite_code(self, feishu_user_id: str, code: str) -> bool:
         """Validate and consume an invite code, binding the Feishu user.

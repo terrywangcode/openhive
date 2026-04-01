@@ -78,6 +78,31 @@ def _group_row() -> MagicMock:
     return g
 
 
+def _conversation_row() -> MagicMock:
+    row = MagicMock()
+    row.id = "sess_1"
+    row.project_id = "proj_test"
+    row.agent_id = "keeper:proj_test"
+    row.agent_role = "keeper"
+    row.source = "feishu_private"
+    row.counterparty_id = "ou_alice"
+    row.counterparty_name = "Alice"
+    row.group_id = None
+    row.status = "active"
+    row.message_count = 1
+    row.started_at = None
+    row.last_message_at = None
+    row.last_trace_id = ""
+    return row
+
+
+def _stub_transcript_queries(mock_queries) -> None:
+    conversation = _conversation_row()
+    mock_queries.choose_conversation_session = AsyncMock(return_value=conversation)
+    mock_queries.append_conversation_message = AsyncMock()
+    mock_queries.get_conversation_session = AsyncMock(return_value=conversation)
+
+
 @pytest.mark.asyncio
 async def test_unauthorized_user_gets_prompt(deps):
     deps["auth"].is_authorized = AsyncMock(return_value=False)
@@ -106,11 +131,29 @@ async def test_authorized_user_without_project_goes_to_gateway_bot(deps):
     deps["auth"].is_authorized = AsyncMock(return_value=True)
 
     with patch("hive.gateway.router.queries") as mock_queries:
-        mock_queries.get_project_by_pm_user = AsyncMock(return_value=None)
+        mock_queries.list_projects_for_pm_feishu_user = AsyncMock(return_value=[])
         msg = _private_msg()
         await route_message(msg, **deps)
 
     deps["gateway_bot"].handle.assert_called_once_with(msg)
+
+
+@pytest.mark.asyncio
+async def test_authorized_user_with_multiple_projects_must_use_dedicated_keeper_bot(deps):
+    deps["auth"].is_authorized = AsyncMock(return_value=True)
+
+    proj_a = _project_row()
+    proj_a.id = "proj_a"
+    proj_b = _project_row()
+    proj_b.id = "proj_b"
+
+    with patch("hive.gateway.router.queries") as mock_queries:
+        mock_queries.list_projects_for_pm_feishu_user = AsyncMock(return_value=[proj_a, proj_b])
+        msg = _private_msg()
+        await route_message(msg, **deps)
+
+    deps["feishu"].send_text.assert_called_once()
+    deps["gateway_bot"].handle.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -139,10 +182,11 @@ async def test_keeper_sends_fallback_when_reply_is_empty(deps):
     with patch("hive.gateway.router.queries") as mock_queries, \
          patch("hive.gateway.router.load_project_config", return_value={}), \
          patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()):
-        mock_queries.get_project_by_pm_user = AsyncMock(return_value=_project_row())
+        mock_queries.list_projects_for_pm_feishu_user = AsyncMock(return_value=[_project_row()])
         mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
         mock_queries.mark_inbox_done = AsyncMock()
         mock_queries.mark_inbox_failed = AsyncMock()
+        _stub_transcript_queries(mock_queries)
         msg = _private_msg(text="run pwd and show me the results")
         await route_message(msg, **deps)
         await asyncio.sleep(0)  # flush the background task
@@ -164,10 +208,11 @@ async def test_keeper_sends_reply_when_agent_returns_text(deps):
     with patch("hive.gateway.router.queries") as mock_queries, \
          patch("hive.gateway.router.load_project_config", return_value={}), \
          patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()):
-        mock_queries.get_project_by_pm_user = AsyncMock(return_value=_project_row())
+        mock_queries.list_projects_for_pm_feishu_user = AsyncMock(return_value=[_project_row()])
         mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
         mock_queries.mark_inbox_done = AsyncMock()
         mock_queries.mark_inbox_failed = AsyncMock()
+        _stub_transcript_queries(mock_queries)
         msg = _private_msg(text="run pwd and show me the results")
         await route_message(msg, **deps)
         await asyncio.sleep(0)
@@ -210,6 +255,7 @@ async def test_scout_no_fallback_when_send_message_tool_fired(deps):
         mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
         mock_queries.mark_inbox_done = AsyncMock()
         mock_queries.mark_inbox_failed = AsyncMock()
+        _stub_transcript_queries(mock_queries)
         msg = _group_msg(text="run pwd and show me the results")
         await route_message(msg, **deps)
         await asyncio.sleep(0)
@@ -252,6 +298,7 @@ async def test_scout_sends_fallback_when_no_reply_and_no_tool(deps):
         mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
         mock_queries.mark_inbox_done = AsyncMock()
         mock_queries.mark_inbox_failed = AsyncMock()
+        _stub_transcript_queries(mock_queries)
         await route_message(msg, **deps)
         await asyncio.sleep(0)
 
@@ -288,6 +335,7 @@ async def test_scout_suppresses_final_reply_when_send_message_tool_already_sent(
         mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
         mock_queries.mark_inbox_done = AsyncMock()
         mock_queries.mark_inbox_failed = AsyncMock()
+        _stub_transcript_queries(mock_queries)
         msg = _group_msg(chat_id="oc_group_003", text="how is going?")
         msg.message_id = "om_tool_then_text"
         await route_message(msg, **deps)
