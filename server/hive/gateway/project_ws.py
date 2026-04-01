@@ -21,7 +21,7 @@ from hive.db import queries
 from hive.db.models import ProjectChannel
 from hive.gateway.feishu import FeishuMessage
 from hive.gateway.feishu_ws import build_event_handler, start_ws_client
-from hive.tracing import get_trace_id
+from hive.tracing import generate_trace_id, get_trace_id, set_trace_id
 
 logger = structlog.get_logger("hive.gateway.project_ws")
 
@@ -102,6 +102,8 @@ class ProjectWSManager:
         feishu = FeishuClient(app_id, app_secret)
 
         async def on_message(msg: FeishuMessage) -> None:
+            structlog.contextvars.clear_contextvars()
+            set_trace_id(generate_trace_id())
             if msg.is_private:
                 if not is_keeper:
                     # Scout-only channel — private messages are not supported.

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mockApi, loginAs } from "./helpers";
+import { mockApi } from "./helpers";
 
 test.describe("Login page", () => {
   test("shows login form", async ({ page }) => {

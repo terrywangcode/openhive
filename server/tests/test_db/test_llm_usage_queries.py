@@ -76,3 +76,15 @@ async def test_get_token_usage_respects_days_window():
     # The query should reference a datetime cutoff approximately 14 days ago.
     # We can't check the exact timestamp, but the project_id should be present.
     assert "p1" in compiled
+
+
+@pytest.mark.asyncio
+async def test_get_token_usage_uses_naive_datetime_cutoff():
+    """llm_usage.created_at is naive in Postgres, so the bound cutoff must be naive too."""
+    session = _make_session([])
+
+    await get_token_usage(session, project_id="p1", days=14)
+
+    stmt = session.execute.call_args[0][0]
+    compiled = stmt.compile()
+    assert compiled.params["created_at_1"].tzinfo is None

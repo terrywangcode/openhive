@@ -13,22 +13,22 @@ export default function ProjectUsagePage() {
   const projectId = params.id as string;
   const [days, setDays] = useState<number>(7);
 
-  const { data: project, isPending: projectPending } = useQuery({
+  const { data: project, isPending: projectPending, error: projectError } = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => projectsApi.get(projectId),
   });
 
-  const { data: dailyUsage, isPending: usagePending } = useQuery({
+  const { data: dailyUsage, isPending: usagePending, error: dailyUsageError } = useQuery({
     queryKey: ["token-usage", projectId, days],
     queryFn: () => projectsApi.getTokenUsage(projectId, days),
   });
 
-  const { data: agentUsage } = useQuery({
+  const { data: agentUsage, error: agentUsageError } = useQuery({
     queryKey: ["token-usage-agents", projectId, days],
     queryFn: () => projectsApi.getAgentTokenUsage(projectId, days),
   });
 
-  const { data: sessionUsage } = useQuery({
+  const { data: sessionUsage, error: sessionUsageError } = useQuery({
     queryKey: ["token-usage-sessions", projectId, days],
     queryFn: () => projectsApi.getSessionTokenUsage(projectId, days),
   });
@@ -41,7 +41,7 @@ export default function ProjectUsagePage() {
     );
   }
 
-  if (!project) {
+  if (projectError || dailyUsageError || agentUsageError || sessionUsageError || !project) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-red-600">Failed to load usage.</div>

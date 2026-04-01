@@ -361,6 +361,7 @@ async def test_project_ws_group_message_routes_to_scout_not_keeper():
 
     from hive.gateway.feishu import FeishuMessage
     from hive.gateway.project_ws import ProjectWSManager
+    from hive.tracing import get_trace_id
 
     captured_on_message: list = []
 
@@ -396,7 +397,7 @@ async def test_project_ws_group_message_routes_to_scout_not_keeper():
     handle_private_calls: list = []
 
     async def _fake_handle_group(**kwargs):
-        handle_group_calls.append(kwargs)
+        handle_group_calls.append((kwargs, get_trace_id()))
 
     async def _fake_handle_private(**kwargs):
         handle_private_calls.append(kwargs)
@@ -409,6 +410,7 @@ async def test_project_ws_group_message_routes_to_scout_not_keeper():
 
     assert len(handle_group_calls) == 1, "Expected _handle_group to be called once"
     assert len(handle_private_calls) == 0, "Expected _handle_private NOT to be called for group msg"
+    assert handle_group_calls[0][1] != ""
 
 
 @_requires_lark
@@ -419,6 +421,7 @@ async def test_project_ws_private_message_routes_to_keeper_not_scout():
 
     from hive.gateway.feishu import FeishuMessage
     from hive.gateway.project_ws import ProjectWSManager
+    from hive.tracing import get_trace_id
 
     captured_on_message: list = []
 
@@ -456,7 +459,7 @@ async def test_project_ws_private_message_routes_to_keeper_not_scout():
         handle_group_calls.append(kwargs)
 
     async def _fake_handle_private(**kwargs):
-        handle_private_calls.append(kwargs)
+        handle_private_calls.append((kwargs, get_trace_id()))
 
     with (
         patch("hive.gateway.project_ws._handle_group", side_effect=_fake_handle_group),
@@ -466,6 +469,7 @@ async def test_project_ws_private_message_routes_to_keeper_not_scout():
 
     assert len(handle_private_calls) == 1, "Expected _handle_private to be called once"
     assert len(handle_group_calls) == 0, "Expected _handle_group NOT to be called for private msg"
+    assert handle_private_calls[0][1] != ""
 
 
 @_requires_lark

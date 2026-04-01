@@ -9,6 +9,8 @@ import pytest
 from hive.db.queries import (
     TokenUsageScopeRow,
     get_agent_token_usage_summary,
+    get_project_token_usage_summary,
+    get_account_token_usage,
     get_session_token_usage_summary,
 )
 
@@ -79,3 +81,50 @@ async def test_session_summary_uses_distinct_session_trace_subquery():
     compiled = str(session.execute.call_args[0][0].compile(compile_kwargs={"literal_binds": True}))
     assert "conversation_messages" in compiled
     assert "trace_id" in compiled
+
+
+@pytest.mark.asyncio
+async def test_agent_summary_uses_naive_datetime_cutoff():
+    session = _make_summary_session([])
+
+    await get_agent_token_usage_summary(session, project_id="proj-test", days=14)
+
+    stmt = session.execute.call_args[0][0]
+    compiled = stmt.compile()
+    assert compiled.params["created_at_1"].tzinfo is None
+
+
+@pytest.mark.asyncio
+async def test_session_summary_uses_naive_datetime_cutoff():
+    session = _make_summary_session([])
+
+    await get_session_token_usage_summary(session, project_id="proj-test", days=14)
+
+    stmt = session.execute.call_args[0][0]
+    compiled = stmt.compile()
+    assert compiled.params["created_at_1"].tzinfo is None
+
+
+@pytest.mark.asyncio
+async def test_project_summary_uses_naive_datetime_cutoff():
+    session = _make_summary_session([])
+
+    await get_project_token_usage_summary(session, project_ids=["proj-test"], days=14)
+
+    stmt = session.execute.call_args[0][0]
+    compiled = stmt.compile()
+    assert compiled.params["created_at_1"].tzinfo is None
+
+
+@pytest.mark.asyncio
+async def test_account_usage_uses_naive_datetime_cutoff():
+    session = AsyncMock()
+    result_mock = MagicMock()
+    result_mock.__iter__ = MagicMock(return_value=iter([]))
+    session.execute = AsyncMock(return_value=result_mock)
+
+    await get_account_token_usage(session, project_ids=["proj-test"], days=14)
+
+    stmt = session.execute.call_args[0][0]
+    compiled = stmt.compile()
+    assert compiled.params["created_at_1"].tzinfo is None

@@ -9,12 +9,12 @@ const DAY_OPTIONS = [7, 14, 30] as const;
 export default function UsageOverviewPage() {
   const [days, setDays] = useState<number>(7);
 
-  const { data: dailyUsage, isPending } = useQuery({
+  const { data: dailyUsage, isPending, error: dailyUsageError } = useQuery({
     queryKey: ["account-token-usage", days],
     queryFn: () => projectsApi.getAccountTokenUsage(days),
   });
 
-  const { data: projectUsage } = useQuery({
+  const { data: projectUsage, error: projectUsageError } = useQuery({
     queryKey: ["account-project-token-usage", days],
     queryFn: () => projectsApi.getAccountProjectTokenUsage(days),
   });
@@ -23,6 +23,14 @@ export default function UsageOverviewPage() {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-gray-500">Loading usage…</div>
+      </div>
+    );
+  }
+
+  if (dailyUsageError || projectUsageError) {
+    return (
+      <div className="flex min-h-64 items-center justify-center">
+        <div className="text-red-600">Failed to load usage.</div>
       </div>
     );
   }

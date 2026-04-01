@@ -33,6 +33,16 @@ from hive.db.models import (
 logger = structlog.get_logger("hive.db.queries")
 
 
+def _naive_utc_now() -> datetime:
+    """Return the current UTC time without tzinfo for naive DB timestamp columns."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _token_usage_since(days: int) -> datetime:
+    """Return a naive UTC cutoff matching the llm_usage.created_at column type."""
+    return _naive_utc_now() - timedelta(days=days)
+
+
 async def get_project_by_pm_user(
     session: AsyncSession, user_id: str
 ) -> Project | None:
@@ -494,7 +504,7 @@ async def get_token_usage(
 
     Results are sorted by date ascending, then model name.
     """
-    since = datetime.now(UTC) - timedelta(days=days)
+    since = _token_usage_since(days)
     stmt = (
         select(
             func.date(LlmUsage.created_at).label("date"),
@@ -527,7 +537,7 @@ async def get_agent_token_usage_summary(
     session: AsyncSession, project_id: str, days: int = 7
 ) -> list[TokenUsageScopeRow]:
     """Return token usage aggregated by agent_id and model for a project."""
-    since = datetime.now(UTC) - timedelta(days=days)
+    since = _token_usage_since(days)
     stmt = (
         select(
             LlmUsage.agent_id.label("scope_id"),
@@ -563,7 +573,7 @@ async def get_project_token_usage_summary(
     if not project_ids:
         return []
 
-    since = datetime.now(UTC) - timedelta(days=days)
+    since = _token_usage_since(days)
     stmt = (
         select(
             LlmUsage.project_id.label("scope_id"),
@@ -596,7 +606,7 @@ async def get_session_token_usage_summary(
     session: AsyncSession, project_id: str, days: int = 7
 ) -> list[TokenUsageScopeRow]:
     """Return token usage aggregated by session_id and model for a project."""
-    since = datetime.now(UTC) - timedelta(days=days)
+    since = _token_usage_since(days)
     session_trace_pairs = (
         select(
             ConversationMessage.session_id.label("session_id"),
@@ -645,7 +655,7 @@ async def get_account_token_usage(
     if not project_ids:
         return []
 
-    since = datetime.now(UTC) - timedelta(days=days)
+    since = _token_usage_since(days)
     stmt = (
         select(
             func.date(LlmUsage.created_at).label("date"),
