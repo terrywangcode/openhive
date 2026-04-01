@@ -12,6 +12,7 @@ from typing import Any
 
 import structlog
 
+from hive.agent.memory_search import HybridMemorySearch
 from hive.agent.tools.base import Tool, register_tool
 from hive.db.scoped import ScopedDB
 
@@ -208,3 +209,46 @@ class WriteFeedbackTool(Tool):
         except Exception as exc:
             logger.error("write_feedback.failed", error=str(exc))
             return f"Failed to record feedback: {exc}"
+
+
+@register_tool
+class RecallMemoryTool(Tool):
+    """Search persisted long-term memory for relevant historical context."""
+
+    name = "recall_memory"
+    description = (
+        "Search long-term memory for relevant historical context, including older logs "
+        "and prior project notes. Use this when you need past decisions, context, or "
+        "facts that may not be in the current prompt."
+    )
+
+    def __init__(self, scope, session_factory=None, **kwargs):
+        self.scope = scope
+        self._search = HybridMemorySearch(scope, session_factory=session_factory)
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "What historical memory to search for",
+                },
+                "top_k": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10,
+                    "description": "Maximum number of matching memory chunks to return",
+                    "default": 5,
+                },
+            },
+            "required": ["query"],
+        }
+
+    async def execute(self, query: str, top_k: int = 5, **_: Any) -> str:
+        results = await self._search.search(query, top_k=top_k)
+        if not results:
+            return "No matching long-term memory found."
+        return "\n\n".join(
+            f"[{item.source_file}] {item.chunk_text}" for item in results
+        )

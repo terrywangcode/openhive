@@ -1,0 +1,23 @@
+version: 1
+
+role_whitelist:
+  scout:
+    - run_skill
+    - send_message
+    - write_feedback
+    - recall_memory
+
+arg_safety:
+  checked_tools:
+    - query_data
+    - run_skill
+  forbidden_patterns:
+    - id: destructive_sql
+      pattern: "\\b(DELETE|DROP|UPDATE|ALTER|TRUNCATE)\\b"
+      flags:
+        - IGNORECASE
+      reason_template: "Unsafe SQL keyword '{match}' detected in arguments for '{tool_name}'. Forbidden: DELETE, DROP, UPDATE, ALTER, TRUNCATE."
+
+rate_limit:
+  window_seconds: 10.0
+  max_calls: 3

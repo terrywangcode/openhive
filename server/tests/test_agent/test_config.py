@@ -81,4 +81,4 @@ def test_keeper_tools_list_non_empty():
 
 def test_scout_tools_list():
     cfg = build_scout_config("test_proj", "oc_group_001", _SAMPLE_GROUP_CONFIG)
-    assert set(cfg.tools) == {"run_skill", "send_message", "write_feedback"}
+    assert set(cfg.tools) == {"run_skill", "send_message", "write_feedback", "recall_memory"}

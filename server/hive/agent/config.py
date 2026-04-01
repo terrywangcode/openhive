@@ -131,6 +131,7 @@ def build_keeper_config(project_id: str, project_config: dict) -> AgentConfig:
             "query_data",
             "get_forager_status",
             "notify_pm",
+            "recall_memory",
         ],
         rate_limits=_build_rate_limits(project_config),
     )
@@ -214,7 +215,7 @@ def build_scout_config(
             compact_enabled=False,
         ),
         llm=LLMConfig(),
-        tools=["run_skill", "send_message", "write_feedback"],
+        tools=["run_skill", "send_message", "write_feedback", "recall_memory"],
         skills=installed_skills,
         rate_limits=_build_rate_limits(project_config or {}),
     )

@@ -114,7 +114,7 @@ def test_logout_clears_session(client: httpx.Client):
 @pytest.mark.integration
 @pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
 def test_projects_list_returns_list(admin_client: httpx.Client):
-    resp = admin_client.get("/api/projects/")
+    resp = admin_client.get("/api/projects")
     assert resp.status_code == 200
     assert isinstance(resp.json(), list)
 
@@ -189,7 +189,7 @@ def test_pm_cannot_access_admin_users(client: httpx.Client):
 @pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
 def test_projects_list_schema(admin_client: httpx.Client):
     """Each project in the list has required fields."""
-    resp = admin_client.get("/api/projects/")
+    resp = admin_client.get("/api/projects")
     assert resp.status_code == 200
     for proj in resp.json():
         assert "project_id" in proj

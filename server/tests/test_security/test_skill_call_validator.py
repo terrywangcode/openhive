@@ -23,12 +23,12 @@ def _scope(role: str, agent_id: str = "test_agent") -> AgentScope:
 
 
 def test_scout_allowed_tools_pass():
-    """Scout calling run_skill / send_message / write_feedback → allowed."""
+    """Scout calling allowed tools → allowed."""
     from hive.security.skill_call_validator import SkillCallValidator
 
     v = SkillCallValidator()
     scope = _scope("scout")
-    for tool in ("run_skill", "send_message", "write_feedback"):
+    for tool in ("run_skill", "send_message", "write_feedback", "recall_memory"):
         allowed, reason = v.validate(scope, tool, {})
         assert allowed, f"Expected {tool!r} to be allowed for scout, got: {reason}"
 
@@ -142,7 +142,7 @@ def test_rate_limit_expires_after_window(monkeypatch):
     scope = _scope("keeper", agent_id="keeper:proj_rl4")
 
     fake_now = [0.0]
-    monkeypatch.setattr("hive.security.skill_call_validator.time.monotonic", lambda: fake_now[0])
+    monkeypatch.setattr("hive.security.policy_engine.time.monotonic", lambda: fake_now[0])
 
     # 3 calls at t=0
     for _ in range(3):

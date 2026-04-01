@@ -31,6 +31,11 @@ def upgrade() -> None:
     bind = op.get_bind()
     inspector = sa.inspect(bind)
     existing_tables = inspector.get_table_names()
+    project_columns = {column["name"] for column in inspector.get_columns("projects")}
+    has_project_app_columns = {
+        "feishu_app_id",
+        "feishu_app_secret_enc",
+    }.issubset(project_columns)
 
     if "project_channels" not in existing_tables:
         op.create_table(
@@ -59,24 +64,25 @@ def upgrade() -> None:
 
     # ── 2. Migrate existing per-project Feishu credentials ────────────────
     # Only migrate rows that don't already exist in project_channels (idempotent).
-    op.execute(
-        """
-        INSERT INTO project_channels (id, project_id, feishu_app_id, feishu_app_secret_enc, label)
-        SELECT
-            gen_random_uuid()::text AS id,
-            p.id AS project_id,
-            p.feishu_app_id,
-            p.feishu_app_secret_enc,
-            'Default'
-        FROM projects p
-        WHERE p.feishu_app_id IS NOT NULL
-          AND p.feishu_app_secret_enc IS NOT NULL
-          AND NOT EXISTS (
-              SELECT 1 FROM project_channels pc
-              WHERE pc.project_id = p.id AND pc.feishu_app_id = p.feishu_app_id
-          )
-        """
-    )
+    if has_project_app_columns:
+        op.execute(
+            """
+            INSERT INTO project_channels (id, project_id, feishu_app_id, feishu_app_secret_enc, label)
+            SELECT
+                gen_random_uuid()::text AS id,
+                p.id AS project_id,
+                p.feishu_app_id,
+                p.feishu_app_secret_enc,
+                'Default'
+            FROM projects p
+            WHERE p.feishu_app_id IS NOT NULL
+              AND p.feishu_app_secret_enc IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM project_channels pc
+                  WHERE pc.project_id = p.id AND pc.feishu_app_id = p.feishu_app_id
+              )
+            """
+        )
 
     # ── 3. Add groups.chat_id — copy from current groups.id ───────────────
     op.add_column("groups", sa.Column("chat_id", sa.String(128), nullable=True))
@@ -130,8 +136,10 @@ def upgrade() -> None:
     )
 
     # ── 8. Drop deprecated columns from projects ──────────────────────────
-    op.drop_column("projects", "feishu_app_id")
-    op.drop_column("projects", "feishu_app_secret_enc")
+    if "feishu_app_id" in project_columns:
+        op.drop_column("projects", "feishu_app_id")
+    if "feishu_app_secret_enc" in project_columns:
+        op.drop_column("projects", "feishu_app_secret_enc")
 
 
 def downgrade() -> None:

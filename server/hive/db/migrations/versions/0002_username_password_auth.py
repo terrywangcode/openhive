@@ -41,9 +41,39 @@ def upgrade() -> None:
     op.alter_column("platform_authorized_users", "username", nullable=False)
     op.alter_column("platform_authorized_users", "password_hash", nullable=False)
 
-    # Add unique constraint on username, drop old feishu_user_id constraint
+    # Add unique constraint on username, drop any legacy feishu_user_id unique constraint
     op.create_unique_constraint("uq_auth_users_username", "platform_authorized_users", ["username"])
-    op.drop_constraint("uq_auth_users_feishu_id", "platform_authorized_users", type_="unique")
+    op.execute(
+        """
+        DO $$
+        DECLARE
+            old_constraint_name text;
+        BEGIN
+            SELECT con.conname
+            INTO old_constraint_name
+            FROM pg_constraint con
+            JOIN pg_class rel ON rel.oid = con.conrelid
+            JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+            JOIN pg_attribute attr
+              ON attr.attrelid = rel.oid
+             AND attr.attnum = ANY(con.conkey)
+            WHERE rel.relname = 'platform_authorized_users'
+              AND nsp.nspname = current_schema()
+              AND con.contype = 'u'
+              AND array_length(con.conkey, 1) = 1
+              AND attr.attname = 'feishu_user_id'
+            LIMIT 1;
+
+            IF old_constraint_name IS NOT NULL THEN
+                EXECUTE format(
+                    'ALTER TABLE platform_authorized_users DROP CONSTRAINT %I',
+                    old_constraint_name
+                );
+            END IF;
+        END
+        $$;
+        """
+    )
 
     # Make feishu_user_id nullable (it's now optional — for bot binding only)
     op.alter_column("platform_authorized_users", "feishu_user_id", nullable=True)

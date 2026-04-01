@@ -9,7 +9,8 @@ from __future__ import annotations
 from typing import Any
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy import delete as sql_delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hive.agent.scope import AgentScope
@@ -22,6 +23,7 @@ from hive.db.models import (
     Group,
     InviteCode,
     LlmUsage,
+    MemoryChunk,
     PlatformAuthorizedUser,
     Project,
     ScoutTask,
@@ -41,12 +43,13 @@ _TABLE_MAP: dict[str, Any] = {
     "agent_metrics": AgentMetric,
     "agent_checkpoints": AgentCheckpoint,
     "llm_usage": LlmUsage,
+    "memory_chunks": MemoryChunk,
     "platform_authorized_users": PlatformAuthorizedUser,
     "invite_codes": InviteCode,
 }
 
 # Tables that are scoped by project_id
-_PROJECT_SCOPED = {"agents", "groups", "scout_tasks", "feedback_queue", "agent_changes", "llm_usage"}
+_PROJECT_SCOPED = {"agents", "groups", "scout_tasks", "feedback_queue", "agent_changes", "llm_usage", "memory_chunks"}
 
 # Tables that are additionally scoped by group_id (Scout-level isolation)
 _GROUP_SCOPED = {"scout_tasks", "feedback_queue"}
@@ -215,6 +218,145 @@ class ScopedDB:
             result = await session.execute(stmt)
             row = result.scalars().first()
             return row.__dict__ if row else None
+
+    async def replace_memory_chunks(
+        self,
+        *,
+        agent_id: str,
+        source_file: str,
+        chunks: list[dict],
+    ) -> None:
+        if self._session_factory is None:
+            raise RuntimeError(
+                "ScopedDB has no session_factory. "
+                "Wire it via the application startup (hive.main)."
+            )
+        async with self._get_session() as session:
+            await session.execute(
+                sql_delete(MemoryChunk).where(
+                    MemoryChunk.project_id == self.scope.project_id,
+                    MemoryChunk.agent_id == agent_id,
+                    MemoryChunk.source_file == source_file,
+                )
+            )
+            for chunk in chunks:
+                session.add(MemoryChunk(project_id=self.scope.project_id, **chunk))
+            await session.commit()
+
+    async def delete_memory_chunks_not_in_sources(
+        self,
+        *,
+        agent_id: str,
+        keep_sources: list[str],
+    ) -> None:
+        if self._session_factory is None:
+            raise RuntimeError(
+                "ScopedDB has no session_factory. "
+                "Wire it via the application startup (hive.main)."
+            )
+        async with self._get_session() as session:
+            stmt = sql_delete(MemoryChunk).where(
+                MemoryChunk.project_id == self.scope.project_id,
+                MemoryChunk.agent_id == agent_id,
+            )
+            if keep_sources:
+                stmt = stmt.where(MemoryChunk.source_file.not_in(keep_sources))
+            await session.execute(stmt)
+            await session.commit()
+
+    async def fetch_memory_chunks(self, agent_id: str) -> list[dict]:
+        stmt = (
+            select(MemoryChunk)
+            .where(
+                MemoryChunk.project_id == self.scope.project_id,
+                MemoryChunk.agent_id == agent_id,
+            )
+            .order_by(MemoryChunk.source_file, MemoryChunk.chunk_index)
+        )
+        async with self._get_session() as session:
+            result = await session.execute(stmt)
+            return [row.__dict__ for row in result.scalars().all()]
+
+    async def hybrid_search_memory_chunks(
+        self,
+        *,
+        agent_id: str,
+        query: str,
+        embedding: list[float],
+        top_k: int,
+    ) -> list[dict]:
+        if self._session_factory is None:
+            raise RuntimeError(
+                "ScopedDB has no session_factory. "
+                "Wire it via the application startup (hive.main)."
+            )
+        embedding_literal = "[" + ",".join(str(float(item)) for item in embedding) + "]"
+        vector_stmt = text(
+            """
+            SELECT source_file, chunk_text, 1 - (embedding <=> CAST(:embedding AS vector)) AS score
+            FROM memory_chunks
+            WHERE project_id = :project_id AND agent_id = :agent_id
+            ORDER BY embedding <=> CAST(:embedding AS vector)
+            LIMIT :limit
+            """
+        )
+        bm25_stmt = text(
+            """
+            SELECT source_file, chunk_text, ts_rank(tsv, plainto_tsquery('simple', :query)) AS score
+            FROM memory_chunks
+            WHERE project_id = :project_id
+              AND agent_id = :agent_id
+              AND tsv @@ plainto_tsquery('simple', :query)
+            ORDER BY score DESC
+            LIMIT :limit
+            """
+        )
+        async with self._get_session() as session:
+            vector_rows = (
+                await session.execute(
+                    vector_stmt,
+                    {
+                        "project_id": self.scope.project_id,
+                        "agent_id": agent_id,
+                        "embedding": embedding_literal,
+                        "limit": top_k * 4,
+                    },
+                )
+            ).mappings().all()
+            bm25_rows = (
+                await session.execute(
+                    bm25_stmt,
+                    {
+                        "project_id": self.scope.project_id,
+                        "agent_id": agent_id,
+                        "query": query,
+                        "limit": top_k * 4,
+                    },
+                )
+            ).mappings().all()
+
+        merged: dict[tuple[str, str], dict] = {}
+        for row in vector_rows:
+            key = (row["source_file"], row["chunk_text"])
+            merged[key] = {
+                "source_file": row["source_file"],
+                "chunk_text": row["chunk_text"],
+                "vector_score": float(row["score"] or 0.0),
+                "bm25_score": 0.0,
+            }
+        for row in bm25_rows:
+            key = (row["source_file"], row["chunk_text"])
+            item = merged.setdefault(
+                key,
+                {
+                    "source_file": row["source_file"],
+                    "chunk_text": row["chunk_text"],
+                    "vector_score": 0.0,
+                    "bm25_score": 0.0,
+                },
+            )
+            item["bm25_score"] = float(row["score"] or 0.0)
+        return list(merged.values())
 
     # ----------------------------------------------------------------
     # Scope enforcement

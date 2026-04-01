@@ -6,10 +6,13 @@ values are defined by Plugin/Skill layers.
 """
 
 
+import json
+
 from sqlalchemy import (
     BigInteger,
     Boolean,
     Column,
+    Computed,
     DateTime,
     ForeignKey,
     Index,
@@ -20,6 +23,49 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.sql import func
+from sqlalchemy.types import UserDefinedType
+
+
+class VectorType(UserDefinedType):
+    cache_ok = True
+
+    def __init__(self, dimensions: int) -> None:
+        self.dimensions = dimensions
+
+    def get_col_spec(self, **_) -> str:
+        return f"vector({self.dimensions})"
+
+    def bind_processor(self, dialect):
+        def process(value):
+            if value is None:
+                return None
+            return "[" + ",".join(str(float(item)) for item in value) + "]"
+
+        return process
+
+    def result_processor(self, dialect, coltype):
+        def process(value):
+            if value is None:
+                return None
+            if isinstance(value, list):
+                return value
+            stripped = str(value).strip()
+            if not stripped:
+                return []
+            if stripped[0] == "[" and stripped[-1] == "]":
+                stripped = stripped[1:-1]
+            if not stripped:
+                return []
+            return [float(item) for item in stripped.split(",")]
+
+        return process
+
+
+class TSVectorType(UserDefinedType):
+    cache_ok = True
+
+    def get_col_spec(self, **_) -> str:
+        return "tsvector"
 
 
 class Base(DeclarativeBase):
@@ -283,6 +329,31 @@ class LlmUsage(Base):
     __table_args__ = (
         Index("idx_llm_usage_project_created", "project_id", "created_at"),
         Index("idx_llm_usage_agent", "agent_id", "created_at"),
+    )
+
+
+class MemoryChunk(Base):
+    __tablename__ = "memory_chunks"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    source_file = Column(Text, nullable=False)
+    chunk_text = Column(Text, nullable=False)
+    chunk_index = Column(BigInteger, nullable=False)
+    content_hash = Column(String(64), nullable=False)
+    embedding = Column(VectorType(1536), nullable=False)
+    tsv = Column(
+        TSVectorType(),
+        Computed("to_tsvector('simple', chunk_text)", persisted=True),
+        nullable=True,
+    )
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("agent_id", "source_file", "chunk_index", name="uq_memory_chunks_agent_source_idx"),
+        Index("idx_memory_chunks_project_agent", "project_id", "agent_id"),
     )
 
 

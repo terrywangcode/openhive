@@ -58,3 +58,20 @@ def test_agent_change_project_id_is_nullable():
         "agent_changes.project_id must be nullable for platform-level audit events. "
         "Make it nullable and create migration 0006."
     )
+
+
+def test_memory_chunk_tsv_is_server_generated():
+    """memory_chunks.tsv must be a generated column for live PG inserts.
+
+    The Phase 2 hybrid-memory path relies on PostgreSQL maintaining the tsvector
+    from chunk_text, so the ORM model must declare the computed column instead of
+    treating it as a normal writable field.
+    """
+    from hive.db.models import MemoryChunk
+
+    col = _col(MemoryChunk, "tsv")
+    assert col is not None, "MemoryChunk is missing the 'tsv' column"
+    assert col.computed is not None, (
+        "memory_chunks.tsv must be declared as a computed/generated column so "
+        "SQLAlchemy matches the live PostgreSQL schema."
+    )
