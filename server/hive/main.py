@@ -38,6 +38,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from hive.agent.config import build_keeper_config, build_queen_config, build_scout_config
 from hive.config import get_settings, load_group_config, load_project_config
 from hive.db import queries
+from hive.db.migration_runner import run_pending_migrations
 from hive.db.models import Base, PlatformAuthorizedUser
 from hive.errors import NotFoundError
 from hive.forager.manager import ForagerManager
@@ -219,9 +220,10 @@ async def _lifespan(app: FastAPI):
     _configure_logging()
     settings = get_settings()
 
-    # Database — create tables if missing (migrations handle schema changes)
+    # Database — apply pending Alembic migrations, then create any missing tables.
     engine = create_async_engine(settings.database_url, echo=False)
     try:
+        run_pending_migrations(settings.database_url)
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
         session_factory = async_sessionmaker(
