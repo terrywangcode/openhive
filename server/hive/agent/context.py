@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import structlog
@@ -20,13 +21,26 @@ logger = structlog.get_logger("hive.agent.context")
 SAFETY_MARGIN: float = 1.2
 
 
+@dataclass(slots=True)
+class ContextLayers:
+    protected: list[dict]
+    recent_dialogue: list[dict]
+    recent_tool_results: list[dict]
+
+
 class ContextManager:
     """Manages context window usage for an agent's message list.
 
     Strategy (referencing pi-mono transformContext):
     - Layer 1 (prevent): ``fit_messages()`` trims before every LLM call.
-    - Layer 2 (compress): ``compact_if_needed()`` summarises mid-loop when usage > threshold.
+    - Layer 2 (compress): ``compact_if_needed()`` summarises old dialogue and compacts
+      old tool history separately when usage > threshold.
     - Layer 3 (fallback): caller detects overflow error and retries with only the last 2 messages.
+
+    The layered policy is deliberate:
+    - recent dialogue has higher retention priority than older tool output
+    - old tool results are treated as a different compaction target from conversation
+    - durable memory extraction and session scratch memory operate outside this class
     """
 
     def __init__(self, llm_client: LLMClient):
@@ -61,16 +75,26 @@ class ContextManager:
             return messages[-1:]
 
         history = messages[:-4]
-        fitted_history: list[dict] = []
-        used = 0
-        for msg in reversed(history):
-            msg_tokens = self.llm.count_tokens([msg])
-            if used + msg_tokens > remaining:
-                break
-            fitted_history.insert(0, msg)
-            used += msg_tokens
+        dialogue_history = [msg for msg in history if msg.get("role") != "tool"]
+        tool_history = [msg for msg in history if msg.get("role") == "tool"]
 
-        return fitted_history + protected
+        recent_dialogue, used_dialogue = self._take_recent_messages(dialogue_history, remaining)
+        remaining_after_dialogue = remaining - used_dialogue
+        recent_tool_results, used_tools = self._take_recent_messages(
+            tool_history,
+            remaining_after_dialogue,
+        )
+
+        layered = self._merge_layers(
+            history,
+            ContextLayers(
+                protected=protected,
+                recent_dialogue=recent_dialogue,
+                recent_tool_results=recent_tool_results,
+            ),
+        )
+
+        return layered + protected
 
     async def compact_if_needed(
         self,
@@ -102,6 +126,8 @@ class ContextManager:
         split_point = max(int(len(messages) * 0.6), 2)
         old_messages = messages[:split_point]
         recent_messages = messages[split_point:]
+        old_dialogue = [msg for msg in old_messages if msg.get("role") != "tool"]
+        old_tool_results = [msg for msg in old_messages if msg.get("role") == "tool"]
 
         logger.info(
             "context.compact_triggered",
@@ -116,14 +142,29 @@ class ContextManager:
             await self._memory_flush(messages, memory_system)
             self._flush_done_for_current_compaction = True
 
+        summary_messages: list[dict] = []
         async with span("context.compact"):
-            summary = await self._summarize(old_messages)
+            if old_dialogue:
+                summary = await self._summarize(old_dialogue)
+                summary_messages.extend(
+                    [
+                        {"role": "user", "content": f"[Conversation history summary]\n{summary}"},
+                        {
+                            "role": "assistant",
+                            "content": "Understood, I have reviewed the prior conversation.",
+                        },
+                    ]
+                )
+        if old_tool_results:
+            summary_messages.append(
+                {
+                    "role": "user",
+                    "content": self._compact_tool_history(old_tool_results),
+                }
+            )
         # _flush_done_for_current_compaction stays True until ratio drops below threshold
 
-        return [
-            {"role": "user", "content": f"[Conversation history summary]\n{summary}"},
-            {"role": "assistant", "content": "Understood, I have reviewed the prior conversation."},
-        ] + recent_messages
+        return summary_messages + recent_messages
 
     async def _memory_flush(self, messages: list[dict], memory_system) -> None:
         """Extract durable facts from messages and append to today's memory log.
@@ -202,6 +243,37 @@ class ContextManager:
             ]
         )
         return resp.text
+
+    def _compact_tool_history(self, messages: list[dict]) -> str:
+        """Return a deterministic summary of older tool activity."""
+        lines = [f"[Earlier tool activity]\n- {len(messages)} older tool result(s) omitted from full history."]
+        for msg in messages[-5:]:
+            tool_use_id = msg.get("tool_use_id", "unknown")
+            content = str(msg.get("content", "")).replace("\n", " ")[:160]
+            lines.append(f"- tool_use_id={tool_use_id}: {content}")
+        return "\n".join(lines)
+
+    def _take_recent_messages(
+        self,
+        messages: list[dict],
+        budget: int,
+    ) -> tuple[list[dict], int]:
+        if budget <= 0:
+            return [], 0
+
+        fitted: list[dict] = []
+        used = 0
+        for msg in reversed(messages):
+            msg_tokens = self.llm.count_tokens([msg])
+            if used + msg_tokens > budget:
+                continue
+            fitted.insert(0, msg)
+            used += msg_tokens
+        return fitted, used
+
+    def _merge_layers(self, history: list[dict], layers: ContextLayers) -> list[dict]:
+        selected_ids = {id(msg) for msg in layers.recent_dialogue + layers.recent_tool_results}
+        return [msg for msg in history if id(msg) in selected_ids]
 
     def estimate_usage_ratio(self, system_prompt: str, messages: list[dict]) -> float:
         """Return current token usage as a fraction of the allowed input budget."""
