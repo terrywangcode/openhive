@@ -125,6 +125,12 @@ export default function ProjectDetailPage() {
               🧵 Sessions
             </Link>
             <Link
+              href={`/projects/${projectId}/runs`}
+              className="text-sm text-gray-500 hover:text-gray-700 border border-gray-300 rounded-md px-3 py-1.5 hover:bg-gray-50 transition-colors"
+            >
+              🔎 Runs
+            </Link>
+            <Link
               href={`/projects/${projectId}/prompts`}
               className="text-sm text-gray-500 hover:text-gray-700 border border-gray-300 rounded-md px-3 py-1.5 hover:bg-gray-50 transition-colors"
             >
