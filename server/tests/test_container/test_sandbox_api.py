@@ -164,7 +164,7 @@ def test_get_dev_task_returns_task_with_latest_event():
     session = AsyncMock()
     session.commit = AsyncMock()
     task = _task_row()
-    completed_event = _event_row(id=3, event_type="completed", payload={"status": "completed"})
+    completed_event = _event_row(id=3, event_type="awaiting_approval", payload={"status": "awaiting_approval"})
     task_runtime = AsyncMock()
     task_runtime.start_task = AsyncMock()
     task_runtime.poll_task = AsyncMock(
@@ -207,8 +207,8 @@ def test_get_dev_task_returns_task_with_latest_event():
     assert resp.status_code == 200
     body = resp.json()
     assert body["id"] == "task_1"
-    assert body["status"] == "completed"
-    assert body["latest_event"]["event_type"] == "completed"
+    assert body["status"] == "awaiting_approval"
+    assert body["latest_event"]["event_type"] == "awaiting_approval"
     assert body["result_summary"] == "Done"
     assert body["patch_manifest"]["patch_path"] == "/sandbox/tasks/task_1/artifacts/changes.patch"
     assert body["patch_manifest"]["changed_files"] == ["server/skills/demo/file.py"]
@@ -252,6 +252,92 @@ def test_post_dev_task_handles_backend_start_failure_cleanly():
     assert body["status"] == "failed"
     assert body["latest_event"]["event_type"] == "failed"
     assert body["result_summary"] == "Sandbox task failed to start."
+
+
+def test_apply_dev_task_patch_applies_waiting_patch():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(
+        status="awaiting_approval",
+        workspace_path="/sandbox/tasks/task_1/repo",
+        patch_manifest={
+            "patch_path": "/sandbox/tasks/task_1/artifacts/changes.patch",
+            "changed_files": ["server/skills/demo/file.py"],
+        },
+    )
+    applied_event = _event_row(id=4, event_type="applied", payload={"status": "applied"})
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(return_value=applied_event)),
+        patch("hive.container.sandbox_api._apply_patch_to_workspace") as apply_patch,
+    ):
+        client = _client(session)
+        resp = client.post(
+            "/dev-tasks/task_1/approval",
+            headers={"X-Project-Id": "proj_1"},
+            json={"approved": True, "approved_by": "keeper:proj_1", "comment": "Ship it"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "applied"
+    assert body["latest_event"]["event_type"] == "applied"
+    apply_patch.assert_called_once_with(
+        workspace_path="/sandbox/tasks/task_1/repo",
+        patch_path="/sandbox/tasks/task_1/artifacts/changes.patch",
+    )
+    session.commit.assert_awaited_once()
+
+
+def test_apply_dev_task_patch_rejects_without_applying():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(
+        status="awaiting_approval",
+        workspace_path="/sandbox/tasks/task_1/repo",
+        patch_manifest={"patch_path": "/sandbox/tasks/task_1/artifacts/changes.patch"},
+    )
+    rejected_event = _event_row(id=5, event_type="rejected", payload={"status": "rejected"})
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(return_value=rejected_event)),
+        patch("hive.container.sandbox_api._apply_patch_to_workspace") as apply_patch,
+    ):
+        client = _client(session)
+        resp = client.post(
+            "/dev-tasks/task_1/approval",
+            headers={"X-Project-Id": "proj_1"},
+            json={"approved": False, "approved_by": "keeper:proj_1", "comment": "Needs another pass"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "rejected"
+    assert body["latest_event"]["event_type"] == "rejected"
+    apply_patch.assert_not_called()
+
+
+def test_apply_dev_task_patch_prevents_double_apply():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(
+        status="applied",
+        workspace_path="/sandbox/tasks/task_1/repo",
+        patch_manifest={"patch_path": "/sandbox/tasks/task_1/artifacts/changes.patch"},
+    )
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session)
+        resp = client.post(
+            "/dev-tasks/task_1/approval",
+            headers={"X-Project-Id": "proj_1"},
+            json={"approved": True, "approved_by": "keeper:proj_1"},
+        )
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Dev task is not awaiting approval"
 
 
 def test_get_dev_task_rejects_cross_project_access():

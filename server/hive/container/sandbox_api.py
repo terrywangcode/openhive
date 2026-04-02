@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, status
@@ -71,6 +73,14 @@ class DevTaskInfo(BaseModel):
     latest_event: DevTaskEventInfo | None = None
 
 
+class DevTaskApprovalRequest(BaseModel):
+    """Typed payload for approving or rejecting one dev task patch."""
+
+    approved: bool
+    approved_by: str = Field(min_length=1, max_length=128)
+    comment: str | None = Field(default=None, max_length=1000)
+
+
 router = APIRouter(tags=["sandbox-dev-tasks"], redirect_slashes=False)
 
 
@@ -128,6 +138,10 @@ def _default_workspace_repo_path(task_id: str) -> str:
     return f"/sandbox/tasks/{task_id}/repo"
 
 
+def _naive_utc_now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
 def _artifact_payload(artifacts: list[BackendArtifact]) -> list[dict[str, object]]:
     return [
         {
@@ -149,6 +163,12 @@ def _apply_runtime_status(task: object, runtime_status: BackendStatus) -> None:
             task.finished_at = runtime_status.updated_at
         if runtime_status.summary:
             task.result_summary = runtime_status.summary
+
+
+def _task_patch_path(task: object) -> str | None:
+    manifest = task.patch_manifest if isinstance(task.patch_manifest, dict) else {}
+    patch_path = manifest.get("patch_path")
+    return patch_path if isinstance(patch_path, str) and patch_path else None
 
 
 async def _persist_runtime_artifacts(
@@ -181,6 +201,46 @@ async def _persist_runtime_artifacts(
             "summary": test_summary_artifact.summary,
             "metadata": test_summary_artifact.metadata,
         }
+
+
+async def _finalize_runtime_status(
+    task: object,
+    runtime_status: BackendStatus,
+    task_runtime: SandboxTaskRuntime,
+) -> str:
+    _apply_runtime_status(task, runtime_status)
+    if runtime_status.state not in {"completed", "failed", "cancelled"}:
+        return runtime_status.state
+
+    await _persist_runtime_artifacts(task, task_runtime)
+    if runtime_status.state == "completed" and _task_patch_path(task):
+        task.status = "awaiting_approval"
+        return "awaiting_approval"
+    return runtime_status.state
+
+
+def _apply_patch_to_workspace(*, workspace_path: str, patch_path: str) -> None:
+    repo_path = Path(workspace_path).resolve()
+    patch_file = Path(patch_path).resolve()
+    if not patch_file.exists():
+        raise FileNotFoundError(f"Patch artifact {patch_path!r} does not exist.")
+    if not repo_path.exists():
+        raise FileNotFoundError(f"Workspace path {workspace_path!r} does not exist.")
+
+    subprocess.run(
+        ["git", "apply", "--check", str(patch_file)],
+        cwd=repo_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    subprocess.run(
+        ["git", "apply", str(patch_file)],
+        cwd=repo_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
 
 
 @router.post(
@@ -246,21 +306,23 @@ async def post_dev_task(
             error=str(exc),
         )
 
-    _apply_runtime_status(task, runtime_status)
+    event_type = runtime_status.state
     if runtime_status.state != "queued":
+        event_type = await _finalize_runtime_status(task, runtime_status, task_runtime)
         event = await create_dev_task_event(
             session,
             task_id=task.id,
             project_id=request.project_id,
-            event_type=runtime_status.state,
+            event_type=event_type,
             payload={
-                "status": runtime_status.state,
+                "status": event_type,
+                "backend_state": runtime_status.state,
                 "summary": runtime_status.summary,
                 "error": runtime_status.error,
             },
         )
-    if runtime_status.state in {"completed", "failed", "cancelled"}:
-        await _persist_runtime_artifacts(task, task_runtime)
+    else:
+        task.status = "queued"
     await session.commit()
     return _serialize_task(task, event)
 
@@ -277,27 +339,80 @@ async def fetch_dev_task(
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
 
-    runtime_status = await task_runtime.poll_task(task_id)
+    runtime_status = None
+    if task.status in {"queued", "running"}:
+        runtime_status = await task_runtime.poll_task(task_id)
     if runtime_status is not None and runtime_status.state != task.status:
-        _apply_runtime_status(task, runtime_status)
+        event_type = await _finalize_runtime_status(task, runtime_status, task_runtime)
         latest_event = await create_dev_task_event(
             session,
             task_id=task_id,
             project_id=project_scope,
-            event_type=runtime_status.state,
+            event_type=event_type,
             payload={
-                "status": runtime_status.state,
+                "status": event_type,
+                "backend_state": runtime_status.state,
                 "summary": runtime_status.summary,
                 "error": runtime_status.error,
             },
         )
-        if runtime_status.state in {"completed", "failed", "cancelled"}:
-            await _persist_runtime_artifacts(task, task_runtime)
         await session.commit()
     else:
         events = await list_dev_task_events(session, project_id=project_scope, task_id=task_id)
         latest_event = events[-1] if events else None
     return _serialize_task(task, latest_event)
+
+
+@router.post("/dev-tasks/{task_id}/approval", response_model=DevTaskInfo)
+async def apply_dev_task_patch(
+    task_id: str,
+    request: DevTaskApprovalRequest,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+) -> DevTaskInfo:
+    """Approve or reject one completed dev task patch."""
+    task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Dev task not found")
+    if task.status != "awaiting_approval":
+        raise HTTPException(status_code=409, detail="Dev task is not awaiting approval")
+
+    patch_path = _task_patch_path(task)
+    if request.approved:
+        if not patch_path:
+            raise HTTPException(status_code=409, detail="Dev task does not have an approvable patch")
+        if not task.workspace_path:
+            raise HTTPException(status_code=409, detail="Dev task workspace is unavailable")
+        try:
+            _apply_patch_to_workspace(workspace_path=str(task.workspace_path), patch_path=patch_path)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except subprocess.CalledProcessError as exc:
+            raise HTTPException(status_code=409, detail=(exc.stderr or exc.stdout or str(exc))[:300]) from exc
+        task.status = "applied"
+        event_type = "applied"
+    else:
+        task.status = "rejected"
+        event_type = "rejected"
+
+    if task.finished_at is None:
+        task.finished_at = _naive_utc_now()
+
+    event = await create_dev_task_event(
+        session,
+        task_id=task_id,
+        project_id=project_scope,
+        event_type=event_type,
+        payload={
+            "status": event_type,
+            "approved": request.approved,
+            "approved_by": request.approved_by,
+            "comment": request.comment,
+            "patch_path": patch_path,
+        },
+    )
+    await session.commit()
+    return _serialize_task(task, event)
 
 
 def create_app(*, session_factory, task_runtime: SandboxTaskRuntime | None = None) -> FastAPI:

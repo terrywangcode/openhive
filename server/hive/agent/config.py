@@ -125,6 +125,7 @@ def build_keeper_config(project_id: str, project_config: dict) -> AgentConfig:
         tools=[
             "start_dev_task",
             "get_dev_task_status",
+            "apply_dev_task_patch",
             "create_scout",
             "deploy_forager",
             "install_skill",

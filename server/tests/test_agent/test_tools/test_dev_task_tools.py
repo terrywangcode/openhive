@@ -9,7 +9,7 @@ import pytest
 
 from hive.agent.config import build_keeper_config
 from hive.agent.scope import AgentScope
-from hive.agent.tools.keeper_tools import GetDevTaskStatusTool, StartDevTaskTool
+from hive.agent.tools.keeper_tools import ApplyDevTaskPatchTool, GetDevTaskStatusTool, StartDevTaskTool
 from hive.agent.tools.registry import ToolRegistry
 from hive.security.skill_call_validator import SkillCallValidator
 
@@ -91,18 +91,78 @@ async def test_get_dev_task_status_fetches_from_sandbox():
     assert "running" in result
 
 
+@pytest.mark.asyncio
+async def test_get_dev_task_status_includes_review_summary():
+    tool = GetDevTaskStatusTool(scope=_scope())
+    response = _mock_response(
+        {
+            "id": "task_1",
+            "status": "awaiting_approval",
+            "backend": "codex",
+            "task_type": "modify_skill",
+            "latest_event": {"event_type": "awaiting_approval"},
+            "patch_manifest": {
+                "patch_path": "/sandbox/tasks/task_1/artifacts/changes.patch",
+                "changed_files": ["server/skills/demo/file.py"],
+            },
+            "test_summary": {"summary": "pytest -q passed"},
+        }
+    )
+    client = AsyncMock()
+    client.get = AsyncMock(return_value=response)
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = None
+
+    with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=client):
+        result = await tool.execute(task_id="task_1")
+
+    assert "awaiting_approval" in result
+    assert "server/skills/demo/file.py" in result
+    assert "pytest -q passed" in result
+
+
+@pytest.mark.asyncio
+async def test_apply_dev_task_patch_posts_approval_decision():
+    tool = ApplyDevTaskPatchTool(scope=_scope())
+    response = _mock_response(
+        {
+            "id": "task_1",
+            "status": "applied",
+            "backend": "codex",
+            "task_type": "modify_skill",
+            "latest_event": {"event_type": "applied"},
+            "patch_manifest": {
+                "patch_path": "/sandbox/tasks/task_1/artifacts/changes.patch",
+                "changed_files": ["server/skills/demo/file.py"],
+            },
+        }
+    )
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = None
+
+    with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=client):
+        result = await tool.execute(task_id="task_1", approved=True, comment="PM approved")
+
+    client.post.assert_awaited_once()
+    assert "applied" in result
+    assert "server/skills/demo/file.py" in result
+
+
 def test_build_keeper_config_includes_dev_task_tools():
     cfg = build_keeper_config("proj_dev", {"project": {"name": "Proj Dev"}})
 
     assert "start_dev_task" in cfg.tools
     assert "get_dev_task_status" in cfg.tools
+    assert "apply_dev_task_patch" in cfg.tools
 
 
 def test_skill_call_validator_blocks_scout_dev_task_tools():
     validator = SkillCallValidator()
     scout_scope = AgentScope(project_id="proj_dev", group_id="grp_1", agent_id="scout:proj_dev:grp_1")
 
-    for tool_name in ("start_dev_task", "get_dev_task_status"):
+    for tool_name in ("start_dev_task", "get_dev_task_status", "apply_dev_task_patch"):
         allowed, reason = validator.validate(scout_scope, tool_name, {})
         assert not allowed
         assert "not permitted" in reason.lower() or "whitelist" in reason.lower() or "role" in reason.lower()

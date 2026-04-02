@@ -27,6 +27,7 @@ logger = structlog.get_logger("hive.agent.tools")
 _TOOL_TO_CHANGE_TYPE: dict[str, str] = {
     "start_dev_task": "manual",
     "get_dev_task_status": "manual",
+    "apply_dev_task_patch": "manual",
     "create_scout": "skill_update",
     "install_skill": "skill_update",
     "deploy_forager": "config_update",
@@ -48,6 +49,7 @@ class ToolRegistry:
             "create_scout",
             "start_dev_task",
             "get_dev_task_status",
+            "apply_dev_task_patch",
             "install_skill",
             "deploy_forager",
             "update_config",

@@ -98,6 +98,33 @@ def _format_dev_task_summary(task: dict[str, Any]) -> str:
     )
 
 
+def _format_dev_task_review(task: dict[str, Any]) -> str:
+    """Return PM-facing review details for one dev task payload."""
+    patch_manifest = task.get("patch_manifest")
+    changed_files: list[str] = []
+    if isinstance(patch_manifest, dict):
+        raw_changed_files = patch_manifest.get("changed_files")
+        if isinstance(raw_changed_files, list):
+            changed_files = [str(item) for item in raw_changed_files if isinstance(item, str)]
+
+    test_summary = task.get("test_summary")
+    test_text = "No test summary reported."
+    if isinstance(test_summary, dict):
+        test_text = str(test_summary.get("summary") or "Test summary available.")
+
+    risks: list[str] = []
+    if not changed_files:
+        risks.append("No changed-file summary was reported.")
+    if not isinstance(test_summary, dict):
+        risks.append("Patch review should verify tests manually before approval.")
+    if task.get("status") == "awaiting_approval":
+        risks.append("Patch is not applied yet.")
+
+    changed_files_text = ", ".join(changed_files) if changed_files else "(none reported)"
+    risks_text = "; ".join(risks) if risks else "No additional risks reported."
+    return f" Changed files: {changed_files_text}. Tests: {test_text} Risks: {risks_text}."
+
+
 def _git_commit(repo_dir: Path, message: str) -> str | None:
     """Stage all changes in *repo_dir* and commit. Returns commit hash or None."""
     try:
@@ -117,7 +144,7 @@ def _git_commit(repo_dir: Path, message: str) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# start_dev_task / get_dev_task_status
+# start_dev_task / get_dev_task_status / apply_dev_task_patch
 # ---------------------------------------------------------------------------
 
 
@@ -262,7 +289,71 @@ class GetDevTaskStatusTool(Tool):
             return f"Failed to fetch dev task {task_id}: sandbox unavailable ({exc})."
 
         task = response.json()
-        return _format_dev_task_summary(task)
+        summary = _format_dev_task_summary(task)
+        if task.get("status") in {"awaiting_approval", "applied", "rejected"}:
+            summary += _format_dev_task_review(task)
+        return summary
+
+
+@register_tool
+class ApplyDevTaskPatchTool(Tool):
+    """Approve or reject one sandbox dev-task patch."""
+
+    name = "apply_dev_task_patch"
+    description = (
+        "Approve or reject a sandbox dev task patch after PM review. "
+        "Use approved=true to apply the patch, or approved=false to reject it."
+    )
+
+    def __init__(self, scope, **kwargs):
+        self.scope = scope
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "task_id": {
+                    "type": "string",
+                    "description": "The dev task id awaiting approval.",
+                },
+                "approved": {
+                    "type": "boolean",
+                    "description": "Whether to apply the patch (true) or reject it (false).",
+                },
+                "comment": {
+                    "type": "string",
+                    "description": "Optional PM review note recorded in the audit trail.",
+                },
+            },
+            "required": ["task_id", "approved"],
+        }
+
+    async def execute(self, task_id: str, approved: bool, comment: str | None = None, **_: Any) -> str:
+        payload = {
+            "approved": approved,
+            "approved_by": self.scope.agent_id,
+            "comment": comment,
+        }
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.post(
+                    f"{_sandbox_base_url()}/dev-tasks/{task_id}/approval",
+                    headers={"X-Project-Id": self.scope.project_id},
+                    json=payload,
+                )
+                response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            detail = exc.response.text[:200]
+            return (
+                f"Failed to {'apply' if approved else 'reject'} dev task {task_id}: "
+                f"sandbox returned {exc.response.status_code}. {detail}"
+            )
+        except httpx.HTTPError as exc:
+            return f"Failed to update dev task {task_id} approval: sandbox unavailable ({exc})."
+
+        task = response.json()
+        summary = _format_dev_task_summary(task)
+        return summary + _format_dev_task_review(task)
 
 
 # ---------------------------------------------------------------------------
