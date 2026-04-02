@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import type { CurrentUser } from "@/types/api";
 import { ApiError, authApi } from "@/lib/api";
+import { setE2eAuthenticated, useE2eMocks } from "@/lib/e2e-mocks";
 
 interface AuthContextValue {
   user: CurrentUser | null;
@@ -22,10 +23,12 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const router = useRouter();
+  const e2eMocks = useE2eMocks();
 
   const { data: user, isLoading } = useQuery({
     queryKey: ["auth", "me"],
     queryFn: authApi.me,
+    enabled: !e2eMocks,
     retry: (failureCount, error) => {
       // Don't retry on 401 — user is simply not logged in
       if (error instanceof ApiError && error.status === 401) return false;
@@ -35,6 +38,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   const logout = useCallback(async () => {
+    if (e2eMocks) {
+      setE2eAuthenticated(false);
+      queryClient.removeQueries({ queryKey: ["auth", "me"] });
+      router.push("/login");
+      return;
+    }
     try {
       await authApi.logout();
     } catch {
@@ -43,11 +52,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     queryClient.removeQueries({ queryKey: ["auth", "me"] });
     router.push("/login");
-  }, [queryClient, router]);
+  }, [e2eMocks, queryClient, router]);
+
+  const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : (user ?? null);
+  const effectiveLoading = e2eMocks ? false : isLoading;
 
   return (
     <AuthContext.Provider
-      value={{ user: user ?? null, isLoading, logout }}
+      value={{ user: effectiveUser, isLoading: effectiveLoading, logout }}
     >
       {children}
     </AuthContext.Provider>

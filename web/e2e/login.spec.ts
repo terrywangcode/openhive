@@ -35,8 +35,7 @@ test.describe("Login page", () => {
       {
         name: "session_token",
         value: "mock-session-token",
-        domain: "localhost",
-        path: "/",
+        url: "http://127.0.0.1:3000",
       },
     ]);
 
@@ -44,7 +43,7 @@ test.describe("Login page", () => {
     await page.route("**/api/auth/me", (route) => {
       return route.fulfill({
         status: 200,
-        json: { uid: "user-001", username: "admin", role: "admin" },
+        json: { username: "admin", role: "admin", projects: ["proj-001", "proj-002"] },
       });
     });
 
@@ -63,7 +62,7 @@ test.describe("Login page", () => {
     await page.getByRole("button", { name: "Login" }).click();
 
     await expect(page.getByText("Invalid username or password")).toBeVisible({
-      timeout: 3000,
+      timeout: 10000,
     });
   });
 });

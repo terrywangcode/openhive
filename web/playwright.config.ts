@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const NODE_BIN = "/Users/terrywong/.fnm/node-versions/v22.22.0/installation/bin/node";
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
@@ -19,7 +21,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `${process.execPath} node_modules/.bin/next dev --port 3000 --hostname 127.0.0.1`,
+    command: `${NODE_BIN} node_modules/next/dist/bin/next dev --port 3000 --hostname 127.0.0.1`,
     port: 3000,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,

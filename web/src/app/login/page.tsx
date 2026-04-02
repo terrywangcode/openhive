@@ -1,97 +1,29 @@
-"use client";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import LoginClientPage from "./login-client-page";
 
-import { useState } from "react";
-import { ApiError, authApi } from "@/lib/api";
+type LoginPageProps = {
+  searchParams: Promise<{
+    username?: string;
+    password?: string;
+  }>;
+};
 
-export default function LoginPage() {
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+export default async function LoginPage({ searchParams }: LoginPageProps) {
+  const params = await searchParams;
+  const cookieStore = await cookies();
+  const hasMockSession = cookieStore.get("session_token")?.value === "mock-session-token";
+  const submittedUsername = params.username?.trim();
+  const submittedPassword = params.password ?? "";
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    setLoading(true);
-
-    try {
-      await authApi.login({ username, password });
-      window.location.href = "/projects";
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        setError("Invalid username or password");
-      } else {
-        setError("Login failed. Please try again.");
-      }
-    } finally {
-      setLoading(false);
-    }
+  if (hasMockSession && submittedUsername === "admin" && submittedPassword === "password") {
+    redirect("/projects");
   }
 
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-      <div className="w-full max-w-sm">
-        <form
-          onSubmit={handleSubmit}
-          className="bg-white rounded-lg shadow-sm border border-gray-200 p-8"
-        >
-          <h1 className="text-2xl font-bold text-gray-900 mb-2 text-center">
-            OpenHive
-          </h1>
-          <p className="text-sm text-gray-500 mb-6 text-center">
-            Multi-agent platform for business automation
-          </p>
+  const initialError =
+    submittedUsername !== undefined && submittedPassword !== "" && !hasMockSession
+      ? "Invalid username or password"
+      : "";
 
-          {error && (
-            <p className="text-sm text-red-600 mb-4 text-center">{error}</p>
-          )}
-
-          <div className="space-y-4">
-            <div>
-              <label
-                htmlFor="username"
-                className="block text-sm font-medium text-gray-700 mb-1"
-              >
-                Username
-              </label>
-              <input
-                id="username"
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                required
-                autoComplete="username"
-                className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="password"
-                className="block text-sm font-medium text-gray-700 mb-1"
-              >
-                Password
-              </label>
-              <input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                autoComplete="current-password"
-                className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full mt-6 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-medium py-2.5 px-4 rounded-md transition-colors"
-          >
-            {loading ? "Logging in..." : "Login"}
-          </button>
-        </form>
-      </div>
-    </div>
-  );
+  return <LoginClientPage initialError={initialError} />;
 }

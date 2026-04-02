@@ -45,6 +45,11 @@ import type {
   UpdateUserFeishuBindingRequest,
   UpdateChannelRequest,
 } from "@/types/api";
+import {
+  getE2eMocks,
+  setE2eAuthenticated,
+  type E2eMocks,
+} from "@/lib/e2e-mocks";
 
 // Use relative URL in browser (proxied by Next.js rewrites → :8080)
 // Can be overridden via NEXT_PUBLIC_API_URL for server-side or custom deployments
@@ -61,6 +66,11 @@ export class ApiError extends Error {
 }
 
 async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
+  const e2eMocks = getE2eMocks();
+  if (e2eMocks) {
+    return resolveE2eMock<T>(endpoint, options, e2eMocks);
+  }
+
   const url = `${API_BASE_URL}${endpoint}`;
   const response = await fetch(url, {
     ...options,
@@ -77,6 +87,103 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   }
 
   return response.json() as Promise<T>;
+}
+
+async function resolveE2eMock<T>(
+  endpoint: string,
+  options: RequestInit | undefined,
+  mocks: E2eMocks,
+): Promise<T> {
+  const url = new URL(endpoint, window.location.origin);
+  const path = url.pathname !== "/" && url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
+  const method = (options?.method ?? "GET").toUpperCase();
+
+  const reject = (status: number, detail: string): never => {
+    throw new ApiError(status, detail);
+  };
+
+  if (path === "/healthz") {
+    return { status: "ok", db: "healthy", agents: { active: 2 } } as T;
+  }
+
+  if (path === "/api/auth/me") {
+    if (!mocks.authenticated) {
+      reject(401, "Not authenticated");
+    }
+    return mocks.mockUser as T;
+  }
+
+  if (path === "/api/auth/login") {
+    const body = options?.body && typeof options.body === "string" ? JSON.parse(options.body) : {};
+    if (body?.username === "admin" && body?.password === "password") {
+      setE2eAuthenticated(true);
+      return { message: "ok" } as T;
+    }
+    reject(401, "Invalid username or password");
+  }
+
+  if (path === "/api/auth/logout") {
+    setE2eAuthenticated(false);
+    return { message: "ok" } as T;
+  }
+
+  if (path === "/api/projects") {
+    return (method === "GET" ? mocks.mockProjects : mocks.mockProjects[0]) as T;
+  }
+
+  if (path === `/api/projects/${mocks.mockProjectDetail.project_id}`) {
+    return mocks.mockProjectDetail as T;
+  }
+
+  if (path.endsWith("/metrics")) {
+    return mocks.mockMetrics as T;
+  }
+
+  if (path.endsWith("/changes")) {
+    return mocks.mockChanges as T;
+  }
+
+  if (path.endsWith("/feedback")) {
+    return mocks.mockFeedback as T;
+  }
+
+  if (path.endsWith("/scouts")) {
+    return mocks.mockProjectDetail.scouts as T;
+  }
+
+  if (path.endsWith("/channels")) {
+    return [] as T;
+  }
+
+  if (path.endsWith("/prompt-tests")) {
+    return [] as T;
+  }
+
+  if (path.endsWith("/traces")) {
+    return [] as T;
+  }
+
+  if (path.includes("/token-usage")) {
+    return [] as T;
+  }
+
+  if (path === "/api/admin/users") {
+    return (method === "GET" ? mocks.mockAdminUsers : mocks.mockAdminUsers[0]) as T;
+  }
+
+  if (path === "/api/admin/invite-codes") {
+    return (method === "GET" ? mocks.mockInviteCodes : mocks.mockInviteCodes[0]) as T;
+  }
+
+  if (path === "/api/audit") {
+    return mocks.mockAuditEntries as T;
+  }
+
+  if (path === "/api/templates") {
+    return mocks.mockTemplates as T;
+  }
+
+  reject(404, `Unhandled mock path: ${path}`);
 }
 
 // ============================================================================

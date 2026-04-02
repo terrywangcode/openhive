@@ -4,10 +4,9 @@
  */
 
 export const mockUser = {
-  uid: "user-001",
   username: "admin",
   role: "admin",
-  feishu_user_id: "",
+  projects: ["proj-001", "proj-002"],
 };
 
 export const mockProjects = [
@@ -61,17 +60,21 @@ export const mockProjectDetail = {
       status: "active",
       installed_skills: ["intent-classifier"],
       channel_id: "ch-001",
+      role_description: "Monitor customer feedback in the group.",
       created_at: "2025-01-15T00:00:00Z",
     },
   ],
   recent_changes: [
     {
-      id: 1,
+      change_id: "chg-001",
+      project_id: "proj-001",
       change_type: "config_update",
       description: "Updated alert threshold",
+      triggered_by: "keeper",
       status: "applied",
+      diff_content: null,
       created_at: "2025-05-28T10:00:00Z",
-      agent_id: "keeper:proj-001",
+      applied_at: "2025-05-28T10:05:00Z",
     },
   ],
 };
@@ -88,26 +91,33 @@ export const mockMetrics = {
 
 export const mockChanges = [
   {
-    id: 1,
+    change_id: "chg-001",
+    project_id: "proj-001",
     change_type: "config_update",
     description: "Updated alert threshold",
+    triggered_by: "keeper",
     status: "applied",
+    diff_content: null,
     created_at: "2025-05-28T10:00:00Z",
-    agent_id: "keeper:proj-001",
+    applied_at: "2025-05-28T10:05:00Z",
   },
 ];
 
 export const mockAdminUsers = [
   {
     username: "admin",
+    name: "Admin User",
     role: "admin",
-    feishu_user_id: "",
+    feishu_user_id: null,
+    invited_by: null,
     created_at: "2025-01-01T00:00:00Z",
   },
   {
     username: "viewer",
-    role: "viewer",
+    name: "Viewer User",
+    role: "pm",
     feishu_user_id: "ou_viewer1",
+    invited_by: "admin",
     created_at: "2025-03-01T00:00:00Z",
   },
 ];
@@ -117,8 +127,9 @@ export const mockInviteCodes = [
     code: "INV-ABC123",
     created_by: "admin",
     used_by: null,
-    created_at: "2025-05-01T00:00:00Z",
+    used_at: null,
     expires_at: "2025-06-01T00:00:00Z",
+    status: "active",
   },
 ];
 
@@ -141,17 +152,21 @@ export const mockAuditEntries = [
 
 export const mockFeedback = [
   {
-    id: 1,
-    raw_content: "App keeps crashing on startup",
-    processed: false,
-    created_at: "2025-05-28T09:00:00Z",
+    feedback_id: "fb-001",
+    project_id: "proj-001",
     group_id: "oc_grp1",
+    raw_content: "App keeps crashing on startup",
+    feedback_type: "bug_report",
+    severity: "high",
+    status: "pending",
+    created_at: "2025-05-28T09:00:00Z",
+    processed_at: null,
   },
 ];
 
 export const mockTemplates = [
   {
-    id: "sentiment-monitoring",
+    key: "sentiment-monitoring",
     name: "Sentiment Monitoring",
     description: "Monitor customer sentiment across groups",
   },

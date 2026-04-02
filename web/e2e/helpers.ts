@@ -33,118 +33,156 @@ export async function mockApi(
 ) {
   const { authenticated = true } = options;
 
-  // Auth endpoints
-  await page.route("**/api/auth/me", (route) => {
-    if (authenticated) {
-      return route.fulfill({ status: 200, json: mockUser });
-    }
-    return route.fulfill({ status: 401, json: { detail: "Not authenticated" } });
-  });
+  await page.context().addInitScript(
+    ({
+      authenticated,
+      mockUser,
+      mockProjects,
+      mockProjectDetail,
+      mockMetrics,
+      mockChanges,
+      mockFeedback,
+      mockAdminUsers,
+      mockInviteCodes,
+      mockAuditEntries,
+      mockTemplates,
+    }) => {
+      window.__OPENHIVE_E2E_MOCKS__ = {
+        authenticated,
+        mockUser,
+        mockProjects,
+        mockProjectDetail,
+        mockMetrics,
+        mockChanges,
+        mockFeedback,
+        mockAdminUsers,
+        mockInviteCodes,
+        mockAuditEntries,
+        mockTemplates,
+      };
+    },
+    {
+      authenticated,
+      mockUser,
+      mockProjects,
+      mockProjectDetail,
+      mockMetrics,
+      mockChanges,
+      mockFeedback,
+      mockAdminUsers,
+      mockInviteCodes,
+      mockAuditEntries,
+      mockTemplates,
+    },
+  );
 
-  await page.route("**/api/auth/login", async (route) => {
+  await page.route("**/api/**", async (route) => {
     const request = route.request();
-    const body = request.postDataJSON();
-    if (body?.username === "admin" && body?.password === "password") {
-      return route.fulfill({
-        status: 200,
-        json: mockUser,
-        headers: {
-          "Set-Cookie": "session_token=mock-token; Path=/; HttpOnly",
-        },
+    const url = new URL(request.url());
+    const path = url.pathname !== "/" && url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
+    const method = request.method().toUpperCase();
+
+    const fulfillJson = async (json: unknown, status = 200) => {
+      await route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify(json),
       });
+    };
+
+    if (path === "/api/auth/me") {
+      if (!authenticated) {
+        await fulfillJson({ detail: "Not authenticated" }, 401);
+        return;
+      }
+      await fulfillJson(mockUser);
+      return;
     }
-    return route.fulfill({
-      status: 401,
-      json: { detail: "Invalid username or password" },
-    });
-  });
 
-  await page.route("**/api/auth/logout", (route) => {
-    return route.fulfill({ status: 200, json: { ok: true } });
-  });
-
-  // Projects endpoints
-  await page.route("**/api/projects", (route) => {
-    if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, json: mockProjects });
+    if (path === "/api/auth/login" && method === "POST") {
+      const body = request.postDataJSON() as { username?: string; password?: string } | null;
+      if (body?.username === "admin" && body?.password === "password") {
+        await fulfillJson({ message: "ok" });
+        return;
+      }
+      await fulfillJson({ detail: "Invalid username or password" }, 401);
+      return;
     }
-    // POST — create project
-    return route.fulfill({ status: 201, json: mockProjects[0] });
-  });
 
-  await page.route("**/api/projects/*/metrics*", (route) => {
-    return route.fulfill({ status: 200, json: mockMetrics });
-  });
-
-  await page.route("**/api/projects/*/changes*", (route) => {
-    return route.fulfill({ status: 200, json: mockChanges });
-  });
-
-  await page.route("**/api/projects/*/feedback*", (route) => {
-    return route.fulfill({ status: 200, json: mockFeedback });
-  });
-
-  await page.route("**/api/projects/*/scouts", (route) => {
-    return route.fulfill({
-      status: 200,
-      json: mockProjectDetail.scouts,
-    });
-  });
-
-  await page.route("**/api/projects/*/channels", (route) => {
-    return route.fulfill({ status: 200, json: [] });
-  });
-
-  await page.route("**/api/projects/*/prompt-tests*", (route) => {
-    return route.fulfill({ status: 200, json: [] });
-  });
-
-  await page.route("**/api/projects/*/traces*", (route) => {
-    return route.fulfill({ status: 200, json: [] });
-  });
-
-  await page.route("**/api/projects/*/token-usage*", (route) => {
-    return route.fulfill({ status: 200, json: [] });
-  });
-
-  // Must be AFTER the more specific project sub-routes
-  await page.route(/\/api\/projects\/[^/]+$/, (route) => {
-    if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, json: mockProjectDetail });
+    if (path === "/api/auth/logout" && method === "POST") {
+      await fulfillJson({ message: "ok" });
+      return;
     }
-    return route.fulfill({ status: 200, json: mockProjectDetail });
-  });
 
-  // Admin endpoints
-  await page.route("**/api/admin/users*", (route) => {
-    if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, json: mockAdminUsers });
+    if (path === "/api/projects" && method === "GET") {
+      await fulfillJson(mockProjects);
+      return;
     }
-    return route.fulfill({ status: 201, json: mockAdminUsers[0] });
-  });
 
-  await page.route("**/api/admin/invite-codes*", (route) => {
-    if (route.request().method() === "GET") {
-      return route.fulfill({ status: 200, json: mockInviteCodes });
+    if (path === "/api/projects" && method === "POST") {
+      await fulfillJson(mockProjects[0], 201);
+      return;
     }
-    return route.fulfill({ status: 201, json: mockInviteCodes[0] });
-  });
 
-  // Audit
-  await page.route("**/api/audit*", (route) => {
-    return route.fulfill({ status: 200, json: mockAuditEntries });
-  });
+    if (path === `/api/projects/${mockProjectDetail.project_id}`) {
+      await fulfillJson(mockProjectDetail);
+      return;
+    }
 
-  // Templates
-  await page.route("**/api/templates*", (route) => {
-    return route.fulfill({ status: 200, json: mockTemplates });
-  });
+    if (path.endsWith("/metrics")) {
+      await fulfillJson(mockMetrics);
+      return;
+    }
 
-  // Health
-  await page.route("**/healthz", (route) => {
-    return route.fulfill({
-      status: 200,
-      json: { status: "ok", db: "healthy", agents: { active: 2 } },
+    if (path.endsWith("/changes")) {
+      await fulfillJson(mockChanges);
+      return;
+    }
+
+    if (path.endsWith("/feedback")) {
+      await fulfillJson(mockFeedback);
+      return;
+    }
+
+    if (path.endsWith("/scouts")) {
+      await fulfillJson(mockProjectDetail.scouts);
+      return;
+    }
+
+    if (path.endsWith("/channels")) {
+      await fulfillJson([]);
+      return;
+    }
+
+    if (path.endsWith("/prompt-tests") || path.endsWith("/traces") || path.includes("/token-usage")) {
+      await fulfillJson([]);
+      return;
+    }
+
+    if (path === "/api/admin/users") {
+      await fulfillJson(method === "GET" ? mockAdminUsers : mockAdminUsers[0]);
+      return;
+    }
+
+    if (path === "/api/admin/invite-codes") {
+      await fulfillJson(method === "GET" ? mockInviteCodes : mockInviteCodes[0]);
+      return;
+    }
+
+    if (path === "/api/audit") {
+      await fulfillJson(mockAuditEntries);
+      return;
+    }
+
+    if (path === "/api/templates") {
+      await fulfillJson(mockTemplates);
+      return;
+    }
+
+    await route.fulfill({
+      status: 404,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: `Unhandled mock path: ${path}` }),
     });
   });
 }
@@ -160,8 +198,7 @@ export async function loginAs(page: Page) {
     {
       name: "session_token",
       value: "mock-session-token",
-      domain: "127.0.0.1",
-      path: "/",
+      url: "http://127.0.0.1:3000",
     },
   ]);
   await mockApi(page, { authenticated: true });
