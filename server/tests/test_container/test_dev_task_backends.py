@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import subprocess
+from pathlib import Path
+
 from hive.container.dev_task_backends import (
     BackendArtifact,
     BackendRunHandle,
     BackendStatus,
+    CodexAdapter,
     DevTaskSpec,
     FakeDevTaskAdapter,
 )
+from hive.container.dev_task_workspace import DevTaskWorkspaceManager
 
 
-def _task_spec() -> DevTaskSpec:
+def _task_spec(*, workspace_path: str | None = "/sandbox/tasks/task_1/repo") -> DevTaskSpec:
     return DevTaskSpec(
         task_id="task_1",
         project_id="proj_1",
@@ -20,7 +25,7 @@ def _task_spec() -> DevTaskSpec:
         backend="codex",
         task_type="modify_skill",
         network_mode="disabled",
-        workspace_path="/sandbox/tasks/task_1/repo",
+        workspace_path=workspace_path,
         target_paths=["server/skills/demo"],
         prompt="Update the skill.",
         acceptance_criteria=["Tests pass"],
@@ -86,3 +91,123 @@ def test_status_and_artifact_models_have_expected_shape():
     assert status.state == "running"
     assert artifact.kind == "summary"
     assert artifact.metadata["backend"] == "codex"
+
+
+class _FakeProcess:
+    def __init__(self, *, returncode: int | None = None, stdout: str = "", stderr: str = "") -> None:
+        self._returncode = returncode
+        self._stdout = stdout
+        self._stderr = stderr
+        self.terminated = False
+        self.killed = False
+
+    def poll(self) -> int | None:
+        return self._returncode
+
+    def communicate(self) -> tuple[str, str]:
+        return self._stdout, self._stderr
+
+    def terminate(self) -> None:
+        self.terminated = True
+        self._returncode = -15
+
+    def kill(self) -> None:
+        self.killed = True
+        self._returncode = -9
+
+
+async def test_codex_adapter_start_creates_workspace_and_handle(tmp_path: Path):
+    spec = _task_spec(workspace_path=str(tmp_path / "task_1" / "repo"))
+    adapter = CodexAdapter(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path),
+        popen_factory=lambda *args, **kwargs: _FakeProcess(returncode=None),
+    )
+
+    handle = await adapter.start(spec)
+
+    assert isinstance(handle, BackendRunHandle)
+    task_root = tmp_path / "task_1"
+    assert (task_root / "repo").exists()
+    assert (task_root / "artifacts").exists()
+    assert (task_root / "logs").exists()
+    assert (task_root / "meta.json").exists()
+    assert (task_root / "prompt.txt").read_text(encoding="utf-8") == "Update the skill."
+
+
+async def test_codex_adapter_poll_completed_collects_artifacts(tmp_path: Path):
+    spec = _task_spec(workspace_path=str(tmp_path / "task_1" / "repo"))
+    process = _FakeProcess(returncode=0, stdout="done", stderr="")
+    git_outputs = [
+        subprocess.CompletedProcess(args=["git"], returncode=0, stdout="server/skills/demo/file.py\n", stderr=""),
+        subprocess.CompletedProcess(args=["git"], returncode=0, stdout="diff --git a/file.py b/file.py\n", stderr=""),
+    ]
+
+    def _run(*args, **kwargs):
+        return git_outputs.pop(0)
+
+    adapter = CodexAdapter(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path),
+        popen_factory=lambda *args, **kwargs: process,
+        subprocess_runner=_run,
+    )
+
+    handle = await adapter.start(spec)
+    status = await adapter.poll(handle)
+    artifacts = await adapter.collect(handle)
+
+    assert status.state == "completed"
+    assert any(item.kind == "patch" for item in artifacts)
+    assert any(item.kind == "changed_files" for item in artifacts)
+    assert (tmp_path / "task_1" / "artifacts" / "manifest.json").exists()
+
+
+async def test_codex_adapter_cancel_marks_cancelled(tmp_path: Path):
+    spec = _task_spec(workspace_path=str(tmp_path / "task_1" / "repo"))
+    process = _FakeProcess(returncode=None)
+    adapter = CodexAdapter(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path),
+        popen_factory=lambda *args, **kwargs: process,
+    )
+
+    handle = await adapter.start(spec)
+    await adapter.cancel(handle)
+    status = await adapter.poll(handle)
+
+    assert process.terminated
+    assert status.state == "cancelled"
+
+
+async def test_codex_adapter_handles_startup_failure(tmp_path: Path):
+    spec = _task_spec(workspace_path=str(tmp_path / "task_1" / "repo"))
+    def _raise(*args, **kwargs):
+        raise OSError("codex missing")
+
+    adapter = CodexAdapter(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path),
+        popen_factory=_raise,
+    )
+
+    handle = await adapter.start(spec)
+    status = await adapter.poll(handle)
+
+    assert status.state == "failed"
+    assert "failed to start" in status.summary.lower()
+
+
+async def test_codex_adapter_times_out_running_process(tmp_path: Path):
+    spec = _task_spec(workspace_path=str(tmp_path / "task_1" / "repo"))
+    process = _FakeProcess(returncode=None)
+    adapter = CodexAdapter(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path),
+        popen_factory=lambda *args, **kwargs: process,
+        default_timeout_seconds=1,
+    )
+
+    handle = await adapter.start(spec)
+    context = adapter._runs[handle.run_id]
+    context.started_monotonic -= 10
+    status = await adapter.poll(handle)
+
+    assert process.killed
+    assert status.state == "failed"
+    assert "timed out" in status.summary.lower()

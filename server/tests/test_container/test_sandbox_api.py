@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
+from hive.container.dev_task_backends import BackendArtifact, BackendStatus
 from hive.container.sandbox_api import create_app
 
 
@@ -51,8 +52,16 @@ def _event_row(**overrides):
     return row
 
 
-def _client(session: AsyncMock) -> TestClient:
-    return TestClient(create_app(session_factory=_async_context_session(session)))
+def _client(session: AsyncMock, task_runtime: AsyncMock | None = None) -> TestClient:
+    runtime = task_runtime
+    if runtime is None:
+        runtime = AsyncMock()
+        runtime.start_task = AsyncMock(
+            return_value=BackendStatus(task_id="task_1", backend="codex", state="running", summary="Codex started.")
+        )
+        runtime.poll_task = AsyncMock(return_value=None)
+        runtime.collect_artifacts = AsyncMock(return_value=[])
+    return TestClient(create_app(session_factory=_async_context_session(session), task_runtime=runtime))
 
 
 def test_post_dev_task_creates_task_and_event():
@@ -60,12 +69,26 @@ def test_post_dev_task_creates_task_and_event():
     session.commit = AsyncMock()
     task = _task_row()
     event = _event_row()
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock(
+        return_value=BackendStatus(task_id="task_1", backend="codex", state="running", summary="Codex started.")
+    )
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
 
     with (
         patch("hive.container.sandbox_api.create_dev_task", AsyncMock(return_value=task)) as create_task,
-        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(return_value=event)) as create_event,
+        patch(
+            "hive.container.sandbox_api.create_dev_task_event",
+            AsyncMock(
+                side_effect=[
+                    event,
+                    _event_row(id=2, event_type="running", payload={"status": "running"}),
+                ]
+            ),
+        ) as create_event,
     ):
-        client = _client(session)
+        client = _client(session, task_runtime=task_runtime)
         resp = client.post(
             "/dev-tasks",
             headers={"X-Project-Id": "proj_1"},
@@ -85,10 +108,12 @@ def test_post_dev_task_creates_task_and_event():
     assert resp.status_code == 201
     body = resp.json()
     assert body["id"] == "task_1"
-    assert body["status"] == "queued"
-    assert body["latest_event"]["event_type"] == "created"
+    assert body["status"] == "running"
+    assert body["workspace_path"] == "/sandbox/tasks/task_1/repo"
+    assert body["latest_event"]["event_type"] == "running"
     create_task.assert_awaited_once()
-    create_event.assert_awaited_once()
+    assert create_event.await_count == 2
+    task_runtime.start_task.assert_awaited_once()
     session.commit.assert_awaited_once()
 
 
@@ -137,20 +162,96 @@ def test_post_dev_task_validation_failure():
 
 def test_get_dev_task_returns_task_with_latest_event():
     session = AsyncMock()
+    session.commit = AsyncMock()
     task = _task_row()
-    events = [_event_row(id=1, event_type="created"), _event_row(id=2, event_type="queued")]
+    completed_event = _event_row(id=3, event_type="completed", payload={"status": "completed"})
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock()
+    task_runtime.poll_task = AsyncMock(
+        return_value=BackendStatus(task_id="task_1", backend="codex", state="completed", summary="Done")
+    )
+    task_runtime.collect_artifacts = AsyncMock(
+        return_value=[
+            BackendArtifact(
+                task_id="task_1",
+                kind="summary",
+                path="/sandbox/tasks/task_1/artifacts/summary.txt",
+                summary="Done",
+                metadata={"backend": "codex", "state": "completed"},
+            ),
+            BackendArtifact(
+                task_id="task_1",
+                kind="changed_files",
+                path="/sandbox/tasks/task_1/artifacts/changed-files.txt",
+                summary="Changed files collected from git diff.",
+                metadata={"files": ["server/skills/demo/file.py"]},
+            ),
+            BackendArtifact(
+                task_id="task_1",
+                kind="patch",
+                path="/sandbox/tasks/task_1/artifacts/changes.patch",
+                summary="Patch metadata collected from git diff.",
+                metadata={"bytes": 42},
+            ),
+        ]
+    )
 
     with (
         patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
-        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=events)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(return_value=completed_event)),
     ):
-        client = _client(session)
+        client = _client(session, task_runtime=task_runtime)
         resp = client.get("/dev-tasks/task_1", headers={"X-Project-Id": "proj_1"})
 
     assert resp.status_code == 200
     body = resp.json()
     assert body["id"] == "task_1"
-    assert body["latest_event"]["event_type"] == "queued"
+    assert body["status"] == "completed"
+    assert body["latest_event"]["event_type"] == "completed"
+    assert body["result_summary"] == "Done"
+    assert body["patch_manifest"]["patch_path"] == "/sandbox/tasks/task_1/artifacts/changes.patch"
+    assert body["patch_manifest"]["changed_files"] == ["server/skills/demo/file.py"]
+    task_runtime.collect_artifacts.assert_awaited_once_with("task_1")
+    session.commit.assert_awaited_once()
+
+
+def test_post_dev_task_handles_backend_start_failure_cleanly():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row()
+    created_event = _event_row()
+    failed_event = _event_row(id=2, event_type="failed", payload={"status": "failed"})
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock(side_effect=ValueError("Path escaped workspace"))
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+
+    with (
+        patch("hive.container.sandbox_api.create_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(side_effect=[created_event, failed_event])),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.post(
+            "/dev-tasks",
+            headers={"X-Project-Id": "proj_1"},
+            json={
+                "project_id": "proj_1",
+                "requested_by": "pm_user",
+                "requested_via_agent_id": "keeper:proj_1",
+                "backend": "codex",
+                "task_type": "modify_skill",
+                "network_mode": "disabled",
+                "target_paths": ["../escape"],
+                "prompt": "Update the skill.",
+            },
+        )
+
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["status"] == "failed"
+    assert body["latest_event"]["event_type"] == "failed"
+    assert body["result_summary"] == "Sandbox task failed to start."
 
 
 def test_get_dev_task_rejects_cross_project_access():

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import subprocess
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Protocol
+
+from hive.container.dev_task_workspace import DevTaskWorkspaceLayout, DevTaskWorkspaceManager
 
 BackendTaskState = Literal["queued", "running", "completed", "failed", "cancelled"]
 ArtifactKind = Literal["patch", "changed_files", "command_log", "test_summary", "summary"]
@@ -80,6 +85,262 @@ class DevTaskBackendAdapter(Protocol):
 
     async def collect(self, run_handle: BackendRunHandle) -> list[BackendArtifact]:
         """Return normalized artifact metadata for one backend run."""
+
+
+@dataclass
+class _CodexRunContext:
+    handle: BackendRunHandle
+    spec: DevTaskSpec
+    layout: DevTaskWorkspaceLayout
+    process: subprocess.Popen[str] | None
+    started_monotonic: float
+    timeout_seconds: int
+    state: BackendTaskState = "queued"
+    summary: str = ""
+    error: str | None = None
+    artifacts: list[BackendArtifact] = field(default_factory=list)
+    finalized: bool = False
+
+
+class CodexAdapter:
+    """Subprocess-backed sandbox adapter for Codex CLI execution."""
+
+    def __init__(
+        self,
+        *,
+        workspace_manager: DevTaskWorkspaceManager | None = None,
+        codex_bin: str = "codex",
+        model: str = "qwen3-max",
+        default_timeout_seconds: int = 1800,
+        popen_factory=None,
+        subprocess_runner=None,
+    ) -> None:
+        self._workspace_manager = workspace_manager or DevTaskWorkspaceManager()
+        self._codex_bin = codex_bin
+        self._model = model
+        self._default_timeout_seconds = default_timeout_seconds
+        self._popen_factory = popen_factory or subprocess.Popen
+        self._subprocess_runner = subprocess_runner or subprocess.run
+        self._runs: dict[str, _CodexRunContext] = {}
+
+    async def start(self, task_spec: DevTaskSpec) -> BackendRunHandle:
+        layout = self._workspace_manager.prepare(task_spec)
+        self._workspace_manager.ensure_paths_within_repo(layout, task_spec.target_paths)
+        handle = BackendRunHandle(
+            task_id=task_spec.task_id,
+            backend=task_spec.backend,
+            run_id=uuid.uuid4().hex,
+            started_at=_utc_now(),
+        )
+        try:
+            process = self._popen_factory(
+                self._build_argv(layout),
+                cwd=layout.repo,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            state: BackendTaskState = "running"
+            summary = "Codex process started."
+            error = None
+        except Exception as exc:
+            process = None
+            state = "failed"
+            summary = "Codex failed to start."
+            error = str(exc)
+
+        self._runs[handle.run_id] = _CodexRunContext(
+            handle=handle,
+            spec=task_spec,
+            layout=layout,
+            process=process,
+            started_monotonic=time.monotonic(),
+            timeout_seconds=self._default_timeout_seconds,
+            state=state,
+            summary=summary,
+            error=error,
+            finalized=False,
+        )
+        if state == "failed":
+            await self._finalize(handle.run_id)
+        return handle
+
+    async def poll(self, run_handle: BackendRunHandle) -> BackendStatus:
+        context = self._runs.get(run_handle.run_id)
+        if context is None:
+            return BackendStatus(
+                task_id=run_handle.task_id,
+                backend=run_handle.backend,
+                state="failed",
+                summary="Unknown Codex run handle.",
+                error="Unknown Codex run handle.",
+            )
+
+        if context.state in {"completed", "failed", "cancelled"}:
+            if not context.finalized:
+                await self._finalize(run_handle.run_id)
+            return self._status_from_context(context)
+
+        if context.process is None:
+            context.state = "failed"
+            await self._finalize(run_handle.run_id)
+            return self._status_from_context(context)
+
+        if time.monotonic() - context.started_monotonic > context.timeout_seconds:
+            context.process.kill()
+            context.state = "failed"
+            context.summary = "Codex task timed out."
+            context.error = "Timed out waiting for Codex to finish."
+            await self._finalize(run_handle.run_id)
+            return self._status_from_context(context)
+
+        return_code = context.process.poll()
+        if return_code is None:
+            context.state = "running"
+            context.summary = "Codex task is still running."
+            return self._status_from_context(context)
+
+        context.state = "completed" if return_code == 0 else "failed"
+        context.summary = "Codex task completed successfully." if return_code == 0 else "Codex task failed."
+        if return_code != 0:
+            context.error = f"Codex exited with status {return_code}."
+        await self._finalize(run_handle.run_id)
+        return self._status_from_context(context)
+
+    async def cancel(self, run_handle: BackendRunHandle) -> None:
+        context = self._runs.get(run_handle.run_id)
+        if context is None or context.state in {"completed", "failed", "cancelled"}:
+            return
+        if context.process is not None and context.process.poll() is None:
+            context.process.terminate()
+        context.state = "cancelled"
+        context.summary = "Codex task cancelled."
+        await self._finalize(run_handle.run_id)
+
+    async def collect(self, run_handle: BackendRunHandle) -> list[BackendArtifact]:
+        context = self._runs.get(run_handle.run_id)
+        if context is None:
+            return []
+        if not context.finalized:
+            await self._finalize(run_handle.run_id)
+        return list(context.artifacts)
+
+    def _build_argv(self, layout: DevTaskWorkspaceLayout) -> list[str]:
+        return [
+            self._codex_bin,
+            "exec",
+            "--model",
+            self._model,
+            "--cwd",
+            str(layout.repo),
+            "--task-file",
+            str(layout.prompt_file),
+        ]
+
+    async def _finalize(self, run_id: str) -> None:
+        context = self._runs[run_id]
+        if context.finalized:
+            return
+
+        stdout_text = ""
+        stderr_text = ""
+        if context.process is not None:
+            stdout_text, stderr_text = await asyncio.to_thread(context.process.communicate)
+
+        stdout_path = context.layout.logs / "codex.stdout.log"
+        stderr_path = context.layout.logs / "codex.stderr.log"
+        stdout_path.write_text(stdout_text or "", encoding="utf-8")
+        stderr_path.write_text(stderr_text or "", encoding="utf-8")
+        context.artifacts = self._collect_artifacts(context, stdout_path, stderr_path)
+        self._workspace_manager.write_manifest(context.layout, context.artifacts)
+        context.finalized = True
+
+    def _collect_artifacts(
+        self,
+        context: _CodexRunContext,
+        stdout_path: Path,
+        stderr_path: Path,
+    ) -> list[BackendArtifact]:
+        artifacts: list[BackendArtifact] = []
+        summary_path = context.layout.artifacts / "summary.txt"
+        summary_text = context.summary
+        if context.error:
+            summary_text = f"{summary_text}\nError: {context.error}"
+        summary_path.write_text(summary_text, encoding="utf-8")
+        artifacts.append(
+            BackendArtifact(
+                task_id=context.spec.task_id,
+                kind="summary",
+                path=str(summary_path),
+                summary=context.summary,
+                metadata={"backend": context.spec.backend, "state": context.state},
+            )
+        )
+
+        artifacts.append(
+            BackendArtifact(
+                task_id=context.spec.task_id,
+                kind="command_log",
+                path=str(stdout_path),
+                summary="Codex stdout log.",
+                metadata={"stderr_path": str(stderr_path)},
+            )
+        )
+
+        changed_files = self._git_output(context, ["diff", "--name-only", "--", *context.spec.target_paths])
+        changed_files_path = context.layout.artifacts / "changed-files.txt"
+        changed_files_path.write_text(changed_files, encoding="utf-8")
+        artifacts.append(
+            BackendArtifact(
+                task_id=context.spec.task_id,
+                kind="changed_files",
+                path=str(changed_files_path),
+                summary="Changed files collected from git diff.",
+                metadata={
+                    "files": [line for line in changed_files.splitlines() if line.strip()],
+                },
+            )
+        )
+
+        patch_text = self._git_output(context, ["diff", "--patch", "--", *context.spec.target_paths])
+        if patch_text.strip():
+            patch_path = context.layout.artifacts / "changes.patch"
+            patch_path.write_text(patch_text, encoding="utf-8")
+            artifacts.append(
+                BackendArtifact(
+                    task_id=context.spec.task_id,
+                    kind="patch",
+                    path=str(patch_path),
+                    summary="Patch metadata collected from git diff.",
+                    metadata={"bytes": len(patch_text.encode("utf-8"))},
+                )
+            )
+        return artifacts
+
+    def _git_output(self, context: _CodexRunContext, args: list[str]) -> str:
+        try:
+            completed = self._subprocess_runner(
+                ["git", *args],
+                cwd=context.layout.repo,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except Exception:
+            return ""
+        if completed.returncode != 0:
+            return ""
+        return completed.stdout
+
+    @staticmethod
+    def _status_from_context(context: _CodexRunContext) -> BackendStatus:
+        return BackendStatus(
+            task_id=context.handle.task_id,
+            backend=context.handle.backend,
+            state=context.state,
+            summary=context.summary,
+            error=context.error,
+        )
 
 
 class FakeDevTaskAdapter:

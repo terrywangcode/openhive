@@ -1,0 +1,122 @@
+"""Workspace and artifact management for sandbox dev tasks."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from hive.container.dev_task_backends import DevTaskSpec
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+@dataclass(frozen=True)
+class DevTaskWorkspaceLayout:
+    """Resolved filesystem layout for one task-local sandbox workspace."""
+
+    task_id: str
+    root: Path
+    repo: Path
+    artifacts: Path
+    logs: Path
+    meta_file: Path
+    prompt_file: Path
+    manifest_file: Path
+
+
+class DevTaskWorkspaceManager:
+    """Create, validate, collect, and clean task-local filesystem state."""
+
+    def __init__(self, *, tasks_root: Path | None = None, retention_hours: int = 24) -> None:
+        self._tasks_root = (tasks_root or Path("/sandbox/tasks")).resolve()
+        self._retention = timedelta(hours=retention_hours)
+
+    def prepare(self, task_spec: DevTaskSpec) -> DevTaskWorkspaceLayout:
+        layout = self.resolve_layout(task_spec)
+        layout.repo.mkdir(parents=True, exist_ok=True)
+        layout.artifacts.mkdir(parents=True, exist_ok=True)
+        layout.logs.mkdir(parents=True, exist_ok=True)
+        layout.prompt_file.write_text(task_spec.prompt, encoding="utf-8")
+        layout.meta_file.write_text(
+            json.dumps(
+                {
+                    "task_id": task_spec.task_id,
+                    "project_id": task_spec.project_id,
+                    "backend": task_spec.backend,
+                    "task_type": task_spec.task_type,
+                    "network_mode": task_spec.network_mode,
+                    "target_paths": task_spec.target_paths,
+                    "acceptance_criteria": task_spec.acceptance_criteria,
+                    "prepared_at": _utc_now().isoformat(),
+                },
+                ensure_ascii=True,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        if not layout.manifest_file.exists():
+            layout.manifest_file.write_text("[]\n", encoding="utf-8")
+        return layout
+
+    def resolve_layout(self, task_spec: DevTaskSpec) -> DevTaskWorkspaceLayout:
+        root: Path
+        if task_spec.workspace_path:
+            repo_path = Path(task_spec.workspace_path)
+            root = repo_path.parent if repo_path.name == "repo" else repo_path
+        else:
+            root = self._tasks_root / task_spec.task_id
+        root = root.resolve()
+        repo = (root / "repo").resolve()
+        return DevTaskWorkspaceLayout(
+            task_id=task_spec.task_id,
+            root=root,
+            repo=repo,
+            artifacts=(root / "artifacts").resolve(),
+            logs=(root / "logs").resolve(),
+            meta_file=(root / "meta.json").resolve(),
+            prompt_file=(root / "prompt.txt").resolve(),
+            manifest_file=(root / "artifacts" / "manifest.json").resolve(),
+        )
+
+    def ensure_paths_within_repo(self, layout: DevTaskWorkspaceLayout, paths: list[str]) -> None:
+        for item in paths:
+            resolved = (layout.repo / item).resolve()
+            if resolved != layout.repo and layout.repo not in resolved.parents:
+                raise ValueError(f"Target path {item!r} resolves outside the task repo workspace.")
+
+    def write_manifest(self, layout: DevTaskWorkspaceLayout, artifacts: list[Any]) -> None:
+        payload = [
+            {
+                "task_id": item.task_id,
+                "kind": item.kind,
+                "path": item.path,
+                "summary": item.summary,
+                "metadata": item.metadata,
+            }
+            for item in artifacts
+        ]
+        layout.manifest_file.write_text(
+            json.dumps(payload, ensure_ascii=True, indent=2),
+            encoding="utf-8",
+        )
+
+    def cleanup_expired(self, *, now: datetime | None = None) -> list[Path]:
+        cutoff = now or _utc_now()
+        removed: list[Path] = []
+        if not self._tasks_root.exists():
+            return removed
+        for child in self._tasks_root.iterdir():
+            if not child.is_dir():
+                continue
+            age = cutoff - datetime.fromtimestamp(child.stat().st_mtime, tz=UTC).replace(tzinfo=None)
+            if age >= self._retention:
+                shutil.rmtree(child, ignore_errors=True)
+                removed.append(child)
+        return removed

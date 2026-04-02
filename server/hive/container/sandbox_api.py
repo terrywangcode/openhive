@@ -1,9 +1,4 @@
-"""Sandbox dev-task API skeleton.
-
-This module provides the MVP control-plane endpoints for Keeper-driven
-development tasks. It persists task metadata and lifecycle events but does not
-yet launch a real coding backend.
-"""
+"""Sandbox dev-task API for Keeper-driven coding tasks."""
 
 from __future__ import annotations
 
@@ -13,6 +8,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field
 
+from hive.container.dev_task_backends import BackendArtifact, BackendStatus, DevTaskSpec
+from hive.container.dev_task_runtime import SandboxTaskRuntime
 from hive.db.queries import (
     create_dev_task,
     create_dev_task_event,
@@ -82,6 +79,11 @@ async def get_db_session() -> AsyncSession:
     raise NotImplementedError("Must be overridden by sandbox app wiring")
 
 
+def get_task_runtime() -> SandboxTaskRuntime:
+    """Get sandbox task runtime."""
+    raise NotImplementedError("Must be overridden by sandbox app wiring")
+
+
 def _require_project_scope(x_project_id: str | None = Header(default=None)) -> str:
     """Require the caller to declare project scope explicitly."""
     if not x_project_id:
@@ -122,6 +124,65 @@ def _serialize_task(row: object, latest_event: object | None) -> DevTaskInfo:
     )
 
 
+def _default_workspace_repo_path(task_id: str) -> str:
+    return f"/sandbox/tasks/{task_id}/repo"
+
+
+def _artifact_payload(artifacts: list[BackendArtifact]) -> list[dict[str, object]]:
+    return [
+        {
+            "kind": artifact.kind,
+            "path": artifact.path,
+            "summary": artifact.summary,
+            "metadata": artifact.metadata,
+        }
+        for artifact in artifacts
+    ]
+
+
+def _apply_runtime_status(task: object, runtime_status: BackendStatus) -> None:
+    task.status = runtime_status.state
+    if runtime_status.state == "running" and task.started_at is None:
+        task.started_at = runtime_status.updated_at
+    if runtime_status.state in {"completed", "failed", "cancelled"}:
+        if task.finished_at is None:
+            task.finished_at = runtime_status.updated_at
+        if runtime_status.summary:
+            task.result_summary = runtime_status.summary
+
+
+async def _persist_runtime_artifacts(
+    task: object,
+    task_runtime: SandboxTaskRuntime,
+) -> None:
+    artifacts = await task_runtime.collect_artifacts(str(task.id))
+    if not artifacts:
+        return
+
+    summary_artifact = next((item for item in artifacts if item.kind == "summary"), None)
+    patch_artifact = next((item for item in artifacts if item.kind == "patch"), None)
+    changed_files_artifact = next((item for item in artifacts if item.kind == "changed_files"), None)
+    test_summary_artifact = next((item for item in artifacts if item.kind == "test_summary"), None)
+
+    if summary_artifact is not None:
+        task.result_summary = summary_artifact.summary
+
+    task.patch_manifest = {
+        "artifacts": _artifact_payload(artifacts),
+        "patch_path": patch_artifact.path if patch_artifact is not None else None,
+        "changed_files": list(changed_files_artifact.metadata.get("files", []))
+        if changed_files_artifact is not None
+        else [],
+    }
+
+    if test_summary_artifact is not None:
+        task.test_summary = {
+            "path": test_summary_artifact.path,
+            "summary": test_summary_artifact.summary,
+            "metadata": test_summary_artifact.metadata,
+        }
+
+
 @router.post(
     "/dev-tasks",
     response_model=DevTaskInfo,
@@ -131,6 +192,7 @@ async def post_dev_task(
     request: DevTaskCreateRequest,
     project_scope: str = Depends(_require_project_scope),
     session: AsyncSession = Depends(get_db_session),
+    task_runtime: SandboxTaskRuntime = Depends(get_task_runtime),
 ) -> DevTaskInfo:
     """Create a queued dev task and its initial lifecycle event."""
     if request.project_id != project_scope:
@@ -149,6 +211,8 @@ async def post_dev_task(
         acceptance_criteria=request.acceptance_criteria,
         workspace_path=request.workspace_path,
     )
+    workspace_repo_path = request.workspace_path or _default_workspace_repo_path(task.id)
+    task.workspace_path = workspace_repo_path
     event = await create_dev_task_event(
         session,
         task_id=task.id,
@@ -156,6 +220,47 @@ async def post_dev_task(
         event_type="created",
         payload={"status": "queued", "backend": request.backend},
     )
+
+    try:
+        runtime_status = await task_runtime.start_task(
+            DevTaskSpec(
+                task_id=task.id,
+                project_id=request.project_id,
+                requested_by=request.requested_by,
+                requested_via_agent_id=request.requested_via_agent_id,
+                backend=request.backend,
+                task_type=request.task_type,
+                network_mode=request.network_mode,
+                workspace_path=workspace_repo_path,
+                target_paths=request.target_paths,
+                prompt=request.prompt,
+                acceptance_criteria=request.acceptance_criteria,
+            )
+        )
+    except Exception as exc:
+        runtime_status = BackendStatus(
+            task_id=task.id,
+            backend=request.backend,
+            state="failed",
+            summary="Sandbox task failed to start.",
+            error=str(exc),
+        )
+
+    _apply_runtime_status(task, runtime_status)
+    if runtime_status.state != "queued":
+        event = await create_dev_task_event(
+            session,
+            task_id=task.id,
+            project_id=request.project_id,
+            event_type=runtime_status.state,
+            payload={
+                "status": runtime_status.state,
+                "summary": runtime_status.summary,
+                "error": runtime_status.error,
+            },
+        )
+    if runtime_status.state in {"completed", "failed", "cancelled"}:
+        await _persist_runtime_artifacts(task, task_runtime)
     await session.commit()
     return _serialize_task(task, event)
 
@@ -165,18 +270,37 @@ async def fetch_dev_task(
     task_id: str,
     project_scope: str = Depends(_require_project_scope),
     session: AsyncSession = Depends(get_db_session),
+    task_runtime: SandboxTaskRuntime = Depends(get_task_runtime),
 ) -> DevTaskInfo:
     """Return one dev task and its latest lifecycle event within project scope."""
     task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
 
-    events = await list_dev_task_events(session, project_id=project_scope, task_id=task_id)
-    latest_event = events[-1] if events else None
+    runtime_status = await task_runtime.poll_task(task_id)
+    if runtime_status is not None and runtime_status.state != task.status:
+        _apply_runtime_status(task, runtime_status)
+        latest_event = await create_dev_task_event(
+            session,
+            task_id=task_id,
+            project_id=project_scope,
+            event_type=runtime_status.state,
+            payload={
+                "status": runtime_status.state,
+                "summary": runtime_status.summary,
+                "error": runtime_status.error,
+            },
+        )
+        if runtime_status.state in {"completed", "failed", "cancelled"}:
+            await _persist_runtime_artifacts(task, task_runtime)
+        await session.commit()
+    else:
+        events = await list_dev_task_events(session, project_id=project_scope, task_id=task_id)
+        latest_event = events[-1] if events else None
     return _serialize_task(task, latest_event)
 
 
-def create_app(*, session_factory) -> FastAPI:
+def create_app(*, session_factory, task_runtime: SandboxTaskRuntime | None = None) -> FastAPI:
     """Create the sandbox API app with injected DB session dependency."""
     app = FastAPI(title="OpenHive Sandbox", redirect_slashes=False)
 
@@ -185,6 +309,8 @@ def create_app(*, session_factory) -> FastAPI:
             yield session
 
     app.dependency_overrides[get_db_session] = _get_db_session
+    runtime = task_runtime if task_runtime is not None else SandboxTaskRuntime()
+    app.dependency_overrides[get_task_runtime] = lambda: runtime
     app.include_router(router)
 
     @app.get("/healthz")
