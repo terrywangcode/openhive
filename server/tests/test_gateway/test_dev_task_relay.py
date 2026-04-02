@@ -133,6 +133,10 @@ async def test_relay_service_validates_and_audits_usage():
     credential_proxy.resolve_sync.assert_called_once_with("QWEN_API_KEY")
     session.add.assert_called_once()
     session.commit.assert_awaited_once()
+    usage_row = session.add.call_args.args[0]
+    assert usage_row.trace_id == "devtask:task_1"
+    assert usage_row.agent_id == "devtask:task_1"
+    assert usage_row.project_id == "proj_1"
 
 
 @pytest.mark.asyncio

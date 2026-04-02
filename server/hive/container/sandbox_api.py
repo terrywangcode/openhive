@@ -171,6 +171,67 @@ def _task_patch_path(task: object) -> str | None:
     return patch_path if isinstance(patch_path, str) and patch_path else None
 
 
+def _task_changed_files(task: object) -> list[str]:
+    manifest = task.patch_manifest if isinstance(task.patch_manifest, dict) else {}
+    raw_changed_files = manifest.get("changed_files")
+    if not isinstance(raw_changed_files, list):
+        return []
+    return [str(item) for item in raw_changed_files if isinstance(item, str)]
+
+
+def _task_artifact_count(task: object) -> int:
+    manifest = task.patch_manifest if isinstance(task.patch_manifest, dict) else {}
+    artifacts = manifest.get("artifacts")
+    return len(artifacts) if isinstance(artifacts, list) else 0
+
+
+def _task_duration_ms(task: object) -> int | None:
+    if task.started_at is None or task.finished_at is None:
+        return None
+    return max(int((task.finished_at - task.started_at).total_seconds() * 1000), 0)
+
+
+def _build_event_payload(
+    task: object,
+    *,
+    status: str,
+    backend_state: str | None = None,
+    summary: str | None = None,
+    error: str | None = None,
+    approved: bool | None = None,
+    approved_by: str | None = None,
+    comment: str | None = None,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "status": status,
+        "backend": str(task.backend),
+        "network_mode": str(task.network_mode),
+        "workspace_path": str(task.workspace_path) if task.workspace_path else None,
+        "target_count": len(list(task.target_paths or [])),
+        "changed_file_count": len(_task_changed_files(task)),
+        "artifact_count": _task_artifact_count(task),
+        "patch_path": _task_patch_path(task),
+    }
+    if backend_state is not None:
+        payload["backend_state"] = backend_state
+    if summary:
+        payload["summary"] = summary
+    if task.result_summary:
+        payload["result_summary"] = str(task.result_summary)
+    if error:
+        payload["error_summary"] = error
+    duration_ms = _task_duration_ms(task)
+    if duration_ms is not None:
+        payload["duration_ms"] = duration_ms
+    if approved is not None:
+        payload["approved"] = approved
+    if approved_by:
+        payload["approved_by"] = approved_by
+    if comment:
+        payload["comment"] = comment
+    return payload
+
+
 async def _persist_runtime_artifacts(
     task: object,
     task_runtime: SandboxTaskRuntime,
@@ -193,6 +254,10 @@ async def _persist_runtime_artifacts(
         "changed_files": list(changed_files_artifact.metadata.get("files", []))
         if changed_files_artifact is not None
         else [],
+        "artifact_count": len(artifacts),
+        "changed_file_count": len(list(changed_files_artifact.metadata.get("files", [])))
+        if changed_files_artifact is not None
+        else 0,
     }
 
     if test_summary_artifact is not None:
@@ -278,7 +343,7 @@ async def post_dev_task(
         task_id=task.id,
         project_id=request.project_id,
         event_type="created",
-        payload={"status": "queued", "backend": request.backend},
+        payload=_build_event_payload(task, status="queued"),
     )
 
     try:
@@ -314,12 +379,13 @@ async def post_dev_task(
             task_id=task.id,
             project_id=request.project_id,
             event_type=event_type,
-            payload={
-                "status": event_type,
-                "backend_state": runtime_status.state,
-                "summary": runtime_status.summary,
-                "error": runtime_status.error,
-            },
+            payload=_build_event_payload(
+                task,
+                status=event_type,
+                backend_state=runtime_status.state,
+                summary=runtime_status.summary,
+                error=runtime_status.error,
+            ),
         )
     else:
         task.status = "queued"
@@ -349,12 +415,13 @@ async def fetch_dev_task(
             task_id=task_id,
             project_id=project_scope,
             event_type=event_type,
-            payload={
-                "status": event_type,
-                "backend_state": runtime_status.state,
-                "summary": runtime_status.summary,
-                "error": runtime_status.error,
-            },
+            payload=_build_event_payload(
+                task,
+                status=event_type,
+                backend_state=runtime_status.state,
+                summary=runtime_status.summary,
+                error=runtime_status.error,
+            ),
         )
         await session.commit()
     else:
@@ -403,13 +470,13 @@ async def apply_dev_task_patch(
         task_id=task_id,
         project_id=project_scope,
         event_type=event_type,
-        payload={
-            "status": event_type,
-            "approved": request.approved,
-            "approved_by": request.approved_by,
-            "comment": request.comment,
-            "patch_path": patch_path,
-        },
+        payload=_build_event_payload(
+            task,
+            status=event_type,
+            approved=request.approved,
+            approved_by=request.approved_by,
+            comment=request.comment,
+        ),
     )
     await session.commit()
     return _serialize_task(task, event)

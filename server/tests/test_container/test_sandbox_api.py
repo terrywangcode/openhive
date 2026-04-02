@@ -216,6 +216,64 @@ def test_get_dev_task_returns_task_with_latest_event():
     session.commit.assert_awaited_once()
 
 
+def test_get_dev_task_emits_queryable_runtime_payload():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row()
+    completed_event = _event_row(id=3, event_type="awaiting_approval", payload={"status": "awaiting_approval"})
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock()
+    task_runtime.poll_task = AsyncMock(
+        return_value=BackendStatus(task_id="task_1", backend="codex", state="completed", summary="Done")
+    )
+    task_runtime.collect_artifacts = AsyncMock(
+        return_value=[
+            BackendArtifact(
+                task_id="task_1",
+                kind="summary",
+                path="/sandbox/tasks/task_1/artifacts/summary.txt",
+                summary="Done",
+                metadata={"backend": "codex", "state": "completed"},
+            ),
+            BackendArtifact(
+                task_id="task_1",
+                kind="changed_files",
+                path="/sandbox/tasks/task_1/artifacts/changed-files.txt",
+                summary="Changed files collected from git diff.",
+                metadata={"files": ["server/skills/demo/file.py"]},
+            ),
+            BackendArtifact(
+                task_id="task_1",
+                kind="patch",
+                path="/sandbox/tasks/task_1/artifacts/changes.patch",
+                summary="Patch metadata collected from git diff.",
+                metadata={"bytes": 42},
+            ),
+        ]
+    )
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+        patch(
+            "hive.container.sandbox_api.create_dev_task_event",
+            AsyncMock(return_value=completed_event),
+        ) as create_event,
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get("/dev-tasks/task_1", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 200
+    payload = create_event.await_args.kwargs["payload"]
+    assert payload["status"] == "awaiting_approval"
+    assert payload["backend_state"] == "completed"
+    assert payload["backend"] == "codex"
+    assert payload["network_mode"] == "disabled"
+    assert payload["changed_file_count"] == 1
+    assert payload["artifact_count"] == 3
+    assert payload["result_summary"] == "Done"
+
+
 def test_post_dev_task_handles_backend_start_failure_cleanly():
     session = AsyncMock()
     session.commit = AsyncMock()
@@ -229,7 +287,10 @@ def test_post_dev_task_handles_backend_start_failure_cleanly():
 
     with (
         patch("hive.container.sandbox_api.create_dev_task", AsyncMock(return_value=task)),
-        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(side_effect=[created_event, failed_event])),
+        patch(
+            "hive.container.sandbox_api.create_dev_task_event",
+            AsyncMock(side_effect=[created_event, failed_event]),
+        ) as create_event,
     ):
         client = _client(session, task_runtime=task_runtime)
         resp = client.post(
@@ -252,6 +313,10 @@ def test_post_dev_task_handles_backend_start_failure_cleanly():
     assert body["status"] == "failed"
     assert body["latest_event"]["event_type"] == "failed"
     assert body["result_summary"] == "Sandbox task failed to start."
+    failed_payload = create_event.await_args_list[-1].kwargs["payload"]
+    assert failed_payload["status"] == "failed"
+    assert failed_payload["backend"] == "codex"
+    assert failed_payload["error_summary"] == "Path escaped workspace"
 
 
 def test_apply_dev_task_patch_applies_waiting_patch():
