@@ -223,7 +223,7 @@ async def _lifespan(app: FastAPI):
     # Database — apply pending Alembic migrations, then create any missing tables.
     engine = create_async_engine(settings.database_url, echo=False)
     try:
-        run_pending_migrations(settings.database_url)
+        await asyncio.to_thread(run_pending_migrations, settings.database_url)
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
         session_factory = async_sessionmaker(
