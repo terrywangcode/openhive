@@ -137,6 +137,8 @@ async def test_relay_service_validates_and_audits_usage():
     assert usage_row.trace_id == "devtask:task_1"
     assert usage_row.agent_id == "devtask:task_1"
     assert usage_row.project_id == "proj_1"
+    assert usage_row.cache_read_tokens == 0
+    assert usage_row.cache_write_tokens == 0
 
 
 @pytest.mark.asyncio

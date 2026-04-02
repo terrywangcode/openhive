@@ -61,6 +61,7 @@ from hive.db.models import (
 )
 from hive.db.queries import (
     append_conversation_message,
+    bind_trace_llm_usage_to_session,
     choose_conversation_session,
     create_keeper_pairing_code,
     get_account_token_usage,
@@ -237,7 +238,11 @@ async def get_account_project_token_usage_view(
             model=row.model,
             input_tokens=row.input_tokens,
             output_tokens=row.output_tokens,
+            cache_read_tokens=row.cache_read_tokens,
+            cache_write_tokens=row.cache_write_tokens,
             request_count=row.request_count,
+            error_count=row.error_count,
+            estimated_cost_usd=row.estimated_cost_usd,
         )
         for row in rows
     ]
@@ -1163,6 +1168,12 @@ async def _run_keeper_dashboard_turn(
             "Please check the server logs or contact the admin."
         )
 
+    await bind_trace_llm_usage_to_session(
+        session,
+        project_id=project_id,
+        trace_id=get_trace_id(),
+        session_id=conversation.id,
+    )
     await append_conversation_message(
         session,
         conversation=conversation,
@@ -1259,7 +1270,11 @@ async def get_project_agent_token_usage(
             model=row.model,
             input_tokens=row.input_tokens,
             output_tokens=row.output_tokens,
+            cache_read_tokens=row.cache_read_tokens,
+            cache_write_tokens=row.cache_write_tokens,
             request_count=row.request_count,
+            error_count=row.error_count,
+            estimated_cost_usd=row.estimated_cost_usd,
         )
         for row in rows
     ]
@@ -1286,7 +1301,11 @@ async def get_project_session_token_usage(
             model=row.model,
             input_tokens=row.input_tokens,
             output_tokens=row.output_tokens,
+            cache_read_tokens=row.cache_read_tokens,
+            cache_write_tokens=row.cache_write_tokens,
             request_count=row.request_count,
+            error_count=row.error_count,
+            estimated_cost_usd=row.estimated_cost_usd,
         )
         for row in rows
     ]

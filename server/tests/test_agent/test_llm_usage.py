@@ -43,12 +43,11 @@ async def test_llm_usage_inserted_on_run(tmp_path):
 
     inserted_rows: list[dict] = []
 
-    async def fake_insert(table: str, **kwargs):
-        if table == "llm_usage":
-            inserted_rows.append({"table": table, **kwargs})
+    async def fake_record_llm_usage(**kwargs):
+        inserted_rows.append(kwargs)
 
     agent.db._session_factory = MagicMock()
-    agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.record_llm_usage = fake_record_llm_usage  # type: ignore[method-assign]
     agent.db.update_one = AsyncMock(return_value=None)
 
     with patch.object(agent.db, "upsert", new=AsyncMock()):
@@ -57,13 +56,14 @@ async def test_llm_usage_inserted_on_run(tmp_path):
 
     assert len(inserted_rows) == 1
     row = inserted_rows[0]
-    assert row["table"] == "llm_usage"
     assert row["input_tokens"] == 20
     assert row["output_tokens"] == 8
     assert row["agent_id"] == "keeper:test"
     assert row["model"] == "claude-sonnet-4-6"
     assert "id" in row
     assert "run_id" in row
+    assert row["cache_read_tokens"] == 0
+    assert row["cache_write_tokens"] == 0
 
 
 @pytest.mark.asyncio
@@ -76,12 +76,11 @@ async def test_llm_usage_skipped_without_session_factory(tmp_path):
 
     insert_called = False
 
-    async def spy_insert(table: str, **kwargs):
+    async def spy_record_llm_usage(**kwargs):
         nonlocal insert_called
-        if table == "llm_usage":
-            insert_called = True
+        insert_called = True
 
-    agent.db.insert = spy_insert  # type: ignore[method-assign]
+    agent.db.record_llm_usage = spy_record_llm_usage  # type: ignore[method-assign]
     agent.db.update_one = AsyncMock(return_value=None)
 
     with patch.object(agent.llm, "chat", new=AsyncMock(return_value=_response())):
@@ -97,11 +96,10 @@ async def test_llm_usage_insert_failure_does_not_raise(tmp_path):
     agent = HiveAgent(config)
     agent.db._session_factory = MagicMock()
 
-    async def failing_insert(table: str, **kwargs):
-        if table == "llm_usage":
-            raise RuntimeError("db error")
+    async def failing_record_llm_usage(**kwargs):
+        raise RuntimeError("db error")
 
-    agent.db.insert = failing_insert  # type: ignore[method-assign]
+    agent.db.record_llm_usage = failing_record_llm_usage  # type: ignore[method-assign]
     agent.db.update_one = AsyncMock(return_value=None)
 
     with patch.object(agent.db, "upsert", new=AsyncMock()):
@@ -122,11 +120,10 @@ async def test_llm_usage_trace_id_captured(tmp_path):
 
     captured: list[dict] = []
 
-    async def capture_insert(table: str, **kwargs):
-        if table == "llm_usage":
-            captured.append(kwargs)
+    async def capture_record_llm_usage(**kwargs):
+        captured.append(kwargs)
 
-    agent.db.insert = capture_insert  # type: ignore[method-assign]
+    agent.db.record_llm_usage = capture_record_llm_usage  # type: ignore[method-assign]
     agent.db.update_one = AsyncMock(return_value=None)
 
     set_trace_id("abc123test")

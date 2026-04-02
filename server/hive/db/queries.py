@@ -9,9 +9,11 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,9 +34,16 @@ from hive.db.models import (
     Project,
     ProjectChannel,
     ProjectPmBinding,
+    TokenUsageRollup,
 )
 
 logger = structlog.get_logger("hive.db.queries")
+
+_MODEL_PRICING_USD_PER_MILLION: dict[str, tuple[Decimal, Decimal]] = {
+    "claude-sonnet-4-6": (Decimal("3.00"), Decimal("15.00")),
+    "claude-haiku-4-5-20251001": (Decimal("1.00"), Decimal("5.00")),
+    "qwen3-max": (Decimal("1.60"), Decimal("6.40")),
+}
 
 
 def _naive_utc_now() -> datetime:
@@ -45,6 +54,26 @@ def _naive_utc_now() -> datetime:
 def _token_usage_since(days: int) -> datetime:
     """Return a naive UTC cutoff matching the llm_usage.created_at column type."""
     return _naive_utc_now() - timedelta(days=days)
+
+
+def _token_bucket_start(created_at: datetime | None) -> datetime:
+    effective = created_at or _naive_utc_now()
+    return effective.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def estimate_usage_cost_usd(
+    *,
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+) -> Decimal | None:
+    pricing = _MODEL_PRICING_USD_PER_MILLION.get(model)
+    if pricing is None:
+        return None
+    input_rate, output_rate = pricing
+    input_cost = (Decimal(input_tokens) / Decimal(1_000_000)) * input_rate
+    output_cost = (Decimal(output_tokens) / Decimal(1_000_000)) * output_rate
+    return input_cost + output_cost
 
 
 async def get_project_by_pm_user(
@@ -710,6 +739,9 @@ class TokenUsageScopeRow:
     input_tokens: int
     output_tokens: int
     request_count: int
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    error_count: int = 0
     estimated_cost_usd: float | None = None
 
 
@@ -735,6 +767,208 @@ class AgentRunWithUsage:
     finished_at: datetime | None
 
 
+async def _increment_token_usage_rollup(
+    session: AsyncSession,
+    *,
+    bucket_start: datetime,
+    scope_type: str,
+    scope_id: str,
+    project_id: str,
+    agent_id: str | None,
+    session_id: str | None,
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+    cache_read_tokens: int,
+    cache_write_tokens: int,
+    request_count: int,
+    error_count: int,
+    estimated_cost_usd: Decimal | None,
+) -> None:
+    stmt = pg_insert(TokenUsageRollup).values(
+        bucket_granularity="day",
+        bucket_start=bucket_start,
+        scope_type=scope_type,
+        scope_id=scope_id,
+        project_id=project_id,
+        agent_id=agent_id,
+        session_id=session_id,
+        model=model,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cache_read_tokens=cache_read_tokens,
+        cache_write_tokens=cache_write_tokens,
+        request_count=request_count,
+        error_count=error_count,
+        estimated_cost_usd=estimated_cost_usd,
+    )
+    excluded = stmt.excluded
+    stmt = stmt.on_conflict_do_update(
+        constraint="uq_token_usage_rollups_bucket_scope_model",
+        set_={
+            "input_tokens": TokenUsageRollup.input_tokens + excluded.input_tokens,
+            "output_tokens": TokenUsageRollup.output_tokens + excluded.output_tokens,
+            "cache_read_tokens": TokenUsageRollup.cache_read_tokens + excluded.cache_read_tokens,
+            "cache_write_tokens": TokenUsageRollup.cache_write_tokens + excluded.cache_write_tokens,
+            "request_count": TokenUsageRollup.request_count + excluded.request_count,
+            "error_count": TokenUsageRollup.error_count + excluded.error_count,
+            "estimated_cost_usd": func.coalesce(TokenUsageRollup.estimated_cost_usd, 0)
+            + func.coalesce(excluded.estimated_cost_usd, 0),
+            "updated_at": _naive_utc_now(),
+        },
+    )
+    await session.execute(stmt)
+
+
+async def record_llm_usage(
+    session: AsyncSession,
+    *,
+    id: str,
+    trace_id: str,
+    project_id: str,
+    agent_id: str,
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+    run_id: str | None = None,
+    session_id: str | None = None,
+    cache_read_tokens: int = 0,
+    cache_write_tokens: int = 0,
+    created_at: datetime | None = None,
+) -> LlmUsage:
+    """Insert one llm_usage row and update daily project/agent/session rollups."""
+    usage = LlmUsage(
+        id=id,
+        run_id=run_id,
+        trace_id=trace_id,
+        session_id=session_id,
+        project_id=project_id,
+        agent_id=agent_id,
+        model=model,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cache_read_tokens=cache_read_tokens,
+        cache_write_tokens=cache_write_tokens,
+    )
+    if created_at is not None:
+        usage.created_at = created_at
+    session.add(usage)
+    if created_at is None:
+        await session.flush()
+
+    bucket_start = _token_bucket_start(usage.created_at)
+    estimated_cost = estimate_usage_cost_usd(
+        model=model,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+    )
+    await _increment_token_usage_rollup(
+        session,
+        bucket_start=bucket_start,
+        scope_type="project",
+        scope_id=project_id,
+        project_id=project_id,
+        agent_id=None,
+        session_id=None,
+        model=model,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cache_read_tokens=cache_read_tokens,
+        cache_write_tokens=cache_write_tokens,
+        request_count=1,
+        error_count=0,
+        estimated_cost_usd=estimated_cost,
+    )
+    await _increment_token_usage_rollup(
+        session,
+        bucket_start=bucket_start,
+        scope_type="agent",
+        scope_id=agent_id,
+        project_id=project_id,
+        agent_id=agent_id,
+        session_id=session_id,
+        model=model,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cache_read_tokens=cache_read_tokens,
+        cache_write_tokens=cache_write_tokens,
+        request_count=1,
+        error_count=0,
+        estimated_cost_usd=estimated_cost,
+    )
+    if session_id:
+        await _increment_token_usage_rollup(
+            session,
+            bucket_start=bucket_start,
+            scope_type="session",
+            scope_id=session_id,
+            project_id=project_id,
+            agent_id=agent_id,
+            session_id=session_id,
+            model=model,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_read_tokens=cache_read_tokens,
+            cache_write_tokens=cache_write_tokens,
+            request_count=1,
+            error_count=0,
+            estimated_cost_usd=estimated_cost,
+        )
+    return usage
+
+
+async def bind_trace_llm_usage_to_session(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    trace_id: str,
+    session_id: str,
+) -> int:
+    """Attach unbound llm_usage rows for one trace to a session and add session rollups."""
+    result = await session.execute(
+        select(LlmUsage).where(
+            LlmUsage.project_id == project_id,
+            LlmUsage.trace_id == trace_id,
+            LlmUsage.session_id.is_(None),
+        )
+    )
+    rows = list(result.scalars().all())
+    if not rows:
+        return 0
+
+    for row in rows:
+        row.session_id = session_id
+        await _increment_token_usage_rollup(
+            session,
+            bucket_start=_token_bucket_start(row.created_at),
+            scope_type="session",
+            scope_id=session_id,
+            project_id=project_id,
+            agent_id=row.agent_id,
+            session_id=session_id,
+            model=row.model,
+            input_tokens=int(row.input_tokens),
+            output_tokens=int(row.output_tokens),
+            cache_read_tokens=int(row.cache_read_tokens),
+            cache_write_tokens=int(row.cache_write_tokens),
+            request_count=1,
+            error_count=0,
+            estimated_cost_usd=estimate_usage_cost_usd(
+                model=row.model,
+                input_tokens=int(row.input_tokens),
+                output_tokens=int(row.output_tokens),
+            ),
+        )
+
+    await session.execute(
+        update(LlmUsage)
+        .where(LlmUsage.id.in_([row.id for row in rows]))
+        .values(session_id=session_id)
+    )
+    await session.commit()
+    return len(rows)
+
+
 async def get_token_usage(
     session: AsyncSession, project_id: str, days: int = 7, agent_id: str | None = None
 ) -> list[TokenUsageDayRow]:
@@ -743,22 +977,24 @@ async def get_token_usage(
     Results are sorted by date ascending, then model name.
     """
     since = _token_usage_since(days)
+    scope_type = "agent" if agent_id else "project"
     stmt = (
         select(
-            func.date(LlmUsage.created_at).label("date"),
-            LlmUsage.model,
-            func.sum(LlmUsage.input_tokens).label("input_tokens"),
-            func.sum(LlmUsage.output_tokens).label("output_tokens"),
+            func.date(TokenUsageRollup.bucket_start).label("date"),
+            TokenUsageRollup.model,
+            func.sum(TokenUsageRollup.input_tokens).label("input_tokens"),
+            func.sum(TokenUsageRollup.output_tokens).label("output_tokens"),
         )
         .where(
-            LlmUsage.project_id == project_id,
-            LlmUsage.created_at >= since,
+            TokenUsageRollup.project_id == project_id,
+            TokenUsageRollup.scope_type == scope_type,
+            TokenUsageRollup.bucket_start >= since,
         )
-        .group_by(func.date(LlmUsage.created_at), LlmUsage.model)
-        .order_by(func.date(LlmUsage.created_at), LlmUsage.model)
+        .group_by(func.date(TokenUsageRollup.bucket_start), TokenUsageRollup.model)
+        .order_by(func.date(TokenUsageRollup.bucket_start), TokenUsageRollup.model)
     )
     if agent_id:
-        stmt = stmt.where(LlmUsage.agent_id == agent_id)
+        stmt = stmt.where(TokenUsageRollup.scope_id == agent_id)
     result = await session.execute(stmt)
     return [
         TokenUsageDayRow(
@@ -778,18 +1014,23 @@ async def get_agent_token_usage_summary(
     since = _token_usage_since(days)
     stmt = (
         select(
-            LlmUsage.agent_id.label("scope_id"),
-            LlmUsage.model,
-            func.sum(LlmUsage.input_tokens).label("input_tokens"),
-            func.sum(LlmUsage.output_tokens).label("output_tokens"),
-            func.count(LlmUsage.id).label("request_count"),
+            TokenUsageRollup.scope_id.label("scope_id"),
+            TokenUsageRollup.model,
+            func.sum(TokenUsageRollup.input_tokens).label("input_tokens"),
+            func.sum(TokenUsageRollup.output_tokens).label("output_tokens"),
+            func.sum(TokenUsageRollup.cache_read_tokens).label("cache_read_tokens"),
+            func.sum(TokenUsageRollup.cache_write_tokens).label("cache_write_tokens"),
+            func.sum(TokenUsageRollup.request_count).label("request_count"),
+            func.sum(TokenUsageRollup.error_count).label("error_count"),
+            func.sum(TokenUsageRollup.estimated_cost_usd).label("estimated_cost_usd"),
         )
         .where(
-            LlmUsage.project_id == project_id,
-            LlmUsage.created_at >= since,
+            TokenUsageRollup.project_id == project_id,
+            TokenUsageRollup.scope_type == "agent",
+            TokenUsageRollup.bucket_start >= since,
         )
-        .group_by(LlmUsage.agent_id, LlmUsage.model)
-        .order_by(func.sum(LlmUsage.input_tokens + LlmUsage.output_tokens).desc())
+        .group_by(TokenUsageRollup.scope_id, TokenUsageRollup.model)
+        .order_by(func.sum(TokenUsageRollup.input_tokens + TokenUsageRollup.output_tokens).desc())
     )
     result = await session.execute(stmt)
     return [
@@ -798,7 +1039,11 @@ async def get_agent_token_usage_summary(
             model=row.model,
             input_tokens=int(row.input_tokens),
             output_tokens=int(row.output_tokens),
+            cache_read_tokens=int(row.cache_read_tokens or 0),
+            cache_write_tokens=int(row.cache_write_tokens or 0),
             request_count=int(row.request_count),
+            error_count=int(row.error_count or 0),
+            estimated_cost_usd=float(row.estimated_cost_usd) if row.estimated_cost_usd is not None else None,
         )
         for row in result
     ]
@@ -814,18 +1059,23 @@ async def get_project_token_usage_summary(
     since = _token_usage_since(days)
     stmt = (
         select(
-            LlmUsage.project_id.label("scope_id"),
-            LlmUsage.model,
-            func.sum(LlmUsage.input_tokens).label("input_tokens"),
-            func.sum(LlmUsage.output_tokens).label("output_tokens"),
-            func.count(LlmUsage.id).label("request_count"),
+            TokenUsageRollup.scope_id.label("scope_id"),
+            TokenUsageRollup.model,
+            func.sum(TokenUsageRollup.input_tokens).label("input_tokens"),
+            func.sum(TokenUsageRollup.output_tokens).label("output_tokens"),
+            func.sum(TokenUsageRollup.cache_read_tokens).label("cache_read_tokens"),
+            func.sum(TokenUsageRollup.cache_write_tokens).label("cache_write_tokens"),
+            func.sum(TokenUsageRollup.request_count).label("request_count"),
+            func.sum(TokenUsageRollup.error_count).label("error_count"),
+            func.sum(TokenUsageRollup.estimated_cost_usd).label("estimated_cost_usd"),
         )
         .where(
-            LlmUsage.project_id.in_(project_ids),
-            LlmUsage.created_at >= since,
+            TokenUsageRollup.scope_type == "project",
+            TokenUsageRollup.scope_id.in_(project_ids),
+            TokenUsageRollup.bucket_start >= since,
         )
-        .group_by(LlmUsage.project_id, LlmUsage.model)
-        .order_by(func.sum(LlmUsage.input_tokens + LlmUsage.output_tokens).desc())
+        .group_by(TokenUsageRollup.scope_id, TokenUsageRollup.model)
+        .order_by(func.sum(TokenUsageRollup.input_tokens + TokenUsageRollup.output_tokens).desc())
     )
     result = await session.execute(stmt)
     return [
@@ -834,7 +1084,11 @@ async def get_project_token_usage_summary(
             model=row.model,
             input_tokens=int(row.input_tokens),
             output_tokens=int(row.output_tokens),
+            cache_read_tokens=int(row.cache_read_tokens or 0),
+            cache_write_tokens=int(row.cache_write_tokens or 0),
             request_count=int(row.request_count),
+            error_count=int(row.error_count or 0),
+            estimated_cost_usd=float(row.estimated_cost_usd) if row.estimated_cost_usd is not None else None,
         )
         for row in result
     ]
@@ -845,33 +1099,25 @@ async def get_session_token_usage_summary(
 ) -> list[TokenUsageScopeRow]:
     """Return token usage aggregated by session_id and model for a project."""
     since = _token_usage_since(days)
-    session_trace_pairs = (
-        select(
-            ConversationMessage.session_id.label("session_id"),
-            ConversationMessage.trace_id.label("trace_id"),
-        )
-        .where(
-            ConversationMessage.project_id == project_id,
-            ConversationMessage.trace_id != "",
-        )
-        .distinct()
-        .subquery()
-    )
     stmt = (
         select(
-            session_trace_pairs.c.session_id.label("scope_id"),
-            LlmUsage.model,
-            func.sum(LlmUsage.input_tokens).label("input_tokens"),
-            func.sum(LlmUsage.output_tokens).label("output_tokens"),
-            func.count(LlmUsage.id).label("request_count"),
+            TokenUsageRollup.scope_id.label("scope_id"),
+            TokenUsageRollup.model,
+            func.sum(TokenUsageRollup.input_tokens).label("input_tokens"),
+            func.sum(TokenUsageRollup.output_tokens).label("output_tokens"),
+            func.sum(TokenUsageRollup.cache_read_tokens).label("cache_read_tokens"),
+            func.sum(TokenUsageRollup.cache_write_tokens).label("cache_write_tokens"),
+            func.sum(TokenUsageRollup.request_count).label("request_count"),
+            func.sum(TokenUsageRollup.error_count).label("error_count"),
+            func.sum(TokenUsageRollup.estimated_cost_usd).label("estimated_cost_usd"),
         )
-        .join(session_trace_pairs, session_trace_pairs.c.trace_id == LlmUsage.trace_id)
         .where(
-            LlmUsage.project_id == project_id,
-            LlmUsage.created_at >= since,
+            TokenUsageRollup.project_id == project_id,
+            TokenUsageRollup.scope_type == "session",
+            TokenUsageRollup.bucket_start >= since,
         )
-        .group_by(session_trace_pairs.c.session_id, LlmUsage.model)
-        .order_by(func.sum(LlmUsage.input_tokens + LlmUsage.output_tokens).desc())
+        .group_by(TokenUsageRollup.scope_id, TokenUsageRollup.model)
+        .order_by(func.sum(TokenUsageRollup.input_tokens + TokenUsageRollup.output_tokens).desc())
     )
     result = await session.execute(stmt)
     return [
@@ -880,7 +1126,11 @@ async def get_session_token_usage_summary(
             model=row.model,
             input_tokens=int(row.input_tokens),
             output_tokens=int(row.output_tokens),
+            cache_read_tokens=int(row.cache_read_tokens or 0),
+            cache_write_tokens=int(row.cache_write_tokens or 0),
             request_count=int(row.request_count),
+            error_count=int(row.error_count or 0),
+            estimated_cost_usd=float(row.estimated_cost_usd) if row.estimated_cost_usd is not None else None,
         )
         for row in result
     ]
@@ -896,17 +1146,18 @@ async def get_account_token_usage(
     since = _token_usage_since(days)
     stmt = (
         select(
-            func.date(LlmUsage.created_at).label("date"),
-            LlmUsage.model,
-            func.sum(LlmUsage.input_tokens).label("input_tokens"),
-            func.sum(LlmUsage.output_tokens).label("output_tokens"),
+            func.date(TokenUsageRollup.bucket_start).label("date"),
+            TokenUsageRollup.model,
+            func.sum(TokenUsageRollup.input_tokens).label("input_tokens"),
+            func.sum(TokenUsageRollup.output_tokens).label("output_tokens"),
         )
         .where(
-            LlmUsage.project_id.in_(project_ids),
-            LlmUsage.created_at >= since,
+            TokenUsageRollup.scope_type == "project",
+            TokenUsageRollup.scope_id.in_(project_ids),
+            TokenUsageRollup.bucket_start >= since,
         )
-        .group_by(func.date(LlmUsage.created_at), LlmUsage.model)
-        .order_by(func.date(LlmUsage.created_at), LlmUsage.model)
+        .group_by(func.date(TokenUsageRollup.bucket_start), TokenUsageRollup.model)
+        .order_by(func.date(TokenUsageRollup.bucket_start), TokenUsageRollup.model)
     )
     result = await session.execute(stmt)
     return [

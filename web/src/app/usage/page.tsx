@@ -84,11 +84,12 @@ export default function UsageOverviewPage() {
 
         <UsageTable
           title="Project Breakdown"
-          columns={["Project", "Model", "Requests", "Total"]}
+          columns={["Project", "Model", "Requests", "Cost", "Total"]}
           rows={(projectUsage ?? []).map((row) => [
             row.scope_id,
             row.model,
             formatNumber(row.request_count),
+            formatCost(row.estimated_cost_usd),
             formatNumber(row.input_tokens + row.output_tokens),
           ])}
           emptyText="No cross-project usage data for this window."
@@ -158,4 +159,14 @@ function UsageTable({
 
 function formatNumber(value: number) {
   return new Intl.NumberFormat("en-US").format(value);
+}
+
+function formatCost(value: number | null) {
+  if (value === null) {
+    return "—";
+  }
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+  }).format(value);
 }

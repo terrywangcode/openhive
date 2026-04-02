@@ -43,7 +43,11 @@ def test_agent_token_usage_summary_endpoint_returns_rows():
             model="claude-sonnet-4-6",
             input_tokens=100,
             output_tokens=50,
+            cache_read_tokens=0,
+            cache_write_tokens=0,
             request_count=2,
+            error_count=0,
+            estimated_cost_usd=0.00105,
         )
     ]
 
@@ -54,6 +58,7 @@ def test_agent_token_usage_summary_endpoint_returns_rows():
     body = resp.json()
     assert body[0]["scope_id"] == "keeper:proj1"
     assert body[0]["request_count"] == 2
+    assert body[0]["estimated_cost_usd"] == 0.00105
 
 
 def test_session_token_usage_summary_endpoint_returns_rows():
@@ -66,7 +71,11 @@ def test_session_token_usage_summary_endpoint_returns_rows():
             model="claude-sonnet-4-6",
             input_tokens=120,
             output_tokens=60,
+            cache_read_tokens=0,
+            cache_write_tokens=0,
             request_count=2,
+            error_count=0,
+            estimated_cost_usd=0.00126,
         )
     ]
 
@@ -77,3 +86,4 @@ def test_session_token_usage_summary_endpoint_returns_rows():
     body = resp.json()
     assert body[0]["scope_id"] == "sess_1"
     assert body[0]["output_tokens"] == 60
+    assert body[0]["estimated_cost_usd"] == 0.00126

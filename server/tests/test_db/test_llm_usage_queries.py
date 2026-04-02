@@ -80,11 +80,12 @@ async def test_get_token_usage_respects_days_window():
 
 @pytest.mark.asyncio
 async def test_get_token_usage_uses_naive_datetime_cutoff():
-    """llm_usage.created_at is naive in Postgres, so the bound cutoff must be naive too."""
+    """Token usage cutoff params must stay naive for naive DB timestamps."""
     session = _make_session([])
 
     await get_token_usage(session, project_id="p1", days=14)
 
     stmt = session.execute.call_args[0][0]
     compiled = stmt.compile()
-    assert compiled.params["created_at_1"].tzinfo is None
+    cutoff = next(value for value in compiled.params.values() if hasattr(value, "tzinfo"))
+    assert cutoff.tzinfo is None

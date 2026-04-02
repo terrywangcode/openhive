@@ -542,8 +542,7 @@ class HiveAgent:
         if self.db._session_factory is None:
             return
         try:
-            await self.db.insert(
-                "llm_usage",
+            await self.db.record_llm_usage(
                 id=uuid.uuid4().hex,
                 run_id=get_run_id() or self._active_run_id,
                 trace_id=get_trace_id(),
@@ -551,6 +550,8 @@ class HiveAgent:
                 model=self.config.llm.model,
                 input_tokens=usage.input_tokens,
                 output_tokens=usage.output_tokens,
+                cache_read_tokens=usage.cache_read_tokens,
+                cache_write_tokens=usage.cache_write_tokens,
             )
         except Exception as exc:
             logger.warning("agent.llm_usage_write_failed", agent_id=self.config.agent_id, error=str(exc))

@@ -321,7 +321,10 @@ export interface TokenUsageScopeRow {
   model: string;
   input_tokens: number;
   output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
   request_count: number;
+  error_count: number;
   estimated_cost_usd: number | null;
 }
 

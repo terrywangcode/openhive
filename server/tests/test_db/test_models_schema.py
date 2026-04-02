@@ -151,7 +151,7 @@ def test_dev_task_event_model_has_required_fields():
 
 def test_agent_run_models_have_execution_spine_fields():
     """agent_runs / agent_run_events must exist as the runtime execution spine."""
-    from hive.db.models import AgentRun, AgentRunEvent, ExecutionSpan, LlmUsage
+    from hive.db.models import AgentRun, AgentRunEvent, ExecutionSpan, LlmUsage, TokenUsageRollup
 
     for name in [
         "trace_id",
@@ -172,4 +172,22 @@ def test_agent_run_models_have_execution_spine_fields():
         )
 
     assert _col(ExecutionSpan, "run_id") is not None
-    assert _col(LlmUsage, "run_id") is not None
+    for name in ["run_id", "session_id", "cache_read_tokens", "cache_write_tokens"]:
+        assert _col(LlmUsage, name) is not None, f"LlmUsage is missing required field {name!r}."
+
+    for name in [
+        "bucket_granularity",
+        "bucket_start",
+        "scope_type",
+        "scope_id",
+        "project_id",
+        "agent_id",
+        "session_id",
+        "model",
+        "request_count",
+        "error_count",
+        "estimated_cost_usd",
+    ]:
+        assert _col(TokenUsageRollup, name) is not None, (
+            f"TokenUsageRollup is missing required field {name!r}."
+        )

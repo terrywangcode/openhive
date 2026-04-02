@@ -16,6 +16,7 @@ import structlog
 
 from hive.agent.providers import MODEL_REGISTRY, create_provider
 from hive.agent.providers.base import LLMResponse, TokenUsage
+from hive.db.queries import record_llm_usage
 from hive.errors import AuthorizationError
 
 logger = structlog.get_logger("hive.gateway.dev_task_relay")
@@ -207,18 +208,17 @@ class DevTaskRelayService:
         if self._session_factory is None:
             return
         async with self._session_factory() as session:
-            from hive.db.models import LlmUsage
-
-            session.add(
-                LlmUsage(
-                    id=uuid.uuid4().hex,
-                    trace_id=f"devtask:{claims.task_id}",
-                    project_id=claims.project_id,
-                    agent_id=f"devtask:{claims.task_id}",
-                    model=model,
-                    input_tokens=usage.input_tokens,
-                    output_tokens=usage.output_tokens,
-                )
+            await record_llm_usage(
+                session,
+                id=uuid.uuid4().hex,
+                trace_id=f"devtask:{claims.task_id}",
+                project_id=claims.project_id,
+                agent_id=f"devtask:{claims.task_id}",
+                model=model,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                cache_read_tokens=usage.cache_read_tokens,
+                cache_write_tokens=usage.cache_write_tokens,
             )
             await session.commit()
 

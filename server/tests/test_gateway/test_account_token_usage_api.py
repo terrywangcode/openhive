@@ -61,7 +61,11 @@ def test_account_project_token_usage_returns_scope_rows():
             model="claude-sonnet-4-6",
             input_tokens=120,
             output_tokens=60,
+            cache_read_tokens=0,
+            cache_write_tokens=0,
             request_count=3,
+            error_count=0,
+            estimated_cost_usd=0.00126,
         )
     ]
 
@@ -72,3 +76,4 @@ def test_account_project_token_usage_returns_scope_rows():
     body = resp.json()
     assert body[0]["scope_id"] == "proj1"
     assert body[0]["request_count"] == 3
+    assert body[0]["estimated_cost_usd"] == 0.00126

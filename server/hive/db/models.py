@@ -13,6 +13,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -399,16 +400,58 @@ class LlmUsage(Base):
     id = Column(String(64), primary_key=True)               # uuid4
     run_id = Column(String(64), nullable=True)
     trace_id = Column(String(32), nullable=False, default="")
+    session_id = Column(String(64), nullable=True)
     project_id = Column(String(64), nullable=False)
     agent_id = Column(String(128), nullable=False)
     model = Column(String(128), nullable=False)
     input_tokens = Column(BigInteger, nullable=False, default=0)
     output_tokens = Column(BigInteger, nullable=False, default=0)
+    cache_read_tokens = Column(BigInteger, nullable=False, default=0)
+    cache_write_tokens = Column(BigInteger, nullable=False, default=0)
     created_at = Column(DateTime, server_default=func.now())
 
     __table_args__ = (
         Index("idx_llm_usage_project_created", "project_id", "created_at"),
         Index("idx_llm_usage_agent", "agent_id", "created_at"),
+        Index("idx_llm_usage_session", "session_id", "created_at"),
+        Index("idx_llm_usage_trace", "trace_id"),
+    )
+
+
+class TokenUsageRollup(Base):
+    __tablename__ = "token_usage_rollups"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    bucket_granularity = Column(String(16), nullable=False, default="day")
+    bucket_start = Column(DateTime, nullable=False)
+    scope_type = Column(String(16), nullable=False)          # project | agent | session
+    scope_id = Column(String(128), nullable=False)
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=True)
+    session_id = Column(String(64), nullable=True)
+    model = Column(String(128), nullable=False)
+    input_tokens = Column(BigInteger, nullable=False, default=0)
+    output_tokens = Column(BigInteger, nullable=False, default=0)
+    cache_read_tokens = Column(BigInteger, nullable=False, default=0)
+    cache_write_tokens = Column(BigInteger, nullable=False, default=0)
+    request_count = Column(BigInteger, nullable=False, default=0)
+    error_count = Column(BigInteger, nullable=False, default=0)
+    estimated_cost_usd = Column(Numeric(12, 6), nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint(
+            "bucket_granularity",
+            "bucket_start",
+            "scope_type",
+            "scope_id",
+            "model",
+            name="uq_token_usage_rollups_bucket_scope_model",
+        ),
+        Index("idx_token_usage_rollups_project_bucket", "project_id", "bucket_start"),
+        Index("idx_token_usage_rollups_scope_bucket", "scope_type", "scope_id", "bucket_start"),
+        Index("idx_token_usage_rollups_session_bucket", "session_id", "bucket_start"),
     )
 
 

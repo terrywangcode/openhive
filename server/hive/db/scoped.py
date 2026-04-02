@@ -31,7 +31,9 @@ from hive.db.models import (
     PlatformAuthorizedUser,
     Project,
     ScoutTask,
+    TokenUsageRollup,
 )
+from hive.db.queries import record_llm_usage
 from hive.errors import NotFoundError, ScopeViolationError
 
 logger = structlog.get_logger("hive.db")
@@ -54,6 +56,7 @@ _TABLE_MAP: dict[str, Any] = {
     "memory_chunks": MemoryChunk,
     "platform_authorized_users": PlatformAuthorizedUser,
     "invite_codes": InviteCode,
+    "token_usage_rollups": TokenUsageRollup,
 }
 
 # Tables that are scoped by project_id
@@ -171,6 +174,19 @@ class ScopedDB:
             )
             await session.execute(stmt)
             await session.commit()
+
+    async def record_llm_usage(self, **data) -> dict:
+        """Persist one llm_usage row and matching rollups within this scope."""
+        if self._session_factory is None:
+            raise RuntimeError(
+                "ScopedDB has no session_factory. "
+                "Wire it via the application startup (hive.main)."
+            )
+        row_data = {**data, **self._scope_columns("llm_usage")}
+        async with self._get_session() as session:
+            row = await record_llm_usage(session, **row_data)
+            await session.commit()
+            return row.__dict__
 
     async def update_one(self, table: str, row_id: Any, **data) -> None:
         """UPDATE a single row identified by *row_id*, enforcing scope ownership."""

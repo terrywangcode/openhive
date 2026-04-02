@@ -248,7 +248,10 @@ class TokenUsageScopeRow(BaseModel):
     model: str
     input_tokens: int
     output_tokens: int
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
     request_count: int
+    error_count: int = 0
     estimated_cost_usd: float | None = None
 
 

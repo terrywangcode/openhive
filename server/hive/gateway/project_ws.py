@@ -377,6 +377,14 @@ async def _handle_private(
         reaction_id = await feishu.add_reaction(msg.message_id)
         try:
             reply = await keeper.run(msg.text, sender=msg.sender_name)
+            if conversation_id is not None:
+                async with session_factory() as _s:
+                    await queries.bind_trace_llm_usage_to_session(
+                        _s,
+                        project_id=project_id,
+                        trace_id=get_trace_id(),
+                        session_id=conversation_id,
+                    )
             if reply:
                 await feishu.send_text(msg.chat_id, reply)
                 if conversation_id is not None:
@@ -403,6 +411,14 @@ async def _handle_private(
                     await queries.mark_inbox_done(_s, inbox_id)
         except Exception as exc:
             logger.error("project_ws.keeper_error", project_id=project_id, error=str(exc))
+            if conversation_id is not None:
+                async with session_factory() as _s:
+                    await queries.bind_trace_llm_usage_to_session(
+                        _s,
+                        project_id=project_id,
+                        trace_id=get_trace_id(),
+                        session_id=conversation_id,
+                    )
             if inbox_id is not None:
                 async with session_factory() as _s:
                     await queries.mark_inbox_failed(_s, inbox_id, f"{type(exc).__name__}: {exc}")
@@ -575,6 +591,14 @@ async def _handle_group(
         try:
             logger.info("project_ws.scout_start", chat_id=msg.chat_id, message=_text_for_scout[:50])
             reply = await scout.run(_text_for_scout, sender=msg.sender_name)
+            if conversation_id is not None:
+                async with session_factory() as _s:
+                    await queries.bind_trace_llm_usage_to_session(
+                        _s,
+                        project_id=group.project_id,
+                        trace_id=get_trace_id(),
+                        session_id=conversation_id,
+                    )
             if reply:
                 if send_message_fired.get():
                     logger.info("project_ws.scout_reply_suppressed_after_tool_send", chat_id=msg.chat_id)
@@ -636,6 +660,14 @@ async def _handle_group(
             logger.error(
                 "project_ws.scout_error", chat_id=msg.chat_id, error=str(exc), exc_info=True
             )
+            if conversation_id is not None:
+                async with session_factory() as _s:
+                    await queries.bind_trace_llm_usage_to_session(
+                        _s,
+                        project_id=group.project_id,
+                        trace_id=get_trace_id(),
+                        session_id=conversation_id,
+                    )
             if scout_inbox_id is not None:
                 async with session_factory() as _s:
                     await queries.mark_inbox_failed(_s, scout_inbox_id, f"{type(exc).__name__}: {exc}")

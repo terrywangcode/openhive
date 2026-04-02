@@ -208,6 +208,14 @@ async def _route_private(
             try:
                 logger.info("router.keeper_run_started", project_id=project.id)
                 reply = await keeper.run(msg.text, sender=msg.sender_name)
+                if conversation_id is not None:
+                    async with session_factory() as _s:
+                        await queries.bind_trace_llm_usage_to_session(
+                            _s,
+                            project_id=project.id,
+                            trace_id=get_trace_id(),
+                            session_id=conversation_id,
+                        )
                 logger.info(
                     "router.keeper_run_finished",
                     project_id=project.id,
@@ -275,6 +283,14 @@ async def _route_private(
                     error=str(exc),
                     exc_info=True,
                 )
+                if conversation_id is not None:
+                    async with session_factory() as _s:
+                        await queries.bind_trace_llm_usage_to_session(
+                            _s,
+                            project_id=project.id,
+                            trace_id=get_trace_id(),
+                            session_id=conversation_id,
+                        )
                 if inbox_id is not None:
                     async with session_factory() as _s:
                         await queries.mark_inbox_failed(_s, inbox_id, f"{type(exc).__name__}: {exc}")
@@ -439,6 +455,14 @@ async def _route_group(
         try:
             logger.info("router.scout_start", group_id=group.id, message=_text_for_scout[:50])
             reply = await scout.run(_text_for_scout, sender=msg.sender_name)
+            if conversation_id is not None:
+                async with session_factory() as _s:
+                    await queries.bind_trace_llm_usage_to_session(
+                        _s,
+                        project_id=group.project_id,
+                        trace_id=get_trace_id(),
+                        session_id=conversation_id,
+                    )
             if reply:
                 if send_message_fired.get():
                     logger.info("router.scout_reply_suppressed_after_tool_send", group_id=group.id)
@@ -499,6 +523,14 @@ async def _route_group(
                     await queries.mark_inbox_done(_s, scout_inbox_id)
         except Exception as exc:
             logger.error("router.scout_error", group_id=group.id, error=str(exc), exc_info=True)
+            if conversation_id is not None:
+                async with session_factory() as _s:
+                    await queries.bind_trace_llm_usage_to_session(
+                        _s,
+                        project_id=group.project_id,
+                        trace_id=get_trace_id(),
+                        session_id=conversation_id,
+                    )
             if scout_inbox_id is not None:
                 async with session_factory() as _s:
                     await queries.mark_inbox_failed(_s, scout_inbox_id, f"{type(exc).__name__}: {exc}")
