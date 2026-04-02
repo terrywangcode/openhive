@@ -5,6 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+
 from hive.db.migration_runner import run_pending_migrations
 
 
@@ -54,3 +57,18 @@ def test_run_pending_migrations_allows_custom_ini_path(tmp_path: Path) -> None:
         "sqlalchemy.url",
         "sqlite+aiosqlite:///tmp/test.db",
     )
+
+
+def test_repo_migrations_form_a_resolvable_revision_chain() -> None:
+    server_dir = Path(__file__).resolve().parents[2]
+    config = Config(str(server_dir / "alembic.ini"))
+    config.set_main_option(
+        "script_location",
+        str(server_dir / "hive" / "db" / "migrations"),
+    )
+
+    script_directory = ScriptDirectory.from_config(config)
+    head_revision = script_directory.get_current_head()
+    head = script_directory.get_revision(head_revision)
+
+    assert head is not None

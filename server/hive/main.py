@@ -238,14 +238,16 @@ async def _lifespan(app: FastAPI):
         logger.info("main.db_ready")
     except Exception as exc:
         logger.warning("main.db_unavailable", error=str(exc))
+        startup_error_message = (
+            "Database startup failed. Check PostgreSQL availability and migration logs, "
+            "then restart the server."
+        )
         # Provide a stub factory that raises clearly on use
         from contextlib import asynccontextmanager as _acm
 
         @_acm
         async def session_factory():
-            raise RuntimeError(
-                "Database is unavailable. Start PostgreSQL and restart the server."
-            )
+            raise RuntimeError(startup_error_message)
             yield  # unreachable, satisfies async generator protocol
 
     # Resolve workspace path

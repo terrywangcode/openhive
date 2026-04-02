@@ -1,7 +1,7 @@
 """Add session_scratch_summary to agent_checkpoints.
 
 Revision ID: 0018
-Revises: 0017
+Revises: 0017_dev_tasks
 Create Date: 2026-04-02
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0018"
-down_revision: str = "0017"
+down_revision: str = "0017_dev_tasks"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
