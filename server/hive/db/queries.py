@@ -6,9 +6,9 @@ without belonging to any particular agent's scope.
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-import uuid
 
 import structlog
 from sqlalchemy import func, select
@@ -18,6 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hive.db.models import (
     ConversationMessage,
     ConversationSession,
+    DevTask,
+    DevTaskEvent,
     ExecutionSpan,
     Group,
     InviteCode,
@@ -26,8 +28,8 @@ from hive.db.models import (
     MessageInbox,
     PlatformAuthorizedUser,
     Project,
-    ProjectPmBinding,
     ProjectChannel,
+    ProjectPmBinding,
 )
 
 logger = structlog.get_logger("hive.db.queries")
@@ -276,6 +278,99 @@ async def get_channel(
 async def list_active_projects(session: AsyncSession) -> list[Project]:
     """Return all active projects."""
     stmt = select(Project).where(Project.status == "active")
+    result = await session.execute(stmt)
+    return list(result.scalars().all())
+
+
+# ---------------------------------------------------------------------------
+# Dev task queries
+# ---------------------------------------------------------------------------
+
+
+async def create_dev_task(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    requested_by: str,
+    requested_via_agent_id: str,
+    backend: str,
+    task_type: str,
+    network_mode: str,
+    target_paths: list[str],
+    prompt: str,
+    acceptance_criteria: list[str],
+    workspace_path: str | None = None,
+) -> DevTask:
+    """Create and flush one dev task row."""
+    row = DevTask(
+        id=uuid.uuid4().hex,
+        project_id=project_id,
+        requested_by=requested_by,
+        requested_via_agent_id=requested_via_agent_id,
+        backend=backend,
+        task_type=task_type,
+        status="queued",
+        network_mode=network_mode,
+        workspace_path=workspace_path,
+        target_paths=target_paths,
+        prompt=prompt,
+        acceptance_criteria=acceptance_criteria,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def create_dev_task_event(
+    session: AsyncSession,
+    *,
+    task_id: str,
+    project_id: str,
+    event_type: str,
+    payload: dict | None = None,
+) -> DevTaskEvent:
+    """Create and flush one dev task event row."""
+    event = DevTaskEvent(
+        task_id=task_id,
+        project_id=project_id,
+        event_type=event_type,
+        payload=payload or {},
+    )
+    session.add(event)
+    await session.flush()
+    return event
+
+
+async def get_dev_task(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    task_id: str,
+) -> DevTask | None:
+    """Return one dev task by id within a project."""
+    stmt = select(DevTask).where(
+        DevTask.project_id == project_id,
+        DevTask.id == task_id,
+    )
+    result = await session.execute(stmt)
+    return result.scalars().first()
+
+
+async def list_dev_task_events(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    task_id: str,
+) -> list[DevTaskEvent]:
+    """Return ordered lifecycle events for one dev task."""
+    stmt = (
+        select(DevTaskEvent)
+        .where(
+            DevTaskEvent.project_id == project_id,
+            DevTaskEvent.task_id == task_id,
+        )
+        .order_by(DevTaskEvent.created_at.asc(), DevTaskEvent.id.asc())
+    )
     result = await session.execute(stmt)
     return list(result.scalars().all())
 

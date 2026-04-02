@@ -113,3 +113,37 @@ def test_project_pm_binding_model_has_project_scoped_feishu_binding():
         assert _col(ProjectPmBinding, name) is not None, (
             f"ProjectPmBinding is missing required field {name!r}."
         )
+
+
+def test_dev_task_model_has_required_mvp_fields():
+    """dev_tasks must carry the control-plane state needed for issue #105."""
+    from hive.db.models import DevTask
+
+    for name in [
+        "project_id",
+        "requested_by",
+        "requested_via_agent_id",
+        "backend",
+        "task_type",
+        "status",
+        "network_mode",
+        "target_paths",
+        "prompt",
+        "acceptance_criteria",
+        "result_summary",
+        "patch_manifest",
+        "test_summary",
+        "started_at",
+        "finished_at",
+    ]:
+        assert _col(DevTask, name) is not None, f"DevTask is missing required field {name!r}."
+
+
+def test_dev_task_event_model_has_required_fields():
+    """dev_task_events must link one task to its lifecycle log."""
+    from hive.db.models import DevTaskEvent
+
+    for name in ["task_id", "project_id", "event_type", "payload", "created_at"]:
+        assert _col(DevTaskEvent, name) is not None, (
+            f"DevTaskEvent is missing required field {name!r}."
+        )

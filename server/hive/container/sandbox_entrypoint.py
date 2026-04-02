@@ -1,15 +1,14 @@
-"""Minimal HTTP entrypoint for sandbox containers."""
+"""HTTP entrypoint for sandbox containers."""
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-app = FastAPI(title="OpenHive Sandbox", redirect_slashes=False)
+from hive.config import get_settings
+from hive.container.sandbox_api import create_app
 
+settings = get_settings()
+engine = create_async_engine(settings.database_url, echo=False)
+session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
-@app.get("/healthz")
-async def healthz() -> dict[str, str]:
-    return {
-        "status": "ok",
-        "role": "sandbox",
-    }
+app = create_app(session_factory=session_factory)

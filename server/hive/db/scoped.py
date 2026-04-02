@@ -9,8 +9,8 @@ from __future__ import annotations
 from typing import Any
 
 import structlog
-from sqlalchemy import select, text
 from sqlalchemy import delete as sql_delete
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hive.agent.scope import AgentScope
@@ -19,6 +19,8 @@ from hive.db.models import (
     AgentChange,
     AgentCheckpoint,
     AgentMetric,
+    DevTask,
+    DevTaskEvent,
     FeedbackQueue,
     Group,
     InviteCode,
@@ -42,6 +44,8 @@ _TABLE_MAP: dict[str, Any] = {
     "agent_changes": AgentChange,
     "agent_metrics": AgentMetric,
     "agent_checkpoints": AgentCheckpoint,
+    "dev_tasks": DevTask,
+    "dev_task_events": DevTaskEvent,
     "llm_usage": LlmUsage,
     "memory_chunks": MemoryChunk,
     "platform_authorized_users": PlatformAuthorizedUser,
@@ -49,7 +53,17 @@ _TABLE_MAP: dict[str, Any] = {
 }
 
 # Tables that are scoped by project_id
-_PROJECT_SCOPED = {"agents", "groups", "scout_tasks", "feedback_queue", "agent_changes", "llm_usage", "memory_chunks"}
+_PROJECT_SCOPED = {
+    "agents",
+    "groups",
+    "scout_tasks",
+    "feedback_queue",
+    "agent_changes",
+    "dev_tasks",
+    "dev_task_events",
+    "llm_usage",
+    "memory_chunks",
+}
 
 # Tables that are additionally scoped by group_id (Scout-level isolation)
 _GROUP_SCOPED = {"scout_tasks", "feedback_queue"}

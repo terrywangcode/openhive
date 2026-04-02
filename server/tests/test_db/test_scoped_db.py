@@ -51,6 +51,20 @@ def test_unscoped_table_not_filtered():
     assert "project_id" not in result
 
 
+def test_dev_tasks_are_project_scoped():
+    """Dev tasks must inherit project scope for cross-project isolation."""
+    db = _db("xiaomi")
+    result = db._apply_scope("dev_tasks", {"backend": "codex"})
+    assert result["project_id"] == "xiaomi"
+
+
+def test_dev_task_events_are_project_scoped():
+    """Task event reads must stay inside the owning project scope."""
+    db = _db("xiaomi")
+    result = db._apply_scope("dev_task_events", {"task_id": "task_1"})
+    assert result["project_id"] == "xiaomi"
+
+
 def test_resolve_model_unknown_table_raises():
     db = _db("test")
     with pytest.raises(ValueError, match="Unknown table"):

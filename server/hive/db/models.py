@@ -5,9 +5,6 @@ Fields like ``feedback_type`` and ``severity`` are plain VARCHAR; concrete
 values are defined by Plugin/Skill layers.
 """
 
-
-import json
-
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -340,9 +337,57 @@ class ProjectPmBinding(Base):
 
 
 # ---------------------------------------------------------------------------
-# prompt_test_results — shadow prompt A/B comparison (v1.2)
+# dev_tasks / dev_task_events — Keeper-driven sandbox coding tasks
 # ---------------------------------------------------------------------------
 
+class DevTask(Base):
+    __tablename__ = "dev_tasks"
+
+    id = Column(String(64), primary_key=True)                           # uuid4 hex
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    requested_by = Column(String(128), nullable=False)
+    requested_via_agent_id = Column(String(128), nullable=False)
+    backend = Column(String(32), nullable=False)
+    task_type = Column(String(32), nullable=False)
+    status = Column(String(32), nullable=False, default="queued")
+    network_mode = Column(String(32), nullable=False, default="disabled")
+    workspace_path = Column(Text, nullable=True)
+    target_paths = Column(JSONB, nullable=False, default=list)
+    prompt = Column(Text, nullable=False)
+    acceptance_criteria = Column(JSONB, nullable=False, default=list)
+    result_summary = Column(Text, nullable=True)
+    patch_manifest = Column(JSONB, nullable=True)
+    test_summary = Column(JSONB, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (
+        Index("idx_dev_tasks_project_created", "project_id", "created_at"),
+        Index("idx_dev_tasks_project_status", "project_id", "status"),
+        Index("idx_dev_tasks_agent_created", "requested_via_agent_id", "created_at"),
+    )
+
+
+class DevTaskEvent(Base):
+    __tablename__ = "dev_task_events"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    task_id = Column(String(64), ForeignKey("dev_tasks.id"), nullable=False)
+    project_id = Column(String(64), nullable=False)
+    event_type = Column(String(32), nullable=False)
+    payload = Column(JSONB, nullable=False, default=dict)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_dev_task_events_task_created", "task_id", "created_at"),
+        Index("idx_dev_task_events_project_created", "project_id", "created_at"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# prompt_test_results — shadow prompt A/B comparison (v1.2)
+# ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 # llm_usage — per-LLM-call token consumption for cost tracking
 # ---------------------------------------------------------------------------
