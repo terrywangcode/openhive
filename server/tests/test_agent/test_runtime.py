@@ -252,6 +252,57 @@ async def test_tool_calls_use_openai_wire_format(tmp_path):
     assert _json.loads(tc["function"]["arguments"]) == {"key": "val"}
 
 
+@pytest.mark.asyncio
+async def test_runtime_microcompacts_large_tool_output_before_next_llm_call(tmp_path):
+    """Large tool outputs should be shrunk before the next LLM round."""
+    from hive.agent.providers.base import ToolCall
+    from hive.agent.tools.orchestration import ToolExecutionEnvelope
+    from hive.agent.tools.registry import ToolRegistry
+
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+
+    registry_mock = MagicMock(spec=ToolRegistry)
+    registry_mock.schemas.return_value = []
+    registry_mock.execute_envelopes = AsyncMock(
+        return_value=[
+            ToolExecutionEnvelope(
+                tool_use_id="call_1",
+                tool_name="query_data",
+                content="\n".join(
+                    ["/tmp/result.txt", "https://example.com/data"]
+                    + [f"line {idx}" for idx in range(120)]
+                ),
+            )
+        ]
+    )
+    agent.tools = registry_mock
+
+    all_messages: list[list] = []
+    call_count = 0
+
+    async def mock_chat(messages, tools=None):
+        nonlocal call_count
+        all_messages.append(list(messages))
+        call_count += 1
+        if call_count == 1:
+            return _llm_response(
+                "",
+                tool_calls=[
+                    ToolCall(id="call_1", name="query_data", arguments={"query_type": "recent_changes"})
+                ],
+            )
+        return _llm_response("done")
+
+    with patch.object(agent.llm, "chat", new=mock_chat):
+        await agent.run("show me changes")
+
+    second_call_msgs = all_messages[1]
+    tool_msg = next(m for m in second_call_msgs if m["role"] == "tool")
+    assert "[Tool output compacted" in tool_msg["content"]
+    assert "/tmp/result.txt" in tool_msg["content"]
+
+
 def test_is_idle_false_initially(tmp_path):
     config = _make_config(tmp_path)
     agent = HiveAgent(config)

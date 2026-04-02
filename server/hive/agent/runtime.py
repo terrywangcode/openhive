@@ -24,6 +24,7 @@ from hive.agent.context import ContextManager
 from hive.agent.llm import LLMClient
 from hive.agent.memory import MemorySystem
 from hive.agent.providers.base import TokenUsage
+from hive.agent.tool_output import microcompact_tool_results
 from hive.agent.tools.registry import ToolRegistry
 from hive.db.scoped import ScopedDB
 from hive.errors import HiveError
@@ -257,7 +258,9 @@ class HiveAgent:
                     turn=turn,
                     tools=[tc.name for tc in resp.tool_calls],
                 )
-                tool_results = await self.tools.execute(resp.tool_calls)
+                tool_envelopes = await self.tools.execute_envelopes(resp.tool_calls)
+                tool_envelopes = microcompact_tool_results(tool_envelopes)
+                tool_results = [envelope.to_message() for envelope in tool_envelopes]
                 logger.info(
                     "agent.tool_exec_done",
                     agent_id=self.config.agent_id,

@@ -6,6 +6,7 @@ the PM-transparency pattern from HiClaw: critical operations auto-notify the PM.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from typing import TYPE_CHECKING
@@ -13,6 +14,14 @@ from typing import TYPE_CHECKING
 import structlog
 
 from hive.agent.tools.base import TOOL_REGISTRY, Tool
+from hive.agent.tools.orchestration import (
+    PreparedToolCall,
+    ToolExecutionEnvelope,
+    ToolProgressEvent,
+    partition_tool_calls,
+    tool_interrupt_behavior,
+    tool_is_concurrency_safe,
+)
 from hive.db.scoped import ScopedDB
 from hive.security.skill_call_validator import SkillCallValidator
 from hive.tracing import span
@@ -98,12 +107,18 @@ class ToolRegistry:
 
     async def execute(self, tool_calls: list[ToolCall]) -> list[dict]:
         """Execute a list of tool calls and return tool-result message dicts."""
-        results: list[dict] = []
+        envelopes = await self.execute_envelopes(tool_calls)
+        return [envelope.to_message() for envelope in envelopes]
+
+    async def execute_envelopes(self, tool_calls: list[ToolCall]) -> list[ToolExecutionEnvelope]:
+        """Execute tool calls with conservative orchestration and typed envelopes."""
+        results: list[ToolExecutionEnvelope] = []
+        prepared_calls: list[PreparedToolCall] = []
 
         for call in tool_calls:
             tool = self._tools.get(call.name)
             if not tool:
-                results.append(self._error_result(call, f"Unknown tool: {call.name}"))
+                results.append(self._error_envelope(call, f"Unknown tool: {call.name}"))
                 continue
 
             # Security gate: validate before any hook fires
@@ -117,7 +132,7 @@ class ToolRegistry:
                     agent_id=self.scope.agent_id,
                     reason=reject_reason,
                 )
-                results.append(self._error_result(call, f"Blocked: {reject_reason}"))
+                results.append(self._error_envelope(call, f"Blocked: {reject_reason}"))
                 # Write audit record for blocked call
                 if self._session_factory is not None:
                     try:
@@ -138,30 +153,107 @@ class ToolRegistry:
             # Before hook
             blocked = await self._before_tool_call(call)
             if blocked:
-                results.append(self._error_result(call, blocked))
+                results.append(self._error_envelope(call, blocked))
                 continue
+            prepared_calls.append(PreparedToolCall(call=call, tool=tool))
 
-            # Execute (timed for metrics)
-            _t_start = time.monotonic()
-            try:
-                async with span("tool.execute", tool_name=call.name):
-                    output = await tool.execute(**call.arguments)
-                result: dict = {
-                    "role": "tool",
-                    "tool_use_id": call.id,
-                    "content": output,
-                }
-            except Exception as exc:
-                logger.error("tool.execute_error", tool=call.name, error=str(exc))
-                result = self._error_result(call, f"Tool execution failed: {exc}")
-            _duration_ms = int((time.monotonic() - _t_start) * 1000)
-
-            results.append(result)
-
-            # After hook (passes measured duration for metrics)
-            await self._after_tool_call(call, result, duration_ms=_duration_ms)
+        for batch in partition_tool_calls(prepared_calls):
+            batch_results = await self._execute_batch(batch.mode, batch.calls)
+            results.extend(batch_results)
 
         return results
+
+    async def _execute_batch(
+        self,
+        mode: str,
+        prepared_calls: list[PreparedToolCall],
+    ) -> list[ToolExecutionEnvelope]:
+        if mode == "concurrent":
+            batch_results = await asyncio.gather(
+                *(self._execute_prepared_call(prepared) for prepared in prepared_calls)
+            )
+        else:
+            batch_results = []
+            for prepared in prepared_calls:
+                batch_results.append(await self._execute_prepared_call(prepared))
+
+        for prepared, envelope, duration_ms in batch_results:
+            await self._after_tool_call(
+                prepared.call,
+                envelope.to_message(),
+                duration_ms=duration_ms,
+            )
+            after_with_duration = getattr(self, "_after_tool_call_with_duration", None)
+            if callable(after_with_duration):
+                await after_with_duration(
+                    prepared.call,
+                    envelope.to_message(),
+                    tool_duration_ms=duration_ms,
+                )
+        return [envelope for _, envelope, _ in batch_results]
+
+    async def _execute_prepared_call(
+        self,
+        prepared: PreparedToolCall,
+    ) -> tuple[PreparedToolCall, ToolExecutionEnvelope, int]:
+        call = prepared.call
+        tool = prepared.tool
+        self._emit_progress(
+            ToolProgressEvent(
+                tool_use_id=call.id,
+                tool_name=call.name,
+                stage="queued",
+            )
+        )
+        _t_start = time.monotonic()
+        try:
+            self._emit_progress(
+                ToolProgressEvent(
+                    tool_use_id=call.id,
+                    tool_name=call.name,
+                    stage="running",
+                )
+            )
+            async with span("tool.execute", tool_name=call.name):
+                output = await tool.execute(**call.arguments)
+            envelope = ToolExecutionEnvelope(
+                tool_use_id=call.id,
+                tool_name=call.name,
+                content=output,
+                metadata={
+                    "concurrency_safe": tool_is_concurrency_safe(tool, call.arguments),
+                    "interrupt_behavior": tool_interrupt_behavior(tool),
+                },
+            )
+            self._emit_progress(
+                ToolProgressEvent(
+                    tool_use_id=call.id,
+                    tool_name=call.name,
+                    stage="completed",
+                )
+            )
+        except Exception as exc:
+            logger.error("tool.execute_error", tool=call.name, error=str(exc))
+            envelope = self._error_envelope(call, f"Tool execution failed: {exc}")
+            self._emit_progress(
+                ToolProgressEvent(
+                    tool_use_id=call.id,
+                    tool_name=call.name,
+                    stage="failed",
+                    message=str(exc),
+                )
+            )
+        duration_ms = int((time.monotonic() - _t_start) * 1000)
+        return prepared, envelope, duration_ms
+
+    def _emit_progress(self, event: ToolProgressEvent) -> None:
+        logger.info(
+            "tool.progress",
+            tool_use_id=event.tool_use_id,
+            tool=event.tool_name,
+            stage=event.stage,
+            message=event.message,
+        )
 
     async def _before_tool_call(self, call: ToolCall) -> str | None:
         """Pre-execution hook. Returns a rejection reason string, or None to proceed."""
@@ -233,10 +325,10 @@ class ToolRegistry:
             except Exception as exc:
                 logger.warning("tool.audit_write_failed", tool=call.name, error=str(exc))
 
-    def _error_result(self, call: ToolCall, error: str) -> dict:
-        return {
-            "role": "tool",
-            "tool_use_id": call.id,
-            "content": f"Error: {error}",
-            "is_error": True,
-        }
+    def _error_envelope(self, call: ToolCall, error: str) -> ToolExecutionEnvelope:
+        return ToolExecutionEnvelope(
+            tool_use_id=call.id,
+            tool_name=call.name,
+            content=f"Error: {error}",
+            is_error=True,
+        )

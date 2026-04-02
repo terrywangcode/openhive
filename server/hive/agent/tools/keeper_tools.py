@@ -259,6 +259,10 @@ class GetDevTaskStatusTool(Tool):
     name = "get_dev_task_status"
     description = "Fetch the latest status for one sandbox development task."
 
+    @classmethod
+    def is_concurrency_safe(cls, arguments: dict) -> bool:
+        return True
+
     def __init__(self, scope, **kwargs):
         self.scope = scope
 
@@ -1079,6 +1083,10 @@ class QueryDataTool(Tool):
         "Query project statistics from the database. "
         "Supported queries: feedback_count, unprocessed_feedback, recent_changes."
     )
+
+    @classmethod
+    def is_concurrency_safe(cls, arguments: dict) -> bool:
+        return True
 
     def __init__(self, scope, session_factory=None, **kwargs):
         self.scope = scope

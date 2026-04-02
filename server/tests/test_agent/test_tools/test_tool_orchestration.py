@@ -1,0 +1,85 @@
+"""Tests for conservative ToolRegistry orchestration."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from hive.agent.scope import AgentScope
+from hive.agent.tools.orchestration import PreparedToolCall, partition_tool_calls
+from hive.agent.tools.registry import ToolRegistry
+
+
+def _scope() -> AgentScope:
+    return AgentScope(project_id="proj_orch", agent_id="keeper:proj_orch")
+
+
+class _SafeTool:
+    description = "safe"
+
+    @classmethod
+    def is_concurrency_safe(cls, arguments: dict) -> bool:
+        return True
+
+    @classmethod
+    def interrupt_behavior(cls) -> str:
+        return "block"
+
+    async def execute(self, **params) -> str:
+        await asyncio.sleep(params.get("delay", 0.05))
+        return params["value"]
+
+
+class _UnsafeTool(_SafeTool):
+    @classmethod
+    def is_concurrency_safe(cls, arguments: dict) -> bool:
+        return False
+
+
+def _call(name: str, call_id: str, **arguments):
+    call = MagicMock()
+    call.name = name
+    call.id = call_id
+    call.arguments = arguments
+    return call
+
+
+def test_partition_tool_calls_splits_concurrent_and_exclusive_batches():
+    safe_1 = PreparedToolCall(call=_call("safe", "1"), tool=_SafeTool())
+    safe_2 = PreparedToolCall(call=_call("safe", "2"), tool=_SafeTool())
+    unsafe = PreparedToolCall(call=_call("unsafe", "3"), tool=_UnsafeTool())
+    safe_3 = PreparedToolCall(call=_call("safe", "4"), tool=_SafeTool())
+
+    batches = partition_tool_calls([safe_1, safe_2, unsafe, safe_3])
+
+    assert [batch.mode for batch in batches] == ["concurrent", "exclusive", "concurrent"]
+    assert [len(batch.calls) for batch in batches] == [2, 1, 1]
+
+
+@pytest.mark.asyncio
+async def test_execute_envelopes_runs_safe_batch_concurrently_and_preserves_order():
+    registry = ToolRegistry(tool_names=[], scope=_scope())
+    registry._validator.validate = MagicMock(return_value=(True, ""))
+    registry._before_tool_call = AsyncMock(return_value=None)
+    registry._after_tool_call = AsyncMock(return_value=None)
+    registry._tools = {
+        "safe": _SafeTool(),
+        "unsafe": _UnsafeTool(),
+    }
+
+    calls = [
+        _call("safe", "1", value="first", delay=0.08),
+        _call("safe", "2", value="second", delay=0.08),
+        _call("unsafe", "3", value="third", delay=0.01),
+    ]
+
+    started = time.monotonic()
+    results = await registry.execute_envelopes(calls)
+    elapsed = time.monotonic() - started
+
+    assert [result.content for result in results] == ["first", "second", "third"]
+    assert elapsed < 0.16
+    assert registry._after_tool_call.await_count == 3

@@ -222,6 +222,10 @@ class RecallMemoryTool(Tool):
         "facts that may not be in the current prompt."
     )
 
+    @classmethod
+    def is_concurrency_safe(cls, arguments: dict) -> bool:
+        return True
+
     def __init__(self, scope, session_factory=None, **kwargs):
         self.scope = scope
         self._search = HybridMemorySearch(scope, session_factory=session_factory)
