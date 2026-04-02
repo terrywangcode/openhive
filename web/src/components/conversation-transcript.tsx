@@ -1,11 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import type { ConversationMessageItem } from "@/types/api";
 
 export function ConversationTranscript({
   messages,
+  projectId,
 }: {
   messages: ConversationMessageItem[];
+  projectId?: string;
 }) {
   if (messages.length === 0) {
     return (
@@ -41,6 +44,17 @@ export function ConversationTranscript({
               <>
                 <span className="text-gray-300">•</span>
                 <span className="font-mono text-gray-500">trace {message.trace_id}</span>
+              </>
+            )}
+            {message.run_id && projectId && (
+              <>
+                <span className="text-gray-300">•</span>
+                <Link
+                  href={`/projects/${projectId}/runs/${message.run_id}`}
+                  className="font-mono text-gray-500 underline decoration-dotted underline-offset-2 hover:text-gray-700"
+                >
+                  run {message.run_id}
+                </Link>
               </>
             )}
           </div>

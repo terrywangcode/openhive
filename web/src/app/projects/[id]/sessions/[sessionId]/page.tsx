@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConversationTranscript } from "@/components/conversation-transcript";
-import { TraceDetailPanel } from "@/components/trace-detail";
+import { RunDetailPanel } from "@/components/run-detail";
 import { projectsApi } from "@/lib/api";
 
 export default function SessionDetailPage() {
@@ -14,7 +14,7 @@ export default function SessionDetailPage() {
   const queryClient = useQueryClient();
   const projectId = params.id as string;
   const sessionId = params.sessionId as string;
-  const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
 
   const { data: session, isPending, error } = useQuery({
@@ -22,23 +22,23 @@ export default function SessionDetailPage() {
     queryFn: () => projectsApi.getSession(projectId, sessionId),
   });
 
-  const traceIds = useMemo(() => {
+  const runIds = useMemo(() => {
     if (!session) return [];
     return Array.from(
       new Set(
         session.messages
-          .map((message) => message.trace_id)
-          .filter((traceId): traceId is string => Boolean(traceId)),
+          .map((message) => message.run_id)
+          .filter((runId): runId is string => Boolean(runId)),
       ),
     );
   }, [session]);
 
-  const effectiveTraceId = selectedTraceId ?? traceIds[0] ?? null;
+  const effectiveRunId = selectedRunId ?? runIds[0] ?? null;
 
-  const { data: trace } = useQuery({
-    queryKey: ["project-trace", projectId, effectiveTraceId],
-    queryFn: () => projectsApi.getTrace(projectId, effectiveTraceId as string),
-    enabled: Boolean(effectiveTraceId),
+  const { data: run } = useQuery({
+    queryKey: ["project-run", projectId, effectiveRunId],
+    queryFn: () => projectsApi.getRun(projectId, effectiveRunId as string),
+    enabled: Boolean(effectiveRunId),
   });
 
   const sendMessage = useMutation({
@@ -97,7 +97,7 @@ export default function SessionDetailPage() {
           </p>
         </div>
 
-        <ConversationTranscript messages={session.messages} />
+        <ConversationTranscript messages={session.messages} projectId={projectId} />
 
         {session.agent_role === "keeper" && (
           <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
@@ -164,14 +164,15 @@ export default function SessionDetailPage() {
             <InfoRow label="Started" value={new Date(session.started_at).toLocaleString()} />
             <InfoRow label="Last active" value={new Date(session.last_message_at).toLocaleString()} />
             <InfoRow label="Last trace" value={session.last_trace_id ?? "-"} mono />
+            <InfoRow label="Runs" value={String(runIds.length)} />
           </dl>
         </section>
 
-        <TraceDetailPanel
-          trace={trace ?? null}
-          selectedTraceId={effectiveTraceId}
-          onSelectTrace={setSelectedTraceId}
-          traceIds={traceIds}
+        <RunDetailPanel
+          run={run ?? null}
+          selectedRunId={effectiveRunId}
+          onSelectRun={setSelectedRunId}
+          runIds={runIds}
         />
       </aside>
     </div>

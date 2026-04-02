@@ -9,6 +9,7 @@ const messages: ConversationMessageItem[] = [
     session_id: "sess-1",
     project_id: "proj-1",
     agent_id: "keeper:proj-1",
+    run_id: "run-1",
     trace_id: "trace-1",
     role: "user",
     sender_id: "pm-1",
@@ -23,6 +24,7 @@ const messages: ConversationMessageItem[] = [
     session_id: "sess-1",
     project_id: "proj-1",
     agent_id: "keeper:proj-1",
+    run_id: "run-2",
     trace_id: "trace-2",
     role: "assistant",
     sender_id: null,
@@ -36,22 +38,26 @@ const messages: ConversationMessageItem[] = [
 
 describe("ConversationTranscript", () => {
   it("renders each message body", () => {
-    render(<ConversationTranscript messages={messages} />);
+    render(<ConversationTranscript messages={messages} projectId="proj-1" />);
 
     expect(screen.getByText("Create a scout for the customer group.")).toBeInTheDocument();
     expect(screen.getByText("I can do that. Which channel should serve it?")).toBeInTheDocument();
   });
 
   it("renders sender names and trace ids", () => {
-    render(<ConversationTranscript messages={messages} />);
+    render(<ConversationTranscript messages={messages} projectId="proj-1" />);
 
     expect(screen.getByText("Alice")).toBeInTheDocument();
     expect(screen.getByText("Keeper")).toBeInTheDocument();
     expect(screen.getByText(/trace trace-1/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /run run-1/i })).toHaveAttribute(
+      "href",
+      "/projects/proj-1/runs/run-1",
+    );
   });
 
   it("renders an empty state", () => {
-    render(<ConversationTranscript messages={[]} />);
+    render(<ConversationTranscript messages={[]} projectId="proj-1" />);
 
     expect(screen.getByText("No messages in this session yet.")).toBeInTheDocument();
   });
