@@ -123,6 +123,8 @@ def build_keeper_config(project_id: str, project_config: dict) -> AgentConfig:
         ),
         llm=LLMConfig(),
         tools=[
+            "start_dev_task",
+            "get_dev_task_status",
             "create_scout",
             "deploy_forager",
             "install_skill",
@@ -131,6 +133,7 @@ def build_keeper_config(project_id: str, project_config: dict) -> AgentConfig:
             "query_data",
             "get_forager_status",
             "notify_pm",
+            "run_project_command",
             "recall_memory",
         ],
         rate_limits=_build_rate_limits(project_config),

@@ -9,17 +9,24 @@ All filesystem writes are within the project directory (projects/{project_id}/).
 
 from __future__ import annotations
 
+import os
 import subprocess
 import uuid
+from asyncio import to_thread
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import httpx
 import structlog
 import yaml
 
 from hive.agent.tools.base import Tool, register_tool
 from hive.db.scoped import ScopedDB
+from hive.security.command_executor import (
+    CommandExecutionError,
+    ControlledCommandExecutor,
+)
 
 logger = structlog.get_logger("hive.agent.tools.keeper")
 
@@ -73,6 +80,24 @@ def _read_skill_version(skill_dir: Path, skill_name: str, requested: str | None)
     return "1.0.0"
 
 
+def _sandbox_base_url() -> str:
+    """Return the internal sandbox API base URL."""
+    return os.getenv("HIVE_SANDBOX_URL", "http://127.0.0.1:18081").rstrip("/")
+
+
+def _format_dev_task_summary(task: dict[str, Any]) -> str:
+    """Return a concise text summary for one dev task payload."""
+    latest_event = task.get("latest_event")
+    latest_text = ""
+    if isinstance(latest_event, dict):
+        latest_text = f" Latest event: {latest_event.get('event_type', 'unknown')}."
+    return (
+        f"Dev task {task.get('id', 'unknown')} is {task.get('status', 'unknown')} "
+        f"using backend {task.get('backend', 'unknown')} for {task.get('task_type', 'unknown')}."
+        f"{latest_text}"
+    )
+
+
 def _git_commit(repo_dir: Path, message: str) -> str | None:
     """Stage all changes in *repo_dir* and commit. Returns commit hash or None."""
     try:
@@ -89,6 +114,155 @@ def _git_commit(repo_dir: Path, message: str) -> str | None:
         return line.split("]")[0].split(" ")[-1] if "]" in line else None
     except subprocess.CalledProcessError:
         return None
+
+
+# ---------------------------------------------------------------------------
+# start_dev_task / get_dev_task_status
+# ---------------------------------------------------------------------------
+
+
+@register_tool
+class StartDevTaskTool(Tool):
+    """Create one sandbox development task."""
+
+    name = "start_dev_task"
+    description = (
+        "Create a sandbox development task for scoped coding work. "
+        "Use this when Keeper should ask the sandbox to modify project assets."
+    )
+
+    def __init__(self, scope, **kwargs):
+        self.scope = scope
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "requested_by": {
+                    "type": "string",
+                    "description": "User or PM identifier requesting the dev task.",
+                },
+                "backend": {
+                    "type": "string",
+                    "enum": ["codex", "claude_code"],
+                    "description": "Coding backend to use inside sandbox.",
+                    "default": "codex",
+                },
+                "task_type": {
+                    "type": "string",
+                    "description": "Task category such as modify_skill or add_script.",
+                    "default": "modify_project_asset",
+                },
+                "target_paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Project-relative paths the task should touch.",
+                    "default": [],
+                },
+                "prompt": {
+                    "type": "string",
+                    "description": "Natural-language implementation request for the sandbox backend.",
+                },
+                "acceptance_criteria": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Acceptance checks the sandbox should satisfy.",
+                    "default": [],
+                },
+                "network_mode": {
+                    "type": "string",
+                    "enum": ["disabled", "allowlisted"],
+                    "description": "Outbound network policy for the task.",
+                    "default": "disabled",
+                },
+                "workspace_path": {
+                    "type": "string",
+                    "description": "Optional sandbox workspace path override.",
+                },
+            },
+            "required": ["requested_by", "prompt"],
+        }
+
+    async def execute(
+        self,
+        requested_by: str,
+        prompt: str,
+        backend: str = "codex",
+        task_type: str = "modify_project_asset",
+        target_paths: list[str] | None = None,
+        acceptance_criteria: list[str] | None = None,
+        network_mode: str = "disabled",
+        workspace_path: str | None = None,
+        **_: Any,
+    ) -> str:
+        payload = {
+            "project_id": self.scope.project_id,
+            "requested_by": requested_by,
+            "requested_via_agent_id": self.scope.agent_id,
+            "backend": backend,
+            "task_type": task_type,
+            "network_mode": network_mode,
+            "target_paths": target_paths or [],
+            "prompt": prompt,
+            "acceptance_criteria": acceptance_criteria or [],
+            "workspace_path": workspace_path,
+        }
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.post(
+                    f"{_sandbox_base_url()}/dev-tasks",
+                    headers={"X-Project-Id": self.scope.project_id},
+                    json=payload,
+                )
+                response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            detail = exc.response.text[:200]
+            return f"Failed to create dev task: sandbox returned {exc.response.status_code}. {detail}"
+        except httpx.HTTPError as exc:
+            return f"Failed to create dev task: sandbox unavailable ({exc})."
+
+        task = response.json()
+        return f"{_format_dev_task_summary(task)} Prompt: {prompt[:120]}"
+
+
+@register_tool
+class GetDevTaskStatusTool(Tool):
+    """Fetch one sandbox development task status."""
+
+    name = "get_dev_task_status"
+    description = "Fetch the latest status for one sandbox development task."
+
+    def __init__(self, scope, **kwargs):
+        self.scope = scope
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "task_id": {
+                    "type": "string",
+                    "description": "The dev task id returned by start_dev_task.",
+                },
+            },
+            "required": ["task_id"],
+        }
+
+    async def execute(self, task_id: str, **_: Any) -> str:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.get(
+                    f"{_sandbox_base_url()}/dev-tasks/{task_id}",
+                    headers={"X-Project-Id": self.scope.project_id},
+                )
+                response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            detail = exc.response.text[:200]
+            return f"Failed to fetch dev task {task_id}: sandbox returned {exc.response.status_code}. {detail}"
+        except httpx.HTTPError as exc:
+            return f"Failed to fetch dev task {task_id}: sandbox unavailable ({exc})."
+
+        task = response.json()
+        return _format_dev_task_summary(task)
 
 
 # ---------------------------------------------------------------------------
@@ -896,6 +1070,94 @@ class GetForagerStatusTool(Tool):
         for c in containers:
             lines.append(f"  - {c['name']}: {c['status']} (id: {c['id']})")
         return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# run_project_command
+# ---------------------------------------------------------------------------
+
+
+@register_tool
+class RunProjectCommandTool(Tool):
+    """Execute a tightly controlled project-local command for Keeper."""
+
+    name = "run_project_command"
+    description = (
+        "Execute a restricted allowlisted command inside the project workspace. "
+        "No shell is available. Supported commands include date, pip install, npm install/ci/test, and pytest."
+    )
+
+    def __init__(self, scope, workspace: Path | None = None, executor=None, **kwargs):
+        self.scope = scope
+        self._workspace = workspace or Path("projects")
+        self._executor = executor
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "command": {
+                    "type": "string",
+                    "description": "Allowlisted command name, for example date, pip, npm, pytest.",
+                },
+                "args": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Command arguments as a raw argv list. Shell syntax is forbidden.",
+                    "default": [],
+                },
+                "workdir": {
+                    "type": "string",
+                    "description": "Optional path relative to the project workspace.",
+                },
+                "timeout_seconds": {
+                    "type": "integer",
+                    "description": "Execution timeout in seconds.",
+                    "default": 60,
+                    "minimum": 1,
+                    "maximum": 600,
+                },
+            },
+            "required": ["command"],
+        }
+
+    async def execute(
+        self,
+        command: str,
+        args: list[str] | None = None,
+        workdir: str | None = None,
+        timeout_seconds: int = 60,
+        **_: Any,
+    ) -> str:
+        executor = self._executor or ControlledCommandExecutor(
+            project_root=_project_dir(self.scope.project_id, self._workspace),
+            network_mode=os.getenv("HIVE_COMMAND_NETWORK_MODE", "disabled"),
+        )
+        try:
+            result = await to_thread(
+                executor.execute,
+                command=command,
+                args=args or [],
+                workdir=workdir,
+                timeout_seconds=timeout_seconds,
+            )
+        except subprocess.TimeoutExpired:
+            return f"Command timed out after {timeout_seconds} seconds."
+        except CommandExecutionError as exc:
+            return f"Command blocked: {exc}"
+
+        logger.info(
+            "keeper_tool.run_project_command",
+            project_id=self.scope.project_id,
+            command=command,
+            exit_code=result.exit_code,
+            duration_ms=result.duration_ms,
+            network_required=result.network_required,
+        )
+        summary = ControlledCommandExecutor.format_summary(result)
+        if result.exit_code == 0:
+            return summary
+        return summary
 
 
 # ---------------------------------------------------------------------------

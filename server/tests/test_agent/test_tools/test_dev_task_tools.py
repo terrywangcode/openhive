@@ -1,0 +1,128 @@
+"""Tests for Keeper dev-task tools and wiring."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from hive.agent.config import build_keeper_config
+from hive.agent.scope import AgentScope
+from hive.agent.tools.keeper_tools import GetDevTaskStatusTool, StartDevTaskTool
+from hive.agent.tools.registry import ToolRegistry
+from hive.security.skill_call_validator import SkillCallValidator
+
+
+def _scope(project_id: str = "proj_dev") -> AgentScope:
+    return AgentScope(project_id=project_id, agent_id=f"keeper:{project_id}")
+
+
+def _mock_response(payload: dict) -> MagicMock:
+    response = MagicMock()
+    response.json.return_value = payload
+    response.raise_for_status.return_value = None
+    return response
+
+
+def _fake_session_factory(mock_session: AsyncMock | None = None):
+    if mock_session is None:
+        mock_session = AsyncMock()
+
+    @asynccontextmanager
+    async def factory():
+        yield mock_session
+
+    return factory
+
+
+@pytest.mark.asyncio
+async def test_start_dev_task_posts_to_sandbox():
+    tool = StartDevTaskTool(scope=_scope())
+    response = _mock_response(
+        {
+            "id": "task_1",
+            "status": "queued",
+            "backend": "codex",
+            "task_type": "modify_skill",
+            "latest_event": {"event_type": "created"},
+        }
+    )
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = None
+
+    with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=client):
+        result = await tool.execute(
+            requested_by="pm_user",
+            prompt="Update the skill.",
+            task_type="modify_skill",
+            target_paths=["server/skills/demo"],
+        )
+
+    client.post.assert_awaited_once()
+    assert "task_1" in result
+    assert "queued" in result
+
+
+@pytest.mark.asyncio
+async def test_get_dev_task_status_fetches_from_sandbox():
+    tool = GetDevTaskStatusTool(scope=_scope())
+    response = _mock_response(
+        {
+            "id": "task_1",
+            "status": "running",
+            "backend": "codex",
+            "task_type": "modify_skill",
+            "latest_event": {"event_type": "started"},
+        }
+    )
+    client = AsyncMock()
+    client.get = AsyncMock(return_value=response)
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = None
+
+    with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=client):
+        result = await tool.execute(task_id="task_1")
+
+    client.get.assert_awaited_once()
+    assert "task_1" in result
+    assert "running" in result
+
+
+def test_build_keeper_config_includes_dev_task_tools():
+    cfg = build_keeper_config("proj_dev", {"project": {"name": "Proj Dev"}})
+
+    assert "start_dev_task" in cfg.tools
+    assert "get_dev_task_status" in cfg.tools
+
+
+def test_skill_call_validator_blocks_scout_dev_task_tools():
+    validator = SkillCallValidator()
+    scout_scope = AgentScope(project_id="proj_dev", group_id="grp_1", agent_id="scout:proj_dev:grp_1")
+
+    for tool_name in ("start_dev_task", "get_dev_task_status"):
+        allowed, reason = validator.validate(scout_scope, tool_name, {})
+        assert not allowed
+        assert "not permitted" in reason.lower() or "whitelist" in reason.lower() or "role" in reason.lower()
+
+
+@pytest.mark.asyncio
+async def test_tool_registry_audits_start_dev_task():
+    scope = _scope()
+    registry = ToolRegistry(tool_names=[], scope=scope, session_factory=_fake_session_factory())
+    call = MagicMock()
+    call.name = "start_dev_task"
+    call.id = "tc_start_dev_task"
+    call.arguments = {"prompt": "Update the skill.", "requested_by": "pm_user"}
+    result = {"role": "tool", "tool_use_id": call.id, "content": "Dev task task_1 is queued."}
+
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
+        mock_db = AsyncMock()
+        mock_scoped_db_cls.return_value = mock_db
+
+        await registry._after_tool_call(call, result)
+
+    tables_written = [c.args[0] for c in mock_db.insert.call_args_list]
+    assert "agent_changes" in tables_written

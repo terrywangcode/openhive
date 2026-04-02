@@ -46,12 +46,19 @@ def test_scout_blocked_from_keeper_tool():
 
 
 def test_keeper_all_tools_pass_whitelist():
-    """Keeper calling any tool → not blocked by role whitelist."""
+    """Keeper calling Keeper-whitelisted tools → allowed."""
     from hive.security.skill_call_validator import SkillCallValidator
 
     v = SkillCallValidator()
     scope = _scope("keeper")
-    for tool in ("create_scout", "install_skill", "query_data", "run_skill", "send_message"):
+    for tool in (
+        "start_dev_task",
+        "get_dev_task_status",
+        "create_scout",
+        "install_skill",
+        "query_data",
+        "notify_pm",
+    ):
         allowed, reason = v.validate(scope, tool, {})
         assert allowed, f"Expected {tool!r} to pass whitelist for keeper, got: {reason}"
 

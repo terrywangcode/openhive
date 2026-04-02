@@ -25,11 +25,14 @@ logger = structlog.get_logger("hive.agent.tools")
 
 
 _TOOL_TO_CHANGE_TYPE: dict[str, str] = {
+    "start_dev_task": "manual",
+    "get_dev_task_status": "manual",
     "create_scout": "skill_update",
     "install_skill": "skill_update",
     "deploy_forager": "config_update",
     "update_config": "config_update",
     "approve_change": "prompt_update",
+    "run_project_command": "manual",
 }
 
 
@@ -43,10 +46,13 @@ class ToolRegistry:
     NOTIFY_PM_TOOLS: frozenset[str] = frozenset(
         {
             "create_scout",
+            "start_dev_task",
+            "get_dev_task_status",
             "install_skill",
             "deploy_forager",
             "update_config",
             "approve_change",
+            "run_project_command",
         }
     )
 

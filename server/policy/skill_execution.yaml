@@ -1,6 +1,19 @@
 version: 1
 
 role_whitelist:
+  keeper:
+    - start_dev_task
+    - get_dev_task_status
+    - create_scout
+    - deploy_forager
+    - install_skill
+    - update_config
+    - approve_change
+    - query_data
+    - get_forager_status
+    - notify_pm
+    - run_project_command
+    - recall_memory
   scout:
     - run_skill
     - send_message
@@ -11,12 +24,23 @@ arg_safety:
   checked_tools:
     - query_data
     - run_skill
+    - run_project_command
   forbidden_patterns:
     - id: destructive_sql
       pattern: "\\b(DELETE|DROP|UPDATE|ALTER|TRUNCATE)\\b"
       flags:
         - IGNORECASE
       reason_template: "Unsafe SQL keyword '{match}' detected in arguments for '{tool_name}'. Forbidden: DELETE, DROP, UPDATE, ALTER, TRUNCATE."
+    - id: forbidden_shell_terms
+      pattern: "\\b(bash|sh|zsh|sudo|rm|shutdown|reboot|curl|wget|ssh|scp|chmod|chown|mount|umount)\\b"
+      flags:
+        - IGNORECASE
+      reason_template: "Unsafe shell term '{match}' detected in arguments for '{tool_name}'."
+    - id: inline_interpreter
+      pattern: "(^|\\s)(-c|-e|--eval)(\\s|$)"
+      flags:
+        - IGNORECASE
+      reason_template: "Inline code execution flag '{match}' is forbidden for '{tool_name}'."
 
 rate_limit:
   window_seconds: 10.0
