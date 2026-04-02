@@ -246,6 +246,7 @@ class AgentCheckpoint(Base):
     agent_id = Column(String(128), primary_key=True)       # same as agents.id
     conversation_jsonb = Column(JSONB, nullable=False, default=list)  # last 20 messages
     memory_md_snapshot = Column(Text, nullable=True)        # MEMORY.md at checkpoint time
+    session_scratch_summary = Column(Text, nullable=True)
     saved_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
 
@@ -396,6 +397,7 @@ class LlmUsage(Base):
     __tablename__ = "llm_usage"
 
     id = Column(String(64), primary_key=True)               # uuid4
+    run_id = Column(String(64), nullable=True)
     trace_id = Column(String(32), nullable=False, default="")
     project_id = Column(String(64), nullable=False)
     agent_id = Column(String(128), nullable=False)
@@ -549,6 +551,7 @@ class ExecutionSpan(Base):
     __tablename__ = "execution_spans"
 
     id = Column(String(64), primary_key=True)               # uuid4 hex
+    run_id = Column(String(64), nullable=True)
     trace_id = Column(String(32), nullable=False)
     span_id = Column(String(32), nullable=False)
     parent_span_id = Column(String(32), nullable=True)       # NULL = root span
@@ -564,4 +567,52 @@ class ExecutionSpan(Base):
     __table_args__ = (
         Index("idx_spans_trace", "trace_id"),
         Index("idx_spans_project_created", "project_id", "created_at"),
+    )
+
+
+class AgentRun(Base):
+    __tablename__ = "agent_runs"
+
+    id = Column(String(64), primary_key=True)
+    trace_id = Column(String(32), nullable=False, default="")
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    role = Column(String(20), nullable=False)
+    invocation_source = Column(String(20), nullable=False, default="human")
+    sender_name = Column(String(128), nullable=True)
+    input_preview = Column(Text, nullable=False, default="")
+    status = Column(String(20), nullable=False, default="running")
+    llm_calls = Column(BigInteger, nullable=False, default=0)
+    tool_calls = Column(BigInteger, nullable=False, default=0)
+    total_input_tokens = Column(BigInteger, nullable=False, default=0)
+    total_output_tokens = Column(BigInteger, nullable=False, default=0)
+    duration_ms = Column(BigInteger, nullable=True)
+    error_message = Column(Text, nullable=True)
+    started_at = Column(DateTime, server_default=func.now())
+    finished_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (
+        Index("idx_agent_runs_project_started", "project_id", "started_at"),
+        Index("idx_agent_runs_agent_started", "agent_id", "started_at"),
+        Index("idx_agent_runs_trace", "trace_id"),
+    )
+
+
+class AgentRunEvent(Base):
+    __tablename__ = "agent_run_events"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    run_id = Column(String(64), ForeignKey("agent_runs.id"), nullable=False)
+    trace_id = Column(String(32), nullable=False, default="")
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    sequence_no = Column(BigInteger, nullable=False)
+    category = Column(String(32), nullable=False)
+    event_type = Column(String(64), nullable=False)
+    payload = Column(JSONB, nullable=False, default=dict)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_agent_run_events_run_sequence", "run_id", "sequence_no"),
+        Index("idx_agent_run_events_project_created", "project_id", "created_at"),
     )

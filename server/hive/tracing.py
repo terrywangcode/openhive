@@ -38,6 +38,7 @@ from datetime import UTC, datetime
 import structlog
 
 _TRACE_ID: contextvars.ContextVar[str] = contextvars.ContextVar("hive_trace_id", default="")
+_RUN_ID: contextvars.ContextVar[str] = contextvars.ContextVar("hive_run_id", default="")
 
 logger = structlog.get_logger("hive.tracing")
 
@@ -64,6 +65,18 @@ def clear_trace_id() -> None:
     structlog.contextvars.clear_contextvars()
 
 
+def set_run_id(run_id: str) -> None:
+    _RUN_ID.set(run_id)
+
+
+def get_run_id() -> str:
+    return _RUN_ID.get()
+
+
+def clear_run_id() -> None:
+    _RUN_ID.set("")
+
+
 # ---------------------------------------------------------------------------
 # Execution span machinery
 # ---------------------------------------------------------------------------
@@ -74,6 +87,7 @@ class SpanRecord:
     """Internal domain object representing one execution span."""
 
     id: str
+    run_id: str
     trace_id: str
     span_id: str
     parent_span_id: str | None
@@ -151,6 +165,7 @@ async def span(
         if collector is not None:
             record = SpanRecord(
                 id=uuid.uuid4().hex,
+                run_id=get_run_id(),
                 trace_id=get_trace_id(),
                 span_id=new_span_id,
                 parent_span_id=parent_span_id,
@@ -184,6 +199,7 @@ async def flush_spans(spans: list[SpanRecord], session_factory: object | None) -
             for s in spans:
                 row = ExecutionSpan(
                     id=s.id,
+                    run_id=s.run_id,
                     trace_id=s.trace_id,
                     span_id=s.span_id,
                     parent_span_id=s.parent_span_id,

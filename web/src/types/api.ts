@@ -71,6 +71,7 @@ export interface ConversationMessageItem {
   session_id: string;
   project_id: string;
   agent_id: string;
+  run_id: string | null;
   trace_id: string | null;
   role: string;
   sender_id: string | null;
@@ -321,6 +322,39 @@ export interface TokenUsageScopeRow {
   input_tokens: number;
   output_tokens: number;
   request_count: number;
+  estimated_cost_usd: number | null;
+}
+
+export interface AgentRunListItem {
+  run_id: string;
+  trace_id: string | null;
+  project_id: string;
+  agent_id: string;
+  role: string;
+  invocation_source: string;
+  sender_name: string | null;
+  status: string;
+  llm_calls: number;
+  tool_calls: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  duration_ms: number | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface AgentRunEventItem {
+  sequence_no: number;
+  category: string;
+  event_type: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AgentRunDetail extends AgentRunListItem {
+  error_message: string | null;
+  events: AgentRunEventItem[];
+  spans: SpanDetail[];
 }
 
 // ============================================================================

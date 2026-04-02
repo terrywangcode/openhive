@@ -89,7 +89,7 @@ async def test_run_stops_after_max_turns_and_raises(tmp_path):
     # Give the agent a registry so it can 'execute' tools (returns empty results)
     registry_mock = MagicMock(spec=ToolRegistry)
     registry_mock.schemas.return_value = []
-    registry_mock.execute = AsyncMock(return_value=[])
+    registry_mock.execute_envelopes = AsyncMock(return_value=[])
     agent.tools = registry_mock
 
     call_count = 0
@@ -142,7 +142,7 @@ async def test_memory_saved_even_when_run_raises_hive_error(tmp_path):
     # Stub the registry so the loop never ends naturally (always returns tool calls)
     registry_mock = MagicMock(spec=ToolRegistry)
     registry_mock.schemas.return_value = []
-    registry_mock.execute = AsyncMock(return_value=[])
+    registry_mock.execute_envelopes = AsyncMock(return_value=[])
     agent.tools = registry_mock
 
     call_count = 0
@@ -186,15 +186,15 @@ async def test_run_writes_session_metrics_to_db(tmp_path):
 
     agent = HiveAgent(config, session_factory=fake_factory)
     agent.db.insert = _AsyncMock(return_value={})
+    agent.db.update_one = _AsyncMock(return_value=None)
 
     with patch.object(agent.llm, "chat", new=_AsyncMock(return_value=_llm_response("Done!"))):
         await agent.run("hello")
 
-    # insert is called twice: once for llm_usage (per LLM call) and once for agent_metrics (end of run)
-    assert agent.db.insert.await_count == 2
-    # The last call must be the session-level agent_metrics write
-    call = agent.db.insert.call_args
-    assert call.args[0] == "agent_metrics"
+    insert_calls = agent.db.insert.await_args_list
+    metric_calls = [call for call in insert_calls if call.args[0] == "agent_metrics"]
+    assert metric_calls, "Expected a session-level agent_metrics write"
+    call = metric_calls[-1]
     assert call.kwargs["metric_type"] == "session"
     value = call.kwargs["value"]
     assert "session_total_tokens" in value
@@ -207,11 +207,71 @@ async def test_run_writes_session_metrics_to_db(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_run_writes_agent_run_and_events(tmp_path):
+    """agent.run() should create a run spine with ordered runtime events."""
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    agent.db._session_factory = MagicMock()
+
+    inserts: list[tuple[str, dict]] = []
+    updates: list[tuple[str, object, dict]] = []
+
+    async def fake_insert(table: str, **kwargs):
+        inserts.append((table, kwargs))
+        return kwargs
+
+    async def fake_update(table: str, row_id, **kwargs):
+        updates.append((table, row_id, kwargs))
+
+    agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.update_one = fake_update  # type: ignore[method-assign]
+
+    with patch.object(agent.llm, "chat", new=AsyncMock(return_value=_llm_response("done"))):
+        result = await agent.run("hello", sender="Alice")
+
+    assert result == "done"
+    run_rows = [kwargs for table, kwargs in inserts if table == "agent_runs"]
+    event_rows = [kwargs for table, kwargs in inserts if table == "agent_run_events"]
+    assert len(run_rows) == 1
+    assert run_rows[0]["sender_name"] == "Alice"
+    assert run_rows[0]["invocation_source"] == "human"
+    assert event_rows
+    assert [row["sequence_no"] for row in event_rows] == list(range(1, len(event_rows) + 1))
+    assert any(row["event_type"] == "prompt_assembled" for row in event_rows)
+    assert any(row["event_type"] == "llm_call_completed" for row in event_rows)
+    assert updates[-1][0] == "agent_runs"
+
+
+@pytest.mark.asyncio
+async def test_run_marks_scheduler_invocation_source(tmp_path):
+    """Scheduler-triggered runs must get a separate runtime-context channel marker."""
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    agent.db._session_factory = MagicMock()
+
+    captured_runs: list[dict] = []
+
+    async def fake_insert(table: str, **kwargs):
+        if table == "agent_runs":
+            captured_runs.append(kwargs)
+        return kwargs
+
+    agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.update_one = AsyncMock()  # type: ignore[method-assign]
+
+    with patch.object(agent.llm, "chat", new=AsyncMock(return_value=_llm_response("done"))):
+        await agent.run("scheduled task", sender="Scheduler")
+
+    assert captured_runs[0]["invocation_source"] == "scheduler"
+
+
+@pytest.mark.asyncio
 async def test_tool_calls_use_openai_wire_format(tmp_path):
     """Assistant tool-call messages must use OpenAI wire format: {id, type, function:{name, arguments}}."""
     import json as _json
 
     from hive.agent.providers.base import ToolCall
+    from hive.agent.tools.orchestration import ToolExecutionEnvelope
     from hive.agent.tools.registry import ToolRegistry
 
     config = _make_config(tmp_path)
@@ -219,8 +279,8 @@ async def test_tool_calls_use_openai_wire_format(tmp_path):
 
     registry_mock = MagicMock(spec=ToolRegistry)
     registry_mock.schemas.return_value = []
-    registry_mock.execute = AsyncMock(
-        return_value=[{"role": "tool", "tool_use_id": "call_1", "content": "done"}]
+    registry_mock.execute_envelopes = AsyncMock(
+        return_value=[ToolExecutionEnvelope(tool_use_id="call_1", tool_name="some_tool", content="done")]
     )
     agent.tools = registry_mock
 

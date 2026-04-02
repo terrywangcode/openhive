@@ -147,3 +147,29 @@ def test_dev_task_event_model_has_required_fields():
         assert _col(DevTaskEvent, name) is not None, (
             f"DevTaskEvent is missing required field {name!r}."
         )
+
+
+def test_agent_run_models_have_execution_spine_fields():
+    """agent_runs / agent_run_events must exist as the runtime execution spine."""
+    from hive.db.models import AgentRun, AgentRunEvent, ExecutionSpan, LlmUsage
+
+    for name in [
+        "trace_id",
+        "project_id",
+        "agent_id",
+        "role",
+        "invocation_source",
+        "status",
+        "llm_calls",
+        "tool_calls",
+        "duration_ms",
+    ]:
+        assert _col(AgentRun, name) is not None, f"AgentRun is missing required field {name!r}."
+
+    for name in ["run_id", "sequence_no", "category", "event_type", "payload"]:
+        assert _col(AgentRunEvent, name) is not None, (
+            f"AgentRunEvent is missing required field {name!r}."
+        )
+
+    assert _col(ExecutionSpan, "run_id") is not None
+    assert _col(LlmUsage, "run_id") is not None

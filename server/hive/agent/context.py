@@ -28,6 +28,16 @@ class ContextLayers:
     recent_tool_results: list[dict]
 
 
+@dataclass(slots=True)
+class LayeredContextPolicy:
+    protected_message_count: int = 4
+    compaction_threshold: float = 0.75
+    dialogue_split_ratio: float = 0.6
+
+    def compaction_required(self, usage_ratio: float, *, threshold: float | None = None) -> bool:
+        return usage_ratio >= (threshold if threshold is not None else self.compaction_threshold)
+
+
 class ContextManager:
     """Manages context window usage for an agent's message list.
 
@@ -49,6 +59,7 @@ class ContextManager:
         self.max_input_tokens: int = int(llm_client.context_window * 0.85 / SAFETY_MARGIN)
         # Track whether flush has already run in the current compaction cycle
         self._flush_done_for_current_compaction: bool = False
+        self.policy = LayeredContextPolicy()
 
     def fit_messages(self, system_prompt: str, messages: list[dict]) -> list[dict]:
         """Trim ``messages`` so that system_prompt + messages fit within budget.
@@ -58,10 +69,10 @@ class ContextManager:
         """
         system_tokens = self.llm.count_tokens([{"role": "system", "content": system_prompt}])
 
-        if len(messages) <= 4:
+        if len(messages) <= self.policy.protected_message_count:
             return messages
 
-        protected = messages[-4:]
+        protected = messages[-self.policy.protected_message_count :]
         protected_tokens = self.llm.count_tokens(protected)
 
         remaining = self.max_input_tokens - system_tokens - protected_tokens
@@ -118,12 +129,12 @@ class ContextManager:
         )
         usage_ratio = total / self.max_input_tokens
 
-        if usage_ratio < threshold:
+        if not self.policy.compaction_required(usage_ratio, threshold=threshold):
             # Usage is back under threshold — a new compaction cycle can start.
             self._flush_done_for_current_compaction = False
             return messages
 
-        split_point = max(int(len(messages) * 0.6), 2)
+        split_point = max(int(len(messages) * self.policy.dialogue_split_ratio), 2)
         old_messages = messages[:split_point]
         recent_messages = messages[split_point:]
         old_dialogue = [msg for msg in old_messages if msg.get("role") != "tool"]
@@ -134,6 +145,7 @@ class ContextManager:
             usage_ratio=round(usage_ratio, 3),
             old_count=len(old_messages),
             recent_count=len(recent_messages),
+            policy="layered",
         )
 
         # Memory flush: extract durable facts before the lossy summarisation step.

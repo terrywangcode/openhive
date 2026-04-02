@@ -249,6 +249,7 @@ class TokenUsageScopeRow(BaseModel):
     input_tokens: int
     output_tokens: int
     request_count: int
+    estimated_cost_usd: float | None = None
 
 
 class CreateProjectRequest(BaseModel):
@@ -356,6 +357,7 @@ class ConversationMessageItem(BaseModel):
     session_id: str
     project_id: str
     agent_id: str
+    run_id: str | None = None
     trace_id: str | None = None
     role: Literal["user", "assistant", "tool", "system"] | str
     sender_id: str | None = None
@@ -411,6 +413,44 @@ class TraceDetail(BaseModel):
 
     trace_id: str
     project_id: str
+    spans: list[SpanDetail]
+
+
+class AgentRunListItem(BaseModel):
+    """Summary of one persisted HiveAgent.run() invocation."""
+
+    run_id: str
+    trace_id: str | None = None
+    project_id: str
+    agent_id: str
+    role: str
+    invocation_source: str
+    sender_name: str | None = None
+    status: str
+    llm_calls: int
+    tool_calls: int
+    total_input_tokens: int
+    total_output_tokens: int
+    duration_ms: int | None = None
+    started_at: datetime
+    finished_at: datetime | None = None
+
+
+class AgentRunEventItem(BaseModel):
+    """One ordered runtime event inside an agent run."""
+
+    sequence_no: int
+    category: str
+    event_type: str
+    payload: dict = Field(default_factory=dict)
+    created_at: datetime
+
+
+class AgentRunDetail(AgentRunListItem):
+    """Detailed view of one agent run with events and correlated spans."""
+
+    error_message: str | None = None
+    events: list[AgentRunEventItem]
     spans: list[SpanDetail]
 
 

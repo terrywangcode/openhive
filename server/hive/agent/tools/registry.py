@@ -16,8 +16,10 @@ import structlog
 from hive.agent.tools.base import TOOL_REGISTRY, Tool
 from hive.agent.tools.orchestration import (
     PreparedToolCall,
+    ToolArtifactClass,
     ToolExecutionEnvelope,
     ToolProgressEvent,
+    classify_tool_artifact,
     partition_tool_calls,
     tool_interrupt_behavior,
     tool_is_concurrency_safe,
@@ -220,6 +222,8 @@ class ToolRegistry:
                 tool_use_id=call.id,
                 tool_name=call.name,
                 content=output,
+                artifact_class=classify_tool_artifact(call.name, output),
+                raw_size_chars=len(output),
                 metadata={
                     "concurrency_safe": tool_is_concurrency_safe(tool, call.arguments),
                     "interrupt_behavior": tool_interrupt_behavior(tool),
@@ -326,9 +330,12 @@ class ToolRegistry:
                 logger.warning("tool.audit_write_failed", tool=call.name, error=str(exc))
 
     def _error_envelope(self, call: ToolCall, error: str) -> ToolExecutionEnvelope:
+        content = f"Error: {error}"
         return ToolExecutionEnvelope(
             tool_use_id=call.id,
             tool_name=call.name,
-            content=f"Error: {error}",
+            content=content,
             is_error=True,
+            artifact_class=ToolArtifactClass.ERROR,
+            raw_size_chars=len(content),
         )

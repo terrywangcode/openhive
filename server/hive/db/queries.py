@@ -16,6 +16,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hive.db.models import (
+    AgentRun,
+    AgentRunEvent,
     ConversationMessage,
     ConversationSession,
     DevTask,
@@ -567,6 +569,124 @@ async def list_conversation_messages(
     return list(result.scalars().all())
 
 
+async def map_run_ids_for_trace_ids(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    trace_ids: list[str],
+) -> dict[str, str]:
+    """Return trace_id -> run_id for known traces within a project."""
+    unique_trace_ids = [trace_id for trace_id in dict.fromkeys(trace_ids) if trace_id]
+    if not unique_trace_ids:
+        return {}
+
+    stmt = (
+        select(AgentRun.trace_id, AgentRun.id)
+        .where(
+            AgentRun.project_id == project_id,
+            AgentRun.trace_id.in_(unique_trace_ids),
+        )
+        .order_by(AgentRun.started_at.desc())
+    )
+    result = await session.execute(stmt)
+    mapping: dict[str, str] = {}
+    for trace_id, run_id in result:
+        mapping.setdefault(trace_id, run_id)
+    return mapping
+
+
+async def list_agent_runs(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    agent_id: str | None = None,
+    status: str | None = None,
+    limit: int = 50,
+) -> list[AgentRunWithUsage]:
+    """Return ordered agent runs for one project."""
+    stmt = (
+        select(AgentRun)
+        .where(AgentRun.project_id == project_id)
+        .order_by(AgentRun.started_at.desc())
+        .limit(limit)
+    )
+    if agent_id:
+        stmt = stmt.where(AgentRun.agent_id == agent_id)
+    if status:
+        stmt = stmt.where(AgentRun.status == status)
+    result = await session.execute(stmt)
+    rows = result.scalars().all()
+    return [
+        AgentRunWithUsage(
+            id=row.id,
+            trace_id=row.trace_id,
+            project_id=row.project_id,
+            agent_id=row.agent_id,
+            role=row.role,
+            invocation_source=row.invocation_source,
+            sender_name=row.sender_name,
+            status=row.status,
+            llm_calls=int(row.llm_calls),
+            tool_calls=int(row.tool_calls),
+            total_input_tokens=int(row.total_input_tokens),
+            total_output_tokens=int(row.total_output_tokens),
+            duration_ms=row.duration_ms,
+            error_message=row.error_message,
+            started_at=row.started_at,
+            finished_at=row.finished_at,
+        )
+        for row in rows
+    ]
+
+
+async def get_agent_run(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    run_id: str,
+) -> AgentRunWithUsage | None:
+    """Return one agent run within a project."""
+    stmt = select(AgentRun).where(AgentRun.project_id == project_id, AgentRun.id == run_id)
+    result = await session.execute(stmt)
+    row = result.scalars().first()
+    if row is None:
+        return None
+    return AgentRunWithUsage(
+        id=row.id,
+        trace_id=row.trace_id,
+        project_id=row.project_id,
+        agent_id=row.agent_id,
+        role=row.role,
+        invocation_source=row.invocation_source,
+        sender_name=row.sender_name,
+        status=row.status,
+        llm_calls=int(row.llm_calls),
+        tool_calls=int(row.tool_calls),
+        total_input_tokens=int(row.total_input_tokens),
+        total_output_tokens=int(row.total_output_tokens),
+        duration_ms=row.duration_ms,
+        error_message=row.error_message,
+        started_at=row.started_at,
+        finished_at=row.finished_at,
+    )
+
+
+async def list_agent_run_events(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    run_id: str,
+) -> list[AgentRunEvent]:
+    """Return ordered runtime events for one run."""
+    stmt = (
+        select(AgentRunEvent)
+        .where(AgentRunEvent.project_id == project_id, AgentRunEvent.run_id == run_id)
+        .order_by(AgentRunEvent.sequence_no.asc(), AgentRunEvent.id.asc())
+    )
+    result = await session.execute(stmt)
+    return list(result.scalars().all())
+
+
 # ---------------------------------------------------------------------------
 # Token usage queries
 # ---------------------------------------------------------------------------
@@ -590,6 +710,29 @@ class TokenUsageScopeRow:
     input_tokens: int
     output_tokens: int
     request_count: int
+    estimated_cost_usd: float | None = None
+
+
+@dataclass
+class AgentRunWithUsage:
+    """Summary row for one persisted runtime invocation."""
+
+    id: str
+    trace_id: str
+    project_id: str
+    agent_id: str
+    role: str
+    invocation_source: str
+    sender_name: str | None
+    status: str
+    llm_calls: int
+    tool_calls: int
+    total_input_tokens: int
+    total_output_tokens: int
+    duration_ms: int | None
+    error_message: str | None
+    started_at: datetime
+    finished_at: datetime | None
 
 
 async def get_token_usage(

@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Literal
 
 from hive.agent.tools.base import Tool
 
 BatchMode = Literal["concurrent", "exclusive"]
 ProgressStage = Literal["queued", "running", "completed", "failed"]
+
+
+class ToolArtifactClass(StrEnum):
+    TEXT_BLOB = "text_blob"
+    SEARCH_RESULT = "search_result"
+    FILE_READ = "file_read"
+    STRUCTURED_QUERY = "structured_query"
+    ERROR = "error"
 
 
 @dataclass(slots=True)
@@ -25,6 +34,9 @@ class ToolExecutionEnvelope:
     tool_name: str
     content: str
     is_error: bool = False
+    artifact_class: ToolArtifactClass = ToolArtifactClass.TEXT_BLOB
+    raw_size_chars: int = 0
+    compacted: bool = False
     metadata: dict[str, str | int | float | bool] = field(default_factory=dict)
 
     def to_message(self) -> dict:
@@ -91,3 +103,21 @@ def partition_tool_calls(
         batches.append(ToolExecutionBatch(mode="concurrent", calls=concurrent_buffer))
 
     return batches
+
+
+def classify_tool_artifact(tool_name: str, content: str, *, is_error: bool = False) -> ToolArtifactClass:
+    """Assign a conservative artifact class for tool-output retention policy."""
+    if is_error:
+        return ToolArtifactClass.ERROR
+
+    lowered_tool_name = tool_name.lower()
+    lowered_content = content.lower()
+    if any(marker in lowered_tool_name for marker in ("read", "open_file", "cat_file", "view_file")):
+        return ToolArtifactClass.FILE_READ
+    if any(marker in lowered_tool_name for marker in ("search", "grep", "rg", "find")):
+        return ToolArtifactClass.SEARCH_RESULT
+    if any(marker in lowered_tool_name for marker in ("query", "sql", "metrics", "list_")):
+        return ToolArtifactClass.STRUCTURED_QUERY
+    if "http://" in lowered_content or "https://" in lowered_content:
+        return ToolArtifactClass.SEARCH_RESULT
+    return ToolArtifactClass.TEXT_BLOB

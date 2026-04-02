@@ -13,6 +13,9 @@ from typing import TYPE_CHECKING
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from packages.shared.api_types import (
+    AgentRunDetail,
+    AgentRunEventItem,
+    AgentRunListItem,
     AgentStatus,
     ChangeRecord,
     ChannelInfo,
@@ -61,15 +64,19 @@ from hive.db.queries import (
     choose_conversation_session,
     create_keeper_pairing_code,
     get_account_token_usage,
+    get_agent_run,
     get_agent_token_usage_summary,
     get_conversation_session,
     get_project_token_usage_summary,
     get_session_token_usage_summary,
     get_token_usage,
     get_trace_spans,
+    list_agent_run_events,
+    list_agent_runs,
     list_conversation_messages,
     list_conversation_sessions,
     list_traces,
+    map_run_ids_for_trace_ids,
 )
 from hive.tracing import get_trace_id
 
@@ -833,6 +840,103 @@ async def get_project_session_detail(
     return await _build_conversation_session_detail(session, conversation)
 
 
+@router.get("/{project_id}/runs", response_model=list[AgentRunListItem])
+async def list_project_runs(
+    project_id: str,
+    agent_id: str | None = None,
+    status: str | None = None,
+    limit: int = 50,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return persisted runtime invocations for a project."""
+    await _get_project_for_user(project_id, current_user, session)
+    rows = await list_agent_runs(
+        session,
+        project_id=project_id,
+        agent_id=agent_id,
+        status=status,
+        limit=limit,
+    )
+    return [
+        AgentRunListItem(
+            run_id=row.id,
+            trace_id=row.trace_id or None,
+            project_id=row.project_id,
+            agent_id=row.agent_id,
+            role=row.role,
+            invocation_source=row.invocation_source,
+            sender_name=row.sender_name,
+            status=row.status,
+            llm_calls=row.llm_calls,
+            tool_calls=row.tool_calls,
+            total_input_tokens=row.total_input_tokens,
+            total_output_tokens=row.total_output_tokens,
+            duration_ms=row.duration_ms,
+            started_at=row.started_at,
+            finished_at=row.finished_at,
+        )
+        for row in rows
+    ]
+
+
+@router.get("/{project_id}/runs/{run_id}", response_model=AgentRunDetail)
+async def get_project_run_detail(
+    project_id: str,
+    run_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return one runtime invocation with ordered events and correlated spans."""
+    await _get_project_for_user(project_id, current_user, session)
+    run = await get_agent_run(session, project_id=project_id, run_id=run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    events = await list_agent_run_events(session, project_id=project_id, run_id=run_id)
+    span_rows = await get_trace_spans(session, project_id=project_id, trace_id=run.trace_id)
+    return AgentRunDetail(
+        run_id=run.id,
+        trace_id=run.trace_id or None,
+        project_id=run.project_id,
+        agent_id=run.agent_id,
+        role=run.role,
+        invocation_source=run.invocation_source,
+        sender_name=run.sender_name,
+        status=run.status,
+        llm_calls=run.llm_calls,
+        tool_calls=run.tool_calls,
+        total_input_tokens=run.total_input_tokens,
+        total_output_tokens=run.total_output_tokens,
+        duration_ms=run.duration_ms,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        error_message=run.error_message,
+        events=[
+            AgentRunEventItem(
+                sequence_no=int(event.sequence_no),
+                category=event.category,
+                event_type=event.event_type,
+                payload=event.payload or {},
+                created_at=event.created_at,
+            )
+            for event in events
+        ],
+        spans=[
+            SpanDetail(
+                span_id=span.span_id,
+                parent_span_id=span.parent_span_id,
+                operation=span.operation,
+                status=span.status,
+                start_time=span.start_time,
+                duration_ms=span.duration_ms,
+                attributes=span.attributes or {},
+            )
+            for span in span_rows
+        ],
+    )
+
+
 @router.post("/{project_id}/keeper-pairing-code", response_model=KeeperPairingCodeInfo, status_code=201)
 async def create_project_keeper_pairing_code(
     project_id: str,
@@ -989,6 +1093,11 @@ async def _build_conversation_session_detail(
         project_id=conversation.project_id,
         session_id=conversation.id,
     )
+    trace_to_run_id = await map_run_ids_for_trace_ids(
+        session,
+        project_id=conversation.project_id,
+        trace_ids=[msg.trace_id for msg in messages if msg.trace_id],
+    )
     return ConversationSessionDetail(
         session_id=conversation.id,
         project_id=conversation.project_id,
@@ -1009,6 +1118,7 @@ async def _build_conversation_session_detail(
                 session_id=msg.session_id,
                 project_id=msg.project_id,
                 agent_id=msg.agent_id,
+                run_id=trace_to_run_id.get(msg.trace_id or ""),
                 trace_id=msg.trace_id or None,
                 role=msg.role,
                 sender_id=msg.sender_id,

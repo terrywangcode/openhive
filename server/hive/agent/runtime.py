@@ -15,6 +15,7 @@ import json
 import re
 import time
 import uuid
+from datetime import UTC, datetime
 
 import structlog
 
@@ -23,12 +24,22 @@ from hive.agent.config import RateLimitConfig as AgentRateLimitConfig
 from hive.agent.context import ContextManager
 from hive.agent.llm import LLMClient
 from hive.agent.memory import MemorySystem
+from hive.agent.prompt_assembler import PromptAssembler
 from hive.agent.providers.base import TokenUsage
 from hive.agent.tool_output import microcompact_tool_results
 from hive.agent.tools.registry import ToolRegistry
 from hive.db.scoped import ScopedDB
 from hive.errors import HiveError
-from hive.tracing import drain_span_collector, flush_spans, get_trace_id, init_span_collector, span
+from hive.tracing import (
+    clear_run_id,
+    drain_span_collector,
+    flush_spans,
+    get_run_id,
+    get_trace_id,
+    init_span_collector,
+    set_run_id,
+    span,
+)
 
 logger = structlog.get_logger("hive.agent")
 
@@ -96,6 +107,7 @@ class HiveAgent:
             rate_limit_key_prefix=self.scope.project_id,
         )
         self.memory = MemorySystem(config.memory_config, llm_client=self.llm)
+        self.prompt_assembler = PromptAssembler(self.llm)
         self.context_mgr = ContextManager(self.llm)
         self.tools: ToolRegistry | None = (
             ToolRegistry(
@@ -111,6 +123,10 @@ class HiveAgent:
         self.db = ScopedDB(self.scope, session_factory)
         self._last_active = time.time()
         self._session_messages: list[dict] = []  # accumulated across run() calls; used by save_on_release
+        self._checkpoint_messages: list[dict] = []
+        self._active_run_id: str = ""
+        self._active_run_event_sequence: int = 0
+        self._active_run_finished: bool = False
 
     async def run(self, input_msg: str, sender: str | None = None) -> str:
         """Core agent loop shared by all roles.
@@ -134,6 +150,11 @@ class HiveAgent:
         self._last_active = time.time()
         self._report_activity()
         init_span_collector()
+        run_id = uuid.uuid4().hex
+        self._active_run_id = run_id
+        self._active_run_event_sequence = 0
+        self._active_run_finished = False
+        set_run_id(run_id)
 
         logger.info(
             "agent.run_started",
@@ -146,28 +167,59 @@ class HiveAgent:
 
         try:
             result = await self._run_inner(input_msg, sender)
+        except Exception as exc:
+            await self._finish_run_record(
+                status="failed",
+                usage=TokenUsage(),
+                llm_calls=0,
+                tool_calls=0,
+                duration_ms=0,
+                error_message=str(exc)[:500],
+            )
+            raise
         finally:
             # Flush collected spans to DB (best-effort)
             collected = drain_span_collector()
             await flush_spans(collected, self.db._session_factory)
+            clear_run_id()
+            self._active_run_id = ""
+            self._active_run_finished = False
 
         return result
 
     async def _run_inner(self, input_msg: str, sender: str | None) -> str:
         """Core agent loop body, wrapped by run() for span collection."""
+        invocation_source = self._infer_invocation_source(sender)
+        await self._start_run_record(input_msg, sender, invocation_source)
         async with span(
             "agent.run",
             project_id=self.scope.project_id,
             agent_id=self.config.agent_id,
             sender=sender or "",
+            invocation_source=invocation_source,
         ):
             # Phase 1: Context Assembly
-            memory_context = await self.memory.load()
-            system_prompt = self.config.system_prompt
-            if memory_context:
-                system_prompt = f"{system_prompt}\n\n{memory_context}"
-
-            messages = self._init_messages(input_msg, sender)
+            prompt_result = await self.prompt_assembler.assemble(
+                role_prompt=self.config.system_prompt,
+                memory_system=self.memory,
+                input_msg=input_msg,
+                sender=sender,
+                restored_messages=self._checkpoint_messages,
+                invocation_source=invocation_source,
+            )
+            system_prompt = prompt_result.system_prompt
+            messages = prompt_result.messages
+            await self._record_run_event(
+                "prompt",
+                "prompt_assembled",
+                {
+                    "system_layer_names": prompt_result.metadata.system_layer_names,
+                    "memory_layer_names": prompt_result.metadata.memory_layer_names,
+                    "token_counts": prompt_result.metadata.token_counts,
+                    "runtime_context_chars": prompt_result.metadata.runtime_context_chars,
+                    "restored_message_count": prompt_result.metadata.restored_message_count,
+                },
+            )
 
             # Phase 2: Agent Loop
             total_usage = TokenUsage()
@@ -178,18 +230,34 @@ class HiveAgent:
 
             for turn in range(self.MAX_TURNS):
                 fitted = self.context_mgr.fit_messages(system_prompt, messages)
+                fit_trimmed = max(len(messages) - len(fitted), 0)
                 logger.info(
                     "agent.turn_started",
                     agent_id=self.config.agent_id,
                     turn=turn,
                     message_count=len(fitted),
                 )
+                assembly_metadata = {
+                    "turn": turn,
+                    "system_layer_names": prompt_result.metadata.system_layer_names,
+                    "memory_layer_names": prompt_result.metadata.memory_layer_names,
+                    "token_counts": prompt_result.metadata.token_counts,
+                    "trimmed_message_count": fit_trimmed,
+                    "fitted_message_count": len(fitted),
+                }
 
                 try:
-                    resp = await self.llm.chat(
-                        [{"role": "system", "content": system_prompt}] + fitted,
-                        tools=self.tools.schemas() if self.tools else None,
-                    )
+                    async with span(
+                        "llm.chat",
+                        project_id=self.scope.project_id,
+                        agent_id=self.config.agent_id,
+                        prompt_layers=",".join(prompt_result.metadata.system_layer_names),
+                        trimmed_message_count=fit_trimmed,
+                    ):
+                        resp = await self.llm.chat(
+                            [{"role": "system", "content": system_prompt}] + fitted,
+                            tools=self.tools.schemas() if self.tools else None,
+                        )
                 except Exception as exc:
                     logger.error(
                         "agent.llm_call_failed",
@@ -211,6 +279,20 @@ class HiveAgent:
                 llm_calls += 1
                 self._accumulate_usage(total_usage, resp.usage)
                 await self._record_llm_usage(resp.usage)
+                await self._record_run_event(
+                    "llm",
+                    "llm_call_completed",
+                    {
+                        **assembly_metadata,
+                        "stop_reason": resp.stop_reason,
+                        "has_tool_calls": bool(resp.tool_calls),
+                        "tool_call_count": len(resp.tool_calls or []),
+                        "usage": {
+                            "input_tokens": resp.usage.input_tokens,
+                            "output_tokens": resp.usage.output_tokens,
+                        },
+                    },
+                )
                 logger.info(
                     "agent.llm_call_ok",
                     agent_id=self.config.agent_id,
@@ -223,7 +305,12 @@ class HiveAgent:
 
                 if not resp.tool_calls:
                     messages.append({"role": "assistant", "content": resp.text})
-                    await self.memory.refresh_session_scratch(messages)
+                    scratch_updated = await self.memory.refresh_session_scratch(messages)
+                    await self._record_run_event(
+                        "memory",
+                        "session_scratch_refresh",
+                        {"updated": scratch_updated, "message_count": len(messages)},
+                    )
                     break
 
                 # Record assistant message with tool calls in OpenAI wire format
@@ -260,8 +347,22 @@ class HiveAgent:
                     tools=[tc.name for tc in resp.tool_calls],
                 )
                 tool_envelopes = await self.tools.execute_envelopes(resp.tool_calls)
+                tool_result_chars = sum(envelope.raw_size_chars or len(envelope.content) for envelope in tool_envelopes)
                 tool_envelopes = microcompact_tool_results(tool_envelopes)
+                compacted_chars = sum(len(envelope.content) for envelope in tool_envelopes)
                 tool_results = [envelope.to_message() for envelope in tool_envelopes]
+                await self._record_run_event(
+                    "tool",
+                    "tool_batch_completed",
+                    {
+                        "turn": turn,
+                        "tool_count": len(tool_envelopes),
+                        "artifact_classes": [envelope.artifact_class.value for envelope in tool_envelopes],
+                        "microcompacted_count": sum(1 for envelope in tool_envelopes if envelope.compacted),
+                        "raw_chars": tool_result_chars,
+                        "normalized_chars": compacted_chars,
+                    },
+                )
                 logger.info(
                     "agent.tool_exec_done",
                     agent_id=self.config.agent_id,
@@ -270,11 +371,26 @@ class HiveAgent:
                     results_preview=[r.get("content", "")[:60] for r in tool_results],
                 )
                 messages.extend(tool_results)
-                await self.memory.refresh_session_scratch(messages)
+                scratch_updated = await self.memory.refresh_session_scratch(messages)
+                await self._record_run_event(
+                    "memory",
+                    "session_scratch_refresh",
+                    {"updated": scratch_updated, "message_count": len(messages)},
+                )
 
                 # Mid-loop context compaction (passes memory_system so pre-compaction flush fires)
+                pre_compaction_count = len(messages)
                 messages = await self.context_mgr.compact_if_needed(
                     system_prompt, messages, memory_system=self.memory
+                )
+                await self._record_run_event(
+                    "context",
+                    "context_compaction",
+                    {
+                        "before_count": pre_compaction_count,
+                        "after_count": len(messages),
+                        "compacted": len(messages) < pre_compaction_count,
+                    },
                 )
 
                 # Checkpoint: persist last 20 messages for crash recovery (best-effort)
@@ -296,6 +412,14 @@ class HiveAgent:
                             agent_id=self.config.agent_id,
                             error=str(save_exc),
                         )
+                await self._finish_run_record(
+                    status="failed",
+                    usage=total_usage,
+                    llm_calls=llm_calls,
+                    tool_calls=tool_calls,
+                    duration_ms=int((time.time() - session_start) * 1000),
+                    error_message="max_turns_reached",
+                )
                 raise HiveError(
                     f"Agent {self.config.agent_id!r} produced no response after "
                     f"{self.MAX_TURNS} turns — possible infinite tool-call loop"
@@ -308,8 +432,23 @@ class HiveAgent:
                 self._session_messages.extend(messages[-10:])  # keep recent 10 per run
                 duration_ms = int((time.time() - session_start) * 1000)
                 await self._report_metrics(total_usage, llm_calls, tool_calls, duration_ms)
+                await self._finish_run_record(
+                    status="completed",
+                    usage=total_usage,
+                    llm_calls=llm_calls,
+                    tool_calls=tool_calls,
+                    duration_ms=duration_ms,
+                )
                 return resp.text
 
+            await self._finish_run_record(
+                status="failed",
+                usage=total_usage,
+                llm_calls=llm_calls,
+                tool_calls=tool_calls,
+                duration_ms=int((time.time() - session_start) * 1000),
+                error_message="no_response",
+            )
             raise HiveError(
                 f"Agent {self.config.agent_id!r} produced no response after {self.MAX_TURNS} turns"
             )
@@ -333,13 +472,15 @@ class HiveAgent:
                 agent_id=self.config.agent_id,
                 conversation_jsonb=messages[-20:],
                 memory_md_snapshot=memory_snapshot[:50_000],  # cap at 50 KB
+                session_scratch_summary=self.memory.load_session_scratch()[:10_000],
+            )
+            await self._record_run_event(
+                "checkpoint",
+                "checkpoint_saved",
+                {"message_count": min(len(messages), 20)},
             )
         except Exception as exc:
             logger.warning("agent.checkpoint_save_failed", agent_id=self.config.agent_id, error=str(exc))
-
-    def _init_messages(self, input_msg: str, sender: str | None) -> list[dict]:
-        user_content = f"[From: {sender}] {input_msg}" if sender else input_msg
-        return [{"role": "user", "content": user_content}]
 
     def _is_overflow_error(self, error: Exception) -> bool:
         return bool(OVERFLOW_RE.search(str(error)))
@@ -404,6 +545,7 @@ class HiveAgent:
             await self.db.insert(
                 "llm_usage",
                 id=uuid.uuid4().hex,
+                run_id=get_run_id() or self._active_run_id,
                 trace_id=get_trace_id(),
                 agent_id=self.config.agent_id,
                 model=self.config.llm.model,
@@ -421,3 +563,79 @@ class HiveAgent:
     def is_idle(self) -> bool:
         """True if the agent has not been active for longer than the idle timeout (15 min)."""
         return time.time() - self._last_active > 900
+
+    def _infer_invocation_source(self, sender: str | None) -> str:
+        return "scheduler" if sender == "Scheduler" else "human"
+
+    async def _start_run_record(
+        self,
+        input_msg: str,
+        sender: str | None,
+        invocation_source: str,
+    ) -> None:
+        if self.db._session_factory is None:
+            return
+        await self.db.insert(
+            "agent_runs",
+            id=self._active_run_id,
+            trace_id=get_trace_id(),
+            agent_id=self.config.agent_id,
+            role=self.config.role,
+            invocation_source=invocation_source,
+            sender_name=sender,
+            input_preview=input_msg[:500],
+            status="running",
+        )
+        await self._record_run_event(
+            "run",
+            "run_started",
+            {"sender": sender, "invocation_source": invocation_source},
+        )
+
+    async def _finish_run_record(
+        self,
+        *,
+        status: str,
+        usage: TokenUsage,
+        llm_calls: int,
+        tool_calls: int,
+        duration_ms: int,
+        error_message: str | None = None,
+    ) -> None:
+        if self.db._session_factory is None or not self._active_run_id:
+            return
+        if self._active_run_finished:
+            return
+        self._active_run_finished = True
+        await self._record_run_event(
+            "run",
+            "run_finished",
+            {"status": status, "duration_ms": duration_ms, "error_message": error_message},
+        )
+        await self.db.update_one(
+            "agent_runs",
+            self._active_run_id,
+            status=status,
+            llm_calls=llm_calls,
+            tool_calls=tool_calls,
+            total_input_tokens=usage.input_tokens,
+            total_output_tokens=usage.output_tokens,
+            duration_ms=duration_ms,
+            error_message=error_message,
+            finished_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+
+    async def _record_run_event(self, category: str, event_type: str, payload: dict) -> None:
+        if self.db._session_factory is None or not self._active_run_id:
+            return
+        self._active_run_event_sequence += 1
+        await self.db.insert(
+            "agent_run_events",
+            run_id=self._active_run_id,
+            trace_id=get_trace_id(),
+            agent_id=self.config.agent_id,
+            sequence_no=self._active_run_event_sequence,
+            category=category,
+            event_type=event_type,
+            payload=payload,
+        )

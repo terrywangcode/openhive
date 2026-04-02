@@ -29,6 +29,7 @@ async def test_span_creates_record():
     assert len(collected) == 1
     s = collected[0]
     assert isinstance(s, SpanRecord)
+    assert s.run_id == ""
     assert s.operation == "agent.run"
     assert s.project_id == "proj1"
     assert s.agent_id == "keeper:proj1"
@@ -111,7 +112,7 @@ async def test_flush_spans_inserts():
     """flush_spans should add all records and commit."""
     records = [
         SpanRecord(
-            id="r1", trace_id="t1", span_id="s1", parent_span_id=None,
+            id="r1", run_id="run_1", trace_id="t1", span_id="s1", parent_span_id=None,
             project_id="p1", agent_id="a1", operation="op1",
             status="ok", start_time=MagicMock(), duration_ms=42,
             attributes={"key": "val"},
@@ -139,7 +140,7 @@ async def test_flush_spans_silent_failure():
     """commit raises → flush_spans logs warning but does not propagate exception."""
     records = [
         SpanRecord(
-            id="r1", trace_id="t1", span_id="s1", parent_span_id=None,
+            id="r1", run_id="run_1", trace_id="t1", span_id="s1", parent_span_id=None,
             project_id="p1", agent_id="a1", operation="op1",
             status="ok", start_time=MagicMock(), duration_ms=42,
         ),

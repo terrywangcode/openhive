@@ -44,7 +44,7 @@ def test_agent_checkpoint_model_exists():
 
 
 def test_agent_checkpoint_has_required_columns():
-    """AgentCheckpoint must have agent_id PK, conversation_jsonb, memory_md_snapshot."""
+    """AgentCheckpoint must have agent_id PK, conversation_jsonb, memory_md_snapshot, and session scratch."""
     from sqlalchemy import inspect
 
     from hive.db.models import AgentCheckpoint
@@ -53,6 +53,7 @@ def test_agent_checkpoint_has_required_columns():
     assert "agent_id" in cols
     assert "conversation_jsonb" in cols
     assert "memory_md_snapshot" in cols
+    assert "session_scratch_summary" in cols
     assert "saved_at" in cols
 
 
@@ -85,9 +86,7 @@ async def test_runtime_saves_checkpoint_after_tool_cycle(tmp_path):
 
     mock_tools = AsyncMock()
     mock_tools.schemas = MagicMock(return_value=[])
-    mock_tools.execute = AsyncMock(return_value=[
-        {"role": "tool", "tool_use_id": "tc_1", "content": "2 items"}
-    ])
+    mock_tools.execute_envelopes = AsyncMock(return_value=[])
 
     upsert_calls: list[dict] = []
 
@@ -107,12 +106,14 @@ async def test_runtime_saves_checkpoint_after_tool_cycle(tmp_path):
         agent = HiveAgent(config, session_factory=fake_sf)
         agent.tools = mock_tools
         agent.db.upsert = _fake_upsert
+        agent.db.update_one = AsyncMock(return_value=None)
         await agent.run("hello", sender="Test")
 
     checkpoint_upserts = [c for c in upsert_calls if c.get("table") == "agent_checkpoints"]
     assert checkpoint_upserts, (
         "Expected at least one upsert to agent_checkpoints after tool execution"
     )
+    assert "session_scratch_summary" in checkpoint_upserts[0]
 
 
 # ---------------------------------------------------------------------------
@@ -132,6 +133,7 @@ async def test_pool_restores_checkpoint_on_cold_start(tmp_path):
         "agent_id": config.agent_id,
         "conversation_jsonb": [{"role": "user", "content": "prior conversation"}],
         "memory_md_snapshot": "# Prior Memory\n- remembered fact\n",
+        "session_scratch_summary": "- Active task: restore runtime state",
     }
 
     async def _fake_query_checkpoint(agent_id: str):
@@ -152,4 +154,33 @@ async def test_pool_restores_checkpoint_on_cold_start(tmp_path):
     assert hasattr(agent, "_checkpoint_messages"), (
         "Agent must have _checkpoint_messages attribute when checkpoint exists"
     )
-    assert len(agent._checkpoint_messages) > 0 or True  # best-effort; exact check below
+    assert agent._checkpoint_messages == checkpoint_data["conversation_jsonb"]
+    assert agent.memory.load_session_scratch() == checkpoint_data["session_scratch_summary"]
+    assert "remembered fact" in agent.memory.path.read_text(encoding="utf-8")
+
+
+@pytest.mark.asyncio
+async def test_runtime_reuses_restored_checkpoint_messages(tmp_path):
+    """Restored checkpoint history must be threaded back into the next run."""
+    from hive.agent.runtime import HiveAgent
+
+    config = _config(tmp_path)
+
+    with patch("hive.agent.llm.create_provider", return_value=MagicMock(
+        context_window=200_000,
+        count_tokens=MagicMock(return_value=0),
+    )):
+        agent = HiveAgent(config)
+
+    agent._checkpoint_messages = [{"role": "assistant", "content": "restored summary"}]
+    prompt_result = await agent.prompt_assembler.assemble(
+        role_prompt=agent.config.system_prompt,
+        memory_system=agent.memory,
+        input_msg="continue",
+        sender="Tester",
+        restored_messages=agent._checkpoint_messages,
+    )
+    messages = prompt_result.messages
+
+    assert messages[0]["content"] == "restored summary"
+    assert messages[-1]["content"] == "[From: Tester] continue"

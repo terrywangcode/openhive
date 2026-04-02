@@ -91,6 +91,10 @@ class LocalAgentPool(AgentPool):
             checkpoint = await self._load_checkpoint(config.agent_id)
             if checkpoint:
                 agent._checkpoint_messages = checkpoint.get("conversation_jsonb", [])
+                agent.memory.restore_session_scratch(checkpoint.get("session_scratch_summary"))
+                memory_snapshot = checkpoint.get("memory_md_snapshot")
+                if memory_snapshot:
+                    agent.memory.path.write_text(memory_snapshot, encoding="utf-8")
                 logger.info(
                     "pool.checkpoint_restored",
                     agent_id=config.agent_id,
@@ -207,6 +211,7 @@ class LocalAgentPool(AgentPool):
                 return {
                     "conversation_jsonb": row.conversation_jsonb or [],
                     "memory_md_snapshot": row.memory_md_snapshot,
+                    "session_scratch_summary": getattr(row, "session_scratch_summary", None),
                 }
         except Exception as exc:
             logger.warning("pool.checkpoint_load_failed", agent_id=agent_id, error=str(exc))

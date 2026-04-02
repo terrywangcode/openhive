@@ -8,12 +8,17 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from hive.db.queries import (
+    AgentRunWithUsage,
     SessionPolicy,
     append_conversation_message,
     choose_conversation_session,
+    get_agent_run,
     get_session_policy,
+    list_agent_run_events,
+    list_agent_runs,
     list_conversation_messages,
     list_conversation_sessions,
+    map_run_ids_for_trace_ids,
 )
 
 
@@ -189,6 +194,94 @@ async def test_list_conversation_messages_returns_rows():
 
     assert len(rows) == 1
     assert rows[0].id == "msg_1"
+
+
+@pytest.mark.asyncio
+async def test_map_run_ids_for_trace_ids_returns_mapping():
+    db = _make_session()
+    result = MagicMock()
+    result.__iter__ = MagicMock(return_value=iter([("trace_1", "run_1"), ("trace_2", "run_2")]))
+    db.execute.return_value = result
+
+    mapping = await map_run_ids_for_trace_ids(
+        db,
+        project_id="proj_1",
+        trace_ids=["trace_1", "trace_2"],
+    )
+
+    assert mapping == {"trace_1": "run_1", "trace_2": "run_2"}
+
+
+@pytest.mark.asyncio
+async def test_list_agent_runs_returns_rows():
+    db = _make_session()
+    row = MagicMock()
+    row.id = "run_1"
+    row.trace_id = "trace_1"
+    row.project_id = "proj_1"
+    row.agent_id = "keeper:proj_1"
+    row.role = "keeper"
+    row.invocation_source = "human"
+    row.sender_name = "PM"
+    row.status = "completed"
+    row.llm_calls = 2
+    row.tool_calls = 1
+    row.total_input_tokens = 100
+    row.total_output_tokens = 50
+    row.duration_ms = 1200
+    row.error_message = None
+    row.started_at = datetime(2026, 4, 1, 8, 0, 0)
+    row.finished_at = datetime(2026, 4, 1, 8, 0, 1)
+    db.execute.return_value = _scalar_result([row])
+
+    rows = await list_agent_runs(db, project_id="proj_1", limit=20)
+
+    assert len(rows) == 1
+    assert isinstance(rows[0], AgentRunWithUsage)
+    assert rows[0].id == "run_1"
+    assert rows[0].status == "completed"
+
+
+@pytest.mark.asyncio
+async def test_get_agent_run_returns_one_row():
+    db = _make_session()
+    row = MagicMock()
+    row.id = "run_1"
+    row.trace_id = "trace_1"
+    row.project_id = "proj_1"
+    row.agent_id = "keeper:proj_1"
+    row.role = "keeper"
+    row.invocation_source = "human"
+    row.sender_name = "PM"
+    row.status = "completed"
+    row.llm_calls = 2
+    row.tool_calls = 1
+    row.total_input_tokens = 100
+    row.total_output_tokens = 50
+    row.duration_ms = 1200
+    row.error_message = None
+    row.started_at = datetime(2026, 4, 1, 8, 0, 0)
+    row.finished_at = datetime(2026, 4, 1, 8, 0, 1)
+    db.execute.return_value = _scalar_result([row])
+
+    run = await get_agent_run(db, project_id="proj_1", run_id="run_1")
+
+    assert run is not None
+    assert run.id == "run_1"
+
+
+@pytest.mark.asyncio
+async def test_list_agent_run_events_returns_ordered_rows():
+    db = _make_session()
+    event = MagicMock()
+    event.sequence_no = 1
+    event.event_type = "run_started"
+    db.execute.return_value = _scalar_result([event])
+
+    events = await list_agent_run_events(db, project_id="proj_1", run_id="run_1")
+
+    assert len(events) == 1
+    assert events[0].event_type == "run_started"
 
 
 def test_get_session_policy_for_feishu_private():

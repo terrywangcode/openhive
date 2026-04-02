@@ -9,6 +9,8 @@
 
 import type {
   AddUserRequest,
+  AgentRunDetail,
+  AgentRunListItem,
   AuthorizedUser,
   ChangePasswordRequest,
   ChangeRecord,
@@ -137,6 +139,21 @@ export const projectsApi = {
 
   getSession: (id: string, sessionId: string): Promise<ConversationSessionDetail> =>
     request(`/api/projects/${id}/sessions/${sessionId}`),
+
+  listRuns: (
+    id: string,
+    params?: { agentId?: string; status?: string; limit?: number },
+  ): Promise<AgentRunListItem[]> => {
+    const search = new URLSearchParams();
+    if (params?.agentId) search.set("agent_id", params.agentId);
+    if (params?.status) search.set("status", params.status);
+    if (params?.limit) search.set("limit", String(params.limit));
+    const qs = search.toString();
+    return request(`/api/projects/${id}/runs${qs ? `?${qs}` : ""}`);
+  },
+
+  getRun: (id: string, runId: string): Promise<AgentRunDetail> =>
+    request(`/api/projects/${id}/runs/${runId}`),
 
   createKeeperPairingCode: (id: string): Promise<KeeperPairingCodeInfo> =>
     request(`/api/projects/${id}/keeper-pairing-code`, {

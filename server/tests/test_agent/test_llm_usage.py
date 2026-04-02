@@ -49,6 +49,7 @@ async def test_llm_usage_inserted_on_run(tmp_path):
 
     agent.db._session_factory = MagicMock()
     agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.update_one = AsyncMock(return_value=None)
 
     with patch.object(agent.db, "upsert", new=AsyncMock()):
         with patch.object(agent.llm, "chat", new=AsyncMock(return_value=_response(20, 8))):
@@ -62,6 +63,7 @@ async def test_llm_usage_inserted_on_run(tmp_path):
     assert row["agent_id"] == "keeper:test"
     assert row["model"] == "claude-sonnet-4-6"
     assert "id" in row
+    assert "run_id" in row
 
 
 @pytest.mark.asyncio
@@ -80,6 +82,7 @@ async def test_llm_usage_skipped_without_session_factory(tmp_path):
             insert_called = True
 
     agent.db.insert = spy_insert  # type: ignore[method-assign]
+    agent.db.update_one = AsyncMock(return_value=None)
 
     with patch.object(agent.llm, "chat", new=AsyncMock(return_value=_response())):
         await agent.run("hi")
@@ -99,6 +102,7 @@ async def test_llm_usage_insert_failure_does_not_raise(tmp_path):
             raise RuntimeError("db error")
 
     agent.db.insert = failing_insert  # type: ignore[method-assign]
+    agent.db.update_one = AsyncMock(return_value=None)
 
     with patch.object(agent.db, "upsert", new=AsyncMock()):
         with patch.object(agent.llm, "chat", new=AsyncMock(return_value=_response())):
@@ -123,6 +127,7 @@ async def test_llm_usage_trace_id_captured(tmp_path):
             captured.append(kwargs)
 
     agent.db.insert = capture_insert  # type: ignore[method-assign]
+    agent.db.update_one = AsyncMock(return_value=None)
 
     set_trace_id("abc123test")
 

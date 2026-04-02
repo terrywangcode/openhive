@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -15,6 +16,149 @@ if TYPE_CHECKING:
     from hive.agent.providers.base import LLMResponse
 
 logger = structlog.get_logger("hive.agent.memory")
+
+
+@dataclass(slots=True)
+class MemoryLayer:
+    name: str
+    title: str
+    content: str
+    token_cost: int
+    budgeted: bool = True
+
+    def render(self) -> str:
+        return f"{self.title}\n{self.content}"
+
+
+class MemoryLoader:
+    name: str
+    title: str
+    minimum_budget: int = 0
+
+    def load(self, memory: MemorySystem, remaining_budget: int) -> MemoryLayer | None:  # type: ignore[name-defined]
+        raise NotImplementedError
+
+
+class IdentityMemoryLoader(MemoryLoader):
+    name = "identity"
+    title = "## Agent Identity"
+
+    def load(self, memory: MemorySystem, remaining_budget: int) -> MemoryLayer | None:  # type: ignore[name-defined]
+        identity_path = memory.project_dir / "IDENTITY.md"
+        if not identity_path.exists() and memory.config.compact_enabled and memory.project_dir.exists():
+            memory._ensure_identity_md(identity_path)
+        identity_content = memory._read_file(identity_path)
+        if not identity_content:
+            return None
+        return MemoryLayer(
+            name=self.name,
+            title=self.title,
+            content=identity_content,
+            token_cost=memory._estimate_tokens(identity_content),
+            budgeted=False,
+        )
+
+
+class DurableProjectMemoryLoader(MemoryLoader):
+    name = "project_memory"
+    title = "## Project Memory"
+
+    def load(self, memory: MemorySystem, remaining_budget: int) -> MemoryLayer | None:  # type: ignore[name-defined]
+        content = memory._read_file(memory.path)
+        if not content:
+            return None
+        return MemoryLayer(
+            name=self.name,
+            title=self.title,
+            content=content,
+            token_cost=memory._estimate_tokens(content),
+        )
+
+
+class SessionScratchLoader(MemoryLoader):
+    name = "session_scratch"
+    title = "## Session Scratch"
+    minimum_budget = 100
+
+    def load(self, memory: MemorySystem, remaining_budget: int) -> MemoryLayer | None:  # type: ignore[name-defined]
+        if not memory._session_scratch or remaining_budget <= self.minimum_budget:
+            return None
+        scratch_max_chars = memory.config.session_scratch_max_tokens * 3
+        content = memory._session_scratch[:scratch_max_chars]
+        return MemoryLayer(
+            name=self.name,
+            title=self.title,
+            content=content,
+            token_cost=memory._estimate_tokens(content),
+        )
+
+
+class RoleFileMemoryLoader(MemoryLoader):
+    name = "role_files"
+    title = "## Role Files"
+    minimum_budget = 200
+
+    def load(self, memory: MemorySystem, remaining_budget: int) -> MemoryLayer | None:  # type: ignore[name-defined]
+        if not memory.config.compact_enabled or remaining_budget <= self.minimum_budget:
+            return None
+        contents: list[str] = []
+        total_tokens = 0
+        for filename in ("SCOUTS_REGISTRY.md", "HEARTBEAT.md"):
+            filepath = memory.project_dir / filename
+            content = memory._read_file(filepath)
+            if not content:
+                continue
+            contents.append(f"### {filename.removesuffix('.md')}\n{content}")
+            total_tokens += memory._estimate_tokens(content)
+        if not contents:
+            return None
+        return MemoryLayer(
+            name=self.name,
+            title=self.title,
+            content="\n\n".join(contents),
+            token_cost=total_tokens,
+        )
+
+
+class RecentLogsMemoryLoader(MemoryLoader):
+    name = "recent_logs"
+    title = "## Recent Logs"
+    minimum_budget = 500
+
+    def load(self, memory: MemorySystem, remaining_budget: int) -> MemoryLayer | None:  # type: ignore[name-defined]
+        if not memory.config.compact_enabled or remaining_budget <= self.minimum_budget:
+            return None
+        content = memory._load_date_logs(remaining_budget)
+        if not content:
+            return None
+        return MemoryLayer(
+            name=self.name,
+            title=self.title,
+            content=content,
+            token_cost=memory._estimate_tokens(content),
+        )
+
+
+class GlobalMemoryLoader(MemoryLoader):
+    name = "global_memory"
+    title = "## Global Knowledge"
+    minimum_budget = 300
+
+    def load(self, memory: MemorySystem, remaining_budget: int) -> MemoryLayer | None:  # type: ignore[name-defined]
+        if remaining_budget <= self.minimum_budget:
+            return None
+        global_path = memory.project_dir.parent / "GLOBAL.md"
+        global_content = memory._read_file(global_path)
+        if not global_content:
+            return None
+        max_chars = remaining_budget * 3
+        content = global_content[:max_chars]
+        return MemoryLayer(
+            name=self.name,
+            title=self.title,
+            content=content,
+            token_cost=memory._estimate_tokens(content),
+        )
 
 
 class MemorySystem:
@@ -38,65 +182,49 @@ class MemorySystem:
         self._session_scratch = ""
         self._session_scratch_message_count = 0
 
-    async def load(self) -> str:
-        """Build the memory context string injected into the system prompt."""
+    def load_session_scratch(self) -> str:
+        """Return the current in-memory session scratch summary."""
+        return self._session_scratch
+
+    def restore_session_scratch(self, summary: str | None) -> None:
+        """Restore session scratch from checkpoint state without promoting it to durable memory."""
+        self._session_scratch = (summary or "").strip()
+        self._session_scratch_message_count = 0
+
+    def _loaders(self) -> list[MemoryLoader]:
+        return [
+            IdentityMemoryLoader(),
+            DurableProjectMemoryLoader(),
+            SessionScratchLoader(),
+            RoleFileMemoryLoader(),
+            RecentLogsMemoryLoader(),
+            GlobalMemoryLoader(),
+        ]
+
+    async def load_layers(self) -> list[MemoryLayer]:
+        """Return structured memory layers in prompt-injection order."""
         budget = self.config.max_tokens
-        sections: list[tuple[str, str]] = []
+        layers: list[MemoryLayer] = []
 
-        # Layer 0: IDENTITY.md — always loaded, never counted against budget, never compacted.
-        # Contains agent name, personality, and role — must survive compaction intact.
-        identity_path = self.project_dir / "IDENTITY.md"
-        if not identity_path.exists() and self.config.compact_enabled and self.project_dir.exists():
-            self._ensure_identity_md(identity_path)
-        identity_content = self._read_file(identity_path)
-        if identity_content:
-            sections.append(("## Agent Identity", identity_content))
-        # NOTE: budget is NOT decremented here — IDENTITY.md is outside the token budget.
-
-        # Ensure HEARTBEAT.md stub exists for Keeper projects (Keeper uses it for proactive monitoring)
         if self.config.compact_enabled and self.project_dir.exists():
             hb_path = self.project_dir / "HEARTBEAT.md"
             if not hb_path.exists():
                 self._ensure_heartbeat_md(hb_path)
 
-        # Layer 1: MEMORY.md (mandatory)
-        memory_content = self._read_file(self.path)
-        if memory_content:
-            tokens = self._estimate_tokens(memory_content)
-            sections.append(("## Project Memory", memory_content))
-            budget -= tokens
+        for loader in self._loaders():
+            layer = loader.load(self, budget)
+            if layer is None:
+                continue
+            layers.append(layer)
+            if layer.budgeted:
+                budget -= layer.token_cost
 
-        if self._session_scratch and budget > 100:
-            scratch_max_chars = self.config.session_scratch_max_tokens * 3
-            scratch_content = self._session_scratch[:scratch_max_chars]
-            sections.append(("## Session Scratch", scratch_content))
-            budget -= self._estimate_tokens(scratch_content)
+        return layers
 
-        # Layer 2: Role files (Keeper only — compact_enabled acts as Keeper flag)
-        if self.config.compact_enabled:
-            for filename in ("SCOUTS_REGISTRY.md", "HEARTBEAT.md"):
-                filepath = self.project_dir / filename
-                content = self._read_file(filepath)
-                if content and budget > 200:
-                    sections.append((f"## {filename.removesuffix('.md')}", content))
-                    budget -= self._estimate_tokens(content)
-
-        # Layer 3: Date logs (Keeper only)
-        if self.config.compact_enabled and budget > 500:
-            date_content = self._load_date_logs(budget)
-            if date_content:
-                sections.append(("## Recent Logs", date_content))
-                budget -= self._estimate_tokens(date_content)
-
-        # Layer 4: GLOBAL.md (if budget remains)
-        if budget > 300:
-            global_path = self.project_dir.parent / "GLOBAL.md"
-            global_content = self._read_file(global_path)
-            if global_content:
-                max_chars = budget * 3
-                sections.append(("## Global Knowledge", global_content[:max_chars]))
-
-        return "\n\n".join(f"{title}\n{content}" for title, content in sections)
+    async def load(self) -> str:
+        """Build the memory context string injected into the system prompt."""
+        layers = await self.load_layers()
+        return "\n\n".join(layer.render() for layer in layers)
 
     def _load_date_logs(self, budget: int) -> str:
         """Load up to 7 days of date logs with time-decay truncation."""
