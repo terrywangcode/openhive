@@ -17,6 +17,10 @@ class MemoryConfig:
     max_tokens: int = 4000             # Max token budget for memory context
     compact_enabled: bool = False      # True for Keeper (enables date logs + compaction)
     compact_threshold: float = 0.75    # Trigger compaction when MEMORY.md exceeds this ratio
+    session_scratch_enabled: bool = True
+    session_scratch_max_tokens: int = 300
+    session_scratch_min_messages: int = 6
+    session_scratch_message_delta: int = 4
 
 
 @dataclass

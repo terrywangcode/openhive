@@ -35,6 +35,8 @@ class MemorySystem:
         self.project_dir = self.path.parent  # projects/{project_id}/
         self.vector_store = vector_store  # Phase 2: PgVectorStore; MVP: None
         self._llm_client = llm_client    # injected by HiveAgent for compact support
+        self._session_scratch = ""
+        self._session_scratch_message_count = 0
 
     async def load(self) -> str:
         """Build the memory context string injected into the system prompt."""
@@ -63,6 +65,12 @@ class MemorySystem:
             tokens = self._estimate_tokens(memory_content)
             sections.append(("## Project Memory", memory_content))
             budget -= tokens
+
+        if self._session_scratch and budget > 100:
+            scratch_max_chars = self.config.session_scratch_max_tokens * 3
+            scratch_content = self._session_scratch[:scratch_max_chars]
+            sections.append(("## Session Scratch", scratch_content))
+            budget -= self._estimate_tokens(scratch_content)
 
         # Layer 2: Role files (Keeper only — compact_enabled acts as Keeper flag)
         if self.config.compact_enabled:
@@ -139,6 +147,74 @@ class MemorySystem:
             import asyncio
 
             asyncio.create_task(self._index_to_vector_store(input_msg, response))
+
+    async def refresh_session_scratch(
+        self,
+        messages: list[dict],
+        *,
+        force: bool = False,
+    ) -> bool:
+        """Refresh session-local working memory without touching durable memory."""
+        if not self.config.session_scratch_enabled:
+            return False
+        if self._llm_client is None:
+            return False
+        if len(messages) < self.config.session_scratch_min_messages:
+            return False
+        if (
+            not force
+            and len(messages) - self._session_scratch_message_count
+            < self.config.session_scratch_message_delta
+        ):
+            return False
+
+        recent_messages = messages[-16:]
+        conversation_text = "\n".join(
+            f"[{m['role']}] {str(m.get('content', ''))[:500]}"
+            for m in recent_messages
+            if m.get("content")
+        )
+        prior_scratch = self._session_scratch or "<empty>"
+        try:
+            resp = await self._llm_client.chat(
+                [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You maintain SESSION-LOCAL working memory for an active agent session. "
+                            "Refresh the scratch summary using the prior scratch summary and the "
+                            "recent conversation below.\n"
+                            "Keep only transient but useful context: active goals, pending tasks, "
+                            "recent tool findings, unresolved questions, file paths, IDs, and short-lived "
+                            "constraints that help the current session survive trimming.\n"
+                            "Do NOT store durable preferences, long-term project facts, or anything that "
+                            "belongs in MEMORY.md.\n"
+                            "Output the full refreshed scratch summary as bullet points. "
+                            "Reply exactly 'NONE' if the scratch summary should be empty."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Prior scratch summary:\n{prior_scratch}\n\n"
+                            f"Recent conversation:\n{conversation_text}"
+                        ),
+                    },
+                ]
+            )
+        except Exception as exc:
+            logger.warning("memory.session_scratch_refresh_failed", error=str(exc))
+            return False
+
+        text = resp.text.strip()
+        self._session_scratch = "" if text.upper() == "NONE" else text
+        self._session_scratch_message_count = len(messages)
+        logger.info(
+            "memory.session_scratch_refreshed",
+            message_count=len(messages),
+            scratch_chars=len(self._session_scratch),
+        )
+        return True
 
     async def _write_date_log(self, input_msg: str, response: LLMResponse) -> None:
         today_log = self.project_dir / "memory" / f"{date.today().isoformat()}.md"

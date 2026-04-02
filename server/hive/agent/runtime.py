@@ -223,6 +223,7 @@ class HiveAgent:
 
                 if not resp.tool_calls:
                     messages.append({"role": "assistant", "content": resp.text})
+                    await self.memory.refresh_session_scratch(messages)
                     break
 
                 # Record assistant message with tool calls in OpenAI wire format
@@ -269,6 +270,7 @@ class HiveAgent:
                     results_preview=[r.get("content", "")[:60] for r in tool_results],
                 )
                 messages.extend(tool_results)
+                await self.memory.refresh_session_scratch(messages)
 
                 # Mid-loop context compaction (passes memory_system so pre-compaction flush fires)
                 messages = await self.context_mgr.compact_if_needed(

@@ -82,6 +82,45 @@ async def test_runtime_passes_memory_system_to_compact_if_needed(tmp_path):
     )
 
 
+@pytest.mark.asyncio
+async def test_runtime_refreshes_session_scratch_after_tool_round(tmp_path):
+    """HiveAgent.run() must refresh session scratch independently of durable saves."""
+    config = _make_config(tmp_path)
+
+    tool_call = MagicMock()
+    tool_call.id = "tc_1"
+    tool_call.name = "query_data"
+    tool_call.arguments = {"query_type": "feedback_count"}
+
+    resp_with_tool = MagicMock()
+    resp_with_tool.text = ""
+    resp_with_tool.tool_calls = [tool_call]
+    resp_with_tool.usage = MagicMock(input_tokens=10, output_tokens=5)
+
+    resp_final = MagicMock()
+    resp_final.text = "Done"
+    resp_final.tool_calls = []
+    resp_final.usage = MagicMock(input_tokens=10, output_tokens=5)
+
+    mock_llm = AsyncMock()
+    mock_llm.chat = AsyncMock(side_effect=[resp_with_tool, resp_final])
+    mock_llm.context_window = 200_000
+    mock_llm.count_tokens = MagicMock(return_value=10)
+
+    mock_tools = AsyncMock()
+    mock_tools.schemas = MagicMock(return_value=[])
+    mock_tools.execute_envelopes = AsyncMock(return_value=[])
+
+    with patch("hive.agent.llm.create_provider", return_value=mock_llm):
+        agent = HiveAgent(config)
+        agent.tools = mock_tools
+        agent.context_mgr.compact_if_needed = AsyncMock(side_effect=lambda *args, **kwargs: args[1])
+        agent.memory.refresh_session_scratch = AsyncMock(return_value=True)
+        await agent.run("hello", sender="Test")
+
+    agent.memory.refresh_session_scratch.assert_awaited()
+
+
 def test_runtime_threads_rate_limit_backend_and_config(tmp_path):
     """HiveAgent must thread project rate limits into LLMClient."""
     config = _make_config(tmp_path)

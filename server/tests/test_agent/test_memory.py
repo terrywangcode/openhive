@@ -1,6 +1,8 @@
 """Tests for MemorySystem — file read/write and layered loading."""
 
 
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 
 from hive.agent.config import MemoryConfig
@@ -181,3 +183,59 @@ async def test_global_md_loaded_when_budget_allows(tmp_path):
     result = await mem.load()
 
     assert "global knowledge here" in result
+
+
+@pytest.mark.asyncio
+async def test_load_includes_session_scratch_summary(tmp_path):
+    mem_file = tmp_path / "MEMORY.md"
+    mem_file.write_text("project mem", encoding="utf-8")
+
+    config = _make_config(str(mem_file), compact=False)
+    mem = MemorySystem(config)
+    mem._session_scratch = "- Active focus: investigate tool output trimming"
+
+    result = await mem.load()
+
+    assert "Session Scratch" in result
+    assert "investigate tool output trimming" in result
+
+
+@pytest.mark.asyncio
+async def test_refresh_session_scratch_updates_in_memory_only(tmp_path):
+    mem_file = tmp_path / "MEMORY.md"
+    mem_file.write_text("", encoding="utf-8")
+
+    config = _make_config(str(mem_file), compact=True)
+    mem = MemorySystem(config)
+    mock_resp = MagicMock()
+    mock_resp.text = "- Active task: compare recent audit rows\n- Pending: check /tmp/report.txt"
+    mock_llm = MagicMock()
+    mock_llm.chat = AsyncMock(return_value=mock_resp)
+    mem._llm_client = mock_llm
+
+    refreshed = await mem.refresh_session_scratch(
+        [{"role": "user", "content": f"message {idx}"} for idx in range(6)]
+    )
+
+    assert refreshed is True
+    assert "Active task" in mem._session_scratch
+    assert not (tmp_path / "memory").exists()
+
+
+@pytest.mark.asyncio
+async def test_refresh_session_scratch_respects_message_threshold(tmp_path):
+    mem_file = tmp_path / "MEMORY.md"
+    mem_file.write_text("", encoding="utf-8")
+
+    config = _make_config(str(mem_file), compact=False)
+    mem = MemorySystem(config)
+    mock_llm = MagicMock()
+    mock_llm.chat = AsyncMock()
+    mem._llm_client = mock_llm
+
+    refreshed = await mem.refresh_session_scratch(
+        [{"role": "user", "content": "short"} for _ in range(3)]
+    )
+
+    assert refreshed is False
+    mock_llm.chat.assert_not_called()
