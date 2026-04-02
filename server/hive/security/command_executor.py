@@ -1,0 +1,343 @@
+"""Restricted subprocess executor for Keeper project commands."""
+
+from __future__ import annotations
+
+import os
+import shlex
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from hive.security.dev_task_network import (
+    NetworkPolicyError,
+    SandboxNetworkPolicy,
+    load_allowlisted_domains,
+)
+
+
+class CommandExecutionError(ValueError):
+    """Raised when a command request violates executor policy."""
+
+
+@dataclass(frozen=True)
+class CommandExecutionResult:
+    """Normalized subprocess result for tool formatting and audit logging."""
+
+    argv: list[str]
+    cwd: Path
+    exit_code: int
+    stdout: str
+    stderr: str
+    duration_ms: int
+    network_required: bool
+
+
+@dataclass(frozen=True)
+class _CommandSpec:
+    allowed_subcommands: frozenset[str] | None = None
+    allowed_flags: frozenset[str] = frozenset()
+    allow_package_args: bool = False
+    allow_path_args: bool = False
+    network_required_subcommands: frozenset[str] = frozenset()
+    network_flag_values: frozenset[str] = frozenset()
+    forbid_inline_code: bool = False
+
+
+_DIRECTLY_BLOCKED_COMMANDS = frozenset(
+    {
+        "bash",
+        "sh",
+        "zsh",
+        "fish",
+        "rm",
+        "sudo",
+        "su",
+        "shutdown",
+        "reboot",
+        "poweroff",
+        "kill",
+        "pkill",
+        "killall",
+        "curl",
+        "wget",
+        "ssh",
+        "scp",
+        "chmod",
+        "chown",
+        "mount",
+        "umount",
+        "dd",
+    }
+)
+
+_COMMAND_SPECS: dict[str, _CommandSpec] = {
+    "date": _CommandSpec(),
+    "pip": _CommandSpec(
+        allowed_subcommands=frozenset({"install"}),
+        allowed_flags=frozenset(
+            {
+                "--index-url",
+                "--extra-index-url",
+                "--requirement",
+                "-r",
+                "--no-deps",
+                "--upgrade",
+                "--upgrade-strategy",
+                "--no-cache-dir",
+            }
+        ),
+        allow_package_args=True,
+        allow_path_args=True,
+        network_required_subcommands=frozenset({"install"}),
+    ),
+    "npm": _CommandSpec(
+        allowed_subcommands=frozenset({"install", "ci", "test", "run"}),
+        allowed_flags=frozenset(
+            {
+                "--ignore-scripts",
+                "--prefer-offline",
+                "--no-audit",
+                "--registry",
+                "--save-dev",
+                "--save-exact",
+                "--foreground-scripts",
+            }
+        ),
+        allow_package_args=True,
+        network_required_subcommands=frozenset({"install", "ci"}),
+        network_flag_values=frozenset({"--registry"}),
+    ),
+    "pytest": _CommandSpec(
+        allowed_flags=frozenset(
+            {"-q", "-v", "-x", "--tb=short", "--maxfail=1", "--maxfail=2", "--maxfail=3"}
+        ),
+        allow_path_args=True,
+    ),
+    "python": _CommandSpec(
+        allowed_subcommands=frozenset({"-m"}),
+        allowed_flags=frozenset(),
+        allow_package_args=True,
+        allow_path_args=True,
+        forbid_inline_code=True,
+    ),
+    "node": _CommandSpec(
+        allowed_subcommands=None,
+        allowed_flags=frozenset(),
+        allow_path_args=True,
+        forbid_inline_code=True,
+    ),
+}
+
+
+def _is_safe_package_arg(value: str) -> bool:
+    allowed_chars = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._[]<>=!~:@/")
+    return bool(value) and all(char in allowed_chars for char in value)
+
+
+class ControlledCommandExecutor:
+    """Allowlist-based subprocess executor with no shell access."""
+
+    def __init__(
+        self,
+        project_root: Path,
+        *,
+        network_mode: str = "disabled",
+        output_limit: int = 4000,
+    ) -> None:
+        self._project_root = project_root.resolve()
+        self._network_policy = SandboxNetworkPolicy.from_mode(
+            network_mode,
+            allowlisted_domains=load_allowlisted_domains(),
+        )
+        self._output_limit = output_limit
+
+    def execute(
+        self,
+        *,
+        command: str,
+        args: list[str] | None = None,
+        workdir: str | None = None,
+        timeout_seconds: int = 60,
+    ) -> CommandExecutionResult:
+        argv = [command, *(args or [])]
+        if not argv:
+            raise CommandExecutionError("A command is required.")
+
+        self._validate_argv(argv)
+        cwd = self._resolve_workdir(workdir)
+        network_required = self._requires_network(argv)
+        if network_required:
+            self._validate_network_access(argv)
+
+        start = time.monotonic()
+        completed = subprocess.run(
+            args=argv,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            shell=False,
+            env=self._build_env(),
+        )
+        duration_ms = int((time.monotonic() - start) * 1000)
+        return CommandExecutionResult(
+            argv=argv,
+            cwd=cwd,
+            exit_code=completed.returncode,
+            stdout=self._truncate(completed.stdout),
+            stderr=self._truncate(completed.stderr),
+            duration_ms=duration_ms,
+            network_required=network_required,
+        )
+
+    def _validate_argv(self, argv: list[str]) -> None:
+        command = argv[0]
+        if command in _DIRECTLY_BLOCKED_COMMANDS:
+            raise CommandExecutionError(f"Command {command!r} is not allowed.")
+
+        spec = _COMMAND_SPECS.get(command)
+        if spec is None:
+            raise CommandExecutionError(
+                f"Command {command!r} is not allowlisted for Keeper project execution."
+            )
+
+        if spec.forbid_inline_code and any(arg in {"-c", "-e", "--eval"} for arg in argv[1:]):
+            raise CommandExecutionError("Inline interpreter execution is not allowed.")
+
+        subcommand = argv[1] if len(argv) > 1 else None
+        if (
+            spec.allowed_subcommands is not None
+            and subcommand is not None
+            and subcommand not in spec.allowed_subcommands
+        ):
+            raise CommandExecutionError(
+                f"Unsupported {command} subcommand {subcommand!r}. Allowed: {sorted(spec.allowed_subcommands)}"
+            )
+
+        self._validate_args(spec, argv)
+
+    def _validate_args(self, spec: _CommandSpec, argv: list[str]) -> None:
+        skip_next = False
+        for index, arg in enumerate(argv[1:], start=1):
+            if skip_next:
+                skip_next = False
+                continue
+
+            if arg in {"-c", "-e", "--eval"}:
+                raise CommandExecutionError("Inline interpreter execution is not allowed.")
+
+            if arg in spec.allowed_flags:
+                if arg in {
+                    "--index-url",
+                    "--extra-index-url",
+                    "--requirement",
+                    "-r",
+                    "--upgrade-strategy",
+                    "--registry",
+                }:
+                    if index + 1 >= len(argv):
+                        raise CommandExecutionError(f"Flag {arg!r} requires a value.")
+                    next_value = argv[index + 1]
+                    if arg in {"--requirement", "-r"}:
+                        self._validate_path_arg(next_value)
+                    elif not _is_safe_package_arg(next_value):
+                        raise CommandExecutionError(f"Unsafe flag value {next_value!r}.")
+                    skip_next = True
+                continue
+
+            if arg.startswith("-"):
+                raise CommandExecutionError(f"Flag {arg!r} is not allowed.")
+
+            if spec.allow_path_args and self._looks_like_path(arg):
+                self._validate_path_arg(arg)
+                continue
+
+            if spec.allow_package_args and _is_safe_package_arg(arg):
+                continue
+
+            if not argv[0] == "date":
+                raise CommandExecutionError(f"Argument {arg!r} is not allowed for this command.")
+
+    def _resolve_workdir(self, workdir: str | None) -> Path:
+        if not workdir or workdir == ".":
+            return self._project_root
+        resolved = (self._project_root / workdir).resolve()
+        if resolved != self._project_root and self._project_root not in resolved.parents:
+            raise CommandExecutionError("Requested workdir is outside the project workspace.")
+        return resolved
+
+    def _validate_path_arg(self, value: str) -> None:
+        resolved = (self._project_root / value).resolve()
+        if resolved != self._project_root and self._project_root not in resolved.parents:
+            raise CommandExecutionError(f"Path argument {value!r} resolves outside the project workspace.")
+
+    @staticmethod
+    def _looks_like_path(value: str) -> bool:
+        return "/" in value or value.startswith(".")
+
+    @staticmethod
+    def _requires_network(argv: list[str]) -> bool:
+        spec = _COMMAND_SPECS[argv[0]]
+        subcommand = argv[1] if len(argv) > 1 else None
+        return subcommand in spec.network_required_subcommands
+
+    def _validate_network_access(self, argv: list[str]) -> None:
+        if self._network_policy.mode != "allowlisted":
+            raise CommandExecutionError(
+                "This command requires outbound network access, but network_mode is not allowlisted."
+            )
+
+        destinations = self._extract_network_destinations(argv)
+        if not destinations:
+            raise CommandExecutionError(
+                "Networked package-install commands must declare an explicit allowlisted registry or index URL."
+            )
+
+        for destination in destinations:
+            try:
+                self._network_policy.validate_destination(destination)
+            except NetworkPolicyError as exc:
+                raise CommandExecutionError(str(exc)) from exc
+
+    @staticmethod
+    def _extract_network_destinations(argv: list[str]) -> list[str]:
+        spec = _COMMAND_SPECS[argv[0]]
+        destinations: list[str] = []
+        for index, arg in enumerate(argv[1:], start=1):
+            if arg in spec.network_flag_values and index + 1 < len(argv):
+                destinations.append(argv[index + 1])
+            if argv[0] == "pip" and arg in {"--index-url", "--extra-index-url"} and index + 1 < len(argv):
+                destinations.append(argv[index + 1])
+        return destinations
+
+    def _build_env(self) -> dict[str, str]:
+        env = {
+            "PATH": os.getenv("PATH", ""),
+            "HOME": str(self._project_root),
+            "LANG": os.getenv("LANG", "C.UTF-8"),
+            "LC_ALL": os.getenv("LC_ALL", "C.UTF-8"),
+        }
+        return env
+
+    def _truncate(self, value: str) -> str:
+        if len(value) <= self._output_limit:
+            return value.strip()
+        clipped = value[: self._output_limit].rstrip()
+        return f"{clipped}\n...[truncated]"
+
+    @staticmethod
+    def format_summary(result: CommandExecutionResult) -> str:
+        argv_text = shlex.join(result.argv)
+        status = "succeeded" if result.exit_code == 0 else "failed"
+        lines = [
+            f"Command {status}: `{argv_text}`",
+            f"cwd: {result.cwd}",
+            f"exit_code: {result.exit_code}",
+            f"duration_ms: {result.duration_ms}",
+        ]
+        if result.stdout:
+            lines.append(f"stdout:\n{result.stdout}")
+        if result.stderr:
+            lines.append(f"stderr:\n{result.stderr}")
+        return "\n".join(lines)
