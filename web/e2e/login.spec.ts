@@ -2,6 +2,17 @@ import { expect, test } from "@playwright/test";
 import { mockApi } from "./helpers";
 
 test.describe("Login page", () => {
+  test("/login responds successfully for unauthenticated users", async ({
+    page,
+  }) => {
+    await mockApi(page, { authenticated: false });
+    const response = await page.goto("/login");
+
+    expect(response).not.toBeNull();
+    expect(response?.status()).toBe(200);
+    expect(page.url()).toContain("/login");
+  });
+
   test("shows login form", async ({ page }) => {
     await mockApi(page, { authenticated: false });
     await page.goto("/login");
@@ -19,7 +30,7 @@ test.describe("Login page", () => {
     await page.getByLabel("Username").fill("admin");
     await page.getByLabel("Password").fill("password");
 
-    // Pre-set the cookie so the hard redirect to /projects passes middleware
+    // Pre-set the cookie so the hard redirect to /projects passes proxy
     await page.context().addCookies([
       {
         name: "session_token",

@@ -4,7 +4,7 @@
  * Uses Playwright's page.route() to intercept all /api/* calls and return
  * JSON fixtures. No real backend required.
  *
- * The Next.js middleware checks for a session_token cookie before serving
+ * The Next.js proxy checks for a session_token cookie before serving
  * protected pages. We inject this cookie via browser context to bypass
  * the server-side redirect.
  */
@@ -151,11 +151,11 @@ export async function mockApi(
 
 /**
  * Simulate a logged-in user by:
- * 1. Setting the session_token cookie (bypasses Next.js middleware redirect)
+ * 1. Setting the session_token cookie (bypasses Next.js proxy redirect)
  * 2. Setting up all API mocks
  */
 export async function loginAs(page: Page) {
-  // Set cookie so Next.js middleware allows access to protected routes
+  // Set cookie so Next.js proxy allows access to protected routes
   await page.context().addCookies([
     {
       name: "session_token",

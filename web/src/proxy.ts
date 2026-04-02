@@ -1,16 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const token = request.cookies.get("session_token");
   const { pathname } = request.nextUrl;
   const isLoginPage = pathname === "/login";
 
-  // Unauthenticated user trying to access a protected page → redirect to login
+  // Keep the login page reachable without a session cookie.
   if (!token && !isLoginPage) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  // Authenticated user visiting login page → redirect to dashboard
   if (token && isLoginPage) {
     return NextResponse.redirect(new URL("/projects", request.url));
   }
