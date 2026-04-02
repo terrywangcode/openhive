@@ -45,6 +45,10 @@ class HiveSettings(BaseSettings):
         default="change-me-in-production",
         alias="DASHBOARD_SESSION_SECRET",
     )
+    gateway_internal_secret: str = Field(
+        default="dev-task-internal-secret",
+        alias="HIVE_INTERNAL_SECRET",
+    )
 
     # Rate limiting
     rate_limit_api_per_user: int = Field(default=60, alias="RATE_LIMIT_API_PER_USER")

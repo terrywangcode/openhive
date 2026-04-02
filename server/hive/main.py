@@ -288,6 +288,7 @@ async def _lifespan(app: FastAPI):
     # Expose pool, engine, and session_secret on app.state
     app.state.pool = pool
     app.state.engine = engine
+    app.state.credential_proxy = credential_proxy
     app.state.session_secret = settings.dashboard_session_secret
 
     # Attach routes to the already-created app instance
@@ -465,13 +466,20 @@ def _start_feishu_ws(
 def _mount_routes(app: FastAPI, **deps) -> None:
     """Register all route handlers on the existing FastAPI instance."""
     from hive.config import get_settings
-    from hive.gateway.api import admin, projects
+    from hive.gateway.api import admin, internal, projects
     from hive.gateway.api import auth as auth_api
+    from hive.gateway.dev_task_relay import DevTaskRelayService, DevTaskTokenService
     from hive.gateway.middleware import make_get_current_user, make_get_db_session
 
     settings = get_settings()
     get_current_user_dep = make_get_current_user(settings.dashboard_session_secret)
     get_db_session_dep = make_get_db_session(deps["session_factory"])
+    token_service = DevTaskTokenService(settings.gateway_internal_secret)
+    relay_service = DevTaskRelayService(
+        token_service=token_service,
+        credential_proxy=app.state.credential_proxy,
+        session_factory=deps["session_factory"],
+    )
 
     # Wire dependencies via FastAPI's dependency_overrides (correct approach)
     app.dependency_overrides[projects.get_current_user] = get_current_user_dep
@@ -485,12 +493,16 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.dependency_overrides[auth_api.get_current_user] = get_current_user_dep
     app.dependency_overrides[auth_api.get_db_session] = get_db_session_dep
     app.dependency_overrides[auth_api.get_dashboard_secret] = lambda: settings.dashboard_session_secret
+    app.dependency_overrides[internal.get_internal_secret] = lambda: settings.gateway_internal_secret
+    app.dependency_overrides[internal.get_token_service] = lambda: token_service
+    app.dependency_overrides[internal.get_relay_service] = lambda: relay_service
 
     # Include API routers
     app.include_router(projects.templates_router)
     app.include_router(projects.router)
     app.include_router(admin.router)
     app.include_router(auth_api.router)
+    app.include_router(internal.router)
 
     @app.get("/healthz")
     async def health(request: Request) -> dict:

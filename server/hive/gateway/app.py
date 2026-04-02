@@ -43,11 +43,20 @@ def create_app(
     from hive.config import get_settings
     from hive.gateway.api import admin as admin_api
     from hive.gateway.api import auth as auth_api
+    from hive.gateway.api import internal as internal_api
     from hive.gateway.api import projects as projects_api
+    from hive.gateway.dev_task_relay import DevTaskRelayService, DevTaskTokenService
     from hive.gateway.middleware import make_get_current_user, make_get_db_session
 
     settings = get_settings()
     app = FastAPI(title="Hive Gateway", version="0.1.0", redirect_slashes=False)
+    credential_proxy = getattr(pool, "_credential_proxy", None) or getattr(pool, "credential_proxy", None)
+    token_service = DevTaskTokenService(settings.gateway_internal_secret)
+    relay_service = DevTaskRelayService(
+        token_service=token_service,
+        credential_proxy=credential_proxy,
+        session_factory=session_factory,
+    )
 
     app.add_middleware(
         CORSMiddleware,
@@ -68,11 +77,15 @@ def create_app(
     app.dependency_overrides[admin_api.get_db_session] = get_db_session
     app.dependency_overrides[auth_api.get_current_user] = get_current_user
     app.dependency_overrides[auth_api.get_db_session] = get_db_session
+    app.dependency_overrides[internal_api.get_internal_secret] = lambda: settings.gateway_internal_secret
+    app.dependency_overrides[internal_api.get_token_service] = lambda: token_service
+    app.dependency_overrides[internal_api.get_relay_service] = lambda: relay_service
 
     # Register Dashboard API routers
     app.include_router(projects_api.router)
     app.include_router(admin_api.router)
     app.include_router(auth_api.router)
+    app.include_router(internal_api.router)
 
     # --- Core endpoints ---
 
