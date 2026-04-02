@@ -214,6 +214,11 @@ async def test_route_group_sanitizes_s2_message():
         patch("hive.gateway.router.queries.insert_inbox_message", AsyncMock(return_value=MagicMock(id=1))),
         patch("hive.gateway.router.queries.mark_inbox_done", AsyncMock()),
         patch("hive.gateway.router.queries.mark_inbox_failed", AsyncMock()),
+        patch(
+            "hive.gateway.router.queries.choose_conversation_session",
+            AsyncMock(return_value=MagicMock(id="sess_1")),
+        ),
+        patch("hive.gateway.router.queries.append_conversation_message", AsyncMock()),
         patch("hive.gateway.router.load_group_config", return_value={
             "scout": {"role": "test"}, "installed_skills": [],
         }),

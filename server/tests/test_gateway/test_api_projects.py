@@ -630,7 +630,11 @@ def test_create_keeper_pairing_code_returns_active_code():
     code_row.expires_at = datetime(2026, 4, 1, 12, 0, 0)
 
     with (
-        patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob"))),
+        patch.object(
+            projects_api,
+            "_get_project_for_user",
+            AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+        ),
         patch.object(projects_api, "create_keeper_pairing_code", AsyncMock(return_value=code_row)),
     ):
         client = TestClient(app)

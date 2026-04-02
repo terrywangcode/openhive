@@ -8,9 +8,9 @@ import pytest
 
 from hive.db.queries import (
     TokenUsageScopeRow,
+    get_account_token_usage,
     get_agent_token_usage_summary,
     get_project_token_usage_summary,
-    get_account_token_usage,
     get_session_token_usage_summary,
 )
 

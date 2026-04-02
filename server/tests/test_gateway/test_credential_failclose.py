@@ -126,7 +126,7 @@ async def test_router_keeper_sends_user_message_on_credential_error():
     msg.is_private = True
 
     with (
-        patch("hive.gateway.router.queries.get_project_by_pm_user", AsyncMock(return_value=mock_project)),
+        patch("hive.gateway.router.queries.list_projects_for_pm_feishu_user", AsyncMock(return_value=[mock_project])),
         patch("hive.gateway.router.load_project_config", return_value={}),
         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
     ):

@@ -7,10 +7,9 @@ Create Date: 2026-04-01
 
 from __future__ import annotations
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
-
 
 revision = "0014_conversation_sessions"
 down_revision = "0013"

@@ -36,6 +36,7 @@ def test_all_keeper_tools_registered():
         "query_data",
         "get_forager_status",
         "notify_pm",
+        "run_project_command",
     }
     assert expected.issubset(set(TOOL_REGISTRY.keys()))
 
@@ -46,7 +47,7 @@ def test_each_tool_has_valid_schema():
     tool_names = [
         "create_scout", "install_skill", "deploy_forager",
         "update_config", "approve_change", "query_data",
-        "get_forager_status", "notify_pm",
+        "get_forager_status", "notify_pm", "run_project_command",
     ]
     scope = _scope()
     for name in tool_names:

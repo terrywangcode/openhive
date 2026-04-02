@@ -114,11 +114,11 @@ async def test_execute_measures_duration_per_call():
     fake_tool = MagicMock()
     fake_tool.execute = AsyncMock(return_value="ok")
     fake_tool.description = "test"
-    registry._tools["fake_tool"] = fake_tool
+    registry._tools["query_data"] = fake_tool
 
     call = MagicMock()
-    call.name = "fake_tool"
-    call.id = "tc_fake"
+    call.name = "query_data"
+    call.id = "tc_query_data"
     call.arguments = {}
 
     durations: list[float] = []

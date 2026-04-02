@@ -182,7 +182,7 @@ function InfoRow({ label, value, mono = false }: { label: string; value: string;
   return (
     <div>
       <dt className="text-xs uppercase tracking-wide text-gray-500">{label}</dt>
-      <dd className={`mt-1 text-gray-900 ${mono ? "font-mono text-xs" : ""}`}>{value}</dd>
+      <dd className={`mt-1 break-all text-gray-900 ${mono ? "font-mono text-xs" : ""}`}>{value}</dd>
     </div>
   );
 }

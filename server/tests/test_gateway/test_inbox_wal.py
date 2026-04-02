@@ -165,7 +165,7 @@ async def test_router_keeper_persists_before_dispatch(deps):
         patch("hive.gateway.router.load_project_config", return_value={}),
         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
     ):
-        mock_q.get_project_by_pm_user = AsyncMock(return_value=_project_row())
+        mock_q.list_projects_for_pm_feishu_user = AsyncMock(return_value=[_project_row()])
         mock_q.insert_inbox_message = _fake_insert
         mock_q.mark_inbox_done = AsyncMock()
         mock_q.mark_inbox_failed = AsyncMock()
@@ -188,7 +188,7 @@ async def test_router_keeper_marks_done_after_success(deps):
         patch("hive.gateway.router.load_project_config", return_value={}),
         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
     ):
-        mock_q.get_project_by_pm_user = AsyncMock(return_value=_project_row())
+        mock_q.list_projects_for_pm_feishu_user = AsyncMock(return_value=[_project_row()])
         mock_q.insert_inbox_message = AsyncMock(return_value=inbox_row)
         mock_q.mark_inbox_done = AsyncMock()
         mock_q.mark_inbox_failed = AsyncMock()
@@ -214,7 +214,7 @@ async def test_router_keeper_marks_failed_on_exception(deps):
         patch("hive.gateway.router.load_project_config", return_value={}),
         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
     ):
-        mock_q.get_project_by_pm_user = AsyncMock(return_value=_project_row())
+        mock_q.list_projects_for_pm_feishu_user = AsyncMock(return_value=[_project_row()])
         mock_q.insert_inbox_message = AsyncMock(return_value=inbox_row)
         mock_q.mark_inbox_done = AsyncMock()
         mock_q.mark_inbox_failed = AsyncMock()
@@ -314,7 +314,7 @@ async def test_router_skips_wal_when_message_id_empty(deps):
         patch("hive.gateway.router.load_project_config", return_value={}),
         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
     ):
-        mock_q.get_project_by_pm_user = AsyncMock(return_value=_project_row())
+        mock_q.list_projects_for_pm_feishu_user = AsyncMock(return_value=[_project_row()])
         mock_q.insert_inbox_message = AsyncMock()
         mock_q.mark_inbox_done = AsyncMock()
         mock_q.mark_inbox_failed = AsyncMock()

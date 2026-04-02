@@ -4,8 +4,6 @@ import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
-import pytest
-
 from hive.security.policy_engine import OpaPolicyEngine, PolicyInput, ReloadablePolicyEngine
 
 
@@ -26,7 +24,11 @@ def _write_policy(path: Path, *, allowed_tools: list[str]) -> None:
                 "      pattern: \"\\\\b(DELETE|DROP|UPDATE|ALTER|TRUNCATE)\\\\b\"",
                 "      flags:",
                 "        - IGNORECASE",
-                "      reason_template: \"Unsafe SQL keyword '{match}' detected in arguments for '{tool_name}'. Forbidden: DELETE, DROP, UPDATE, ALTER, TRUNCATE.\"",
+                (
+                    "      reason_template: \"Unsafe SQL keyword '{match}' detected in "
+                    "arguments for '{tool_name}'. Forbidden: DELETE, DROP, UPDATE, ALTER, "
+                    "TRUNCATE.\""
+                ),
                 "rate_limit:",
                 "  window_seconds: 10.0",
                 "  max_calls: 3",

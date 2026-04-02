@@ -153,7 +153,10 @@ def test_create_keeper_web_session_returns_transcript_detail():
         patch("hive.gateway.api.projects.build_keeper_config", return_value=MagicMock(agent_id="keeper:proj1")),
         patch("hive.gateway.api.projects.choose_conversation_session", AsyncMock(return_value=web_session)),
         patch("hive.gateway.api.projects.append_conversation_message", AsyncMock()),
-        patch("hive.gateway.api.projects.list_conversation_messages", AsyncMock(return_value=[_message_row(), assistant_message])),
+        patch(
+            "hive.gateway.api.projects.list_conversation_messages",
+            AsyncMock(return_value=[_message_row(), assistant_message]),
+        ),
     ):
         client = _client(db, {"user_id": "pm_user", "role": "pm"}, pool=pool)
         resp = client.post(
@@ -194,7 +197,10 @@ def test_post_project_session_message_appends_to_existing_web_session():
         patch("hive.gateway.api.projects.load_project_config", return_value={}),
         patch("hive.gateway.api.projects.build_keeper_config", return_value=MagicMock(agent_id="keeper:proj1")),
         patch("hive.gateway.api.projects.append_conversation_message", AsyncMock()),
-        patch("hive.gateway.api.projects.list_conversation_messages", AsyncMock(return_value=[_message_row(), assistant_message])),
+        patch(
+            "hive.gateway.api.projects.list_conversation_messages",
+            AsyncMock(return_value=[_message_row(), assistant_message]),
+        ),
     ):
         client = _client(db, {"user_id": "pm_user", "role": "pm"}, pool=pool)
         resp = client.post(

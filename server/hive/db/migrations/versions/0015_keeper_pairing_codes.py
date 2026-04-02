@@ -5,9 +5,8 @@ Revises: 0014_conversation_sessions
 Create Date: 2026-04-01
 """
 
-from alembic import op
 import sqlalchemy as sa
-
+from alembic import op
 
 revision = "0015_keeper_pairing_codes"
 down_revision = "0014_conversation_sessions"

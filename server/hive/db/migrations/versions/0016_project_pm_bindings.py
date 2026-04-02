@@ -5,9 +5,8 @@ Revises: 0015_keeper_pairing_codes
 Create Date: 2026-04-01
 """
 
-from alembic import op
 import sqlalchemy as sa
-
+from alembic import op
 
 revision = "0016_project_pm_bindings"
 down_revision = "0015_keeper_pairing_codes"

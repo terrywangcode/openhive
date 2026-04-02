@@ -37,6 +37,7 @@ async def test_is_not_authorized_unknown_user():
 
     with patch("hive.gateway.auth.queries") as q:
         q.get_authorized_user = AsyncMock(return_value=None)
+        q.has_project_pm_binding = AsyncMock(return_value=False)
         result = await auth.is_authorized("ou_unknown")
 
     assert result is False
