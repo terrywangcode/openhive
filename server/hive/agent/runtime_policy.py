@@ -1,0 +1,117 @@
+"""Shared runtime policy model for tools, memory, compaction, and delegation."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from hive.agent.config import MemoryConfig
+from hive.agent.tools.orchestration import ToolArtifactClass
+
+
+@dataclass(frozen=True, slots=True)
+class ContextRuntimePolicy:
+    """Context-fit and compaction heuristics used during the agent loop."""
+
+    token_safety_margin: float = 1.2
+    output_token_reserve_ratio: float = 0.15
+    protected_message_count: int = 4
+    compaction_threshold: float = 0.75
+    dialogue_split_ratio: float = 0.6
+    flush_durable_memory_before_compaction: bool = True
+
+    def compaction_required(self, usage_ratio: float, *, threshold: float | None = None) -> bool:
+        return usage_ratio >= (threshold if threshold is not None else self.compaction_threshold)
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryRuntimePolicy:
+    """Memory-layer ordering and session-memory refresh policy."""
+
+    loader_order: tuple[str, ...] = (
+        "identity",
+        "project_memory",
+        "session_scratch",
+        "role_files",
+        "recent_logs",
+        "global_memory",
+    )
+    compact_enabled: bool = False
+    compact_threshold: float = 0.75
+    session_scratch_enabled: bool = True
+    session_scratch_max_tokens: int = 300
+    session_scratch_min_messages: int = 6
+    session_scratch_message_delta: int = 4
+
+
+@dataclass(frozen=True, slots=True)
+class ToolRuntimePolicy:
+    """Tool orchestration and output-normalization policy."""
+
+    notify_pm_tools: frozenset[str] = field(
+        default_factory=lambda: frozenset(
+            {
+                "create_scout",
+                "start_dev_task",
+                "get_dev_task_status",
+                "apply_dev_task_patch",
+                "install_skill",
+                "deploy_forager",
+                "update_config",
+                "approve_change",
+                "run_project_command",
+            }
+        )
+    )
+    microcompact_max_chars: int = 1200
+    microcompact_max_lines: int = 40
+    microcompact_artifact_classes: frozenset[ToolArtifactClass] = field(
+        default_factory=lambda: frozenset(
+            {
+                ToolArtifactClass.TEXT_BLOB,
+                ToolArtifactClass.SEARCH_RESULT,
+                ToolArtifactClass.FILE_READ,
+                ToolArtifactClass.STRUCTURED_QUERY,
+            }
+        )
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class DelegationRuntimePolicy:
+    """Reserved policy surface for future child-agent scheduling."""
+
+    allow_child_agents: bool = False
+    max_child_depth: int = 0
+    scheduling_mode: str = "disabled"
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimePolicy:
+    """Unified runtime policy envelope shared by the agent runtime."""
+
+    role: str
+    profile_name: str
+    context: ContextRuntimePolicy
+    memory: MemoryRuntimePolicy
+    tools: ToolRuntimePolicy
+    delegation: DelegationRuntimePolicy
+
+
+def build_runtime_policy(role: str = "agent", memory_config: MemoryConfig | None = None) -> RuntimePolicy:
+    """Build one concrete runtime policy from the current agent configuration."""
+    effective_memory = memory_config or MemoryConfig(path="MEMORY.md")
+    return RuntimePolicy(
+        role=role,
+        profile_name=f"{role}_default",
+        context=ContextRuntimePolicy(compaction_threshold=effective_memory.compact_threshold),
+        memory=MemoryRuntimePolicy(
+            compact_enabled=effective_memory.compact_enabled,
+            compact_threshold=effective_memory.compact_threshold,
+            session_scratch_enabled=effective_memory.session_scratch_enabled,
+            session_scratch_max_tokens=effective_memory.session_scratch_max_tokens,
+            session_scratch_min_messages=effective_memory.session_scratch_min_messages,
+            session_scratch_message_delta=effective_memory.session_scratch_message_delta,
+        ),
+        tools=ToolRuntimePolicy(),
+        delegation=DelegationRuntimePolicy(),
+    )

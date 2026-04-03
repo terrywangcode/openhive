@@ -26,6 +26,7 @@ from hive.agent.llm import LLMClient
 from hive.agent.memory import MemorySystem
 from hive.agent.prompt_assembler import PromptAssembler
 from hive.agent.providers.base import TokenUsage
+from hive.agent.runtime_policy import build_runtime_policy
 from hive.agent.tool_output import microcompact_tool_results
 from hive.agent.tools.registry import ToolRegistry
 from hive.db.scoped import ScopedDB
@@ -99,6 +100,7 @@ class HiveAgent:
     ):
         self.config = config
         self.scope = config.scope
+        self.runtime_policy = build_runtime_policy(config.role, config.memory_config)
         self.llm = LLMClient(
             config.llm,
             api_key=api_key,
@@ -106,9 +108,13 @@ class HiveAgent:
             rate_limit_config=self._build_llm_rate_limit_config(config.rate_limits),
             rate_limit_key_prefix=self.scope.project_id,
         )
-        self.memory = MemorySystem(config.memory_config, llm_client=self.llm)
+        self.memory = MemorySystem(
+            config.memory_config,
+            llm_client=self.llm,
+            runtime_policy=self.runtime_policy,
+        )
         self.prompt_assembler = PromptAssembler(self.llm)
-        self.context_mgr = ContextManager(self.llm)
+        self.context_mgr = ContextManager(self.llm, runtime_policy=self.runtime_policy)
         self.tools: ToolRegistry | None = (
             ToolRegistry(
                 config.tools,
@@ -116,6 +122,7 @@ class HiveAgent:
                 notification=notification,
                 session_factory=session_factory,
                 pool=pool,
+                runtime_policy=self.runtime_policy,
             )
             if config.tools
             else None
@@ -348,7 +355,7 @@ class HiveAgent:
                 )
                 tool_envelopes = await self.tools.execute_envelopes(resp.tool_calls)
                 tool_result_chars = sum(envelope.raw_size_chars or len(envelope.content) for envelope in tool_envelopes)
-                tool_envelopes = microcompact_tool_results(tool_envelopes)
+                tool_envelopes = microcompact_tool_results(tool_envelopes, policy=self.runtime_policy)
                 compacted_chars = sum(len(envelope.content) for envelope in tool_envelopes)
                 tool_results = [envelope.to_message() for envelope in tool_envelopes]
                 await self._record_run_event(

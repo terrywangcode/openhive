@@ -144,3 +144,18 @@ def test_runtime_threads_rate_limit_backend_and_config(tmp_path):
     assert agent.llm._rate_config.default.requests_per_minute == 25
     assert agent.llm._rate_config.default.tokens_per_hour == 5000
     assert agent.llm._rate_config.policy_for("qwen3-max").requests_per_minute == 7
+
+
+def test_runtime_threads_shared_policy_into_memory_context_and_tools(tmp_path):
+    config = _make_config(tmp_path)
+
+    mock_provider = MagicMock()
+    mock_provider.context_window = 200_000
+    mock_provider.count_tokens = MagicMock(return_value=10)
+
+    with patch("hive.agent.llm.create_provider", return_value=mock_provider):
+        agent = HiveAgent(config)
+
+    assert agent.memory.runtime_policy is agent.runtime_policy
+    assert agent.context_mgr.runtime_policy is agent.runtime_policy
+    assert agent.context_mgr.policy is agent.runtime_policy.context

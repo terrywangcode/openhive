@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from hive.agent.runtime_policy import RuntimePolicy, build_runtime_policy
 from hive.agent.tools.base import TOOL_REGISTRY, Tool
 from hive.agent.tools.orchestration import (
     PreparedToolCall,
@@ -77,11 +78,14 @@ class ToolRegistry:
         session_factory=None,
         pool=None,
         feishu_client=None,
+        runtime_policy: RuntimePolicy | None = None,
     ):
         self.scope = scope
         self.notification = notification  # NotificationPlugin | None
         self._session_factory = session_factory
         self._validator = SkillCallValidator()
+        self._runtime_policy = runtime_policy or build_runtime_policy(role=scope.agent_id.split(":", 1)[0])
+        self._notify_pm_tools = frozenset(self._runtime_policy.tools.notify_pm_tools)
         self._tools: dict[str, Tool] = {}
 
         for name in tool_names:
@@ -261,7 +265,7 @@ class ToolRegistry:
 
     async def _before_tool_call(self, call: ToolCall) -> str | None:
         """Pre-execution hook. Returns a rejection reason string, or None to proceed."""
-        if call.name in self.NOTIFY_PM_TOOLS and self.notification:
+        if call.name in self._notify_pm_tools and self.notification:
             try:
                 await self.notification.notify_pm(
                     self.scope.project_id,
@@ -293,7 +297,7 @@ class ToolRegistry:
             except Exception as exc:
                 logger.warning("tool.metrics_write_failed", tool=call.name, error=str(exc))
 
-        if call.name not in self.NOTIFY_PM_TOOLS:
+        if call.name not in self._notify_pm_tools:
             return
 
         content = str(result.get("content", ""))[:200]

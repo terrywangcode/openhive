@@ -4,36 +4,40 @@ from __future__ import annotations
 
 import re
 
-from hive.agent.tools.orchestration import ToolArtifactClass, ToolExecutionEnvelope
+from hive.agent.runtime_policy import RuntimePolicy, ToolRuntimePolicy, build_runtime_policy
+from hive.agent.tools.orchestration import ToolExecutionEnvelope
 
 _REFERENCE_LINE_RE = re.compile(
     r"(/[\w./-]+|https?://\S+|\b[a-f0-9]{7,40}\b|\b[A-Z]{2,}-\d+\b)",
     re.IGNORECASE,
 )
 
-_COMPACTABLE_ARTIFACT_CLASSES = {
-    ToolArtifactClass.TEXT_BLOB,
-    ToolArtifactClass.SEARCH_RESULT,
-    ToolArtifactClass.FILE_READ,
-    ToolArtifactClass.STRUCTURED_QUERY,
-}
-
-
 def microcompact_tool_results(
     envelopes: list[ToolExecutionEnvelope],
     *,
-    max_chars: int = 1200,
-    max_lines: int = 40,
+    policy: ToolRuntimePolicy | RuntimePolicy | None = None,
+    max_chars: int | None = None,
+    max_lines: int | None = None,
 ) -> list[ToolExecutionEnvelope]:
     """Shrink bulky non-error tool text while preserving stable references."""
+    tool_policy: ToolRuntimePolicy
+    if isinstance(policy, RuntimePolicy):
+        tool_policy = policy.tools
+    elif isinstance(policy, ToolRuntimePolicy):
+        tool_policy = policy
+    else:
+        tool_policy = build_runtime_policy().tools
+    effective_max_chars = max_chars or tool_policy.microcompact_max_chars
+    effective_max_lines = max_lines or tool_policy.microcompact_max_lines
+
     compacted: list[ToolExecutionEnvelope] = []
     for envelope in envelopes:
         content = envelope.content
         lines = content.splitlines()
         if (
             envelope.is_error
-            or envelope.artifact_class not in _COMPACTABLE_ARTIFACT_CLASSES
-            or (len(content) <= max_chars and len(lines) <= max_lines)
+            or envelope.artifact_class not in tool_policy.microcompact_artifact_classes
+            or (len(content) <= effective_max_chars and len(lines) <= effective_max_lines)
         ):
             compacted.append(envelope)
             continue

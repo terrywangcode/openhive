@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from hive.agent.runtime_policy import ContextRuntimePolicy, RuntimePolicy, build_runtime_policy
 from hive.tracing import span
 
 if TYPE_CHECKING:
@@ -14,28 +15,14 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger("hive.agent.context")
 
-# 20% safety buffer on all token budget calculations.
-# Token estimation from character counting undercounts by 30-50% for mixed
-# Chinese/English/JSON.  Shrinking the budget prevents context overflow and
-# the catastrophic Layer 3 fallback (drop to last 2 messages).
-SAFETY_MARGIN: float = 1.2
-
+# Backwards-compatible alias for the shared context safety margin.
+SAFETY_MARGIN: float = ContextRuntimePolicy().token_safety_margin
 
 @dataclass(slots=True)
 class ContextLayers:
     protected: list[dict]
     recent_dialogue: list[dict]
     recent_tool_results: list[dict]
-
-
-@dataclass(slots=True)
-class LayeredContextPolicy:
-    protected_message_count: int = 4
-    compaction_threshold: float = 0.75
-    dialogue_split_ratio: float = 0.6
-
-    def compaction_required(self, usage_ratio: float, *, threshold: float | None = None) -> bool:
-        return usage_ratio >= (threshold if threshold is not None else self.compaction_threshold)
 
 
 class ContextManager:
@@ -53,13 +40,18 @@ class ContextManager:
     - durable memory extraction and session scratch memory operate outside this class
     """
 
-    def __init__(self, llm_client: LLMClient):
+    def __init__(self, llm_client: LLMClient, *, runtime_policy: RuntimePolicy | None = None):
         self.llm = llm_client
-        # Reserve 15 % for output tokens, then apply safety margin for estimation errors
-        self.max_input_tokens: int = int(llm_client.context_window * 0.85 / SAFETY_MARGIN)
+        self.runtime_policy = runtime_policy or build_runtime_policy()
+        self.policy: ContextRuntimePolicy = self.runtime_policy.context
+        # Reserve output budget, then shrink for mixed-language token-estimation error.
+        self.max_input_tokens = int(
+            llm_client.context_window
+            * (1 - self.policy.output_token_reserve_ratio)
+            / self.policy.token_safety_margin
+        )
         # Track whether flush has already run in the current compaction cycle
         self._flush_done_for_current_compaction: bool = False
-        self.policy = LayeredContextPolicy()
 
     def fit_messages(self, system_prompt: str, messages: list[dict]) -> list[dict]:
         """Trim ``messages`` so that system_prompt + messages fit within budget.
@@ -85,7 +77,7 @@ class ContextManager:
             )
             return messages[-1:]
 
-        history = messages[:-4]
+        history = messages[:-self.policy.protected_message_count]
         dialogue_history = [msg for msg in history if msg.get("role") != "tool"]
         tool_history = [msg for msg in history if msg.get("role") == "tool"]
 
@@ -150,7 +142,11 @@ class ContextManager:
 
         # Memory flush: extract durable facts before the lossy summarisation step.
         # Runs at most once per compaction cycle so we don't hammer the LLM.
-        if memory_system is not None and not self._flush_done_for_current_compaction:
+        if (
+            memory_system is not None
+            and self.policy.flush_durable_memory_before_compaction
+            and not self._flush_done_for_current_compaction
+        ):
             await self._memory_flush(messages, memory_system)
             self._flush_done_for_current_compaction = True
 

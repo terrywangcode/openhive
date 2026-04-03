@@ -1,5 +1,6 @@
 """Tests for deterministic tool-result microcompaction."""
 
+from hive.agent.runtime_policy import ToolRuntimePolicy
 from hive.agent.tool_output import microcompact_tool_results
 from hive.agent.tools.orchestration import ToolArtifactClass, ToolExecutionEnvelope
 
@@ -55,3 +56,20 @@ def test_microcompact_tool_results_skips_non_compactable_artifacts():
 
     assert result.content == envelope.content
     assert result.compacted is False
+
+
+def test_microcompact_tool_results_honors_policy_overrides():
+    envelope = ToolExecutionEnvelope(
+        tool_use_id="tc_3",
+        tool_name="query_data",
+        content="\n".join(f"line {index}" for index in range(12)),
+        artifact_class=ToolArtifactClass.STRUCTURED_QUERY,
+    )
+
+    result = microcompact_tool_results(
+        [envelope],
+        policy=ToolRuntimePolicy(microcompact_max_chars=10_000, microcompact_max_lines=5),
+    )[0]
+
+    assert result.compacted is True
+    assert result.metadata["original_lines"] == 12

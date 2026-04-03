@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import structlog
 
 from hive.agent.config import MemoryConfig
+from hive.agent.runtime_policy import MemoryRuntimePolicy, RuntimePolicy, build_runtime_policy
 
 if TYPE_CHECKING:
     from hive.agent.providers.base import LLMResponse
@@ -45,7 +46,7 @@ class IdentityMemoryLoader(MemoryLoader):
 
     def load(self, memory: MemorySystem, remaining_budget: int) -> MemoryLayer | None:  # type: ignore[name-defined]
         identity_path = memory.project_dir / "IDENTITY.md"
-        if not identity_path.exists() and memory.config.compact_enabled and memory.project_dir.exists():
+        if not identity_path.exists() and memory.memory_policy.compact_enabled and memory.project_dir.exists():
             memory._ensure_identity_md(identity_path)
         identity_content = memory._read_file(identity_path)
         if not identity_content:
@@ -83,7 +84,7 @@ class SessionScratchLoader(MemoryLoader):
     def load(self, memory: MemorySystem, remaining_budget: int) -> MemoryLayer | None:  # type: ignore[name-defined]
         if not memory._session_scratch or remaining_budget <= self.minimum_budget:
             return None
-        scratch_max_chars = memory.config.session_scratch_max_tokens * 3
+        scratch_max_chars = memory.memory_policy.session_scratch_max_tokens * 3
         content = memory._session_scratch[:scratch_max_chars]
         return MemoryLayer(
             name=self.name,
@@ -99,7 +100,7 @@ class RoleFileMemoryLoader(MemoryLoader):
     minimum_budget = 200
 
     def load(self, memory: MemorySystem, remaining_budget: int) -> MemoryLayer | None:  # type: ignore[name-defined]
-        if not memory.config.compact_enabled or remaining_budget <= self.minimum_budget:
+        if not memory.memory_policy.compact_enabled or remaining_budget <= self.minimum_budget:
             return None
         contents: list[str] = []
         total_tokens = 0
@@ -126,7 +127,7 @@ class RecentLogsMemoryLoader(MemoryLoader):
     minimum_budget = 500
 
     def load(self, memory: MemorySystem, remaining_budget: int) -> MemoryLayer | None:  # type: ignore[name-defined]
-        if not memory.config.compact_enabled or remaining_budget <= self.minimum_budget:
+        if not memory.memory_policy.compact_enabled or remaining_budget <= self.minimum_budget:
             return None
         content = memory._load_date_logs(remaining_budget)
         if not content:
@@ -173,8 +174,16 @@ class MemorySystem:
     4. GLOBAL.md — cross-project knowledge (if budget allows)
     """
 
-    def __init__(self, config: MemoryConfig, vector_store=None, llm_client=None):
+    def __init__(
+        self,
+        config: MemoryConfig,
+        vector_store=None,
+        llm_client=None,
+        runtime_policy: RuntimePolicy | None = None,
+    ):
         self.config = config
+        self.runtime_policy = runtime_policy or build_runtime_policy(memory_config=config)
+        self.memory_policy: MemoryRuntimePolicy = self.runtime_policy.memory
         self.path = Path(config.path)
         self.project_dir = self.path.parent  # projects/{project_id}/
         self.vector_store = vector_store  # Phase 2: PgVectorStore; MVP: None
@@ -192,13 +201,18 @@ class MemorySystem:
         self._session_scratch_message_count = 0
 
     def _loaders(self) -> list[MemoryLoader]:
+        loader_map: dict[str, MemoryLoader] = {
+            "identity": IdentityMemoryLoader(),
+            "project_memory": DurableProjectMemoryLoader(),
+            "session_scratch": SessionScratchLoader(),
+            "role_files": RoleFileMemoryLoader(),
+            "recent_logs": RecentLogsMemoryLoader(),
+            "global_memory": GlobalMemoryLoader(),
+        }
         return [
-            IdentityMemoryLoader(),
-            DurableProjectMemoryLoader(),
-            SessionScratchLoader(),
-            RoleFileMemoryLoader(),
-            RecentLogsMemoryLoader(),
-            GlobalMemoryLoader(),
+            loader_map[name]
+            for name in self.memory_policy.loader_order
+            if name in loader_map
         ]
 
     async def load_layers(self) -> list[MemoryLayer]:
@@ -206,7 +220,7 @@ class MemorySystem:
         budget = self.config.max_tokens
         layers: list[MemoryLayer] = []
 
-        if self.config.compact_enabled and self.project_dir.exists():
+        if self.memory_policy.compact_enabled and self.project_dir.exists():
             hb_path = self.project_dir / "HEARTBEAT.md"
             if not hb_path.exists():
                 self._ensure_heartbeat_md(hb_path)
@@ -267,7 +281,7 @@ class MemorySystem:
         Keeper (compact_enabled): writes a one-line summary to today's date log.
         Scout: no-op in MVP (group memory updated manually by Keeper via create_scout).
         """
-        if self.config.compact_enabled:
+        if self.memory_policy.compact_enabled:
             await self._write_date_log(input_msg, response)
 
         # Phase 2: async vector-store indexing
@@ -283,16 +297,16 @@ class MemorySystem:
         force: bool = False,
     ) -> bool:
         """Refresh session-local working memory without touching durable memory."""
-        if not self.config.session_scratch_enabled:
+        if not self.memory_policy.session_scratch_enabled:
             return False
         if self._llm_client is None:
             return False
-        if len(messages) < self.config.session_scratch_min_messages:
+        if len(messages) < self.memory_policy.session_scratch_min_messages:
             return False
         if (
             not force
             and len(messages) - self._session_scratch_message_count
-            < self.config.session_scratch_message_delta
+            < self.memory_policy.session_scratch_message_delta
         ):
             return False
 
@@ -419,7 +433,7 @@ class MemorySystem:
 
         Returns True if compaction was triggered.
         """
-        if not self.config.compact_enabled:
+        if not self.memory_policy.compact_enabled:
             return False
 
         content = self._read_file(self.path)
@@ -427,14 +441,14 @@ class MemorySystem:
             return False
 
         tokens = self._estimate_tokens(content)
-        if tokens < self.config.max_tokens * self.config.compact_threshold:
+        if tokens < self.config.max_tokens * self.memory_policy.compact_threshold:
             return False
 
         logger.info(
             "memory.compact_triggered",
             path=str(self.path),
             tokens=tokens,
-            threshold=int(self.config.max_tokens * self.config.compact_threshold),
+            threshold=int(self.config.max_tokens * self.memory_policy.compact_threshold),
         )
         await self._compact_memory_md(content)
         return True
