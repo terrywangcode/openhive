@@ -30,6 +30,7 @@ class MemoryRuntimePolicy:
     loader_order: tuple[str, ...] = (
         "identity",
         "project_memory",
+        "persisted_session_summary",
         "session_scratch",
         "role_files",
         "recent_logs",

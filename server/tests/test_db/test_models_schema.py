@@ -95,6 +95,16 @@ def test_conversation_message_model_has_trace_and_source_id():
     assert _col(ConversationMessage, "message_source_id") is not None
 
 
+def test_agent_session_summary_model_has_persisted_continuity_fields():
+    """agent_session_summaries must be distinct from checkpoints and durable memory."""
+    from hive.db.models import AgentSessionSummary
+
+    for name in ["session_id", "project_id", "agent_id", "summary_text", "message_count", "refreshed_at"]:
+        assert _col(AgentSessionSummary, name) is not None, (
+            f"AgentSessionSummary is missing required field {name!r}."
+        )
+
+
 def test_keeper_pairing_code_model_has_expiry_and_usage_fields():
     """keeper_pairing_codes must support one-time secure bot pairing."""
     from hive.db.models import KeeperPairingCode

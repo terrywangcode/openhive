@@ -36,7 +36,7 @@ def test_build_runtime_policy_exposes_loader_order_and_tool_policy():
     assert policy.memory.loader_order[:3] == (
         "identity",
         "project_memory",
-        "session_scratch",
+        "persisted_session_summary",
     )
     assert "start_dev_task" in policy.tools.notify_pm_tools
     assert policy.tools.microcompact_max_chars == 1200

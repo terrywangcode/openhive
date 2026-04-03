@@ -29,6 +29,15 @@ def _make_config(tmp_path: Path) -> AgentConfig:
     )
 
 
+def _session_factory(session: AsyncMock) -> MagicMock:
+    session.__aenter__ = AsyncMock(return_value=session)
+    session.__aexit__ = AsyncMock(return_value=None)
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+    session.flush = AsyncMock()
+    return MagicMock(return_value=session)
+
+
 @pytest.mark.asyncio
 async def test_runtime_passes_memory_system_to_compact_if_needed(tmp_path):
     """HiveAgent.run() must pass memory_system=self.memory to compact_if_needed."""
@@ -159,3 +168,53 @@ def test_runtime_threads_shared_policy_into_memory_context_and_tools(tmp_path):
     assert agent.memory.runtime_policy is agent.runtime_policy
     assert agent.context_mgr.runtime_policy is agent.runtime_policy
     assert agent.context_mgr.policy is agent.runtime_policy.context
+
+
+@pytest.mark.asyncio
+async def test_runtime_hydrates_persisted_session_summary_from_db(tmp_path):
+    config = _make_config(tmp_path)
+    session = AsyncMock()
+
+    mock_provider = MagicMock()
+    mock_provider.context_window = 200_000
+    mock_provider.count_tokens = MagicMock(return_value=10)
+
+    row = MagicMock(summary_text="- Continue from the persisted session summary")
+
+    with (
+        patch("hive.agent.llm.create_provider", return_value=mock_provider),
+        patch("hive.agent.runtime.get_agent_session_summary", AsyncMock(return_value=row)),
+    ):
+        agent = HiveAgent(config, session_factory=_session_factory(session))
+        agent._active_session_id = "sess_1"
+        await agent._hydrate_session_summary()
+
+    assert "persisted session summary" in agent.memory._persisted_session_summary.lower()
+
+
+@pytest.mark.asyncio
+async def test_runtime_persists_session_scratch_into_agent_session_summaries(tmp_path):
+    config = _make_config(tmp_path)
+    session = AsyncMock()
+
+    mock_provider = MagicMock()
+    mock_provider.context_window = 200_000
+    mock_provider.count_tokens = MagicMock(return_value=10)
+
+    with (
+        patch("hive.agent.llm.create_provider", return_value=mock_provider),
+        patch("hive.agent.runtime.upsert_agent_session_summary", AsyncMock()) as upsert_summary,
+    ):
+        agent = HiveAgent(config, session_factory=_session_factory(session))
+        agent._active_run_id = "run_1"
+        agent._active_session_id = "sess_1"
+        agent._checkpoint_messages = [{"role": "user", "content": "hello"}] * 6
+        agent.memory.restore_session_scratch("- Active task: continue the current thread")
+        agent._record_run_event = AsyncMock()
+
+        await agent._persist_session_summary()
+
+    upsert_summary.assert_awaited_once()
+    assert upsert_summary.await_args.kwargs["session_id"] == "sess_1"
+    assert "continue the current thread" in upsert_summary.await_args.kwargs["summary_text"]
+    session.commit.assert_awaited_once()

@@ -76,6 +76,22 @@ class DurableProjectMemoryLoader(MemoryLoader):
         )
 
 
+class PersistedSessionSummaryLoader(MemoryLoader):
+    name = "persisted_session_summary"
+    title = "## Persisted Session Summary"
+    minimum_budget = 120
+
+    def load(self, memory: MemorySystem, remaining_budget: int) -> MemoryLayer | None:  # type: ignore[name-defined]
+        if not memory._persisted_session_summary or remaining_budget <= self.minimum_budget:
+            return None
+        return MemoryLayer(
+            name=self.name,
+            title=self.title,
+            content=memory._persisted_session_summary,
+            token_cost=memory._estimate_tokens(memory._persisted_session_summary),
+        )
+
+
 class SessionScratchLoader(MemoryLoader):
     name = "session_scratch"
     title = "## Session Scratch"
@@ -189,6 +205,7 @@ class MemorySystem:
         self.vector_store = vector_store  # Phase 2: PgVectorStore; MVP: None
         self._llm_client = llm_client    # injected by HiveAgent for compact support
         self._session_scratch = ""
+        self._persisted_session_summary = ""
         self._session_scratch_message_count = 0
 
     def load_session_scratch(self) -> str:
@@ -200,10 +217,15 @@ class MemorySystem:
         self._session_scratch = (summary or "").strip()
         self._session_scratch_message_count = 0
 
+    def set_persisted_session_summary(self, summary: str | None) -> None:
+        """Set the dedicated persisted session summary loaded from the database."""
+        self._persisted_session_summary = (summary or "").strip()
+
     def _loaders(self) -> list[MemoryLoader]:
         loader_map: dict[str, MemoryLoader] = {
             "identity": IdentityMemoryLoader(),
             "project_memory": DurableProjectMemoryLoader(),
+            "persisted_session_summary": PersistedSessionSummaryLoader(),
             "session_scratch": SessionScratchLoader(),
             "role_files": RoleFileMemoryLoader(),
             "recent_logs": RecentLogsMemoryLoader(),

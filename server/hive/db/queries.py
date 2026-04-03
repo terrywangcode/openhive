@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hive.db.models import (
     AgentRun,
     AgentRunEvent,
+    AgentSessionSummary,
     ConversationMessage,
     ConversationSession,
     DevTask,
@@ -672,6 +673,62 @@ async def list_conversation_messages(
     )
     result = await session.execute(stmt)
     return list(result.scalars().all())
+
+
+async def get_agent_session_summary(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    agent_id: str,
+    session_id: str,
+) -> AgentSessionSummary | None:
+    """Return the latest semantic summary for one agent conversation session."""
+    stmt = select(AgentSessionSummary).where(
+        AgentSessionSummary.project_id == project_id,
+        AgentSessionSummary.agent_id == agent_id,
+        AgentSessionSummary.session_id == session_id,
+    )
+    result = await session.execute(stmt)
+    return result.scalars().first()
+
+
+async def upsert_agent_session_summary(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    agent_id: str,
+    session_id: str,
+    summary_text: str,
+    message_count: int,
+    refreshed_at: datetime | None = None,
+) -> AgentSessionSummary:
+    """Create or update the persisted semantic summary for one conversation session."""
+    effective_refreshed_at = refreshed_at or _naive_utc_now()
+    existing = await get_agent_session_summary(
+        session,
+        project_id=project_id,
+        agent_id=agent_id,
+        session_id=session_id,
+    )
+    if existing is not None:
+        existing.summary_text = summary_text
+        existing.message_count = message_count
+        existing.refreshed_at = effective_refreshed_at
+        await session.flush()
+        return existing
+
+    row = AgentSessionSummary(
+        id=uuid.uuid4().hex,
+        session_id=session_id,
+        project_id=project_id,
+        agent_id=agent_id,
+        summary_text=summary_text,
+        message_count=message_count,
+        refreshed_at=effective_refreshed_at,
+    )
+    session.add(row)
+    await session.flush()
+    return row
 
 
 async def map_run_ids_for_trace_ids(

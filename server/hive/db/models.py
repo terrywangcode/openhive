@@ -617,6 +617,30 @@ class ConversationMessage(Base):
 
 
 # ---------------------------------------------------------------------------
+# agent_session_summaries — persisted semantic continuity per conversation
+# ---------------------------------------------------------------------------
+
+
+class AgentSessionSummary(Base):
+    __tablename__ = "agent_session_summaries"
+
+    id = Column(String(64), primary_key=True)               # uuid4 hex
+    session_id = Column(String(64), ForeignKey("conversation_sessions.id"), nullable=False)
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    summary_text = Column(Text, nullable=False)
+    message_count = Column(BigInteger, nullable=False, server_default="0")
+    refreshed_at = Column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("session_id", "agent_id", name="uq_agent_session_summary_session_agent"),
+        Index("idx_agent_session_summaries_project_refreshed", "project_id", "refreshed_at"),
+        Index("idx_agent_session_summaries_session_refreshed", "session_id", "refreshed_at"),
+    )
+
+
+# ---------------------------------------------------------------------------
 # execution_spans — hierarchical span tracing for agent runs
 # ---------------------------------------------------------------------------
 

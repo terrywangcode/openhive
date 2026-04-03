@@ -204,7 +204,7 @@ def test_create_keeper_web_session_returns_transcript_detail():
     assert body["session_id"] == "sess_1"
     assert body["messages"][-1]["content_text"] == "keeper reply"
     pool.get_or_create.assert_awaited_once()
-    keeper.run.assert_awaited_once_with("Need an update", sender="pm_user")
+    keeper.run.assert_awaited_once_with("Need an update", sender="pm_user", session_id="sess_1")
 
 
 def test_post_project_session_message_appends_to_existing_web_session():
@@ -247,7 +247,7 @@ def test_post_project_session_message_appends_to_existing_web_session():
     body = resp.json()
     assert body["session_id"] == "sess_1"
     assert body["messages"][-1]["content_text"] == "follow-up reply"
-    keeper.run.assert_awaited_once_with("Please continue", sender="pm_user")
+    keeper.run.assert_awaited_once_with("Please continue", sender="pm_user", session_id="sess_1")
 
 
 def test_post_project_session_message_rejects_non_web_session():

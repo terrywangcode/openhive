@@ -215,7 +215,7 @@ async def _route_private(
         async def _run_keeper() -> None:
             try:
                 logger.info("router.keeper_run_started", project_id=project.id)
-                reply = await keeper.run(msg.text, sender=msg.sender_name)
+                reply = await keeper.run(msg.text, sender=msg.sender_name, session_id=conversation_id)
                 if conversation_id is not None:
                     async with session_factory() as _s:
                         await _await_if_needed(queries.bind_trace_llm_usage_to_session(
@@ -462,7 +462,7 @@ async def _route_group(
         send_flag_token = send_message_fired.set(False)
         try:
             logger.info("router.scout_start", group_id=group.id, message=_text_for_scout[:50])
-            reply = await scout.run(_text_for_scout, sender=msg.sender_name)
+            reply = await scout.run(_text_for_scout, sender=msg.sender_name, session_id=conversation_id)
             if conversation_id is not None:
                 async with session_factory() as _s:
                     await _await_if_needed(queries.bind_trace_llm_usage_to_session(

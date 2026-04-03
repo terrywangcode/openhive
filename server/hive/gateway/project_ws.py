@@ -376,7 +376,7 @@ async def _handle_private(
     async def _run_and_reply() -> None:
         reaction_id = await feishu.add_reaction(msg.message_id)
         try:
-            reply = await keeper.run(msg.text, sender=msg.sender_name)
+            reply = await keeper.run(msg.text, sender=msg.sender_name, session_id=conversation_id)
             if conversation_id is not None:
                 async with session_factory() as _s:
                     await queries.bind_trace_llm_usage_to_session(
@@ -590,7 +590,7 @@ async def _handle_group(
         send_flag_token = send_message_fired.set(False)
         try:
             logger.info("project_ws.scout_start", chat_id=msg.chat_id, message=_text_for_scout[:50])
-            reply = await scout.run(_text_for_scout, sender=msg.sender_name)
+            reply = await scout.run(_text_for_scout, sender=msg.sender_name, session_id=conversation_id)
             if conversation_id is not None:
                 async with session_factory() as _s:
                     await queries.bind_trace_llm_usage_to_session(

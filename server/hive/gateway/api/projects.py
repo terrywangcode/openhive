@@ -1155,7 +1155,7 @@ async def _run_keeper_dashboard_turn(
 ) -> str:
     """Execute one Keeper turn for a dashboard-authored message and persist the reply."""
     try:
-        reply = await keeper.run(content_text, sender=sender_name)
+        reply = await keeper.run(content_text, sender=sender_name, session_id=conversation.id)
         if not reply:
             reply = (
                 "I processed your request but couldn't generate a response. "

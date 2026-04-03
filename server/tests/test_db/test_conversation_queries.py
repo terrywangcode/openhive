@@ -13,12 +13,14 @@ from hive.db.queries import (
     append_conversation_message,
     choose_conversation_session,
     get_agent_run,
+    get_agent_session_summary,
     get_session_policy,
     list_agent_run_events,
     list_agent_runs,
     list_conversation_messages,
     list_conversation_sessions,
     map_run_ids_for_trace_ids,
+    upsert_agent_session_summary,
 )
 
 
@@ -64,6 +66,18 @@ def _message_row(**overrides):
     row.content_json = overrides.get("content_json", {})
     row.message_source_id = overrides.get("message_source_id", "om_1")
     row.created_at = overrides.get("created_at", datetime(2026, 4, 1, 8, 0, 0))
+    return row
+
+
+def _summary_row(**overrides):
+    row = MagicMock()
+    row.id = overrides.get("id", "sum_1")
+    row.session_id = overrides.get("session_id", "sess_1")
+    row.project_id = overrides.get("project_id", "proj_1")
+    row.agent_id = overrides.get("agent_id", "keeper:proj_1")
+    row.summary_text = overrides.get("summary_text", "- Continue investigating runtime state")
+    row.message_count = overrides.get("message_count", 5)
+    row.refreshed_at = overrides.get("refreshed_at", datetime(2026, 4, 1, 8, 10, 0))
     return row
 
 
@@ -210,6 +224,66 @@ async def test_map_run_ids_for_trace_ids_returns_mapping():
     )
 
     assert mapping == {"trace_1": "run_1", "trace_2": "run_2"}
+
+
+@pytest.mark.asyncio
+async def test_get_agent_session_summary_returns_row():
+    db = _make_session()
+    row = _summary_row()
+    db.execute.return_value = _scalar_result([row])
+
+    result = await get_agent_session_summary(
+        db,
+        project_id="proj_1",
+        agent_id="keeper:proj_1",
+        session_id="sess_1",
+    )
+
+    assert result is row
+
+
+@pytest.mark.asyncio
+async def test_upsert_agent_session_summary_updates_existing_row():
+    db = _make_session()
+    row = _summary_row(summary_text="- Old summary")
+    db.execute.return_value = _scalar_result([row])
+
+    result = await upsert_agent_session_summary(
+        db,
+        project_id="proj_1",
+        agent_id="keeper:proj_1",
+        session_id="sess_1",
+        summary_text="- New summary",
+        message_count=9,
+        refreshed_at=datetime(2026, 4, 1, 8, 20, 0),
+    )
+
+    assert result is row
+    assert row.summary_text == "- New summary"
+    assert row.message_count == 9
+    db.add.assert_not_called()
+    db.flush.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_upsert_agent_session_summary_creates_row_when_missing():
+    db = _make_session()
+    db.execute.return_value = _scalar_result([])
+
+    result = await upsert_agent_session_summary(
+        db,
+        project_id="proj_1",
+        agent_id="keeper:proj_1",
+        session_id="sess_1",
+        summary_text="- Fresh summary",
+        message_count=4,
+        refreshed_at=datetime(2026, 4, 1, 8, 25, 0),
+    )
+
+    assert result.session_id == "sess_1"
+    assert result.summary_text == "- Fresh summary"
+    db.add.assert_called_once_with(result)
+    db.flush.assert_awaited_once()
 
 
 @pytest.mark.asyncio

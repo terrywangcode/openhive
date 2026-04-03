@@ -201,6 +201,21 @@ async def test_load_includes_session_scratch_summary(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_load_includes_persisted_session_summary(tmp_path):
+    mem_file = tmp_path / "MEMORY.md"
+    mem_file.write_text("project mem", encoding="utf-8")
+
+    config = _make_config(str(mem_file), compact=False)
+    mem = MemorySystem(config)
+    mem.set_persisted_session_summary("- Prior working thread: inspect keeper session continuity")
+
+    result = await mem.load()
+
+    assert "Persisted Session Summary" in result
+    assert "keeper session continuity" in result
+
+
+@pytest.mark.asyncio
 async def test_refresh_session_scratch_updates_in_memory_only(tmp_path):
     mem_file = tmp_path / "MEMORY.md"
     mem_file.write_text("", encoding="utf-8")

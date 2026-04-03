@@ -29,6 +29,7 @@ from hive.agent.providers.base import TokenUsage
 from hive.agent.runtime_policy import build_runtime_policy
 from hive.agent.tool_output import microcompact_tool_results
 from hive.agent.tools.registry import ToolRegistry
+from hive.db.queries import get_agent_session_summary, upsert_agent_session_summary
 from hive.db.scoped import ScopedDB
 from hive.errors import HiveError
 from hive.tracing import (
@@ -134,8 +135,14 @@ class HiveAgent:
         self._active_run_id: str = ""
         self._active_run_event_sequence: int = 0
         self._active_run_finished: bool = False
+        self._active_session_id: str | None = None
 
-    async def run(self, input_msg: str, sender: str | None = None) -> str:
+    async def run(
+        self,
+        input_msg: str,
+        sender: str | None = None,
+        session_id: str | None = None,
+    ) -> str:
         """Core agent loop shared by all roles.
 
         Phases:
@@ -161,6 +168,7 @@ class HiveAgent:
         self._active_run_id = run_id
         self._active_run_event_sequence = 0
         self._active_run_finished = False
+        self._active_session_id = session_id
         set_run_id(run_id)
 
         logger.info(
@@ -185,12 +193,14 @@ class HiveAgent:
             )
             raise
         finally:
+            await self._persist_session_summary()
             # Flush collected spans to DB (best-effort)
             collected = drain_span_collector()
             await flush_spans(collected, self.db._session_factory)
             clear_run_id()
             self._active_run_id = ""
             self._active_run_finished = False
+            self._active_session_id = None
 
         return result
 
@@ -198,6 +208,7 @@ class HiveAgent:
         """Core agent loop body, wrapped by run() for span collection."""
         invocation_source = self._infer_invocation_source(sender)
         await self._start_run_record(input_msg, sender, invocation_source)
+        await self._hydrate_session_summary()
         async with span(
             "agent.run",
             project_id=self.scope.project_id,
@@ -631,6 +642,41 @@ class HiveAgent:
             duration_ms=duration_ms,
             error_message=error_message,
             finished_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+
+    async def _hydrate_session_summary(self) -> None:
+        if self.db._session_factory is None or not self._active_session_id:
+            self.memory.set_persisted_session_summary(None)
+            return
+        async with self.db._session_factory() as session:
+            row = await get_agent_session_summary(
+                session,
+                project_id=self.scope.project_id,
+                agent_id=self.config.agent_id,
+                session_id=self._active_session_id,
+            )
+        self.memory.set_persisted_session_summary(getattr(row, "summary_text", None))
+
+    async def _persist_session_summary(self) -> None:
+        if self.db._session_factory is None or not self._active_session_id:
+            return
+        summary = self.memory.load_session_scratch().strip()
+        if not summary:
+            return
+        async with self.db._session_factory() as session:
+            await upsert_agent_session_summary(
+                session,
+                project_id=self.scope.project_id,
+                agent_id=self.config.agent_id,
+                session_id=self._active_session_id,
+                summary_text=summary[:10_000],
+                message_count=len(self._checkpoint_messages),
+            )
+            await session.commit()
+        await self._record_run_event(
+            "memory",
+            "session_summary_persisted",
+            {"session_id": self._active_session_id, "summary_chars": len(summary)},
         )
 
     async def _record_run_event(self, category: str, event_type: str, payload: dict) -> None:
