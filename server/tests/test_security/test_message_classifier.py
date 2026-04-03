@@ -121,7 +121,6 @@ def test_s1_passthrough_preserves_text():
 async def test_route_group_drops_s3_message():
     """S3 message → router._route_group drops the message without calling Scout."""
     from contextlib import asynccontextmanager
-
     from pathlib import Path
     from unittest.mock import MagicMock, patch
 
@@ -183,7 +182,6 @@ async def test_route_group_drops_s3_message():
 async def test_route_group_sanitizes_s2_message():
     """S2 message → Scout receives sanitized text, not the original with PII."""
     from contextlib import asynccontextmanager
-
     from pathlib import Path
     from unittest.mock import AsyncMock, MagicMock, patch
 

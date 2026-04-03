@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const NODE_BIN = "/Users/terrywong/.fnm/node-versions/v22.22.0/installation/bin/node";
+const NODE_BIN = process.execPath;
 
 export default defineConfig({
   testDir: "./e2e",
