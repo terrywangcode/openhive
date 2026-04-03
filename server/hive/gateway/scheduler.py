@@ -20,6 +20,7 @@ from apscheduler.triggers.cron import CronTrigger
 from hive.agent.config import AgentConfig, build_keeper_config
 from hive.config import load_project_config
 from hive.db import queries
+from hive.tracing import clear_trace_id, generate_trace_id, set_trace_id
 
 logger = structlog.get_logger("hive.gateway.scheduler")
 
@@ -151,6 +152,7 @@ class HiveScheduler:
         If the task config contains ``run_forager: true``, also triggers
         the Forager pipeline before waking Keeper.
         """
+        set_trace_id(generate_trace_id())
         logger.info(
             "scheduler.task_triggered",
             project_id=project_id,
@@ -174,9 +176,12 @@ class HiveScheduler:
                 task=task_name,
                 error=str(exc),
             )
+        finally:
+            clear_trace_id()
 
     async def _execute_queen_heartbeat(self, queen_config: AgentConfig) -> None:
         """Wake the Queen agent for hourly platform health check."""
+        set_trace_id(generate_trace_id())
         logger.info("scheduler.queen_heartbeat_triggered")
         try:
             queen = await self._pool.get_or_create(queen_config)
@@ -189,6 +194,8 @@ class HiveScheduler:
             )
         except Exception as exc:
             logger.error("scheduler.queen_heartbeat_failed", error=str(exc))
+        finally:
+            clear_trace_id()
 
     def _resolve_prompt(self, project_id: str, task_config: dict) -> str:
         """Return the prompt string for a scheduled task.

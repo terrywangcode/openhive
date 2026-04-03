@@ -26,9 +26,16 @@ class DevTaskWorkspaceLayout:
     repo: Path
     artifacts: Path
     logs: Path
+    scratch: Path
     meta_file: Path
     prompt_file: Path
     manifest_file: Path
+    command_stdout_file: Path
+    command_stderr_file: Path
+    command_result_file: Path
+    command_pid_file: Path
+    command_cancel_file: Path
+    command_timeout_file: Path
 
 
 class DevTaskWorkspaceManager:
@@ -43,6 +50,7 @@ class DevTaskWorkspaceManager:
         layout.repo.mkdir(parents=True, exist_ok=True)
         layout.artifacts.mkdir(parents=True, exist_ok=True)
         layout.logs.mkdir(parents=True, exist_ok=True)
+        layout.scratch.mkdir(parents=True, exist_ok=True)
         layout.prompt_file.write_text(task_spec.prompt, encoding="utf-8")
         layout.meta_file.write_text(
             json.dumps(
@@ -80,9 +88,48 @@ class DevTaskWorkspaceManager:
             repo=repo,
             artifacts=(root / "artifacts").resolve(),
             logs=(root / "logs").resolve(),
+            scratch=(root / "scratch").resolve(),
             meta_file=(root / "meta.json").resolve(),
             prompt_file=(root / "prompt.txt").resolve(),
             manifest_file=(root / "artifacts" / "manifest.json").resolve(),
+            command_stdout_file=(root / "logs" / "command.stdout.log").resolve(),
+            command_stderr_file=(root / "logs" / "command.stderr.log").resolve(),
+            command_result_file=(root / "logs" / "command.result.json").resolve(),
+            command_pid_file=(root / "logs" / "command.pid").resolve(),
+            command_cancel_file=(root / "logs" / "command.cancelled").resolve(),
+            command_timeout_file=(root / "logs" / "command.timeout").resolve(),
+        )
+
+    def resolve_task_layout(self, task_id: str) -> DevTaskWorkspaceLayout:
+        @dataclass(frozen=True)
+        class _TaskLayoutSpec:
+            task_id: str
+            project_id: str
+            requested_by: str
+            requested_via_agent_id: str
+            backend: str
+            task_type: str
+            network_mode: str
+            workspace_path: str | None
+            target_paths: list[str]
+            prompt: str
+            acceptance_criteria: list[str]
+
+        repo_path = self._tasks_root / task_id / "repo"
+        return self.resolve_layout(
+            _TaskLayoutSpec(
+                task_id=task_id,
+                project_id="unknown",
+                requested_by="sandbox-runtime",
+                requested_via_agent_id="sandbox-runtime",
+                backend="local",
+                task_type="command",
+                network_mode="disabled",
+                workspace_path=str(repo_path),
+                target_paths=[],
+                prompt="",
+                acceptance_criteria=[],
+            )
         )
 
     def ensure_paths_within_repo(self, layout: DevTaskWorkspaceLayout, paths: list[str]) -> None:

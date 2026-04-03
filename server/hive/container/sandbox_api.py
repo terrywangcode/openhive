@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +19,7 @@ from hive.db.queries import (
     get_dev_task,
     list_dev_task_events,
 )
+from hive.sandbox.service import SandboxCommandService
 
 try:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -81,6 +83,28 @@ class DevTaskApprovalRequest(BaseModel):
     comment: str | None = Field(default=None, max_length=1000)
 
 
+class DevTaskArtifactInfo(BaseModel):
+    """Typed metadata for one task artifact."""
+
+    artifact_id: str
+    kind: str
+    path: str
+    size_bytes: int
+    summary: str | None = None
+    metadata: dict[str, object] = Field(default_factory=dict)
+
+
+class DevTaskArtifactContent(BaseModel):
+    """Typed response for one artifact payload."""
+
+    artifact_id: str
+    kind: str
+    encoding: Literal["utf-8", "base64"]
+    content: str
+    size_bytes: int
+    metadata: dict[str, object] = Field(default_factory=dict)
+
+
 router = APIRouter(tags=["sandbox-dev-tasks"], redirect_slashes=False)
 
 
@@ -134,6 +158,17 @@ def _serialize_task(row: object, latest_event: object | None) -> DevTaskInfo:
     )
 
 
+def _serialize_artifact(row: object) -> DevTaskArtifactInfo:
+    return DevTaskArtifactInfo(
+        artifact_id=str(row.artifact_id),
+        kind=str(row.kind),
+        path=str(row.path),
+        size_bytes=int(row.size_bytes),
+        summary=str(row.summary) if row.summary is not None else None,
+        metadata=dict(row.metadata or {}),
+    )
+
+
 def _default_workspace_repo_path(task_id: str) -> str:
     return f"/sandbox/tasks/{task_id}/repo"
 
@@ -158,7 +193,7 @@ def _apply_runtime_status(task: object, runtime_status: BackendStatus) -> None:
     task.status = runtime_status.state
     if runtime_status.state == "running" and task.started_at is None:
         task.started_at = runtime_status.updated_at
-    if runtime_status.state in {"completed", "failed", "cancelled"}:
+    if runtime_status.state in {"completed", "failed", "cancelled", "stale"}:
         if task.finished_at is None:
             task.finished_at = runtime_status.updated_at
         if runtime_status.summary:
@@ -274,7 +309,7 @@ async def _finalize_runtime_status(
     task_runtime: SandboxTaskRuntime,
 ) -> str:
     _apply_runtime_status(task, runtime_status)
-    if runtime_status.state not in {"completed", "failed", "cancelled"}:
+    if runtime_status.state not in {"completed", "failed", "cancelled", "stale"}:
         return runtime_status.state
 
     await _persist_runtime_artifacts(task, task_runtime)
@@ -282,6 +317,37 @@ async def _finalize_runtime_status(
         task.status = "awaiting_approval"
         return "awaiting_approval"
     return runtime_status.state
+
+
+async def _sync_task_status(
+    *,
+    task: object,
+    project_scope: str,
+    session: AsyncSession,
+    task_runtime: SandboxTaskRuntime,
+) -> object | None:
+    runtime_status = None
+    if task.status in {"queued", "running"}:
+        runtime_status = await task_runtime.poll_task(str(task.id))
+    if runtime_status is not None and runtime_status.state != task.status:
+        event_type = await _finalize_runtime_status(task, runtime_status, task_runtime)
+        latest_event = await create_dev_task_event(
+            session,
+            task_id=str(task.id),
+            project_id=project_scope,
+            event_type=event_type,
+            payload=_build_event_payload(
+                task,
+                status=event_type,
+                backend_state=runtime_status.state,
+                summary=runtime_status.summary,
+                error=runtime_status.error,
+            ),
+        )
+        await session.commit()
+        return latest_event
+    events = await list_dev_task_events(session, project_id=project_scope, task_id=str(task.id))
+    return events[-1] if events else None
 
 
 def _apply_patch_to_workspace(*, workspace_path: str, patch_path: str) -> None:
@@ -405,29 +471,66 @@ async def fetch_dev_task(
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
 
-    runtime_status = None
-    if task.status in {"queued", "running"}:
-        runtime_status = await task_runtime.poll_task(task_id)
-    if runtime_status is not None and runtime_status.state != task.status:
-        event_type = await _finalize_runtime_status(task, runtime_status, task_runtime)
-        latest_event = await create_dev_task_event(
-            session,
-            task_id=task_id,
-            project_id=project_scope,
-            event_type=event_type,
-            payload=_build_event_payload(
-                task,
-                status=event_type,
-                backend_state=runtime_status.state,
-                summary=runtime_status.summary,
-                error=runtime_status.error,
-            ),
-        )
-        await session.commit()
-    else:
-        events = await list_dev_task_events(session, project_id=project_scope, task_id=task_id)
-        latest_event = events[-1] if events else None
+    latest_event = await _sync_task_status(
+        task=task,
+        project_scope=project_scope,
+        session=session,
+        task_runtime=task_runtime,
+    )
     return _serialize_task(task, latest_event)
+
+
+@router.get("/dev-tasks/{task_id}/artifacts", response_model=list[DevTaskArtifactInfo])
+async def list_dev_task_artifacts(
+    task_id: str,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+    task_runtime: SandboxTaskRuntime = Depends(get_task_runtime),
+) -> list[DevTaskArtifactInfo]:
+    """Return first-class artifact metadata for one task."""
+    task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Dev task not found")
+    await _sync_task_status(
+        task=task,
+        project_scope=project_scope,
+        session=session,
+        task_runtime=task_runtime,
+    )
+    return [_serialize_artifact(item) for item in await task_runtime.list_artifacts(task_id)]
+
+
+@router.get("/dev-tasks/{task_id}/artifacts/content", response_model=DevTaskArtifactContent)
+async def read_dev_task_artifact(
+    task_id: str,
+    artifact_id: str,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+    task_runtime: SandboxTaskRuntime = Depends(get_task_runtime),
+) -> DevTaskArtifactContent:
+    """Return one artifact payload for a task."""
+    task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Dev task not found")
+    artifacts = await task_runtime.list_artifacts(task_id)
+    artifact = next((item for item in artifacts if item.artifact_id == artifact_id), None)
+    if artifact is None:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    raw_content = await task_runtime.read_artifact(task_id, artifact_id)
+    try:
+        content = raw_content.decode("utf-8")
+        encoding: Literal["utf-8", "base64"] = "utf-8"
+    except UnicodeDecodeError:
+        content = base64.b64encode(raw_content).decode("ascii")
+        encoding = "base64"
+    return DevTaskArtifactContent(
+        artifact_id=artifact.artifact_id,
+        kind=artifact.kind,
+        encoding=encoding,
+        content=content,
+        size_bytes=artifact.size_bytes,
+        metadata=artifact.metadata,
+    )
 
 
 @router.post("/dev-tasks/{task_id}/approval", response_model=DevTaskInfo)
@@ -491,7 +594,9 @@ def create_app(*, session_factory, task_runtime: SandboxTaskRuntime | None = Non
             yield session
 
     app.dependency_overrides[get_db_session] = _get_db_session
-    runtime = task_runtime if task_runtime is not None else SandboxTaskRuntime()
+    runtime = task_runtime if task_runtime is not None else SandboxTaskRuntime(
+        service=SandboxCommandService(session_factory=session_factory)
+    )
     app.dependency_overrides[get_task_runtime] = lambda: runtime
     app.include_router(router)
 

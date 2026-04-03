@@ -149,6 +149,33 @@ def test_dev_task_event_model_has_required_fields():
         )
 
 
+def test_sandbox_run_model_has_persisted_runtime_fields():
+    """sandbox_runs must persist runtime state beyond in-memory bindings."""
+    from hive.db.models import SandboxRun
+
+    for name in [
+        "task_id",
+        "project_id",
+        "backend",
+        "backend_run_id",
+        "status",
+        "execution_class",
+        "workspace_path",
+        "scratch_path",
+        "artifact_root",
+        "log_root",
+        "pid",
+        "command_argv",
+        "result_path",
+        "pid_path",
+        "cancel_path",
+        "last_heartbeat",
+        "started_at",
+        "finished_at",
+    ]:
+        assert _col(SandboxRun, name) is not None, f"SandboxRun is missing required field {name!r}."
+
+
 def test_agent_run_models_have_execution_spine_fields():
     """agent_runs / agent_run_events must exist as the runtime execution spine."""
     from hive.db.models import AgentRun, AgentRunEvent, ExecutionSpan, LlmUsage, TokenUsageRollup

@@ -1,53 +1,32 @@
-"""In-memory sandbox task runtime that binds dev tasks to backend adapters."""
+"""Sandbox task runtime backed by the persisted sandbox command service."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-from hive.container.dev_task_backends import (
-    BackendArtifact,
-    BackendStatus,
-    CodexAdapter,
-    DevTaskBackendAdapter,
-    DevTaskSpec,
-)
-
-
-@dataclass(frozen=True)
-class _TaskBinding:
-    adapter: DevTaskBackendAdapter
-    handle: object
+from hive.container.dev_task_backends import BackendArtifact, BackendStatus, DevTaskSpec
+from hive.sandbox.service import SandboxCommandService
+from hive.sandbox.types import ArtifactRef
 
 
 class SandboxTaskRuntime:
-    """Coordinate active sandbox dev tasks with backend adapters."""
+    """Coordinate sandbox dev tasks through the persisted runtime service."""
 
-    def __init__(self, *, adapters: dict[str, DevTaskBackendAdapter] | None = None) -> None:
-        self._adapters = adapters or {"codex": CodexAdapter()}
-        self._bindings: dict[str, _TaskBinding] = {}
+    def __init__(self, *, service: SandboxCommandService) -> None:
+        self._service = service
 
     async def start_task(self, task_spec: DevTaskSpec) -> BackendStatus:
-        adapter = self._adapters.get(task_spec.backend)
-        if adapter is None:
-            return BackendStatus(
-                task_id=task_spec.task_id,
-                backend=task_spec.backend,
-                state="failed",
-                summary=f"Unsupported backend {task_spec.backend!r}.",
-                error=f"Unsupported backend {task_spec.backend!r}.",
-            )
-        handle = await adapter.start(task_spec)
-        self._bindings[task_spec.task_id] = _TaskBinding(adapter=adapter, handle=handle)
-        return await adapter.poll(handle)
+        return await self._service.start_task(task_spec)
 
     async def poll_task(self, task_id: str) -> BackendStatus | None:
-        binding = self._bindings.get(task_id)
-        if binding is None:
-            return None
-        return await binding.adapter.poll(binding.handle)
+        return await self._service.poll_task(task_id)
 
     async def collect_artifacts(self, task_id: str) -> list[BackendArtifact]:
-        binding = self._bindings.get(task_id)
-        if binding is None:
-            return []
-        return await binding.adapter.collect(binding.handle)
+        return await self._service.collect_artifacts(task_id)
+
+    async def cancel_task(self, task_id: str) -> None:
+        await self._service.cancel_task(task_id)
+
+    async def list_artifacts(self, task_id: str) -> list[ArtifactRef]:
+        return await self._service.list_artifacts(task_id)
+
+    async def read_artifact(self, task_id: str, artifact_id: str) -> bytes:
+        return await self._service.read_artifact(task_id, artifact_id)

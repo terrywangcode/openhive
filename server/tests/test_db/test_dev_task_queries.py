@@ -10,8 +10,11 @@ import pytest
 from hive.db.queries import (
     create_dev_task,
     create_dev_task_event,
+    create_sandbox_run,
     get_dev_task,
+    get_sandbox_run,
     list_dev_task_events,
+    update_sandbox_run,
 )
 
 
@@ -119,3 +122,42 @@ async def test_list_dev_task_events_returns_ordered_rows():
     rows = await list_dev_task_events(db, project_id="proj_1", task_id="task_1")
 
     assert [row.id for row in rows] == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_create_and_update_sandbox_run_metadata():
+    db = _make_session()
+
+    row = await create_sandbox_run(
+        db,
+        task_id="task_1",
+        project_id="proj_1",
+        backend="codex",
+        backend_run_id="run_1",
+        status="running",
+        execution_class="sandbox_local",
+        command_argv=["codex", "exec"],
+        workspace_path="/sandbox/tasks/task_1/repo",
+    )
+
+    assert row.task_id == "task_1"
+    assert row.backend_run_id == "run_1"
+    db.add.assert_called_once_with(row)
+    db.flush.assert_awaited_once()
+
+    db.flush.reset_mock()
+    await update_sandbox_run(db, row, status="completed")
+    assert row.status == "completed"
+    db.flush.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_get_sandbox_run_returns_row():
+    db = _make_session()
+    sandbox_row = MagicMock()
+    sandbox_row.task_id = "task_1"
+    db.execute.return_value = _scalar_result([sandbox_row])
+
+    row = await get_sandbox_run(db, task_id="task_1")
+
+    assert row is sandbox_row

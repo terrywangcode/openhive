@@ -387,6 +387,37 @@ class DevTaskEvent(Base):
     )
 
 
+class SandboxRun(Base):
+    __tablename__ = "sandbox_runs"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    task_id = Column(String(64), ForeignKey("dev_tasks.id"), nullable=False, unique=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    backend = Column(String(32), nullable=False)
+    backend_run_id = Column(String(64), nullable=False)
+    status = Column(String(32), nullable=False, default="queued")
+    execution_class = Column(String(32), nullable=False, default="sandbox_local")
+    workspace_path = Column(Text, nullable=True)
+    scratch_path = Column(Text, nullable=True)
+    artifact_root = Column(Text, nullable=True)
+    log_root = Column(Text, nullable=True)
+    pid = Column(BigInteger, nullable=True)
+    command_argv = Column(JSONB, nullable=False, default=list)
+    result_path = Column(Text, nullable=True)
+    pid_path = Column(Text, nullable=True)
+    cancel_path = Column(Text, nullable=True)
+    last_heartbeat = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (
+        Index("idx_sandbox_runs_task", "task_id"),
+        Index("idx_sandbox_runs_project_status", "project_id", "status"),
+        Index("idx_sandbox_runs_backend_run", "backend", "backend_run_id"),
+    )
+
+
 # ---------------------------------------------------------------------------
 # prompt_test_results — shadow prompt A/B comparison (v1.2)
 # ---------------------------------------------------------------------------

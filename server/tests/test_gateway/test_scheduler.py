@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from hive.gateway.scheduler import HiveScheduler
+from hive.tracing import get_trace_id
 
 
 def _session_factory(projects=None):
@@ -127,3 +128,43 @@ async def test_execute_task_runs_keeper(tmp_path):
     )
 
     keeper_mock.run.assert_called_once_with("run checks", sender="Scheduler")
+
+
+@pytest.mark.asyncio
+async def test_execute_task_sets_trace_id(tmp_path):
+    proj_dir = tmp_path / "proj_trace"
+    proj_dir.mkdir()
+    import yaml
+    config = {
+        "project": {"id": "proj_trace", "name": "Trace", "status": "active"},
+        "keeper_identity": {"name": "K"},
+        "schedules": {},
+    }
+    (proj_dir / "config.yaml").write_text(yaml.dump(config), encoding="utf-8")
+    (proj_dir / "MEMORY.md").write_text("", encoding="utf-8")
+
+    captured_trace_ids: list[str] = []
+
+    async def _run(prompt: str, sender: str | None = None) -> str:
+        captured_trace_ids.append(get_trace_id())
+        return "ok"
+
+    keeper_mock = MagicMock()
+    keeper_mock.run = AsyncMock(side_effect=_run)
+
+    pool_mock = MagicMock()
+    pool_mock.get_or_create = AsyncMock(return_value=keeper_mock)
+
+    @asynccontextmanager
+    async def sf():
+        yield MagicMock()
+
+    scheduler = HiveScheduler(pool=pool_mock, session_factory=sf, workspace=tmp_path)
+
+    await scheduler._execute_task(
+        "proj_trace", "heartbeat", {"prompt": "run checks"}
+    )
+
+    assert captured_trace_ids
+    assert captured_trace_ids[0] != ""
+    assert get_trace_id() == ""

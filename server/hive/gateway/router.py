@@ -13,6 +13,7 @@ Routing logic:
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
 from typing import TYPE_CHECKING
 
@@ -56,6 +57,13 @@ _UNAUTHORIZED_MSG = (
 def _is_manual_session_reset(text: str) -> bool:
     """Return True when the message explicitly asks for a fresh session."""
     return text.strip() == "/new"
+
+
+async def _await_if_needed(result) -> object:
+    """Await helper calls only when the patched object is awaitable."""
+    if inspect.isawaitable(result):
+        return await result
+    return result
 
 
 async def route_message(
@@ -210,12 +218,12 @@ async def _route_private(
                 reply = await keeper.run(msg.text, sender=msg.sender_name)
                 if conversation_id is not None:
                     async with session_factory() as _s:
-                        await queries.bind_trace_llm_usage_to_session(
+                        await _await_if_needed(queries.bind_trace_llm_usage_to_session(
                             _s,
                             project_id=project.id,
                             trace_id=get_trace_id(),
                             session_id=conversation_id,
-                        )
+                        ))
                 logger.info(
                     "router.keeper_run_finished",
                     project_id=project.id,
@@ -285,12 +293,12 @@ async def _route_private(
                 )
                 if conversation_id is not None:
                     async with session_factory() as _s:
-                        await queries.bind_trace_llm_usage_to_session(
+                        await _await_if_needed(queries.bind_trace_llm_usage_to_session(
                             _s,
                             project_id=project.id,
                             trace_id=get_trace_id(),
                             session_id=conversation_id,
-                        )
+                        ))
                 if inbox_id is not None:
                     async with session_factory() as _s:
                         await queries.mark_inbox_failed(_s, inbox_id, f"{type(exc).__name__}: {exc}")
@@ -457,12 +465,12 @@ async def _route_group(
             reply = await scout.run(_text_for_scout, sender=msg.sender_name)
             if conversation_id is not None:
                 async with session_factory() as _s:
-                    await queries.bind_trace_llm_usage_to_session(
+                    await _await_if_needed(queries.bind_trace_llm_usage_to_session(
                         _s,
                         project_id=group.project_id,
                         trace_id=get_trace_id(),
                         session_id=conversation_id,
-                    )
+                    ))
             if reply:
                 if send_message_fired.get():
                     logger.info("router.scout_reply_suppressed_after_tool_send", group_id=group.id)
@@ -525,12 +533,12 @@ async def _route_group(
             logger.error("router.scout_error", group_id=group.id, error=str(exc), exc_info=True)
             if conversation_id is not None:
                 async with session_factory() as _s:
-                    await queries.bind_trace_llm_usage_to_session(
+                    await _await_if_needed(queries.bind_trace_llm_usage_to_session(
                         _s,
                         project_id=group.project_id,
                         trace_id=get_trace_id(),
                         session_id=conversation_id,
-                    )
+                    ))
             if scout_inbox_id is not None:
                 async with session_factory() as _s:
                     await queries.mark_inbox_failed(_s, scout_inbox_id, f"{type(exc).__name__}: {exc}")

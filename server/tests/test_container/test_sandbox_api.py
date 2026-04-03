@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus
 from hive.container.sandbox_api import create_app
+from hive.sandbox.types import ArtifactRef
 
 
 def _async_context_session(session: AsyncMock):
@@ -61,6 +62,8 @@ def _client(session: AsyncMock, task_runtime: AsyncMock | None = None) -> TestCl
         )
         runtime.poll_task = AsyncMock(return_value=None)
         runtime.collect_artifacts = AsyncMock(return_value=[])
+        runtime.list_artifacts = AsyncMock(return_value=[])
+        runtime.read_artifact = AsyncMock(return_value=b"")
     return TestClient(create_app(session_factory=_async_context_session(session), task_runtime=runtime))
 
 
@@ -382,6 +385,115 @@ def test_apply_dev_task_patch_rejects_without_applying():
     assert body["status"] == "rejected"
     assert body["latest_event"]["event_type"] == "rejected"
     apply_patch.assert_not_called()
+
+
+def test_list_dev_task_artifacts_returns_first_class_resources():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(status="completed")
+    task_runtime = AsyncMock()
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+    task_runtime.list_artifacts = AsyncMock(
+        return_value=[
+            ArtifactRef(
+                artifact_id="/sandbox/tasks/task_1/artifacts/changes.patch",
+                task_id="task_1",
+                kind="patch",
+                path="/sandbox/tasks/task_1/artifacts/changes.patch",
+                size_bytes=42,
+                summary="Patch metadata collected from git diff.",
+                metadata={"bytes": 42},
+            ),
+            ArtifactRef(
+                artifact_id="/sandbox/tasks/task_1/artifacts/summary.txt",
+                task_id="task_1",
+                kind="summary",
+                path="/sandbox/tasks/task_1/artifacts/summary.txt",
+                size_bytes=12,
+                summary="Done",
+                metadata={"backend": "codex"},
+            ),
+        ]
+    )
+    task_runtime.read_artifact = AsyncMock(return_value=b"")
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get("/dev-tasks/task_1/artifacts", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body) == 2
+    assert body[0]["artifact_id"] == "/sandbox/tasks/task_1/artifacts/changes.patch"
+    assert body[0]["kind"] == "patch"
+    task_runtime.list_artifacts.assert_awaited_once_with("task_1")
+
+
+def test_read_dev_task_artifact_returns_utf8_content():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(status="completed")
+    task_runtime = AsyncMock()
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+    task_runtime.list_artifacts = AsyncMock(
+        return_value=[
+            ArtifactRef(
+                artifact_id="/sandbox/tasks/task_1/artifacts/summary.txt",
+                task_id="task_1",
+                kind="summary",
+                path="/sandbox/tasks/task_1/artifacts/summary.txt",
+                size_bytes=4,
+                summary="Done",
+                metadata={"backend": "codex"},
+            )
+        ]
+    )
+    task_runtime.read_artifact = AsyncMock(return_value=b"Done")
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get(
+            "/dev-tasks/task_1/artifacts/content",
+            headers={"X-Project-Id": "proj_1"},
+            params={"artifact_id": "/sandbox/tasks/task_1/artifacts/summary.txt"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["artifact_id"] == "/sandbox/tasks/task_1/artifacts/summary.txt"
+    assert body["encoding"] == "utf-8"
+    assert body["content"] == "Done"
+    task_runtime.read_artifact.assert_awaited_once_with(
+        "task_1",
+        "/sandbox/tasks/task_1/artifacts/summary.txt",
+    )
+
+
+def test_read_dev_task_artifact_rejects_unknown_artifact():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(status="completed")
+    task_runtime = AsyncMock()
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+    task_runtime.list_artifacts = AsyncMock(return_value=[])
+    task_runtime.read_artifact = AsyncMock(return_value=b"")
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get(
+            "/dev-tasks/task_1/artifacts/content",
+            headers={"X-Project-Id": "proj_1"},
+            params={"artifact_id": "/sandbox/tasks/task_1/artifacts/missing.txt"},
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Artifact not found"
 
 
 def test_apply_dev_task_patch_prevents_double_apply():

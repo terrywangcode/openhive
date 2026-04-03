@@ -69,6 +69,7 @@ from hive.db.queries import (
     get_agent_token_usage_summary,
     get_conversation_session,
     get_project_token_usage_summary,
+    get_run_spans,
     get_session_token_usage_summary,
     get_token_usage,
     get_trace_spans,
@@ -899,7 +900,11 @@ async def get_project_run_detail(
         raise HTTPException(status_code=404, detail="Run not found")
 
     events = await list_agent_run_events(session, project_id=project_id, run_id=run_id)
-    span_rows = await get_trace_spans(session, project_id=project_id, trace_id=run.trace_id)
+    span_rows = await get_run_spans(session, project_id=project_id, run_id=run_id)
+    if run.trace_id and (
+        not span_rows or any(getattr(span, "run_id", run_id) != run.id for span in span_rows)
+    ):
+        span_rows = await get_trace_spans(session, project_id=project_id, trace_id=run.trace_id)
     return AgentRunDetail(
         run_id=run.id,
         trace_id=run.trace_id or None,
@@ -929,13 +934,13 @@ async def get_project_run_detail(
         ],
         spans=[
             SpanDetail(
-                span_id=span.span_id,
-                parent_span_id=span.parent_span_id,
-                operation=span.operation,
-                status=span.status,
+                span_id=str(span.span_id),
+                parent_span_id=str(span.parent_span_id) if span.parent_span_id is not None else None,
+                operation=str(span.operation),
+                status=str(span.status),
                 start_time=span.start_time,
                 duration_ms=span.duration_ms,
-                attributes=span.attributes or {},
+                attributes=dict(span.attributes or {}),
             )
             for span in span_rows
         ],

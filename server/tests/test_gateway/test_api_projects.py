@@ -293,6 +293,62 @@ def test_scan_skill_security_404_when_missing(tmp_path):
     assert resp.status_code == 404
 
 
+def test_get_project_run_detail_prefers_run_scoped_spans_for_empty_trace_id():
+    """Run detail should avoid querying the global empty-trace bucket."""
+    run = MagicMock()
+    run.id = "run-1"
+    run.trace_id = ""
+    run.project_id = "proj1"
+    run.agent_id = "keeper:proj1"
+    run.role = "keeper"
+    run.invocation_source = "scheduler"
+    run.sender_name = "Scheduler"
+    run.status = "completed"
+    run.llm_calls = 1
+    run.tool_calls = 0
+    run.total_input_tokens = 10
+    run.total_output_tokens = 5
+    run.duration_ms = 100
+    run.started_at = datetime(2026, 4, 2, 9, 30, 0)
+    run.finished_at = datetime(2026, 4, 2, 9, 30, 1)
+    run.error_message = None
+
+    span = MagicMock()
+    span.span_id = "span-1"
+    span.parent_span_id = None
+    span.operation = "agent.run"
+    span.status = "ok"
+    span.start_time = datetime(2026, 4, 2, 9, 30, 0)
+    span.duration_ms = 100
+    span.attributes = {"sender": "Scheduler"}
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+
+    with (
+        patch.object(
+            projects_api,
+            "_get_project_for_user",
+            AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+        ),
+        patch.object(projects_api, "get_agent_run", AsyncMock(return_value=run)),
+        patch.object(projects_api, "list_agent_run_events", AsyncMock(return_value=[])),
+        patch.object(projects_api, "get_run_spans", AsyncMock(return_value=[span])) as get_run_spans,
+        patch.object(projects_api, "get_trace_spans", AsyncMock(return_value=[])) as get_trace_spans,
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/runs/run-1")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["trace_id"] is None
+    assert len(body["spans"]) == 1
+    get_run_spans.assert_awaited_once()
+    get_trace_spans.assert_not_awaited()
+
+
 # ---------------------------------------------------------------------------
 # get_project_metrics
 # ---------------------------------------------------------------------------
