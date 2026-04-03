@@ -8,6 +8,8 @@ OpenHive lets you deploy AI agents that collaborate through a messaging platform
 
 The platform ships a complete sentiment-monitoring use case out of the box, but the runtime is fully scenario-agnostic; swap in your own Skills and Plugins to build any business workflow.
 
+The current `v0.1` target is a **Feishu-first self-hosted preview**: one repo, one database, one dashboard, and a source-based local setup that gets you from clone to login to your first project without extra infrastructure.
+
 ---
 
 ## Key Concepts
@@ -97,6 +99,17 @@ Hive (platform gateway)
 
 ---
 
+## v0.1 Preview Scope
+
+- **Supported path** — local source-based setup (`docker compose` for PostgreSQL, `uv` for backend, `npm` for dashboard)
+- **Core operator workflow** — log in to the Dashboard, create a project, inspect sessions/runs/traces, manage channels and Scouts
+- **Optional integration** — Feishu bot messaging and channel wiring when app credentials are provided
+- **Explicitly deferred** — sandbox control plane, provider-neutral runtime backends, multi-IM expansion, and v2 container orchestration work
+
+See **[`docs/v0.1-release-checklist.md`](docs/v0.1-release-checklist.md)** for the release gate and the intentionally deferred backlog.
+
+---
+
 ## Tech Stack
 
 | Layer | Technology |
@@ -143,12 +156,16 @@ Key `.env` variables:
 
 ```dotenv
 DATABASE_URL=postgresql+asyncpg://hive:password@localhost:5432/hive
+DB_PASSWORD=password
 ANTHROPIC_API_KEY=sk-ant-...
 DASHBOARD_SESSION_SECRET=change-me-in-production
 
 # Admin account (auto-created on first boot)
 HIVE_ADMIN_USERNAME=admin
 HIVE_ADMIN_PASSWORD=change-me
+
+# Local source-based workspace
+HIVE_WORKSPACE=server
 
 # Feishu (optional — only for bot messaging)
 FEISHU_APP_ID=cli_xxx
@@ -192,7 +209,7 @@ curl http://localhost:8080/healthz   # {"status":"ok"}
 cd web && npm install && npm run dev   # http://localhost:3000
 ```
 
-API calls are proxied to `:8080` via Next.js rewrites — no CORS configuration needed in development.
+API calls are proxied to `:8080` via Next.js rewrites, and the production build is designed to succeed without fetching remote fonts.
 
 ### 6. Log in to the Dashboard
 
@@ -201,10 +218,20 @@ Log in with the admin credentials set in `.env` (`HIVE_ADMIN_USERNAME` / `HIVE_A
 
 Once logged in, go to **Admin** to create PM user accounts (username + password).
 
-### 7. Run tests
+### 7. Create your first project
+
+Open **Projects** in the Dashboard and click **New Project**.
+
+- Choose a template
+- Set the project name and keywords
+- Save the project and verify it appears in the list
+
+If you also want live Feishu routing, go to the project **Settings** page and add a Feishu channel after the core dashboard flow is working.
+
+### 8. Run tests
 
 ```bash
-make test          # 591 backend unit tests (no server required)
+make test          # backend unit tests (no server required)
 cd web && npm test # frontend component tests
 make test-e2e      # API smoke tests (requires a live backend server)
 ```
@@ -340,12 +367,13 @@ class MyEvolutionPlugin(EvolutionPlugin):
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `DATABASE_URL` | PostgreSQL async URL | `postgresql+asyncpg://hive:password@localhost:5432/hive` |
+| `DB_PASSWORD` | Password used by `docker compose` for the local PostgreSQL container | `password` |
 | `ANTHROPIC_API_KEY` | Anthropic API key | — |
 | `DASHBOARD_SESSION_SECRET` | HMAC key for Dashboard session tokens | `change-me-in-production` |
 | `HIVE_ADMIN_USERNAME` | Bootstrap admin username | `admin` |
 | `HIVE_ADMIN_PASSWORD` | Bootstrap admin password (required for auto-creation) | — |
 | `HIVE_ADMIN_FEISHU_USER_ID` | Optional Feishu ID for admin bot binding | — |
-| `HIVE_WORKSPACE` | Project data directory | `/data/hive` |
+| `HIVE_WORKSPACE` | Project data root (`server` for source setup, `/data` in the compose gateway) | `server` |
 | `HIVE_MAX_ACTIVE_AGENTS` | Max concurrent agents | `20` |
 | `FEISHU_APP_ID` | Feishu app ID (optional — for bot messaging) | — |
 | `FEISHU_APP_SECRET` | Feishu app secret | — |
@@ -420,6 +448,9 @@ make build-web    # Production build of the Dashboard
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+For shipped-version maintenance and hotfixes, also see
+[docs/release-workflow.md](docs/release-workflow.md).
 
 All code, comments, commit messages, and documentation must be in English.
 User-facing messages sent to Feishu (runtime) may be in Chinese.

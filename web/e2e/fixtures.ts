@@ -1,15 +1,27 @@
 /**
  * Shared mock data for E2E tests.
- * Field names must match the TypeScript interfaces in src/types/api.ts.
+ * Field names must match the shared API contracts used by the dashboard.
  */
 
-export const mockUser = {
+import type {
+  AuthorizedUser,
+  ChangeRecord,
+  CurrentUser,
+  FeedbackRecord,
+  InviteCodeInfo,
+  MetricsData,
+  ProjectDetail,
+  ProjectSummary,
+  TemplateInfo,
+} from "@/types/api";
+
+export const mockUser: CurrentUser = {
   username: "admin",
   role: "admin",
   projects: ["proj-001", "proj-002"],
 };
 
-export const mockProjects = [
+export const mockProjects: ProjectSummary[] = [
   {
     project_id: "proj-001",
     project_name: "Xiaomi Auto",
@@ -36,7 +48,7 @@ export const mockProjects = [
   },
 ];
 
-export const mockProjectDetail = {
+export const mockProjectDetail: ProjectDetail = {
   project_id: "proj-001",
   project_name: "Xiaomi Auto",
   status: "active",
@@ -79,7 +91,7 @@ export const mockProjectDetail = {
   ],
 };
 
-export const mockMetrics = {
+export const mockMetrics: MetricsData = {
   metric_name: "negative_count",
   data_points: [
     { date: "2025-05-25", value: 12 },
@@ -87,9 +99,10 @@ export const mockMetrics = {
     { date: "2025-05-27", value: 15 },
     { date: "2025-05-28", value: 5 },
   ],
+  total: 40,
 };
 
-export const mockChanges = [
+export const mockChanges: ChangeRecord[] = [
   {
     change_id: "chg-001",
     project_id: "proj-001",
@@ -103,7 +116,7 @@ export const mockChanges = [
   },
 ];
 
-export const mockAdminUsers = [
+export const mockAdminUsers: AuthorizedUser[] = [
   {
     username: "admin",
     name: "Admin User",
@@ -122,7 +135,7 @@ export const mockAdminUsers = [
   },
 ];
 
-export const mockInviteCodes = [
+export const mockInviteCodes: InviteCodeInfo[] = [
   {
     code: "INV-ABC123",
     created_by: "admin",
@@ -150,7 +163,7 @@ export const mockAuditEntries = [
   },
 ];
 
-export const mockFeedback = [
+export const mockFeedback: FeedbackRecord[] = [
   {
     feedback_id: "fb-001",
     project_id: "proj-001",
@@ -164,7 +177,7 @@ export const mockFeedback = [
   },
 ];
 
-export const mockTemplates = [
+export const mockTemplates: TemplateInfo[] = [
   {
     key: "sentiment-monitoring",
     name: "Sentiment Monitoring",

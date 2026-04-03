@@ -85,6 +85,7 @@ openhive/
 │   ├── getting-started.md        # Full setup guide with troubleshooting
 │   ├── project-layout.md         # This file
 │   ├── operations.md             # Backup, restore, process, and health operations
+│   ├── release-workflow.md       # Maintenance branches, hotfixes, and forward/backports
 │   └── e2e-test-checklist.md     # Manual end-to-end pipeline checklist
 ├── internal-docs/                # Architecture and internal design records
 ├── docker-compose.yml

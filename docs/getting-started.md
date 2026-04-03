@@ -1,52 +1,59 @@
 # Getting Started with OpenHive
 
+This guide follows the supported `v0.1` path:
+
+- PostgreSQL via `docker compose`
+- backend from source with `uv`
+- dashboard from source with `npm`
+- optional Feishu setup after the core dashboard flow works
+
 ## Prerequisites
 
 | Tool | Version | Purpose |
 |------|---------|---------|
 | Python | 3.12+ | Backend runtime |
-| Node.js | 18+ | Frontend |
+| Node.js | 18+ | Dashboard |
 | Docker | 20+ | PostgreSQL |
 | uv | latest | Python package manager (`pip install uv`) |
-| Feishu App | — | Bot credentials (for Feishu features) |
+| Feishu App | — | Optional bot messaging and channel routing |
 
 ---
 
-## 1. Clone & Configure
+## 1. Clone and configure
 
 ```bash
 git clone https://github.com/your-org/openhive.git
 cd openhive
-```
-
-Copy the example environment file:
-
-```bash
 cp .env.example .env
 ```
 
-Edit `.env` with your values:
+Edit `.env` with at least:
 
 ```dotenv
-# Database (matches docker-compose.yml)
+# Database
 DATABASE_URL=postgresql+asyncpg://hive:password@localhost:5432/hive
 DB_PASSWORD=password
 
-# Feishu App credentials
-FEISHU_APP_ID=cli_xxxxxxxx
-FEISHU_APP_SECRET=your_secret
-FEISHU_VERIFICATION_TOKEN=your_verification_token
-
-# LLM (at least one required)
+# At least one LLM provider
 ANTHROPIC_API_KEY=sk-ant-...
-OPENAI_API_KEY=sk-...
+# OPENAI_API_KEY=sk-...
 
-# Dashboard session signing key (change in production)
+# Dashboard auth
 DASHBOARD_SESSION_SECRET=change-me-in-production
+HIVE_ADMIN_USERNAME=admin
+HIVE_ADMIN_PASSWORD=change-me
 
-# First admin user
-HIVE_ADMIN_FEISHU_USER_ID=ou_your_feishu_user_id
+# Local source-based workspace
+HIVE_WORKSPACE=server
+
+# Optional Feishu integration
+# FEISHU_APP_ID=cli_xxxxxxxx
+# FEISHU_APP_SECRET=your_secret
+# FEISHU_VERIFICATION_TOKEN=your_verification_token
+# FEISHU_ENCRYPT_KEY=your_encrypt_key
 ```
+
+Why `HIVE_WORKSPACE=server`? In the source-based setup, OpenHive expects repo-local project files under `server/projects`. The containerized gateway overrides this to `/data`.
 
 ---
 
@@ -56,9 +63,11 @@ HIVE_ADMIN_FEISHU_USER_ID=ou_your_feishu_user_id
 docker compose up -d postgres
 ```
 
+The bundled image is `pgvector/pgvector:pg16`, so the local database includes the `vector` extension used by OpenHive.
+
 ---
 
-## 3. Install & Migrate (Backend)
+## 3. Install backend dependencies and migrate
 
 ```bash
 cd server
@@ -66,27 +75,40 @@ uv sync --all-extras
 uv run alembic upgrade head
 ```
 
+If you are using the repo venv directly, run tests with `server/.venv/bin/python` as described in `LESSONS.md`.
+
 ---
 
-## 4. Run the Server
+## 4. Run the backend
+
+From the repo root:
 
 ```bash
-# From repo root:
 make run
-# or
-cd server && uv run uvicorn hive.main:app --reload --port 8080
 ```
 
-Server starts at `http://localhost:8080`. Verify:
+Or directly:
+
+```bash
+cd server
+uv run uvicorn hive.main:app --reload --port 8080
+```
+
+Verify the backend:
 
 ```bash
 curl http://localhost:8080/healthz
-# {"status":"ok"}
+```
+
+Expected response:
+
+```json
+{"status":"ok"}
 ```
 
 ---
 
-## 5. Run the Dashboard (Frontend)
+## 5. Run the dashboard
 
 ```bash
 cd web
@@ -94,119 +116,118 @@ npm install
 npm run dev
 ```
 
-Dashboard opens at `http://localhost:3000`.
+Open `http://localhost:3000`.
 
-> API calls are proxied to `:8080` via Next.js rewrites — no CORS issues.
+Notes:
+
+- the dashboard proxies `/api/*` to `http://localhost:8080`
+- the production build does not require fetching remote fonts
+- login is cookie-based; no localStorage token setup is needed
 
 ---
 
-## 6. First-Time Admin Setup
+## 6. Log in with the bootstrapped admin account
 
-### Generate a session token
+On first boot, OpenHive creates the initial admin user automatically when both of these are set in `.env`:
+
+- `HIVE_ADMIN_USERNAME`
+- `HIVE_ADMIN_PASSWORD`
+
+Use those credentials on the login page.
+
+After login:
+
+1. Open **Admin**
+2. Create PM user accounts as needed
+3. Optionally generate invite codes for Feishu-side onboarding
+
+No manual session-token generation is required for the supported `v0.1` flow.
+
+---
+
+## 7. Create your first project
+
+Use the Dashboard first; it is the fastest way to verify the platform is working end to end.
+
+1. Open **Projects**
+2. Click **New Project**
+3. Choose a template
+4. Enter the project name and keywords
+5. Create the project and confirm it appears in the project list
+
+Then open the project detail page and verify that:
+
+- the project summary loads
+- Sessions and Runs pages render
+- Settings page is accessible
+
+---
+
+## 8. Optional: connect Feishu
+
+If you want live message routing after the dashboard flow is working:
+
+1. Set the Feishu credentials in `.env`
+2. Restart the backend
+3. Open the project **Settings** page
+4. Add a Feishu channel and any Scouts you need
+
+For webhook-based local development, expose the backend with a tunnel such as `ngrok`:
+
+```bash
+ngrok http 8080
+```
+
+In Feishu Open Platform, configure:
+
+- **Event Subscription URL**: `https://your-domain.com/webhook/feishu`
+- **Card Callback URL**: `https://your-domain.com/webhook/feishu/card`
+- enable `im.message.receive_v1`
+
+---
+
+## 9. Run tests
+
+Backend unit tests:
 
 ```bash
 cd server
-python3 -c "
-import sys; sys.path.insert(0, '..')
-from hive.gateway.middleware import encode_session_token
-import os
-secret = os.environ.get('DASHBOARD_SESSION_SECRET', 'change-me-in-production')
-print(encode_session_token('YOUR_FEISHU_USER_ID', 'admin', secret))
-"
+uv run pytest tests/ -v --tb=short -m "not integration"
 ```
 
-Use the token in a browser cookie (`session_token`) to access the Dashboard at `http://localhost:3000`.
-
-### Seed the first admin user
+API smoke tests:
 
 ```bash
 cd server
-uv run python - <<'EOF'
-import asyncio, os, sys
-sys.path.insert(0, '..')
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
-from sqlalchemy.orm import sessionmaker
-from hive.db.models import PlatformAuthorizedUser
-from datetime import datetime
-
-async def main():
-    engine = create_async_engine(os.environ['DATABASE_URL'])
-    async with AsyncSession(engine) as session:
-        user = PlatformAuthorizedUser(
-            feishu_user_id=os.environ['HIVE_ADMIN_FEISHU_USER_ID'],
-            role='admin',
-        )
-        session.add(user)
-        await session.commit()
-    await engine.dispose()
-    print('Admin user created.')
-
-asyncio.run(main())
-EOF
+uv run pytest tests/test_e2e/ -v --tb=short -m integration
 ```
 
----
-
-## 7. Create Your First Project (via Feishu)
-
-1. Open Feishu and find the **Hive 平台助手** bot.
-2. Send: `创建项目 [项目名称]`
-3. The bot creates the project and assigns you as PM.
-4. Refresh the Dashboard — the project appears in the list.
-
----
-
-## 8. Running Tests
+Frontend tests:
 
 ```bash
-# Unit tests (no server needed — recommended for development)
-cd server && uv run python -m pytest tests/ --ignore=tests/integration --ignore=tests/test_e2e -q
-
-# E2E smoke tests (requires running server + DB)
-export TEST_ADMIN_TOKEN="<token from step 6>"
-cd server && uv run python -m pytest tests/test_e2e/ -v
-
-# Frontend component tests (vitest)
-cd web && npm test
-# or for a single run:
-cd web && npx vitest run
+cd web
+npm test
+npm run build
 ```
-
-After setup, visit the **Audit Log** tab in the Dashboard to see a timeline of Keeper tool
-executions (create Scout, install skill, deploy forager, update config) with expandable diffs.
 
 ---
 
-## 9. Backup
+## 10. Backup and recovery
 
-The `docker-compose.yml` includes a `backup` service that runs `scripts/backup.sh` daily at **02:15**. It backs up:
-- PostgreSQL database (`pg_dump → gzip`)
-- `projects/` directory (MEMORY.md, config.yaml, date logs, registries)
+The repository includes a `backup` service in `docker-compose.yml` that runs `scripts/backup.sh` daily at **02:15**.
 
-Backups are written to the `backups` Docker volume (or `$HIVE_BACKUP_DIR` on the host).
+It backs up:
+
+- PostgreSQL database dumps
+- `server/projects/` contents such as `MEMORY.md`, `config.yaml`, and runtime registries
 
 To run a one-off backup manually:
+
 ```bash
 DB_PASSWORD=<your_password> ./scripts/backup.sh /path/to/backup/dir
 ```
 
-Retention: last 7 days of each type. Older files are deleted automatically.
-
----
-
-## 10. Feishu Webhook Setup
-
-1. In Feishu Open Platform, set the **Event Subscription** URL to:
-   `https://your-domain.com/webhook/feishu`
-2. Enable events: `im.message.receive_v1`
-3. Set the **Card Callback** URL to:
-   `https://your-domain.com/webhook/feishu/card`
-4. Copy the verification token into `.env` as `FEISHU_VERIFICATION_TOKEN`.
-
-For local development, use [ngrok](https://ngrok.com):
-```bash
-ngrok http 8080
-```
+See [`docs/operations.md`](operations.md) for restore steps and health-check commands.
 
 ---
 
@@ -214,7 +235,8 @@ ngrok http 8080
 
 | Symptom | Fix |
 |---------|-----|
-| `ModuleNotFoundError: No module named 'packages'` | Run from `server/` dir; `conftest.py` adds repo root |
-| `401 Not authenticated` on Dashboard | Session token missing or expired — regenerate |
-| Feishu webhook returns 401 | Verification token mismatch in `.env` |
-| `asyncpg.exceptions.ConnectionDoesNotExistError` | PostgreSQL not running — `docker compose up -d postgres` |
+| `ModuleNotFoundError: No module named 'packages'` | Run backend commands from `server/`; repo root is added in startup/test wiring |
+| Dashboard login fails for the bootstrap admin | Confirm both `HIVE_ADMIN_USERNAME` and `HIVE_ADMIN_PASSWORD` are set before first backend startup |
+| `401 Not authenticated` on the dashboard | Clear stale cookies, then log in again |
+| `next/font` or Google Fonts build failures | The current dashboard build is offline-safe; ensure you are on the updated code and rerun `npm run build` |
+| `asyncpg.exceptions.ConnectionDoesNotExistError` | PostgreSQL is not running — use `docker compose up -d postgres` |

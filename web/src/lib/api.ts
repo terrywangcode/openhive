@@ -184,6 +184,7 @@ async function resolveE2eMock<T>(
   }
 
   reject(404, `Unhandled mock path: ${path}`);
+  throw new ApiError(500, "Unreachable E2E mock resolution");
 }
 
 // ============================================================================
