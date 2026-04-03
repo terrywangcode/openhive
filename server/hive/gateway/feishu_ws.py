@@ -71,6 +71,9 @@ def schedule_on_loop(
     closed (e.g. during server shutdown).  Never raises.
     """
     if loop.is_closed():
+        close = getattr(coro, "close", None)
+        if callable(close):
+            close()
         logger.warning("feishu_ws.loop_closed_dropping_event")
         return None
     return asyncio.run_coroutine_threadsafe(coro, loop)

@@ -90,7 +90,7 @@ async def test_pipeline_prepends_unshare_for_non_network_skill(tmp_path):
 
     async def fake_subprocess(*args, **kwargs):
         captured_cmd.append(list(args))
-        proc = AsyncMock()
+        proc = MagicMock()
         proc.communicate = AsyncMock(return_value=(b'{"result": "ok"}', b""))
         proc.returncode = 0
         return proc
@@ -98,7 +98,7 @@ async def test_pipeline_prepends_unshare_for_non_network_skill(tmp_path):
     pipeline = SkillPipeline()
     with (
         patch.dict("os.environ", {}, clear=True),
-        patch("asyncio.create_subprocess_exec", side_effect=fake_subprocess),
+        patch("asyncio.create_subprocess_exec", new=fake_subprocess),
     ):
         await pipeline._run_step(mock_meta, {"message": "test"})
 
@@ -125,7 +125,7 @@ async def test_pipeline_skips_unshare_for_non_network_skill_in_ci(tmp_path):
 
     async def fake_subprocess(*args, **kwargs):
         captured_cmd.append(list(args))
-        proc = AsyncMock()
+        proc = MagicMock()
         proc.communicate = AsyncMock(return_value=(b'{"result": "ok"}', b""))
         proc.returncode = 0
         return proc
@@ -133,7 +133,7 @@ async def test_pipeline_skips_unshare_for_non_network_skill_in_ci(tmp_path):
     pipeline = SkillPipeline()
     with (
         patch.dict("os.environ", {"CI": "true"}, clear=False),
-        patch("asyncio.create_subprocess_exec", side_effect=fake_subprocess),
+        patch("asyncio.create_subprocess_exec", new=fake_subprocess),
     ):
         await pipeline._run_step(mock_meta, {"message": "test"})
 
@@ -156,13 +156,13 @@ async def test_pipeline_no_unshare_for_network_skill(tmp_path):
 
     async def fake_subprocess(*args, **kwargs):
         captured_cmd.append(list(args))
-        proc = AsyncMock()
+        proc = MagicMock()
         proc.communicate = AsyncMock(return_value=(b'{"result": "ok"}', b""))
         proc.returncode = 0
         return proc
 
     pipeline = SkillPipeline()
-    with patch("asyncio.create_subprocess_exec", side_effect=fake_subprocess):
+    with patch("asyncio.create_subprocess_exec", new=fake_subprocess):
         await pipeline._run_step(mock_meta, {"message": "test"})
 
     assert captured_cmd
@@ -186,13 +186,13 @@ async def test_pipeline_no_unshare_on_non_linux(tmp_path):
 
     async def fake_subprocess(*args, **kwargs):
         captured_cmd.append(list(args))
-        proc = AsyncMock()
+        proc = MagicMock()
         proc.communicate = AsyncMock(return_value=(b'{"result": "ok"}', b""))
         proc.returncode = 0
         return proc
 
     pipeline = SkillPipeline()
-    with patch("asyncio.create_subprocess_exec", side_effect=fake_subprocess):
+    with patch("asyncio.create_subprocess_exec", new=fake_subprocess):
         await pipeline._run_step(mock_meta, {"message": "test"})
 
     assert captured_cmd

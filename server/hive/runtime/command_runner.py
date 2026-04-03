@@ -74,9 +74,11 @@ class CommandRunner:
 
     def __init__(self, *, shell_bin: str = "/bin/sh") -> None:
         self._shell_bin = shell_bin
+        self._active_processes: dict[str, subprocess.Popen[str]] = {}
 
     async def start(self, spec: CommandRunSpec) -> CommandRunHandle:
         command = self._normalize_command(spec.command)
+        run_id = uuid.uuid4().hex
         async with span(
             "sandbox.command.start",
             cwd=spec.cwd,
@@ -91,10 +93,11 @@ class CommandRunner:
                 start_new_session=True,
                 text=True,
             )
+            self._active_processes[run_id] = process
             pid = process.pid
             Path(spec.pid_path).write_text(f"{pid}\n", encoding="utf-8")
             return CommandRunHandle(
-                run_id=uuid.uuid4().hex,
+                run_id=run_id,
                 pid=pid,
                 command=command,
                 cwd=spec.cwd,
@@ -121,6 +124,7 @@ class CommandRunner:
             effective_started_at = started_at or handle.started_at
 
             if result_payload is not None:
+                self._reap_process(handle.run_id)
                 exit_code = self._as_int(result_payload.get("exit_code"))
                 timed_out = bool(result_payload.get("timed_out", False))
                 interrupted = bool(result_payload.get("interrupted", False))
@@ -177,6 +181,7 @@ class CommandRunner:
                     '{"exit_code":null,"duration_ms":0,"timed_out":false,"interrupted":true}',
                     encoding="utf-8",
                 )
+            self._reap_process(handle.run_id)
 
     @staticmethod
     def _normalize_command(command: list[str]) -> list[str]:
@@ -257,6 +262,18 @@ cat > {result_str} <<EOF
 {{"exit_code":$exit_code,"duration_ms":$(((end_ts-start_ts)*1000)),"timed_out":$timed_out,"interrupted":$interrupted}}
 EOF
 """
+
+    def _reap_process(self, run_id: str) -> None:
+        process = self._active_processes.get(run_id)
+        if process is None:
+            return
+        try:
+            process.wait(timeout=0)
+        except subprocess.TimeoutExpired:
+            # The shell wrapper is still unwinding; keep the handle so a later
+            # snapshot or cancel can reap it without leaking a ResourceWarning.
+            return
+        self._active_processes.pop(run_id, None)
 
     @staticmethod
     def _read_pid(path: Path) -> int | None:

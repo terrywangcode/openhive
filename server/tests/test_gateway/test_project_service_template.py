@@ -6,8 +6,8 @@ import pytest
 import yaml
 
 
-def _make_session() -> AsyncMock:
-    session = AsyncMock()
+def _make_session() -> MagicMock:
+    session = MagicMock()
     session.add = MagicMock()
     session.flush = AsyncMock()
     session.commit = AsyncMock()

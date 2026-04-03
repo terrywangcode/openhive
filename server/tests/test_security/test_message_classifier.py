@@ -120,8 +120,10 @@ def test_s1_passthrough_preserves_text():
 @pytest.mark.asyncio
 async def test_route_group_drops_s3_message():
     """S3 message → router._route_group drops the message without calling Scout."""
+    from contextlib import asynccontextmanager
+
     from pathlib import Path
-    from unittest.mock import AsyncMock, MagicMock, patch
+    from unittest.mock import MagicMock, patch
 
     from hive.db.models import Group
     from hive.gateway.feishu import FeishuMessage
@@ -132,13 +134,21 @@ async def test_route_group_drops_s3_message():
     mock_group.chat_id = "oc_sec"
     mock_group.id = "grp_sec"
 
+    get_or_create_calls = 0
     mock_pool = MagicMock()
-    mock_pool.get_or_create = AsyncMock()
-    mock_feishu = AsyncMock()
+    mock_feishu = MagicMock()
+    session = MagicMock()
 
-    mock_session = AsyncMock()
-    mock_session.__aenter__ = AsyncMock(return_value=mock_session)
-    mock_session.__aexit__ = AsyncMock(return_value=None)
+    async def _fake_get_or_create(config):
+        nonlocal get_or_create_calls
+        get_or_create_calls += 1
+        return MagicMock()
+
+    mock_pool.get_or_create = _fake_get_or_create
+
+    @asynccontextmanager
+    async def session_factory():
+        yield session
 
     msg = MagicMock(spec=FeishuMessage)
     msg.is_private = False
@@ -147,8 +157,11 @@ async def test_route_group_drops_s3_message():
     msg.sender_name = "User"
     msg.message_id = "msg_s3"
 
+    async def _fake_get_group_by_chat_and_app(*args, **kwargs):
+        return mock_group
+
     with (
-        patch("hive.gateway.router.queries.get_group_by_chat_and_app", AsyncMock(return_value=mock_group)),
+        patch("hive.gateway.router.queries.get_group_by_chat_and_app", new=_fake_get_group_by_chat_and_app),
         patch("hive.gateway.router.load_group_config", return_value={
             "scout": {"role": "test"}, "installed_skills": [],
         }),
@@ -158,17 +171,19 @@ async def test_route_group_drops_s3_message():
             msg=msg,
             pool=mock_pool,
             feishu=mock_feishu,
-            session_factory=MagicMock(return_value=mock_session),
+            session_factory=session_factory,
             workspace=Path("/tmp"),
             app_id="app_001",
         )
 
-    mock_pool.get_or_create.assert_not_awaited(), "Scout must NOT be created for S3 message"
+    assert get_or_create_calls == 0, "Scout must NOT be created for S3 message"
 
 
 @pytest.mark.asyncio
 async def test_route_group_sanitizes_s2_message():
     """S2 message → Scout receives sanitized text, not the original with PII."""
+    from contextlib import asynccontextmanager
+
     from pathlib import Path
     from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -181,17 +196,18 @@ async def test_route_group_sanitizes_s2_message():
     mock_group.chat_id = "oc_s2"
     mock_group.id = "grp_s2"
 
-    mock_scout = AsyncMock()
-    mock_scout.run = AsyncMock(return_value=None)
+    mock_scout = MagicMock()
     mock_scout.tools = None
 
+    get_or_create_calls = 0
     mock_pool = MagicMock()
-    mock_pool.get_or_create = AsyncMock(return_value=mock_scout)
-    mock_feishu = AsyncMock()
+    mock_feishu = MagicMock()
+    session = MagicMock()
+    session.commit = AsyncMock()
 
-    mock_session = AsyncMock()
-    mock_session.__aenter__ = AsyncMock(return_value=mock_session)
-    mock_session.__aexit__ = AsyncMock(return_value=None)
+    @asynccontextmanager
+    async def session_factory():
+        yield session
 
     msg = MagicMock(spec=FeishuMessage)
     msg.is_private = False
@@ -203,22 +219,44 @@ async def test_route_group_sanitizes_s2_message():
 
     captured_text: list[str] = []
 
-    async def _fake_run(text, sender):
+    async def _fake_run(text, sender, session_id=None):
         captured_text.append(text)
         return None
 
     mock_scout.run = _fake_run
 
+    async def _fake_get_or_create(config):
+        nonlocal get_or_create_calls
+        get_or_create_calls += 1
+        return mock_scout
+
+    mock_pool.get_or_create = _fake_get_or_create
+
+    async def _fake_get_group_by_chat_and_app(*args, **kwargs):
+        return mock_group
+
+    async def _fake_insert_inbox_message(*args, **kwargs):
+        return MagicMock(id=1)
+
+    async def _fake_mark_inbox_done(*args, **kwargs):
+        return None
+
+    async def _fake_mark_inbox_failed(*args, **kwargs):
+        return None
+
+    async def _fake_choose_conversation_session(*args, **kwargs):
+        return MagicMock(id="sess_1")
+
+    async def _fake_append_conversation_message(*args, **kwargs):
+        return None
+
     with (
-        patch("hive.gateway.router.queries.get_group_by_chat_and_app", AsyncMock(return_value=mock_group)),
-        patch("hive.gateway.router.queries.insert_inbox_message", AsyncMock(return_value=MagicMock(id=1))),
-        patch("hive.gateway.router.queries.mark_inbox_done", AsyncMock()),
-        patch("hive.gateway.router.queries.mark_inbox_failed", AsyncMock()),
-        patch(
-            "hive.gateway.router.queries.choose_conversation_session",
-            AsyncMock(return_value=MagicMock(id="sess_1")),
-        ),
-        patch("hive.gateway.router.queries.append_conversation_message", AsyncMock()),
+        patch("hive.gateway.router.queries.get_group_by_chat_and_app", new=_fake_get_group_by_chat_and_app),
+        patch("hive.gateway.router.queries.insert_inbox_message", new=_fake_insert_inbox_message),
+        patch("hive.gateway.router.queries.mark_inbox_done", new=_fake_mark_inbox_done),
+        patch("hive.gateway.router.queries.mark_inbox_failed", new=_fake_mark_inbox_failed),
+        patch("hive.gateway.router.queries.choose_conversation_session", new=_fake_choose_conversation_session),
+        patch("hive.gateway.router.queries.append_conversation_message", new=_fake_append_conversation_message),
         patch("hive.gateway.router.load_group_config", return_value={
             "scout": {"role": "test"}, "installed_skills": [],
         }),
@@ -228,7 +266,7 @@ async def test_route_group_sanitizes_s2_message():
             msg=msg,
             pool=mock_pool,
             feishu=mock_feishu,
-            session_factory=MagicMock(return_value=mock_session),
+            session_factory=session_factory,
             workspace=Path("/tmp"),
             app_id="app_001",
         )
@@ -238,6 +276,7 @@ async def test_route_group_sanitizes_s2_message():
     await asyncio.sleep(0)
 
     if captured_text:
+        assert get_or_create_calls == 1
         assert "alice@example.com" not in captured_text[0], (
             "PII must be redacted before reaching Scout"
         )

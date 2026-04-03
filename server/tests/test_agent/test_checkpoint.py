@@ -96,7 +96,9 @@ async def test_runtime_saves_checkpoint_after_tool_cycle(tmp_path):
 
     @asynccontextmanager
     async def fake_sf():
-        yield AsyncMock()
+        session = AsyncMock()
+        session.add = MagicMock()
+        yield session
 
     with patch("hive.agent.llm.create_provider", return_value=MagicMock(
         context_window=200_000,

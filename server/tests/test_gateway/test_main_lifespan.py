@@ -5,8 +5,15 @@ from __future__ import annotations
 from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
+import warnings
 
 import pytest
+
+warnings.filterwarnings(
+    "ignore",
+    message=r".*websockets\.InvalidStatusCode is deprecated.*",
+    category=DeprecationWarning,
+)
 
 try:
     from hive.main import _lifespan

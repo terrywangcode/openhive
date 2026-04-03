@@ -20,7 +20,6 @@ from hive.agent.tools.scout_tools import send_message_fired
 from hive.db import queries
 from hive.db.models import ProjectChannel
 from hive.gateway.feishu import FeishuMessage
-from hive.gateway.feishu_ws import build_event_handler, start_ws_client
 from hive.tracing import generate_trace_id, get_trace_id, set_trace_id
 
 logger = structlog.get_logger("hive.gateway.project_ws")
@@ -90,6 +89,8 @@ class ProjectWSManager:
         If False, private messages on this channel are silently ignored — the channel
         is used only for Scout group messages.
         """
+        from hive.gateway.feishu_ws import build_event_handler, start_ws_client
+
         self.stop_channel(channel_id)
 
         pool = self._pool

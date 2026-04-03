@@ -13,6 +13,15 @@ from hive.agent.runtime import HiveAgent
 from hive.agent.scope import AgentScope
 
 
+def _session_factory() -> MagicMock:
+    session = AsyncMock()
+    session.__aenter__ = AsyncMock(return_value=session)
+    session.__aexit__ = AsyncMock(return_value=None)
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+    return MagicMock(return_value=session)
+
+
 def _make_config(tmp_path: Path) -> AgentConfig:
     (tmp_path / "MEMORY.md").write_text("", encoding="utf-8")
     return AgentConfig(
@@ -46,7 +55,7 @@ async def test_llm_usage_inserted_on_run(tmp_path):
     async def fake_record_llm_usage(**kwargs):
         inserted_rows.append(kwargs)
 
-    agent.db._session_factory = MagicMock()
+    agent.db._session_factory = _session_factory()
     agent.db.record_llm_usage = fake_record_llm_usage  # type: ignore[method-assign]
     agent.db.update_one = AsyncMock(return_value=None)
 
@@ -94,7 +103,7 @@ async def test_llm_usage_insert_failure_does_not_raise(tmp_path):
     """A DB write failure for llm_usage is logged as warning, not raised."""
     config = _make_config(tmp_path)
     agent = HiveAgent(config)
-    agent.db._session_factory = MagicMock()
+    agent.db._session_factory = _session_factory()
 
     async def failing_record_llm_usage(**kwargs):
         raise RuntimeError("db error")
@@ -116,7 +125,7 @@ async def test_llm_usage_trace_id_captured(tmp_path):
 
     config = _make_config(tmp_path)
     agent = HiveAgent(config)
-    agent.db._session_factory = MagicMock()
+    agent.db._session_factory = _session_factory()
 
     captured: list[dict] = []
 

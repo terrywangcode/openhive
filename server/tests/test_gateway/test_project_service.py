@@ -37,8 +37,9 @@ async def test_create_project_writes_files(tmp_path):
 
     from hive.gateway.project_service import create_project
 
-    session = AsyncMock()
+    session = MagicMock()
     session.add = MagicMock()
+    session.flush = AsyncMock()
     session.commit = AsyncMock()
 
     project_id = await create_project(

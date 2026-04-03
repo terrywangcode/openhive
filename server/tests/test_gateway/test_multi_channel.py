@@ -13,9 +13,16 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
+import warnings
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
+
+warnings.filterwarnings(
+    "ignore",
+    message=r".*websockets\.InvalidStatusCode is deprecated.*",
+    category=DeprecationWarning,
+)
 
 # lark_oapi is required for project_ws and router tests — skip if not installed
 try:
@@ -157,6 +164,8 @@ async def test_get_group_by_chat_and_app_different_bots_same_group():
 @pytest.mark.asyncio
 async def test_route_group_dispatches_to_scout_when_app_id_matches():
     """_route_group creates a scout task when (chat_id, app_id) resolves to a group."""
+    from contextlib import asynccontextmanager
+
     from hive.db.models import Group
     from hive.gateway.feishu import FeishuMessage
     from hive.gateway.router import _route_group
@@ -164,18 +173,34 @@ async def test_route_group_dispatches_to_scout_when_app_id_matches():
     mock_group = MagicMock(spec=Group)
     mock_group.project_id = "proj_1"
     mock_group.chat_id = "oc_tgt"
+    mock_group.id = "grp_1"
+    mock_group.name = "Target Group"
 
+    get_or_create_calls = 0
     mock_pool = MagicMock()
-    mock_scout = AsyncMock()
-    mock_scout.run = AsyncMock(return_value=None)
-    mock_pool.get_or_create = AsyncMock(return_value=mock_scout)
+    mock_scout = MagicMock()
+    mock_scout.tools = None
 
-    mock_feishu = AsyncMock()
+    async def _fake_scout_run(text, sender, session_id=None):
+        return None
 
-    mock_session = AsyncMock()
-    mock_session.__aenter__ = AsyncMock(return_value=mock_session)
-    mock_session.__aexit__ = AsyncMock(return_value=None)
-    session_factory = MagicMock(return_value=mock_session)
+    mock_scout.run = _fake_scout_run
+
+    async def _fake_get_or_create(config):
+        nonlocal get_or_create_calls
+        get_or_create_calls += 1
+        return mock_scout
+
+    mock_pool.get_or_create = _fake_get_or_create
+
+    mock_feishu = MagicMock()
+
+    session = MagicMock()
+    session.commit = AsyncMock()
+
+    @asynccontextmanager
+    async def session_factory():
+        yield session
 
     msg = MagicMock(spec=FeishuMessage)
     msg.is_private = False
@@ -185,16 +210,31 @@ async def test_route_group_dispatches_to_scout_when_app_id_matches():
     msg.message_id = "om_test"
     msg.sender_id = "ou_test"
 
+    async def _fake_get_group_by_chat_and_app(*args, **kwargs):
+        return mock_group
+
+    async def _fake_insert_inbox_message(*args, **kwargs):
+        return MagicMock(id=1)
+
+    async def _fake_choose_conversation_session(*args, **kwargs):
+        return MagicMock(id="sess_1")
+
+    async def _fake_append_conversation_message(*args, **kwargs):
+        return None
+
+    async def _fake_mark_inbox_done(*args, **kwargs):
+        return None
+
+    async def _fake_mark_inbox_failed(*args, **kwargs):
+        return None
+
     with (
-        patch("hive.gateway.router.queries.get_group_by_chat_and_app", AsyncMock(return_value=mock_group)),
-        patch("hive.gateway.router.queries.insert_inbox_message", AsyncMock(return_value=MagicMock(id=1))),
-        patch(
-            "hive.gateway.router.queries.choose_conversation_session",
-            AsyncMock(return_value=MagicMock(id="sess_1")),
-        ),
-        patch("hive.gateway.router.queries.append_conversation_message", AsyncMock()),
-        patch("hive.gateway.router.queries.mark_inbox_done", AsyncMock()),
-        patch("hive.gateway.router.queries.mark_inbox_failed", AsyncMock()),
+        patch("hive.gateway.router.queries.get_group_by_chat_and_app", new=_fake_get_group_by_chat_and_app),
+        patch("hive.gateway.router.queries.insert_inbox_message", new=_fake_insert_inbox_message),
+        patch("hive.gateway.router.queries.choose_conversation_session", new=_fake_choose_conversation_session),
+        patch("hive.gateway.router.queries.append_conversation_message", new=_fake_append_conversation_message),
+        patch("hive.gateway.router.queries.mark_inbox_done", new=_fake_mark_inbox_done),
+        patch("hive.gateway.router.queries.mark_inbox_failed", new=_fake_mark_inbox_failed),
         patch("hive.gateway.router.load_group_config", return_value={
             "scout": {"role": "assistant"}, "installed_skills": [],
         }),
@@ -209,23 +249,25 @@ async def test_route_group_dispatches_to_scout_when_app_id_matches():
             app_id="app_001",
         )
 
-    mock_pool.get_or_create.assert_awaited_once()
+    assert get_or_create_calls == 1
 
 
 @_requires_lark
 @pytest.mark.asyncio
 async def test_route_group_silently_drops_when_no_group():
     """_route_group does nothing when (chat_id, app_id) is not registered."""
+    from contextlib import asynccontextmanager
+
     from hive.gateway.feishu import FeishuMessage
     from hive.gateway.router import _route_group
 
     mock_pool = MagicMock()
-    mock_feishu = AsyncMock()
+    mock_feishu = MagicMock()
+    session = MagicMock()
 
-    mock_session = AsyncMock()
-    mock_session.__aenter__ = AsyncMock(return_value=mock_session)
-    mock_session.__aexit__ = AsyncMock(return_value=None)
-    session_factory = MagicMock(return_value=mock_session)
+    @asynccontextmanager
+    async def session_factory():
+        yield session
 
     msg = MagicMock(spec=FeishuMessage)
     msg.is_private = False
@@ -233,7 +275,10 @@ async def test_route_group_silently_drops_when_no_group():
     msg.text = "hello"
     msg.sender_name = "User"
 
-    with patch("hive.gateway.router.queries.get_group_by_chat_and_app", AsyncMock(return_value=None)):
+    async def _no_group(*args, **kwargs):
+        return None
+
+    with patch("hive.gateway.router.queries.get_group_by_chat_and_app", new=_no_group):
         await _route_group(
             msg=msg,
             pool=mock_pool,
@@ -259,20 +304,34 @@ def test_project_ws_manager_start_channel_registers_client():
     from hive.gateway.project_ws import ProjectWSManager
 
     mock_pool = MagicMock()
-    mock_session_factory = MagicMock()
     loop = asyncio.new_event_loop()
 
     manager = ProjectWSManager(
         pool=mock_pool,
-        session_factory=mock_session_factory,
+        session_factory=lambda: None,
         workspace=Path("/tmp"),
         loop=loop,
     )
 
     mock_client = MagicMock()
-    with patch("hive.gateway.project_ws.start_ws_client", return_value=mock_client):
-        with patch("hive.gateway.project_ws.build_event_handler", return_value=MagicMock()):
-            manager.start_channel("ch_test", "proj_x", "app_x", "secret_x")
+    dummy_handler = MagicMock()
+
+    def _fake_feishu_client(app_id: str, app_secret: str) -> MagicMock:
+        return MagicMock()
+
+    def _fake_start_ws_client(app_id: str, app_secret: str, handler) -> MagicMock:
+        assert handler is dummy_handler
+        return mock_client
+
+    def _fake_build_event_handler(*args, **kwargs):
+        return dummy_handler
+
+    with (
+        patch("hive.gateway.feishu.FeishuClient", new=_fake_feishu_client),
+        patch("hive.gateway.feishu_ws.start_ws_client", new=_fake_start_ws_client),
+        patch("hive.gateway.feishu_ws.build_event_handler", new=_fake_build_event_handler),
+    ):
+        manager.start_channel("ch_test", "proj_x", "app_x", "secret_x")
 
     assert "ch_test" in manager._clients
     loop.close()
@@ -302,6 +361,7 @@ def test_project_ws_manager_stop_channel_removes_client():
 async def test_project_ws_start_all_configured(tmp_path):
     """start_all_configured starts one WS per channel row in project_channels."""
     import asyncio
+    from contextlib import asynccontextmanager
 
     from hive.db.models import ProjectChannel
     from hive.gateway.project_ws import ProjectWSManager
@@ -321,15 +381,17 @@ async def test_project_ws_start_all_configured(tmp_path):
     mock_result = MagicMock()
     mock_result.scalars.return_value.all.return_value = [ch1, ch2]
 
-    mock_session = AsyncMock()
+    mock_session = MagicMock()
     mock_session.execute = AsyncMock(return_value=mock_result)
-    mock_session.__aenter__ = AsyncMock(return_value=mock_session)
-    mock_session.__aexit__ = AsyncMock(return_value=None)
+
+    @asynccontextmanager
+    async def _session_factory():
+        yield mock_session
 
     loop = asyncio.get_event_loop()
     manager = ProjectWSManager(
         pool=MagicMock(),
-        session_factory=MagicMock(return_value=mock_session),
+        session_factory=_session_factory,
         workspace=tmp_path,
         loop=loop,
     )
@@ -375,14 +437,21 @@ async def test_project_ws_group_message_routes_to_scout_not_keeper():
     loop = asyncio.get_event_loop()
     manager = ProjectWSManager(
         pool=MagicMock(),
-        session_factory=MagicMock(),
+        session_factory=lambda: None,
         workspace=Path("/tmp"),
         loop=loop,
     )
 
+    def _fake_feishu_client(app_id: str, app_secret: str) -> MagicMock:
+        return MagicMock()
+
+    def _fake_start_ws_client(app_id: str, app_secret: str, handler) -> MagicMock:
+        return MagicMock()
+
     with (
-        patch("hive.gateway.project_ws.build_event_handler", side_effect=_fake_build_event_handler),
-        patch("hive.gateway.project_ws.start_ws_client", return_value=MagicMock()),
+        patch("hive.gateway.feishu.FeishuClient", new=_fake_feishu_client),
+        patch("hive.gateway.feishu_ws.build_event_handler", new=_fake_build_event_handler),
+        patch("hive.gateway.feishu_ws.start_ws_client", new=_fake_start_ws_client),
     ):
         manager.start_channel("ch_grp", "proj_g", "app_g", "secret_g", is_keeper=True)
 
@@ -406,8 +475,8 @@ async def test_project_ws_group_message_routes_to_scout_not_keeper():
         handle_private_calls.append(kwargs)
 
     with (
-        patch("hive.gateway.project_ws._handle_group", side_effect=_fake_handle_group),
-        patch("hive.gateway.project_ws._handle_private", side_effect=_fake_handle_private),
+        patch("hive.gateway.project_ws._handle_group", new=_fake_handle_group),
+        patch("hive.gateway.project_ws._handle_private", new=_fake_handle_private),
     ):
         await on_message(group_msg)
 
@@ -435,14 +504,21 @@ async def test_project_ws_private_message_routes_to_keeper_not_scout():
     loop = asyncio.get_event_loop()
     manager = ProjectWSManager(
         pool=MagicMock(),
-        session_factory=MagicMock(),
+        session_factory=lambda: None,
         workspace=Path("/tmp"),
         loop=loop,
     )
 
+    def _fake_feishu_client(app_id: str, app_secret: str) -> MagicMock:
+        return MagicMock()
+
+    def _fake_start_ws_client(app_id: str, app_secret: str, handler) -> MagicMock:
+        return MagicMock()
+
     with (
-        patch("hive.gateway.project_ws.build_event_handler", side_effect=_fake_build_event_handler),
-        patch("hive.gateway.project_ws.start_ws_client", return_value=MagicMock()),
+        patch("hive.gateway.feishu.FeishuClient", new=_fake_feishu_client),
+        patch("hive.gateway.feishu_ws.build_event_handler", new=_fake_build_event_handler),
+        patch("hive.gateway.feishu_ws.start_ws_client", new=_fake_start_ws_client),
     ):
         manager.start_channel("ch_keeper", "proj_k", "app_k", "secret_k", is_keeper=True)
 
@@ -465,8 +541,8 @@ async def test_project_ws_private_message_routes_to_keeper_not_scout():
         handle_private_calls.append((kwargs, get_trace_id()))
 
     with (
-        patch("hive.gateway.project_ws._handle_group", side_effect=_fake_handle_group),
-        patch("hive.gateway.project_ws._handle_private", side_effect=_fake_handle_private),
+        patch("hive.gateway.project_ws._handle_group", new=_fake_handle_group),
+        patch("hive.gateway.project_ws._handle_private", new=_fake_handle_private),
     ):
         await on_message(private_msg)
 
@@ -493,14 +569,21 @@ async def test_project_ws_private_message_ignored_for_scout_only_channel():
     loop = asyncio.get_event_loop()
     manager = ProjectWSManager(
         pool=MagicMock(),
-        session_factory=MagicMock(),
+        session_factory=lambda: None,
         workspace=Path("/tmp"),
         loop=loop,
     )
 
+    def _fake_feishu_client(app_id: str, app_secret: str) -> MagicMock:
+        return MagicMock()
+
+    def _fake_start_ws_client(app_id: str, app_secret: str, handler) -> MagicMock:
+        return MagicMock()
+
     with (
-        patch("hive.gateway.project_ws.build_event_handler", side_effect=_fake_build_event_handler),
-        patch("hive.gateway.project_ws.start_ws_client", return_value=MagicMock()),
+        patch("hive.gateway.feishu.FeishuClient", new=_fake_feishu_client),
+        patch("hive.gateway.feishu_ws.build_event_handler", new=_fake_build_event_handler),
+        patch("hive.gateway.feishu_ws.start_ws_client", new=_fake_start_ws_client),
     ):
         manager.start_channel("ch_scout", "proj_s", "app_s", "secret_s", is_keeper=False)
 
@@ -514,14 +597,25 @@ async def test_project_ws_private_message_ignored_for_scout_only_channel():
     private_msg.sender_id = "ou_user"
     private_msg.message_id = "msg_private_scout"
 
+    group_calls = 0
+    private_calls = 0
+
+    async def _fake_handle_group(**kwargs):
+        nonlocal group_calls
+        group_calls += 1
+
+    async def _fake_handle_private(**kwargs):
+        nonlocal private_calls
+        private_calls += 1
+
     with (
-        patch("hive.gateway.project_ws._handle_group", AsyncMock()) as mock_group,
-        patch("hive.gateway.project_ws._handle_private", AsyncMock()) as mock_private,
+        patch("hive.gateway.project_ws._handle_group", new=_fake_handle_group),
+        patch("hive.gateway.project_ws._handle_private", new=_fake_handle_private),
     ):
         await on_message(private_msg)
 
-    mock_group.assert_not_awaited()
-    mock_private.assert_not_awaited()
+    assert group_calls == 0
+    assert private_calls == 0
 
 
 @_requires_lark
@@ -639,7 +733,11 @@ async def test_create_scout_api_writes_files_and_db(tmp_path):
 
     async def _fake_session():
         # Real DB not needed — we'll patch the query helpers
-        yield AsyncMock(spec=AsyncSession)
+        session = MagicMock()
+        session.execute = AsyncMock()
+        session.commit = AsyncMock()
+        session.add = MagicMock()
+        yield session
 
     app.dependency_overrides[projects_api.get_current_user] = _fake_user
     app.dependency_overrides[projects_api.get_db_session] = _fake_session
@@ -664,7 +762,7 @@ async def test_create_scout_api_writes_files_and_db(tmp_path):
         # Patch the session.execute for the duplicate guard to return no result
 
         async def _fake_session_execute_override():
-            s = AsyncMock(spec=AsyncSession)
+            s = MagicMock()
             empty_result = MagicMock()
             empty_result.scalars.return_value.first.return_value = None
             s.execute = AsyncMock(return_value=empty_result)
@@ -675,6 +773,7 @@ async def test_create_scout_api_writes_files_and_db(tmp_path):
         app.dependency_overrides[projects_api.get_db_session] = _fake_session_execute_override
 
         client = TestClient(app)
+        client.cookies.set("session", "fake")
         resp = client.post(
             "/api/projects/proj_api/scouts",
             json={
@@ -684,7 +783,6 @@ async def test_create_scout_api_writes_files_and_db(tmp_path):
                 "role_description": "Test role",
                 "channel_id": "ch_api",
             },
-            cookies={"session": "fake"},
         )
 
     # config.yaml should be written to workspace
@@ -742,7 +840,7 @@ async def test_update_scout_chat_id_and_channel_simultaneously(tmp_path):
     execute_calls: list[MagicMock] = []
 
     async def _fake_session_gen():
-        s = AsyncMock(spec=AsyncSession)
+        s = MagicMock()
 
         async def _execute(stmt):
             execute_calls.append(stmt)
@@ -753,6 +851,7 @@ async def test_update_scout_chat_id_and_channel_simultaneously(tmp_path):
             return empty_result
 
         s.execute = _execute
+        s.add = MagicMock()
         s.flush = AsyncMock()
         s.commit = AsyncMock()
         s.rollback = AsyncMock()
@@ -774,10 +873,10 @@ async def test_update_scout_chat_id_and_channel_simultaneously(tmp_path):
         patch.object(projects_api, "_get_channel_for_project", AsyncMock(return_value=mock_channel_c2)),
     ):
         client = TestClient(app)
+        client.cookies.set("session", "fake")
         resp = client.patch(
             "/api/projects/proj_x/scouts/oc_old",
             json={"chat_id": "oc_new", "channel_id": "ch_c2"},
-            cookies={"session": "fake"},
         )
 
     assert resp.status_code == 200, resp.text

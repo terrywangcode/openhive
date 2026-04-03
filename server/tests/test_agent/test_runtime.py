@@ -11,6 +11,15 @@ from hive.agent.runtime import HiveAgent
 from hive.agent.scope import AgentScope
 
 
+def _session_factory() -> MagicMock:
+    session = AsyncMock()
+    session.__aenter__ = AsyncMock(return_value=session)
+    session.__aexit__ = AsyncMock(return_value=None)
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+    return MagicMock(return_value=session)
+
+
 def _make_config(tmp_path: Path, tools: list[str] | None = None) -> AgentConfig:
     (tmp_path / "MEMORY.md").write_text("", encoding="utf-8")
     return AgentConfig(
@@ -179,6 +188,8 @@ async def test_run_writes_session_metrics_to_db(tmp_path):
     )
 
     mock_session = _AsyncMock()
+    mock_session.add = MagicMock()
+    mock_session.commit = _AsyncMock()
 
     @asynccontextmanager
     async def fake_factory():
@@ -211,7 +222,7 @@ async def test_run_writes_agent_run_and_events(tmp_path):
     """agent.run() should create a run spine with ordered runtime events."""
     config = _make_config(tmp_path)
     agent = HiveAgent(config)
-    agent.db._session_factory = MagicMock()
+    agent.db._session_factory = _session_factory()
 
     inserts: list[tuple[str, dict]] = []
     updates: list[tuple[str, object, dict]] = []
@@ -247,7 +258,7 @@ async def test_run_marks_scheduler_invocation_source(tmp_path):
     """Scheduler-triggered runs must get a separate runtime-context channel marker."""
     config = _make_config(tmp_path)
     agent = HiveAgent(config)
-    agent.db._session_factory = MagicMock()
+    agent.db._session_factory = _session_factory()
 
     captured_runs: list[dict] = []
 

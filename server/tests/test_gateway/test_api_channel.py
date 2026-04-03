@@ -74,6 +74,8 @@ def _build_app(role: str = "pm", user_id: str = "pm_alice") -> tuple[FastAPI, As
     app = FastAPI()
     app.include_router(router)
     session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
     user = {"user_id": user_id, "role": role}
     app.dependency_overrides[get_current_user] = lambda: user
     app.dependency_overrides[get_db_session] = _async_gen(session)

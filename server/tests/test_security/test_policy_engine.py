@@ -136,3 +136,4 @@ def test_opa_policy_engine_starts_server_once(monkeypatch):
     assert decision.allow is False
     assert decision.rule_id == "opa.rule"
     popen.assert_called_once()
+    engine.close()
