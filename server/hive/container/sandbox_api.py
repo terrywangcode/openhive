@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import subprocess
 from datetime import UTC, datetime
@@ -10,9 +11,11 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field
+from starlette.responses import StreamingResponse
 
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus, DevTaskSpec
 from hive.container.dev_task_runtime import SandboxTaskRuntime
+from hive.container.dev_task_workspace import DevTaskWorkspaceManager
 from hive.db.queries import (
     create_dev_task,
     create_dev_task_event,
@@ -105,6 +108,32 @@ class DevTaskArtifactContent(BaseModel):
     metadata: dict[str, object] = Field(default_factory=dict)
 
 
+class DevTaskRuntimeEventInfo(BaseModel):
+    """Typed runtime event envelope for incremental task event consumption."""
+
+    sequence_no: int
+    event_kind: str
+    created_at: datetime
+    payload: dict[str, object] = Field(default_factory=dict)
+
+
+class DevTaskRuntimeEventPage(BaseModel):
+    """Incremental runtime event page."""
+
+    items: list[DevTaskRuntimeEventInfo] = Field(default_factory=list)
+    next_after: int = 0
+
+
+class DevTaskRuntimeStreamChunk(BaseModel):
+    """One SSE event payload chunk."""
+
+    task_id: str
+    sequence_no: int
+    event_kind: str
+    created_at: datetime
+    payload: dict[str, object] = Field(default_factory=dict)
+
+
 router = APIRouter(tags=["sandbox-dev-tasks"], redirect_slashes=False)
 
 
@@ -166,6 +195,15 @@ def _serialize_artifact(row: object) -> DevTaskArtifactInfo:
         size_bytes=int(row.size_bytes),
         summary=str(row.summary) if row.summary is not None else None,
         metadata=dict(row.metadata or {}),
+    )
+
+
+def _serialize_runtime_event(row: object) -> DevTaskRuntimeEventInfo:
+    return DevTaskRuntimeEventInfo(
+        sequence_no=int(row.sequence_no),
+        event_kind=str(row.event_kind),
+        created_at=row.created_at,
+        payload=dict(row.payload or {}),
     )
 
 
@@ -374,6 +412,22 @@ def _apply_patch_to_workspace(*, workspace_path: str, patch_path: str) -> None:
     )
 
 
+def _task_layout_for_task(task: object):
+    return DevTaskWorkspaceManager().resolve_task_layout(str(task.id))
+
+
+def _validate_task_patch_storage(task: object) -> str:
+    layout = _task_layout_for_task(task)
+    patch_path = _task_patch_path(task)
+    if not patch_path:
+        raise HTTPException(status_code=409, detail="Dev task does not have an approvable patch")
+    try:
+        resolved_patch = DevTaskWorkspaceManager().ensure_patch_path_within_artifacts(layout, patch_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return str(resolved_patch)
+
+
 @router.post(
     "/dev-tasks",
     response_model=DevTaskInfo,
@@ -533,6 +587,76 @@ async def read_dev_task_artifact(
     )
 
 
+@router.get("/dev-tasks/{task_id}/runtime-events", response_model=DevTaskRuntimeEventPage)
+async def list_dev_task_runtime_events(
+    task_id: str,
+    after: int = 0,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+    task_runtime: SandboxTaskRuntime = Depends(get_task_runtime),
+) -> DevTaskRuntimeEventPage:
+    """Return incremental runtime events for one task."""
+    task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Dev task not found")
+    await _sync_task_status(
+        task=task,
+        project_scope=project_scope,
+        session=session,
+        task_runtime=task_runtime,
+    )
+    items = await task_runtime.list_runtime_events(task_id, after_sequence=after)
+    serialized = [_serialize_runtime_event(item) for item in items]
+    next_after = serialized[-1].sequence_no if serialized else after
+    return DevTaskRuntimeEventPage(items=serialized, next_after=next_after)
+
+
+@router.get("/dev-tasks/{task_id}/runtime-events/stream")
+async def stream_dev_task_runtime_events(
+    task_id: str,
+    after: int = 0,
+    poll_interval_ms: int = 250,
+    max_polls: int = 20,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+    task_runtime: SandboxTaskRuntime = Depends(get_task_runtime),
+) -> StreamingResponse:
+    """Stream runtime events over Server-Sent Events."""
+    task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Dev task not found")
+    await _sync_task_status(
+        task=task,
+        project_scope=project_scope,
+        session=session,
+        task_runtime=task_runtime,
+    )
+
+    async def _event_stream():
+        current_after = after
+        polls = max(max_polls, 1)
+        interval_seconds = max(poll_interval_ms, 0) / 1000
+        for poll_index in range(polls):
+            items = await task_runtime.list_runtime_events(task_id, after_sequence=current_after)
+            if items:
+                for item in items:
+                    current_after = item.sequence_no
+                    chunk = DevTaskRuntimeStreamChunk(
+                        task_id=task_id,
+                        sequence_no=item.sequence_no,
+                        event_kind=item.event_kind,
+                        created_at=item.created_at,
+                        payload=item.payload,
+                    )
+                    yield f"event: {item.event_kind}\ndata: {chunk.model_dump_json()}\n\n"
+            else:
+                yield f": keep-alive {poll_index}\n\n"
+            if poll_index + 1 < polls and interval_seconds > 0:
+                await asyncio.sleep(interval_seconds)
+
+    return StreamingResponse(_event_stream(), media_type="text/event-stream")
+
+
 @router.post("/dev-tasks/{task_id}/approval", response_model=DevTaskInfo)
 async def apply_dev_task_patch(
     task_id: str,
@@ -547,10 +671,8 @@ async def apply_dev_task_patch(
     if task.status != "awaiting_approval":
         raise HTTPException(status_code=409, detail="Dev task is not awaiting approval")
 
-    patch_path = _task_patch_path(task)
     if request.approved:
-        if not patch_path:
-            raise HTTPException(status_code=409, detail="Dev task does not have an approvable patch")
+        patch_path = _validate_task_patch_storage(task)
         if not task.workspace_path:
             raise HTTPException(status_code=409, detail="Dev task workspace is unavailable")
         try:

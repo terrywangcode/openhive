@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from hive.tracing import span
+
 
 def _utc_now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
@@ -75,28 +77,34 @@ class CommandRunner:
 
     async def start(self, spec: CommandRunSpec) -> CommandRunHandle:
         command = self._normalize_command(spec.command)
-        self._prepare_paths(spec)
-        script = self._build_script(spec, command)
-        process = subprocess.Popen(
-            [self._shell_bin, "-lc", script],
+        async with span(
+            "sandbox.command.start",
             cwd=spec.cwd,
-            start_new_session=True,
-            text=True,
-        )
-        pid = process.pid
-        Path(spec.pid_path).write_text(f"{pid}\n", encoding="utf-8")
-        return CommandRunHandle(
-            run_id=uuid.uuid4().hex,
-            pid=pid,
-            command=command,
-            cwd=spec.cwd,
-            stdout_path=spec.stdout_path,
-            stderr_path=spec.stderr_path,
-            result_path=spec.result_path,
-            pid_path=spec.pid_path,
-            cancel_path=spec.cancel_path,
-            timeout_path=spec.timeout_path,
-        )
+            argv=command,
+            timeout_seconds=spec.timeout_seconds or 0,
+        ):
+            self._prepare_paths(spec)
+            script = self._build_script(spec, command)
+            process = subprocess.Popen(
+                [self._shell_bin, "-lc", script],
+                cwd=spec.cwd,
+                start_new_session=True,
+                text=True,
+            )
+            pid = process.pid
+            Path(spec.pid_path).write_text(f"{pid}\n", encoding="utf-8")
+            return CommandRunHandle(
+                run_id=uuid.uuid4().hex,
+                pid=pid,
+                command=command,
+                cwd=spec.cwd,
+                stdout_path=spec.stdout_path,
+                stderr_path=spec.stderr_path,
+                result_path=spec.result_path,
+                pid_path=spec.pid_path,
+                cancel_path=spec.cancel_path,
+                timeout_path=spec.timeout_path,
+            )
 
     async def snapshot(
         self,
@@ -104,69 +112,71 @@ class CommandRunner:
         *,
         started_at: datetime | None = None,
     ) -> CommandRunSnapshot:
-        pid = self._read_pid(Path(handle.pid_path))
-        result_payload = self._read_result_payload(Path(handle.result_path))
-        now = _utc_now()
-        stdout = Path(handle.stdout_path).read_text(encoding="utf-8") if Path(handle.stdout_path).exists() else ""
-        stderr = Path(handle.stderr_path).read_text(encoding="utf-8") if Path(handle.stderr_path).exists() else ""
-        effective_started_at = started_at or handle.started_at
+        async with span("sandbox.command.snapshot", run_id=handle.run_id, cwd=handle.cwd):
+            pid = self._read_pid(Path(handle.pid_path))
+            result_payload = self._read_result_payload(Path(handle.result_path))
+            now = _utc_now()
+            stdout = Path(handle.stdout_path).read_text(encoding="utf-8") if Path(handle.stdout_path).exists() else ""
+            stderr = Path(handle.stderr_path).read_text(encoding="utf-8") if Path(handle.stderr_path).exists() else ""
+            effective_started_at = started_at or handle.started_at
 
-        if result_payload is not None:
-            exit_code = self._as_int(result_payload.get("exit_code"))
-            timed_out = bool(result_payload.get("timed_out", False))
-            interrupted = bool(result_payload.get("interrupted", False))
-            duration_ms = self._as_int(result_payload.get("duration_ms")) or 0
-            state = self._terminal_state(exit_code=exit_code, timed_out=timed_out, interrupted=interrupted)
+            if result_payload is not None:
+                exit_code = self._as_int(result_payload.get("exit_code"))
+                timed_out = bool(result_payload.get("timed_out", False))
+                interrupted = bool(result_payload.get("interrupted", False))
+                duration_ms = self._as_int(result_payload.get("duration_ms")) or 0
+                state = self._terminal_state(exit_code=exit_code, timed_out=timed_out, interrupted=interrupted)
+                return CommandRunSnapshot(
+                    run_id=handle.run_id,
+                    pid=pid,
+                    exit_code=exit_code,
+                    state=state,
+                    stdout=stdout,
+                    stderr=stderr,
+                    duration_ms=duration_ms,
+                    timed_out=timed_out,
+                    interrupted=interrupted,
+                    started_at=effective_started_at,
+                    updated_at=now,
+                )
+
+            elapsed_ms = max(int((now - effective_started_at).total_seconds() * 1000), 0)
+            is_running = pid is not None and self._pid_exists(pid)
+            if not is_running and elapsed_ms < 2000 and not Path(handle.cancel_path).exists():
+                is_running = True
             return CommandRunSnapshot(
                 run_id=handle.run_id,
                 pid=pid,
-                exit_code=exit_code,
-                state=state,
+                exit_code=None,
+                state="running" if is_running else "failed",
                 stdout=stdout,
                 stderr=stderr,
-                duration_ms=duration_ms,
-                timed_out=timed_out,
-                interrupted=interrupted,
+                duration_ms=elapsed_ms,
+                timed_out=Path(handle.timeout_path).exists(),
+                interrupted=Path(handle.cancel_path).exists(),
                 started_at=effective_started_at,
                 updated_at=now,
             )
 
-        elapsed_ms = max(int((now - effective_started_at).total_seconds() * 1000), 0)
-        is_running = pid is not None and self._pid_exists(pid)
-        if not is_running and elapsed_ms < 2000 and not Path(handle.cancel_path).exists():
-            is_running = True
-        return CommandRunSnapshot(
-            run_id=handle.run_id,
-            pid=pid,
-            exit_code=None,
-            state="running" if is_running else "failed",
-            stdout=stdout,
-            stderr=stderr,
-            duration_ms=elapsed_ms,
-            timed_out=Path(handle.timeout_path).exists(),
-            interrupted=Path(handle.cancel_path).exists(),
-            started_at=effective_started_at,
-            updated_at=now,
-        )
-
     async def cancel(self, handle: CommandRunHandle) -> None:
-        Path(handle.cancel_path).write_text("1\n", encoding="utf-8")
-        candidate_pids = [handle.pid, self._read_pid(Path(handle.pid_path))]
-        for pid in candidate_pids:
-            if pid is None or not self._pid_exists(pid):
-                continue
-            try:
-                os.killpg(os.getpgid(pid), signal.SIGTERM)
-            except (ProcessLookupError, PermissionError):
-                try:
-                    os.kill(pid, signal.SIGTERM)
-                except ProcessLookupError:
+        async with span("sandbox.command.cancel", run_id=handle.run_id, cwd=handle.cwd):
+            Path(handle.cancel_path).write_text("1\n", encoding="utf-8")
+            candidate_pids = [handle.pid, self._read_pid(Path(handle.pid_path))]
+            for pid in candidate_pids:
+                if pid is None or not self._pid_exists(pid):
                     continue
-        if not Path(handle.result_path).exists():
-            Path(handle.result_path).write_text(
-                '{"exit_code":null,"duration_ms":0,"timed_out":false,"interrupted":true}',
-                encoding="utf-8",
-            )
+                try:
+                    os.killpg(os.getpgid(pid), signal.SIGTERM)
+                except (ProcessLookupError, PermissionError):
+                    try:
+                        os.kill(pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        continue
+            if not Path(handle.result_path).exists():
+                Path(handle.result_path).write_text(
+                    '{"exit_code":null,"duration_ms":0,"timed_out":false,"interrupted":true}',
+                    encoding="utf-8",
+                )
 
     @staticmethod
     def _normalize_command(command: list[str]) -> list[str]:

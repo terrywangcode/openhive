@@ -114,6 +114,11 @@ def init_span_collector() -> None:
     _SPAN_COLLECTOR.set([])
 
 
+def has_span_collector() -> bool:
+    """Return True when the current async context is collecting spans."""
+    return _SPAN_COLLECTOR.get() is not None
+
+
 def drain_span_collector() -> list[SpanRecord]:
     """Retrieve and clear the span buffer. Returns empty list if no collector."""
     collector = _SPAN_COLLECTOR.get()

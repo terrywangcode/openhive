@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -9,7 +11,17 @@ from pathlib import Path
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus, DevTaskSpec
 from hive.db.queries import create_sandbox_run, get_sandbox_run, update_sandbox_run
 from hive.sandbox.backends.local import LocalSandboxBackend
-from hive.sandbox.types import ArtifactRef, CommandSpec, SandboxProfile, utc_now
+from hive.sandbox.types import ArtifactRef, CommandSpec, RuntimeEvent, SandboxProfile, utc_now
+from hive.tracing import (
+    clear_run_id,
+    drain_span_collector,
+    flush_spans,
+    get_run_id,
+    has_span_collector,
+    init_span_collector,
+    set_run_id,
+    span,
+)
 
 
 @dataclass(frozen=True)
@@ -32,125 +44,198 @@ class SandboxCommandService:
         self._config = config or SandboxServiceConfig()
 
     async def start_task(self, task_spec: DevTaskSpec) -> BackendStatus:
-        backend = self._backend_for_name(task_spec.backend)
-        command = self._command_for_spec(task_spec)
-        sandbox_task = await backend.create_task(
+        async with self._trace_scope(
+            operation="sandbox.task.start",
+            task_id=task_spec.task_id,
             project_id=task_spec.project_id,
-            profile=SandboxProfile(backend=task_spec.backend, network_mode=task_spec.network_mode),
-            command=command,
-        )
-        async with self._session_factory() as session:
-            await create_sandbox_run(
-                session,
-                task_id=task_spec.task_id,
+            backend=task_spec.backend,
+            network_mode=task_spec.network_mode,
+            target_count=len(task_spec.target_paths),
+        ):
+            backend = self._backend_for_name(task_spec.backend)
+            command = self._command_for_spec(task_spec)
+            sandbox_task = await backend.create_task(
                 project_id=task_spec.project_id,
-                backend=task_spec.backend,
-                backend_run_id=sandbox_task.run_id or task_spec.task_id,
-                status=sandbox_task.status,
-                workspace_path=sandbox_task.workspace_path,
-                scratch_path=sandbox_task.scratch_path,
-                artifact_root=sandbox_task.artifact_root,
-                log_root=sandbox_task.log_root,
-                execution_class="sandbox_local",
-                pid=sandbox_task.pid,
-                command_argv=command.command,
-                result_path=self._layout_result_path(task_spec.task_id),
-                pid_path=self._layout_pid_path(task_spec.task_id),
-                cancel_path=self._layout_cancel_path(task_spec.task_id),
-                last_heartbeat=sandbox_task.updated_at,
-                started_at=sandbox_task.created_at,
+                profile=SandboxProfile(backend=task_spec.backend, network_mode=task_spec.network_mode),
+                command=command,
             )
-            await session.commit()
-        return self._status_from_task(task_spec.task_id, task_spec.backend, sandbox_task)
+            async with self._session_factory() as session:
+                await create_sandbox_run(
+                    session,
+                    task_id=task_spec.task_id,
+                    project_id=task_spec.project_id,
+                    backend=task_spec.backend,
+                    backend_run_id=sandbox_task.run_id or task_spec.task_id,
+                    status=sandbox_task.status,
+                    workspace_path=sandbox_task.workspace_path,
+                    scratch_path=sandbox_task.scratch_path,
+                    artifact_root=sandbox_task.artifact_root,
+                    log_root=sandbox_task.log_root,
+                    execution_class="sandbox_local",
+                    pid=sandbox_task.pid,
+                    command_argv=command.command,
+                    result_path=self._layout_result_path(task_spec.task_id),
+                    pid_path=self._layout_pid_path(task_spec.task_id),
+                    cancel_path=self._layout_cancel_path(task_spec.task_id),
+                    last_heartbeat=sandbox_task.updated_at,
+                    started_at=sandbox_task.created_at,
+                )
+                await session.commit()
+            return self._status_from_task(task_spec.task_id, task_spec.backend, sandbox_task)
 
     async def poll_task(self, task_id: str) -> BackendStatus | None:
-        async with self._session_factory() as session:
-            row = await get_sandbox_run(session, task_id=task_id)
-            if row is None:
-                return None
-            backend = self._backend_for_name(str(row.backend))
-            sandbox_task = await backend.get_task(task_id)
-            effective_state = sandbox_task.status
-            if effective_state == "running" and row.last_heartbeat is not None:
-                cutoff = utc_now() - timedelta(seconds=self._config.stale_after_seconds)
-                if row.last_heartbeat < cutoff:
-                    effective_state = "stale"
-            await update_sandbox_run(
-                session,
-                row,
-                status=effective_state,
-                pid=sandbox_task.pid,
-                last_heartbeat=sandbox_task.updated_at,
-                finished_at=(
-                    sandbox_task.updated_at
-                    if effective_state in {"completed", "failed", "cancelled"}
-                    else None
-                ),
-            )
-            await session.commit()
-            return BackendStatus(
-                task_id=task_id,
-                backend=str(row.backend),
-                state=effective_state,
-                summary=sandbox_task.summary,
-                error=sandbox_task.error,
-                updated_at=sandbox_task.updated_at,
-            )
+        async with self._trace_scope(operation="sandbox.task.poll", task_id=task_id):
+            async with self._session_factory() as session:
+                row = await get_sandbox_run(session, task_id=task_id)
+                if row is None:
+                    return None
+                backend = self._backend_for_name(str(row.backend))
+                sandbox_task = await backend.get_task(task_id)
+                effective_state = sandbox_task.status
+                if effective_state == "running" and row.last_heartbeat is not None:
+                    cutoff = utc_now() - timedelta(seconds=self._config.stale_after_seconds)
+                    if row.last_heartbeat < cutoff:
+                        effective_state = "stale"
+                await update_sandbox_run(
+                    session,
+                    row,
+                    status=effective_state,
+                    pid=sandbox_task.pid,
+                    last_heartbeat=sandbox_task.updated_at,
+                    finished_at=(
+                        sandbox_task.updated_at
+                        if effective_state in {"completed", "failed", "cancelled"}
+                        else None
+                    ),
+                )
+                await session.commit()
+                return BackendStatus(
+                    task_id=task_id,
+                    backend=str(row.backend),
+                    state=effective_state,
+                    summary=sandbox_task.summary,
+                    error=sandbox_task.error,
+                    updated_at=sandbox_task.updated_at,
+                )
 
     async def collect_artifacts(self, task_id: str) -> list[BackendArtifact]:
-        async with self._session_factory() as session:
-            row = await get_sandbox_run(session, task_id=task_id)
-            if row is None:
-                return []
-            backend = self._backend_for_name(str(row.backend))
-            artifacts = await backend.list_artifacts(task_id)
-            return [
-                BackendArtifact(
-                    task_id=item.task_id,
-                    kind=item.kind,
-                    path=item.path,
-                    summary=item.summary or "",
-                    metadata=item.metadata,
-                )
-                for item in artifacts
-            ]
+        async with self._trace_scope(operation="sandbox.task.collect_artifacts", task_id=task_id):
+            async with self._session_factory() as session:
+                row = await get_sandbox_run(session, task_id=task_id)
+                if row is None:
+                    return []
+                backend = self._backend_for_name(str(row.backend))
+                artifacts = await backend.list_artifacts(task_id)
+                return [
+                    BackendArtifact(
+                        task_id=item.task_id,
+                        kind=item.kind,
+                        path=item.path,
+                        summary=item.summary or "",
+                        metadata=item.metadata,
+                    )
+                    for item in artifacts
+                ]
 
     async def list_artifacts(self, task_id: str) -> list[ArtifactRef]:
-        async with self._session_factory() as session:
-            row = await get_sandbox_run(session, task_id=task_id)
-            if row is None:
-                return []
-            backend = self._backend_for_name(str(row.backend))
-            return await backend.list_artifacts(task_id)
+        async with self._trace_scope(operation="sandbox.task.list_artifacts", task_id=task_id):
+            async with self._session_factory() as session:
+                row = await get_sandbox_run(session, task_id=task_id)
+                if row is None:
+                    return []
+                backend = self._backend_for_name(str(row.backend))
+                return await backend.list_artifacts(task_id)
 
     async def read_artifact(self, task_id: str, artifact_id: str) -> bytes:
-        async with self._session_factory() as session:
-            row = await get_sandbox_run(session, task_id=task_id)
-            if row is None:
-                raise FileNotFoundError(f"Sandbox task {task_id!r} not found.")
-            backend = self._backend_for_name(str(row.backend))
-            artifacts = await backend.list_artifacts(task_id)
-            if not any(item.artifact_id == artifact_id for item in artifacts):
-                raise FileNotFoundError(f"Artifact {artifact_id!r} not found for task {task_id!r}.")
-            return await backend.read_artifact(artifact_id)
+        async with self._trace_scope(
+            operation="sandbox.task.read_artifact",
+            task_id=task_id,
+            artifact_id=artifact_id,
+        ):
+            async with self._session_factory() as session:
+                row = await get_sandbox_run(session, task_id=task_id)
+                if row is None:
+                    raise FileNotFoundError(f"Sandbox task {task_id!r} not found.")
+                backend = self._backend_for_name(str(row.backend))
+                artifacts = await backend.list_artifacts(task_id)
+                if not any(item.artifact_id == artifact_id for item in artifacts):
+                    raise FileNotFoundError(f"Artifact {artifact_id!r} not found for task {task_id!r}.")
+                return await backend.read_artifact(artifact_id)
+
+    async def list_runtime_events(self, task_id: str, *, after_sequence: int = 0) -> list[RuntimeEvent]:
+        async with self._trace_scope(
+            operation="sandbox.task.list_runtime_events",
+            task_id=task_id,
+            after_sequence=after_sequence,
+        ):
+            async with self._session_factory() as session:
+                row = await get_sandbox_run(session, task_id=task_id)
+                if row is None:
+                    return []
+                backend = self._backend_for_name(str(row.backend))
+                task = await backend.get_task(task_id)
+                artifacts = await backend.list_artifacts(task_id)
+                events = self._build_runtime_events(row=row, task=task, artifacts=artifacts)
+                return [event for event in events if event.sequence_no > after_sequence]
 
     async def cancel_task(self, task_id: str) -> None:
-        async with self._session_factory() as session:
-            row = await get_sandbox_run(session, task_id=task_id)
-            if row is None:
-                return
-            backend = self._backend_for_name(str(row.backend))
-            await backend.cancel_task(task_id)
-            await update_sandbox_run(session, row, status="cancelled", finished_at=utc_now())
-            await session.commit()
+        async with self._trace_scope(operation="sandbox.task.cancel", task_id=task_id):
+            async with self._session_factory() as session:
+                row = await get_sandbox_run(session, task_id=task_id)
+                if row is None:
+                    return
+                backend = self._backend_for_name(str(row.backend))
+                await backend.cancel_task(task_id)
+                await update_sandbox_run(session, row, status="cancelled", finished_at=utc_now())
+                await session.commit()
 
     async def refresh_heartbeat(self, task_id: str) -> None:
-        async with self._session_factory() as session:
-            row = await get_sandbox_run(session, task_id=task_id)
-            if row is None:
-                return
-            await update_sandbox_run(session, row, last_heartbeat=utc_now())
-            await session.commit()
+        async with self._trace_scope(operation="sandbox.task.heartbeat", task_id=task_id):
+            async with self._session_factory() as session:
+                row = await get_sandbox_run(session, task_id=task_id)
+                if row is None:
+                    return
+                await update_sandbox_run(session, row, last_heartbeat=utc_now())
+                await session.commit()
+
+    @asynccontextmanager
+    async def _trace_scope(
+        self,
+        *,
+        operation: str,
+        task_id: str,
+        project_id: str = "",
+        **attrs: object,
+    ) -> AsyncIterator[None]:
+        started_collector = False
+        started_run_context = False
+        if not has_span_collector():
+            init_span_collector()
+            started_collector = True
+        if not get_run_id():
+            set_run_id(task_id)
+            started_run_context = True
+        effective_project_id = project_id
+        if not effective_project_id:
+            async with self._session_factory() as session:
+                row = await get_sandbox_run(session, task_id=task_id)
+                if row is not None:
+                    effective_project_id = str(row.project_id)
+        try:
+            async with span(
+                operation,
+                project_id=effective_project_id,
+                agent_id=f"sandbox:{task_id}",
+                task_id=task_id,
+                **attrs,
+            ):
+                yield
+        finally:
+            if started_collector:
+                collected = drain_span_collector()
+                await flush_spans(collected, self._session_factory)
+            if started_run_context:
+                clear_run_id()
 
     def _backend_for_name(self, backend_name: str) -> LocalSandboxBackend:
         backend = self._backends.get(backend_name)
@@ -205,3 +290,92 @@ class SandboxCommandService:
     @staticmethod
     def _layout_cancel_path(task_id: str) -> str:
         return f"/sandbox/tasks/{task_id}/logs/command.cancelled"
+
+    @staticmethod
+    def _build_runtime_events(*, row, task, artifacts: list[ArtifactRef]) -> list[RuntimeEvent]:
+        created_at = task.created_at
+        updated_at = task.updated_at
+        events: list[RuntimeEvent] = [
+            RuntimeEvent(
+                sequence_no=10,
+                event_kind="lifecycle",
+                created_at=created_at,
+                payload={
+                    "status": str(row.status),
+                    "backend": str(row.backend),
+                    "summary": task.summary,
+                    "error": task.error,
+                },
+            )
+        ]
+
+        stdout_path = Path(str(row.log_root or "")) / "command.stdout.log"
+        stderr_path = Path(str(row.log_root or "")) / "command.stderr.log"
+        events.extend(
+            SandboxCommandService._log_events_for_file(
+                path=stdout_path,
+                start_sequence=1000,
+                event_kind="stdout",
+                created_at=updated_at,
+            )
+        )
+        events.extend(
+            SandboxCommandService._log_events_for_file(
+                path=stderr_path,
+                start_sequence=2000,
+                event_kind="stderr",
+                created_at=updated_at,
+            )
+        )
+        for index, artifact in enumerate(artifacts, start=1):
+            events.append(
+                RuntimeEvent(
+                    sequence_no=3000 + index,
+                    event_kind="artifact_ready",
+                    created_at=updated_at,
+                    payload={
+                        "artifact_id": artifact.artifact_id,
+                        "kind": artifact.kind,
+                        "path": artifact.path,
+                        "size_bytes": artifact.size_bytes,
+                        "summary": artifact.summary,
+                    },
+                )
+            )
+        if str(row.status) in {"completed", "failed", "cancelled", "stale"}:
+            events.append(
+                RuntimeEvent(
+                    sequence_no=4000,
+                    event_kind="lifecycle",
+                    created_at=updated_at,
+                    payload={
+                        "status": str(row.status),
+                        "backend": str(row.backend),
+                        "summary": task.summary,
+                        "error": task.error,
+                        "terminal": True,
+                    },
+                )
+            )
+        return events
+
+    @staticmethod
+    def _log_events_for_file(
+        *,
+        path: Path,
+        start_sequence: int,
+        event_kind: str,
+        created_at,
+    ) -> list[RuntimeEvent]:
+        if not path.exists():
+            return []
+        lines = path.read_text(encoding="utf-8").splitlines()
+        return [
+            RuntimeEvent(
+                sequence_no=start_sequence + index,
+                event_kind=event_kind,
+                created_at=created_at,
+                payload={"line": line, "line_no": index},
+            )
+            for index, line in enumerate(lines, start=1)
+        ]

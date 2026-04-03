@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus
 from hive.container.sandbox_api import create_app
-from hive.sandbox.types import ArtifactRef
+from hive.sandbox.types import ArtifactRef, RuntimeEvent
 
 
 def _async_context_session(session: AsyncMock):
@@ -64,6 +64,7 @@ def _client(session: AsyncMock, task_runtime: AsyncMock | None = None) -> TestCl
         runtime.collect_artifacts = AsyncMock(return_value=[])
         runtime.list_artifacts = AsyncMock(return_value=[])
         runtime.read_artifact = AsyncMock(return_value=b"")
+        runtime.list_runtime_events = AsyncMock(return_value=[])
     return TestClient(create_app(session_factory=_async_context_session(session), task_runtime=runtime))
 
 
@@ -387,6 +388,27 @@ def test_apply_dev_task_patch_rejects_without_applying():
     apply_patch.assert_not_called()
 
 
+def test_apply_dev_task_patch_rejects_patch_outside_artifact_storage():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(
+        status="awaiting_approval",
+        workspace_path="/workspace/project",
+        patch_manifest={"patch_path": "/tmp/outside.patch"},
+    )
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session)
+        resp = client.post(
+            "/dev-tasks/task_1/approval",
+            headers={"X-Project-Id": "proj_1"},
+            json={"approved": True, "approved_by": "keeper:proj_1"},
+        )
+
+    assert resp.status_code == 409
+    assert "outside the task artifact storage" in resp.json()["detail"]
+
+
 def test_list_dev_task_artifacts_returns_first_class_resources():
     session = AsyncMock()
     session.commit = AsyncMock()
@@ -494,6 +516,104 @@ def test_read_dev_task_artifact_rejects_unknown_artifact():
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "Artifact not found"
+
+
+def test_list_dev_task_runtime_events_returns_incremental_event_page():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(status="running")
+    task_runtime = AsyncMock()
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+    task_runtime.list_artifacts = AsyncMock(return_value=[])
+    task_runtime.read_artifact = AsyncMock(return_value=b"")
+    task_runtime.list_runtime_events = AsyncMock(
+        return_value=[
+            RuntimeEvent(
+                sequence_no=10,
+                event_kind="lifecycle",
+                created_at=datetime(2026, 4, 2, 10, 0, 1),
+                payload={"status": "running", "backend": "codex"},
+            ),
+            RuntimeEvent(
+                sequence_no=1001,
+                event_kind="stdout",
+                created_at=datetime(2026, 4, 2, 10, 0, 2),
+                payload={"line": "step 1", "line_no": 1},
+            ),
+            RuntimeEvent(
+                sequence_no=3001,
+                event_kind="artifact_ready",
+                created_at=datetime(2026, 4, 2, 10, 0, 3),
+                payload={"artifact_id": "/sandbox/tasks/task_1/artifacts/summary.txt", "kind": "summary"},
+            ),
+        ]
+    )
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get("/dev-tasks/task_1/runtime-events", headers={"X-Project-Id": "proj_1"}, params={"after": 9})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert [item["event_kind"] for item in body["items"]] == ["lifecycle", "stdout", "artifact_ready"]
+    assert body["next_after"] == 3001
+    task_runtime.list_runtime_events.assert_awaited_once_with("task_1", after_sequence=9)
+
+
+def test_stream_dev_task_runtime_events_emits_sse_chunks():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(status="running")
+    task_runtime = AsyncMock()
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+    task_runtime.list_artifacts = AsyncMock(return_value=[])
+    task_runtime.read_artifact = AsyncMock(return_value=b"")
+    task_runtime.list_runtime_events = AsyncMock(
+        side_effect=[
+            [
+                RuntimeEvent(
+                    sequence_no=10,
+                    event_kind="lifecycle",
+                    created_at=datetime(2026, 4, 2, 10, 0, 1),
+                    payload={"status": "running"},
+                )
+            ],
+            [
+                RuntimeEvent(
+                    sequence_no=1001,
+                    event_kind="stdout",
+                    created_at=datetime(2026, 4, 2, 10, 0, 2),
+                    payload={"line": "step 1", "line_no": 1},
+                )
+            ],
+        ]
+    )
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        with client.stream(
+            "GET",
+            "/dev-tasks/task_1/runtime-events/stream",
+            headers={"X-Project-Id": "proj_1"},
+            params={"after": 0, "poll_interval_ms": 0, "max_polls": 2},
+        ) as resp:
+            body = "".join(resp.iter_text())
+
+    assert resp.status_code == 200
+    assert "event: lifecycle" in body
+    assert "event: stdout" in body
+    assert '"sequence_no":10' in body
+    assert '"sequence_no":1001' in body
+    assert task_runtime.list_runtime_events.await_args_list[0].kwargs == {"after_sequence": 0}
+    assert task_runtime.list_runtime_events.await_args_list[1].kwargs == {"after_sequence": 10}
 
 
 def test_apply_dev_task_patch_prevents_double_apply():

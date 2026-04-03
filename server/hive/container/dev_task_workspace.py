@@ -60,6 +60,11 @@ class DevTaskWorkspaceManager:
                     "backend": task_spec.backend,
                     "task_type": task_spec.task_type,
                     "network_mode": task_spec.network_mode,
+                    "workspace_root": str(layout.root),
+                    "repo_path": str(layout.repo),
+                    "scratch_path": str(layout.scratch),
+                    "artifact_root": str(layout.artifacts),
+                    "log_root": str(layout.logs),
                     "target_paths": task_spec.target_paths,
                     "acceptance_criteria": task_spec.acceptance_criteria,
                     "prepared_at": _utc_now().isoformat(),
@@ -74,14 +79,11 @@ class DevTaskWorkspaceManager:
         return layout
 
     def resolve_layout(self, task_spec: DevTaskSpec) -> DevTaskWorkspaceLayout:
-        root: Path
+        root = (self._tasks_root / task_spec.task_id).resolve()
         if task_spec.workspace_path:
-            repo_path = Path(task_spec.workspace_path)
-            root = repo_path.parent if repo_path.name == "repo" else repo_path
+            repo = Path(task_spec.workspace_path).resolve()
         else:
-            root = self._tasks_root / task_spec.task_id
-        root = root.resolve()
-        repo = (root / "repo").resolve()
+            repo = (root / "repo").resolve()
         return DevTaskWorkspaceLayout(
             task_id=task_spec.task_id,
             root=root,
@@ -137,6 +139,19 @@ class DevTaskWorkspaceManager:
             resolved = (layout.repo / item).resolve()
             if resolved != layout.repo and layout.repo not in resolved.parents:
                 raise ValueError(f"Target path {item!r} resolves outside the task repo workspace.")
+
+    def ensure_patch_path_within_artifacts(self, layout: DevTaskWorkspaceLayout, patch_path: str) -> Path:
+        resolved = Path(patch_path).resolve()
+        if resolved != layout.artifacts and layout.artifacts not in resolved.parents:
+            raise ValueError(f"Patch path {patch_path!r} resolves outside the task artifact storage.")
+        return resolved
+
+    def ensure_workspace_is_not_task_storage(self, layout: DevTaskWorkspaceLayout) -> None:
+        task_storage_roots = {layout.root, layout.artifacts, layout.logs, layout.scratch}
+        if layout.repo in task_storage_roots:
+            raise ValueError("Task workspace repo path must not alias task-local storage roots.")
+        if any(root in layout.repo.parents for root in (layout.artifacts, layout.logs, layout.scratch)):
+            raise ValueError("Task workspace repo path must not live under artifact, log, or scratch storage.")
 
     def write_manifest(self, layout: DevTaskWorkspaceLayout, artifacts: list[Any]) -> None:
         payload = [

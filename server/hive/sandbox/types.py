@@ -9,6 +9,7 @@ from typing import Literal
 ArtifactKind = Literal["patch", "changed_files", "command_log", "test_summary", "summary"]
 SandboxTaskState = Literal["queued", "running", "completed", "failed", "cancelled", "stale"]
 ExecutionClass = Literal["sandbox_local", "sandbox_readonly", "sandbox_networked"]
+RuntimeEventKind = Literal["lifecycle", "stdout", "stderr", "artifact_ready"]
 
 
 def utc_now() -> datetime:
@@ -80,3 +81,13 @@ class ArtifactRef:
     size_bytes: int
     summary: str | None = None
     metadata: dict[str, object] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class RuntimeEvent:
+    """Incremental runtime event for task lifecycle, logs, or artifacts."""
+
+    sequence_no: int
+    event_kind: RuntimeEventKind
+    created_at: datetime
+    payload: dict[str, object] = field(default_factory=dict)

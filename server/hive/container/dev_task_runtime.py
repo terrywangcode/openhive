@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus, DevTaskSpec
 from hive.sandbox.service import SandboxCommandService
-from hive.sandbox.types import ArtifactRef
+from hive.sandbox.types import ArtifactRef, RuntimeEvent
 
 
 class SandboxTaskRuntime:
@@ -30,3 +30,6 @@ class SandboxTaskRuntime:
 
     async def read_artifact(self, task_id: str, artifact_id: str) -> bytes:
         return await self._service.read_artifact(task_id, artifact_id)
+
+    async def list_runtime_events(self, task_id: str, *, after_sequence: int = 0) -> list[RuntimeEvent]:
+        return await self._service.list_runtime_events(task_id, after_sequence=after_sequence)

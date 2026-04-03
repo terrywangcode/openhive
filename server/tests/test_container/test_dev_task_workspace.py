@@ -36,6 +36,7 @@ def test_prepare_creates_workspace_layout(tmp_path: Path) -> None:
     assert layout.repo.exists()
     assert layout.artifacts.exists()
     assert layout.logs.exists()
+    assert layout.scratch.exists()
     assert layout.meta_file.exists()
 
 
@@ -87,3 +88,26 @@ def test_cleanup_expired_removes_old_task_dirs(tmp_path: Path) -> None:
     assert old_dir in removed
     assert not old_dir.exists()
     assert recent_dir.exists()
+
+
+def test_prepare_with_external_workspace_keeps_task_storage_local(tmp_path: Path) -> None:
+    manager = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks")
+    persistent_repo = tmp_path / "persistent" / "repo"
+
+    layout = manager.prepare(_task_spec(workspace_path=str(persistent_repo)))
+
+    assert layout.root == (tmp_path / "tasks" / "task_1").resolve()
+    assert layout.repo == persistent_repo.resolve()
+    assert layout.artifacts.parent == layout.root
+    assert layout.logs.parent == layout.root
+    assert layout.scratch.parent == layout.root
+
+
+def test_ensure_patch_path_within_artifacts_rejects_external_patch(tmp_path: Path) -> None:
+    manager = DevTaskWorkspaceManager(tasks_root=tmp_path)
+    layout = manager.prepare(_task_spec())
+    external_patch = tmp_path / "outside.patch"
+    external_patch.write_text("diff --git a/a b/a\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="outside the task artifact storage"):
+        manager.ensure_patch_path_within_artifacts(layout, str(external_patch))

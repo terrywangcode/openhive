@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from hive.runtime.command_runner import CommandRunner, CommandRunSpec
+from hive.tracing import drain_span_collector, init_span_collector, set_run_id, set_trace_id
 
 
 @pytest.mark.asyncio
@@ -66,3 +67,40 @@ async def test_command_runner_cancel_marks_interrupted(tmp_path: Path):
 
     assert snapshot.state == "cancelled"
     assert snapshot.interrupted is True
+
+
+@pytest.mark.asyncio
+async def test_command_runner_emits_spans_when_collector_is_active(tmp_path: Path):
+    init_span_collector()
+    set_trace_id("trace_sandbox_command")
+    set_run_id("task_123")
+
+    runner = CommandRunner()
+    handle = await runner.start(
+        CommandRunSpec(
+            command=["/bin/sh", "-lc", "echo traced"],
+            cwd=str(tmp_path),
+            stdout_path=str(tmp_path / "stdout.log"),
+            stderr_path=str(tmp_path / "stderr.log"),
+            result_path=str(tmp_path / "result.json"),
+            pid_path=str(tmp_path / "pid"),
+            cancel_path=str(tmp_path / "cancel"),
+            timeout_path=str(tmp_path / "timeout"),
+        )
+    )
+
+    for _ in range(50):
+        snapshot = await runner.snapshot(handle)
+        if snapshot.state != "running":
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise AssertionError("CommandRunner never reached a terminal state.")
+
+    spans = drain_span_collector()
+    operations = [item.operation for item in spans]
+
+    assert "sandbox.command.start" in operations
+    assert "sandbox.command.snapshot" in operations
+    assert all(item.trace_id == "trace_sandbox_command" for item in spans)
+    assert all(item.run_id == "task_123" for item in spans)
