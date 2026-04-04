@@ -37,6 +37,7 @@ from hive.db.models import (
     ProjectPmBinding,
     SandboxRun,
     TokenUsageRollup,
+    ToolArtifact,
 )
 
 logger = structlog.get_logger("hive.db.queries")
@@ -935,6 +936,95 @@ class AgentRunWithUsage:
     error_message: str | None
     started_at: datetime
     finished_at: datetime | None
+
+
+@dataclass
+class ToolArtifactRecord:
+    """Stored oversized tool or skill output linked to one run."""
+
+    id: str
+    run_id: str
+    trace_id: str
+    project_id: str
+    agent_id: str
+    tool_use_id: str | None
+    tool_name: str
+    execution_context: str
+    execution_name: str
+    artifact_class: str
+    summary_text: str
+    raw_size_chars: int
+    content_sha256: str
+    metadata: dict[str, object]
+    created_at: datetime
+    full_content: str | None = None
+
+
+def _to_tool_artifact_record(row: ToolArtifact, *, include_content: bool) -> ToolArtifactRecord:
+    return ToolArtifactRecord(
+        id=row.id,
+        run_id=row.run_id,
+        trace_id=row.trace_id,
+        project_id=row.project_id,
+        agent_id=row.agent_id,
+        tool_use_id=row.tool_use_id,
+        tool_name=row.tool_name,
+        execution_context=row.execution_context,
+        execution_name=row.execution_name,
+        artifact_class=row.artifact_class,
+        summary_text=row.summary_text,
+        raw_size_chars=int(row.raw_size_chars),
+        content_sha256=row.content_sha256,
+        metadata=dict(row.extra or {}),
+        created_at=row.created_at,
+        full_content=row.full_content if include_content else None,
+    )
+
+
+async def list_tool_artifacts(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    run_id: str,
+    execution_context: str | None = None,
+    tool_use_id: str | None = None,
+) -> list[ToolArtifactRecord]:
+    """Return stored tool artifacts for one run, oldest first."""
+    stmt = (
+        select(ToolArtifact)
+        .where(
+            ToolArtifact.project_id == project_id,
+            ToolArtifact.run_id == run_id,
+        )
+        .order_by(ToolArtifact.created_at.asc(), ToolArtifact.id.asc())
+    )
+    if execution_context is not None:
+        stmt = stmt.where(ToolArtifact.execution_context == execution_context)
+    if tool_use_id is not None:
+        stmt = stmt.where(ToolArtifact.tool_use_id == tool_use_id)
+
+    result = await session.execute(stmt)
+    return [_to_tool_artifact_record(row, include_content=False) for row in result.scalars().all()]
+
+
+async def get_tool_artifact(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    run_id: str,
+    artifact_id: str,
+) -> ToolArtifactRecord | None:
+    """Return one stored artifact for a run."""
+    stmt = select(ToolArtifact).where(
+        ToolArtifact.project_id == project_id,
+        ToolArtifact.run_id == run_id,
+        ToolArtifact.id == artifact_id,
+    )
+    result = await session.execute(stmt)
+    row = result.scalars().first()
+    if row is None:
+        return None
+    return _to_tool_artifact_record(row, include_content=True)
 
 
 async def _increment_token_usage_rollup(

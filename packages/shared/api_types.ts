@@ -500,6 +500,43 @@ export interface TokenUsageScopeRow {
   estimated_cost_usd?: number | null;
 }
 
+export interface ToolArtifactDetail {
+  artifact_id: string;
+  run_id: string;
+  trace_id?: string | null;
+  project_id: string;
+  agent_id: string;
+  tool_use_id?: string | null;
+  tool_name: string;
+  execution_context: "tool" | "skill";
+  execution_name: string;
+  artifact_class: string;
+  summary_text: string;
+  raw_size_chars: number;
+  content_sha256: string;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+  full_content: string;
+}
+
+export interface ToolArtifactListItem {
+  artifact_id: string;
+  run_id: string;
+  trace_id?: string | null;
+  project_id: string;
+  agent_id: string;
+  tool_use_id?: string | null;
+  tool_name: string;
+  execution_context: "tool" | "skill";
+  execution_name: string;
+  artifact_class: string;
+  summary_text: string;
+  raw_size_chars: number;
+  content_sha256: string;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+}
+
 export interface TraceDetail {
   trace_id: string;
   project_id: string;

@@ -188,7 +188,7 @@ def test_sandbox_run_model_has_persisted_runtime_fields():
 
 def test_agent_run_models_have_execution_spine_fields():
     """agent_runs / agent_run_events must exist as the runtime execution spine."""
-    from hive.db.models import AgentRun, AgentRunEvent, ExecutionSpan, LlmUsage, TokenUsageRollup
+    from hive.db.models import AgentRun, AgentRunEvent, ExecutionSpan, LlmUsage, TokenUsageRollup, ToolArtifact
 
     for name in [
         "trace_id",
@@ -227,4 +227,24 @@ def test_agent_run_models_have_execution_spine_fields():
     ]:
         assert _col(TokenUsageRollup, name) is not None, (
             f"TokenUsageRollup is missing required field {name!r}."
+        )
+
+    for name in [
+        "run_id",
+        "trace_id",
+        "project_id",
+        "agent_id",
+        "tool_use_id",
+        "tool_name",
+        "execution_context",
+        "execution_name",
+        "artifact_class",
+        "summary_text",
+        "full_content",
+        "raw_size_chars",
+        "content_sha256",
+        "metadata",
+    ]:
+        assert _col(ToolArtifact, name) is not None, (
+            f"ToolArtifact is missing required field {name!r}."
         )

@@ -228,10 +228,7 @@ class ToolRegistry:
                 content=output,
                 artifact_class=classify_tool_artifact(call.name, output),
                 raw_size_chars=len(output),
-                metadata={
-                    "concurrency_safe": tool_is_concurrency_safe(tool, call.arguments),
-                    "interrupt_behavior": tool_interrupt_behavior(tool),
-                },
+                metadata=self._build_execution_metadata(call=call, tool=tool),
             )
             self._emit_progress(
                 ToolProgressEvent(
@@ -262,6 +259,21 @@ class ToolRegistry:
             stage=event.stage,
             message=event.message,
         )
+
+    def _build_execution_metadata(self, *, call: ToolCall, tool: Tool | None) -> dict[str, str | int | float | bool]:
+        metadata: dict[str, str | int | float | bool] = {
+            "concurrency_safe": tool_is_concurrency_safe(tool, call.arguments) if tool is not None else False,
+            "interrupt_behavior": tool_interrupt_behavior(tool) if tool is not None else "block",
+        }
+        if call.name == "run_skill":
+            skill_name = str(call.arguments.get("skill_name") or "run_skill")
+            metadata["execution_context"] = "skill"
+            metadata["execution_name"] = skill_name
+            metadata["skill_name"] = skill_name
+        else:
+            metadata["execution_context"] = "tool"
+            metadata["execution_name"] = call.name
+        return metadata
 
     async def _before_tool_call(self, call: ToolCall) -> str | None:
         """Pre-execution hook. Returns a rejection reason string, or None to proceed."""
@@ -342,4 +354,5 @@ class ToolRegistry:
             is_error=True,
             artifact_class=ToolArtifactClass.ERROR,
             raw_size_chars=len(content),
+            metadata=self._build_execution_metadata(call=call, tool=self._tools.get(call.name)),
         )

@@ -471,6 +471,32 @@ class AgentRunDetail(AgentRunListItem):
     spans: list[SpanDetail]
 
 
+class ToolArtifactListItem(BaseModel):
+    """Stored oversized tool or skill output linked to one agent run."""
+
+    artifact_id: str
+    run_id: str
+    trace_id: str | None = None
+    project_id: str
+    agent_id: str
+    tool_use_id: str | None = None
+    tool_name: str
+    execution_context: Literal["tool", "skill"]
+    execution_name: str
+    artifact_class: str
+    summary_text: str
+    raw_size_chars: int
+    content_sha256: str
+    metadata: dict = Field(default_factory=dict)
+    created_at: datetime
+
+
+class ToolArtifactDetail(ToolArtifactListItem):
+    """Full persisted content for one oversized tool or skill output."""
+
+    full_content: str
+
+
 # ============================================================================
 # Sandbox Runtime Event Types
 # ============================================================================

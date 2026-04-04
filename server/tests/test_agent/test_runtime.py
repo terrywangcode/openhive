@@ -374,6 +374,83 @@ async def test_runtime_microcompacts_large_tool_output_before_next_llm_call(tmp_
     assert "/tmp/result.txt" in tool_msg["content"]
 
 
+@pytest.mark.asyncio
+async def test_runtime_persists_oversized_tool_artifact_and_records_events(tmp_path):
+    """Compacted tool outputs should keep a stable persisted artifact reference."""
+    from hive.agent.providers.base import ToolCall
+    from hive.agent.tools.orchestration import ToolArtifactClass, ToolExecutionEnvelope
+    from hive.agent.tools.registry import ToolRegistry
+
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    agent.db._session_factory = _session_factory()
+
+    registry_mock = MagicMock(spec=ToolRegistry)
+    registry_mock.schemas.return_value = []
+    registry_mock.execute_envelopes = AsyncMock(
+        return_value=[
+            ToolExecutionEnvelope(
+                tool_use_id="call_1",
+                tool_name="run_skill",
+                content="\n".join(["/tmp/skill-output.json"] + [f"line {idx}" for idx in range(100)]),
+                artifact_class=ToolArtifactClass.TEXT_BLOB,
+                raw_size_chars=2400,
+                metadata={
+                    "execution_context": "skill",
+                    "execution_name": "intent-classifier",
+                    "skill_name": "intent-classifier",
+                    "concurrency_safe": False,
+                    "interrupt_behavior": "block",
+                },
+            )
+        ]
+    )
+    agent.tools = registry_mock
+
+    inserts: list[tuple[str, dict]] = []
+
+    async def fake_insert(table: str, **kwargs):
+        inserts.append((table, kwargs))
+        return kwargs
+
+    agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.update_one = AsyncMock()  # type: ignore[method-assign]
+
+    all_messages: list[list] = []
+    call_count = 0
+
+    async def mock_chat(messages, tools=None):
+        nonlocal call_count
+        all_messages.append(list(messages))
+        call_count += 1
+        if call_count == 1:
+            return _llm_response(
+                "",
+                tool_calls=[ToolCall(id="call_1", name="run_skill", arguments={"skill_name": "intent-classifier"})],
+            )
+        return _llm_response("done")
+
+    with patch.object(agent.llm, "chat", new=mock_chat):
+        await agent.run("classify the message")
+
+    artifact_rows = [kwargs for table, kwargs in inserts if table == "tool_artifacts"]
+    assert len(artifact_rows) == 1
+    assert artifact_rows[0]["tool_name"] == "run_skill"
+    assert artifact_rows[0]["execution_context"] == "skill"
+    assert artifact_rows[0]["execution_name"] == "intent-classifier"
+    assert artifact_rows[0]["full_content"].startswith("/tmp/skill-output.json")
+
+    event_rows = [kwargs for table, kwargs in inserts if table == "agent_run_events"]
+    assert any(row["event_type"] == "tool_artifact_persisted" for row in event_rows)
+    batch_event = next(row for row in event_rows if row["event_type"] == "tool_batch_completed")
+    assert batch_event["payload"]["persisted_artifact_count"] == 1
+    assert batch_event["payload"]["artifact_ids"] == [artifact_rows[0]["id"]]
+    assert batch_event["payload"]["truncated_tool_use_ids"] == ["call_1"]
+
+    tool_msg = next(m for m in all_messages[1] if m["role"] == "tool")
+    assert "Full output persisted as artifact" in tool_msg["content"]
+
+
 def test_is_idle_false_initially(tmp_path):
     config = _make_config(tmp_path)
     agent = HiveAgent(config)

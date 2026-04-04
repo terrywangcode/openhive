@@ -11,6 +11,7 @@ Design references:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -28,6 +29,7 @@ from hive.agent.prompt_assembler import PromptAssembler
 from hive.agent.providers.base import TokenUsage
 from hive.agent.runtime_policy import build_runtime_policy
 from hive.agent.tool_output import microcompact_tool_results
+from hive.agent.tools.orchestration import ToolExecutionEnvelope
 from hive.agent.tools.registry import ToolRegistry
 from hive.db.queries import get_agent_session_summary, upsert_agent_session_summary
 from hive.db.scoped import ScopedDB
@@ -364,9 +366,16 @@ class HiveAgent:
                     turn=turn,
                     tools=[tc.name for tc in resp.tool_calls],
                 )
-                tool_envelopes = await self.tools.execute_envelopes(resp.tool_calls)
-                tool_result_chars = sum(envelope.raw_size_chars or len(envelope.content) for envelope in tool_envelopes)
-                tool_envelopes = microcompact_tool_results(tool_envelopes, policy=self.runtime_policy)
+                raw_tool_envelopes = await self.tools.execute_envelopes(resp.tool_calls)
+                tool_result_chars = sum(
+                    envelope.raw_size_chars or len(envelope.content) for envelope in raw_tool_envelopes
+                )
+                tool_envelopes = microcompact_tool_results(raw_tool_envelopes, policy=self.runtime_policy)
+                artifact_ids = await self._persist_tool_artifacts(
+                    original_envelopes=raw_tool_envelopes,
+                    compacted_envelopes=tool_envelopes,
+                    turn=turn,
+                )
                 compacted_chars = sum(len(envelope.content) for envelope in tool_envelopes)
                 tool_results = [envelope.to_message() for envelope in tool_envelopes]
                 await self._record_run_event(
@@ -377,6 +386,13 @@ class HiveAgent:
                         "tool_count": len(tool_envelopes),
                         "artifact_classes": [envelope.artifact_class.value for envelope in tool_envelopes],
                         "microcompacted_count": sum(1 for envelope in tool_envelopes if envelope.compacted),
+                        "persisted_artifact_count": len(artifact_ids),
+                        "artifact_ids": artifact_ids,
+                        "truncated_tool_use_ids": [
+                            envelope.tool_use_id
+                            for envelope in tool_envelopes
+                            if bool(envelope.metadata.get("artifact_persisted"))
+                        ],
                         "raw_chars": tool_result_chars,
                         "normalized_chars": compacted_chars,
                     },
@@ -573,6 +589,85 @@ class HiveAgent:
             )
         except Exception as exc:
             logger.warning("agent.llm_usage_write_failed", agent_id=self.config.agent_id, error=str(exc))
+
+    async def _persist_tool_artifacts(
+        self,
+        *,
+        original_envelopes: list[ToolExecutionEnvelope],
+        compacted_envelopes: list[ToolExecutionEnvelope],
+        turn: int,
+    ) -> list[str]:
+        """Persist oversized tool outputs and attach stable references to inline summaries."""
+        if self.db._session_factory is None or not self._active_run_id:
+            return []
+
+        persisted_ids: list[str] = []
+        for original, compacted in zip(original_envelopes, compacted_envelopes, strict=False):
+            if not compacted.compacted:
+                continue
+
+            artifact_id = uuid.uuid4().hex
+            execution_context = str(original.metadata.get("execution_context", "tool"))
+            execution_name = str(original.metadata.get("execution_name", original.tool_name))
+            reference_line = (
+                f"[Full output persisted as artifact {artifact_id}"
+                f" for {execution_context}:{execution_name}.]"
+            )
+            summary_text = f"{compacted.content}\n{reference_line}"
+            raw_size_chars = original.raw_size_chars or len(original.content)
+
+            try:
+                await self.db.insert(
+                    "tool_artifacts",
+                    id=artifact_id,
+                    run_id=self._active_run_id,
+                    trace_id=get_trace_id() or "",
+                    agent_id=self.config.agent_id,
+                    tool_use_id=original.tool_use_id,
+                    tool_name=original.tool_name,
+                    execution_context=execution_context,
+                    execution_name=execution_name,
+                    artifact_class=original.artifact_class.value,
+                    summary_text=summary_text,
+                    full_content=original.content,
+                    raw_size_chars=raw_size_chars,
+                    content_sha256=hashlib.sha256(original.content.encode("utf-8")).hexdigest(),
+                    extra={
+                        "tool_metadata": dict(original.metadata),
+                        "summary_chars": len(summary_text),
+                    },
+                )
+            except Exception as exc:
+                logger.warning(
+                    "agent.tool_artifact_write_failed",
+                    agent_id=self.config.agent_id,
+                    tool_use_id=original.tool_use_id,
+                    tool_name=original.tool_name,
+                    error=str(exc),
+                )
+                continue
+
+            compacted.content = summary_text
+            compacted.metadata["artifact_id"] = artifact_id
+            compacted.metadata["artifact_persisted"] = True
+            persisted_ids.append(artifact_id)
+            await self._record_run_event(
+                "tool",
+                "tool_artifact_persisted",
+                {
+                    "turn": turn,
+                    "artifact_id": artifact_id,
+                    "tool_use_id": original.tool_use_id,
+                    "tool_name": original.tool_name,
+                    "execution_context": execution_context,
+                    "execution_name": execution_name,
+                    "artifact_class": original.artifact_class.value,
+                    "raw_size_chars": raw_size_chars,
+                    "summary_chars": len(summary_text),
+                },
+            )
+
+        return persisted_ids
 
     def touch(self) -> None:
         """Mark the agent as recently active (resets idle timer)."""
