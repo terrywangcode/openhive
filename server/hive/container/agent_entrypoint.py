@@ -1,22 +1,91 @@
-"""Minimal HTTP entrypoint for agent-runtime containers.
+"""HTTP entrypoint for agent-runtime containers.
 
-This keeps the container image deployable before ContainerAgentPool lands.
-It provides readiness/liveness probes plus explicit workspace metadata.
+The baseline image still exposes a simple `/healthz`, but the app factory now
+also supports a minimal remote-run surface so `ContainerAgentPool` has a real
+runtime contract to target.
 """
 
 from __future__ import annotations
 
 import os
+from typing import TYPE_CHECKING
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel
 
-app = FastAPI(title="OpenHive Agent Runtime", redirect_slashes=False)
+if TYPE_CHECKING:
+    from hive.pool.base import ManagedAgent
 
 
-@app.get("/healthz")
-async def healthz() -> dict[str, str]:
-    return {
-        "status": "ok",
-        "role": "agent",
-        "workspace": os.getenv("HIVE_WORKSPACE", ""),
-    }
+class AgentRunRequest(BaseModel):
+    """One remote agent-turn request."""
+
+    input_msg: str
+    sender: str | None = None
+    session_id: str | None = None
+
+
+class AgentRunResponse(BaseModel):
+    """One remote agent-turn response."""
+
+    reply: str
+
+
+class AgentHealthResponse(BaseModel):
+    """Health payload exposed by the agent container."""
+
+    status: str
+    role: str
+    workspace: str
+    runtime_ready: bool
+
+
+class AgentFlushMemoryResponse(BaseModel):
+    """Acknowledgement for a remote release-time memory flush."""
+
+    status: str
+
+
+def create_app(*, agent_runtime: ManagedAgent | None = None) -> FastAPI:
+    """Create the agent-runtime API with an optional injected managed agent."""
+    app = FastAPI(title="OpenHive Agent Runtime", redirect_slashes=False)
+
+    def get_agent_runtime() -> ManagedAgent | None:
+        return agent_runtime
+
+    @app.get("/healthz", response_model=AgentHealthResponse)
+    async def healthz(runtime: ManagedAgent | None = Depends(get_agent_runtime)) -> AgentHealthResponse:
+        return AgentHealthResponse(
+            status="ok",
+            role="agent",
+            workspace=os.getenv("HIVE_WORKSPACE", ""),
+            runtime_ready=runtime is not None,
+        )
+
+    @app.post("/run", response_model=AgentRunResponse)
+    async def run_agent_turn(
+        request: AgentRunRequest,
+        runtime: ManagedAgent | None = Depends(get_agent_runtime),
+    ) -> AgentRunResponse:
+        if runtime is None:
+            raise HTTPException(status_code=503, detail="Agent runtime is not configured.")
+        reply = await runtime.run(
+            request.input_msg,
+            sender=request.sender,
+            session_id=request.session_id,
+        )
+        return AgentRunResponse(reply=reply)
+
+    @app.post("/flush-memory", response_model=AgentFlushMemoryResponse)
+    async def flush_memory(runtime: ManagedAgent | None = Depends(get_agent_runtime)) -> AgentFlushMemoryResponse:
+        if runtime is None:
+            raise HTTPException(status_code=503, detail="Agent runtime is not configured.")
+        memory = getattr(runtime, "memory", None)
+        if memory is not None and hasattr(memory, "save_on_release"):
+            await memory.save_on_release()
+        return AgentFlushMemoryResponse(status="ok")
+
+    return app
+
+
+app = create_app()

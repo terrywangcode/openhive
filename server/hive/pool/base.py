@@ -8,19 +8,33 @@ ContainerAgentPool or K8sAgentPool.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from typing import Protocol
 
 from hive.agent.config import AgentConfig
 
-if TYPE_CHECKING:
-    from hive.agent.runtime import HiveAgent
+
+class ManagedAgent(Protocol):
+    """Common runtime surface returned by any AgentPool implementation."""
+
+    config: AgentConfig
+    tools: object | None
+
+    async def run(
+        self,
+        input_msg: str,
+        *,
+        sender: str | None = None,
+        session_id: str | None = None,
+    ) -> str:
+        """Execute one agent turn and return the response text."""
+        ...
 
 
 class AgentPool(ABC):
     """Abstract lifecycle manager for HiveAgent instances."""
 
     @abstractmethod
-    async def get_or_create(self, config: AgentConfig) -> HiveAgent:
+    async def get_or_create(self, config: AgentConfig) -> ManagedAgent:
         """Return an existing agent or create a new one from *config*."""
         ...
 
