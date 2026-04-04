@@ -20,6 +20,7 @@ TS_OUTPUT_PATH = REPO_ROOT / "packages" / "shared" / "api_types.ts"
 def build_openapi_schema() -> dict[str, Any]:
     from packages.shared.api_types import PlatformHealth
 
+    from hive.container import sandbox_api
     from hive.gateway.api import admin, internal, projects
     from hive.gateway.api import auth as auth_api
 
@@ -29,6 +30,7 @@ def build_openapi_schema() -> dict[str, Any]:
     app.include_router(admin.router)
     app.include_router(auth_api.router)
     app.include_router(internal.router)
+    app.include_router(sandbox_api.router)
 
     @app.get("/healthz", response_model=PlatformHealth)
     async def health() -> PlatformHealth:
@@ -81,6 +83,10 @@ def render_type(schema: dict[str, Any]) -> str:
     ref = schema.get("$ref")
     if ref:
         return ref.rsplit("/", 1)[-1]
+
+    const_value = schema.get("const")
+    if const_value is not None:
+        return add_nullable(json.dumps(const_value), schema)
 
     enum = schema.get("enum")
     if enum:

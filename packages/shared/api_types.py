@@ -6,10 +6,9 @@ manual mirror.
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
-
 
 # ============================================================================
 # Project Types
@@ -470,6 +469,90 @@ class AgentRunDetail(AgentRunListItem):
     error_message: str | None = None
     events: list[AgentRunEventItem]
     spans: list[SpanDetail]
+
+
+# ============================================================================
+# Sandbox Runtime Event Types
+# ============================================================================
+
+
+class DevTaskLifecycleEventPayload(BaseModel):
+    """Lifecycle status update for one sandbox dev task."""
+
+    status: Literal["queued", "running", "completed", "failed", "cancelled", "stale"]
+    backend: str
+    summary: str | None = None
+    error: str | None = None
+    terminal: bool = False
+
+
+class DevTaskLogEventPayload(BaseModel):
+    """One stdout/stderr line emitted by the sandbox backend."""
+
+    line: str
+    line_no: int
+
+
+class DevTaskArtifactReadyPayload(BaseModel):
+    """Metadata announcing that one sandbox artifact is ready to inspect."""
+
+    artifact_id: str
+    kind: Literal["patch", "changed_files", "command_log", "test_summary", "summary"]
+    path: str
+    size_bytes: int
+    summary: str | None = None
+
+
+class DevTaskLifecycleEventInfo(BaseModel):
+    """Typed lifecycle event envelope for a sandbox dev task."""
+
+    sequence_no: int
+    event_kind: Literal["lifecycle"]
+    created_at: datetime
+    payload: DevTaskLifecycleEventPayload
+
+
+class DevTaskStdoutEventInfo(BaseModel):
+    """Typed stdout event envelope for a sandbox dev task."""
+
+    sequence_no: int
+    event_kind: Literal["stdout"]
+    created_at: datetime
+    payload: DevTaskLogEventPayload
+
+
+class DevTaskStderrEventInfo(BaseModel):
+    """Typed stderr event envelope for a sandbox dev task."""
+
+    sequence_no: int
+    event_kind: Literal["stderr"]
+    created_at: datetime
+    payload: DevTaskLogEventPayload
+
+
+class DevTaskArtifactReadyEventInfo(BaseModel):
+    """Typed artifact announcement envelope for a sandbox dev task."""
+
+    sequence_no: int
+    event_kind: Literal["artifact_ready"]
+    created_at: datetime
+    payload: DevTaskArtifactReadyPayload
+
+
+type DevTaskRuntimeEventInfo = Annotated[
+    DevTaskLifecycleEventInfo
+    | DevTaskStdoutEventInfo
+    | DevTaskStderrEventInfo
+    | DevTaskArtifactReadyEventInfo,
+    Field(discriminator="event_kind"),
+]
+
+
+class DevTaskRuntimeEventPage(BaseModel):
+    """Incremental page of typed sandbox runtime events."""
+
+    items: list[DevTaskRuntimeEventInfo] = Field(default_factory=list)
+    next_after: int = 0
 
 
 class CurrentUser(BaseModel):

@@ -180,6 +180,128 @@ export interface CurrentUser {
   projects: string[];
 }
 
+export interface DevTaskApprovalRequest {
+  approved: boolean;
+  approved_by: string;
+  comment?: string | null;
+}
+
+export interface DevTaskArtifactContent {
+  artifact_id: string;
+  kind: string;
+  encoding: "utf-8" | "base64";
+  content: string;
+  size_bytes: number;
+  metadata?: Record<string, unknown>;
+}
+
+export interface DevTaskArtifactInfo {
+  artifact_id: string;
+  kind: string;
+  path: string;
+  size_bytes: number;
+  summary?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface DevTaskArtifactReadyEventInfo {
+  sequence_no: number;
+  event_kind: "artifact_ready";
+  created_at: string;
+  payload: DevTaskArtifactReadyPayload;
+}
+
+export interface DevTaskArtifactReadyPayload {
+  artifact_id: string;
+  kind: "patch" | "changed_files" | "command_log" | "test_summary" | "summary";
+  path: string;
+  size_bytes: number;
+  summary?: string | null;
+}
+
+export interface DevTaskCreateRequest {
+  project_id: string;
+  requested_by: string;
+  requested_via_agent_id: string;
+  backend: "codex" | "claude_code";
+  task_type: string;
+  network_mode?: "disabled" | "allowlisted";
+  target_paths?: string[];
+  prompt: string;
+  acceptance_criteria?: string[];
+  workspace_path?: string | null;
+}
+
+export interface DevTaskEventInfo {
+  id: number;
+  event_type: string;
+  payload?: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface DevTaskInfo {
+  id: string;
+  project_id: string;
+  requested_by: string;
+  requested_via_agent_id: string;
+  backend: string;
+  task_type: string;
+  status: string;
+  network_mode: string;
+  workspace_path?: string | null;
+  target_paths?: string[];
+  prompt: string;
+  acceptance_criteria?: string[];
+  result_summary?: string | null;
+  patch_manifest?: Record<string, unknown> | null;
+  test_summary?: Record<string, unknown> | null;
+  created_at: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  latest_event?: DevTaskEventInfo | null;
+}
+
+export interface DevTaskLifecycleEventInfo {
+  sequence_no: number;
+  event_kind: "lifecycle";
+  created_at: string;
+  payload: DevTaskLifecycleEventPayload;
+}
+
+export interface DevTaskLifecycleEventPayload {
+  status: "queued" | "running" | "completed" | "failed" | "cancelled" | "stale";
+  backend: string;
+  summary?: string | null;
+  error?: string | null;
+  terminal?: boolean;
+}
+
+export interface DevTaskLogEventPayload {
+  line: string;
+  line_no: number;
+}
+
+export type DevTaskRuntimeEventInfo = DevTaskLifecycleEventInfo | DevTaskStdoutEventInfo | DevTaskStderrEventInfo | DevTaskArtifactReadyEventInfo;
+
+export interface DevTaskRuntimeEventPage {
+  items?: DevTaskRuntimeEventInfo[];
+  next_after?: number;
+}
+
+export interface DevTaskStderrEventInfo {
+  sequence_no: number;
+  event_kind: "stderr";
+  created_at: string;
+  payload: DevTaskLogEventPayload;
+}
+
+export interface DevTaskStdoutEventInfo {
+  sequence_no: number;
+  event_kind: "stdout";
+  created_at: string;
+  payload: DevTaskLogEventPayload;
+}
+
 export interface DevTaskTokenInfo {
   token: string;
   task_id: string;

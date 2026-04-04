@@ -10,6 +10,14 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, status
+from packages.shared.api_types import (
+    DevTaskArtifactReadyEventInfo,
+    DevTaskLifecycleEventInfo,
+    DevTaskRuntimeEventInfo,
+    DevTaskRuntimeEventPage,
+    DevTaskStderrEventInfo,
+    DevTaskStdoutEventInfo,
+)
 from pydantic import BaseModel, Field
 from starlette.responses import StreamingResponse
 
@@ -108,32 +116,6 @@ class DevTaskArtifactContent(BaseModel):
     metadata: dict[str, object] = Field(default_factory=dict)
 
 
-class DevTaskRuntimeEventInfo(BaseModel):
-    """Typed runtime event envelope for incremental task event consumption."""
-
-    sequence_no: int
-    event_kind: str
-    created_at: datetime
-    payload: dict[str, object] = Field(default_factory=dict)
-
-
-class DevTaskRuntimeEventPage(BaseModel):
-    """Incremental runtime event page."""
-
-    items: list[DevTaskRuntimeEventInfo] = Field(default_factory=list)
-    next_after: int = 0
-
-
-class DevTaskRuntimeStreamChunk(BaseModel):
-    """One SSE event payload chunk."""
-
-    task_id: str
-    sequence_no: int
-    event_kind: str
-    created_at: datetime
-    payload: dict[str, object] = Field(default_factory=dict)
-
-
 router = APIRouter(tags=["sandbox-dev-tasks"], redirect_slashes=False)
 
 
@@ -199,12 +181,38 @@ def _serialize_artifact(row: object) -> DevTaskArtifactInfo:
 
 
 def _serialize_runtime_event(row: object) -> DevTaskRuntimeEventInfo:
-    return DevTaskRuntimeEventInfo(
-        sequence_no=int(row.sequence_no),
-        event_kind=str(row.event_kind),
-        created_at=row.created_at,
-        payload=dict(row.payload or {}),
-    )
+    event_kind = str(row.event_kind)
+    payload = dict(row.payload or {})
+
+    if event_kind == "lifecycle":
+        return DevTaskLifecycleEventInfo(
+            sequence_no=int(row.sequence_no),
+            event_kind="lifecycle",
+            created_at=row.created_at,
+            payload=payload,
+        )
+    if event_kind == "stdout":
+        return DevTaskStdoutEventInfo(
+            sequence_no=int(row.sequence_no),
+            event_kind="stdout",
+            created_at=row.created_at,
+            payload=payload,
+        )
+    if event_kind == "stderr":
+        return DevTaskStderrEventInfo(
+            sequence_no=int(row.sequence_no),
+            event_kind="stderr",
+            created_at=row.created_at,
+            payload=payload,
+        )
+    if event_kind == "artifact_ready":
+        return DevTaskArtifactReadyEventInfo(
+            sequence_no=int(row.sequence_no),
+            event_kind="artifact_ready",
+            created_at=row.created_at,
+            payload=payload,
+        )
+    raise ValueError(f"Unsupported runtime event kind: {event_kind}")
 
 
 def _default_workspace_repo_path(task_id: str) -> str:
@@ -640,15 +648,9 @@ async def stream_dev_task_runtime_events(
             items = await task_runtime.list_runtime_events(task_id, after_sequence=current_after)
             if items:
                 for item in items:
-                    current_after = item.sequence_no
-                    chunk = DevTaskRuntimeStreamChunk(
-                        task_id=task_id,
-                        sequence_no=item.sequence_no,
-                        event_kind=item.event_kind,
-                        created_at=item.created_at,
-                        payload=item.payload,
-                    )
-                    yield f"event: {item.event_kind}\ndata: {chunk.model_dump_json()}\n\n"
+                    serialized = _serialize_runtime_event(item)
+                    current_after = serialized.sequence_no
+                    yield f"event: {serialized.event_kind}\ndata: {serialized.model_dump_json()}\n\n"
             else:
                 yield f": keep-alive {poll_index}\n\n"
             if poll_index + 1 < polls and interval_seconds > 0:

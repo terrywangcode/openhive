@@ -545,7 +545,12 @@ def test_list_dev_task_runtime_events_returns_incremental_event_page():
                 sequence_no=3001,
                 event_kind="artifact_ready",
                 created_at=datetime(2026, 4, 2, 10, 0, 3),
-                payload={"artifact_id": "/sandbox/tasks/task_1/artifacts/summary.txt", "kind": "summary"},
+                payload={
+                    "artifact_id": "artifact-summary",
+                    "kind": "summary",
+                    "path": "/sandbox/tasks/task_1/artifacts/summary.txt",
+                    "size_bytes": 42,
+                },
             ),
         ]
     )
@@ -575,14 +580,14 @@ def test_stream_dev_task_runtime_events_emits_sse_chunks():
     task_runtime.read_artifact = AsyncMock(return_value=b"")
     task_runtime.list_runtime_events = AsyncMock(
         side_effect=[
-            [
-                RuntimeEvent(
-                    sequence_no=10,
-                    event_kind="lifecycle",
-                    created_at=datetime(2026, 4, 2, 10, 0, 1),
-                    payload={"status": "running"},
-                )
-            ],
+                [
+                    RuntimeEvent(
+                        sequence_no=10,
+                        event_kind="lifecycle",
+                        created_at=datetime(2026, 4, 2, 10, 0, 1),
+                        payload={"status": "running", "backend": "codex"},
+                    )
+                ],
             [
                 RuntimeEvent(
                     sequence_no=1001,
