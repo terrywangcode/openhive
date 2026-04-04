@@ -111,6 +111,8 @@ function PromptTestRow({
 
   const diffPercent =
     test.total_count > 0 ? Math.round((test.diff_count / test.total_count) * 100) : 0;
+  const productionOutput = test.production_output ?? [];
+  const shadowOutput = test.shadow_output ?? [];
 
   return (
     <div className="bg-white border rounded-lg overflow-hidden">
@@ -166,22 +168,22 @@ function PromptTestRow({
           </div>
 
           {/* Sample output comparison */}
-          {test.production_output.length > 0 && (
+          {productionOutput.length > 0 && (
             <div>
               <div className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">
-                Sample Outputs (first {test.production_output.length})
+                Sample Outputs (first {productionOutput.length})
               </div>
               <div className="grid grid-cols-2 gap-4 text-xs">
                 <div>
                   <div className="font-medium text-gray-600 mb-1">Production</div>
                   <pre className="bg-gray-50 border rounded p-2 overflow-auto max-h-32 whitespace-pre-wrap">
-                    {JSON.stringify(test.production_output, null, 2)}
+                    {JSON.stringify(productionOutput, null, 2)}
                   </pre>
                 </div>
                 <div>
                   <div className="font-medium text-blue-600 mb-1">Shadow</div>
                   <pre className="bg-blue-50 border border-blue-200 rounded p-2 overflow-auto max-h-32 whitespace-pre-wrap">
-                    {JSON.stringify(test.shadow_output, null, 2)}
+                    {JSON.stringify(shadowOutput, null, 2)}
                   </pre>
                 </div>
               </div>

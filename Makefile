@@ -39,8 +39,7 @@ build-web:
 
 # === Shared types ===
 sync-types:
-	@echo "TODO: generate api_types.ts from packages/shared/api_types.py"
-	@echo "MVP: manual sync is fine"
+	cd server && .venv/bin/python scripts/generate_dashboard_api_types.py
 
 # === Full stack ===
 stop:

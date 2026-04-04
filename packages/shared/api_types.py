@@ -1,7 +1,8 @@
-"""Shared API type definitions for OpenHive Dashboard.
+"""Shared dashboard API models for OpenHive.
 
-These Pydantic models define the contract between Gateway API and Dashboard frontend.
-TypeScript types should be generated/synced from these definitions.
+These Pydantic models feed FastAPI's OpenAPI output. TypeScript dashboard types
+are generated from the OpenAPI schema rather than maintained as a parallel
+manual mirror.
 """
 
 from datetime import datetime
@@ -23,6 +24,20 @@ class AgentStatus(BaseModel):
     status: Literal["active", "idle", "error", "stopped"]
     last_active: datetime | None = None
     error_message: str | None = None
+
+
+class AgentPoolHealth(BaseModel):
+    """Health summary for the running agent pool."""
+
+    active: int
+
+
+class PlatformHealth(BaseModel):
+    """Top-level platform health status exposed to the dashboard."""
+
+    status: Literal["ok", "degraded"]
+    db: Literal["healthy", "unreachable"]
+    agents: AgentPoolHealth
 
 
 class ProjectSummary(BaseModel):

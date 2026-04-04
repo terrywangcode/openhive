@@ -13,6 +13,9 @@ interface ProjectCardProps {
 }
 
 export function ProjectCard({ project }: ProjectCardProps) {
+  const negativeCount = project.today_negative_count ?? 0;
+  const pendingFeedbackCount = project.pending_feedback_count ?? 0;
+
   return (
     <Link href={`/projects/${project.project_id}`}>
       <div className="bg-white border rounded-lg p-6 hover:shadow-md transition-shadow cursor-pointer h-full flex flex-col">
@@ -40,13 +43,13 @@ export function ProjectCard({ project }: ProjectCardProps) {
           />
           <StatBox
             label="Negative today"
-            value={project.today_negative_count}
-            color={project.today_negative_count > 0 ? "text-red-600" : "text-gray-700"}
+            value={negativeCount}
+            color={negativeCount > 0 ? "text-red-600" : "text-gray-700"}
           />
           <StatBox
             label="Pending feedback"
-            value={project.pending_feedback_count}
-            color={project.pending_feedback_count > 0 ? "text-orange-600" : "text-gray-700"}
+            value={pendingFeedbackCount}
+            color={pendingFeedbackCount > 0 ? "text-orange-600" : "text-gray-700"}
           />
         </div>
 

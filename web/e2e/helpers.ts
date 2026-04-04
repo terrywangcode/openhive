@@ -10,6 +10,7 @@
  */
 
 import { Page } from "@playwright/test";
+import type { E2eMocks } from "@/lib/e2e-mocks";
 import {
   mockAdminUsers,
   mockAuditEntries,
@@ -32,48 +33,25 @@ export async function mockApi(
   options: { authenticated?: boolean } = {},
 ) {
   const { authenticated = true } = options;
+  const mockPayload: E2eMocks = {
+    authenticated,
+    mockUser,
+    mockProjects,
+    mockProjectDetail,
+    mockMetrics,
+    mockChanges,
+    mockFeedback,
+    mockAdminUsers,
+    mockInviteCodes,
+    mockAuditEntries,
+    mockTemplates,
+  };
 
   await page.context().addInitScript(
-    ({
-      authenticated,
-      mockUser,
-      mockProjects,
-      mockProjectDetail,
-      mockMetrics,
-      mockChanges,
-      mockFeedback,
-      mockAdminUsers,
-      mockInviteCodes,
-      mockAuditEntries,
-      mockTemplates,
-    }) => {
-      window.__OPENHIVE_E2E_MOCKS__ = {
-        authenticated,
-        mockUser,
-        mockProjects,
-        mockProjectDetail,
-        mockMetrics,
-        mockChanges,
-        mockFeedback,
-        mockAdminUsers,
-        mockInviteCodes,
-        mockAuditEntries,
-        mockTemplates,
-      };
+    (payload: E2eMocks) => {
+      window.__OPENHIVE_E2E_MOCKS__ = payload;
     },
-    {
-      authenticated,
-      mockUser,
-      mockProjects,
-      mockProjectDetail,
-      mockMetrics,
-      mockChanges,
-      mockFeedback,
-      mockAdminUsers,
-      mockInviteCodes,
-      mockAuditEntries,
-      mockTemplates,
-    },
+    mockPayload,
   );
 
   await page.route("**/api/**", async (route) => {

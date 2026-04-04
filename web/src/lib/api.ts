@@ -108,7 +108,7 @@ async function resolveE2eMock<T>(
 
   if (path === "/api/auth/me") {
     if (!mocks.authenticated) {
-      reject(401, "Not authenticated");
+      return reject(401, "Not authenticated");
     }
     return mocks.mockUser as T;
   }
@@ -119,7 +119,7 @@ async function resolveE2eMock<T>(
       setE2eAuthenticated(true);
       return { message: "ok" } as T;
     }
-    reject(401, "Invalid username or password");
+    return reject(401, "Invalid username or password");
   }
 
   if (path === "/api/auth/logout") {
@@ -183,7 +183,7 @@ async function resolveE2eMock<T>(
     return mocks.mockTemplates as T;
   }
 
-  reject(404, `Unhandled mock path: ${path}`);
+  return reject(404, `Unhandled mock path: ${path}`);
 }
 
 // ============================================================================

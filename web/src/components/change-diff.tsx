@@ -5,6 +5,8 @@ import type { ChangeRecord } from "@/types/api";
 
 const CHANGE_TYPE_COLORS: Record<ChangeRecord["change_type"], string> = {
   config_update: "bg-blue-100 text-blue-700",
+  prompt_update: "bg-cyan-100 text-cyan-700",
+  skill_update: "bg-indigo-100 text-indigo-700",
   skill_install: "bg-purple-100 text-purple-700",
   forager_deploy: "bg-orange-100 text-orange-700",
   manual: "bg-gray-100 text-gray-700",

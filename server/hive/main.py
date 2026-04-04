@@ -31,6 +31,7 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from packages.shared.api_types import PlatformHealth
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -508,8 +509,8 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.include_router(auth_api.router)
     app.include_router(internal.router)
 
-    @app.get("/healthz")
-    async def health(request: Request) -> dict:
+    @app.get("/healthz", response_model=PlatformHealth)
+    async def health(request: Request) -> PlatformHealth:
         pool = request.app.state.pool
         engine = request.app.state.engine
 

@@ -53,29 +53,34 @@ export function TraceDetailPanel({
           ) : (
             <div className="mt-4 space-y-3">
               {trace.spans.map((span) => (
-                <article
-                  key={span.span_id}
-                  className="rounded-xl border border-gray-200 bg-gray-50 p-3"
-                  style={{ marginLeft: `${indentForSpan(trace.spans, span)}rem` }}
-                >
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded-full bg-slate-200 px-2 py-0.5 font-semibold uppercase tracking-wide text-slate-700">
-                      {span.operation}
-                    </span>
-                    <span className={`rounded-full px-2 py-0.5 font-semibold uppercase tracking-wide ${span.status === "ok" ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-700"}`}>
-                      {span.status}
-                    </span>
-                    <span className="text-gray-500">{span.duration_ms} ms</span>
-                    <span className="text-gray-300">•</span>
-                    <span className="text-gray-500">{new Date(span.start_time).toLocaleTimeString()}</span>
-                  </div>
-                  <div className="mt-2 font-mono text-[11px] text-gray-500">{span.span_id}</div>
-                  {Object.keys(span.attributes).length > 0 && (
-                    <pre className="mt-3 overflow-auto rounded-lg bg-white p-3 text-[11px] text-gray-700">
-                      {JSON.stringify(span.attributes, null, 2)}
-                    </pre>
-                  )}
-                </article>
+                (() => {
+                  const attributes = span.attributes ?? {};
+                  return (
+                    <article
+                      key={span.span_id}
+                      className="rounded-xl border border-gray-200 bg-gray-50 p-3"
+                      style={{ marginLeft: `${indentForSpan(trace.spans, span)}rem` }}
+                    >
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="rounded-full bg-slate-200 px-2 py-0.5 font-semibold uppercase tracking-wide text-slate-700">
+                          {span.operation}
+                        </span>
+                        <span className={`rounded-full px-2 py-0.5 font-semibold uppercase tracking-wide ${span.status === "ok" ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-700"}`}>
+                          {span.status}
+                        </span>
+                        <span className="text-gray-500">{span.duration_ms} ms</span>
+                        <span className="text-gray-300">•</span>
+                        <span className="text-gray-500">{new Date(span.start_time).toLocaleTimeString()}</span>
+                      </div>
+                      <div className="mt-2 font-mono text-[11px] text-gray-500">{span.span_id}</div>
+                      {Object.keys(attributes).length > 0 && (
+                        <pre className="mt-3 overflow-auto rounded-lg bg-white p-3 text-[11px] text-gray-700">
+                          {JSON.stringify(attributes, null, 2)}
+                        </pre>
+                      )}
+                    </article>
+                  );
+                })()
               ))}
             </div>
           )}
