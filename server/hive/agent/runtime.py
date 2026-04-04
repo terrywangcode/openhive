@@ -134,6 +134,7 @@ class HiveAgent:
                 pool=pool,
                 runtime_policy=self.runtime_policy,
                 runtime_event_sink=self._record_skill_runtime_event,
+                skills=config.skills,
             )
             if config.tools
             else None
