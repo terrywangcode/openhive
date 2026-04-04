@@ -455,7 +455,7 @@ class TokenUsageRollup(Base):
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     bucket_granularity = Column(String(16), nullable=False, default="day")
     bucket_start = Column(DateTime, nullable=False)
-    scope_type = Column(String(16), nullable=False)          # project | agent | session
+    scope_type = Column(String(16), nullable=False)          # project | agent | session | account
     scope_id = Column(String(128), nullable=False)
     project_id = Column(String(64), nullable=False)
     agent_id = Column(String(128), nullable=True)

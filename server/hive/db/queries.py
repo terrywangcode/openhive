@@ -41,6 +41,8 @@ from hive.db.models import (
 
 logger = structlog.get_logger("hive.db.queries")
 
+_ACCOUNT_ROLLUP_PROJECT_SENTINEL = "__account__"
+
 _MODEL_PRICING_USD_PER_MILLION: dict[str, tuple[Decimal, Decimal]] = {
     "claude-sonnet-4-6": (Decimal("3.00"), Decimal("15.00")),
     "claude-haiku-4-5-20251001": (Decimal("1.00"), Decimal("5.00")),
@@ -61,6 +63,22 @@ def _token_usage_since(days: int) -> datetime:
 def _token_bucket_start(created_at: datetime | None) -> datetime:
     effective = created_at or _naive_utc_now()
     return effective.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+async def _get_project_account_scope_id(
+    session: AsyncSession,
+    *,
+    project_id: str,
+) -> str | None:
+    """Return the owning PM/account id for one project, if the project has one."""
+    result = await session.execute(
+        select(Project.pm_user_id).where(Project.id == project_id)
+    )
+    account_id = result.scalar_one_or_none()
+    if account_id is None:
+        return None
+    normalized = account_id.strip()
+    return normalized or None
 
 
 def estimate_usage_cost_usd(
@@ -989,6 +1007,7 @@ async def record_llm_usage(
     created_at: datetime | None = None,
 ) -> LlmUsage:
     """Insert one llm_usage row and update daily project/agent/session rollups."""
+    account_id = await _get_project_account_scope_id(session, project_id=project_id)
     usage = LlmUsage(
         id=id,
         run_id=run_id,
@@ -1031,6 +1050,24 @@ async def record_llm_usage(
         error_count=0,
         estimated_cost_usd=estimated_cost,
     )
+    if account_id is not None:
+        await _increment_token_usage_rollup(
+            session,
+            bucket_start=bucket_start,
+            scope_type="account",
+            scope_id=account_id,
+            project_id=_ACCOUNT_ROLLUP_PROJECT_SENTINEL,
+            agent_id=None,
+            session_id=None,
+            model=model,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_read_tokens=cache_read_tokens,
+            cache_write_tokens=cache_write_tokens,
+            request_count=1,
+            error_count=0,
+            estimated_cost_usd=estimated_cost,
+        )
     await _increment_token_usage_rollup(
         session,
         bucket_start=bucket_start,
@@ -1289,10 +1326,10 @@ async def get_session_token_usage_summary(
 
 
 async def get_account_token_usage(
-    session: AsyncSession, project_ids: list[str], days: int = 7
+    session: AsyncSession, account_ids: list[str], days: int = 7
 ) -> list[TokenUsageDayRow]:
-    """Return daily token usage aggregated by model across visible projects."""
-    if not project_ids:
+    """Return daily token usage aggregated by model across one or more PM accounts."""
+    if not account_ids:
         return []
 
     since = _token_usage_since(days)
@@ -1304,8 +1341,8 @@ async def get_account_token_usage(
             func.sum(TokenUsageRollup.output_tokens).label("output_tokens"),
         )
         .where(
-            TokenUsageRollup.scope_type == "project",
-            TokenUsageRollup.scope_id.in_(project_ids),
+            TokenUsageRollup.scope_type == "account",
+            TokenUsageRollup.scope_id.in_(account_ids),
             TokenUsageRollup.bucket_start >= since,
         )
         .group_by(func.date(TokenUsageRollup.bucket_start), TokenUsageRollup.model)

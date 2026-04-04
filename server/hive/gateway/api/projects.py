@@ -205,15 +205,16 @@ async def get_account_token_usage_view(
 ):
     """Return daily token usage aggregated across all projects visible to the current user."""
     if current_user["role"] == "admin":
-        stmt = select(Project.id).where(Project.status == "active")
-    else:
-        stmt = select(Project.id).where(
-            Project.pm_user_id == current_user["user_id"],
-            Project.status == "active",
+        stmt = (
+            select(Project.pm_user_id)
+            .where(Project.status == "active", Project.pm_user_id.is_not(None))
+            .distinct()
         )
-    result = await session.execute(stmt)
-    project_ids = [row[0] for row in result.all()]
-    return await get_account_token_usage(session, project_ids=project_ids, days=days)
+        result = await session.execute(stmt)
+        account_ids = [row[0] for row in result.all() if row[0]]
+    else:
+        account_ids = [current_user["user_id"]]
+    return await get_account_token_usage(session, account_ids=account_ids, days=days)
 
 
 @router.get("/account-token-usage/projects", response_model=list[TokenUsageScopeRow])

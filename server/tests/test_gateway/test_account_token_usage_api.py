@@ -34,20 +34,21 @@ def _project_id_result(ids: list[str]) -> MagicMock:
 
 def test_account_token_usage_returns_daily_rows():
     session = AsyncMock()
-    session.execute = AsyncMock(return_value=_project_id_result(["proj1", "proj2"]))
     client = _app({"user_id": "pm_user", "role": "pm"}, session)
 
     rows = [
         TokenUsageDayRow(date="2026-04-01", model="claude-sonnet-4-6", input_tokens=200, output_tokens=100),
     ]
 
-    with patch("hive.gateway.api.projects.get_account_token_usage", new=AsyncMock(return_value=rows)):
+    get_usage = AsyncMock(return_value=rows)
+    with patch("hive.gateway.api.projects.get_account_token_usage", new=get_usage):
         resp = client.get("/api/projects/account-token-usage?days=14")
 
     assert resp.status_code == 200
     body = resp.json()
     assert body[0]["date"] == "2026-04-01"
     assert body[0]["input_tokens"] == 200
+    get_usage.assert_awaited_once_with(session, account_ids=["pm_user"], days=14)
 
 
 def test_account_project_token_usage_returns_scope_rows():
