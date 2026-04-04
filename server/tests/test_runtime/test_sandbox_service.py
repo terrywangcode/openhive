@@ -142,3 +142,36 @@ async def test_start_task_accepts_protocol_backend_without_local_backend_depende
     assert status.backend == "codex"
     assert status.state == "running"
     create_run.assert_awaited_once()
+    assert create_run.await_args.kwargs["execution_class"] == "sandbox_local"
+
+
+@pytest.mark.asyncio
+async def test_start_task_persists_networked_execution_class(tmp_path: Path):
+    session = AsyncMock()
+    session.add = MagicMock()
+    task = SandboxTask(
+        task_id="task_2",
+        backend="local",
+        status="running",
+        run_id="run_2",
+        created_at=datetime(2026, 4, 3, 12, 0, 0),
+        updated_at=datetime(2026, 4, 3, 12, 0, 5),
+    )
+    backend = _ProtocolBackend(task=task)
+    service = SandboxCommandService(
+        session_factory=_session_factory(session),
+        backends={"codex": backend},
+    )
+    task_spec = MagicMock(
+        task_id="task_2",
+        project_id="proj_1",
+        backend="codex",
+        network_mode="allowlisted",
+        target_paths=["server/hive/sandbox"],
+        workspace_path=str(tmp_path / "repo"),
+    )
+
+    with patch("hive.sandbox.service.create_sandbox_run", AsyncMock()) as create_run:
+        await service.start_task(task_spec)
+
+    assert create_run.await_args.kwargs["execution_class"] == "sandbox_networked"

@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from hive.runtime.execution_classification import classify_command_execution
 from hive.security.dev_task_network import (
     NetworkPolicyError,
     SandboxNetworkPolicy,
@@ -166,7 +167,12 @@ class ControlledCommandExecutor:
 
         self._validate_argv(argv)
         cwd = self._resolve_workdir(workdir)
-        network_required = self._requires_network(argv)
+        classification = classify_command_execution(
+            argv,
+            network_mode=self._network_policy.mode,
+            timeout_seconds=timeout_seconds,
+        )
+        network_required = classification.network_required
         if network_required:
             self._validate_network_access(argv)
 
@@ -275,12 +281,6 @@ class ControlledCommandExecutor:
     @staticmethod
     def _looks_like_path(value: str) -> bool:
         return "/" in value or value.startswith(".")
-
-    @staticmethod
-    def _requires_network(argv: list[str]) -> bool:
-        spec = _COMMAND_SPECS[argv[0]]
-        subcommand = argv[1] if len(argv) > 1 else None
-        return subcommand in spec.network_required_subcommands
 
     def _validate_network_access(self, argv: list[str]) -> None:
         if self._network_policy.mode != "allowlisted":
