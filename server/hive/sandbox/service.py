@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -10,6 +10,7 @@ from pathlib import Path
 
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus, DevTaskSpec
 from hive.db.queries import create_sandbox_run, get_sandbox_run, update_sandbox_run
+from hive.sandbox.backends.base import SandboxBackend
 from hive.sandbox.backends.local import LocalSandboxBackend
 from hive.sandbox.types import ArtifactRef, CommandSpec, RuntimeEvent, SandboxProfile, utc_now
 from hive.tracing import (
@@ -36,11 +37,11 @@ class SandboxCommandService:
         self,
         *,
         session_factory,
-        backends: dict[str, LocalSandboxBackend] | None = None,
+        backends: Mapping[str, SandboxBackend] | None = None,
         config: SandboxServiceConfig | None = None,
     ) -> None:
         self._session_factory = session_factory
-        self._backends = backends or {"codex": LocalSandboxBackend()}
+        self._backends: dict[str, SandboxBackend] = dict(backends or _default_backends())
         self._config = config or SandboxServiceConfig()
 
     async def start_task(self, task_spec: DevTaskSpec) -> BackendStatus:
@@ -237,7 +238,7 @@ class SandboxCommandService:
             if started_run_context:
                 clear_run_id()
 
-    def _backend_for_name(self, backend_name: str) -> LocalSandboxBackend:
+    def _backend_for_name(self, backend_name: str) -> SandboxBackend:
         backend = self._backends.get(backend_name)
         if backend is None:
             raise ValueError(f"Unsupported sandbox backend {backend_name!r}.")
@@ -379,3 +380,8 @@ class SandboxCommandService:
             )
             for index, line in enumerate(lines, start=1)
         ]
+
+
+def _default_backends() -> dict[str, SandboxBackend]:
+    """Return the built-in sandbox backend registry."""
+    return {"codex": LocalSandboxBackend()}

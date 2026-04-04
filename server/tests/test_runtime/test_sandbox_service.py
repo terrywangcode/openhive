@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -9,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from hive.sandbox.service import SandboxCommandService
-from hive.sandbox.types import SandboxTask
+from hive.sandbox.types import ArtifactRef, CommandResult, CommandSpec, SandboxProfile, SandboxTask
 from hive.tracing import set_trace_id
 
 
@@ -26,6 +27,38 @@ def _sandbox_row(log_root: str) -> MagicMock:
     row.status = "running"
     row.log_root = log_root
     return row
+
+
+@dataclass
+class _ProtocolBackend:
+    task: SandboxTask
+
+    async def create_task(
+        self,
+        *,
+        project_id: str,
+        profile: SandboxProfile,
+        command: CommandSpec,
+    ) -> SandboxTask:
+        assert project_id == "proj_1"
+        assert profile.backend == "codex"
+        assert command.command[:2] == ["codex", "exec"]
+        return self.task
+
+    async def get_task(self, task_id: str) -> SandboxTask:
+        return self.task
+
+    async def cancel_task(self, task_id: str) -> None:
+        return None
+
+    async def get_result(self, task_id: str) -> CommandResult:
+        return CommandResult()
+
+    async def list_artifacts(self, task_id: str) -> list[ArtifactRef]:
+        return []
+
+    async def read_artifact(self, artifact_id: str) -> bytes:
+        return b""
 
 
 @pytest.mark.asyncio
@@ -69,3 +102,43 @@ async def test_list_runtime_events_flushes_execution_spans(tmp_path: Path):
     assert spans[0].run_id == "task_1"
     assert spans[0].trace_id == "trace_runtime_events"
     assert spans[0].attributes["after_sequence"] == 0
+
+
+@pytest.mark.asyncio
+async def test_start_task_accepts_protocol_backend_without_local_backend_dependency(tmp_path: Path):
+    session = AsyncMock()
+    session.add = MagicMock()
+    task = SandboxTask(
+        task_id="task_1",
+        backend="local",
+        status="running",
+        run_id="run_1",
+        pid=123,
+        workspace_path=str(tmp_path / "repo"),
+        scratch_path=str(tmp_path / "scratch"),
+        artifact_root=str(tmp_path / "artifacts"),
+        log_root=str(tmp_path / "logs"),
+        created_at=datetime(2026, 4, 3, 12, 0, 0),
+        updated_at=datetime(2026, 4, 3, 12, 0, 5),
+    )
+    backend = _ProtocolBackend(task=task)
+    service = SandboxCommandService(
+        session_factory=_session_factory(session),
+        backends={"codex": backend},
+    )
+    task_spec = MagicMock(
+        task_id="task_1",
+        project_id="proj_1",
+        backend="codex",
+        network_mode="restricted",
+        target_paths=["server/hive/sandbox"],
+        workspace_path=str(tmp_path / "repo"),
+    )
+
+    with patch("hive.sandbox.service.create_sandbox_run", AsyncMock()) as create_run:
+        status = await service.start_task(task_spec)
+
+    assert status.task_id == "task_1"
+    assert status.backend == "codex"
+    assert status.state == "running"
+    create_run.assert_awaited_once()
