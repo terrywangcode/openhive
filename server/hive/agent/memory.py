@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import re
+import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -12,11 +15,14 @@ import structlog
 
 from hive.agent.config import MemoryConfig
 from hive.agent.runtime_policy import MemoryRuntimePolicy, RuntimePolicy, build_runtime_policy
+from hive.db.scoped import ScopedDB
 
 if TYPE_CHECKING:
     from hive.agent.providers.base import LLMResponse
+    from hive.agent.scope import AgentScope
 
 logger = structlog.get_logger("hive.agent.memory")
+_MEMORY_ENTRY_LINE_RE = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+")
 
 
 @dataclass(slots=True)
@@ -29,6 +35,14 @@ class MemoryLayer:
 
     def render(self) -> str:
         return f"{self.title}\n{self.content}"
+
+
+@dataclass(slots=True)
+class MemoryEntryProvenance:
+    run_ids: list[str]
+    session_ids: list[str]
+    trace_ids: list[str]
+    message_count: int
 
 
 class MemoryLoader:
@@ -196,6 +210,8 @@ class MemorySystem:
         vector_store=None,
         llm_client=None,
         runtime_policy: RuntimePolicy | None = None,
+        scope: AgentScope | None = None,
+        session_factory=None,
     ):
         self.config = config
         self.runtime_policy = runtime_policy or build_runtime_policy(memory_config=config)
@@ -204,6 +220,8 @@ class MemorySystem:
         self.project_dir = self.path.parent  # projects/{project_id}/
         self.vector_store = vector_store  # Phase 2: PgVectorStore; MVP: None
         self._llm_client = llm_client    # injected by HiveAgent for compact support
+        self._scope = scope
+        self._session_factory = session_factory
         self._session_scratch = ""
         self._persisted_session_summary = ""
         self._session_scratch_message_count = 0
@@ -445,10 +463,89 @@ class MemorySystem:
             today_log.parent.mkdir(parents=True, exist_ok=True)
             with today_log.open("a", encoding="utf-8") as f:
                 f.write(f"\n<!-- save_on_release -->\n{text}\n")
+            entries = self._split_memory_entries(text)
+            await self._persist_memory_entries(
+                entries,
+                storage_path=today_log,
+                provenance=self._extract_provenance(recent_messages),
+                source_event="save_on_release",
+            )
 
             logger.info("memory.save_on_release_done", log=str(today_log))
         except Exception as exc:
             logger.warning("memory.save_on_release_failed", error=str(exc))
+
+    @staticmethod
+    def _split_memory_entries(text: str) -> list[str]:
+        entries: list[str] = []
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            normalized = _MEMORY_ENTRY_LINE_RE.sub("", line, count=1).strip()
+            if normalized:
+                entries.append(normalized)
+        if entries:
+            return entries
+        stripped = text.strip()
+        return [stripped] if stripped else []
+
+    @staticmethod
+    def _extract_provenance(recent_messages: list[dict]) -> MemoryEntryProvenance:
+        def _collect(key: str) -> list[str]:
+            values: list[str] = []
+            seen: set[str] = set()
+            for message in recent_messages:
+                raw_value = message.get(key)
+                if not raw_value:
+                    continue
+                value = str(raw_value)
+                if value in seen:
+                    continue
+                seen.add(value)
+                values.append(value)
+            return values
+
+        return MemoryEntryProvenance(
+            run_ids=_collect("_run_id"),
+            session_ids=_collect("_session_id"),
+            trace_ids=_collect("_trace_id"),
+            message_count=len(recent_messages),
+        )
+
+    async def _persist_memory_entries(
+        self,
+        entries: list[str],
+        *,
+        storage_path: Path,
+        provenance: MemoryEntryProvenance,
+        source_event: str,
+    ) -> None:
+        if not entries or self._scope is None or self._session_factory is None:
+            return
+
+        db = ScopedDB(self._scope, self._session_factory)
+        for index, entry in enumerate(entries):
+            await db.insert(
+                "agent_memory_entries",
+                id=uuid.uuid4().hex,
+                agent_id=self._scope.agent_id,
+                run_id=provenance.run_ids[-1] if provenance.run_ids else None,
+                session_id=provenance.session_ids[-1] if provenance.session_ids else None,
+                trace_id=provenance.trace_ids[-1] if provenance.trace_ids else "",
+                source_event=source_event,
+                storage_path=str(storage_path),
+                content_text=entry,
+                content_hash=hashlib.sha256(entry.encode("utf-8")).hexdigest(),
+                extra={
+                    "entry_index": index,
+                    "entry_count": len(entries),
+                    "message_count": provenance.message_count,
+                    "source_run_ids": list(provenance.run_ids),
+                    "source_session_ids": list(provenance.session_ids),
+                    "source_trace_ids": list(provenance.trace_ids),
+                },
+            )
 
     async def maybe_compact(self) -> bool:
         """Keeper only: compact MEMORY.md if it exceeds the token threshold.

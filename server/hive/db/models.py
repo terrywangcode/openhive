@@ -741,3 +741,27 @@ class ToolArtifact(Base):
         Index("idx_tool_artifacts_project_created", "project_id", "created_at"),
         Index("idx_tool_artifacts_context_tool_use", "execution_context", "tool_use_id", "created_at"),
     )
+
+
+class AgentMemoryEntry(Base):
+    __tablename__ = "agent_memory_entries"
+
+    id = Column(String(64), primary_key=True)
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    run_id = Column(String(64), nullable=True)
+    session_id = Column(String(64), nullable=True)
+    trace_id = Column(String(32), nullable=False, default="")
+    source_event = Column(String(32), nullable=False)
+    storage_path = Column(Text, nullable=False)
+    content_text = Column(Text, nullable=False)
+    content_hash = Column(String(64), nullable=False)
+    extra = Column("metadata", JSONB, default={})
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_agent_memory_entries_project_agent_created", "project_id", "agent_id", "created_at"),
+        Index("idx_agent_memory_entries_run_created", "run_id", "created_at"),
+        Index("idx_agent_memory_entries_session_created", "session_id", "created_at"),
+        Index("idx_agent_memory_entries_trace", "trace_id"),
+    )

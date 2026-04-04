@@ -16,6 +16,7 @@ from hive.db.queries import (
     get_agent_session_summary,
     get_session_policy,
     get_tool_artifact,
+    list_agent_memory_entries,
     list_agent_run_events,
     list_agent_runs,
     list_conversation_messages,
@@ -101,6 +102,23 @@ def _tool_artifact_row(**overrides):
     row.content_sha256 = overrides.get("content_sha256", "abc123")
     row.extra = overrides.get("extra", {"summary_chars": 120})
     row.created_at = overrides.get("created_at", datetime(2026, 4, 1, 8, 11, 0))
+    return row
+
+
+def _memory_entry_row(**overrides):
+    row = MagicMock()
+    row.id = overrides.get("id", "mem_1")
+    row.project_id = overrides.get("project_id", "proj_1")
+    row.agent_id = overrides.get("agent_id", "keeper:proj_1")
+    row.run_id = overrides.get("run_id", "run_1")
+    row.session_id = overrides.get("session_id", "sess_1")
+    row.trace_id = overrides.get("trace_id", "trace_1")
+    row.source_event = overrides.get("source_event", "save_on_release")
+    row.storage_path = overrides.get("storage_path", "projects/proj_1/memory/2026-04-01.md")
+    row.content_text = overrides.get("content_text", "Customer prefers weekly summaries.")
+    row.content_hash = overrides.get("content_hash", "deadbeef")
+    row.extra = overrides.get("extra", {"message_count": 8})
+    row.created_at = overrides.get("created_at", datetime(2026, 4, 1, 8, 12, 0))
     return row
 
 
@@ -418,6 +436,26 @@ async def test_get_tool_artifact_returns_full_content():
     assert artifact is not None
     assert artifact.id == "artifact_1"
     assert artifact.full_content == '{"rows": [1, 2, 3]}'
+
+
+@pytest.mark.asyncio
+async def test_list_agent_memory_entries_filters_by_runtime_provenance():
+    db = _make_session()
+    row = _memory_entry_row()
+    db.execute.return_value = _scalar_result([row])
+
+    entries = await list_agent_memory_entries(
+        db,
+        project_id="proj_1",
+        agent_id="keeper:proj_1",
+        session_id="sess_1",
+        run_id="run_1",
+    )
+
+    assert len(entries) == 1
+    assert entries[0].id == "mem_1"
+    assert entries[0].source_event == "save_on_release"
+    assert entries[0].content_text == "Customer prefers weekly summaries."
 
 
 def test_get_session_policy_for_feishu_private():

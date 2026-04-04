@@ -218,3 +218,29 @@ async def test_runtime_persists_session_scratch_into_agent_session_summaries(tmp
     assert upsert_summary.await_args.kwargs["session_id"] == "sess_1"
     assert "continue the current thread" in upsert_summary.await_args.kwargs["summary_text"]
     session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_runtime_tracks_session_message_provenance_for_release_memory(tmp_path):
+    config = _make_config(tmp_path)
+
+    mock_provider = MagicMock()
+    mock_provider.context_window = 200_000
+    mock_provider.count_tokens = MagicMock(return_value=10)
+    mock_provider.chat = AsyncMock(
+        return_value=MagicMock(
+            text="Done",
+            tool_calls=[],
+            usage=MagicMock(input_tokens=10, output_tokens=5),
+            stop_reason="stop",
+        )
+    )
+
+    with patch("hive.agent.llm.create_provider", return_value=mock_provider):
+        agent = HiveAgent(config)
+        await agent.run("hello", sender="PM", session_id="sess_1")
+
+    assert agent._session_messages, "run() should retain recent messages for save_on_release()"
+    assert all(message.get("_run_id") for message in agent._session_messages)
+    assert all("_trace_id" in message for message in agent._session_messages)
+    assert all(message.get("_session_id") == "sess_1" for message in agent._session_messages)

@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hive.db.models import (
+    AgentMemoryEntry,
     AgentRun,
     AgentRunEvent,
     AgentSessionSummary,
@@ -960,6 +961,24 @@ class ToolArtifactRecord:
     full_content: str | None = None
 
 
+@dataclass
+class AgentMemoryEntryRecord:
+    """Structured durable-memory fact promoted from runtime activity."""
+
+    id: str
+    project_id: str
+    agent_id: str
+    run_id: str | None
+    session_id: str | None
+    trace_id: str
+    source_event: str
+    storage_path: str
+    content_text: str
+    content_hash: str
+    metadata: dict[str, object]
+    created_at: datetime
+
+
 def _to_tool_artifact_record(row: ToolArtifact, *, include_content: bool) -> ToolArtifactRecord:
     return ToolArtifactRecord(
         id=row.id,
@@ -978,6 +997,23 @@ def _to_tool_artifact_record(row: ToolArtifact, *, include_content: bool) -> Too
         metadata=dict(row.extra or {}),
         created_at=row.created_at,
         full_content=row.full_content if include_content else None,
+    )
+
+
+def _to_agent_memory_entry_record(row: AgentMemoryEntry) -> AgentMemoryEntryRecord:
+    return AgentMemoryEntryRecord(
+        id=row.id,
+        project_id=row.project_id,
+        agent_id=row.agent_id,
+        run_id=row.run_id,
+        session_id=row.session_id,
+        trace_id=row.trace_id,
+        source_event=row.source_event,
+        storage_path=row.storage_path,
+        content_text=row.content_text,
+        content_hash=row.content_hash,
+        metadata=dict(row.extra or {}),
+        created_at=row.created_at,
     )
 
 
@@ -1025,6 +1061,33 @@ async def get_tool_artifact(
     if row is None:
         return None
     return _to_tool_artifact_record(row, include_content=True)
+
+
+async def list_agent_memory_entries(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    agent_id: str | None = None,
+    session_id: str | None = None,
+    run_id: str | None = None,
+    limit: int = 100,
+) -> list[AgentMemoryEntryRecord]:
+    """Return durable-memory entries newest first for one project."""
+    stmt = (
+        select(AgentMemoryEntry)
+        .where(AgentMemoryEntry.project_id == project_id)
+        .order_by(AgentMemoryEntry.created_at.desc(), AgentMemoryEntry.id.desc())
+        .limit(limit)
+    )
+    if agent_id is not None:
+        stmt = stmt.where(AgentMemoryEntry.agent_id == agent_id)
+    if session_id is not None:
+        stmt = stmt.where(AgentMemoryEntry.session_id == session_id)
+    if run_id is not None:
+        stmt = stmt.where(AgentMemoryEntry.run_id == run_id)
+
+    result = await session.execute(stmt)
+    return [_to_agent_memory_entry_record(row) for row in result.scalars().all()]
 
 
 async def _increment_token_usage_rollup(

@@ -115,6 +115,8 @@ class HiveAgent:
             config.memory_config,
             llm_client=self.llm,
             runtime_policy=self.runtime_policy,
+            scope=self.scope,
+            session_factory=session_factory,
         )
         self.prompt_assembler = PromptAssembler(self.llm)
         self.context_mgr = ContextManager(self.llm, runtime_policy=self.runtime_policy)
@@ -464,7 +466,17 @@ class HiveAgent:
             if resp is not None:
                 await self.memory.maybe_save(input_msg, resp, messages)
                 # Accumulate messages for save_on_release() at pool eviction time
-                self._session_messages.extend(messages[-10:])  # keep recent 10 per run
+                self._session_messages.extend(
+                    [
+                        {
+                            **message,
+                            "_run_id": self._active_run_id,
+                            "_trace_id": get_trace_id(),
+                            "_session_id": self._active_session_id,
+                        }
+                        for message in messages[-10:]
+                    ]
+                )  # keep recent 10 per run with provenance metadata
                 duration_ms = int((time.time() - session_start) * 1000)
                 await self._report_metrics(total_usage, llm_calls, tool_calls, duration_ms)
                 await self._finish_run_record(
