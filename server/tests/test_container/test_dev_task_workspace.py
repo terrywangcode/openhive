@@ -103,6 +103,18 @@ def test_prepare_with_external_workspace_keeps_task_storage_local(tmp_path: Path
     assert layout.scratch.parent == layout.root
 
 
+def test_resolve_task_layout_uses_persisted_repo_path_for_external_workspace(tmp_path: Path) -> None:
+    manager = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks")
+    persistent_repo = tmp_path / "persistent" / "repo"
+
+    prepared = manager.prepare(_task_spec(workspace_path=str(persistent_repo)))
+    resolved = manager.resolve_task_layout("task_1")
+
+    assert prepared.repo == persistent_repo.resolve()
+    assert resolved.repo == persistent_repo.resolve()
+    assert resolved.artifacts == prepared.artifacts
+
+
 def test_ensure_patch_path_within_artifacts_rejects_external_patch(tmp_path: Path) -> None:
     manager = DevTaskWorkspaceManager(tasks_root=tmp_path)
     layout = manager.prepare(_task_spec())

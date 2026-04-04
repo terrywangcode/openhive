@@ -117,7 +117,17 @@ class DevTaskWorkspaceManager:
             prompt: str
             acceptance_criteria: list[str]
 
-        repo_path = self._tasks_root / task_id / "repo"
+        root = self._tasks_root / task_id
+        meta_file = root / "meta.json"
+        repo_path = root / "repo"
+        if meta_file.exists():
+            try:
+                payload = json.loads(meta_file.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                payload = {}
+            stored_repo_path = payload.get("repo_path")
+            if isinstance(stored_repo_path, str) and stored_repo_path:
+                repo_path = Path(stored_repo_path)
         return self.resolve_layout(
             _TaskLayoutSpec(
                 task_id=task_id,

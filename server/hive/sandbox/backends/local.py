@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -87,10 +89,12 @@ class LocalSandboxBackend:
             layout = self._layout_for_task(task_id)
             handle = self._handle_for_task(task_id, layout)
             snapshot = await self._command_runner.snapshot(handle, started_at=self._started_at_from_layout(layout))
-            task = self._task_from_snapshot(task_id=task_id, layout=layout, snapshot=snapshot, run_id=handle.run_id)
-            if snapshot.state in {"completed", "failed", "cancelled"}:
-                await self._ensure_artifacts(task_id=task_id, layout=layout)
-            return task
+            return self._task_from_snapshot(
+                task_id=task_id,
+                layout=layout,
+                snapshot=snapshot,
+                run_id=handle.run_id,
+            )
 
     async def cancel_task(self, task_id: str) -> None:
         async with span("sandbox.backend.cancel_task", agent_id=f"sandbox:{task_id}", task_id=task_id):
@@ -291,7 +295,8 @@ class LocalSandboxBackend:
                         "metadata": {"stderr_path": str(layout.command_stderr_file)},
                     }
                 )
-            changed_files = self._git_output(layout.repo, ["diff", "--name-only"])
+            self._wait_for_command_exit(layout.command_pid_file)
+            changed_files, patch_text = self._git_diff_outputs(layout.repo)
             changed_files_path = layout.artifacts / "changed-files.txt"
             changed_files_path.write_text(changed_files, encoding="utf-8")
             artifacts.append(
@@ -303,7 +308,6 @@ class LocalSandboxBackend:
                     "metadata": {"files": [line for line in changed_files.splitlines() if line.strip()]},
                 }
             )
-            patch_text = self._git_output(layout.repo, ["diff", "--patch"])
             if patch_text.strip():
                 patch_path = layout.artifacts / "changes.patch"
                 patch_path.write_text(patch_text, encoding="utf-8")
@@ -318,11 +322,29 @@ class LocalSandboxBackend:
                 )
             layout.manifest_file.write_text(json.dumps(artifacts, ensure_ascii=True, indent=2), encoding="utf-8")
 
-        # Artifact synthesis is part of runtime output handling, so keep it in traces.
-        import asyncio
-
         async with span("sandbox.backend.ensure_artifacts", agent_id=f"sandbox:{task_id}", task_id=task_id):
-            await asyncio.to_thread(_collect)
+            _collect()
+
+    def _git_diff_outputs(self, cwd: Path) -> tuple[str, str]:
+        """Retry git diff collection briefly so artifacts include late-visible file changes."""
+        changed_files = ""
+        patch_text = ""
+        for _ in range(5):
+            changed_files = self._git_output(cwd, ["diff", "--name-only"])
+            patch_text = self._git_output(cwd, ["diff", "--patch"])
+            if changed_files.strip() or patch_text.strip():
+                return changed_files, patch_text
+            time.sleep(0.05)
+        return changed_files, patch_text
+
+    def _wait_for_command_exit(self, pid_path: Path) -> None:
+        pid = self._read_pid(pid_path)
+        if pid is None:
+            return
+        for _ in range(20):
+            if not self._pid_exists(pid):
+                return
+            time.sleep(0.05)
 
     def _git_output(self, cwd: Path, args: list[str]) -> str:
         try:
@@ -338,3 +360,13 @@ class LocalSandboxBackend:
         if completed.returncode != 0:
             return ""
         return completed.stdout
+
+    @staticmethod
+    def _pid_exists(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
