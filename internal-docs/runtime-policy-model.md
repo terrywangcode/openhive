@@ -17,6 +17,10 @@ That made the behavior real, but not centrally defined.
 
 This document defines the shared runtime policy envelope now used by the agent runtime.
 
+For ownership boundaries between project-shared memory, agent-scoped durable
+state, and session-local scratch state, see
+`internal-docs/memory-ownership-model.md` (`#76`).
+
 ## Policy Surfaces
 
 The runtime policy is split into four sub-policies:
