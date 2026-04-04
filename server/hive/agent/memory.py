@@ -1,4 +1,4 @@
-"""MemorySystem — file-based agent memory with layered loading and date-log writing."""
+"""MemorySystem — storage-backed agent memory with layered loading and date-log writing."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import structlog
 
 from hive.agent.config import MemoryConfig
+from hive.agent.memory_store import FileMemoryStore, MemoryStore
 from hive.agent.runtime_policy import MemoryRuntimePolicy, RuntimePolicy, build_runtime_policy
 from hive.db.scoped import ScopedDB
 
@@ -60,8 +61,6 @@ class IdentityMemoryLoader(MemoryLoader):
 
     def load(self, memory: MemorySystem, remaining_budget: int) -> MemoryLayer | None:  # type: ignore[name-defined]
         identity_path = memory.project_dir / "IDENTITY.md"
-        if not identity_path.exists() and memory.memory_policy.compact_enabled and memory.project_dir.exists():
-            memory._ensure_identity_md(identity_path)
         identity_content = memory._read_file(identity_path)
         if not identity_content:
             return None
@@ -212,6 +211,7 @@ class MemorySystem:
         runtime_policy: RuntimePolicy | None = None,
         scope: AgentScope | None = None,
         session_factory=None,
+        store: MemoryStore | None = None,
     ):
         self.config = config
         self.runtime_policy = runtime_policy or build_runtime_policy(memory_config=config)
@@ -222,6 +222,7 @@ class MemorySystem:
         self._llm_client = llm_client    # injected by HiveAgent for compact support
         self._scope = scope
         self._session_factory = session_factory
+        self.store = store or FileMemoryStore()
         self._session_scratch = ""
         self._persisted_session_summary = ""
         self._session_scratch_message_count = 0
@@ -260,10 +261,18 @@ class MemorySystem:
         budget = self.config.max_tokens
         layers: list[MemoryLayer] = []
 
-        if self.memory_policy.compact_enabled and self.project_dir.exists():
+        if self.memory_policy.compact_enabled:
+            created_stub = False
             hb_path = self.project_dir / "HEARTBEAT.md"
-            if not hb_path.exists():
+            if not self._exists(hb_path):
                 self._ensure_heartbeat_md(hb_path)
+                created_stub = True
+            identity_path = self.project_dir / "IDENTITY.md"
+            if not self._exists(identity_path):
+                self._ensure_identity_md(identity_path)
+                created_stub = True
+            if created_stub:
+                await self.store.persist_pending()
 
         for loader in self._loaders():
             layer = loader.load(self, budget)
@@ -282,17 +291,13 @@ class MemorySystem:
 
     def _load_date_logs(self, budget: int) -> str:
         """Load up to 7 days of date logs with time-decay truncation."""
-        logs_dir = self.project_dir / "memory"
-        if not logs_dir.exists():
-            return ""
-
         parts: list[str] = []
         used = 0
         today = date.today()
 
         for days_ago in range(7):
             d = today - timedelta(days=days_ago)
-            log_file = logs_dir / f"{d.isoformat()}.md"
+            log_file = self.project_dir / "memory" / f"{d.isoformat()}.md"
             content = self._read_file(log_file)
             if not content:
                 continue
@@ -399,20 +404,11 @@ class MemorySystem:
         return True
 
     async def _write_date_log(self, input_msg: str, response: LLMResponse) -> None:
-        today_log = self.project_dir / "memory" / f"{date.today().isoformat()}.md"
-        today_log.parent.mkdir(parents=True, exist_ok=True)
-
         # Escape embedded newlines so each log entry is exactly one line
         safe_input = input_msg[:200].replace("\n", " ").replace("\r", "")
         safe_reply = response.text[:500].replace("\n", " ").replace("\r", "")
         summary_line = f"- {safe_input} → {safe_reply}\n"
-
-        # Non-blocking file append to avoid stalling the async event loop
-        def _append() -> None:
-            with today_log.open("a", encoding="utf-8") as f:
-                f.write(summary_line)
-
-        await asyncio.to_thread(_append)
+        await self._append_document(self._today_log_path(), summary_line)
 
     async def save_on_release(self, recent_messages: list[dict] | None = None) -> None:
         """Extract durable facts from the last session before the agent is released.
@@ -459,10 +455,8 @@ class MemorySystem:
             if text.upper() == "NONE" or not text:
                 return
 
-            today_log = self.project_dir / "memory" / f"{date.today().isoformat()}.md"
-            today_log.parent.mkdir(parents=True, exist_ok=True)
-            with today_log.open("a", encoding="utf-8") as f:
-                f.write(f"\n<!-- save_on_release -->\n{text}\n")
+            today_log = self._today_log_path()
+            await self._append_document(today_log, f"\n<!-- save_on_release -->\n{text}\n")
             entries = self._split_memory_entries(text)
             await self._persist_memory_entries(
                 entries,
@@ -585,11 +579,12 @@ class MemorySystem:
 
         # Dual-track: write full original to MEMORY-FULL.md (local audit only)
         full_path = self.project_dir / "MEMORY-FULL.md"
-        full_path.write_text(content, encoding="utf-8")
+        self.store.write_text(full_path, content)
 
         # Legacy .bak backup (kept for backwards compatibility)
         backup_path = self.path.with_suffix(".md.bak")
-        backup_path.write_text(content, encoding="utf-8")
+        self.store.write_text(backup_path, content)
+        await self.store.persist_pending()
 
         try:
             resp = await self._llm_client.chat(
@@ -624,7 +619,8 @@ class MemorySystem:
                 # Sanitize before writing to MEMORY.md (cloud-safe version)
                 from hive.security.memory_sanitizer import MemorySanitizer
                 sanitized = MemorySanitizer().sanitize(compacted)
-                self.path.write_text(sanitized, encoding="utf-8")
+                self.store.write_text(self.path, sanitized)
+                await self.store.persist_pending()
                 logger.info(
                     "memory.compact_done",
                     path=str(self.path),
@@ -634,7 +630,8 @@ class MemorySystem:
         except Exception as exc:
             logger.error("memory.compact_failed", path=str(self.path), error=str(exc))
             # Restore from backup on failure
-            self.path.write_text(content, encoding="utf-8")
+            self.store.write_text(self.path, content)
+            await self.store.persist_pending()
 
     async def _index_to_vector_store(self, input_msg: str, response: LLMResponse) -> None:
         """Phase 2: asynchronously index conversation into the vector store."""
@@ -670,7 +667,7 @@ class MemorySystem:
             "- [ ] If anomalies found, notify PM with a brief summary\n"
         )
         try:
-            path.write_text(stub, encoding="utf-8")
+            self.store.write_text(path, stub)
             logger.info("memory.heartbeat_md_created", path=str(path))
         except OSError as exc:
             logger.warning("memory.heartbeat_md_create_failed", path=str(path), error=str(exc))
@@ -691,15 +688,34 @@ class MemorySystem:
             f"> This file is never compacted — all content here persists permanently.\n"
         )
         try:
-            path.write_text(stub, encoding="utf-8")
+            self.store.write_text(path, stub)
             logger.info("memory.identity_md_created", path=str(path))
         except OSError as exc:
             logger.warning("memory.identity_md_create_failed", path=str(path), error=str(exc))
 
+    def _today_log_path(self) -> Path:
+        return self.project_dir / "memory" / f"{date.today().isoformat()}.md"
+
+    async def append_log_block(self, content: str, *, marker: str | None = None) -> Path:
+        today_log = self._today_log_path()
+        block = content
+        if marker:
+            block = f"\n<!-- {marker} -->\n{content}\n"
+        await self._append_document(today_log, block)
+        return today_log
+
+    async def _append_document(self, path: Path, content: str) -> None:
+        if isinstance(self.store, FileMemoryStore):
+            await asyncio.to_thread(self.store.append_text, path, content)
+        else:
+            self.store.append_text(path, content)
+        await self.store.persist_pending()
+
+    def _exists(self, path: Path) -> bool:
+        return self.store.exists(path)
+
     def _read_file(self, path: Path) -> str:
-        if path.exists():
-            return path.read_text(encoding="utf-8")
-        return ""
+        return self.store.read_text(path)
 
     def _estimate_tokens(self, text: str) -> int:
         """Rough token estimate with 1.2x safety margin.
