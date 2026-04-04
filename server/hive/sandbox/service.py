@@ -10,10 +10,10 @@ from pathlib import Path
 
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus, DevTaskSpec
 from hive.db.queries import create_sandbox_run, get_sandbox_run, update_sandbox_run
-from hive.runtime.execution_classification import classify_command_execution
 from hive.sandbox.backends.base import SandboxBackend
 from hive.sandbox.backends.local import LocalSandboxBackend
-from hive.sandbox.types import ArtifactRef, CommandSpec, RuntimeEvent, SandboxProfile, utc_now
+from hive.sandbox.policy_adapter import PolicySandboxAdapter
+from hive.sandbox.types import ArtifactRef, CommandSpec, RuntimeEvent, utc_now
 from hive.tracing import (
     clear_run_id,
     drain_span_collector,
@@ -39,10 +39,12 @@ class SandboxCommandService:
         *,
         session_factory,
         backends: Mapping[str, SandboxBackend] | None = None,
+        policy_adapter: PolicySandboxAdapter | None = None,
         config: SandboxServiceConfig | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._backends: dict[str, SandboxBackend] = dict(backends or _default_backends())
+        self._policy_adapter = policy_adapter or PolicySandboxAdapter.from_env()
         self._config = config or SandboxServiceConfig()
 
     async def start_task(self, task_spec: DevTaskSpec) -> BackendStatus:
@@ -56,18 +58,10 @@ class SandboxCommandService:
         ):
             backend = self._backend_for_name(task_spec.backend)
             command = self._command_for_spec(task_spec)
-            classification = classify_command_execution(
-                command.command,
-                network_mode=task_spec.network_mode,
-                timeout_seconds=command.timeout_seconds,
-            )
+            profile = self._policy_adapter.profile_for_task(task_spec, command)
             sandbox_task = await backend.create_task(
                 project_id=task_spec.project_id,
-                profile=SandboxProfile(
-                    backend=task_spec.backend,
-                    network_mode=task_spec.network_mode,
-                    execution_class=classification.execution_class,
-                ),
+                profile=profile,
                 command=command,
             )
             async with self._session_factory() as session:
@@ -82,7 +76,7 @@ class SandboxCommandService:
                     scratch_path=sandbox_task.scratch_path,
                     artifact_root=sandbox_task.artifact_root,
                     log_root=sandbox_task.log_root,
-                    execution_class=classification.execution_class,
+                    execution_class=profile.execution_class,
                     pid=sandbox_task.pid,
                     command_argv=command.command,
                     result_path=self._layout_result_path(task_spec.task_id),

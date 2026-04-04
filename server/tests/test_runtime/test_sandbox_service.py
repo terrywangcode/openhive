@@ -32,6 +32,7 @@ def _sandbox_row(log_root: str) -> MagicMock:
 @dataclass
 class _ProtocolBackend:
     task: SandboxTask
+    received_profile: SandboxProfile | None = None
 
     async def create_task(
         self,
@@ -43,6 +44,7 @@ class _ProtocolBackend:
         assert project_id == "proj_1"
         assert profile.backend == "codex"
         assert command.command[:2] == ["codex", "exec"]
+        self.received_profile = profile
         return self.task
 
     async def get_task(self, task_id: str) -> SandboxTask:
@@ -175,3 +177,6 @@ async def test_start_task_persists_networked_execution_class(tmp_path: Path):
         await service.start_task(task_spec)
 
     assert create_run.await_args.kwargs["execution_class"] == "sandbox_networked"
+    assert backend.received_profile is not None
+    assert backend.received_profile.mode == "custom"
+    assert backend.received_profile.execution_class == "sandbox_networked"

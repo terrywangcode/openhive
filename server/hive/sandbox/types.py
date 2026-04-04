@@ -8,6 +8,7 @@ from typing import Literal
 
 ArtifactKind = Literal["patch", "changed_files", "command_log", "test_summary", "summary"]
 SandboxTaskState = Literal["queued", "running", "completed", "failed", "cancelled", "stale"]
+SandboxMode = Literal["none", "restricted", "custom"]
 ExecutionClass = Literal["sandbox_local", "sandbox_readonly", "sandbox_networked"]
 RuntimeEventKind = Literal["lifecycle", "stdout", "stderr", "artifact_ready"]
 
@@ -22,7 +23,12 @@ class SandboxProfile:
 
     backend: str
     network_mode: str
+    mode: SandboxMode = "restricted"
     execution_class: ExecutionClass = "sandbox_local"
+    readable_paths: list[str] = field(default_factory=list)
+    writable_paths: list[str] = field(default_factory=list)
+    network_allowlist: list[str] = field(default_factory=list)
+    temp_dir_root: str | None = None
 
 
 @dataclass(frozen=True)
