@@ -191,7 +191,23 @@ async def test_run_skill_configs_passed_to_step(tmp_path):
 
 @pytest.mark.asyncio
 async def test_run_skill_emits_structured_lifecycle_events():
-    meta = _meta("eventful-skill", Path("/tmp/skill.py"))
+    meta = SkillMeta(
+        name="eventful-skill",
+        metadata_version=2,
+        version="1.0.0",
+        description="test",
+        skill_type="handler",
+        script_path=Path("/tmp/skill.py"),
+        required_credentials=["FEISHU_APP_ID"],
+        required_tools=["keeper_proxy"],
+        safe_for_parallel=True,
+        estimated_cost="medium",
+        preferred_model="claude-haiku-4-5-20251001",
+        produces_artifacts=True,
+        artifact_types=["report_markdown"],
+        capabilities=["delivery"],
+        provenance="builtin",
+    )
     registry = MagicMock(spec=SkillRegistry)
     registry.get.return_value = meta
 
@@ -214,6 +230,12 @@ async def test_run_skill_emits_structured_lifecycle_events():
         "skill_subprocess_completed",
     ]
     assert events[0][1]["skill_name"] == "eventful-skill"
+    assert events[0][1]["skill_metadata_version"] == 2
+    assert events[0][1]["required_credentials"] == ["FEISHU_APP_ID"]
+    assert events[0][1]["required_tools"] == ["keeper_proxy"]
+    assert events[0][1]["safe_for_parallel"] is True
+    assert events[0][1]["produces_artifacts"] is True
+    assert events[0][1]["artifact_types"] == ["report_markdown"]
     assert events[1][1]["subprocess_run_id"] == "cmd_1"
     assert events[2][1]["tool_use_id"] == "tool_1"
 
@@ -254,3 +276,29 @@ async def test_run_skill_emits_timeout_event_before_raising():
         "skill_subprocess_timed_out",
     ]
     assert events[-1][1]["subprocess_run_id"] == "cmd_timeout"
+
+
+@pytest.mark.asyncio
+async def test_run_skill_uses_timeout_hint_from_metadata():
+    meta = SkillMeta(
+        name="timed-skill",
+        metadata_version=1,
+        version="1.0.0",
+        description="test",
+        skill_type="handler",
+        script_path=Path("/tmp/timed.py"),
+        timeout_seconds=75,
+    )
+    registry = MagicMock(spec=SkillRegistry)
+    registry.get.return_value = meta
+
+    command_runner = MagicMock()
+    command_runner.start = AsyncMock(return_value=_handle(run_id="cmd_timed"))
+    command_runner.snapshot = AsyncMock(return_value=_snapshot(run_id="cmd_timed"))
+
+    pipeline = SkillPipeline(registry=registry, command_runner=command_runner, timeout=10)
+    result = await pipeline.run_skill("timed-skill", {"message": "hello"})
+
+    assert result["result"] == "ok"
+    spec = command_runner.start.await_args.args[0]
+    assert spec.timeout_seconds == 75

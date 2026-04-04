@@ -40,6 +40,16 @@ def _utc_now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+def _skill_timeout(meta: SkillMeta, default_timeout: int) -> int:
+    timeout_resolver = getattr(meta, "effective_timeout_seconds", None)
+    if callable(timeout_resolver):
+        resolved_timeout = timeout_resolver(default_timeout)
+        if isinstance(resolved_timeout, int):
+            return resolved_timeout
+    raw_timeout = getattr(meta, "timeout_seconds", None)
+    return raw_timeout if isinstance(raw_timeout, int) else default_timeout
+
+
 class SkillPipeline:
     """Executes skills as subprocesses in serial order.
 
@@ -148,7 +158,7 @@ class SkillPipeline:
         meta: SkillMeta,
         input_data: dict,
         *,
-        tool_use_id: str | None,
+        tool_use_id: str | None = None,
     ) -> dict[str, Any]:
         """Execute one skill script as a subprocess.
 
@@ -156,6 +166,7 @@ class SkillPipeline:
         """
         input_json = json.dumps(input_data, ensure_ascii=False)
         command = self._build_command(meta)
+        timeout_seconds = _skill_timeout(meta, self.timeout)
         base_payload = self._base_event_payload(meta=meta, tool_use_id=tool_use_id)
 
         # Network isolation: wrap with unshare --net on Linux for skills that
@@ -164,7 +175,7 @@ class SkillPipeline:
         async with span(
             "skill.execute",
             skill_name=meta.name,
-            skill_version=meta.version,
+            skill_version=getattr(meta, "version", "1.0.0"),
             tool_use_id=tool_use_id or "",
             network_access=meta.network_access,
         ):
@@ -175,19 +186,20 @@ class SkillPipeline:
                     input_json=input_json,
                     cwd=Path.cwd(),
                     tool_use_id=tool_use_id,
+                    timeout_seconds=timeout_seconds,
                 )
                 snapshot_payload = self._snapshot_payload(snapshot)
                 if snapshot.timed_out:
-                    logger.error("pipeline.step_timeout", skill=meta.name, timeout=self.timeout)
+                    logger.error("pipeline.step_timeout", skill=meta.name, timeout=timeout_seconds)
                     await self._emit_event(
                         "skill_subprocess_timed_out",
                         {
                             **base_payload,
                             **snapshot_payload,
-                            "error": f"Skill '{meta.name}' timed out after {self.timeout}s",
+                            "error": f"Skill '{meta.name}' timed out after {timeout_seconds}s",
                         },
                     )
-                    raise SkillError(f"Skill '{meta.name}' timed out after {self.timeout}s")
+                    raise SkillError(f"Skill '{meta.name}' timed out after {timeout_seconds}s")
                 if snapshot.exit_code != 0:
                     err_msg = snapshot.stderr.strip()
                     logger.error(
@@ -278,6 +290,7 @@ class SkillPipeline:
         input_json: str,
         cwd: Path,
         tool_use_id: str | None,
+        timeout_seconds: int,
     ) -> CommandRunSnapshot:
         with tempfile.TemporaryDirectory(prefix="openhive-skill-run-") as tmpdir:
             runtime_dir = Path(tmpdir)
@@ -286,10 +299,10 @@ class SkillPipeline:
             async with span(
                 "skill.subprocess",
                 skill_name=meta.name,
-                skill_version=meta.version,
+                skill_version=getattr(meta, "version", "1.0.0"),
                 tool_use_id=tool_use_id or "",
                 argv=command,
-                timeout_seconds=self.timeout,
+                timeout_seconds=timeout_seconds,
                 network_access=meta.network_access,
             ):
                 handle = await self._command_runner.start(
@@ -303,7 +316,7 @@ class SkillPipeline:
                         pid_path=str(runtime_dir / "pid"),
                         cancel_path=str(runtime_dir / "cancel"),
                         timeout_path=str(runtime_dir / "timeout"),
-                        timeout_seconds=self.timeout,
+                        timeout_seconds=timeout_seconds,
                     )
                 )
                 await self._emit_event(
@@ -314,11 +327,11 @@ class SkillPipeline:
                         "pid": handle.pid,
                         "command": list(command),
                         "cwd": str(cwd),
-                        "timeout_seconds": self.timeout,
+                        "timeout_seconds": timeout_seconds,
                     },
                 )
 
-                deadline = asyncio.get_running_loop().time() + self.timeout + 5
+                deadline = asyncio.get_running_loop().time() + timeout_seconds + 5
                 snapshot = await self._command_runner.snapshot(handle)
                 while snapshot.state == "running" and asyncio.get_running_loop().time() < deadline:
                     await asyncio.sleep(0.05)
@@ -328,10 +341,22 @@ class SkillPipeline:
     @staticmethod
     def _base_event_payload(*, meta: SkillMeta, tool_use_id: str | None) -> dict[str, object]:
         return {
-            "skill_name": meta.name,
-            "skill_version": meta.version,
+            "skill_name": getattr(meta, "name", ""),
+            "skill_metadata_version": getattr(meta, "metadata_version", 1),
+            "skill_version": getattr(meta, "version", "1.0.0"),
             "tool_use_id": tool_use_id,
-            "network_access": meta.network_access,
+            "pipeline_stage": getattr(meta, "pipeline_stage", None),
+            "network_access": getattr(meta, "network_access", False),
+            "required_credentials": list(getattr(meta, "required_credentials", [])),
+            "required_tools": list(getattr(meta, "required_tools", [])),
+            "timeout_seconds": getattr(meta, "timeout_seconds", None),
+            "safe_for_parallel": getattr(meta, "safe_for_parallel", False),
+            "estimated_cost": getattr(meta, "estimated_cost", "unknown"),
+            "preferred_model": getattr(meta, "preferred_model", None),
+            "produces_artifacts": getattr(meta, "produces_artifacts", False),
+            "artifact_types": list(getattr(meta, "artifact_types", [])),
+            "capabilities": list(getattr(meta, "capabilities", [])),
+            "provenance": getattr(meta, "provenance", "local"),
             "emitted_at": _utc_now().isoformat(),
         }
 
