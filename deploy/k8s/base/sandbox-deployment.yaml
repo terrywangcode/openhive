@@ -36,3 +36,13 @@ spec:
             httpGet:
               path: /healthz
               port: http
+          volumeMounts:
+            - name: sandbox-tasks
+              mountPath: /sandbox/tasks
+            - name: sandbox-tmp
+              mountPath: /tmp
+      volumes:
+        - name: sandbox-tasks
+          emptyDir: {}
+        - name: sandbox-tmp
+          emptyDir: {}
