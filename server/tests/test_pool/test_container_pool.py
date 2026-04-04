@@ -91,6 +91,7 @@ async def test_container_pool_list_agents_merges_runtime_status() -> None:
             container_id="ctr-2",
             base_url="http://agent.orphan",
             status="unknown",
+            owner_id="other-gateway",
         ),
     ]
     client = AsyncMock()
@@ -107,3 +108,86 @@ async def test_container_pool_list_agents_merges_runtime_status() -> None:
     assert rows[0]["managed_by_pool"] is True
     assert rows[1]["agent_id"] == "orphan:test"
     assert rows[1]["managed_by_pool"] is False
+
+
+@pytest.mark.asyncio
+async def test_reconcile_orphaned_agents_cleans_stopped_foreign_owner() -> None:
+    runtime = AsyncMock()
+    runtime.list_agents.return_value = [
+        AgentContainerRecord(
+            agent_id="keeper:orphan",
+            container_id="ctr-2",
+            base_url="http://agent.orphan",
+            status="exited",
+            owner_id="old-gateway",
+        )
+    ]
+    pool = ContainerAgentPool(runtime=runtime, controller_id="new-gateway")
+
+    results = await pool.reconcile_orphaned_agents()
+
+    runtime.stop_agent.assert_awaited_once_with(agent_id="keeper:orphan", container_id="ctr-2")
+    assert results[0].action == "cleanup"
+    assert results[0].reason == "orphaned_container"
+
+
+@pytest.mark.asyncio
+async def test_reconcile_orphaned_agents_skips_running_orphans_without_opt_in() -> None:
+    runtime = AsyncMock()
+    runtime.list_agents.return_value = [
+        AgentContainerRecord(
+            agent_id="keeper:orphan",
+            container_id="ctr-2",
+            base_url="http://agent.orphan",
+            status="running",
+            owner_id="old-gateway",
+        )
+    ]
+    pool = ContainerAgentPool(runtime=runtime, controller_id="new-gateway")
+
+    results = await pool.reconcile_orphaned_agents()
+
+    runtime.stop_agent.assert_not_awaited()
+    assert results[0].action == "skip"
+    assert results[0].reason == "running_cleanup_requires_opt_in"
+
+
+@pytest.mark.asyncio
+async def test_reconcile_orphaned_agents_can_clean_running_orphans_with_opt_in() -> None:
+    runtime = AsyncMock()
+    runtime.list_agents.return_value = [
+        AgentContainerRecord(
+            agent_id="keeper:orphan",
+            container_id="ctr-2",
+            base_url="http://agent.orphan",
+            status="running",
+            owner_id="old-gateway",
+        )
+    ]
+    pool = ContainerAgentPool(runtime=runtime, controller_id="new-gateway")
+
+    results = await pool.reconcile_orphaned_agents(clean_running=True)
+
+    runtime.stop_agent.assert_awaited_once_with(agent_id="keeper:orphan", container_id="ctr-2")
+    assert results[0].action == "cleanup"
+
+
+@pytest.mark.asyncio
+async def test_reconcile_orphaned_agents_skips_rows_owned_by_current_controller() -> None:
+    runtime = AsyncMock()
+    runtime.list_agents.return_value = [
+        AgentContainerRecord(
+            agent_id="keeper:local",
+            container_id="ctr-1",
+            base_url="http://agent.local",
+            status="running",
+            owner_id="gateway-1",
+        )
+    ]
+    pool = ContainerAgentPool(runtime=runtime, controller_id="gateway-1")
+
+    results = await pool.reconcile_orphaned_agents(clean_running=True)
+
+    runtime.stop_agent.assert_not_awaited()
+    assert results[0].action == "skip"
+    assert results[0].reason == "owned_by_current_controller"

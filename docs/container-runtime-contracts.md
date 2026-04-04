@@ -17,7 +17,7 @@ build on a stable operational model.
 OpenHive currently has two containerization layers:
 
 - the current deployable baseline in `deploy/k8s/`
-- the full v2.0 orchestration direction that will arrive with `ContainerAgentPool`
+- the evolving v2.0 orchestration path built around `ContainerAgentPool`
 
 This document describes the contract that operators should rely on now, while
 also identifying which responsibilities remain future work.
@@ -208,8 +208,6 @@ The manifests under `deploy/k8s/base/` map these contracts as follows:
 
 This document does not claim that the following are already implemented:
 
-- `ContainerAgentPool`
-- orphaned container reconciliation
 - per-agent production relay APIs
 - Kubernetes-native autoscaling behavior
 

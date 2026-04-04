@@ -30,6 +30,19 @@ class AgentContainerRecord:
     container_id: str
     base_url: str
     status: str
+    owner_id: str | None = None
+
+
+@dataclass(frozen=True)
+class ContainerReconcileResult:
+    """One reconciliation decision for a container-backed agent runtime."""
+
+    agent_id: str
+    container_id: str
+    status: str
+    owner_id: str | None
+    action: str
+    reason: str
 
 
 class AgentContainerRuntime(Protocol):
@@ -147,11 +160,13 @@ class ContainerAgentPool(AgentPool):
         *,
         runtime: AgentContainerRuntime,
         client_factory: callable | None = None,
+        controller_id: str = "gateway",
     ) -> None:
         self._runtime = runtime
         self._client_factory = client_factory or (
             lambda base_url: AgentRuntimeClient(base_url=base_url)
         )
+        self._controller_id = controller_id
         self._lock = asyncio.Lock()
         self.active: dict[str, RemoteAgentHandle] = {}
 
@@ -220,8 +235,99 @@ class ContainerAgentPool(AgentPool):
                     "role": role,
                     "container_id": row.container_id,
                     "status": row.status,
+                    "owner_id": row.owner_id,
                     "idle_seconds": idle_seconds,
                     "managed_by_pool": row.agent_id in active_ids,
                 }
             )
         return rows
+
+    async def reconcile_orphaned_agents(
+        self,
+        *,
+        clean_running: bool = False,
+    ) -> list[ContainerReconcileResult]:
+        """Reconcile backend containers that are no longer owned by this controller.
+
+        Running orphan cleanup is opt-in because blindly deleting a running
+        container can interrupt valid work when external coordination is incomplete.
+        """
+        runtime_rows = await self._runtime.list_agents()
+        active_ids = set(self.active)
+        results: list[ContainerReconcileResult] = []
+
+        for row in runtime_rows:
+            if row.agent_id in active_ids:
+                result = ContainerReconcileResult(
+                    agent_id=row.agent_id,
+                    container_id=row.container_id,
+                    status=row.status,
+                    owner_id=row.owner_id,
+                    action="skip",
+                    reason="managed_by_current_pool",
+                )
+                results.append(result)
+                continue
+
+            if row.owner_id == self._controller_id:
+                result = ContainerReconcileResult(
+                    agent_id=row.agent_id,
+                    container_id=row.container_id,
+                    status=row.status,
+                    owner_id=row.owner_id,
+                    action="skip",
+                    reason="owned_by_current_controller",
+                )
+                results.append(result)
+                continue
+
+            if row.status == "running" and not clean_running:
+                result = ContainerReconcileResult(
+                    agent_id=row.agent_id,
+                    container_id=row.container_id,
+                    status=row.status,
+                    owner_id=row.owner_id,
+                    action="skip",
+                    reason="running_cleanup_requires_opt_in",
+                )
+                logger.info(
+                    "pool.container_reconcile_skipped",
+                    agent_id=row.agent_id,
+                    container_id=row.container_id,
+                    owner_id=row.owner_id,
+                    status=row.status,
+                    reason=result.reason,
+                )
+                results.append(result)
+                continue
+
+            await self._runtime.stop_agent(
+                agent_id=row.agent_id,
+                container_id=row.container_id,
+            )
+            result = ContainerReconcileResult(
+                agent_id=row.agent_id,
+                container_id=row.container_id,
+                status=row.status,
+                owner_id=row.owner_id,
+                action="cleanup",
+                reason="orphaned_container",
+            )
+            logger.info(
+                "pool.container_reconciled",
+                agent_id=row.agent_id,
+                container_id=row.container_id,
+                owner_id=row.owner_id,
+                status=row.status,
+                action=result.action,
+            )
+            results.append(result)
+
+        logger.info(
+            "pool.container_reconcile_summary",
+            controller_id=self._controller_id,
+            total=len(results),
+            cleaned=sum(1 for item in results if item.action == "cleanup"),
+            skipped=sum(1 for item in results if item.action == "skip"),
+        )
+        return results
