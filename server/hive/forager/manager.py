@@ -15,7 +15,7 @@ from typing import Any
 
 import structlog
 
-from hive.forager.runner import ForagerRunner, PipelineRunResult
+from hive.forager.runner import ForagerRunner, PipelineDrainResult, PipelineRunResult
 
 logger = structlog.get_logger("hive.forager.manager")
 
@@ -44,6 +44,7 @@ class ForagerManager:
         """Return status summary for a project's pipeline."""
         history = list(self._history.get(project_id, []))
         if not history:
+            drain_result = self._runner.get_drain_result(project_id)
             return {
                 "project_id": project_id,
                 "pipeline_name": None,
@@ -51,6 +52,9 @@ class ForagerManager:
                 "last_success": None,
                 "consecutive_failures": 0,
                 "history": [],
+                "drain_status": drain_result.status if drain_result else "accepting_work",
+                "drain_updated_at": drain_result.updated_at if drain_result else None,
+                "drain_detail": drain_result.detail if drain_result else None,
             }
 
         last = history[-1]
@@ -60,6 +64,7 @@ class ForagerManager:
                 consecutive_failures += 1
             else:
                 break
+        drain_result = self._runner.get_drain_result(project_id)
 
         return {
             "project_id": project_id,
@@ -76,14 +81,35 @@ class ForagerManager:
                 }
                 for r in history[-5:]  # last 5 runs in summary
             ],
+            "drain_status": drain_result.status if drain_result else "accepting_work",
+            "drain_updated_at": drain_result.updated_at if drain_result else None,
+            "drain_detail": drain_result.detail if drain_result else None,
         }
 
-    async def drain_all(self) -> None:
+    async def drain_project(
+        self,
+        project_id: str,
+        *,
+        timeout_seconds: float | None = None,
+    ) -> PipelineDrainResult:
+        """Stop accepting new work for one project and drain active work."""
+        return await self._runner.drain_and_stop(project_id, timeout_seconds=timeout_seconds)
+
+    def finish_drain(self, project_id: str) -> None:
+        """Clear drain mode for one project after a controlled restart or redeploy."""
+        self._runner.finish_drain(project_id)
+
+    async def drain_all(self, *, timeout_seconds: float | None = None) -> dict[str, PipelineDrainResult]:
         """Wait for all in-flight pipelines to finish (called on shutdown)."""
         # ForagerRunner._running tracks active tasks; drain each project
+        results: dict[str, PipelineDrainResult] = {}
         for key in list(self._runner._running.keys()):
             project_id = key.split(":")[0]
-            await self._runner.drain_and_stop(project_id)
+            results[project_id] = await self._runner.drain_and_stop(
+                project_id,
+                timeout_seconds=timeout_seconds,
+            )
+        return results
 
     # ------------------------------------------------------------------
     # Internal

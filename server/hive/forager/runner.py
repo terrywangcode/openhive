@@ -69,6 +69,17 @@ class PipelineRunResult:
     error: str | None = None
 
 
+@dataclass
+class PipelineDrainResult:
+    """Observed drain outcome for one project pipeline."""
+
+    project_id: str
+    status: str
+    had_inflight_work: bool
+    updated_at: str
+    detail: str
+
+
 class ForagerRunner:
     """Execute a Forager pipeline end-to-end.
 
@@ -86,6 +97,8 @@ class ForagerRunner:
         self._registry = SkillRegistry(skills_root=skills_root)
         self._pipeline = SkillPipeline(registry=self._registry)
         self._running: dict[str, asyncio.Task] = {}  # pipeline_name → active task
+        self._draining: set[str] = set()
+        self._drain_results: dict[str, PipelineDrainResult] = {}
 
     def load_pipeline_config(self, project_id: str) -> PipelineConfig:
         """Read and parse ``projects/{project_id}/pipeline/pipeline.yaml``.
@@ -135,6 +148,26 @@ class ForagerRunner:
         """
         pipeline_key = f"{project_id}:pipeline"
 
+        if pipeline_key in self._draining:
+            detail = "Pipeline is draining and is not accepting new work."
+            logger.info("forager.run_rejected_during_drain", project_id=project_id)
+            self._drain_results[project_id] = PipelineDrainResult(
+                project_id=project_id,
+                status="draining",
+                had_inflight_work=pipeline_key in self._running,
+                updated_at=_now_iso(),
+                detail=detail,
+            )
+            return PipelineRunResult(
+                pipeline_name="unknown",
+                project_id=project_id,
+                started_at=_now_iso(),
+                completed_at=_now_iso(),
+                success=False,
+                stage_results={},
+                error=detail,
+            )
+
         if pipeline_key in self._running and not self._running[pipeline_key].done():
             logger.warning("forager.already_running", project_id=project_id)
             return PipelineRunResult(
@@ -169,13 +202,82 @@ class ForagerRunner:
 
         return result
 
-    async def drain_and_stop(self, project_id: str) -> None:
-        """Wait for any running pipeline to finish before stopping (Drain mode)."""
+    async def drain_and_stop(
+        self,
+        project_id: str,
+        *,
+        timeout_seconds: float | None = None,
+    ) -> PipelineDrainResult:
+        """Stop accepting new work and wait for any active pipeline to finish."""
         pipeline_key = f"{project_id}:pipeline"
+        self._draining.add(pipeline_key)
         task = self._running.get(pipeline_key)
-        if task and not task.done():
-            logger.info("forager.draining", project_id=project_id)
-            await task
+        had_inflight_work = task is not None and not task.done()
+        if task is None or task.done():
+            result = PipelineDrainResult(
+                project_id=project_id,
+                status="drained",
+                had_inflight_work=False,
+                updated_at=_now_iso(),
+                detail="No in-flight pipeline work remained to drain.",
+            )
+            self._drain_results[project_id] = result
+            logger.info("forager.drained_idle", project_id=project_id)
+            return result
+
+        logger.info(
+            "forager.draining",
+            project_id=project_id,
+            timeout_seconds=timeout_seconds,
+        )
+        try:
+            if timeout_seconds is None:
+                await task
+            else:
+                await asyncio.wait_for(asyncio.shield(task), timeout=timeout_seconds)
+        except TimeoutError:
+            result = PipelineDrainResult(
+                project_id=project_id,
+                status="timed_out",
+                had_inflight_work=had_inflight_work,
+                updated_at=_now_iso(),
+                detail=f"Drain timed out after {timeout_seconds} seconds.",
+            )
+            self._drain_results[project_id] = result
+            logger.warning(
+                "forager.drain_timed_out",
+                project_id=project_id,
+                timeout_seconds=timeout_seconds,
+            )
+            return result
+
+        result = PipelineDrainResult(
+            project_id=project_id,
+            status="drained",
+            had_inflight_work=had_inflight_work,
+            updated_at=_now_iso(),
+            detail="In-flight pipeline work completed before shutdown.",
+        )
+        self._drain_results[project_id] = result
+        logger.info("forager.drain_complete", project_id=project_id)
+        return result
+
+    def finish_drain(self, project_id: str) -> None:
+        """Allow a drained project to accept new work again."""
+        pipeline_key = f"{project_id}:pipeline"
+        self._draining.discard(pipeline_key)
+        self._drain_results[project_id] = PipelineDrainResult(
+            project_id=project_id,
+            status="accepting_work",
+            had_inflight_work=False,
+            updated_at=_now_iso(),
+            detail="Drain mode cleared and new work may be accepted.",
+        )
+        logger.info("forager.drain_cleared", project_id=project_id)
+
+    def get_drain_result(self, project_id: str) -> PipelineDrainResult | None:
+        """Return the latest drain observation for one project, if any."""
+        return self._drain_results.get(project_id)
 
     async def _execute(
         self,
