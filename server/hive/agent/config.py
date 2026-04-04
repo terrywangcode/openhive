@@ -56,9 +56,18 @@ class RateLimitConfig:
 
 
 @dataclass
+class DelegationConfig:
+    """Delegation permissions carried by one agent definition."""
+
+    allow_child_agents: bool = False
+    max_child_depth: int = 0
+    scheduling_mode: str = "disabled"
+
+
+@dataclass
 class AgentConfig:
     agent_id: str                      # e.g. "keeper:xiaomi_auto"
-    role: str                          # "keeper" | "scout" | "queen"
+    role: str                          # "keeper" | "scout" | "queen" | "worker"
     system_prompt: str                 # Role definition + behavioural guidelines
     scope: AgentScope                  # Immutable isolation boundary
     memory_config: MemoryConfig        # Memory configuration
@@ -66,6 +75,9 @@ class AgentConfig:
     tools: list[str]                   # Allowed tool names
     skills: list[str] = field(default_factory=list)  # Installed skills (Scout)
     rate_limits: RateLimitConfig | None = None  # Per-project rate limits
+    profile_name: str | None = None
+    max_turns: int = 20
+    delegation: DelegationConfig = field(default_factory=DelegationConfig)
 
 
 # ---------------------------------------------------------------------------
@@ -142,6 +154,7 @@ def build_keeper_config(project_id: str, project_config: dict) -> AgentConfig:
             "recall_memory",
         ],
         rate_limits=_build_rate_limits(project_config),
+        profile_name="keeper_default",
     )
 
 
@@ -179,6 +192,7 @@ def build_queen_config() -> AgentConfig:
         ),
         llm=LLMConfig(),
         tools=["check_platform_health", "aggregate_metrics", "restart_keeper"],
+        profile_name="queen_default",
     )
 
 
@@ -226,4 +240,5 @@ def build_scout_config(
         tools=["run_skill", "send_message", "write_feedback", "recall_memory"],
         skills=installed_skills,
         rate_limits=_build_rate_limits(project_config or {}),
+        profile_name="scout_default",
     )

@@ -64,10 +64,10 @@ class HiveAgent:
     """Unified agent runtime for Keeper, Scout, and Queen roles.
 
     Attributes:
-        MAX_TURNS: guard against infinite tool-call loops.
+        default_max_turns: fallback guard against infinite tool-call loops.
     """
 
-    MAX_TURNS = 20
+    default_max_turns = 20
 
     @staticmethod
     def _build_llm_rate_limit_config(config: AgentRateLimitConfig | None):
@@ -103,7 +103,12 @@ class HiveAgent:
     ):
         self.config = config
         self.scope = config.scope
-        self.runtime_policy = build_runtime_policy(config.role, config.memory_config)
+        self.runtime_policy = build_runtime_policy(
+            config.role,
+            config.memory_config,
+            profile_name=config.profile_name,
+            delegation_config=config.delegation,
+        )
         self.llm = LLMClient(
             config.llm,
             api_key=api_key,
@@ -251,7 +256,8 @@ class HiveAgent:
             llm_calls = 0
             tool_calls = 0
 
-            for turn in range(self.MAX_TURNS):
+            max_turns = self.config.max_turns or self.default_max_turns
+            for turn in range(max_turns):
                 fitted = self.context_mgr.fit_messages(system_prompt, messages)
                 fit_trimmed = max(len(messages) - len(fitted), 0)
                 logger.info(
@@ -437,7 +443,7 @@ class HiveAgent:
                 logger.warning(
                     "agent.max_turns_reached",
                     agent_id=self.config.agent_id,
-                    max_turns=self.MAX_TURNS,
+                    max_turns=max_turns,
                 )
                 # Phase 3 (error path): persist whatever partial response we have before raising
                 if resp is not None:
@@ -459,7 +465,7 @@ class HiveAgent:
                 )
                 raise HiveError(
                     f"Agent {self.config.agent_id!r} produced no response after "
-                    f"{self.MAX_TURNS} turns — possible infinite tool-call loop"
+                    f"{max_turns} turns — possible infinite tool-call loop"
                 )
 
             # Phase 3: Post-Processing
@@ -497,7 +503,7 @@ class HiveAgent:
                 error_message="no_response",
             )
             raise HiveError(
-                f"Agent {self.config.agent_id!r} produced no response after {self.MAX_TURNS} turns"
+                f"Agent {self.config.agent_id!r} produced no response after {max_turns} turns"
             )
 
     # -------------------------------------------------------------------------

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from hive.agent.config import MemoryConfig
+from hive.agent.config import DelegationConfig, MemoryConfig
 from hive.agent.tools.orchestration import ToolArtifactClass
 
 
@@ -98,12 +98,19 @@ class RuntimePolicy:
     delegation: DelegationRuntimePolicy
 
 
-def build_runtime_policy(role: str = "agent", memory_config: MemoryConfig | None = None) -> RuntimePolicy:
+def build_runtime_policy(
+    role: str = "agent",
+    memory_config: MemoryConfig | None = None,
+    *,
+    profile_name: str | None = None,
+    delegation_config: DelegationConfig | None = None,
+) -> RuntimePolicy:
     """Build one concrete runtime policy from the current agent configuration."""
     effective_memory = memory_config or MemoryConfig(path="MEMORY.md")
+    effective_delegation = delegation_config or DelegationConfig()
     return RuntimePolicy(
         role=role,
-        profile_name=f"{role}_default",
+        profile_name=profile_name or f"{role}_default",
         context=ContextRuntimePolicy(compaction_threshold=effective_memory.compact_threshold),
         memory=MemoryRuntimePolicy(
             compact_enabled=effective_memory.compact_enabled,
@@ -114,5 +121,9 @@ def build_runtime_policy(role: str = "agent", memory_config: MemoryConfig | None
             session_scratch_message_delta=effective_memory.session_scratch_message_delta,
         ),
         tools=ToolRuntimePolicy(),
-        delegation=DelegationRuntimePolicy(),
+        delegation=DelegationRuntimePolicy(
+            allow_child_agents=effective_delegation.allow_child_agents,
+            max_child_depth=effective_delegation.max_child_depth,
+            scheduling_mode=effective_delegation.scheduling_mode,
+        ),
     )
