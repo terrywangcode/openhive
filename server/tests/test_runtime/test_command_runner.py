@@ -129,9 +129,17 @@ async def test_command_runner_emits_spans_when_collector_is_active(tmp_path: Pat
         raise AssertionError("CommandRunner never reached a terminal state.")
 
     spans = drain_span_collector()
-    operations = [item.operation for item in spans]
+    operations = {item.operation: item for item in spans}
 
     assert "sandbox.command.start" in operations
     assert "sandbox.command.snapshot" in operations
     assert all(item.trace_id == "trace_sandbox_command" for item in spans)
     assert all(item.run_id == "task_123" for item in spans)
+    assert operations["sandbox.command.start"].attributes["execution_mode"] == "background"
+    assert operations["sandbox.command.start"].attributes["persisted_output"] is True
+    assert operations["sandbox.command.start"].attributes["stdin_path_provided"] is False
+    assert operations["sandbox.command.snapshot"].attributes["state"] == "completed"
+    assert operations["sandbox.command.snapshot"].attributes["exit_code"] == 0
+    assert operations["sandbox.command.snapshot"].attributes["stdout_bytes"] >= len("traced")
+    assert operations["sandbox.command.snapshot"].attributes["stderr_bytes"] == 0
+    assert operations["sandbox.command.snapshot"].attributes["persisted_output"] is True

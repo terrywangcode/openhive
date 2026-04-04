@@ -48,17 +48,19 @@ class SandboxCommandService:
         self._config = config or SandboxServiceConfig()
 
     async def start_task(self, task_spec: DevTaskSpec) -> BackendStatus:
+        backend = self._backend_for_name(task_spec.backend)
+        command = self._command_for_spec(task_spec)
+        profile = self._policy_adapter.profile_for_task(task_spec, command)
         async with self._trace_scope(
             operation="sandbox.task.start",
             task_id=task_spec.task_id,
             project_id=task_spec.project_id,
             backend=task_spec.backend,
             network_mode=task_spec.network_mode,
+            execution_class=profile.execution_class,
+            persisted_output=True,
             target_count=len(task_spec.target_paths),
         ):
-            backend = self._backend_for_name(task_spec.backend)
-            command = self._command_for_spec(task_spec)
-            profile = self._policy_adapter.profile_for_task(task_spec, command)
             sandbox_task = await backend.create_task(
                 project_id=task_spec.project_id,
                 profile=profile,

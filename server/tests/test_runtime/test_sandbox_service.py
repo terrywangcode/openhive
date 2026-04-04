@@ -180,3 +180,43 @@ async def test_start_task_persists_networked_execution_class(tmp_path: Path):
     assert backend.received_profile is not None
     assert backend.received_profile.mode == "custom"
     assert backend.received_profile.execution_class == "sandbox_networked"
+
+
+@pytest.mark.asyncio
+async def test_start_task_flushes_execution_class_observability(tmp_path: Path):
+    session = AsyncMock()
+    session.add = MagicMock()
+    task = SandboxTask(
+        task_id="task_3",
+        backend="local",
+        status="running",
+        run_id="run_3",
+        created_at=datetime(2026, 4, 3, 12, 0, 0),
+        updated_at=datetime(2026, 4, 3, 12, 0, 5),
+    )
+    backend = _ProtocolBackend(task=task)
+    service = SandboxCommandService(
+        session_factory=_session_factory(session),
+        backends={"codex": backend},
+    )
+    task_spec = MagicMock(
+        task_id="task_3",
+        project_id="proj_1",
+        backend="codex",
+        network_mode="allowlisted",
+        target_paths=["server/hive/sandbox"],
+        workspace_path=str(tmp_path / "repo"),
+    )
+
+    with (
+        patch("hive.sandbox.service.create_sandbox_run", AsyncMock()),
+        patch("hive.sandbox.service.flush_spans", AsyncMock()) as flush_spans,
+    ):
+        await service.start_task(task_spec)
+
+    flush_spans.assert_awaited_once()
+    spans = flush_spans.await_args.args[0]
+    assert len(spans) == 1
+    assert spans[0].operation == "sandbox.task.start"
+    assert spans[0].attributes["execution_class"] == "sandbox_networked"
+    assert spans[0].attributes["persisted_output"] is True
