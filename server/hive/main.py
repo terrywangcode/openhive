@@ -46,7 +46,7 @@ from hive.forager.manager import ForagerManager
 from hive.gateway.auth import AuthChecker
 from hive.gateway.bot import GatewayBot
 from hive.gateway.credential_proxy import CredentialProxy
-from hive.gateway.feishu import FeishuClient
+from hive.gateway.feishu import FeishuIMAdapter
 from hive.gateway.project_ws import ProjectWSManager
 from hive.gateway.rate_limiter import (
     ApiRateLimitMiddleware,
@@ -263,7 +263,7 @@ async def _lifespan(app: FastAPI):
         session_factory=session_factory,
         rate_limit_backend=rate_limit_backend,
     )
-    feishu_client = FeishuClient(
+    feishu_client = FeishuIMAdapter.from_credentials(
         app_id=settings.feishu_app_id,
         app_secret=settings.feishu_app_secret,
     )

@@ -33,7 +33,7 @@ def create_app(
         pool: AgentPool instance (LocalAgentPool in MVP).
         gateway_bot: GatewayBot instance.
         auth: AuthChecker instance.
-        feishu_client: FeishuClient instance (sender).
+        feishu_client: IMAdapter-compatible sender implementation.
         session_factory: Async SQLAlchemy session factory.
         workspace: Path to the ``projects/`` directory.
 

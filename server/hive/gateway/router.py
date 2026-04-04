@@ -1,4 +1,4 @@
-"""Gateway message router — maps incoming Feishu messages to the correct handler.
+"""Gateway message router — maps incoming IM messages to the correct handler.
 
 Routing logic:
   Private message:
@@ -29,7 +29,7 @@ from hive.tracing import get_trace_id
 if TYPE_CHECKING:
     from hive.gateway.auth import AuthChecker
     from hive.gateway.bot import GatewayBot
-    from hive.gateway.feishu import FeishuClient, FeishuMessage
+    from hive.gateway.im_adapter import IMAdapter, InboundMessage
     from hive.gateway.rate_limiter import GatewayRateLimiter
     from hive.pool.base import AgentPool
 
@@ -67,11 +67,11 @@ async def _await_if_needed(result) -> object:
 
 
 async def route_message(
-    msg: FeishuMessage,
+    msg: InboundMessage,
     pool: AgentPool,
     gateway_bot: GatewayBot,
     auth: AuthChecker,
-    feishu: FeishuClient,
+    feishu: IMAdapter,
     session_factory,
     workspace=None,
     rate_limiter: GatewayRateLimiter | None = None,
@@ -81,7 +81,7 @@ async def route_message(
 
     Private messages are subject to authorisation checks.
     Group messages are routed to the registered Scout (if any), otherwise silently dropped.
-    app_id identifies which Feishu App received the message, used for Scout routing.
+    app_id identifies which IM app received the message, used for Scout routing.
     """
     if msg.is_private:
         await _route_private(
@@ -92,11 +92,11 @@ async def route_message(
 
 
 async def _route_private(
-    msg: FeishuMessage,
+    msg: InboundMessage,
     pool: AgentPool,
     gateway_bot: GatewayBot,
     auth: AuthChecker,
-    feishu: FeishuClient,
+    feishu: IMAdapter,
     session_factory,
     workspace,
     rate_limiter: GatewayRateLimiter | None = None,
@@ -342,9 +342,9 @@ async def _route_private(
 
 
 async def _route_group(
-    msg: FeishuMessage,
+    msg: InboundMessage,
     pool: AgentPool,
-    feishu: FeishuClient,
+    feishu: IMAdapter,
     session_factory,
     workspace,
     rate_limiter: GatewayRateLimiter | None = None,

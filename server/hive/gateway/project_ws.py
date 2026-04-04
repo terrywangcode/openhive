@@ -19,7 +19,7 @@ from sqlalchemy import select
 from hive.agent.tools.scout_tools import send_message_fired
 from hive.db import queries
 from hive.db.models import ProjectChannel
-from hive.gateway.feishu import FeishuMessage
+from hive.gateway.feishu import FeishuIMAdapter
 from hive.tracing import generate_trace_id, get_trace_id, set_trace_id
 
 logger = structlog.get_logger("hive.gateway.project_ws")
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
     import lark_oapi as lark
 
+    from hive.gateway.im_adapter import IMAdapter, InboundMessage
     from hive.pool.base import AgentPool
 
 logger = structlog.get_logger("hive.gateway.project_ws")
@@ -98,11 +99,9 @@ class ProjectWSManager:
         loop = self._loop
         session_factory = self._session_factory
 
-        from hive.gateway.feishu import FeishuClient
+        feishu = FeishuIMAdapter.from_credentials(app_id=app_id, app_secret=app_secret)
 
-        feishu = FeishuClient(app_id, app_secret)
-
-        async def on_message(msg: FeishuMessage) -> None:
+        async def on_message(msg: InboundMessage) -> None:
             structlog.contextvars.clear_contextvars()
             set_trace_id(generate_trace_id())
             if msg.is_private:
@@ -218,10 +217,10 @@ class ProjectWSManager:
 
 
 async def _handle_private(
-    msg: FeishuMessage,
+    msg: InboundMessage,
     project_id: str,
     pool: AgentPool,
-    feishu,
+    feishu: IMAdapter,
     workspace,
     session_factory=None,
 ) -> None:
@@ -463,10 +462,10 @@ async def _handle_private(
 
 
 async def _handle_group(
-    msg: FeishuMessage,
+    msg: InboundMessage,
     app_id: str,
     pool: AgentPool,
-    feishu,
+    feishu: IMAdapter,
     session_factory,
     workspace,
 ) -> None:
