@@ -30,6 +30,9 @@ from hive.db.queries import (
     get_dev_task,
     list_dev_task_events,
 )
+from hive.sandbox.api import get_command_service
+from hive.sandbox.api import router as sandbox_command_router
+from hive.sandbox.local_command_service import SandboxLocalCommandService
 from hive.sandbox.service import SandboxCommandService
 
 try:
@@ -709,7 +712,12 @@ async def apply_dev_task_patch(
     return _serialize_task(task, event)
 
 
-def create_app(*, session_factory, task_runtime: SandboxTaskRuntime | None = None) -> FastAPI:
+def create_app(
+    *,
+    session_factory,
+    task_runtime: SandboxTaskRuntime | None = None,
+    command_service: SandboxLocalCommandService | None = None,
+) -> FastAPI:
     """Create the sandbox API app with injected DB session dependency."""
     app = FastAPI(title="OpenHive Sandbox", redirect_slashes=False)
 
@@ -721,7 +729,10 @@ def create_app(*, session_factory, task_runtime: SandboxTaskRuntime | None = Non
     runtime = task_runtime if task_runtime is not None else SandboxTaskRuntime(
         service=SandboxCommandService(session_factory=session_factory)
     )
+    local_command_service = command_service or SandboxLocalCommandService()
     app.dependency_overrides[get_task_runtime] = lambda: runtime
+    app.dependency_overrides[get_command_service] = lambda: local_command_service
+    app.include_router(sandbox_command_router)
     app.include_router(router)
 
     @app.get("/healthz")

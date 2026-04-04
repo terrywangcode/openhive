@@ -7,11 +7,10 @@ import os
 import subprocess
 import time
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
 from hive.container.dev_task_workspace import DevTaskWorkspaceLayout, DevTaskWorkspaceManager
-from hive.runtime.command_runner import CommandRunHandle, CommandRunner, CommandRunSnapshot, CommandRunSpec
+from hive.sandbox.local_command_service import SandboxCommandLayout, SandboxLocalCommandService
 from hive.sandbox.types import ArtifactRef, CommandResult, CommandSpec, SandboxProfile, SandboxTask, utc_now
 from hive.tracing import span
 
@@ -38,13 +37,12 @@ class LocalSandboxBackend:
         self,
         *,
         workspace_manager: DevTaskWorkspaceManager | None = None,
-        command_runner: CommandRunner | None = None,
+        command_service: SandboxLocalCommandService | None = None,
         subprocess_runner=None,
     ) -> None:
         self._workspace_manager = workspace_manager or DevTaskWorkspaceManager()
-        self._command_runner = command_runner or CommandRunner()
+        self._command_service = command_service or SandboxLocalCommandService()
         self._subprocess_runner = subprocess_runner or subprocess.run
-        self._handles: dict[str, CommandRunHandle] = {}
 
     async def create_task(
         self,
@@ -61,60 +59,66 @@ class LocalSandboxBackend:
             backend=profile.backend,
         ):
             layout = self._prepare_layout(project_id=project_id, profile=profile, command=command)
-            handle = await self._command_runner.start(
-                CommandRunSpec(
-                    command=command.command,
-                    cwd=command.cwd,
-                    stdout_path=str(layout.command_stdout_file),
-                    stderr_path=str(layout.command_stderr_file),
-                    result_path=str(layout.command_result_file),
-                    pid_path=str(layout.command_pid_file),
-                    cancel_path=str(layout.command_cancel_file),
-                    timeout_path=str(layout.command_timeout_file),
-                    timeout_seconds=command.timeout_seconds,
-                    env=command.env,
-                )
+            status = await self._command_service.create_command(
+                project_id=project_id,
+                command=command.command,
+                cwd=command.cwd,
+                env=command.env,
+                timeout_seconds=command.timeout_seconds,
+                network_mode=profile.network_mode,
+                command_id=command.task_id,
+                layout=self._command_layout(task_id=command.task_id, layout=layout),
             )
-            self._handles[command.task_id] = handle
-            snapshot = await self._command_runner.snapshot(handle, started_at=self._started_at_from_layout(layout))
             return self._task_from_snapshot(
                 task_id=command.task_id,
                 layout=layout,
-                snapshot=snapshot,
-                run_id=handle.run_id,
+                status=status,
             )
 
     async def get_task(self, task_id: str) -> SandboxTask:
         async with span("sandbox.backend.get_task", agent_id=f"sandbox:{task_id}", task_id=task_id):
             layout = self._layout_for_task(task_id)
-            handle = self._handle_for_task(task_id, layout)
-            snapshot = await self._command_runner.snapshot(handle, started_at=self._started_at_from_layout(layout))
+            status = await self._command_service.get_command(
+                task_id,
+                layout=self._command_layout(task_id=task_id, layout=layout),
+            )
+            if status is None:
+                return self._missing_task(task_id=task_id, layout=layout)
             return self._task_from_snapshot(
                 task_id=task_id,
                 layout=layout,
-                snapshot=snapshot,
-                run_id=handle.run_id,
+                status=status,
             )
 
     async def cancel_task(self, task_id: str) -> None:
         async with span("sandbox.backend.cancel_task", agent_id=f"sandbox:{task_id}", task_id=task_id):
             layout = self._layout_for_task(task_id)
-            handle = self._handle_for_task(task_id, layout)
-            await self._command_runner.cancel(handle)
+            await self._command_service.cancel_command(
+                task_id,
+                layout=self._command_layout(task_id=task_id, layout=layout),
+            )
 
     async def get_result(self, task_id: str) -> CommandResult:
         async with span("sandbox.backend.get_result", agent_id=f"sandbox:{task_id}", task_id=task_id):
             layout = self._layout_for_task(task_id)
-            handle = self._handle_for_task(task_id, layout)
-            snapshot = await self._command_runner.snapshot(handle, started_at=self._started_at_from_layout(layout))
+            status = await self._command_service.get_command(
+                task_id,
+                layout=self._command_layout(task_id=task_id, layout=layout),
+            )
+            logs = await self._command_service.get_logs(
+                task_id,
+                layout=self._command_layout(task_id=task_id, layout=layout),
+            )
             artifact_ids = [artifact.artifact_id for artifact in await self.list_artifacts(task_id)]
+            if status is None:
+                return CommandResult(artifact_ids=artifact_ids)
             return CommandResult(
-                exit_code=snapshot.exit_code,
-                stdout=snapshot.stdout,
-                stderr=snapshot.stderr,
-                duration_ms=snapshot.duration_ms,
-                timed_out=snapshot.timed_out,
-                interrupted=snapshot.interrupted,
+                exit_code=status.exit_code,
+                stdout="" if logs is None else logs.stdout,
+                stderr="" if logs is None else logs.stderr,
+                duration_ms=status.duration_ms,
+                timed_out=status.timed_out,
+                interrupted=status.interrupted,
                 artifact_ids=artifact_ids,
             )
 
@@ -174,25 +178,19 @@ class LocalSandboxBackend:
     def _layout_for_task(self, task_id: str) -> DevTaskWorkspaceLayout:
         return self._workspace_manager.resolve_task_layout(task_id)
 
-    def _handle_for_task(self, task_id: str, layout: DevTaskWorkspaceLayout) -> CommandRunHandle:
-        cached = self._handles.get(task_id)
-        if cached is not None:
-            return cached
-        handle = CommandRunHandle(
-            run_id=task_id,
-            pid=self._read_pid(layout.command_pid_file),
-            command=[],
-            cwd=str(layout.repo),
-            stdout_path=str(layout.command_stdout_file),
-            stderr_path=str(layout.command_stderr_file),
-            result_path=str(layout.command_result_file),
-            pid_path=str(layout.command_pid_file),
-            cancel_path=str(layout.command_cancel_file),
-            timeout_path=str(layout.command_timeout_file),
-            started_at=self._started_at_from_layout(layout),
+    @staticmethod
+    def _command_layout(*, task_id: str, layout: DevTaskWorkspaceLayout) -> SandboxCommandLayout:
+        return SandboxCommandLayout(
+            command_id=task_id,
+            root=layout.root,
+            meta_file=(layout.logs / "command.meta.json").resolve(),
+            stdout_file=layout.command_stdout_file,
+            stderr_file=layout.command_stderr_file,
+            result_file=layout.command_result_file,
+            pid_file=layout.command_pid_file,
+            cancel_file=layout.command_cancel_file,
+            timeout_file=layout.command_timeout_file,
         )
-        self._handles[task_id] = handle
-        return handle
 
     @staticmethod
     def _read_pid(path: Path) -> int | None:
@@ -204,56 +202,60 @@ class LocalSandboxBackend:
             return None
 
     @staticmethod
-    def _started_at_from_layout(layout: DevTaskWorkspaceLayout) -> datetime:
-        if not layout.meta_file.exists():
-            return utc_now()
-        try:
-            payload = json.loads(layout.meta_file.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            return utc_now()
-        prepared_at = payload.get("prepared_at")
-        if not isinstance(prepared_at, str):
-            return utc_now()
-        try:
-            return datetime.fromisoformat(prepared_at)
-        except ValueError:
-            return utc_now()
-
-    @staticmethod
     def _task_from_snapshot(
         *,
         task_id: str,
         layout: DevTaskWorkspaceLayout,
-        snapshot: CommandRunSnapshot,
-        run_id: str,
+        status,
     ) -> SandboxTask:
         summary = "Command is still running."
         error = None
-        if snapshot.state == "completed":
+        if status.state == "completed":
             summary = "Command completed successfully."
-        elif snapshot.state == "cancelled":
+        elif status.state == "cancelled":
             summary = "Command cancelled."
-        elif snapshot.state == "failed":
+        elif status.state == "failed":
             summary = "Command failed."
-            if snapshot.timed_out:
+            if status.timed_out:
                 error = "Timed out waiting for command completion."
-            elif snapshot.stderr:
-                error = snapshot.stderr.splitlines()[-1][:300]
+            elif layout.command_stderr_file.exists():
+                stderr = layout.command_stderr_file.read_text(encoding="utf-8")
+                if stderr:
+                    error = stderr.splitlines()[-1][:300]
         return SandboxTask(
             task_id=task_id,
             backend="local",
-            status=snapshot.state,
-            run_id=run_id,
-            pid=snapshot.pid,
+            status=status.state,
+            run_id=task_id,
+            pid=status.pid,
             workspace_path=str(layout.repo),
             scratch_path=str(layout.scratch),
             artifact_root=str(layout.artifacts),
             log_root=str(layout.logs),
             summary=summary,
             error=error,
-            created_at=snapshot.started_at,
-            updated_at=snapshot.updated_at,
-            last_heartbeat=snapshot.updated_at,
+            created_at=status.started_at,
+            updated_at=status.updated_at,
+            last_heartbeat=status.updated_at,
+        )
+
+    @staticmethod
+    def _missing_task(*, task_id: str, layout: DevTaskWorkspaceLayout) -> SandboxTask:
+        now = utc_now()
+        return SandboxTask(
+            task_id=task_id,
+            backend="local",
+            status="failed",
+            run_id=task_id,
+            workspace_path=str(layout.repo),
+            scratch_path=str(layout.scratch),
+            artifact_root=str(layout.artifacts),
+            log_root=str(layout.logs),
+            summary="Command metadata not found.",
+            error="Command metadata not found.",
+            created_at=now,
+            updated_at=now,
+            last_heartbeat=now,
         )
 
     async def _ensure_artifacts(self, *, task_id: str, layout: DevTaskWorkspaceLayout) -> None:
