@@ -191,3 +191,56 @@ async def test_reconcile_orphaned_agents_skips_rows_owned_by_current_controller(
     runtime.stop_agent.assert_not_awaited()
     assert results[0].action == "skip"
     assert results[0].reason == "owned_by_current_controller"
+
+
+@pytest.mark.asyncio
+async def test_container_pool_child_agent_lifecycle() -> None:
+    runtime = AsyncMock()
+    runtime.ensure_agent.side_effect = [
+        AgentContainerRecord(
+            agent_id="keeper:parent",
+            container_id="ctr-parent",
+            base_url="http://agent.parent",
+            status="running",
+        ),
+        AgentContainerRecord(
+            agent_id="worker:child",
+            container_id="ctr-child",
+            base_url="http://agent.child",
+            status="running",
+        ),
+    ]
+    parent_client = AsyncMock()
+    parent_client.healthz.return_value = {"status": "ok"}
+    child_client = AsyncMock()
+    child_client.healthz.return_value = {"status": "ok"}
+    child_client.run.side_effect = ["first", "second"]
+    pool = ContainerAgentPool(
+        runtime=runtime,
+        client_factory=lambda base_url: (
+            parent_client if "parent" in base_url else child_client
+        ),
+    )
+
+    await pool.get_or_create(_config("keeper:parent"))
+    child = await pool.spawn_child(
+        parent_agent_id="keeper:parent",
+        config=_config("worker:child", role="worker"),
+        initial_input="hello",
+    )
+
+    first = await pool.wait_for_result(child.task_id, timeout_seconds=1)
+    assert first.last_output == "first"
+
+    await pool.send_input(child.task_id, "again")
+    second = await pool.wait_for_result(child.task_id, timeout_seconds=1)
+    assert second.last_output == "second"
+
+    rows = await pool.list_child_tasks(parent_agent_id="keeper:parent")
+    assert len(rows) == 1
+    assert rows[0].child_agent_id == "worker:child"
+
+    await pool.close_child(child.task_id)
+
+    child_client.flush_memory.assert_awaited_once()
+    runtime.stop_agent.assert_any_await(agent_id="worker:child", container_id="ctr-child")

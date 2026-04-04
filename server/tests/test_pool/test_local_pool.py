@@ -122,3 +122,76 @@ async def test_get_or_create_threads_rate_limit_backend():
         await pool.get_or_create(_config())
 
     assert mock_agent.call_args.kwargs["rate_limit_backend"] is backend
+
+
+@pytest.mark.asyncio
+async def test_child_agent_lifecycle_runs_inputs_and_closes():
+    pool = LocalAgentPool()
+    parent = MagicMock()
+    parent.config = _config("keeper:parent")
+    pool.active["keeper:parent"] = parent
+
+    with patch("hive.pool.local.HiveAgent") as mock_agent:
+        child = MagicMock()
+        child.run = AsyncMock(side_effect=["first result", "second result"])
+        child.memory = MagicMock()
+        child.memory.save_on_release = AsyncMock()
+        child._last_active = time.time()
+        child.touch = MagicMock()
+        child.is_idle = False
+        mock_agent.return_value = child
+
+        child_status = await pool.spawn_child(
+            parent_agent_id="keeper:parent",
+            config=_config("worker:child", role="worker"),
+            initial_input="first",
+        )
+
+        first = await pool.wait_for_result(child_status.task_id, timeout_seconds=1)
+        assert first.status == "completed"
+        assert first.last_output == "first result"
+
+        queued = await pool.send_input(child_status.task_id, "second")
+        assert queued.status == "queued"
+
+        second = await pool.wait_for_result(child_status.task_id, timeout_seconds=1)
+        assert second.last_output == "second result"
+
+        rows = await pool.list_child_tasks(parent_agent_id="keeper:parent")
+        assert len(rows) == 1
+        assert rows[0].child_agent_id == "worker:child"
+
+        await pool.close_child(child_status.task_id)
+
+    child.memory.save_on_release.assert_awaited_once()
+    assert "worker:child" not in pool.active
+
+
+@pytest.mark.asyncio
+async def test_spawn_child_enforces_parent_scope():
+    pool = LocalAgentPool()
+    parent = MagicMock()
+    parent.config = AgentConfig(
+        agent_id="scout:test:grp_1",
+        role="scout",
+        system_prompt="test",
+        scope=AgentScope(project_id="test", group_id="grp_1", agent_id="scout:test:grp_1"),
+        memory_config=MemoryConfig(path="/tmp/test_MEMORY.md"),
+        llm=LLMConfig(model="claude-sonnet-4-6"),
+        tools=[],
+    )
+    pool.active[parent.config.agent_id] = parent
+
+    with pytest.raises(PoolError, match="group scope"):
+        await pool.spawn_child(
+            parent_agent_id=parent.config.agent_id,
+            config=AgentConfig(
+                agent_id="worker:test",
+                role="worker",
+                system_prompt="test",
+                scope=AgentScope(project_id="test", group_id="grp_2", agent_id="worker:test"),
+                memory_config=MemoryConfig(path="/tmp/worker_MEMORY.md"),
+                llm=LLMConfig(model="claude-sonnet-4-6"),
+                tools=[],
+            ),
+        )
