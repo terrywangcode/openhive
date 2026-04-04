@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from hive.sandbox.service import SandboxCommandService
+from hive.sandbox.service import SandboxCommandService, SandboxServiceConfig
 from hive.sandbox.types import ArtifactRef, CommandResult, CommandSpec, SandboxProfile, SandboxTask
 from hive.tracing import set_trace_id
 
@@ -220,3 +220,56 @@ async def test_start_task_flushes_execution_class_observability(tmp_path: Path):
     assert spans[0].operation == "sandbox.task.start"
     assert spans[0].attributes["execution_class"] == "sandbox_networked"
     assert spans[0].attributes["persisted_output"] is True
+
+
+@pytest.mark.asyncio
+async def test_poll_task_marks_stale_when_heartbeat_expires() -> None:
+    session = AsyncMock()
+    session.add = MagicMock()
+    backend = AsyncMock()
+    backend.get_task = AsyncMock(
+        return_value=SandboxTask(
+            task_id="task_4",
+            backend="local",
+            status="running",
+            updated_at=datetime(2026, 4, 3, 12, 0, 5),
+        )
+    )
+    service = SandboxCommandService(
+        session_factory=_session_factory(session),
+        backends={"codex": backend},
+        config=SandboxServiceConfig(stale_after_seconds=30),
+    )
+    row = _sandbox_row("/tmp")
+    row.last_heartbeat = datetime(2026, 4, 3, 11, 58, 0)
+
+    with (
+        patch("hive.sandbox.service.get_sandbox_run", AsyncMock(return_value=row)),
+        patch("hive.sandbox.service.update_sandbox_run", AsyncMock()) as update_run,
+        patch("hive.sandbox.service.utc_now", return_value=datetime(2026, 4, 3, 12, 0, 0)),
+    ):
+        status = await service.poll_task("task_4")
+
+    assert status is not None
+    assert status.state == "stale"
+    update_run.assert_awaited_once()
+    assert update_run.await_args.kwargs["status"] == "stale"
+    assert update_run.await_args.kwargs["last_heartbeat"] == datetime(2026, 4, 3, 12, 0, 5)
+
+
+@pytest.mark.asyncio
+async def test_refresh_heartbeat_persists_current_timestamp() -> None:
+    session = AsyncMock()
+    session.add = MagicMock()
+    service = SandboxCommandService(session_factory=_session_factory(session), backends={"codex": AsyncMock()})
+    row = _sandbox_row("/tmp")
+    now = datetime(2026, 4, 3, 12, 1, 0)
+
+    with (
+        patch("hive.sandbox.service.get_sandbox_run", AsyncMock(return_value=row)),
+        patch("hive.sandbox.service.update_sandbox_run", AsyncMock()) as update_run,
+        patch("hive.sandbox.service.utc_now", return_value=now),
+    ):
+        await service.refresh_heartbeat("task_5")
+
+    update_run.assert_awaited_once_with(session, row, last_heartbeat=now)
