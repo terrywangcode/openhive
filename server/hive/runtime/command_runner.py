@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 import os
 import shlex
 import signal
 import subprocess
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -51,6 +54,7 @@ class CommandRunSpec:
     stdin_path: str | None = None
     env: dict[str, str] = field(default_factory=dict)
     timeout_seconds: int | None = None
+    task_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -70,16 +74,36 @@ class CommandRunSnapshot:
     updated_at: datetime
 
 
+@dataclass(frozen=True)
+class CommandRunLogs:
+    """Persisted stdout/stderr payloads for one command task."""
+
+    run_id: str
+    stdout: str
+    stderr: str
+    updated_at: datetime
+
+
+type CommandCompletionCallback = Callable[[CommandRunSnapshot], Awaitable[None] | None]
+
+
 class CommandRunner:
     """Start, inspect, and cancel subprocess executions via sidecar files."""
 
     def __init__(self, *, shell_bin: str = "/bin/sh") -> None:
         self._shell_bin = shell_bin
         self._active_processes: dict[str, subprocess.Popen[str]] = {}
+        self._task_handles: dict[str, CommandRunHandle] = {}
+        self._completion_watchers: dict[str, asyncio.Task[None]] = {}
 
-    async def start(self, spec: CommandRunSpec) -> CommandRunHandle:
+    async def start(
+        self,
+        spec: CommandRunSpec,
+        *,
+        on_complete: CommandCompletionCallback | None = None,
+    ) -> CommandRunHandle:
         command = self._normalize_command(spec.command)
-        run_id = uuid.uuid4().hex
+        run_id = spec.task_id or uuid.uuid4().hex
         async with span(
             "sandbox.command.start",
             run_id=run_id,
@@ -102,7 +126,7 @@ class CommandRunner:
             self._active_processes[run_id] = process
             pid = process.pid
             Path(spec.pid_path).write_text(f"{pid}\n", encoding="utf-8")
-            return CommandRunHandle(
+            handle = CommandRunHandle(
                 run_id=run_id,
                 pid=pid,
                 command=command,
@@ -114,6 +138,72 @@ class CommandRunner:
                 cancel_path=spec.cancel_path,
                 timeout_path=spec.timeout_path,
             )
+            self._task_handles[run_id] = handle
+            if on_complete is not None:
+                self._register_completion_hook(run_id, on_complete)
+            return handle
+
+    async def get_task(self, task_id: str) -> CommandRunSnapshot | None:
+        handle = self._task_handles.get(task_id)
+        if handle is None:
+            return None
+        return await self.snapshot(handle, started_at=handle.started_at)
+
+    async def get_logs(self, task_id: str) -> CommandRunLogs | None:
+        handle = self._task_handles.get(task_id)
+        if handle is None:
+            return None
+        return CommandRunLogs(
+            run_id=task_id,
+            stdout=self._read_text(Path(handle.stdout_path)),
+            stderr=self._read_text(Path(handle.stderr_path)),
+            updated_at=_utc_now(),
+        )
+
+    async def cancel_task(self, task_id: str) -> CommandRunSnapshot | None:
+        handle = self._task_handles.get(task_id)
+        if handle is None:
+            return None
+        await self.cancel(handle)
+        return await self.snapshot(handle, started_at=handle.started_at)
+
+    async def wait_for_task(
+        self,
+        task_id: str,
+        *,
+        poll_interval_ms: int = 50,
+        timeout_seconds: float | None = None,
+    ) -> CommandRunSnapshot | None:
+        handle = self._task_handles.get(task_id)
+        if handle is None:
+            return None
+        deadline = None
+        if timeout_seconds is not None:
+            deadline = asyncio.get_running_loop().time() + timeout_seconds
+        while True:
+            snapshot = await self.snapshot(handle, started_at=handle.started_at)
+            if snapshot.state != "running":
+                return snapshot
+            if deadline is not None and asyncio.get_running_loop().time() >= deadline:
+                return snapshot
+            await asyncio.sleep(max(poll_interval_ms, 0) / 1000)
+
+    async def run_foreground(
+        self,
+        spec: CommandRunSpec,
+        *,
+        poll_interval_ms: int = 50,
+        timeout_seconds: float | None = None,
+    ) -> CommandRunSnapshot:
+        handle = await self.start(spec)
+        snapshot = await self.wait_for_task(
+            handle.run_id,
+            poll_interval_ms=poll_interval_ms,
+            timeout_seconds=timeout_seconds,
+        )
+        if snapshot is None:
+            raise FileNotFoundError(f"Command task {handle.run_id!r} not found.")
+        return snapshot
 
     async def snapshot(
         self,
@@ -242,6 +332,12 @@ class CommandRunner:
     def _text_bytes(text: str) -> int:
         return len(text.encode("utf-8"))
 
+    @staticmethod
+    def _read_text(path: Path) -> str:
+        if not path.exists():
+            return ""
+        return path.read_text(encoding="utf-8")
+
     def _build_script(self, spec: CommandRunSpec, command: list[str]) -> str:
         env_exports = "\n".join(
             f"export {key}={shlex.quote(value)}"
@@ -310,6 +406,27 @@ EOF
             # snapshot or cancel can reap it without leaking a ResourceWarning.
             return
         self._active_processes.pop(run_id, None)
+
+    def _register_completion_hook(
+        self,
+        task_id: str,
+        callback: CommandCompletionCallback,
+    ) -> None:
+        existing = self._completion_watchers.get(task_id)
+        if existing is not None:
+            existing.cancel()
+
+        async def _watch() -> None:
+            snapshot = await self.wait_for_task(task_id)
+            if snapshot is None:
+                return
+            maybe_awaitable = callback(snapshot)
+            if inspect.isawaitable(maybe_awaitable):
+                await maybe_awaitable
+
+        watcher = asyncio.create_task(_watch())
+        watcher.add_done_callback(lambda _: self._completion_watchers.pop(task_id, None))
+        self._completion_watchers[task_id] = watcher
 
     @staticmethod
     def _read_pid(path: Path) -> int | None:
