@@ -122,6 +122,47 @@ async def test_local_sandbox_backend_supports_cancellation(tmp_path: Path):
     assert result.interrupted is True
 
 
+@pytest.mark.asyncio
+async def test_local_sandbox_backend_recovers_persisted_task_state_after_restart(tmp_path: Path):
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    tasks_root = tmp_path / "tasks"
+    backend = LocalSandboxBackend(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tasks_root),
+    )
+
+    await backend.create_task(
+        project_id="proj_1",
+        profile=SandboxProfile(backend="codex", network_mode="restricted"),
+        command=CommandSpec(
+            task_id="task_3",
+            command=["/bin/sh", "-lc", "printf 'after\\n' > tracked.txt && echo recovered"],
+            cwd=str(repo),
+            target_paths=["tracked.txt"],
+            timeout_seconds=30,
+        ),
+    )
+
+    restarted_backend = LocalSandboxBackend(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tasks_root),
+    )
+
+    for _ in range(60):
+        task = await restarted_backend.get_task("task_3")
+        if task.status != "running":
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise AssertionError("Restarted LocalSandboxBackend task never reached a terminal state.")
+
+    assert task.status == "completed"
+    assert task.run_id == "task_3"
+
+    result = await restarted_backend.get_result("task_3")
+    assert result.exit_code == 0
+    assert "recovered" in result.stdout
+
+
 def test_sandbox_service_defaults_to_local_backend() -> None:
     service = SandboxCommandService(session_factory=lambda: None)
     backend = service._backend_for_name("codex")
