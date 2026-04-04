@@ -40,9 +40,10 @@ class RunSkillTool(Tool):
         "Use this for intent classification, data queries, feedback detection, etc."
     )
 
-    def __init__(self, scope, pipeline=None, **kwargs):
+    def __init__(self, scope, pipeline=None, runtime_event_sink=None, **kwargs):
         self.scope = scope
         self._pipeline = pipeline  # SkillPipeline injected at construction; lazily created if None
+        self._runtime_event_sink = runtime_event_sink
 
     def parameters_schema(self) -> dict:
         return {
@@ -60,15 +61,18 @@ class RunSkillTool(Tool):
             "required": ["skill_name", "input_data"],
         }
 
-    async def execute(self, skill_name: str, input_data: dict, **_: Any) -> str:
+    async def execute(self, skill_name: str, input_data: dict, tool_use_id: str | None = None, **_: Any) -> str:
         if self._pipeline is None:
             from hive.skills.pipeline import SkillPipeline
-            self._pipeline = SkillPipeline()
+            self._pipeline = SkillPipeline(event_sink=self._runtime_event_sink)
+        elif hasattr(self._pipeline, "bind_event_sink"):
+            self._pipeline.bind_event_sink(self._runtime_event_sink)
 
         result = await self._pipeline.run_skill(
             skill_name=skill_name,
             input_data=input_data,
             scope=self.scope,
+            tool_use_id=tool_use_id,
         )
         return json.dumps(result, ensure_ascii=False)
 

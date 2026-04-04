@@ -7,6 +7,7 @@ the PM-transparency pattern from HiClaw: critical operations auto-notify the PM.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import time
 from typing import TYPE_CHECKING
@@ -79,6 +80,7 @@ class ToolRegistry:
         pool=None,
         feishu_client=None,
         runtime_policy: RuntimePolicy | None = None,
+        runtime_event_sink=None,
     ):
         self.scope = scope
         self.notification = notification  # NotificationPlugin | None
@@ -86,6 +88,7 @@ class ToolRegistry:
         self._validator = SkillCallValidator()
         self._runtime_policy = runtime_policy or build_runtime_policy(role=scope.agent_id.split(":", 1)[0])
         self._notify_pm_tools = frozenset(self._runtime_policy.tools.notify_pm_tools)
+        self._runtime_event_sink = runtime_event_sink
         self._tools: dict[str, Tool] = {}
 
         for name in tool_names:
@@ -96,6 +99,7 @@ class ToolRegistry:
                     session_factory=session_factory,
                     pool=pool,
                     feishu_client=feishu_client,
+                    runtime_event_sink=runtime_event_sink,
                 )
             else:
                 logger.warning("tool.not_found_in_registry", tool=name)
@@ -138,6 +142,15 @@ class ToolRegistry:
                     agent_id=self.scope.agent_id,
                     reason=reject_reason,
                 )
+                if call.name == "run_skill":
+                    await self._emit_runtime_event(
+                        "skill_policy_rejected",
+                        {
+                            "tool_use_id": call.id,
+                            "skill_name": str(call.arguments.get("skill_name") or ""),
+                            "reason": reject_reason,
+                        },
+                    )
                 results.append(self._error_envelope(call, f"Blocked: {reject_reason}"))
                 # Write audit record for blocked call
                 if self._session_factory is not None:
@@ -221,7 +234,8 @@ class ToolRegistry:
                 )
             )
             async with span("tool.execute", tool_name=call.name):
-                output = await tool.execute(**call.arguments)
+                extra_kwargs = {"tool_use_id": call.id} if call.name == "run_skill" else {}
+                output = await tool.execute(**call.arguments, **extra_kwargs)
             envelope = ToolExecutionEnvelope(
                 tool_use_id=call.id,
                 tool_name=call.name,
@@ -287,6 +301,16 @@ class ToolRegistry:
             except Exception as exc:
                 logger.warning("tool.notify_pm_failed", tool=call.name, error=str(exc))
         return None
+
+    async def _emit_runtime_event(self, event_type: str, payload: dict[str, object]) -> None:
+        if self._runtime_event_sink is None:
+            return
+        try:
+            maybe_awaitable = self._runtime_event_sink(event_type, payload)
+            if inspect.isawaitable(maybe_awaitable):
+                await maybe_awaitable
+        except Exception as exc:
+            logger.warning("tool.runtime_event_emit_failed", event_type=event_type, error=str(exc))
 
     async def _after_tool_call(self, call: ToolCall, result: dict, duration_ms: int = 0) -> None:
         """Post-execution hook. Records metrics; sends PM notification and writes audit record for critical tools."""

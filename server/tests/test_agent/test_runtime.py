@@ -451,6 +451,109 @@ async def test_runtime_persists_oversized_tool_artifact_and_records_events(tmp_p
     assert "Full output persisted as artifact" in tool_msg["content"]
 
 
+@pytest.mark.asyncio
+async def test_runtime_records_skill_lifecycle_events_in_run_spine(tmp_path):
+    """Structured skill subprocess events should land in the active run spine."""
+    from hive.agent.providers.base import ToolCall
+    from hive.agent.tools.registry import ToolRegistry
+    from hive.agent.tools.scout_tools import RunSkillTool
+
+    class FakeSkillPipeline:
+        def __init__(self) -> None:
+            self.event_sink = None
+
+        def bind_event_sink(self, event_sink) -> None:
+            self.event_sink = event_sink
+
+        async def run_skill(
+            self,
+            skill_name: str,
+            input_data: dict,
+            scope=None,
+            tool_use_id: str | None = None,
+            version: str = "latest",
+        ):
+            assert self.event_sink is not None
+            await self.event_sink(
+                "skill_scheduled",
+                {"skill_name": skill_name, "tool_use_id": tool_use_id, "version": version},
+            )
+            await self.event_sink(
+                "skill_subprocess_completed",
+                {
+                    "skill_name": skill_name,
+                    "tool_use_id": tool_use_id,
+                    "subprocess_run_id": "cmd_skill_1",
+                },
+            )
+            return {"reply": "ok", "error": None}
+
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    agent.db._session_factory = _session_factory()
+
+    fake_pipeline = FakeSkillPipeline()
+    registry = ToolRegistry(
+        tool_names=[],
+        scope=config.scope,
+        session_factory=agent.db._session_factory,
+        runtime_event_sink=agent._record_skill_runtime_event,
+    )
+    registry._validator.validate = MagicMock(return_value=(True, ""))
+    registry._before_tool_call = AsyncMock(return_value=None)
+    registry._after_tool_call = AsyncMock(return_value=None)
+    registry._tools = {
+        "run_skill": RunSkillTool(
+            scope=config.scope,
+            pipeline=fake_pipeline,
+            runtime_event_sink=agent._record_skill_runtime_event,
+        )
+    }
+    agent.tools = registry
+
+    inserts: list[tuple[str, dict]] = []
+
+    async def fake_insert(table: str, **kwargs):
+        inserts.append((table, kwargs))
+        return kwargs
+
+    agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.update_one = AsyncMock()  # type: ignore[method-assign]
+
+    call_count = 0
+
+    async def mock_chat(messages, tools=None):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return _llm_response(
+                "",
+                tool_calls=[
+                    ToolCall(
+                        id="call_skill_1",
+                        name="run_skill",
+                        arguments={"skill_name": "intent-classifier", "input_data": {"message": "hello"}},
+                    )
+                ],
+            )
+        return _llm_response("done")
+
+    with patch.object(agent.llm, "chat", new=mock_chat):
+        await agent.run("classify this")
+
+    skill_events = [
+        kwargs
+        for table, kwargs in inserts
+        if table == "agent_run_events" and kwargs.get("category") == "skill"
+    ]
+    assert [event["event_type"] for event in skill_events] == [
+        "skill_scheduled",
+        "skill_subprocess_completed",
+    ]
+    assert skill_events[0]["payload"]["tool_use_id"] == "call_skill_1"
+    assert skill_events[1]["payload"]["subprocess_run_id"] == "cmd_skill_1"
+
+
 def test_is_idle_false_initially(tmp_path):
     config = _make_config(tmp_path)
     agent = HiveAgent(config)

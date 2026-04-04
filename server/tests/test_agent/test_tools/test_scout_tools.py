@@ -58,6 +58,7 @@ async def test_run_skill_delegates_to_pipeline():
         skill_name="data-query-basic",
         input_data={"message": "今天多少条"},
         scope=scope,
+        tool_use_id=None,
     )
     parsed = json.loads(result)
     assert parsed["reply"] == "23 items"

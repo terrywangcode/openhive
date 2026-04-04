@@ -13,9 +13,12 @@ Output expected from each step:
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import os
 import tempfile
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -24,10 +27,17 @@ import structlog
 from hive.errors import SkillError
 from hive.runtime.command_runner import CommandRunner, CommandRunSnapshot, CommandRunSpec
 from hive.skills.registry import SkillMeta, SkillRegistry
+from hive.tracing import span
 
 logger = structlog.get_logger("hive.skills.pipeline")
 
 _DEFAULT_TIMEOUT = 30  # seconds per skill step
+
+type SkillRuntimeEventSink = Callable[[str, dict[str, object]], Awaitable[None] | None]
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 class SkillPipeline:
@@ -42,10 +52,16 @@ class SkillPipeline:
         registry: SkillRegistry | None = None,
         timeout: int = _DEFAULT_TIMEOUT,
         command_runner: CommandRunner | None = None,
+        event_sink: SkillRuntimeEventSink | None = None,
     ):
         self.registry = registry or SkillRegistry()
         self.timeout = timeout
         self._command_runner = command_runner or CommandRunner()
+        self._event_sink = event_sink
+
+    def bind_event_sink(self, event_sink: SkillRuntimeEventSink | None) -> None:
+        """Attach or replace the structured runtime event sink."""
+        self._event_sink = event_sink
 
     async def run(
         self,
@@ -79,6 +95,7 @@ class SkillPipeline:
 
         for skill_name in skill_names:
             meta = self.registry.get(skill_name, version=versions.get(skill_name, "latest"))
+            await self._emit_event("skill_scheduled", self._base_event_payload(meta=meta, tool_use_id=None))
             input_data = {
                 "message": message,
                 "context": ctx,
@@ -86,7 +103,7 @@ class SkillPipeline:
                 "stage_results": stage_results,
             }
 
-            step_result = await self._run_step(meta, input_data)
+            step_result = await self._run_step(meta, input_data, tool_use_id=None)
             stage_results[skill_name] = step_result
 
             if step_result.get("error"):
@@ -109,6 +126,7 @@ class SkillPipeline:
         input_data: dict,
         scope=None,
         version: str = "latest",
+        tool_use_id: str | None = None,
     ) -> dict[str, Any]:
         """Run a single skill directly (used by RunSkillTool).
 
@@ -122,57 +140,126 @@ class SkillPipeline:
             The parsed JSON output from the skill script.
         """
         meta = self.registry.get(skill_name, version=version)
-        return await self._run_step(meta, input_data)
+        await self._emit_event("skill_scheduled", self._base_event_payload(meta=meta, tool_use_id=tool_use_id))
+        return await self._run_step(meta, input_data, tool_use_id=tool_use_id)
 
-    async def _run_step(self, meta: SkillMeta, input_data: dict) -> dict[str, Any]:
+    async def _run_step(
+        self,
+        meta: SkillMeta,
+        input_data: dict,
+        *,
+        tool_use_id: str | None,
+    ) -> dict[str, Any]:
         """Execute one skill script as a subprocess.
 
         Returns the parsed JSON result, or an error dict on failure.
         """
         input_json = json.dumps(input_data, ensure_ascii=False)
         command = self._build_command(meta)
+        base_payload = self._base_event_payload(meta=meta, tool_use_id=tool_use_id)
 
         # Network isolation: wrap with unshare --net on Linux for skills that
         # declare network_access=False (the safe default).  No-op on macOS/CI
         # because unshare is Linux-only.
-        try:
-            snapshot = await self._run_command(
-                command=command,
-                input_json=input_json,
-                cwd=Path.cwd(),
-            )
-            if snapshot.timed_out:
-                logger.error("pipeline.step_timeout", skill=meta.name, timeout=self.timeout)
-                raise SkillError(f"Skill '{meta.name}' timed out after {self.timeout}s")
-            if snapshot.exit_code != 0:
-                err_msg = snapshot.stderr.strip()
-                logger.error(
-                    "pipeline.subprocess_failed",
-                    skill=meta.name,
-                    returncode=snapshot.exit_code,
-                    stderr=err_msg[:200],
-                )
-                return {
-                    "error": f"Skill '{meta.name}' exited with code {snapshot.exit_code}: {err_msg[:100]}"
-                }
-
-            raw = snapshot.stdout.strip()
-            if not raw:
-                return {"error": f"Skill '{meta.name}' produced no output"}
-
+        async with span(
+            "skill.execute",
+            skill_name=meta.name,
+            skill_version=meta.version,
+            tool_use_id=tool_use_id or "",
+            network_access=meta.network_access,
+        ):
             try:
-                result = json.loads(raw)
-            except json.JSONDecodeError as exc:
-                return {"error": f"Skill '{meta.name}' returned invalid JSON: {exc}"}
+                snapshot = await self._run_command(
+                    meta=meta,
+                    command=command,
+                    input_json=input_json,
+                    cwd=Path.cwd(),
+                    tool_use_id=tool_use_id,
+                )
+                snapshot_payload = self._snapshot_payload(snapshot)
+                if snapshot.timed_out:
+                    logger.error("pipeline.step_timeout", skill=meta.name, timeout=self.timeout)
+                    await self._emit_event(
+                        "skill_subprocess_timed_out",
+                        {
+                            **base_payload,
+                            **snapshot_payload,
+                            "error": f"Skill '{meta.name}' timed out after {self.timeout}s",
+                        },
+                    )
+                    raise SkillError(f"Skill '{meta.name}' timed out after {self.timeout}s")
+                if snapshot.exit_code != 0:
+                    err_msg = snapshot.stderr.strip()
+                    logger.error(
+                        "pipeline.subprocess_failed",
+                        skill=meta.name,
+                        returncode=snapshot.exit_code,
+                        stderr=err_msg[:200],
+                    )
+                    await self._emit_event(
+                        "skill_subprocess_failed",
+                        {
+                            **base_payload,
+                            **snapshot_payload,
+                            "reason": "nonzero_exit",
+                            "error": err_msg[:200],
+                        },
+                    )
+                    return {
+                        "error": f"Skill '{meta.name}' exited with code {snapshot.exit_code}: {err_msg[:100]}"
+                    }
 
-            logger.info("pipeline.step_ok", skill=meta.name)
-            return result
+                raw = snapshot.stdout.strip()
+                if not raw:
+                    await self._emit_event(
+                        "skill_subprocess_failed",
+                        {
+                            **base_payload,
+                            **snapshot_payload,
+                            "reason": "empty_output",
+                            "error": f"Skill '{meta.name}' produced no output",
+                        },
+                    )
+                    return {"error": f"Skill '{meta.name}' produced no output"}
 
-        except SkillError:
-            raise
-        except Exception as exc:
-            logger.error("pipeline.step_exception", skill=meta.name, error=str(exc))
-            return {"error": f"Skill '{meta.name}' raised an exception: {exc}"}
+                try:
+                    result = json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    await self._emit_event(
+                        "skill_subprocess_failed",
+                        {
+                            **base_payload,
+                            **snapshot_payload,
+                            "reason": "invalid_json",
+                            "error": str(exc),
+                        },
+                    )
+                    return {"error": f"Skill '{meta.name}' returned invalid JSON: {exc}"}
+
+                logger.info("pipeline.step_ok", skill=meta.name)
+                await self._emit_event(
+                    "skill_subprocess_completed",
+                    {
+                        **base_payload,
+                        **snapshot_payload,
+                        "result_keys": sorted(result.keys()),
+                    },
+                )
+                return result
+
+            except SkillError:
+                raise
+            except Exception as exc:
+                logger.error("pipeline.step_exception", skill=meta.name, error=str(exc))
+                await self._emit_event(
+                    "skill_subprocess_failed",
+                    {
+                        **base_payload,
+                        "reason": "exception",
+                        "error": str(exc),
+                    },
+                )
+                return {"error": f"Skill '{meta.name}' raised an exception: {exc}"}
 
     @staticmethod
     def _build_command(meta: SkillMeta) -> list[str]:
@@ -186,32 +273,88 @@ class SkillPipeline:
     async def _run_command(
         self,
         *,
+        meta: SkillMeta,
         command: list[str],
         input_json: str,
         cwd: Path,
+        tool_use_id: str | None,
     ) -> CommandRunSnapshot:
         with tempfile.TemporaryDirectory(prefix="openhive-skill-run-") as tmpdir:
             runtime_dir = Path(tmpdir)
             stdin_path = runtime_dir / "input.json"
             stdin_path.write_text(input_json, encoding="utf-8")
-            handle = await self._command_runner.start(
-                CommandRunSpec(
-                    command=command,
-                    cwd=str(cwd),
-                    stdin_path=str(stdin_path),
-                    stdout_path=str(runtime_dir / "stdout.log"),
-                    stderr_path=str(runtime_dir / "stderr.log"),
-                    result_path=str(runtime_dir / "result.json"),
-                    pid_path=str(runtime_dir / "pid"),
-                    cancel_path=str(runtime_dir / "cancel"),
-                    timeout_path=str(runtime_dir / "timeout"),
-                    timeout_seconds=self.timeout,
+            async with span(
+                "skill.subprocess",
+                skill_name=meta.name,
+                skill_version=meta.version,
+                tool_use_id=tool_use_id or "",
+                argv=command,
+                timeout_seconds=self.timeout,
+                network_access=meta.network_access,
+            ):
+                handle = await self._command_runner.start(
+                    CommandRunSpec(
+                        command=command,
+                        cwd=str(cwd),
+                        stdin_path=str(stdin_path),
+                        stdout_path=str(runtime_dir / "stdout.log"),
+                        stderr_path=str(runtime_dir / "stderr.log"),
+                        result_path=str(runtime_dir / "result.json"),
+                        pid_path=str(runtime_dir / "pid"),
+                        cancel_path=str(runtime_dir / "cancel"),
+                        timeout_path=str(runtime_dir / "timeout"),
+                        timeout_seconds=self.timeout,
+                    )
                 )
-            )
+                await self._emit_event(
+                    "skill_subprocess_started",
+                    {
+                        **self._base_event_payload(meta=meta, tool_use_id=tool_use_id),
+                        "subprocess_run_id": handle.run_id,
+                        "pid": handle.pid,
+                        "command": list(command),
+                        "cwd": str(cwd),
+                        "timeout_seconds": self.timeout,
+                    },
+                )
 
-            deadline = asyncio.get_running_loop().time() + self.timeout + 5
-            snapshot = await self._command_runner.snapshot(handle)
-            while snapshot.state == "running" and asyncio.get_running_loop().time() < deadline:
-                await asyncio.sleep(0.05)
+                deadline = asyncio.get_running_loop().time() + self.timeout + 5
                 snapshot = await self._command_runner.snapshot(handle)
-            return snapshot
+                while snapshot.state == "running" and asyncio.get_running_loop().time() < deadline:
+                    await asyncio.sleep(0.05)
+                    snapshot = await self._command_runner.snapshot(handle)
+                return snapshot
+
+    @staticmethod
+    def _base_event_payload(*, meta: SkillMeta, tool_use_id: str | None) -> dict[str, object]:
+        return {
+            "skill_name": meta.name,
+            "skill_version": meta.version,
+            "tool_use_id": tool_use_id,
+            "network_access": meta.network_access,
+            "emitted_at": _utc_now().isoformat(),
+        }
+
+    @staticmethod
+    def _snapshot_payload(snapshot: CommandRunSnapshot) -> dict[str, object]:
+        return {
+            "subprocess_run_id": snapshot.run_id,
+            "pid": snapshot.pid,
+            "state": snapshot.state,
+            "exit_code": snapshot.exit_code,
+            "duration_ms": snapshot.duration_ms,
+            "timed_out": snapshot.timed_out,
+            "interrupted": snapshot.interrupted,
+            "stdout_chars": len(snapshot.stdout),
+            "stderr_chars": len(snapshot.stderr),
+        }
+
+    async def _emit_event(self, event_type: str, payload: dict[str, object]) -> None:
+        if self._event_sink is None:
+            return
+        try:
+            maybe_awaitable = self._event_sink(event_type, payload)
+            if inspect.isawaitable(maybe_awaitable):
+                await maybe_awaitable
+        except Exception as exc:
+            logger.warning("pipeline.event_sink_failed", event_type=event_type, error=str(exc))

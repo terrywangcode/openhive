@@ -126,6 +126,7 @@ class HiveAgent:
                 session_factory=session_factory,
                 pool=pool,
                 runtime_policy=self.runtime_policy,
+                runtime_event_sink=self._record_skill_runtime_event,
             )
             if config.tools
             else None
@@ -589,6 +590,10 @@ class HiveAgent:
             )
         except Exception as exc:
             logger.warning("agent.llm_usage_write_failed", agent_id=self.config.agent_id, error=str(exc))
+
+    async def _record_skill_runtime_event(self, event_type: str, payload: dict[str, object]) -> None:
+        """Attach structured skill lifecycle events to the active run spine."""
+        await self._record_run_event("skill", event_type, dict(payload))
 
     async def _persist_tool_artifacts(
         self,
