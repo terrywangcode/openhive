@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -47,19 +47,16 @@ async def test_run_step_empty_stdout_returns_error(tmp_path):
 
 @pytest.mark.asyncio
 async def test_run_step_general_exception_returns_error(tmp_path):
-    """If asyncio.create_subprocess_exec raises (e.g. PermissionError), return an error dict."""
+    """If CommandRunner.start raises (e.g. PermissionError), return an error dict."""
     meta = _meta("broken-skill", Path("/nonexistent/run.py"))
     registry = MagicMock(spec=SkillRegistry)
     registry.get.return_value = meta
 
-    pipeline = SkillPipeline(registry=registry)
-
-    # Patch create_subprocess_exec to raise directly — exercises except Exception branch
-    with patch(
-        "asyncio.create_subprocess_exec",
-        side_effect=PermissionError("Permission denied"),
-    ):
-        result = await pipeline.run_skill("broken-skill", {})
+    command_runner = MagicMock()
+    command_runner.start = AsyncMock(side_effect=PermissionError("Permission denied"))
+    command_runner.snapshot = AsyncMock()
+    pipeline = SkillPipeline(registry=registry, command_runner=command_runner)
+    result = await pipeline.run_skill("broken-skill", {})
 
     assert "error" in result
     assert "exception" in result["error"].lower() or "Permission" in result["error"]

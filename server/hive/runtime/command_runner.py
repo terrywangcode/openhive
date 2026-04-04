@@ -48,6 +48,7 @@ class CommandRunSpec:
     pid_path: str
     cancel_path: str
     timeout_path: str
+    stdin_path: str | None = None
     env: dict[str, str] = field(default_factory=dict)
     timeout_seconds: int | None = None
 
@@ -192,6 +193,7 @@ class CommandRunner:
     @staticmethod
     def _prepare_paths(spec: CommandRunSpec) -> None:
         for raw_path in [
+            spec.stdin_path,
             spec.stdout_path,
             spec.stderr_path,
             spec.result_path,
@@ -199,6 +201,8 @@ class CommandRunner:
             spec.cancel_path,
             spec.timeout_path,
         ]:
+            if raw_path is None:
+                continue
             Path(raw_path).parent.mkdir(parents=True, exist_ok=True)
         Path(spec.stdout_path).write_text("", encoding="utf-8")
         Path(spec.stderr_path).write_text("", encoding="utf-8")
@@ -215,6 +219,7 @@ class CommandRunner:
         timeout_seconds = max(int(spec.timeout_seconds or 0), 0)
         command_str = shlex.join(command)
         cwd_str = shlex.quote(spec.cwd)
+        stdin_redirect = f" < {shlex.quote(spec.stdin_path)}" if spec.stdin_path else ""
         stdout_str = shlex.quote(spec.stdout_path)
         stderr_str = shlex.quote(spec.stderr_path)
         result_str = shlex.quote(spec.result_path)
@@ -226,7 +231,7 @@ set +e
 cd {cwd_str}
 {env_exports}
 start_ts=$(date +%s)
-{command_str} > {stdout_str} 2> {stderr_str} &
+{command_str}{stdin_redirect} > {stdout_str} 2> {stderr_str} &
 child=$!
 echo "$child" > {pid_str}
 if [ {timeout_seconds} -gt 0 ]; then

@@ -15,11 +15,14 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import tempfile
+from pathlib import Path
 from typing import Any
 
 import structlog
 
 from hive.errors import SkillError
+from hive.runtime.command_runner import CommandRunner, CommandRunSnapshot, CommandRunSpec
 from hive.skills.registry import SkillMeta, SkillRegistry
 
 logger = structlog.get_logger("hive.skills.pipeline")
@@ -34,9 +37,15 @@ class SkillPipeline:
     enabling classifiers to pass intent to routers, routers to select handlers, etc.
     """
 
-    def __init__(self, registry: SkillRegistry | None = None, timeout: int = _DEFAULT_TIMEOUT):
+    def __init__(
+        self,
+        registry: SkillRegistry | None = None,
+        timeout: int = _DEFAULT_TIMEOUT,
+        command_runner: CommandRunner | None = None,
+    ):
         self.registry = registry or SkillRegistry()
         self.timeout = timeout
+        self._command_runner = command_runner or CommandRunner()
 
     async def run(
         self,
@@ -120,42 +129,34 @@ class SkillPipeline:
 
         Returns the parsed JSON result, or an error dict on failure.
         """
-        import sys as _sys
-
         input_json = json.dumps(input_data, ensure_ascii=False)
+        command = self._build_command(meta)
 
         # Network isolation: wrap with unshare --net on Linux for skills that
         # declare network_access=False (the safe default).  No-op on macOS/CI
         # because unshare is Linux-only.
-        base_cmd = ["python3", str(meta.script_path)]
-        # Only use unshare in local development, not CI
-        if _sys.platform == "linux" and not meta.network_access and not os.getenv("CI"):
-            base_cmd = ["unshare", "--net", "--"] + base_cmd
-
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *base_cmd,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+            snapshot = await self._run_command(
+                command=command,
+                input_json=input_json,
+                cwd=Path.cwd(),
             )
-
-            stdout, stderr = await asyncio.wait_for(
-                proc.communicate(input=input_json.encode()),
-                timeout=self.timeout,
-            )
-
-            if proc.returncode != 0:
-                err_msg = stderr.decode(errors="replace").strip()
+            if snapshot.timed_out:
+                logger.error("pipeline.step_timeout", skill=meta.name, timeout=self.timeout)
+                raise SkillError(f"Skill '{meta.name}' timed out after {self.timeout}s")
+            if snapshot.exit_code != 0:
+                err_msg = snapshot.stderr.strip()
                 logger.error(
                     "pipeline.subprocess_failed",
                     skill=meta.name,
-                    returncode=proc.returncode,
+                    returncode=snapshot.exit_code,
                     stderr=err_msg[:200],
                 )
-                return {"error": f"Skill '{meta.name}' exited with code {proc.returncode}: {err_msg[:100]}"}
+                return {
+                    "error": f"Skill '{meta.name}' exited with code {snapshot.exit_code}: {err_msg[:100]}"
+                }
 
-            raw = stdout.decode(errors="replace").strip()
+            raw = snapshot.stdout.strip()
             if not raw:
                 return {"error": f"Skill '{meta.name}' produced no output"}
 
@@ -167,10 +168,50 @@ class SkillPipeline:
             logger.info("pipeline.step_ok", skill=meta.name)
             return result
 
-        except TimeoutError:
-            logger.error("pipeline.step_timeout", skill=meta.name, timeout=self.timeout)
-            raise SkillError(f"Skill '{meta.name}' timed out after {self.timeout}s")
-
+        except SkillError:
+            raise
         except Exception as exc:
             logger.error("pipeline.step_exception", skill=meta.name, error=str(exc))
             return {"error": f"Skill '{meta.name}' raised an exception: {exc}"}
+
+    @staticmethod
+    def _build_command(meta: SkillMeta) -> list[str]:
+        import sys as _sys
+
+        base_cmd = ["python3", str(meta.script_path)]
+        if _sys.platform == "linux" and not meta.network_access and not os.getenv("CI"):
+            return ["unshare", "--net", "--", *base_cmd]
+        return base_cmd
+
+    async def _run_command(
+        self,
+        *,
+        command: list[str],
+        input_json: str,
+        cwd: Path,
+    ) -> CommandRunSnapshot:
+        with tempfile.TemporaryDirectory(prefix="openhive-skill-run-") as tmpdir:
+            runtime_dir = Path(tmpdir)
+            stdin_path = runtime_dir / "input.json"
+            stdin_path.write_text(input_json, encoding="utf-8")
+            handle = await self._command_runner.start(
+                CommandRunSpec(
+                    command=command,
+                    cwd=str(cwd),
+                    stdin_path=str(stdin_path),
+                    stdout_path=str(runtime_dir / "stdout.log"),
+                    stderr_path=str(runtime_dir / "stderr.log"),
+                    result_path=str(runtime_dir / "result.json"),
+                    pid_path=str(runtime_dir / "pid"),
+                    cancel_path=str(runtime_dir / "cancel"),
+                    timeout_path=str(runtime_dir / "timeout"),
+                    timeout_seconds=self.timeout,
+                )
+            )
+
+            deadline = asyncio.get_running_loop().time() + self.timeout + 5
+            snapshot = await self._command_runner.snapshot(handle)
+            while snapshot.state == "running" and asyncio.get_running_loop().time() < deadline:
+                await asyncio.sleep(0.05)
+                snapshot = await self._command_runner.snapshot(handle)
+            return snapshot

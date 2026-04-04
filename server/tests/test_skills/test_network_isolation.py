@@ -9,10 +9,50 @@ Verifies:
 from __future__ import annotations
 
 import sys
+from dataclasses import dataclass
+from datetime import datetime
 from textwrap import dedent
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
+
+from hive.runtime.command_runner import CommandRunHandle, CommandRunSnapshot
+
+
+@dataclass
+class _FakeCommandRunner:
+    captured: list[list[str]]
+
+    async def start(self, spec):
+        self.captured.append(list(spec.command))
+        return CommandRunHandle(
+            run_id="run_1",
+            pid=123,
+            command=list(spec.command),
+            cwd=spec.cwd,
+            stdout_path=spec.stdout_path,
+            stderr_path=spec.stderr_path,
+            result_path=spec.result_path,
+            pid_path=spec.pid_path,
+            cancel_path=spec.cancel_path,
+            timeout_path=spec.timeout_path,
+            started_at=datetime(2026, 4, 3, 12, 0, 0),
+        )
+
+    async def snapshot(self, handle):
+        return CommandRunSnapshot(
+            run_id=handle.run_id,
+            pid=handle.pid,
+            exit_code=0,
+            state="completed",
+            stdout='{"result": "ok"}',
+            stderr="",
+            duration_ms=1,
+            timed_out=False,
+            interrupted=False,
+            started_at=handle.started_at,
+            updated_at=handle.started_at,
+        )
 
 
 def test_skill_meta_has_network_access_field():
@@ -88,18 +128,8 @@ async def test_pipeline_prepends_unshare_for_non_network_skill(tmp_path):
 
     captured_cmd: list[list[str]] = []
 
-    async def fake_subprocess(*args, **kwargs):
-        captured_cmd.append(list(args))
-        proc = MagicMock()
-        proc.communicate = AsyncMock(return_value=(b'{"result": "ok"}', b""))
-        proc.returncode = 0
-        return proc
-
-    pipeline = SkillPipeline()
-    with (
-        patch.dict("os.environ", {}, clear=True),
-        patch("asyncio.create_subprocess_exec", new=fake_subprocess),
-    ):
+    pipeline = SkillPipeline(command_runner=_FakeCommandRunner(captured_cmd))
+    with patch.dict("os.environ", {}, clear=True):
         await pipeline._run_step(mock_meta, {"message": "test"})
 
     assert captured_cmd, "subprocess was not called"
@@ -123,18 +153,8 @@ async def test_pipeline_skips_unshare_for_non_network_skill_in_ci(tmp_path):
 
     captured_cmd: list[list[str]] = []
 
-    async def fake_subprocess(*args, **kwargs):
-        captured_cmd.append(list(args))
-        proc = MagicMock()
-        proc.communicate = AsyncMock(return_value=(b'{"result": "ok"}', b""))
-        proc.returncode = 0
-        return proc
-
-    pipeline = SkillPipeline()
-    with (
-        patch.dict("os.environ", {"CI": "true"}, clear=False),
-        patch("asyncio.create_subprocess_exec", new=fake_subprocess),
-    ):
+    pipeline = SkillPipeline(command_runner=_FakeCommandRunner(captured_cmd))
+    with patch.dict("os.environ", {"CI": "true"}, clear=False):
         await pipeline._run_step(mock_meta, {"message": "test"})
 
     assert captured_cmd
@@ -154,16 +174,8 @@ async def test_pipeline_no_unshare_for_network_skill(tmp_path):
 
     captured_cmd: list[list[str]] = []
 
-    async def fake_subprocess(*args, **kwargs):
-        captured_cmd.append(list(args))
-        proc = MagicMock()
-        proc.communicate = AsyncMock(return_value=(b'{"result": "ok"}', b""))
-        proc.returncode = 0
-        return proc
-
-    pipeline = SkillPipeline()
-    with patch("asyncio.create_subprocess_exec", new=fake_subprocess):
-        await pipeline._run_step(mock_meta, {"message": "test"})
+    pipeline = SkillPipeline(command_runner=_FakeCommandRunner(captured_cmd))
+    await pipeline._run_step(mock_meta, {"message": "test"})
 
     assert captured_cmd
     cmd = captured_cmd[0]
@@ -184,16 +196,8 @@ async def test_pipeline_no_unshare_on_non_linux(tmp_path):
 
     captured_cmd: list[list[str]] = []
 
-    async def fake_subprocess(*args, **kwargs):
-        captured_cmd.append(list(args))
-        proc = MagicMock()
-        proc.communicate = AsyncMock(return_value=(b'{"result": "ok"}', b""))
-        proc.returncode = 0
-        return proc
-
-    pipeline = SkillPipeline()
-    with patch("asyncio.create_subprocess_exec", new=fake_subprocess):
-        await pipeline._run_step(mock_meta, {"message": "test"})
+    pipeline = SkillPipeline(command_runner=_FakeCommandRunner(captured_cmd))
+    await pipeline._run_step(mock_meta, {"message": "test"})
 
     assert captured_cmd
     assert "unshare" not in captured_cmd[0], "unshare must not appear on non-Linux"

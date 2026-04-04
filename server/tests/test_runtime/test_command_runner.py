@@ -41,6 +41,37 @@ async def test_command_runner_completes_and_captures_output(tmp_path: Path):
 
 
 @pytest.mark.asyncio
+async def test_command_runner_passes_stdin_from_file(tmp_path: Path):
+    runner = CommandRunner()
+    stdin_path = tmp_path / "stdin.json"
+    stdin_path.write_text('{"message":"hello"}', encoding="utf-8")
+    handle = await runner.start(
+        CommandRunSpec(
+            command=["/bin/sh", "-lc", "cat"],
+            cwd=str(tmp_path),
+            stdin_path=str(stdin_path),
+            stdout_path=str(tmp_path / "stdout.log"),
+            stderr_path=str(tmp_path / "stderr.log"),
+            result_path=str(tmp_path / "result.json"),
+            pid_path=str(tmp_path / "pid"),
+            cancel_path=str(tmp_path / "cancel"),
+            timeout_path=str(tmp_path / "timeout"),
+        )
+    )
+
+    for _ in range(50):
+        snapshot = await runner.snapshot(handle)
+        if snapshot.state != "running":
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise AssertionError("CommandRunner never reached a terminal state.")
+
+    assert snapshot.state == "completed"
+    assert snapshot.stdout.strip() == '{"message":"hello"}'
+
+
+@pytest.mark.asyncio
 async def test_command_runner_cancel_marks_interrupted(tmp_path: Path):
     runner = CommandRunner()
     handle = await runner.start(
