@@ -265,7 +265,7 @@ function InviteCodesSection() {
         <div className="text-gray-500 text-sm">Loading codes...</div>
       ) : error ? (
         <div className="text-red-600 text-sm">Failed to load invite codes.</div>
-      ) : !codes || codes.length === 0 ? (
+      ) : codes.length === 0 ? (
         <div className="text-gray-500 text-sm">No invite codes yet.</div>
       ) : (
         <div className="overflow-x-auto">

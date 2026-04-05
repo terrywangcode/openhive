@@ -82,9 +82,12 @@ openhive/
 │       ├── api_types.py          # Pydantic models — source of truth for API contract
 │       └── api_types.ts          # TypeScript types (manually synced with api_types.py)
 ├── docs/
+│   ├── contribution-workflow.md # Branches, PR titles, and commit conventions
 │   ├── getting-started.md        # Full setup guide with troubleshooting
+│   ├── hotfix-sop.md             # Step-by-step commands for shipped-version bug fixes
 │   ├── project-layout.md         # This file
 │   ├── operations.md             # Backup, restore, process, and health operations
+│   ├── release-workflow.md       # Maintenance branches, hotfixes, and forward/backports
 │   └── e2e-test-checklist.md     # Manual end-to-end pipeline checklist
 ├── internal-docs/                # Architecture and internal design records
 ├── docker-compose.yml
