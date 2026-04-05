@@ -42,6 +42,17 @@ OpenHive uses a maintenance-branch workflow for shipped versions.
 See [`docs/release-workflow.md`](docs/release-workflow.md) for the full patch,
 hotfix, backport, and forward-port process.
 
+## Branches, PRs, and commits
+
+OpenHive uses short-lived topic branches and simple typed PR/commit titles.
+
+- do not develop directly on `main`
+- start normal work from `main`
+- start shipped-version fixes from `release/v0.1`
+- use `feat:`, `fix:`, `hotfix:`, `chore:`, `docs:`, `refactor:`, or `test:` in PR and commit titles
+
+See [`docs/contribution-workflow.md`](docs/contribution-workflow.md) for the full
+branch naming, PR title, and commit message conventions.
 ## Documentation
 
 Useful docs:
@@ -49,5 +60,7 @@ Useful docs:
 - setup: [`docs/getting-started.md`](docs/getting-started.md)
 - operations: [`docs/operations.md`](docs/operations.md)
 - layout: [`docs/project-layout.md`](docs/project-layout.md)
+- contributor workflow: [`docs/contribution-workflow.md`](docs/contribution-workflow.md)
+- hotfix SOP: [`docs/hotfix-sop.md`](docs/hotfix-sop.md)
 - `v0.1` release scope: [`docs/v0.1-release-checklist.md`](docs/v0.1-release-checklist.md)
 - release branches and hotfixes: [`docs/release-workflow.md`](docs/release-workflow.md)
