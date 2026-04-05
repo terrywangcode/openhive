@@ -161,8 +161,8 @@ function formatNumber(value: number) {
   return new Intl.NumberFormat("en-US").format(value);
 }
 
-function formatCost(value: number | null) {
-  if (value === null) {
+function formatCost(value: number | null | undefined) {
+  if (value == null) {
     return "—";
   }
   return new Intl.NumberFormat("en-US", {

@@ -7,8 +7,10 @@ the PM-transparency pattern from HiClaw: critical operations auto-notify the PM.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import time
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 import structlog
@@ -27,6 +29,7 @@ from hive.agent.tools.orchestration import (
 )
 from hive.db.scoped import ScopedDB
 from hive.security.skill_call_validator import SkillCallValidator
+from hive.skills.registry import SkillMeta, SkillRegistry
 from hive.tracing import span
 
 if TYPE_CHECKING:
@@ -69,6 +72,12 @@ class ToolRegistry:
             "run_project_command",
         }
     )
+    _CORE_TOOLS_BY_ROLE: dict[str, frozenset[str]] = {
+        "keeper": frozenset({"query_data", "notify_pm", "recall_memory"}),
+        "scout": frozenset({"run_skill", "send_message", "write_feedback", "recall_memory"}),
+        "queen": frozenset({"check_platform_health", "aggregate_metrics", "restart_keeper"}),
+        "worker": frozenset({"query_data", "recall_memory"}),
+    }
 
     def __init__(
         self,
@@ -79,6 +88,8 @@ class ToolRegistry:
         pool=None,
         feishu_client=None,
         runtime_policy: RuntimePolicy | None = None,
+        runtime_event_sink=None,
+        skills: list[str] | None = None,
     ):
         self.scope = scope
         self.notification = notification  # NotificationPlugin | None
@@ -86,7 +97,14 @@ class ToolRegistry:
         self._validator = SkillCallValidator()
         self._runtime_policy = runtime_policy or build_runtime_policy(role=scope.agent_id.split(":", 1)[0])
         self._notify_pm_tools = frozenset(self._runtime_policy.tools.notify_pm_tools)
+        self._runtime_event_sink = runtime_event_sink
+        self._installed_skill_names = list(skills or [])
+        self._skill_registry = SkillRegistry() if self._installed_skill_names else None
         self._tools: dict[str, Tool] = {}
+        self._tool_order: list[str] = []
+        self._exposed_tool_names: set[str] = set()
+        self._discoverable_tool_names: set[str] = set()
+        self._discoverability_enabled = False
 
         for name in tool_names:
             tool_cls = TOOL_REGISTRY.get(name)
@@ -96,9 +114,13 @@ class ToolRegistry:
                     session_factory=session_factory,
                     pool=pool,
                     feishu_client=feishu_client,
+                    runtime_event_sink=runtime_event_sink,
                 )
+                self._tool_order.append(name)
             else:
                 logger.warning("tool.not_found_in_registry", tool=name)
+
+        self._configure_discoverability()
 
     def schemas(self) -> list[dict]:
         """Return JSON-schema descriptors for all loaded tools (passed to LLM)."""
@@ -108,8 +130,59 @@ class ToolRegistry:
                 "description": tool.description,
                 "input_schema": tool.parameters_schema(),
             }
-            for name, tool in self._tools.items()
+            for name, tool in self._iter_exposed_tools()
         ]
+
+    def discover_capabilities(
+        self,
+        *,
+        query: str,
+        kind: str = "all",
+        limit: int = 8,
+    ) -> dict[str, object]:
+        """Search optional tools and installed skills, exposing matching tools."""
+        normalized_kind = kind if kind in {"all", "tools", "skills"} else "all"
+        max_results = max(1, min(limit, 20))
+        tool_matches: list[dict[str, object]] = []
+        skill_matches: list[dict[str, object]] = []
+
+        if normalized_kind in {"all", "tools"}:
+            ranked_tools = self._rank_tool_matches(query)
+            matched_names = [name for _, name in ranked_tools[:max_results]]
+            self._exposed_tool_names.update(matched_names)
+            for _, name in ranked_tools[:max_results]:
+                tool = self._tools[name]
+                tool_matches.append(
+                    {
+                        "name": name,
+                        "description": tool.description,
+                        "exposure": "discoverable",
+                    }
+                )
+
+        if normalized_kind in {"all", "skills"}:
+            for _, meta in self._rank_skill_matches(query)[:max_results]:
+                skill_matches.append(
+                    {
+                        "name": meta.name,
+                        "version": meta.version,
+                        "description": meta.description,
+                        "capabilities": list(meta.capabilities),
+                    }
+                )
+
+        return {
+            "query": query,
+            "kind": normalized_kind,
+            "matched_tools": tool_matches,
+            "matched_skills": skill_matches,
+            "exposed_tool_names": [
+                name for name in self._tool_order if name in self._exposed_tool_names
+            ],
+            "remaining_hidden_tool_count": sum(
+                1 for name in self._discoverable_tool_names if name not in self._exposed_tool_names
+            ),
+        }
 
     async def execute(self, tool_calls: list[ToolCall]) -> list[dict]:
         """Execute a list of tool calls and return tool-result message dicts."""
@@ -138,6 +211,15 @@ class ToolRegistry:
                     agent_id=self.scope.agent_id,
                     reason=reject_reason,
                 )
+                if call.name == "run_skill":
+                    await self._emit_runtime_event(
+                        "skill_policy_rejected",
+                        {
+                            "tool_use_id": call.id,
+                            "skill_name": str(call.arguments.get("skill_name") or ""),
+                            "reason": reject_reason,
+                        },
+                    )
                 results.append(self._error_envelope(call, f"Blocked: {reject_reason}"))
                 # Write audit record for blocked call
                 if self._session_factory is not None:
@@ -221,17 +303,15 @@ class ToolRegistry:
                 )
             )
             async with span("tool.execute", tool_name=call.name):
-                output = await tool.execute(**call.arguments)
+                extra_kwargs = {"tool_use_id": call.id} if call.name == "run_skill" else {}
+                output = await tool.execute(**call.arguments, **extra_kwargs)
             envelope = ToolExecutionEnvelope(
                 tool_use_id=call.id,
                 tool_name=call.name,
                 content=output,
                 artifact_class=classify_tool_artifact(call.name, output),
                 raw_size_chars=len(output),
-                metadata={
-                    "concurrency_safe": tool_is_concurrency_safe(tool, call.arguments),
-                    "interrupt_behavior": tool_interrupt_behavior(tool),
-                },
+                metadata=self._build_execution_metadata(call=call, tool=tool),
             )
             self._emit_progress(
                 ToolProgressEvent(
@@ -263,6 +343,97 @@ class ToolRegistry:
             message=event.message,
         )
 
+    def _build_execution_metadata(self, *, call: ToolCall, tool: Tool | None) -> dict[str, str | int | float | bool]:
+        metadata: dict[str, str | int | float | bool] = {
+            "concurrency_safe": tool_is_concurrency_safe(tool, call.arguments) if tool is not None else False,
+            "interrupt_behavior": tool_interrupt_behavior(tool) if tool is not None else "block",
+        }
+        if call.name == "run_skill":
+            skill_name = str(call.arguments.get("skill_name") or "run_skill")
+            metadata["execution_context"] = "skill"
+            metadata["execution_name"] = skill_name
+            metadata["skill_name"] = skill_name
+        else:
+            metadata["execution_context"] = "tool"
+            metadata["execution_name"] = call.name
+        return metadata
+
+    def _configure_discoverability(self) -> None:
+        role = self.scope.agent_id.split(":", 1)[0]
+        core_names = self._CORE_TOOLS_BY_ROLE.get(role, frozenset())
+        self._exposed_tool_names = {
+            name for name in self._tool_order if name in core_names
+        }
+        self._discoverable_tool_names = set(self._tool_order) - self._exposed_tool_names
+        self._discoverability_enabled = bool(
+            self._discoverable_tool_names or self._installed_skill_names
+        )
+        if self._discoverability_enabled:
+            discover_tool = TOOL_REGISTRY["discover_capabilities"](
+                scope=self.scope,
+                capability_provider=self,
+            )
+            self._tools["discover_capabilities"] = discover_tool
+            self._tool_order.append("discover_capabilities")
+            self._exposed_tool_names.add("discover_capabilities")
+        else:
+            self._exposed_tool_names = set(self._tool_order)
+
+    def _iter_exposed_tools(self) -> Iterable[tuple[str, Tool]]:
+        for name in self._tool_order:
+            if name in self._exposed_tool_names:
+                yield name, self._tools[name]
+
+    def _rank_tool_matches(self, query: str) -> list[tuple[int, str]]:
+        ranked: list[tuple[int, str]] = []
+        for name in self._tool_order:
+            if name not in self._discoverable_tool_names:
+                continue
+            score = self._search_score(query, name, self._tools[name].description)
+            if score <= 0:
+                continue
+            ranked.append((score, name))
+        ranked.sort(key=lambda item: (-item[0], item[1]))
+        return ranked
+
+    def _rank_skill_matches(self, query: str) -> list[tuple[int, SkillMeta]]:
+        if self._skill_registry is None:
+            return []
+        ranked: list[tuple[int, SkillMeta]] = []
+        for skill_name in self._installed_skill_names:
+            try:
+                meta = self._skill_registry.get(skill_name)
+            except Exception:
+                continue
+            score = self._search_score(
+                query,
+                meta.name,
+                meta.description,
+                *meta.capabilities,
+            )
+            if score <= 0:
+                continue
+            ranked.append((score, meta))
+        ranked.sort(key=lambda item: (-item[0], item[1].name))
+        return ranked
+
+    @staticmethod
+    def _search_score(query: str, *fields: str) -> int:
+        haystacks = [field.lower() for field in fields if field]
+        if not haystacks:
+            return 0
+        if not query.strip():
+            return 1
+        normalized_query = query.strip().lower()
+        score = 0
+        for haystack in haystacks:
+            if normalized_query in haystack:
+                score += 10
+            for token in normalized_query.split():
+                if token and token in haystack:
+                    score += 3
+        return score
+
     async def _before_tool_call(self, call: ToolCall) -> str | None:
         """Pre-execution hook. Returns a rejection reason string, or None to proceed."""
         if call.name in self._notify_pm_tools and self.notification:
@@ -275,6 +446,16 @@ class ToolRegistry:
             except Exception as exc:
                 logger.warning("tool.notify_pm_failed", tool=call.name, error=str(exc))
         return None
+
+    async def _emit_runtime_event(self, event_type: str, payload: dict[str, object]) -> None:
+        if self._runtime_event_sink is None:
+            return
+        try:
+            maybe_awaitable = self._runtime_event_sink(event_type, payload)
+            if inspect.isawaitable(maybe_awaitable):
+                await maybe_awaitable
+        except Exception as exc:
+            logger.warning("tool.runtime_event_emit_failed", event_type=event_type, error=str(exc))
 
     async def _after_tool_call(self, call: ToolCall, result: dict, duration_ms: int = 0) -> None:
         """Post-execution hook. Records metrics; sends PM notification and writes audit record for critical tools."""
@@ -342,4 +523,5 @@ class ToolRegistry:
             is_error=True,
             artifact_class=ToolArtifactClass.ERROR,
             raw_size_chars=len(content),
+            metadata=self._build_execution_metadata(call=call, tool=self._tools.get(call.name)),
         )

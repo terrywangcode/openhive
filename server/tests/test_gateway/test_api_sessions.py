@@ -102,6 +102,27 @@ def _event_row():
     return row
 
 
+def _artifact_row():
+    row = MagicMock()
+    row.id = "artifact_1"
+    row.run_id = "run_1"
+    row.trace_id = "trace_1"
+    row.project_id = "proj1"
+    row.agent_id = "keeper:proj1"
+    row.tool_use_id = "call_1"
+    row.tool_name = "run_skill"
+    row.execution_context = "skill"
+    row.execution_name = "intent-classifier"
+    row.artifact_class = "text_blob"
+    row.summary_text = "[Tool output compacted]\n[Full output persisted as artifact artifact_1.]"
+    row.raw_size_chars = 2200
+    row.content_sha256 = "abc123"
+    row.metadata = {"summary_chars": 120}
+    row.full_content = '{"result": "ok"}'
+    row.created_at = datetime(2026, 4, 1, 8, 0, 2)
+    return row
+
+
 def _client(session: AsyncMock, current_user: dict, pool: object | None = None) -> TestClient:
     app = FastAPI()
     app.include_router(router)
@@ -307,3 +328,51 @@ def test_get_project_run_detail_returns_events_and_spans():
     assert body["run_id"] == "run_1"
     assert body["events"][0]["event_type"] == "run_started"
     assert body["spans"][0]["span_id"] == "span_1"
+
+
+def test_list_project_run_artifacts_returns_filtered_rows():
+    db = AsyncMock()
+    db.execute.return_value = _scalar_result([_project()])
+
+    with (
+        patch("hive.gateway.api.projects.get_agent_run", AsyncMock(return_value=_run_row())),
+        patch(
+            "hive.gateway.api.projects.list_tool_artifacts",
+            AsyncMock(return_value=[_artifact_row()]),
+        ) as list_artifacts,
+    ):
+        client = _client(db, {"user_id": "pm_user", "role": "pm"})
+        resp = client.get(
+            "/api/projects/proj1/runs/run_1/artifacts",
+            params={"execution_context": "skill", "tool_use_id": "call_1"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body[0]["artifact_id"] == "artifact_1"
+    assert body[0]["execution_context"] == "skill"
+    assert body[0]["execution_name"] == "intent-classifier"
+    list_artifacts.assert_awaited_once_with(
+        db,
+        project_id="proj1",
+        run_id="run_1",
+        execution_context="skill",
+        tool_use_id="call_1",
+    )
+
+
+def test_get_project_run_artifact_returns_full_content():
+    db = AsyncMock()
+    db.execute.return_value = _scalar_result([_project()])
+
+    with (
+        patch("hive.gateway.api.projects.get_agent_run", AsyncMock(return_value=_run_row())),
+        patch("hive.gateway.api.projects.get_tool_artifact", AsyncMock(return_value=_artifact_row())),
+    ):
+        client = _client(db, {"user_id": "pm_user", "role": "pm"})
+        resp = client.get("/api/projects/proj1/runs/run_1/artifacts/artifact_1")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["artifact_id"] == "artifact_1"
+    assert body["full_content"] == '{"result": "ok"}'

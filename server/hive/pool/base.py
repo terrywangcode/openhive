@@ -8,19 +8,51 @@ ContainerAgentPool or K8sAgentPool.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from dataclasses import dataclass
+from typing import Protocol
 
 from hive.agent.config import AgentConfig
 
-if TYPE_CHECKING:
-    from hive.agent.runtime import HiveAgent
+
+class ManagedAgent(Protocol):
+    """Common runtime surface returned by any AgentPool implementation."""
+
+    config: AgentConfig
+    tools: object | None
+
+    async def run(
+        self,
+        input_msg: str,
+        *,
+        sender: str | None = None,
+        session_id: str | None = None,
+    ) -> str:
+        """Execute one agent turn and return the response text."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class ChildAgentTaskStatus:
+    """Status snapshot for one delegated child-agent task."""
+
+    task_id: str
+    parent_agent_id: str
+    child_agent_id: str
+    profile_name: str | None
+    status: str
+    created_at: float
+    updated_at: float
+    pending_messages: int
+    last_input: str | None = None
+    last_output: str | None = None
+    last_error: str | None = None
 
 
 class AgentPool(ABC):
     """Abstract lifecycle manager for HiveAgent instances."""
 
     @abstractmethod
-    async def get_or_create(self, config: AgentConfig) -> HiveAgent:
+    async def get_or_create(self, config: AgentConfig) -> ManagedAgent:
         """Return an existing agent or create a new one from *config*."""
         ...
 
@@ -32,4 +64,53 @@ class AgentPool(ABC):
     @abstractmethod
     async def list_agents(self) -> list[dict]:
         """Return a status snapshot of all currently active agents."""
+        ...
+
+    @abstractmethod
+    async def spawn_child(
+        self,
+        *,
+        parent_agent_id: str,
+        config: AgentConfig,
+        initial_input: str | None = None,
+        sender: str | None = None,
+        session_id: str | None = None,
+    ) -> ChildAgentTaskStatus:
+        """Create one child agent task and optionally enqueue its first input."""
+        ...
+
+    @abstractmethod
+    async def send_input(
+        self,
+        child_task_id: str,
+        input_msg: str,
+        *,
+        sender: str | None = None,
+        session_id: str | None = None,
+    ) -> ChildAgentTaskStatus:
+        """Queue one new input for an existing child agent task."""
+        ...
+
+    @abstractmethod
+    async def wait_for_result(
+        self,
+        child_task_id: str,
+        *,
+        timeout_seconds: float | None = None,
+    ) -> ChildAgentTaskStatus:
+        """Wait until one child task becomes idle after processing queued work."""
+        ...
+
+    @abstractmethod
+    async def list_child_tasks(
+        self,
+        *,
+        parent_agent_id: str | None = None,
+    ) -> list[ChildAgentTaskStatus]:
+        """Return the currently tracked child-agent tasks."""
+        ...
+
+    @abstractmethod
+    async def close_child(self, child_task_id: str) -> None:
+        """Close one child-agent task and release its underlying agent."""
         ...

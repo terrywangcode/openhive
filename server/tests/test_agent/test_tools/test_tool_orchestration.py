@@ -83,3 +83,44 @@ async def test_execute_envelopes_runs_safe_batch_concurrently_and_preserves_orde
     assert [result.content for result in results] == ["first", "second", "third"]
     assert elapsed < 0.16
     assert registry._after_tool_call.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_execute_envelopes_marks_run_skill_as_skill_execution():
+    registry = ToolRegistry(tool_names=[], scope=_scope())
+    registry._validator.validate = MagicMock(return_value=(True, ""))
+    registry._before_tool_call = AsyncMock(return_value=None)
+    registry._after_tool_call = AsyncMock(return_value=None)
+    registry._tools = {"run_skill": _UnsafeTool()}
+
+    results = await registry.execute_envelopes(
+        [_call("run_skill", "skill_1", value='{"ok": true}', skill_name="intent-classifier")]
+    )
+
+    assert len(results) == 1
+    assert results[0].metadata["execution_context"] == "skill"
+    assert results[0].metadata["execution_name"] == "intent-classifier"
+    assert results[0].metadata["skill_name"] == "intent-classifier"
+
+
+@pytest.mark.asyncio
+async def test_execute_envelopes_emits_skill_policy_rejection_event():
+    runtime_event_sink = AsyncMock()
+    registry = ToolRegistry(tool_names=[], scope=_scope(), runtime_event_sink=runtime_event_sink)
+    registry._validator.validate = MagicMock(return_value=(False, "policy denied"))
+    registry._tools = {"run_skill": _UnsafeTool()}
+
+    results = await registry.execute_envelopes(
+        [_call("run_skill", "skill_blocked", value="ignored", skill_name="intent-classifier")]
+    )
+
+    assert len(results) == 1
+    assert results[0].is_error is True
+    runtime_event_sink.assert_awaited_once_with(
+        "skill_policy_rejected",
+        {
+            "tool_use_id": "skill_blocked",
+            "skill_name": "intent-classifier",
+            "reason": "policy denied",
+        },
+    )

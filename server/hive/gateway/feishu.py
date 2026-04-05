@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import lark_oapi as lark
@@ -141,3 +142,30 @@ class FeishuClient:
         )
         if not resp.success():
             logger.debug("feishu.remove_reaction_failed", code=resp.code, msg=resp.msg)
+
+
+class FeishuIMAdapter:
+    """Feishu-backed implementation of the gateway IM adapter boundary."""
+
+    def __init__(self, client: FeishuClient):
+        self._client = client
+
+    @classmethod
+    def from_credentials(cls, *, app_id: str, app_secret: str) -> FeishuIMAdapter:
+        """Build one adapter from raw Feishu credentials."""
+        return cls(FeishuClient(app_id=app_id, app_secret=app_secret))
+
+    async def reply(self, msg: FeishuMessage, text: str) -> None:
+        await self._client.reply(msg, text)
+
+    async def send_text(self, chat_id: str, text: str) -> None:
+        await self._client.send_text(chat_id, text)
+
+    async def send_card_message(self, chat_id: str, card: Mapping[str, object]) -> None:
+        await self._client.send_card_message(chat_id, dict(card))
+
+    async def add_reaction(self, message_id: str, emoji_type: str = "Typing") -> str | None:
+        return await self._client.add_reaction(message_id, emoji_type)
+
+    async def remove_reaction(self, message_id: str, reaction_id: str) -> None:
+        await self._client.remove_reaction(message_id, reaction_id)

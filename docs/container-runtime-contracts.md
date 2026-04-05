@@ -1,0 +1,214 @@
+# OpenHive Container Runtime Contracts
+
+This document defines the runtime contract for the three production container
+roles used by OpenHive:
+
+- Gateway containers
+- Agent containers
+- Sandbox containers
+
+These contracts are the baseline for issue `#84`. They are intentionally
+explicit about startup behavior, health checks, writable paths, and isolation
+expectations so later work such as `ContainerAgentPool` and reconciliation can
+build on a stable operational model.
+
+## Contract Status
+
+OpenHive currently has two containerization layers:
+
+- the current deployable baseline in `deploy/k8s/`
+- the evolving v2.0 orchestration path built around `ContainerAgentPool`
+
+This document describes the contract that operators should rely on now, while
+also identifying which responsibilities remain future work.
+
+## Common Contract Rules
+
+All OpenHive runtime containers share these rules:
+
+| Area | Contract |
+| --- | --- |
+| Health endpoint | Each role must expose `GET /healthz` over HTTP. The current baseline uses `/healthz` for both liveness and readiness probes. |
+| Probe behavior | `/healthz` must return quickly and without external side effects. |
+| Logging | Containers write structured logs to stdout/stderr. |
+| Shutdown | Containers must tolerate `SIGTERM` and allow the orchestrator to stop them without manual cleanup steps. |
+| Secrets | Secrets come from environment or mounted secret sources. They must never be baked into images or persisted in logs. |
+| Filesystem policy | Any path that must be writable at runtime must be explicitly mounted or documented. Read-only roots are preferred where practical. |
+
+## Role Contracts
+
+### 1. Gateway Container
+
+**Primary responsibility**
+
+- Run the platform control plane
+- Serve dashboard and internal APIs
+- Own long-lived coordination such as auth, scheduling, routing, and credential proxying
+
+**Current entrypoints**
+
+- Baseline K8s deployment: `hive.container.gateway_entrypoint:app`
+- Full application runtime: `hive.main:app`
+
+**Startup contract**
+
+- The baseline deployment may use the minimal gateway entrypoint so the image is
+  probeable before the full runtime stack is configured.
+- A full production gateway must only be considered healthy after FastAPI
+  startup wiring completes, including DB setup, scheduler startup, and route mounting.
+
+**Health contract**
+
+- Port: `8080`
+- Endpoint: `GET /healthz`
+- Baseline response identifies role `gateway`
+- Full runtime response also reflects DB and active-agent health via `hive.main`
+
+**Filesystem and volume contract**
+
+- No persistent workspace volume is required for the baseline gateway container.
+- The full runtime may read project workspace and config paths, but gateway-owned
+  state must remain reconstructable from DB plus configured workspace mounts.
+
+**Isolation contract**
+
+- Namespace: `openhive`
+- Gateway is the only role allowed to hold real secrets in process memory.
+- Gateway may talk to DB, Agent runtime, Sandbox runtime, and approved IM / LLM upstreams.
+
+**Required environment**
+
+- Full runtime requires the normal server settings used by `hive.main`,
+  especially database connectivity, dashboard session secret, and platform credentials.
+- Baseline health-only deployment does not require the full control-plane env surface.
+
+### 2. Agent Container
+
+**Primary responsibility**
+
+- Host exactly one agent runtime instance once `ContainerAgentPool` lands
+- Expose a probeable runtime boundary that can be started, stopped, and replaced independently
+
+**Current entrypoint**
+
+- `hive.container.agent_entrypoint:app`
+
+**Startup contract**
+
+- The container must start without mutating bundled defaults inside the image.
+- Config bootstrap must copy default files into the writable config volume
+  without overwriting operator edits.
+- The agent process must read its writable workspace from `HIVE_WORKSPACE`.
+
+**Health contract**
+
+- Port: `8090`
+- Endpoint: `GET /healthz`
+- Response includes:
+  - `status`
+  - `role=agent`
+  - `workspace`
+
+**Filesystem and volume contract**
+
+- Writable config/workspace mount is required.
+- Current baseline mount path:
+  - `/data/config`
+- Current baseline env:
+  - `HIVE_WORKSPACE=/data/config`
+- The init container writes defaults from `/app/defaults/agent` into the writable volume.
+- Agent runtime data must live in the mounted workspace, not in the image filesystem.
+
+**Isolation contract**
+
+- Namespace: `hive-agents`
+- Agent containers should not require arbitrary external egress.
+- Agent containers may reach:
+  - Gateway API
+  - Sandbox API
+- Agent containers must not rely on direct access to another agent container.
+
+**Required environment**
+
+- `HIVE_WORKSPACE`
+- Any per-agent runtime metadata and credentials supplied by the future pool implementation
+
+### 3. Sandbox Container
+
+**Primary responsibility**
+
+- Execute sandbox-local development/runtime tasks
+- Persist task-local logs and artifacts in a bounded writable area
+- Remain isolated from agent runtime and arbitrary network destinations
+
+**Current entrypoint**
+
+- `hive.container.sandbox_entrypoint:app`
+
+**Startup contract**
+
+- Sandbox API startup requires DB connectivity because task metadata and events are persisted.
+- The container root filesystem may remain read-only if writable task storage is mounted separately.
+
+**Health contract**
+
+- Port: `8091`
+- Endpoint: `GET /healthz`
+- Response identifies role `sandbox`
+
+**Filesystem and volume contract**
+
+- Sandbox task-local writable root:
+  - `/sandbox/tasks`
+- The current runtime also benefits from a writable `/tmp` mount for subprocess and tool behavior.
+- Task storage under `/sandbox/tasks/<task_id>/` is split into:
+  - `repo/`
+  - `artifacts/`
+  - `logs/`
+  - `scratch/`
+- Task-local writable storage must be ephemeral or policy-controlled; artifacts that need
+  to survive task completion must be persisted through the sandbox API contract.
+
+**Isolation contract**
+
+- Namespace: `hive-sandbox`
+- Sandbox containers must not require agent-to-agent communication.
+- Sandbox containers may reach Gateway for control-plane interaction.
+- Sandbox containers must not talk directly to agent runtime.
+- External egress is deny-by-default and should only be opened through explicit allowlists.
+
+**Required environment**
+
+- `DATABASE_URL` for the current sandbox API runtime
+- Any future sandbox execution settings required by backend-specific task runners
+
+## Probe and Readiness Semantics
+
+Until dedicated readiness endpoints are introduced, OpenHive uses the following rule:
+
+- `GET /healthz` is both the liveness and readiness probe for all three roles
+
+That means:
+
+- handlers must stay lightweight
+- baseline entrypoints must not depend on slow external calls inside `/healthz`
+- richer health reporting belongs in the full application runtime, not in the probe contract itself
+
+## Kubernetes Baseline Mapping
+
+The manifests under `deploy/k8s/base/` map these contracts as follows:
+
+| Role | Namespace | Port | Probe | Writable paths |
+| --- | --- | --- | --- | --- |
+| Gateway | `openhive` | `8080` | `/healthz` | none required in baseline |
+| Agent | `hive-agents` | `8090` | `/healthz` | `/data/config` |
+| Sandbox | `hive-sandbox` | `8091` | `/healthz` | `/sandbox/tasks`, `/tmp` |
+
+## Non-Goals for This Contract
+
+This document does not claim that the following are already implemented:
+
+- per-agent production relay APIs
+- Kubernetes-native autoscaling behavior
+
+Those concerns should build on this contract rather than redefining the runtime surface.

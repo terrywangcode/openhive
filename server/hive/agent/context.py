@@ -183,8 +183,6 @@ class ContextManager:
 
         Silently skips when the memory_system has no LLM client.
         """
-        from datetime import date
-
         if not hasattr(memory_system, "_llm_client") or memory_system._llm_client is None:
             logger.debug("context.flush_skipped_no_llm")
             return
@@ -215,10 +213,10 @@ class ContextManager:
             if "<NOTHING>" in text:
                 return
 
-            today_log = memory_system.project_dir / "memory" / f"{date.today().isoformat()}.md"
-            today_log.parent.mkdir(parents=True, exist_ok=True)
-            with today_log.open("a", encoding="utf-8") as f:
-                f.write(f"\n<!-- flush before compaction -->\n{text}\n")
+            today_log = await memory_system.append_log_block(
+                text,
+                marker="flush before compaction",
+            )
 
             logger.info("context.memory_flushed", log=str(today_log))
         except Exception as exc:

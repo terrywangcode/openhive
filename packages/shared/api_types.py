@@ -1,14 +1,14 @@
-"""Shared API type definitions for OpenHive Dashboard.
+"""Shared dashboard API models for OpenHive.
 
-These Pydantic models define the contract between Gateway API and Dashboard frontend.
-TypeScript types should be generated/synced from these definitions.
+These Pydantic models feed FastAPI's OpenAPI output. TypeScript dashboard types
+are generated from the OpenAPI schema rather than maintained as a parallel
+manual mirror.
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
-
 
 # ============================================================================
 # Project Types
@@ -23,6 +23,20 @@ class AgentStatus(BaseModel):
     status: Literal["active", "idle", "error", "stopped"]
     last_active: datetime | None = None
     error_message: str | None = None
+
+
+class AgentPoolHealth(BaseModel):
+    """Health summary for the running agent pool."""
+
+    active: int
+
+
+class PlatformHealth(BaseModel):
+    """Top-level platform health status exposed to the dashboard."""
+
+    status: Literal["ok", "degraded"]
+    db: Literal["healthy", "unreachable"]
+    agents: AgentPoolHealth
 
 
 class ProjectSummary(BaseModel):
@@ -455,6 +469,116 @@ class AgentRunDetail(AgentRunListItem):
     error_message: str | None = None
     events: list[AgentRunEventItem]
     spans: list[SpanDetail]
+
+
+class ToolArtifactListItem(BaseModel):
+    """Stored oversized tool or skill output linked to one agent run."""
+
+    artifact_id: str
+    run_id: str
+    trace_id: str | None = None
+    project_id: str
+    agent_id: str
+    tool_use_id: str | None = None
+    tool_name: str
+    execution_context: Literal["tool", "skill"]
+    execution_name: str
+    artifact_class: str
+    summary_text: str
+    raw_size_chars: int
+    content_sha256: str
+    metadata: dict = Field(default_factory=dict)
+    created_at: datetime
+
+
+class ToolArtifactDetail(ToolArtifactListItem):
+    """Full persisted content for one oversized tool or skill output."""
+
+    full_content: str
+
+
+# ============================================================================
+# Sandbox Runtime Event Types
+# ============================================================================
+
+
+class DevTaskLifecycleEventPayload(BaseModel):
+    """Lifecycle status update for one sandbox dev task."""
+
+    status: Literal["queued", "running", "completed", "failed", "cancelled", "stale"]
+    backend: str
+    summary: str | None = None
+    error: str | None = None
+    terminal: bool = False
+
+
+class DevTaskLogEventPayload(BaseModel):
+    """One stdout/stderr line emitted by the sandbox backend."""
+
+    line: str
+    line_no: int
+
+
+class DevTaskArtifactReadyPayload(BaseModel):
+    """Metadata announcing that one sandbox artifact is ready to inspect."""
+
+    artifact_id: str
+    kind: Literal["patch", "changed_files", "command_log", "test_summary", "summary"]
+    path: str
+    size_bytes: int
+    summary: str | None = None
+
+
+class DevTaskLifecycleEventInfo(BaseModel):
+    """Typed lifecycle event envelope for a sandbox dev task."""
+
+    sequence_no: int
+    event_kind: Literal["lifecycle"]
+    created_at: datetime
+    payload: DevTaskLifecycleEventPayload
+
+
+class DevTaskStdoutEventInfo(BaseModel):
+    """Typed stdout event envelope for a sandbox dev task."""
+
+    sequence_no: int
+    event_kind: Literal["stdout"]
+    created_at: datetime
+    payload: DevTaskLogEventPayload
+
+
+class DevTaskStderrEventInfo(BaseModel):
+    """Typed stderr event envelope for a sandbox dev task."""
+
+    sequence_no: int
+    event_kind: Literal["stderr"]
+    created_at: datetime
+    payload: DevTaskLogEventPayload
+
+
+class DevTaskArtifactReadyEventInfo(BaseModel):
+    """Typed artifact announcement envelope for a sandbox dev task."""
+
+    sequence_no: int
+    event_kind: Literal["artifact_ready"]
+    created_at: datetime
+    payload: DevTaskArtifactReadyPayload
+
+
+type DevTaskRuntimeEventInfo = Annotated[
+    DevTaskLifecycleEventInfo
+    | DevTaskStdoutEventInfo
+    | DevTaskStderrEventInfo
+    | DevTaskArtifactReadyEventInfo,
+    Field(discriminator="event_kind"),
+]
+
+
+class DevTaskRuntimeEventPage(BaseModel):
+    """Incremental page of typed sandbox runtime events."""
+
+    items: list[DevTaskRuntimeEventInfo] = Field(default_factory=list)
+    next_after: int = 0
 
 
 class CurrentUser(BaseModel):

@@ -38,6 +38,7 @@ def test_build_keeper_config():
     assert "create_scout" in cfg.tools
     assert "deploy_forager" in cfg.tools
     assert cfg.llm.model == "qwen3-max"
+    assert cfg.profile_name == "keeper_default"
     assert cfg.rate_limits is not None
     assert cfg.rate_limits.default_rpm == 30
     assert cfg.rate_limits.default_tph == 10_000
@@ -60,6 +61,7 @@ def test_build_scout_config():
     assert "intent-classifier-hybrid" in cfg.skills
     assert "data-query-basic" in cfg.skills
     assert cfg.llm.model == "qwen3-max"
+    assert cfg.profile_name == "scout_default"
     assert cfg.rate_limits is not None
     assert cfg.rate_limits.default_rpm == 30
 

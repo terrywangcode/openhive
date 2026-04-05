@@ -88,27 +88,32 @@ export function RunDetailPanel({
                 <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Events</div>
                 <div className="mt-3 space-y-3">
                   {run.events.map((event) => (
-                    <article
-                      key={`${event.sequence_no}-${event.event_type}`}
-                      className="rounded-xl border border-gray-200 bg-gray-50 p-3"
-                    >
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="rounded-full bg-slate-200 px-2 py-0.5 font-semibold uppercase tracking-wide text-slate-700">
-                          #{event.sequence_no}
-                        </span>
-                        <span className="rounded-full bg-gray-200 px-2 py-0.5 font-semibold uppercase tracking-wide text-gray-700">
-                          {event.category}
-                        </span>
-                        <span className="font-medium text-gray-700">{event.event_type}</span>
-                        <span className="text-gray-300">•</span>
-                        <span className="text-gray-500">{new Date(event.created_at).toLocaleTimeString()}</span>
-                      </div>
-                      {Object.keys(event.payload).length > 0 && (
-                        <pre className="mt-3 overflow-auto rounded-lg bg-white p-3 text-[11px] text-gray-700">
-                          {JSON.stringify(event.payload, null, 2)}
-                        </pre>
-                      )}
-                    </article>
+                    (() => {
+                      const payload = event.payload ?? {};
+                      return (
+                        <article
+                          key={`${event.sequence_no}-${event.event_type}`}
+                          className="rounded-xl border border-gray-200 bg-gray-50 p-3"
+                        >
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="rounded-full bg-slate-200 px-2 py-0.5 font-semibold uppercase tracking-wide text-slate-700">
+                              #{event.sequence_no}
+                            </span>
+                            <span className="rounded-full bg-gray-200 px-2 py-0.5 font-semibold uppercase tracking-wide text-gray-700">
+                              {event.category}
+                            </span>
+                            <span className="font-medium text-gray-700">{event.event_type}</span>
+                            <span className="text-gray-300">•</span>
+                            <span className="text-gray-500">{new Date(event.created_at).toLocaleTimeString()}</span>
+                          </div>
+                          {Object.keys(payload).length > 0 && (
+                            <pre className="mt-3 overflow-auto rounded-lg bg-white p-3 text-[11px] text-gray-700">
+                              {JSON.stringify(payload, null, 2)}
+                            </pre>
+                          )}
+                        </article>
+                      );
+                    })()
                   ))}
                 </div>
               </section>

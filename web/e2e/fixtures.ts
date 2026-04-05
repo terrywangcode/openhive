@@ -3,11 +3,23 @@
  * Field names must match the TypeScript interfaces in src/types/api.ts.
  */
 
+import type {
+  AuthorizedUser,
+  ChangeRecord,
+  CurrentUser,
+  FeedbackRecord,
+  InviteCodeInfo,
+  MetricsData,
+  ProjectDetail,
+  ProjectSummary,
+  TemplateInfo,
+} from "@/types/api";
+
 export const mockUser = {
   username: "admin",
   role: "admin",
   projects: ["proj-001", "proj-002"],
-};
+} satisfies CurrentUser;
 
 export const mockProjects = [
   {
@@ -34,7 +46,7 @@ export const mockProjects = [
     pending_feedback_count: 0,
     created_at: "2025-02-01T00:00:00Z",
   },
-];
+] satisfies ProjectSummary[];
 
 export const mockProjectDetail = {
   project_id: "proj-001",
@@ -77,7 +89,7 @@ export const mockProjectDetail = {
       applied_at: "2025-05-28T10:05:00Z",
     },
   ],
-};
+} satisfies ProjectDetail;
 
 export const mockMetrics = {
   metric_name: "negative_count",
@@ -87,7 +99,8 @@ export const mockMetrics = {
     { date: "2025-05-27", value: 15 },
     { date: "2025-05-28", value: 5 },
   ],
-};
+  total: 40,
+} satisfies MetricsData;
 
 export const mockChanges = [
   {
@@ -101,7 +114,7 @@ export const mockChanges = [
     created_at: "2025-05-28T10:00:00Z",
     applied_at: "2025-05-28T10:05:00Z",
   },
-];
+] satisfies ChangeRecord[];
 
 export const mockAdminUsers = [
   {
@@ -120,7 +133,7 @@ export const mockAdminUsers = [
     invited_by: "admin",
     created_at: "2025-03-01T00:00:00Z",
   },
-];
+] satisfies AuthorizedUser[];
 
 export const mockInviteCodes = [
   {
@@ -131,7 +144,7 @@ export const mockInviteCodes = [
     expires_at: "2025-06-01T00:00:00Z",
     status: "active",
   },
-];
+] satisfies InviteCodeInfo[];
 
 export const mockAuditEntries = [
   {
@@ -162,7 +175,7 @@ export const mockFeedback = [
     created_at: "2025-05-28T09:00:00Z",
     processed_at: null,
   },
-];
+] satisfies FeedbackRecord[];
 
 export const mockTemplates = [
   {
@@ -170,4 +183,4 @@ export const mockTemplates = [
     name: "Sentiment Monitoring",
     description: "Monitor customer sentiment across groups",
   },
-];
+] satisfies TemplateInfo[];

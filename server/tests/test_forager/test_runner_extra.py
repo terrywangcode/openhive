@@ -38,16 +38,17 @@ async def test_drain_and_stop_waits_for_running_task(tmp_path):
     task = asyncio.create_task(_slow())
     runner._running["proj_x:pipeline"] = task
 
-    await runner.drain_and_stop("proj_x")
+    result = await runner.drain_and_stop("proj_x")
     assert finished is True
+    assert result.status == "drained"
 
 
 @pytest.mark.asyncio
 async def test_drain_and_stop_noop_when_no_running_task(tmp_path):
     """drain_and_stop does nothing if no task is running."""
     runner = ForagerRunner(workspace=tmp_path)
-    # Should not raise
-    await runner.drain_and_stop("proj_that_has_no_task")
+    result = await runner.drain_and_stop("proj_that_has_no_task")
+    assert result.status == "drained"
 
 
 @pytest.mark.asyncio
@@ -61,4 +62,43 @@ async def test_drain_and_stop_noop_when_task_already_done(tmp_path):
     await task  # let it complete
 
     runner._running["proj_y:pipeline"] = task
-    await runner.drain_and_stop("proj_y")  # should not raise
+    result = await runner.drain_and_stop("proj_y")
+    assert result.status == "drained"
+
+
+@pytest.mark.asyncio
+async def test_run_rejects_new_work_while_draining(tmp_path):
+    _write_pipeline(
+        tmp_path,
+        "proj_drain",
+        """
+project_id: proj_drain
+pipeline_name: drain-pipeline
+steps:
+  - step1
+""".strip(),
+    )
+    runner = ForagerRunner(workspace=tmp_path)
+    await runner.drain_and_stop("proj_drain")
+
+    result = await runner.run("proj_drain")
+
+    assert result.success is False
+    assert "draining" in (result.error or "").lower()
+
+
+@pytest.mark.asyncio
+async def test_drain_and_stop_reports_timeout(tmp_path):
+    runner = ForagerRunner(workspace=tmp_path)
+
+    async def _slow():
+        await asyncio.sleep(0.2)
+
+    task = asyncio.create_task(_slow())
+    runner._running["proj_timeout:pipeline"] = task
+    try:
+        result = await runner.drain_and_stop("proj_timeout", timeout_seconds=0.01)
+        assert result.status == "timed_out"
+        assert "timed out" in result.detail.lower()
+    finally:
+        await task

@@ -56,7 +56,7 @@ function UsersSection() {
     queryFn: () => adminApi.listUsers(),
     enabled: !e2eMocks,
   });
-  const users = e2eMocks ? e2eMocks.mockAdminUsers : usersQuery.data;
+  const users = e2eMocks ? e2eMocks.mockAdminUsers : (usersQuery.data ?? []);
   const isPending = e2eMocks ? false : usersQuery.isPending;
   const error = e2eMocks ? null : usersQuery.error;
 
@@ -213,7 +213,7 @@ function InviteCodesSection() {
     queryFn: () => adminApi.listInviteCodes(),
     enabled: !e2eMocks,
   });
-  const codes = e2eMocks ? e2eMocks.mockInviteCodes : codesQuery.data;
+  const codes = e2eMocks ? e2eMocks.mockInviteCodes : (codesQuery.data ?? []);
   const isPending = e2eMocks ? false : codesQuery.isPending;
   const error = e2eMocks ? null : codesQuery.error;
 

@@ -455,7 +455,7 @@ class TokenUsageRollup(Base):
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     bucket_granularity = Column(String(16), nullable=False, default="day")
     bucket_start = Column(DateTime, nullable=False)
-    scope_type = Column(String(16), nullable=False)          # project | agent | session
+    scope_type = Column(String(16), nullable=False)          # project | agent | session | account
     scope_id = Column(String(128), nullable=False)
     project_id = Column(String(64), nullable=False)
     agent_id = Column(String(128), nullable=True)
@@ -713,4 +713,55 @@ class AgentRunEvent(Base):
     __table_args__ = (
         Index("idx_agent_run_events_run_sequence", "run_id", "sequence_no"),
         Index("idx_agent_run_events_project_created", "project_id", "created_at"),
+    )
+
+
+class ToolArtifact(Base):
+    __tablename__ = "tool_artifacts"
+
+    id = Column(String(64), primary_key=True)
+    run_id = Column(String(64), ForeignKey("agent_runs.id"), nullable=False)
+    trace_id = Column(String(32), nullable=False, default="")
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    tool_use_id = Column(String(128), nullable=True)
+    tool_name = Column(String(128), nullable=False)
+    execution_context = Column(String(32), nullable=False, default="tool")
+    execution_name = Column(String(128), nullable=False)
+    artifact_class = Column(String(32), nullable=False)
+    summary_text = Column(Text, nullable=False)
+    full_content = Column(Text, nullable=False)
+    raw_size_chars = Column(BigInteger, nullable=False, default=0)
+    content_sha256 = Column(String(64), nullable=False)
+    extra = Column("metadata", JSONB, default={})
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_tool_artifacts_run_created", "run_id", "created_at"),
+        Index("idx_tool_artifacts_project_created", "project_id", "created_at"),
+        Index("idx_tool_artifacts_context_tool_use", "execution_context", "tool_use_id", "created_at"),
+    )
+
+
+class AgentMemoryEntry(Base):
+    __tablename__ = "agent_memory_entries"
+
+    id = Column(String(64), primary_key=True)
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    run_id = Column(String(64), nullable=True)
+    session_id = Column(String(64), nullable=True)
+    trace_id = Column(String(32), nullable=False, default="")
+    source_event = Column(String(32), nullable=False)
+    storage_path = Column(Text, nullable=False)
+    content_text = Column(Text, nullable=False)
+    content_hash = Column(String(64), nullable=False)
+    extra = Column("metadata", JSONB, default={})
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_agent_memory_entries_project_agent_created", "project_id", "agent_id", "created_at"),
+        Index("idx_agent_memory_entries_run_created", "run_id", "created_at"),
+        Index("idx_agent_memory_entries_session_created", "session_id", "created_at"),
+        Index("idx_agent_memory_entries_trace", "trace_id"),
     )

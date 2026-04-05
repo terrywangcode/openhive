@@ -25,6 +25,9 @@ docker compose restart gateway
 
 The v2.0 containerization baseline lives under `deploy/k8s/`.
 Use [docs/deploy-k8s.md](/Users/terrywong/Downloads/vibe_coding/openhive/docs/deploy-k8s.md) for namespace layout, NetworkPolicy checks, and init-container bootstrap verification.
+Use [docs/container-runtime-contracts.md](/Users/terrywong/Downloads/vibe_coding/openhive/docs/container-runtime-contracts.md)
+for the explicit startup, health, volume, and isolation contract of the Gateway,
+Agent, and Sandbox runtime roles.
 
 ### Graceful shutdown
 

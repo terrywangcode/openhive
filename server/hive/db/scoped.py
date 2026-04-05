@@ -18,6 +18,7 @@ from hive.db.models import (
     Agent,
     AgentChange,
     AgentCheckpoint,
+    AgentMemoryEntry,
     AgentMetric,
     AgentRun,
     AgentRunEvent,
@@ -32,6 +33,7 @@ from hive.db.models import (
     Project,
     ScoutTask,
     TokenUsageRollup,
+    ToolArtifact,
 )
 from hive.db.queries import record_llm_usage
 from hive.errors import NotFoundError, ScopeViolationError
@@ -46,9 +48,11 @@ _TABLE_MAP: dict[str, Any] = {
     "scout_tasks": ScoutTask,
     "feedback_queue": FeedbackQueue,
     "agent_changes": AgentChange,
+    "agent_memory_entries": AgentMemoryEntry,
     "agent_metrics": AgentMetric,
     "agent_runs": AgentRun,
     "agent_run_events": AgentRunEvent,
+    "tool_artifacts": ToolArtifact,
     "agent_checkpoints": AgentCheckpoint,
     "dev_tasks": DevTask,
     "dev_task_events": DevTaskEvent,
@@ -66,10 +70,12 @@ _PROJECT_SCOPED = {
     "scout_tasks",
     "feedback_queue",
     "agent_changes",
+    "agent_memory_entries",
     "dev_tasks",
     "dev_task_events",
     "agent_runs",
     "agent_run_events",
+    "tool_artifacts",
     "llm_usage",
     "memory_chunks",
 }

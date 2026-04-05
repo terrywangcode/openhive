@@ -1,11 +1,14 @@
 """Additional SkillPipeline coverage — error propagation, fatal steps, edge cases."""
 
 import json
+from datetime import datetime
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from hive.errors import SkillError
+from hive.runtime.command_runner import CommandRunHandle, CommandRunSnapshot
 from hive.skills.pipeline import SkillPipeline
 from hive.skills.registry import SkillMeta, SkillRegistry
 
@@ -23,6 +26,50 @@ def _meta(name: str, script_path: Path) -> SkillMeta:
 def _write(path: Path, code: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(code, encoding="utf-8")
+
+
+def _handle(run_id: str = "cmd_1", pid: int = 321) -> CommandRunHandle:
+    return CommandRunHandle(
+        run_id=run_id,
+        pid=pid,
+        command=["python3", "/tmp/skill.py"],
+        cwd="/tmp",
+        stdout_path="/tmp/stdout.log",
+        stderr_path="/tmp/stderr.log",
+        result_path="/tmp/result.json",
+        pid_path="/tmp/pid",
+        cancel_path="/tmp/cancel",
+        timeout_path="/tmp/timeout",
+        started_at=datetime(2026, 4, 4, 12, 0, 0),
+    )
+
+
+def _snapshot(
+    *,
+    run_id: str = "cmd_1",
+    pid: int = 321,
+    exit_code: int | None = 0,
+    state: str = "completed",
+    stdout: str = '{"result": "ok", "error": null}',
+    stderr: str = "",
+    duration_ms: int = 42,
+    timed_out: bool = False,
+    interrupted: bool = False,
+) -> CommandRunSnapshot:
+    now = datetime(2026, 4, 4, 12, 0, 1)
+    return CommandRunSnapshot(
+        run_id=run_id,
+        pid=pid,
+        exit_code=exit_code,
+        state=state,
+        stdout=stdout,
+        stderr=stderr,
+        duration_ms=duration_ms,
+        timed_out=timed_out,
+        interrupted=interrupted,
+        started_at=datetime(2026, 4, 4, 12, 0, 0),
+        updated_at=now,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -47,19 +94,16 @@ async def test_run_step_empty_stdout_returns_error(tmp_path):
 
 @pytest.mark.asyncio
 async def test_run_step_general_exception_returns_error(tmp_path):
-    """If asyncio.create_subprocess_exec raises (e.g. PermissionError), return an error dict."""
+    """If CommandRunner.start raises (e.g. PermissionError), return an error dict."""
     meta = _meta("broken-skill", Path("/nonexistent/run.py"))
     registry = MagicMock(spec=SkillRegistry)
     registry.get.return_value = meta
 
-    pipeline = SkillPipeline(registry=registry)
-
-    # Patch create_subprocess_exec to raise directly — exercises except Exception branch
-    with patch(
-        "asyncio.create_subprocess_exec",
-        side_effect=PermissionError("Permission denied"),
-    ):
-        result = await pipeline.run_skill("broken-skill", {})
+    command_runner = MagicMock()
+    command_runner.start = AsyncMock(side_effect=PermissionError("Permission denied"))
+    command_runner.snapshot = AsyncMock()
+    pipeline = SkillPipeline(registry=registry, command_runner=command_runner)
+    result = await pipeline.run_skill("broken-skill", {})
 
     assert "error" in result
     assert "exception" in result["error"].lower() or "Permission" in result["error"]
@@ -143,3 +187,118 @@ async def test_run_skill_configs_passed_to_step(tmp_path):
     stage = result["stage_results"]["config-skill"]
     assert stage["config_received"]["model"] == "haiku"
     assert stage["config_received"]["threshold"] == 0.8
+
+
+@pytest.mark.asyncio
+async def test_run_skill_emits_structured_lifecycle_events():
+    meta = SkillMeta(
+        name="eventful-skill",
+        metadata_version=2,
+        version="1.0.0",
+        description="test",
+        skill_type="handler",
+        script_path=Path("/tmp/skill.py"),
+        required_credentials=["FEISHU_APP_ID"],
+        required_tools=["keeper_proxy"],
+        safe_for_parallel=True,
+        estimated_cost="medium",
+        preferred_model="claude-haiku-4-5-20251001",
+        produces_artifacts=True,
+        artifact_types=["report_markdown"],
+        capabilities=["delivery"],
+        provenance="builtin",
+    )
+    registry = MagicMock(spec=SkillRegistry)
+    registry.get.return_value = meta
+
+    command_runner = MagicMock()
+    command_runner.start = AsyncMock(return_value=_handle())
+    command_runner.snapshot = AsyncMock(return_value=_snapshot())
+
+    events: list[tuple[str, dict[str, object]]] = []
+
+    async def sink(event_type: str, payload: dict[str, object]) -> None:
+        events.append((event_type, payload))
+
+    pipeline = SkillPipeline(registry=registry, command_runner=command_runner, event_sink=sink)
+    result = await pipeline.run_skill("eventful-skill", {"message": "hello"}, tool_use_id="tool_1")
+
+    assert result["result"] == "ok"
+    assert [event_type for event_type, _ in events] == [
+        "skill_scheduled",
+        "skill_subprocess_started",
+        "skill_subprocess_completed",
+    ]
+    assert events[0][1]["skill_name"] == "eventful-skill"
+    assert events[0][1]["skill_metadata_version"] == 2
+    assert events[0][1]["required_credentials"] == ["FEISHU_APP_ID"]
+    assert events[0][1]["required_tools"] == ["keeper_proxy"]
+    assert events[0][1]["safe_for_parallel"] is True
+    assert events[0][1]["produces_artifacts"] is True
+    assert events[0][1]["artifact_types"] == ["report_markdown"]
+    assert events[1][1]["subprocess_run_id"] == "cmd_1"
+    assert events[2][1]["tool_use_id"] == "tool_1"
+
+
+@pytest.mark.asyncio
+async def test_run_skill_emits_timeout_event_before_raising():
+    meta = _meta("slow-skill", Path("/tmp/slow.py"))
+    registry = MagicMock(spec=SkillRegistry)
+    registry.get.return_value = meta
+
+    command_runner = MagicMock()
+    command_runner.start = AsyncMock(return_value=_handle(run_id="cmd_timeout"))
+    command_runner.snapshot = AsyncMock(
+        return_value=_snapshot(
+            run_id="cmd_timeout",
+            exit_code=None,
+            state="failed",
+            stdout="",
+            stderr="",
+            duration_ms=1_000,
+            timed_out=True,
+        )
+    )
+
+    events: list[tuple[str, dict[str, object]]] = []
+
+    async def sink(event_type: str, payload: dict[str, object]) -> None:
+        events.append((event_type, payload))
+
+    pipeline = SkillPipeline(registry=registry, command_runner=command_runner, event_sink=sink, timeout=1)
+
+    with pytest.raises(SkillError, match="timed out"):
+        await pipeline.run_skill("slow-skill", {"message": "hello"}, tool_use_id="tool_2")
+
+    assert [event_type for event_type, _ in events] == [
+        "skill_scheduled",
+        "skill_subprocess_started",
+        "skill_subprocess_timed_out",
+    ]
+    assert events[-1][1]["subprocess_run_id"] == "cmd_timeout"
+
+
+@pytest.mark.asyncio
+async def test_run_skill_uses_timeout_hint_from_metadata():
+    meta = SkillMeta(
+        name="timed-skill",
+        metadata_version=1,
+        version="1.0.0",
+        description="test",
+        skill_type="handler",
+        script_path=Path("/tmp/timed.py"),
+        timeout_seconds=75,
+    )
+    registry = MagicMock(spec=SkillRegistry)
+    registry.get.return_value = meta
+
+    command_runner = MagicMock()
+    command_runner.start = AsyncMock(return_value=_handle(run_id="cmd_timed"))
+    command_runner.snapshot = AsyncMock(return_value=_snapshot(run_id="cmd_timed"))
+
+    pipeline = SkillPipeline(registry=registry, command_runner=command_runner, timeout=10)
+    result = await pipeline.run_skill("timed-skill", {"message": "hello"})
+
+    assert result["result"] == "ok"
+    spec = command_runner.start.await_args.args[0]
+    assert spec.timeout_seconds == 75

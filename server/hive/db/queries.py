@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hive.db.models import (
+    AgentMemoryEntry,
     AgentRun,
     AgentRunEvent,
     AgentSessionSummary,
@@ -37,9 +38,12 @@ from hive.db.models import (
     ProjectPmBinding,
     SandboxRun,
     TokenUsageRollup,
+    ToolArtifact,
 )
 
 logger = structlog.get_logger("hive.db.queries")
+
+_ACCOUNT_ROLLUP_PROJECT_SENTINEL = "__account__"
 
 _MODEL_PRICING_USD_PER_MILLION: dict[str, tuple[Decimal, Decimal]] = {
     "claude-sonnet-4-6": (Decimal("3.00"), Decimal("15.00")),
@@ -61,6 +65,22 @@ def _token_usage_since(days: int) -> datetime:
 def _token_bucket_start(created_at: datetime | None) -> datetime:
     effective = created_at or _naive_utc_now()
     return effective.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+async def _get_project_account_scope_id(
+    session: AsyncSession,
+    *,
+    project_id: str,
+) -> str | None:
+    """Return the owning PM/account id for one project, if the project has one."""
+    result = await session.execute(
+        select(Project.pm_user_id).where(Project.id == project_id)
+    )
+    account_id = result.scalar_one_or_none()
+    if account_id is None:
+        return None
+    normalized = account_id.strip()
+    return normalized or None
 
 
 def estimate_usage_cost_usd(
@@ -919,6 +939,157 @@ class AgentRunWithUsage:
     finished_at: datetime | None
 
 
+@dataclass
+class ToolArtifactRecord:
+    """Stored oversized tool or skill output linked to one run."""
+
+    id: str
+    run_id: str
+    trace_id: str
+    project_id: str
+    agent_id: str
+    tool_use_id: str | None
+    tool_name: str
+    execution_context: str
+    execution_name: str
+    artifact_class: str
+    summary_text: str
+    raw_size_chars: int
+    content_sha256: str
+    metadata: dict[str, object]
+    created_at: datetime
+    full_content: str | None = None
+
+
+@dataclass
+class AgentMemoryEntryRecord:
+    """Structured durable-memory fact promoted from runtime activity."""
+
+    id: str
+    project_id: str
+    agent_id: str
+    run_id: str | None
+    session_id: str | None
+    trace_id: str
+    source_event: str
+    storage_path: str
+    content_text: str
+    content_hash: str
+    metadata: dict[str, object]
+    created_at: datetime
+
+
+def _to_tool_artifact_record(row: ToolArtifact, *, include_content: bool) -> ToolArtifactRecord:
+    return ToolArtifactRecord(
+        id=row.id,
+        run_id=row.run_id,
+        trace_id=row.trace_id,
+        project_id=row.project_id,
+        agent_id=row.agent_id,
+        tool_use_id=row.tool_use_id,
+        tool_name=row.tool_name,
+        execution_context=row.execution_context,
+        execution_name=row.execution_name,
+        artifact_class=row.artifact_class,
+        summary_text=row.summary_text,
+        raw_size_chars=int(row.raw_size_chars),
+        content_sha256=row.content_sha256,
+        metadata=dict(row.extra or {}),
+        created_at=row.created_at,
+        full_content=row.full_content if include_content else None,
+    )
+
+
+def _to_agent_memory_entry_record(row: AgentMemoryEntry) -> AgentMemoryEntryRecord:
+    return AgentMemoryEntryRecord(
+        id=row.id,
+        project_id=row.project_id,
+        agent_id=row.agent_id,
+        run_id=row.run_id,
+        session_id=row.session_id,
+        trace_id=row.trace_id,
+        source_event=row.source_event,
+        storage_path=row.storage_path,
+        content_text=row.content_text,
+        content_hash=row.content_hash,
+        metadata=dict(row.extra or {}),
+        created_at=row.created_at,
+    )
+
+
+async def list_tool_artifacts(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    run_id: str,
+    execution_context: str | None = None,
+    tool_use_id: str | None = None,
+) -> list[ToolArtifactRecord]:
+    """Return stored tool artifacts for one run, oldest first."""
+    stmt = (
+        select(ToolArtifact)
+        .where(
+            ToolArtifact.project_id == project_id,
+            ToolArtifact.run_id == run_id,
+        )
+        .order_by(ToolArtifact.created_at.asc(), ToolArtifact.id.asc())
+    )
+    if execution_context is not None:
+        stmt = stmt.where(ToolArtifact.execution_context == execution_context)
+    if tool_use_id is not None:
+        stmt = stmt.where(ToolArtifact.tool_use_id == tool_use_id)
+
+    result = await session.execute(stmt)
+    return [_to_tool_artifact_record(row, include_content=False) for row in result.scalars().all()]
+
+
+async def get_tool_artifact(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    run_id: str,
+    artifact_id: str,
+) -> ToolArtifactRecord | None:
+    """Return one stored artifact for a run."""
+    stmt = select(ToolArtifact).where(
+        ToolArtifact.project_id == project_id,
+        ToolArtifact.run_id == run_id,
+        ToolArtifact.id == artifact_id,
+    )
+    result = await session.execute(stmt)
+    row = result.scalars().first()
+    if row is None:
+        return None
+    return _to_tool_artifact_record(row, include_content=True)
+
+
+async def list_agent_memory_entries(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    agent_id: str | None = None,
+    session_id: str | None = None,
+    run_id: str | None = None,
+    limit: int = 100,
+) -> list[AgentMemoryEntryRecord]:
+    """Return durable-memory entries newest first for one project."""
+    stmt = (
+        select(AgentMemoryEntry)
+        .where(AgentMemoryEntry.project_id == project_id)
+        .order_by(AgentMemoryEntry.created_at.desc(), AgentMemoryEntry.id.desc())
+        .limit(limit)
+    )
+    if agent_id is not None:
+        stmt = stmt.where(AgentMemoryEntry.agent_id == agent_id)
+    if session_id is not None:
+        stmt = stmt.where(AgentMemoryEntry.session_id == session_id)
+    if run_id is not None:
+        stmt = stmt.where(AgentMemoryEntry.run_id == run_id)
+
+    result = await session.execute(stmt)
+    return [_to_agent_memory_entry_record(row) for row in result.scalars().all()]
+
+
 async def _increment_token_usage_rollup(
     session: AsyncSession,
     *,
@@ -989,6 +1160,7 @@ async def record_llm_usage(
     created_at: datetime | None = None,
 ) -> LlmUsage:
     """Insert one llm_usage row and update daily project/agent/session rollups."""
+    account_id = await _get_project_account_scope_id(session, project_id=project_id)
     usage = LlmUsage(
         id=id,
         run_id=run_id,
@@ -1031,6 +1203,24 @@ async def record_llm_usage(
         error_count=0,
         estimated_cost_usd=estimated_cost,
     )
+    if account_id is not None:
+        await _increment_token_usage_rollup(
+            session,
+            bucket_start=bucket_start,
+            scope_type="account",
+            scope_id=account_id,
+            project_id=_ACCOUNT_ROLLUP_PROJECT_SENTINEL,
+            agent_id=None,
+            session_id=None,
+            model=model,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_read_tokens=cache_read_tokens,
+            cache_write_tokens=cache_write_tokens,
+            request_count=1,
+            error_count=0,
+            estimated_cost_usd=estimated_cost,
+        )
     await _increment_token_usage_rollup(
         session,
         bucket_start=bucket_start,
@@ -1289,10 +1479,10 @@ async def get_session_token_usage_summary(
 
 
 async def get_account_token_usage(
-    session: AsyncSession, project_ids: list[str], days: int = 7
+    session: AsyncSession, account_ids: list[str], days: int = 7
 ) -> list[TokenUsageDayRow]:
-    """Return daily token usage aggregated by model across visible projects."""
-    if not project_ids:
+    """Return daily token usage aggregated by model across one or more PM accounts."""
+    if not account_ids:
         return []
 
     since = _token_usage_since(days)
@@ -1304,8 +1494,8 @@ async def get_account_token_usage(
             func.sum(TokenUsageRollup.output_tokens).label("output_tokens"),
         )
         .where(
-            TokenUsageRollup.scope_type == "project",
-            TokenUsageRollup.scope_id.in_(project_ids),
+            TokenUsageRollup.scope_type == "account",
+            TokenUsageRollup.scope_id.in_(account_ids),
             TokenUsageRollup.bucket_start >= since,
         )
         .group_by(func.date(TokenUsageRollup.bucket_start), TokenUsageRollup.model)

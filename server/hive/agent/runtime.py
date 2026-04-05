@@ -11,6 +11,7 @@ Design references:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -28,6 +29,7 @@ from hive.agent.prompt_assembler import PromptAssembler
 from hive.agent.providers.base import TokenUsage
 from hive.agent.runtime_policy import build_runtime_policy
 from hive.agent.tool_output import microcompact_tool_results
+from hive.agent.tools.orchestration import ToolExecutionEnvelope
 from hive.agent.tools.registry import ToolRegistry
 from hive.db.queries import get_agent_session_summary, upsert_agent_session_summary
 from hive.db.scoped import ScopedDB
@@ -62,10 +64,10 @@ class HiveAgent:
     """Unified agent runtime for Keeper, Scout, and Queen roles.
 
     Attributes:
-        MAX_TURNS: guard against infinite tool-call loops.
+        default_max_turns: fallback guard against infinite tool-call loops.
     """
 
-    MAX_TURNS = 20
+    default_max_turns = 20
 
     @staticmethod
     def _build_llm_rate_limit_config(config: AgentRateLimitConfig | None):
@@ -101,7 +103,12 @@ class HiveAgent:
     ):
         self.config = config
         self.scope = config.scope
-        self.runtime_policy = build_runtime_policy(config.role, config.memory_config)
+        self.runtime_policy = build_runtime_policy(
+            config.role,
+            config.memory_config,
+            profile_name=config.profile_name,
+            delegation_config=config.delegation,
+        )
         self.llm = LLMClient(
             config.llm,
             api_key=api_key,
@@ -113,6 +120,8 @@ class HiveAgent:
             config.memory_config,
             llm_client=self.llm,
             runtime_policy=self.runtime_policy,
+            scope=self.scope,
+            session_factory=session_factory,
         )
         self.prompt_assembler = PromptAssembler(self.llm)
         self.context_mgr = ContextManager(self.llm, runtime_policy=self.runtime_policy)
@@ -124,6 +133,8 @@ class HiveAgent:
                 session_factory=session_factory,
                 pool=pool,
                 runtime_policy=self.runtime_policy,
+                runtime_event_sink=self._record_skill_runtime_event,
+                skills=config.skills,
             )
             if config.tools
             else None
@@ -246,7 +257,8 @@ class HiveAgent:
             llm_calls = 0
             tool_calls = 0
 
-            for turn in range(self.MAX_TURNS):
+            max_turns = self.config.max_turns or self.default_max_turns
+            for turn in range(max_turns):
                 fitted = self.context_mgr.fit_messages(system_prompt, messages)
                 fit_trimmed = max(len(messages) - len(fitted), 0)
                 logger.info(
@@ -364,9 +376,16 @@ class HiveAgent:
                     turn=turn,
                     tools=[tc.name for tc in resp.tool_calls],
                 )
-                tool_envelopes = await self.tools.execute_envelopes(resp.tool_calls)
-                tool_result_chars = sum(envelope.raw_size_chars or len(envelope.content) for envelope in tool_envelopes)
-                tool_envelopes = microcompact_tool_results(tool_envelopes, policy=self.runtime_policy)
+                raw_tool_envelopes = await self.tools.execute_envelopes(resp.tool_calls)
+                tool_result_chars = sum(
+                    envelope.raw_size_chars or len(envelope.content) for envelope in raw_tool_envelopes
+                )
+                tool_envelopes = microcompact_tool_results(raw_tool_envelopes, policy=self.runtime_policy)
+                artifact_ids = await self._persist_tool_artifacts(
+                    original_envelopes=raw_tool_envelopes,
+                    compacted_envelopes=tool_envelopes,
+                    turn=turn,
+                )
                 compacted_chars = sum(len(envelope.content) for envelope in tool_envelopes)
                 tool_results = [envelope.to_message() for envelope in tool_envelopes]
                 await self._record_run_event(
@@ -377,6 +396,13 @@ class HiveAgent:
                         "tool_count": len(tool_envelopes),
                         "artifact_classes": [envelope.artifact_class.value for envelope in tool_envelopes],
                         "microcompacted_count": sum(1 for envelope in tool_envelopes if envelope.compacted),
+                        "persisted_artifact_count": len(artifact_ids),
+                        "artifact_ids": artifact_ids,
+                        "truncated_tool_use_ids": [
+                            envelope.tool_use_id
+                            for envelope in tool_envelopes
+                            if bool(envelope.metadata.get("artifact_persisted"))
+                        ],
                         "raw_chars": tool_result_chars,
                         "normalized_chars": compacted_chars,
                     },
@@ -418,7 +444,7 @@ class HiveAgent:
                 logger.warning(
                     "agent.max_turns_reached",
                     agent_id=self.config.agent_id,
-                    max_turns=self.MAX_TURNS,
+                    max_turns=max_turns,
                 )
                 # Phase 3 (error path): persist whatever partial response we have before raising
                 if resp is not None:
@@ -440,14 +466,24 @@ class HiveAgent:
                 )
                 raise HiveError(
                     f"Agent {self.config.agent_id!r} produced no response after "
-                    f"{self.MAX_TURNS} turns — possible infinite tool-call loop"
+                    f"{max_turns} turns — possible infinite tool-call loop"
                 )
 
             # Phase 3: Post-Processing
             if resp is not None:
                 await self.memory.maybe_save(input_msg, resp, messages)
                 # Accumulate messages for save_on_release() at pool eviction time
-                self._session_messages.extend(messages[-10:])  # keep recent 10 per run
+                self._session_messages.extend(
+                    [
+                        {
+                            **message,
+                            "_run_id": self._active_run_id,
+                            "_trace_id": get_trace_id(),
+                            "_session_id": self._active_session_id,
+                        }
+                        for message in messages[-10:]
+                    ]
+                )  # keep recent 10 per run with provenance metadata
                 duration_ms = int((time.time() - session_start) * 1000)
                 await self._report_metrics(total_usage, llm_calls, tool_calls, duration_ms)
                 await self._finish_run_record(
@@ -468,7 +504,7 @@ class HiveAgent:
                 error_message="no_response",
             )
             raise HiveError(
-                f"Agent {self.config.agent_id!r} produced no response after {self.MAX_TURNS} turns"
+                f"Agent {self.config.agent_id!r} produced no response after {max_turns} turns"
             )
 
     # -------------------------------------------------------------------------
@@ -573,6 +609,89 @@ class HiveAgent:
             )
         except Exception as exc:
             logger.warning("agent.llm_usage_write_failed", agent_id=self.config.agent_id, error=str(exc))
+
+    async def _record_skill_runtime_event(self, event_type: str, payload: dict[str, object]) -> None:
+        """Attach structured skill lifecycle events to the active run spine."""
+        await self._record_run_event("skill", event_type, dict(payload))
+
+    async def _persist_tool_artifacts(
+        self,
+        *,
+        original_envelopes: list[ToolExecutionEnvelope],
+        compacted_envelopes: list[ToolExecutionEnvelope],
+        turn: int,
+    ) -> list[str]:
+        """Persist oversized tool outputs and attach stable references to inline summaries."""
+        if self.db._session_factory is None or not self._active_run_id:
+            return []
+
+        persisted_ids: list[str] = []
+        for original, compacted in zip(original_envelopes, compacted_envelopes, strict=False):
+            if not compacted.compacted:
+                continue
+
+            artifact_id = uuid.uuid4().hex
+            execution_context = str(original.metadata.get("execution_context", "tool"))
+            execution_name = str(original.metadata.get("execution_name", original.tool_name))
+            reference_line = (
+                f"[Full output persisted as artifact {artifact_id}"
+                f" for {execution_context}:{execution_name}.]"
+            )
+            summary_text = f"{compacted.content}\n{reference_line}"
+            raw_size_chars = original.raw_size_chars or len(original.content)
+
+            try:
+                await self.db.insert(
+                    "tool_artifacts",
+                    id=artifact_id,
+                    run_id=self._active_run_id,
+                    trace_id=get_trace_id() or "",
+                    agent_id=self.config.agent_id,
+                    tool_use_id=original.tool_use_id,
+                    tool_name=original.tool_name,
+                    execution_context=execution_context,
+                    execution_name=execution_name,
+                    artifact_class=original.artifact_class.value,
+                    summary_text=summary_text,
+                    full_content=original.content,
+                    raw_size_chars=raw_size_chars,
+                    content_sha256=hashlib.sha256(original.content.encode("utf-8")).hexdigest(),
+                    extra={
+                        "tool_metadata": dict(original.metadata),
+                        "summary_chars": len(summary_text),
+                    },
+                )
+            except Exception as exc:
+                logger.warning(
+                    "agent.tool_artifact_write_failed",
+                    agent_id=self.config.agent_id,
+                    tool_use_id=original.tool_use_id,
+                    tool_name=original.tool_name,
+                    error=str(exc),
+                )
+                continue
+
+            compacted.content = summary_text
+            compacted.metadata["artifact_id"] = artifact_id
+            compacted.metadata["artifact_persisted"] = True
+            persisted_ids.append(artifact_id)
+            await self._record_run_event(
+                "tool",
+                "tool_artifact_persisted",
+                {
+                    "turn": turn,
+                    "artifact_id": artifact_id,
+                    "tool_use_id": original.tool_use_id,
+                    "tool_name": original.tool_name,
+                    "execution_context": execution_context,
+                    "execution_name": execution_name,
+                    "artifact_class": original.artifact_class.value,
+                    "raw_size_chars": raw_size_chars,
+                    "summary_chars": len(summary_text),
+                },
+            )
+
+        return persisted_ids
 
     def touch(self) -> None:
         """Mark the agent as recently active (resets idle timer)."""

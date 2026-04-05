@@ -5,6 +5,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, platformApi, projectsApi, templatesApi } from "@/lib/api";
 import { ProjectCard } from "@/components/project-card";
 import { useE2eMocks } from "@/lib/e2e-mocks";
+import type { PlatformHealth } from "@/types/api";
+
+const E2E_PLATFORM_HEALTH: PlatformHealth = {
+  status: "ok",
+  db: "healthy",
+  agents: { active: 2 },
+};
 
 export default function ProjectsPage() {
   const [showModal, setShowModal] = useState(false);
@@ -24,12 +31,10 @@ export default function ProjectsPage() {
     refetchInterval: 60_000,  // refresh every 60 s
   });
 
-  const projects = e2eMocks ? e2eMocks.mockProjects : projectsQuery.data;
+  const projects = e2eMocks ? e2eMocks.mockProjects : (projectsQuery.data ?? []);
   const isPending = e2eMocks ? false : projectsQuery.isPending;
   const error = e2eMocks ? null : projectsQuery.error;
-  const health = e2eMocks
-    ? { status: "ok", db: "healthy", agents: { active: 2 } }
-    : healthQuery.data;
+  const health = e2eMocks ? E2E_PLATFORM_HEALTH : healthQuery.data;
 
   if (isPending) {
     return (
@@ -92,12 +97,6 @@ export default function ProjectsPage() {
     </div>
   );
 }
-
-// ============================================================================
-// Platform Status Widget
-// ============================================================================
-
-import type { PlatformHealth } from "@/types/api";
 
 function PlatformStatusWidget({ health }: { health: PlatformHealth }) {
   const isOk = health.status === "ok";

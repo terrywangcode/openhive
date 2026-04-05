@@ -11,18 +11,28 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from hive.agent.config import MemoryConfig
 from hive.agent.memory import MemorySystem
+from hive.agent.scope import AgentScope
 
 
-def _make_memory(tmp_path: Path) -> MemorySystem:
+def _make_memory(
+    tmp_path: Path,
+    *,
+    scope: AgentScope | None = None,
+    session_factory=None,
+) -> MemorySystem:
     memory_path = tmp_path / "MEMORY.md"
     memory_path.write_text("# Memory\n", encoding="utf-8")
-    return MemorySystem(MemoryConfig(path=str(memory_path), max_tokens=4000, compact_enabled=True))
+    return MemorySystem(
+        MemoryConfig(path=str(memory_path), max_tokens=4000, compact_enabled=True),
+        scope=scope,
+        session_factory=session_factory,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -109,6 +119,46 @@ async def test_save_on_release_no_messages_is_noop(tmp_path):
     await mem.save_on_release()  # no recent_messages arg
 
     mock_llm.chat.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_save_on_release_persists_agent_memory_entries_with_provenance(tmp_path):
+    scope = AgentScope(project_id="proj_mem", agent_id="keeper:proj_mem")
+    mem = _make_memory(tmp_path, scope=scope, session_factory=MagicMock())
+    mock_resp = MagicMock()
+    mock_resp.text = "- Customer prefers Friday summaries\n- Keep reports under 200 words"
+
+    mock_llm = MagicMock()
+    mock_llm.chat = AsyncMock(return_value=mock_resp)
+    mem._llm_client = mock_llm
+
+    recent_messages = [
+        {"role": "user", "content": "Please send summaries on Friday", "_run_id": "run_1", "_trace_id": "trace_1"},
+        {"role": "assistant", "content": "Got it", "_run_id": "run_1", "_trace_id": "trace_1"},
+        {
+            "role": "user",
+            "content": "Keep them short",
+            "_run_id": "run_2",
+            "_trace_id": "trace_2",
+            "_session_id": "sess_1",
+        },
+    ]
+
+    with patch("hive.agent.memory.ScopedDB") as scoped_db_cls:
+        db = AsyncMock()
+        scoped_db_cls.return_value = db
+
+        await mem.save_on_release(recent_messages=recent_messages)
+
+    assert db.insert.await_count == 2
+    first_insert = db.insert.await_args_list[0].kwargs
+    assert first_insert["agent_id"] == "keeper:proj_mem"
+    assert first_insert["run_id"] == "run_2"
+    assert first_insert["session_id"] == "sess_1"
+    assert first_insert["trace_id"] == "trace_2"
+    assert first_insert["source_event"] == "save_on_release"
+    assert first_insert["content_text"] == "Customer prefers Friday summaries"
+    assert first_insert["extra"]["source_run_ids"] == ["run_1", "run_2"]
 
 
 # ---------------------------------------------------------------------------

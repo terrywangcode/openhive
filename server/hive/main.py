@@ -31,6 +31,7 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from packages.shared.api_types import PlatformHealth
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -45,7 +46,7 @@ from hive.forager.manager import ForagerManager
 from hive.gateway.auth import AuthChecker
 from hive.gateway.bot import GatewayBot
 from hive.gateway.credential_proxy import CredentialProxy
-from hive.gateway.feishu import FeishuClient
+from hive.gateway.feishu import FeishuIMAdapter
 from hive.gateway.project_ws import ProjectWSManager
 from hive.gateway.rate_limiter import (
     ApiRateLimitMiddleware,
@@ -262,7 +263,7 @@ async def _lifespan(app: FastAPI):
         session_factory=session_factory,
         rate_limit_backend=rate_limit_backend,
     )
-    feishu_client = FeishuClient(
+    feishu_client = FeishuIMAdapter.from_credentials(
         app_id=settings.feishu_app_id,
         app_secret=settings.feishu_app_secret,
     )
@@ -508,8 +509,8 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.include_router(auth_api.router)
     app.include_router(internal.router)
 
-    @app.get("/healthz")
-    async def health(request: Request) -> dict:
+    @app.get("/healthz", response_model=PlatformHealth)
+    async def health(request: Request) -> PlatformHealth:
         pool = request.app.state.pool
         engine = request.app.state.engine
 

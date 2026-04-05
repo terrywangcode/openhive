@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import structlog
 import yaml
@@ -40,10 +41,26 @@ class SkillMeta:
     description: str
     skill_type: str                          # classifier | detector | handler | core
     script_path: Path                         # absolute path to scripts/run.py
+    metadata_version: int = 1
     config_schema: dict = field(default_factory=dict)
+    pipeline_stage: str | None = None
     compatible_group_types: list[str] = field(default_factory=lambda: ["internal", "client"])
     trigger_intent: str = "*"
     network_access: bool = False              # True → skip unshare --net isolation
+    required_credentials: list[str] = field(default_factory=list)
+    required_tools: list[str] = field(default_factory=list)
+    timeout_seconds: int | None = None
+    safe_for_parallel: bool = False
+    estimated_cost: str = "unknown"
+    preferred_model: str | None = None
+    produces_artifacts: bool = False
+    artifact_types: list[str] = field(default_factory=list)
+    capabilities: list[str] = field(default_factory=list)
+    provenance: str = "local"
+
+    def effective_timeout_seconds(self, default_timeout: int) -> int:
+        """Return the configured timeout hint or the pipeline default."""
+        return self.timeout_seconds if self.timeout_seconds is not None else default_timeout
 
 
 class SkillRegistry:
@@ -175,14 +192,78 @@ class SkillRegistry:
         if not script_path.exists():
             raise SkillError(f"Missing script: {script_path}")
 
+        metadata_version = self._parse_int(data, "metadata_version", default=1)
+        pipeline_stage = self._parse_optional_string(data, "pipeline_stage")
+        required_credentials = self._parse_string_list(data, "required_credentials")
+        required_tools = self._parse_string_list(data, "required_tools")
+        timeout_seconds = self._parse_optional_int(data, "timeout_seconds")
+        estimated_cost = self._parse_optional_string(data, "estimated_cost") or "unknown"
+        preferred_model = self._parse_optional_string(data, "preferred_model")
+        artifact_types = self._parse_string_list(data, "artifact_types")
+        capabilities = self._parse_string_list(data, "capabilities")
+        provenance = self._parse_optional_string(data, "provenance") or "local"
+
         return SkillMeta(
             name=name,
+            metadata_version=metadata_version,
             version=str(data.get("version", "1.0.0")),
             description=data.get("description", ""),
             skill_type=data.get("skill_type", "handler"),
             script_path=script_path,
             config_schema=data.get("config_schema", {}),
+            pipeline_stage=pipeline_stage,
             compatible_group_types=data.get("compatible_group_types", ["internal", "client"]),
             trigger_intent=data.get("trigger_intent", "*"),
             network_access=bool(data.get("network_access", False)),
+            required_credentials=required_credentials,
+            required_tools=required_tools,
+            timeout_seconds=timeout_seconds,
+            safe_for_parallel=bool(data.get("safe_for_parallel", False)),
+            estimated_cost=estimated_cost,
+            preferred_model=preferred_model,
+            produces_artifacts=bool(data.get("produces_artifacts", False)),
+            artifact_types=artifact_types,
+            capabilities=capabilities,
+            provenance=provenance,
         )
+
+    @staticmethod
+    def _parse_string_list(data: dict[str, Any], key: str) -> list[str]:
+        raw_value = data.get(key)
+        if raw_value is None:
+            return []
+        if isinstance(raw_value, str):
+            return [raw_value]
+        if isinstance(raw_value, list):
+            values: list[str] = []
+            for item in raw_value:
+                if not isinstance(item, str):
+                    raise SkillError(f"Field '{key}' must contain only strings")
+                values.append(item)
+            return values
+        raise SkillError(f"Field '{key}' must be a string or list of strings")
+
+    @staticmethod
+    def _parse_optional_string(data: dict[str, Any], key: str) -> str | None:
+        raw_value = data.get(key)
+        if raw_value is None:
+            return None
+        if not isinstance(raw_value, str):
+            raise SkillError(f"Field '{key}' must be a string")
+        return raw_value
+
+    @staticmethod
+    def _parse_int(data: dict[str, Any], key: str, *, default: int) -> int:
+        raw_value = data.get(key, default)
+        if isinstance(raw_value, bool) or not isinstance(raw_value, int):
+            raise SkillError(f"Field '{key}' must be an integer")
+        return raw_value
+
+    @staticmethod
+    def _parse_optional_int(data: dict[str, Any], key: str) -> int | None:
+        raw_value = data.get(key)
+        if raw_value is None:
+            return None
+        if isinstance(raw_value, bool) or not isinstance(raw_value, int):
+            raise SkillError(f"Field '{key}' must be an integer")
+        return raw_value

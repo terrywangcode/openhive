@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -10,8 +10,10 @@ from pathlib import Path
 
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus, DevTaskSpec
 from hive.db.queries import create_sandbox_run, get_sandbox_run, update_sandbox_run
+from hive.sandbox.backends.base import SandboxBackend
 from hive.sandbox.backends.local import LocalSandboxBackend
-from hive.sandbox.types import ArtifactRef, CommandSpec, RuntimeEvent, SandboxProfile, utc_now
+from hive.sandbox.policy_adapter import PolicySandboxAdapter
+from hive.sandbox.types import ArtifactRef, CommandSpec, RuntimeEvent, utc_now
 from hive.tracing import (
     clear_run_id,
     drain_span_collector,
@@ -36,27 +38,32 @@ class SandboxCommandService:
         self,
         *,
         session_factory,
-        backends: dict[str, LocalSandboxBackend] | None = None,
+        backends: Mapping[str, SandboxBackend] | None = None,
+        policy_adapter: PolicySandboxAdapter | None = None,
         config: SandboxServiceConfig | None = None,
     ) -> None:
         self._session_factory = session_factory
-        self._backends = backends or {"codex": LocalSandboxBackend()}
+        self._backends: dict[str, SandboxBackend] = dict(backends or _default_backends())
+        self._policy_adapter = policy_adapter or PolicySandboxAdapter.from_env()
         self._config = config or SandboxServiceConfig()
 
     async def start_task(self, task_spec: DevTaskSpec) -> BackendStatus:
+        backend = self._backend_for_name(task_spec.backend)
+        command = self._command_for_spec(task_spec)
+        profile = self._policy_adapter.profile_for_task(task_spec, command)
         async with self._trace_scope(
             operation="sandbox.task.start",
             task_id=task_spec.task_id,
             project_id=task_spec.project_id,
             backend=task_spec.backend,
             network_mode=task_spec.network_mode,
+            execution_class=profile.execution_class,
+            persisted_output=True,
             target_count=len(task_spec.target_paths),
         ):
-            backend = self._backend_for_name(task_spec.backend)
-            command = self._command_for_spec(task_spec)
             sandbox_task = await backend.create_task(
                 project_id=task_spec.project_id,
-                profile=SandboxProfile(backend=task_spec.backend, network_mode=task_spec.network_mode),
+                profile=profile,
                 command=command,
             )
             async with self._session_factory() as session:
@@ -71,7 +78,7 @@ class SandboxCommandService:
                     scratch_path=sandbox_task.scratch_path,
                     artifact_root=sandbox_task.artifact_root,
                     log_root=sandbox_task.log_root,
-                    execution_class="sandbox_local",
+                    execution_class=profile.execution_class,
                     pid=sandbox_task.pid,
                     command_argv=command.command,
                     result_path=self._layout_result_path(task_spec.task_id),
@@ -237,7 +244,7 @@ class SandboxCommandService:
             if started_run_context:
                 clear_run_id()
 
-    def _backend_for_name(self, backend_name: str) -> LocalSandboxBackend:
+    def _backend_for_name(self, backend_name: str) -> SandboxBackend:
         backend = self._backends.get(backend_name)
         if backend is None:
             raise ValueError(f"Unsupported sandbox backend {backend_name!r}.")
@@ -379,3 +386,8 @@ class SandboxCommandService:
             )
             for index, line in enumerate(lines, start=1)
         ]
+
+
+def _default_backends() -> dict[str, SandboxBackend]:
+    """Return the built-in sandbox backend registry."""
+    return {"codex": LocalSandboxBackend()}

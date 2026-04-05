@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
@@ -40,6 +40,8 @@ from packages.shared.api_types import (
     TestChannelResponse,
     TokenUsageDayRow,
     TokenUsageScopeRow,
+    ToolArtifactDetail,
+    ToolArtifactListItem,
     TraceDetail,
     TraceListItem,
     UpdateChannelRequest,
@@ -72,11 +74,13 @@ from hive.db.queries import (
     get_run_spans,
     get_session_token_usage_summary,
     get_token_usage,
+    get_tool_artifact,
     get_trace_spans,
     list_agent_run_events,
     list_agent_runs,
     list_conversation_messages,
     list_conversation_sessions,
+    list_tool_artifacts,
     list_traces,
     map_run_ids_for_trace_ids,
 )
@@ -205,15 +209,16 @@ async def get_account_token_usage_view(
 ):
     """Return daily token usage aggregated across all projects visible to the current user."""
     if current_user["role"] == "admin":
-        stmt = select(Project.id).where(Project.status == "active")
-    else:
-        stmt = select(Project.id).where(
-            Project.pm_user_id == current_user["user_id"],
-            Project.status == "active",
+        stmt = (
+            select(Project.pm_user_id)
+            .where(Project.status == "active", Project.pm_user_id.is_not(None))
+            .distinct()
         )
-    result = await session.execute(stmt)
-    project_ids = [row[0] for row in result.all()]
-    return await get_account_token_usage(session, project_ids=project_ids, days=days)
+        result = await session.execute(stmt)
+        account_ids = [row[0] for row in result.all() if row[0]]
+    else:
+        account_ids = [current_user["user_id"]]
+    return await get_account_token_usage(session, account_ids=account_ids, days=days)
 
 
 @router.get("/account-token-usage/projects", response_model=list[TokenUsageScopeRow])
@@ -944,6 +949,93 @@ async def get_project_run_detail(
             )
             for span in span_rows
         ],
+    )
+
+
+@router.get("/{project_id}/runs/{run_id}/artifacts", response_model=list[ToolArtifactListItem])
+async def list_project_run_artifacts(
+    project_id: str,
+    run_id: str,
+    execution_context: Literal["tool", "skill"] | None = None,
+    tool_use_id: str | None = None,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return persisted oversized tool or skill outputs for one run."""
+    await _get_project_for_user(project_id, current_user, session)
+    run = await get_agent_run(session, project_id=project_id, run_id=run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    artifacts = await list_tool_artifacts(
+        session,
+        project_id=project_id,
+        run_id=run_id,
+        execution_context=execution_context,
+        tool_use_id=tool_use_id,
+    )
+    return [
+        ToolArtifactListItem(
+            artifact_id=artifact.id,
+            run_id=artifact.run_id,
+            trace_id=artifact.trace_id or None,
+            project_id=artifact.project_id,
+            agent_id=artifact.agent_id,
+            tool_use_id=artifact.tool_use_id,
+            tool_name=artifact.tool_name,
+            execution_context=artifact.execution_context,
+            execution_name=artifact.execution_name,
+            artifact_class=artifact.artifact_class,
+            summary_text=artifact.summary_text,
+            raw_size_chars=artifact.raw_size_chars,
+            content_sha256=artifact.content_sha256,
+            metadata=artifact.metadata,
+            created_at=artifact.created_at,
+        )
+        for artifact in artifacts
+    ]
+
+
+@router.get("/{project_id}/runs/{run_id}/artifacts/{artifact_id}", response_model=ToolArtifactDetail)
+async def get_project_run_artifact(
+    project_id: str,
+    run_id: str,
+    artifact_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return full persisted content for one oversized tool or skill output."""
+    await _get_project_for_user(project_id, current_user, session)
+    run = await get_agent_run(session, project_id=project_id, run_id=run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    artifact = await get_tool_artifact(
+        session,
+        project_id=project_id,
+        run_id=run_id,
+        artifact_id=artifact_id,
+    )
+    if artifact is None:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+
+    return ToolArtifactDetail(
+        artifact_id=artifact.id,
+        run_id=artifact.run_id,
+        trace_id=artifact.trace_id or None,
+        project_id=artifact.project_id,
+        agent_id=artifact.agent_id,
+        tool_use_id=artifact.tool_use_id,
+        tool_name=artifact.tool_name,
+        execution_context=artifact.execution_context,
+        execution_name=artifact.execution_name,
+        artifact_class=artifact.artifact_class,
+        summary_text=artifact.summary_text,
+        raw_size_chars=artifact.raw_size_chars,
+        content_sha256=artifact.content_sha256,
+        metadata=artifact.metadata,
+        created_at=artifact.created_at,
+        full_content=artifact.full_content or "",
     )
 
 

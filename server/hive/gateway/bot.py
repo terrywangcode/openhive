@@ -18,7 +18,7 @@ from hive.gateway.project_service import activate_keeper, create_project
 
 if TYPE_CHECKING:
     from hive.gateway.auth import AuthChecker
-    from hive.gateway.feishu import FeishuClient, FeishuMessage
+    from hive.gateway.im_adapter import IMAdapter, InboundMessage
     from hive.pool.base import AgentPool
 
 logger = structlog.get_logger("hive.gateway.bot")
@@ -39,7 +39,7 @@ class GatewayBot:
         self,
         pool: AgentPool,
         auth: AuthChecker | None = None,
-        feishu: FeishuClient | None = None,
+        feishu: IMAdapter | None = None,
         session_factory=None,
         workspace: Path | None = None,
         templates_root: Path | None = None,
@@ -63,7 +63,7 @@ class GatewayBot:
             return "help"
         return "default"
 
-    async def handle(self, msg: FeishuMessage) -> None:
+    async def handle(self, msg: InboundMessage) -> None:
         """Route message to the appropriate handler."""
         text = msg.text.strip()
         sender = msg.sender_id
@@ -84,10 +84,10 @@ class GatewayBot:
             await self._send_default(msg)
 
     # Alias for compatibility with tests that call handle_message
-    async def handle_message(self, msg: FeishuMessage) -> None:
+    async def handle_message(self, msg: InboundMessage) -> None:
         await self.handle(msg)
 
-    async def try_handle_invite_code(self, msg: FeishuMessage) -> bool:
+    async def try_handle_invite_code(self, msg: InboundMessage) -> bool:
         """Try to process an invite code message.
 
         Returns True if the message contained an invite code (regardless of validity).
@@ -138,7 +138,7 @@ class GatewayBot:
         lines.append("\nReply with a number or type 'custom'.")
         return options, "\n".join(lines)
 
-    async def _start_create_flow(self, msg: FeishuMessage) -> None:
+    async def _start_create_flow(self, msg: InboundMessage) -> None:
         options, menu_text = self._build_template_menu()
         self._sessions[msg.sender_id] = {
             "step": "template",
@@ -146,7 +146,7 @@ class GatewayBot:
         }
         await self.feishu.reply(msg, "Let's create a new project.\n\n" + menu_text)
 
-    async def _continue_create_flow(self, msg: FeishuMessage) -> None:
+    async def _continue_create_flow(self, msg: InboundMessage) -> None:
         session = self._sessions[msg.sender_id]
         text = msg.text.strip()
 
@@ -272,7 +272,7 @@ class GatewayBot:
     # Other command handlers
     # ------------------------------------------------------------------
 
-    async def _list_projects(self, msg: FeishuMessage) -> None:
+    async def _list_projects(self, msg: InboundMessage) -> None:
         from hive.db import queries
 
         async with self._session_factory() as session:
@@ -286,7 +286,7 @@ class GatewayBot:
             msg, f"Your project:\n- {project.name} ({project.status})"
         )
 
-    async def _send_help(self, msg: FeishuMessage) -> None:
+    async def _send_help(self, msg: InboundMessage) -> None:
         await self.feishu.reply(
             msg,
             "Hive Platform Usage Guide:\n\n"
@@ -297,7 +297,7 @@ class GatewayBot:
             "All operations (create Scout, deploy Pipeline, etc.) are handled through Keeper.",
         )
 
-    async def _send_default(self, msg: FeishuMessage) -> None:
+    async def _send_default(self, msg: InboundMessage) -> None:
         await self.feishu.reply(
             msg,
             "I'm the Hive platform assistant. I can help you:\n"

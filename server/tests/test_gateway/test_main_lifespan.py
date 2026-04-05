@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import warnings
 from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
-import warnings
 
 import pytest
 
@@ -85,7 +85,9 @@ async def test_lifespan_runs_pending_migrations_via_to_thread(tmp_path: Path) ->
         stack.enter_context(patch("hive.main._bootstrap_admin", new=AsyncMock()))
         stack.enter_context(patch("hive.main.CredentialProxy", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.LocalAgentPool", return_value=pool))
-        stack.enter_context(patch("hive.main.FeishuClient", return_value=MagicMock()))
+        stack.enter_context(
+            patch("hive.main.FeishuIMAdapter.from_credentials", return_value=MagicMock())
+        )
         stack.enter_context(patch("hive.main.AuthChecker", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.GatewayBot", return_value=MagicMock()))
         stack.enter_context(patch("hive.main._mount_routes"))

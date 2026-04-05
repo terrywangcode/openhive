@@ -121,6 +121,75 @@ def test_parses_compatible_group_types(tmp_path):
     assert meta.compatible_group_types == ["internal"]
 
 
+def test_parses_rich_runtime_metadata(tmp_path):
+    skill_dir = tmp_path / "rich-skill"
+    (skill_dir / "scripts").mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\n"
+        "name: rich-skill\n"
+        "metadata_version: 2\n"
+        "version: 1.2.3\n"
+        "description: x\n"
+        "skill_type: pipeline\n"
+        "pipeline_stage: report\n"
+        "required_credentials:\n"
+        "  - FEISHU_APP_ID\n"
+        "  - FEISHU_APP_SECRET\n"
+        "required_tools:\n"
+        "  - keeper_proxy\n"
+        "timeout_seconds: 75\n"
+        "safe_for_parallel: true\n"
+        "estimated_cost: high\n"
+        "preferred_model: claude-haiku-4-5-20251001\n"
+        "produces_artifacts: true\n"
+        "artifact_types:\n"
+        "  - report_markdown\n"
+        "capabilities:\n"
+        "  - reporting\n"
+        "  - feishu_delivery\n"
+        "provenance: builtin\n"
+        "---\n",
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text("", encoding="utf-8")
+
+    registry = SkillRegistry(skills_root=tmp_path)
+    meta = registry.get("rich-skill")
+
+    assert meta.metadata_version == 2
+    assert meta.pipeline_stage == "report"
+    assert meta.required_credentials == ["FEISHU_APP_ID", "FEISHU_APP_SECRET"]
+    assert meta.required_tools == ["keeper_proxy"]
+    assert meta.timeout_seconds == 75
+    assert meta.safe_for_parallel is True
+    assert meta.estimated_cost == "high"
+    assert meta.preferred_model == "claude-haiku-4-5-20251001"
+    assert meta.produces_artifacts is True
+    assert meta.artifact_types == ["report_markdown"]
+    assert meta.capabilities == ["reporting", "feishu_delivery"]
+    assert meta.provenance == "builtin"
+
+
+def test_load_all_skips_skill_with_invalid_rich_metadata(tmp_path):
+    skill_dir = tmp_path / "bad-metadata"
+    (skill_dir / "scripts").mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\n"
+        "name: bad-metadata\n"
+        "version: 1.0.0\n"
+        "description: x\n"
+        "skill_type: handler\n"
+        "required_credentials: 123\n"
+        "---\n",
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text("", encoding="utf-8")
+
+    registry = SkillRegistry(skills_root=tmp_path)
+
+    assert registry.load_all() == {}
+
+
 def test_list_names_triggers_scan(tmp_path):
     _make_skill(tmp_path, "skill-x")
     _make_skill(tmp_path, "skill-y")

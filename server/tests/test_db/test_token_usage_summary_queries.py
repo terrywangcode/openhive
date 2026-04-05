@@ -40,6 +40,12 @@ def _make_summary_session(rows: list[tuple]) -> AsyncMock:
     return session
 
 
+def _scalar_result(value: str | None) -> MagicMock:
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = value
+    return result
+
+
 @pytest.mark.asyncio
 async def test_get_agent_token_usage_summary_returns_rows():
     session = _make_summary_session([
@@ -132,7 +138,7 @@ async def test_account_usage_uses_naive_datetime_cutoff():
     result_mock.__iter__ = MagicMock(return_value=iter([]))
     session.execute = AsyncMock(return_value=result_mock)
 
-    await get_account_token_usage(session, project_ids=["proj-test"], days=14)
+    await get_account_token_usage(session, account_ids=["pm-test"], days=14)
 
     stmt = session.execute.call_args[0][0]
     compiled = stmt.compile()
@@ -141,9 +147,28 @@ async def test_account_usage_uses_naive_datetime_cutoff():
 
 
 @pytest.mark.asyncio
-async def test_record_llm_usage_adds_project_agent_and_session_rollups():
+async def test_account_usage_queries_account_rollups():
+    session = _make_summary_session([])
+
+    await get_account_token_usage(session, account_ids=["pm-test"], days=14)
+
+    compiled = str(session.execute.call_args[0][0].compile(compile_kwargs={"literal_binds": True}))
+    assert "scope_type = 'account'" in compiled
+    assert "pm-test" in compiled
+
+
+@pytest.mark.asyncio
+async def test_record_llm_usage_adds_project_agent_session_and_account_rollups():
     session = AsyncMock()
-    session.execute = AsyncMock(return_value=MagicMock())
+    session.execute = AsyncMock(
+        side_effect=[
+            _scalar_result("pm_user"),
+            MagicMock(),
+            MagicMock(),
+            MagicMock(),
+            MagicMock(),
+        ]
+    )
     session.add = MagicMock()
     session.flush = AsyncMock()
 
@@ -162,7 +187,7 @@ async def test_record_llm_usage_adds_project_agent_and_session_rollups():
     )
 
     assert session.add.call_count == 1
-    assert session.execute.await_count == 3
+    assert session.execute.await_count == 5
 
 
 @pytest.mark.asyncio

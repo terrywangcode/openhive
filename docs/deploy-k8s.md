@@ -16,6 +16,9 @@ It does not yet implement `ContainerAgentPool`. The Agent and Sandbox images
 currently expose only `/healthz` so the manifests are deployable and probeable
 while container orchestration work lands.
 
+For the role-by-role runtime contract behind these manifests, see
+[`docs/container-runtime-contracts.md`](container-runtime-contracts.md).
+
 ## Build Images
 
 ```bash
@@ -93,3 +96,15 @@ Example:
 ```bash
 kubectl kustomize deploy/k8s/overlays/sandbox-whitelist-example
 ```
+
+## Runtime Contract Summary
+
+The Kubernetes baseline assumes these writable paths:
+
+- Gateway: no required writable volume in the health-only baseline
+- Agent: `/data/config`
+- Sandbox: `/sandbox/tasks` and `/tmp`
+
+The sandbox deployment mounts explicit writable volumes because the runtime
+contract keeps the root filesystem read-only while still allowing task-local
+logs, scratch files, and artifacts.
