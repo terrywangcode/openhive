@@ -1,0 +1,9 @@
+blank_issues_enabled: true
+
+contact_links:
+  - name: Contributor workflow
+    url: https://github.com/TerryWongCode/openhive/blob/main/docs/contribution-workflow.md
+    about: Branch, PR title, and commit conventions for everyday work.
+  - name: Release workflow
+    url: https://github.com/TerryWongCode/openhive/blob/main/docs/release-workflow.md
+    about: Hotfix, backport, and forward-port rules for shipped versions.
