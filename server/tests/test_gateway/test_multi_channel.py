@@ -10,13 +10,12 @@ Covers:
 
 from __future__ import annotations
 
+import warnings
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
-import warnings
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
 
 warnings.filterwarnings(
     "ignore",
