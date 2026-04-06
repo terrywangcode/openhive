@@ -165,7 +165,7 @@ export default function ProjectDetailPage() {
               Generate a one-time command, then send it to the dedicated Keeper Feishu bot exactly as shown.
             </p>
             <p className="mt-1 text-xs text-gray-500">
-              This pairs your Feishu account with this project's Keeper bot. It is different from
+              This pairs your Feishu account with this project&apos;s Keeper bot. It is different from
               the platform invite code used with GatewayBot.
             </p>
           </div>

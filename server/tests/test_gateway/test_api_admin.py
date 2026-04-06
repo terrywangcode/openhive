@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from hive.gateway.api.admin import (
     get_current_user,
+    get_dashboard_base_url,
     get_db_session,
     router,
 )
@@ -23,6 +24,8 @@ def _make_user(username: str = "ou_pm1", role: str = "pm"):
     u.feishu_user_id = None
     u.role = role
     u.status = "active"
+    u.activation_expires_at = None
+    u.activation_token = None
     u.invited_by = None
     u.created_at = datetime(2026, 1, 1)
     return u
@@ -65,6 +68,7 @@ def _build_app(role: str = "admin") -> tuple[FastAPI, AsyncMock]:
     user = {"user_id": "ou_admin", "role": role}
     app.dependency_overrides[get_current_user] = lambda: user
     app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_dashboard_base_url] = lambda: "http://localhost:3000"
     return app, session
 
 
@@ -118,6 +122,20 @@ def test_list_users_returns_authorized_users():
     assert data[0]["role"] == "pm"
 
 
+def test_list_users_includes_activation_expiry_for_pending_users():
+    """Pending users expose activation expiry metadata for admin recovery actions."""
+    user = _make_user(username="pending_pm")
+    user.status = "pending_activation"
+    user.activation_expires_at = datetime(2026, 1, 2, 10, 0, 0)
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([user])
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/users")
+    assert resp.status_code == 200
+    assert resp.json()[0]["activation_expires_at"] == "2026-01-02T10:00:00"
+
+
 def test_list_users_empty_when_no_users():
     app, session = _build_app(role="admin")
     session.execute.return_value = _scalar_result([])
@@ -133,7 +151,7 @@ def test_list_users_empty_when_no_users():
 # ---------------------------------------------------------------------------
 
 def test_add_user_success():
-    """Admin can add a new user."""
+    """Admin can add a new user in pending activation state by default."""
     app, session = _build_app(role="admin")
     session.execute.return_value = _scalar_result([])
     session.commit = AsyncMock()
@@ -148,9 +166,95 @@ def test_add_user_success():
     client = TestClient(app)
     resp = client.post(
         "/api/admin/users",
-        json={"username": "ou_new", "password": "secret123", "role": "pm"},
+        json={"username": "ou_new", "role": "pm"},
     )
     assert resp.status_code == 200
+    data = resp.json()
+    assert data["user"]["username"] == "ou_new"
+    assert data["user"]["status"] == "pending_activation"
+    assert "/activate?token=" in data["activation_url"]
+    assert data["user"]["activation_expires_at"] is not None
+
+
+def test_add_user_active_mode_requires_password():
+    """Active-mode user creation must provide an initial password."""
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([])
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/admin/users",
+        json={"username": "ou_new", "role": "pm", "activation_mode": "active"},
+    )
+    assert resp.status_code == 400
+    assert "password" in resp.json()["detail"].lower()
+
+
+def test_add_user_active_mode_creates_active_user():
+    """Admins can still opt into an immediate active account."""
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([])
+    session.commit = AsyncMock()
+    session.add = MagicMock()
+
+    async def _refresh(obj):
+        obj.created_at = datetime(2026, 1, 1)
+
+    session.refresh = _refresh
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/admin/users",
+        json={
+            "username": "ou_active",
+            "password": "secret123",
+            "role": "pm",
+            "activation_mode": "active",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["user"]["status"] == "active"
+    assert data["activation_url"] is None
+    assert data["user"]["activation_expires_at"] is None
+
+
+def test_reissue_activation_success():
+    """Admins can generate a fresh activation link for pending users."""
+    user = _make_user(username="pm_pending")
+    user.status = "pending_activation"
+    user.activation_token = "old-token"
+    user.activation_expires_at = datetime(2026, 1, 1, 9, 0, 0)
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([user])
+    session.commit = AsyncMock()
+
+    async def _refresh(obj):
+        return None
+
+    session.refresh = _refresh
+
+    client = TestClient(app)
+    resp = client.post("/api/admin/users/pm_pending/reissue-activation")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["user"]["status"] == "pending_activation"
+    assert data["activation_url"].startswith("http://localhost:3000/activate?token=")
+    assert user.activation_token != "old-token"
+    assert user.activation_expires_at is not None
+
+
+def test_reissue_activation_rejects_active_user():
+    """Only pending users can receive a fresh activation link."""
+    user = _make_user(username="pm_active")
+    user.status = "active"
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([user])
+
+    client = TestClient(app)
+    resp = client.post("/api/admin/users/pm_active/reissue-activation")
+    assert resp.status_code == 409
 
 
 def test_add_user_rejects_admin_role():

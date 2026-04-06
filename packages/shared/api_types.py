@@ -174,6 +174,7 @@ class AuthorizedUser(BaseModel):
     name: str | None = None
     role: Literal["pm", "admin"]
     status: Literal["pending_activation", "active", "disabled"] = "active"
+    activation_expires_at: datetime | None = None
     feishu_user_id: str | None = None
     invited_by: str | None = None
     created_at: datetime
@@ -199,9 +200,24 @@ class CreateInviteCodeRequest(BaseModel):
 class AddUserRequest(BaseModel):
     """Request to add an authorized user."""
 
-    username: str
-    password: str
+    username: str = Field(min_length=3, max_length=128)
+    password: str | None = Field(default=None, min_length=8)
     role: Literal["pm", "admin"] = "pm"
+    activation_mode: Literal["pending_activation", "active"] = "pending_activation"
+
+
+class AddUserResponse(BaseModel):
+    """Result of creating an authorized user from the admin UI."""
+
+    user: AuthorizedUser
+    activation_url: str | None = None
+
+
+class ReissueActivationResponse(BaseModel):
+    """Result of reissuing a dashboard activation link."""
+
+    user: AuthorizedUser
+    activation_url: str
 
 
 class UpdateUserFeishuBindingRequest(BaseModel):

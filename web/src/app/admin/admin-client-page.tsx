@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useE2eMocks } from "@/lib/e2e-mocks";
-import type { AuthorizedUser } from "@/types/api";
+import type { AddUserRequest, AuthorizedUser, ReissueActivationResponse } from "@/types/api";
 
 export default function AdminPage() {
   const { user, isLoading } = useAuth();
@@ -46,8 +46,18 @@ export default function AdminPage() {
 function UsersSection() {
   const queryClient = useQueryClient();
   const e2eMocks = useE2eMocks();
-  const [formData, setFormData] = useState({ username: "", password: "" });
+  const [formData, setFormData] = useState<AddUserRequest>({
+    username: "",
+    password: "",
+    role: "pm",
+    activation_mode: "pending_activation",
+  });
   const [formError, setFormError] = useState<string | null>(null);
+  const [activationNotice, setActivationNotice] = useState<{
+    user: AuthorizedUser;
+    activation_url: string | null;
+    context: "created" | "reissued";
+  } | null>(null);
   const [resetTarget, setResetTarget] = useState<AuthorizedUser | null>(null);
   const [bindingTarget, setBindingTarget] = useState<AuthorizedUser | null>(null);
 
@@ -61,62 +71,161 @@ function UsersSection() {
   const error = e2eMocks ? null : usersQuery.error;
 
   const addUser = useMutation({
-    mutationFn: (data: { username: string; password: string; role: "pm" }) => adminApi.addUser(data),
-    onSuccess: () => {
+    mutationFn: (data: AddUserRequest) => adminApi.addUser(data),
+    onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
-      setFormData({ username: "", password: "" });
+      setActivationNotice({
+        user: result.user,
+        activation_url: result.activation_url ?? null,
+        context: "created",
+      });
+      setFormData({
+        username: "",
+        password: "",
+        role: "pm",
+        activation_mode: "pending_activation",
+      });
       setFormError(null);
     },
     onError: (err) => {
+      setActivationNotice(null);
       setFormError(err instanceof ApiError ? err.message : "Failed to add user");
+    },
+  });
+
+  const reissueActivation = useMutation({
+    mutationFn: (username: string) => adminApi.reissueActivation(username),
+    onSuccess: async (result: ReissueActivationResponse) => {
+      await queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      setActivationNotice({
+        user: result.user,
+        activation_url: result.activation_url ?? null,
+        context: "reissued",
+      });
+      setFormError(null);
+    },
+    onError: (err) => {
+      setFormError(err instanceof ApiError ? err.message : "Failed to reissue activation");
     },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.username.trim() || !formData.password.trim()) return;
-    addUser.mutate({ ...formData, role: "pm" });
+    if (!formData.username.trim()) return;
+    if (formData.activation_mode === "active" && !formData.password?.trim()) return;
+    addUser.mutate({
+      ...formData,
+      username: formData.username.trim(),
+      password: formData.password?.trim() || undefined,
+      role: "pm",
+    });
   };
 
   return (
     <section>
       <h2 className="text-lg font-semibold text-gray-900 mb-4">Authorized Users</h2>
+      <p className="mb-4 text-sm text-gray-500">
+        New PM users should usually start as pending activation so they finish account setup in the
+        Dashboard with the same flow used after GatewayBot invite admission.
+      </p>
 
       {/* Add user form */}
       <form
         onSubmit={handleSubmit}
-        className="flex gap-3 mb-6 p-4 bg-gray-50 rounded-lg border"
+        className="mb-6 space-y-4 rounded-lg border bg-gray-50 p-4"
       >
-        <input
-          type="text"
-          placeholder="Username"
-          value={formData.username}
-          onChange={(e) =>
-            setFormData((prev) => ({ ...prev, username: e.target.value }))
-          }
-          className="flex-1 border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-        <input
-          type="password"
-          placeholder="Password"
-          value={formData.password}
-          onChange={(e) =>
-            setFormData((prev) => ({ ...prev, password: e.target.value }))
-          }
-          className="flex-1 border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-        <button
-          type="submit"
-          disabled={addUser.isPending}
-          className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 disabled:opacity-60 transition-colors"
-        >
-          {addUser.isPending ? "Adding..." : "Add User"}
-        </button>
+        <div className="flex flex-col gap-3 md:flex-row">
+          <input
+            type="text"
+            placeholder="Username"
+            value={formData.username}
+            onChange={(e) =>
+              setFormData((prev) => ({ ...prev, username: e.target.value }))
+            }
+            className="flex-1 rounded border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          {formData.activation_mode === "active" && (
+            <input
+              type="password"
+              placeholder="Temporary Password"
+              value={formData.password ?? ""}
+              onChange={(e) =>
+                setFormData((prev) => ({ ...prev, password: e.target.value }))
+              }
+              className="flex-1 rounded border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          )}
+          <button
+            type="submit"
+            disabled={addUser.isPending}
+            className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 disabled:opacity-60 transition-colors"
+          >
+            {addUser.isPending ? "Adding..." : "Add User"}
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-2 text-sm text-gray-700">
+          <label className="inline-flex items-center gap-2">
+            <input
+              type="radio"
+              name="activation-mode"
+              checked={formData.activation_mode === "pending_activation"}
+              onChange={() =>
+                setFormData((prev) => ({
+                  ...prev,
+                  activation_mode: "pending_activation",
+                  password: "",
+                }))
+              }
+            />
+            <span>Require dashboard activation (recommended)</span>
+          </label>
+          <label className="inline-flex items-center gap-2">
+            <input
+              type="radio"
+              name="activation-mode"
+              checked={formData.activation_mode === "active"}
+              onChange={() =>
+                setFormData((prev) => ({ ...prev, activation_mode: "active" }))
+              }
+            />
+            <span>Set an immediate password now</span>
+          </label>
+        </div>
+
+        <p className="text-xs text-gray-500">
+          Pending activation keeps first-time setup consistent with the GatewayBot invite flow and
+          sends the user through the Dashboard activation page.
+        </p>
       </form>
 
       {formError && (
         <div className="mb-4 px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">
           {formError}
+        </div>
+      )}
+
+      {activationNotice && (
+        <div className="mb-4 rounded border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <p className="font-medium">
+            User `{activationNotice.user.username}`{" "}
+            {activationNotice.context === "created" ? "created" : "updated"} as{" "}
+            {activationNotice.user.status === "pending_activation" ? "pending activation" : "active"}.
+          </p>
+          {activationNotice.activation_url ? (
+            <>
+              <p className="mt-1">
+                Share this activation link with the user so they can finish setup in the Dashboard.
+              </p>
+              <p className="mt-2 break-all font-mono text-xs text-emerald-800">
+                {activationNotice.activation_url}
+              </p>
+            </>
+          ) : (
+            <p className="mt-1">
+              This account can sign in immediately with the password you set.
+            </p>
+          )}
         </div>
       )}
 
@@ -137,6 +246,7 @@ function UsersSection() {
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Username</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Role</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Status</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Activation</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Feishu ID</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Invited by</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Added</th>
@@ -152,6 +262,18 @@ function UsersSection() {
                   </td>
                   <td className="px-4 py-3">
                     <UserStatusBadge status={user.status ?? "active"} />
+                  </td>
+                  <td className="px-4 py-3 text-xs text-gray-600">
+                    {user.status === "pending_activation" && user.activation_expires_at ? (
+                      <>
+                        <div>Expires</div>
+                        <div className="font-mono text-[11px] text-gray-500">
+                          {new Date(user.activation_expires_at).toLocaleString()}
+                        </div>
+                      </>
+                    ) : (
+                      <span className="text-gray-400">--</span>
+                    )}
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-gray-600">
                     {user.feishu_user_id ?? <span className="text-gray-400">--</span>}
@@ -176,6 +298,15 @@ function UsersSection() {
                       >
                         Reset Password
                       </button>
+                      {user.status === "pending_activation" && (
+                        <button
+                          onClick={() => reissueActivation.mutate(user.username)}
+                          disabled={reissueActivation.isPending}
+                          className="text-xs text-emerald-700 hover:text-emerald-900 hover:underline disabled:opacity-50"
+                        >
+                          {reissueActivation.isPending ? "Reissuing..." : "Reissue Activation"}
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
