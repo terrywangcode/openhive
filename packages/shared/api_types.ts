@@ -97,6 +97,17 @@ export interface AuthorizedUser {
   created_at: string;
 }
 
+export interface BindExistingAccountRequest {
+  token: string;
+  username: string;
+  password: string;
+}
+
+export interface BindExistingAccountResponse {
+  message: string;
+  username: string;
+}
+
 export interface ChangePasswordRequest {
   current_password: string;
   new_password: string;

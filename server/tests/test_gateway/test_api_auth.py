@@ -444,6 +444,112 @@ def test_activate_account_rejects_blank_username_after_trimming():
     assert resp.status_code == 422
 
 
+def test_bind_existing_account_success():
+    """Pending admission can be attached to an existing active account."""
+    session = AsyncMock()
+    pending_user = _mock_db_user("ou_temp", "placeholder", "pm")
+    pending_user.status = "pending_activation"
+    pending_user.activation_token = "token-123"
+    pending_user.activation_expires_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0) + timedelta(hours=1)
+    pending_user.feishu_user_id = "ou_real_user"
+    active_user = _mock_db_user("alice", "existing_password_123", "pm")
+    active_user.status = "active"
+    active_user.feishu_user_id = None
+
+    pending_result = MagicMock()
+    pending_result.scalar_one_or_none.return_value = pending_user
+    active_result = MagicMock()
+    active_result.scalar_one_or_none.return_value = active_user
+    session.execute = AsyncMock(side_effect=[pending_result, active_result])
+    session.delete = AsyncMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/auth/activate/bind-existing",
+        json={
+            "token": "token-123",
+            "username": "alice",
+            "password": "existing_password_123",
+        },
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["username"] == "alice"
+    assert active_user.feishu_user_id == "ou_real_user"
+    session.delete.assert_awaited_once_with(pending_user)
+
+
+def test_bind_existing_account_rejects_invalid_credentials():
+    """Binding must fail if the existing account credentials are wrong."""
+    session = AsyncMock()
+    pending_user = _mock_db_user("ou_temp", "placeholder", "pm")
+    pending_user.status = "pending_activation"
+    pending_user.activation_token = "token-123"
+    pending_user.activation_expires_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0) + timedelta(hours=1)
+
+    active_user = _mock_db_user("alice", "correct_password_123", "pm")
+    pending_result = MagicMock()
+    pending_result.scalar_one_or_none.return_value = pending_user
+    active_result = MagicMock()
+    active_result.scalar_one_or_none.return_value = active_user
+    session.execute = AsyncMock(side_effect=[pending_result, active_result])
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/auth/activate/bind-existing",
+        json={
+            "token": "token-123",
+            "username": "alice",
+            "password": "wrong_password_123",
+        },
+    )
+
+    assert resp.status_code == 401
+
+
+def test_bind_existing_account_rejects_feishu_conflict():
+    """Binding must fail when the target account already owns a different Feishu ID."""
+    session = AsyncMock()
+    pending_user = _mock_db_user("ou_temp", "placeholder", "pm")
+    pending_user.status = "pending_activation"
+    pending_user.activation_token = "token-123"
+    pending_user.activation_expires_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0) + timedelta(hours=1)
+    pending_user.feishu_user_id = "ou_pending"
+
+    active_user = _mock_db_user("alice", "existing_password_123", "pm")
+    active_user.feishu_user_id = "ou_other"
+    pending_result = MagicMock()
+    pending_result.scalar_one_or_none.return_value = pending_user
+    active_result = MagicMock()
+    active_result.scalar_one_or_none.return_value = active_user
+    session.execute = AsyncMock(side_effect=[pending_result, active_result])
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/auth/activate/bind-existing",
+        json={
+            "token": "token-123",
+            "username": "alice",
+            "password": "existing_password_123",
+        },
+    )
+
+    assert resp.status_code == 409
+
+
 # ---------------------------------------------------------------------------
 # /api/auth/logout
 # ---------------------------------------------------------------------------

@@ -20,6 +20,8 @@ import type {
   ChannelInfo,
   ConversationSessionDetail,
   ConversationSessionListItem,
+  BindExistingAccountRequest,
+  BindExistingAccountResponse,
   CreateChannelRequest,
   CreateInviteCodeRequest,
   CreateProjectRequest,
@@ -141,6 +143,22 @@ async function resolveE2eMock<T>(
     return {
       message: "Account activated successfully",
       username: body.username ?? "new-user",
+    } as T;
+  }
+
+  if (path === "/api/auth/activate/bind-existing" && method === "POST") {
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as { token?: string; username?: string }
+      : {};
+    if (body.token === "expired-token" || body.token === "invalid-token") {
+      return reject(410, "Activation link is invalid or has expired");
+    }
+    if (body.username === "wrong-user") {
+      return reject(401, "Invalid username or password");
+    }
+    return {
+      message: "Existing account bound successfully",
+      username: body.username ?? "existing-user",
     } as T;
   }
 
@@ -468,6 +486,12 @@ export const authApi = {
 
   activate: (data: ActivateAccountRequest): Promise<ActivateAccountResponse> =>
     request("/api/auth/activate", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  bindExistingAccount: (data: BindExistingAccountRequest): Promise<BindExistingAccountResponse> =>
+    request("/api/auth/activate/bind-existing", {
       method: "POST",
       body: JSON.stringify(data),
     }),

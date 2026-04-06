@@ -14,6 +14,8 @@ from fastapi.responses import JSONResponse
 from packages.shared.api_types import (
     ActivateAccountRequest,
     ActivateAccountResponse,
+    BindExistingAccountRequest,
+    BindExistingAccountResponse,
     ChangePasswordRequest,
     CurrentUser,
     LoginRequest,
@@ -48,6 +50,10 @@ async def get_db_session():
 def get_dashboard_secret() -> str:
     """Get the dashboard session secret."""
     raise NotImplementedError("Must be overridden by main.py")
+
+
+def _utc_now_naive() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 @router.post("/login")
@@ -104,7 +110,7 @@ async def activate_account(
         raise HTTPException(status_code=404, detail="Activation link is invalid or has expired")
     if db_user.status != "pending_activation":
         raise HTTPException(status_code=409, detail="This account has already been activated")
-    if db_user.activation_expires_at is None or db_user.activation_expires_at < datetime.now(UTC).replace(tzinfo=None):
+    if db_user.activation_expires_at is None or db_user.activation_expires_at < _utc_now_naive():
         raise HTTPException(status_code=410, detail="Activation link is invalid or has expired")
 
     normalized_username = body.username.strip()
@@ -131,6 +137,63 @@ async def activate_account(
     return ActivateAccountResponse(
         message="Account activated successfully",
         username=db_user.username,
+    )
+
+
+@router.post("/activate/bind-existing", response_model=BindExistingAccountResponse)
+async def bind_existing_account(
+    body: BindExistingAccountRequest,
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Attach a pending admission to an existing active platform account."""
+    pending_result = await session.execute(
+        select(PlatformAuthorizedUser).where(
+            PlatformAuthorizedUser.activation_token == body.token,
+        )
+    )
+    pending_user = pending_result.scalar_one_or_none()
+    if pending_user is None:
+        raise HTTPException(status_code=404, detail="Activation link is invalid or has expired")
+    if pending_user.status != "pending_activation":
+        raise HTTPException(status_code=409, detail="This account has already been activated")
+    if pending_user.activation_expires_at is None or pending_user.activation_expires_at < _utc_now_naive():
+        raise HTTPException(status_code=410, detail="Activation link is invalid or has expired")
+
+    existing_result = await session.execute(
+        select(PlatformAuthorizedUser).where(
+            PlatformAuthorizedUser.username == body.username.strip(),
+        )
+    )
+    existing_user = existing_result.scalar_one_or_none()
+    if existing_user is None or not verify_password(body.password, existing_user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+    if existing_user.status != "active":
+        raise HTTPException(status_code=409, detail="Only active accounts can accept a new binding")
+
+    if (
+        pending_user.feishu_user_id
+        and existing_user.feishu_user_id
+        and pending_user.feishu_user_id != existing_user.feishu_user_id
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="This Feishu identity is already bound to another account",
+        )
+
+    if pending_user.feishu_user_id:
+        existing_user.feishu_user_id = pending_user.feishu_user_id
+
+    await session.delete(pending_user)
+    await session.commit()
+
+    logger.info(
+        "auth.existing_account_bound",
+        username=existing_user.username,
+        feishu_user_id=existing_user.feishu_user_id,
+    )
+    return BindExistingAccountResponse(
+        message="Existing account bound successfully",
+        username=existing_user.username,
     )
 
 

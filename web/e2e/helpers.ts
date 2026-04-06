@@ -108,6 +108,31 @@ export async function mockApi(
       return;
     }
 
+    if (path === "/api/auth/activate/bind-existing" && method === "POST") {
+      let body: { token?: string; username?: string } | null = null;
+      try {
+        body = request.postDataJSON() as { token?: string; username?: string } | null;
+      } catch {
+        const raw = request.postData();
+        body = raw
+          ? (JSON.parse(raw) as { token?: string; username?: string } | null)
+          : null;
+      }
+      if (body?.token === "expired-token" || body?.token === "invalid-token") {
+        await fulfillJson({ detail: "Activation link is invalid or has expired" }, 410);
+        return;
+      }
+      if (body?.username === "wrong-user") {
+        await fulfillJson({ detail: "Invalid username or password" }, 401);
+        return;
+      }
+      await fulfillJson({
+        message: "Existing account bound successfully",
+        username: body?.username ?? "existing-user",
+      });
+      return;
+    }
+
     if (path === "/api/auth/logout" && method === "POST") {
       await fulfillJson({ message: "ok" });
       return;
