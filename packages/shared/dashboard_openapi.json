@@ -2492,6 +2492,48 @@
         }
       }
     },
+    "/api/auth/activate/bind-existing": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Bind Existing Account",
+        "description": "Attach a pending admission to an existing active platform account.",
+        "operationId": "bind_existing_account_api_auth_activate_bind_existing_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BindExistingAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindExistingAccountResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/me": {
       "get": {
         "tags": [
@@ -3754,6 +3796,53 @@
         ],
         "title": "AuthorizedUser",
         "description": "Platform authorized user."
+      },
+      "BindExistingAccountRequest": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 8,
+            "title": "Token"
+          },
+          "username": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 3,
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "username",
+          "password"
+        ],
+        "title": "BindExistingAccountRequest",
+        "description": "Bind a pending admission to an existing active platform account."
+      },
+      "BindExistingAccountResponse": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message",
+          "username"
+        ],
+        "title": "BindExistingAccountResponse",
+        "description": "Result of successfully binding a pending admission to an existing account."
       },
       "ChangePasswordRequest": {
         "properties": {

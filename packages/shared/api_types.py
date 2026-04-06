@@ -265,6 +265,21 @@ class ActivateAccountResponse(BaseModel):
     username: str
 
 
+class BindExistingAccountRequest(BaseModel):
+    """Bind a pending admission to an existing active platform account."""
+
+    token: str = Field(min_length=8)
+    username: str = Field(min_length=3, max_length=128)
+    password: str = Field(min_length=8)
+
+
+class BindExistingAccountResponse(BaseModel):
+    """Result of successfully binding a pending admission to an existing account."""
+
+    message: str
+    username: str
+
+
 class ResetPasswordRequest(BaseModel):
     """Admin request to reset another user's password (no current password required)."""
 

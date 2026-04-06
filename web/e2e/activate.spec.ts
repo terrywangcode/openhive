@@ -19,6 +19,19 @@ test.describe("Activation page", () => {
     await expect(page.getByText("Account activated. Sign in with your new credentials.")).toBeVisible();
   });
 
+  test("binds an admission to an existing account", async ({ page }) => {
+    await mockApi(page, { authenticated: false });
+    await page.goto("/activate?token=valid-token");
+
+    await page.getByLabel("I already have an OpenHive account").check();
+    await page.getByLabel("Existing Username", { exact: true }).fill("existing-user");
+    await page.getByLabel("Existing Password", { exact: true }).fill("existing_password_123");
+    await page.getByRole("button", { name: "Bind Existing Account" }).click();
+
+    await page.waitForURL("**/login?activated=1&username=existing-user", { timeout: 10000 });
+    await expect(page.getByText("Account activated. Sign in with your new credentials.")).toBeVisible();
+  });
+
   test("shows an error for invalid or expired activation links", async ({ page }) => {
     await mockApi(page, { authenticated: false });
     await page.goto("/activate?token=expired-token");
