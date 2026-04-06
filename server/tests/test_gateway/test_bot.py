@@ -127,6 +127,7 @@ async def test_try_handle_invite_code_success(tmp_path):
     assert result is True
     call_text = feishu.reply.call_args[0][1]
     assert "activate" in call_text.lower()
+    assert "existing-account" in call_text.lower()
 
 
 @pytest.mark.asyncio
@@ -150,7 +151,30 @@ async def test_pending_user_cannot_start_create_flow(tmp_path):
     await bot.handle(_msg("create project"))
 
     call_text = feishu.reply.call_args[0][1]
-    assert "activate" in call_text.lower()
+    assert "activating" in call_text.lower() or "activation" in call_text.lower()
+    assert "existing-account" in call_text.lower()
+
+
+@pytest.mark.asyncio
+async def test_pending_user_help_mentions_existing_account_option(tmp_path):
+    bot, feishu = _make_bot(tmp_path)
+    bot._is_pending_activation = AsyncMock(return_value=True)
+
+    await bot.handle(_msg("help"))
+
+    call_text = feishu.reply.call_args[0][1]
+    assert "existing-account" in call_text.lower()
+
+
+@pytest.mark.asyncio
+async def test_default_reply_mentions_binding_existing_account(tmp_path):
+    bot, feishu = _make_bot(tmp_path)
+
+    await bot.handle(_msg("hello there"))
+
+    call_text = feishu.reply.call_args[0][1]
+    assert "bind" in call_text.lower()
+    assert "account" in call_text.lower()
 
 
 @pytest.mark.asyncio
