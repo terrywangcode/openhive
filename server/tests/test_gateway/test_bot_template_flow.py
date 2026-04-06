@@ -23,7 +23,16 @@ def _make_bot(tmp_path: Path, templates_dir: Path | None = None):
     feishu = AsyncMock()
     feishu.reply = AsyncMock()
     pool = AsyncMock()
-    session_factory = AsyncMock()
+    session_factory = MagicMock()
+    session = AsyncMock()
+    session.__aenter__.return_value = session
+    session.__aexit__.return_value = None
+    result = MagicMock()
+    scalars = MagicMock()
+    scalars.first.return_value = None
+    result.scalars.return_value = scalars
+    session.execute = AsyncMock(return_value=result)
+    session_factory.return_value = session
 
     if templates_dir is None:
         templates_dir = tmp_path / "templates"

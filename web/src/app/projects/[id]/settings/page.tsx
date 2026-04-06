@@ -81,6 +81,10 @@ function ChannelsSection({
         Designate one as the <strong>Keeper channel</strong> — the PM adds that bot as a contact and sends private messages to talk to Keeper.
         Other channels are Scout-only and only handle group messages.
       </p>
+      <p className="text-xs text-gray-500 mb-3">
+        These are project-level bots. They are separate from the platform GatewayBot used for
+        invite-code admission and onboarding guidance.
+      </p>
 
       {channels.length > 0 && !hasKeeper && (
         <div className="mb-3 px-3 py-2 bg-amber-50 border border-amber-200 rounded text-sm text-amber-700">

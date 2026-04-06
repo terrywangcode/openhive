@@ -13,11 +13,20 @@ from hive.agent.runtime import HiveAgent
 from hive.agent.scope import AgentScope
 
 
+def _empty_execute_result() -> MagicMock:
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = None
+    result.scalars.return_value.all.return_value = []
+    result.scalars.return_value.first.return_value = None
+    return result
+
+
 def _session_factory() -> MagicMock:
     session = AsyncMock()
     session.__aenter__ = AsyncMock(return_value=session)
     session.__aexit__ = AsyncMock(return_value=None)
     session.add = MagicMock()
+    session.execute = AsyncMock(return_value=_empty_execute_result())
     session.commit = AsyncMock()
     return MagicMock(return_value=session)
 

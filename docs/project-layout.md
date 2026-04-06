@@ -80,7 +80,7 @@ openhive/
 ├── packages/
 │   └── shared/
 │       ├── api_types.py          # Pydantic models — source of truth for API contract
-│       └── api_types.ts          # TypeScript types (manually synced with api_types.py)
+│       └── api_types.ts          # Generated TypeScript types from FastAPI OpenAPI
 ├── docs/
 │   ├── contribution-workflow.md # Branches, PR titles, and commit conventions
 │   ├── getting-started.md        # Full setup guide with troubleshooting

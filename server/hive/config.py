@@ -45,6 +45,10 @@ class HiveSettings(BaseSettings):
         default="change-me-in-production",
         alias="DASHBOARD_SESSION_SECRET",
     )
+    dashboard_base_url: str = Field(
+        default="http://localhost:3000",
+        alias="DASHBOARD_BASE_URL",
+    )
     gateway_internal_secret: str = Field(
         default="dev-task-internal-secret",
         alias="HIVE_INTERNAL_SECRET",

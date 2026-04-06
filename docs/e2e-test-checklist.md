@@ -87,7 +87,7 @@ Run the API-level integration tests (no Feishu required):
 ```bash
 # Start server first: make run
 export TEST_ADMIN_TOKEN="<generate with encode_session_token>"
-cd server && python3.14 -m pytest tests/test_e2e/ -m integration -v
+cd server && .venv/bin/python -m pytest tests/test_e2e/ -v --tb=short -m integration
 ```
 
 Expected: all tests pass in < 5 seconds.

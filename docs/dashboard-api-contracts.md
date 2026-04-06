@@ -38,6 +38,11 @@ cd server && .venv/bin/python scripts/generate_dashboard_api_types.py
 - Regenerate the OpenAPI snapshot and TypeScript types with `make sync-types`.
 - Update frontend code only for behavior or rendering changes, not for manual
   contract mirroring.
+- Verify the generated artifacts are in sync with:
+
+```bash
+cd server && .venv/bin/python scripts/check_api_contracts.py
+```
 
 ## Runtime event evolution
 

@@ -26,6 +26,12 @@ Tool-specific files must not redefine repo policy.
 OpenHive is a general-purpose business Agent platform. The core runtime is
 scenario-agnostic; business behavior is injected through Plugins and Skills.
 
+Quick links:
+
+- `docs/ARCHITECTURE.md` — concise architecture rules and boundaries
+- `docs/DEVELOPMENT.md` — canonical install, run, and validation commands
+- `docs/project-layout.md` — repository map
+
 Monorepo layout:
 
 - `server/` — Python backend (FastAPI + HiveAgent runtime)
@@ -67,6 +73,7 @@ Run backend commands from `server/` unless noted otherwise:
 - Lint: `uv run ruff check hive/ tests/`
 - Format: `uv run ruff format hive/ tests/`
 - Migrate DB: `uv run alembic upgrade head`
+- Architecture lint: `.venv/bin/python scripts/lint_architecture.py`
 
 Important environment notes live in `LESSONS.md`. Follow them exactly for Python version, venv, mirrors, and test pitfalls.
 
@@ -80,6 +87,11 @@ Run frontend commands from `web/`:
 - Lint: `npm run lint`
 - Unit tests: `npm run test`
 - E2E tests: `npm run test:e2e`
+
+Repo-root validation:
+
+- `python3 scripts/validate.py quick`
+- `python3 scripts/validate.py full`
 
 Frontend work must import shared API types from `packages/shared/` and use the project API layer instead of raw per-component fetch logic.
 

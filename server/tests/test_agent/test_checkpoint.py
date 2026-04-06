@@ -30,6 +30,14 @@ def _config(tmp_path: Path, agent_id: str = "keeper:proj_cp") -> AgentConfig:
     )
 
 
+def _empty_execute_result() -> MagicMock:
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = None
+    result.scalars.return_value.all.return_value = []
+    result.scalars.return_value.first.return_value = None
+    return result
+
+
 # ---------------------------------------------------------------------------
 # #31-a — AgentCheckpoint model exists in models.py
 # ---------------------------------------------------------------------------
@@ -98,6 +106,9 @@ async def test_runtime_saves_checkpoint_after_tool_cycle(tmp_path):
     async def fake_sf():
         session = AsyncMock()
         session.add = MagicMock()
+        session.execute = AsyncMock(return_value=_empty_execute_result())
+        session.commit = AsyncMock()
+        session.flush = AsyncMock()
         yield session
 
     with patch("hive.agent.llm.create_provider", return_value=MagicMock(

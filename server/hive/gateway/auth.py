@@ -11,7 +11,9 @@ Three ways a user may be authorised (any one is sufficient):
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import secrets
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 import structlog
 from sqlalchemy import select
@@ -22,14 +24,25 @@ from hive.db.models import PlatformAuthorizedUser
 logger = structlog.get_logger("hive.gateway.auth")
 
 
+@dataclass(frozen=True)
+class InviteRedemptionResult:
+    """Outcome of redeeming one invite code."""
+
+    status: str
+    dashboard_url: str
+    activation_url: str | None = None
+    username: str | None = None
+
+
 class AuthChecker:
     """Stateless authorisation checker backed by the database."""
 
-    def __init__(self, session_factory):
+    def __init__(self, session_factory, *, dashboard_base_url: str = "http://localhost:3000"):
         """Args:
             session_factory: Callable that returns a new ``AsyncSession`` context manager.
         """
         self._session_factory = session_factory
+        self._dashboard_base_url = dashboard_base_url.rstrip("/")
 
     async def is_authorized(self, feishu_user_id: str) -> bool:
         """Return True if the Feishu user is allowed to interact with the platform.
@@ -47,13 +60,11 @@ class AuthChecker:
             # Also allow users who are bound to at least one project-scoped Keeper.
             return await queries.has_project_pm_binding(session, feishu_user_id)
 
-    async def redeem_invite_code(self, feishu_user_id: str, code: str) -> bool:
+    async def redeem_invite_code(self, feishu_user_id: str, code: str) -> InviteRedemptionResult | None:
         """Validate and consume an invite code, binding the Feishu user.
 
-        This creates a platform user with the Feishu ID as both username
-        and feishu_user_id binding (can be updated later via admin).
-
-        Returns True on success, False if the code is invalid, already used, or expired.
+        Invite redemption grants admission, but the user may still need to
+        activate their dashboard account before normal login.
         """
         from hive.gateway.password import hash_password
 
@@ -62,16 +73,16 @@ class AuthChecker:
 
             if invite is None:
                 logger.info("auth.invite_code_not_found", code=code)
-                return False
+                return None
 
             if invite.used_by:
                 logger.info("auth.invite_code_already_used", code=code)
-                return False
+                return None
 
             now = datetime.now(UTC).replace(tzinfo=None)
             if invite.expires_at < now:
                 logger.info("auth.invite_code_expired", code=code)
-                return False
+                return None
 
             # Check if user already exists
             existing = await session.execute(
@@ -79,28 +90,61 @@ class AuthChecker:
                     PlatformAuthorizedUser.feishu_user_id == feishu_user_id
                 )
             )
-            if existing.scalars().first():
-                logger.info("auth.invite_user_already_exists", feishu_user_id=feishu_user_id)
-                # Mark invite as used but don't create duplicate user
+            user = existing.scalars().first()
+            if user:
+                logger.info(
+                    "auth.invite_user_already_exists",
+                    feishu_user_id=feishu_user_id,
+                    status=user.status,
+                )
                 invite.used_by = feishu_user_id
                 invite.used_at = now
+                if user.status == "pending_activation":
+                    activation_missing = (
+                        not user.activation_token
+                        or user.activation_expires_at is None
+                        or user.activation_expires_at < now
+                    )
+                    if activation_missing:
+                        user.activation_token = secrets.token_urlsafe(24)
+                        user.activation_expires_at = now.replace(microsecond=0) + timedelta(hours=24)
                 await session.commit()
-                return True
+                activation_url = (
+                    f"{self._dashboard_base_url}/activate?token={user.activation_token}"
+                    if user.status == "pending_activation" and user.activation_token
+                    else None
+                )
+                return InviteRedemptionResult(
+                    status=user.status,
+                    dashboard_url=f"{self._dashboard_base_url}/login",
+                    activation_url=activation_url,
+                    username=user.username,
+                )
 
             # Mark the invite as used
             invite.used_by = feishu_user_id
             invite.used_at = now
+            activation_token = secrets.token_urlsafe(24)
+            activation_expires_at = now.replace(microsecond=0) + timedelta(hours=24)
 
-            # Create platform user with Feishu ID as username (admin can rename later)
+            # Create a pending user that must finish activation in the dashboard.
             user = PlatformAuthorizedUser(
                 username=feishu_user_id,
                 password_hash=hash_password(feishu_user_id),  # placeholder, admin should reset
                 feishu_user_id=feishu_user_id,
                 role="pm",
+                status="pending_activation",
+                activation_token=activation_token,
+                activation_expires_at=activation_expires_at,
                 invited_by=invite.created_by,
             )
             session.add(user)
             await session.commit()
 
         logger.info("auth.invite_code_redeemed", user=feishu_user_id, code=code)
-        return True
+        return InviteRedemptionResult(
+            status="pending_activation",
+            dashboard_url=f"{self._dashboard_base_url}/login",
+            activation_url=f"{self._dashboard_base_url}/activate?token={activation_token}",
+            username=user.username,
+        )

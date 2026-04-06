@@ -24,6 +24,14 @@ function ProjectDetailE2ePage() {
         </div>
       </div>
 
+      <section className="rounded-lg border border-blue-200 bg-blue-50/70 p-5">
+        <h2 className="text-lg font-semibold text-gray-900">Keeper Pairing</h2>
+        <p className="mt-2 text-sm text-gray-600">
+          This pairs your Feishu account with this project's Keeper bot. It is different from the
+          platform invite code used with GatewayBot.
+        </p>
+      </section>
+
       <section>
         <h2 className="text-lg font-semibold text-gray-900 mb-3">Agents</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

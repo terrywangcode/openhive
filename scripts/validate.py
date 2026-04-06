@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Unified validation entrypoint for OpenHive."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Sequence
+
+
+@dataclass(frozen=True)
+class ValidationStep:
+    name: str
+    command: list[str]
+    cwd: Path
+
+
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parent.parent
+
+
+def _backend_python(repo_root: Path) -> str:
+    candidate = repo_root / "server/.venv/bin/python"
+    if candidate.exists():
+        return str(candidate)
+    return shutil.which("python3") or sys.executable
+
+
+def _base_steps(repo_root: Path) -> tuple[list[ValidationStep], list[ValidationStep]]:
+    backend_root = repo_root / "server"
+    web_root = repo_root / "web"
+    backend_python = _backend_python(repo_root)
+
+    backend_steps = [
+        ValidationStep(
+            name="Architecture lint",
+            command=[backend_python, "scripts/lint_architecture.py"],
+            cwd=backend_root,
+        ),
+        ValidationStep(
+            name="Shared API contract sync",
+            command=[backend_python, "scripts/check_api_contracts.py"],
+            cwd=backend_root,
+        ),
+        ValidationStep(
+            name="Backend Ruff",
+            command=["uv", "run", "ruff", "check", "hive/", "tests/"],
+            cwd=backend_root,
+        ),
+        ValidationStep(
+            name="Backend tests",
+            command=[backend_python, "-m", "pytest", "tests/", "-v", "--tb=short", "-m", "not integration"],
+            cwd=backend_root,
+        ),
+    ]
+    frontend_steps = [
+        ValidationStep(
+            name="Frontend lint",
+            command=["npm", "run", "lint"],
+            cwd=web_root,
+        ),
+        ValidationStep(
+            name="Frontend tests",
+            command=["npm", "run", "test"],
+            cwd=web_root,
+        ),
+    ]
+    return backend_steps, frontend_steps
+
+
+def _build_steps(
+    repo_root: Path,
+    *,
+    mode: str,
+    scope: str,
+    include_e2e: bool,
+) -> list[ValidationStep]:
+    backend_steps, frontend_steps = _base_steps(repo_root)
+    steps: list[ValidationStep] = []
+    if scope in {"all", "backend"}:
+        steps.extend(backend_steps)
+    if scope in {"all", "frontend"}:
+        steps.extend(frontend_steps)
+    if mode == "full" and scope in {"all", "frontend"}:
+        steps.append(
+            ValidationStep(
+                name="Frontend build",
+                command=["npm", "run", "build"],
+                cwd=repo_root / "web",
+            )
+        )
+    if include_e2e:
+        steps.append(
+            ValidationStep(
+                name="Verify API smoke",
+                command=[_backend_python(repo_root), "scripts/verify/api_smoke.py"],
+                cwd=repo_root,
+            )
+        )
+        backend_python = _backend_python(repo_root)
+        steps.append(
+            ValidationStep(
+                name="Backend E2E smoke",
+                command=[backend_python, "-m", "pytest", "tests/test_e2e/", "-v", "--tb=short", "-m", "integration"],
+                cwd=repo_root / "server",
+            )
+        )
+    return steps
+
+
+def _run_step(step: ValidationStep) -> int:
+    display_cwd = os.path.relpath(step.cwd, _repo_root())
+    command_display = " ".join(step.command)
+    print(f"\n==> {step.name}", flush=True)
+    print(f"cwd: {display_cwd}", flush=True)
+    print(f"cmd: {command_display}", flush=True)
+    completed = subprocess.run(step.command, cwd=step.cwd, check=False)
+    return completed.returncode
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("quick", "full"), nargs="?", default="quick")
+    parser.add_argument(
+        "--scope",
+        choices=("all", "backend", "frontend"),
+        default="all",
+        help="Limit validation to one repo area.",
+    )
+    parser.add_argument(
+        "--include-e2e",
+        action="store_true",
+        help="Run backend API smoke tests that require a live server.",
+    )
+    args = parser.parse_args(argv)
+
+    repo_root = _repo_root()
+    steps = _build_steps(
+        repo_root,
+        mode=args.mode,
+        scope=args.scope,
+        include_e2e=args.include_e2e,
+    )
+
+    if not steps:
+        print("No validation steps selected.", flush=True)
+        return 0
+
+    print(
+        f"Running OpenHive validation: mode={args.mode}, scope={args.scope}, "
+        f"include_e2e={args.include_e2e}",
+        flush=True,
+    )
+    started_at = time.monotonic()
+    for step in steps:
+        exit_code = _run_step(step)
+        if exit_code != 0:
+            elapsed = time.monotonic() - started_at
+            print(f"\nValidation failed at '{step.name}' after {elapsed:.1f}s.", flush=True)
+            return exit_code
+
+    elapsed = time.monotonic() - started_at
+    print(f"\nValidation passed in {elapsed:.1f}s.", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

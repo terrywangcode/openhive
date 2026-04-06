@@ -5,12 +5,19 @@ Handles username/password login and session management.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
-from packages.shared.api_types import ChangePasswordRequest, CurrentUser, LoginRequest
+from packages.shared.api_types import (
+    ActivateAccountRequest,
+    ActivateAccountResponse,
+    ChangePasswordRequest,
+    CurrentUser,
+    LoginRequest,
+)
 from sqlalchemy import select
 
 from hive.db.models import PlatformAuthorizedUser, Project
@@ -59,6 +66,11 @@ async def login(
 
     if db_user is None or not verify_password(body.password, db_user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid username or password")
+    if db_user.status != "active":
+        raise HTTPException(
+            status_code=403,
+            detail="Account activation required. Use the activation link sent after invite redemption.",
+        )
 
     token = encode_session_token(db_user.username, db_user.role, secret)
 
@@ -74,6 +86,52 @@ async def login(
 
     logger.info("auth.login_success", username=db_user.username, role=db_user.role)
     return response
+
+
+@router.post("/activate", response_model=ActivateAccountResponse)
+async def activate_account(
+    body: ActivateAccountRequest,
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Activate a pending account after invite-code redemption."""
+    result = await session.execute(
+        select(PlatformAuthorizedUser).where(
+            PlatformAuthorizedUser.activation_token == body.token,
+        )
+    )
+    db_user = result.scalar_one_or_none()
+    if db_user is None:
+        raise HTTPException(status_code=404, detail="Activation link is invalid or has expired")
+    if db_user.status != "pending_activation":
+        raise HTTPException(status_code=409, detail="This account has already been activated")
+    if db_user.activation_expires_at is None or db_user.activation_expires_at < datetime.now(UTC).replace(tzinfo=None):
+        raise HTTPException(status_code=410, detail="Activation link is invalid or has expired")
+
+    normalized_username = body.username.strip()
+    if len(normalized_username) < 3:
+        raise HTTPException(status_code=422, detail="Username must be at least 3 characters")
+    duplicate = await session.execute(
+        select(PlatformAuthorizedUser).where(
+            PlatformAuthorizedUser.username == normalized_username,
+            PlatformAuthorizedUser.id != db_user.id,
+        )
+    )
+    if duplicate.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail="Username already exists")
+
+    db_user.username = normalized_username
+    db_user.password_hash = hash_password(body.password)
+    db_user.name = body.name.strip() if body.name else None
+    db_user.status = "active"
+    db_user.activation_token = None
+    db_user.activation_expires_at = None
+    await session.commit()
+
+    logger.info("auth.account_activated", username=db_user.username)
+    return ActivateAccountResponse(
+        message="Account activated successfully",
+        username=db_user.username,
+    )
 
 
 @router.get("/me", response_model=CurrentUser)

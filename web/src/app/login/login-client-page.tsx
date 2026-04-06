@@ -6,13 +6,16 @@ import { setE2eAuthenticated, useE2eMocks } from "@/lib/e2e-mocks";
 
 export default function LoginClientPage({
   initialError = "",
+  initialInfo = "",
 }: {
   initialError?: string;
+  initialInfo?: string;
 }) {
   const e2eMocks = useE2eMocks();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState(initialError);
+  const [info] = useState(initialInfo);
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -34,6 +37,8 @@ export default function LoginClientPage({
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setError("Invalid username or password");
+      } else if (err instanceof ApiError && err.status === 403) {
+        setError("Account activation required. Use the activation link sent after invite redemption.");
       } else {
         setError("Login failed. Please try again.");
       }
@@ -58,6 +63,9 @@ export default function LoginClientPage({
 
           {error && (
             <p className="text-sm text-red-600 mb-4 text-center">{error}</p>
+          )}
+          {info && !error && (
+            <p className="text-sm text-emerald-700 mb-4 text-center">{info}</p>
           )}
 
           <div className="space-y-4">
@@ -106,6 +114,11 @@ export default function LoginClientPage({
           >
             {loading ? "Logging in..." : "Login"}
           </button>
+
+          <p className="mt-4 text-center text-xs leading-5 text-gray-500">
+            Redeemed an invite code in GatewayBot? Use the activation link from the bot first,
+            then sign in here.
+          </p>
         </form>
       </div>
     </div>

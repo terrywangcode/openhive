@@ -281,12 +281,16 @@ class PlatformAuthorizedUser(Base):
     password_hash = Column(String(256), nullable=False)
     name = Column(String(128), nullable=True)
     role = Column(String(20), nullable=False, default="pm")   # pm | admin
+    status = Column(String(32), nullable=False, default="active")  # pending_activation | active | disabled
     feishu_user_id = Column(String(128), nullable=True)       # optional, for bot binding
+    activation_token = Column(String(128), nullable=True)
+    activation_expires_at = Column(DateTime, nullable=True)
     invited_by = Column(String(128), nullable=True)
     created_at = Column(DateTime, server_default=func.now())
 
     __table_args__ = (
         UniqueConstraint("username", name="uq_auth_users_username"),
+        Index("idx_auth_users_activation_token", "activation_token"),
     )
 
 

@@ -64,6 +64,7 @@ async def list_users(
             username=user.username,
             name=user.name,
             role=user.role,
+            status=user.status,
             feishu_user_id=user.feishu_user_id,
             invited_by=user.invited_by,
             created_at=user.created_at,
@@ -97,6 +98,7 @@ async def add_user(
         username=request.username,
         password_hash=hash_password(request.password),
         role=request.role,
+        status="active",
         invited_by=admin["user_id"],
     )
     session.add(user)
@@ -109,6 +111,7 @@ async def add_user(
         username=user.username,
         name=user.name,
         role=user.role,
+        status=user.status,
         feishu_user_id=user.feishu_user_id,
         invited_by=user.invited_by,
         created_at=user.created_at,
@@ -159,6 +162,7 @@ async def update_user_feishu_binding(
         username=db_user.username,
         name=db_user.name,
         role=db_user.role,
+        status=db_user.status,
         feishu_user_id=db_user.feishu_user_id,
         invited_by=db_user.invited_by,
         created_at=db_user.created_at,

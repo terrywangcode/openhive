@@ -1,4 +1,4 @@
-.PHONY: run test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate
+.PHONY: run test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate validate validate-full verify-api
 
 # === Backend ===
 run:
@@ -56,6 +56,15 @@ dev:
 install:
 	cd server && uv sync --all-extras
 	cd web && npm install
+
+validate:
+	python3 scripts/validate.py quick
+
+validate-full:
+	python3 scripts/validate.py full
+
+verify-api:
+	python3 scripts/verify/api_smoke.py
 
 k8s-validate:
 	kubectl kustomize deploy/k8s/base >/dev/null

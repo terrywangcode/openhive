@@ -173,6 +173,7 @@ class AuthorizedUser(BaseModel):
     username: str
     name: str | None = None
     role: Literal["pm", "admin"]
+    status: Literal["pending_activation", "active", "disabled"] = "active"
     feishu_user_id: str | None = None
     invited_by: str | None = None
     created_at: datetime
@@ -230,6 +231,22 @@ class ChangePasswordRequest(BaseModel):
 
     current_password: str
     new_password: str = Field(min_length=8)
+
+
+class ActivateAccountRequest(BaseModel):
+    """Request to activate a pending account after invite redemption."""
+
+    token: str = Field(min_length=8)
+    username: str = Field(min_length=3, max_length=128)
+    password: str = Field(min_length=8)
+    name: str | None = Field(default=None, max_length=128)
+
+
+class ActivateAccountResponse(BaseModel):
+    """Result of successfully activating a pending account."""
+
+    message: str
+    username: str
 
 
 class ResetPasswordRequest(BaseModel):

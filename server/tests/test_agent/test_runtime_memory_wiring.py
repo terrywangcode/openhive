@@ -14,6 +14,7 @@ import pytest
 from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig, RateLimitConfig
 from hive.agent.runtime import HiveAgent
 from hive.agent.scope import AgentScope
+from hive.agent.tools.orchestration import ToolExecutionEnvelope
 
 
 def _make_config(tmp_path: Path) -> AgentConfig:
@@ -29,10 +30,19 @@ def _make_config(tmp_path: Path) -> AgentConfig:
     )
 
 
+def _empty_execute_result() -> MagicMock:
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = None
+    result.scalars.return_value.all.return_value = []
+    result.scalars.return_value.first.return_value = None
+    return result
+
+
 def _session_factory(session: AsyncMock) -> MagicMock:
     session.__aenter__ = AsyncMock(return_value=session)
     session.__aexit__ = AsyncMock(return_value=None)
     session.add = MagicMock()
+    session.execute = AsyncMock(return_value=_empty_execute_result())
     session.commit = AsyncMock()
     session.flush = AsyncMock()
     return MagicMock(return_value=session)
@@ -70,11 +80,17 @@ async def test_runtime_passes_memory_system_to_compact_if_needed(tmp_path):
         compact_kwargs.append({"memory_system": memory_system})
         return messages
 
-    mock_tools = AsyncMock()
+    mock_tools = MagicMock()
     mock_tools.schemas = MagicMock(return_value=[])
-    mock_tools.execute = AsyncMock(return_value=[{
-        "role": "tool", "tool_use_id": "tc_1", "content": "2 items"
-    }])
+    mock_tools.execute_envelopes = AsyncMock(
+        return_value=[
+            ToolExecutionEnvelope(
+                tool_use_id="tc_1",
+                tool_name="query_data",
+                content="2 items",
+            )
+        ]
+    )
 
     with patch("hive.agent.llm.create_provider", return_value=mock_llm):
         agent = HiveAgent(config)
@@ -116,7 +132,7 @@ async def test_runtime_refreshes_session_scratch_after_tool_round(tmp_path):
     mock_llm.context_window = 200_000
     mock_llm.count_tokens = MagicMock(return_value=10)
 
-    mock_tools = AsyncMock()
+    mock_tools = MagicMock()
     mock_tools.schemas = MagicMock(return_value=[])
     mock_tools.execute_envelopes = AsyncMock(return_value=[])
 

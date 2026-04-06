@@ -136,6 +136,7 @@ async def _bootstrap_admin(
             username=username,
             password_hash=hash_password(password),
             role="admin",
+            status="active",
             feishu_user_id=feishu_user_id or None,
         ))
         await session.commit()
@@ -267,7 +268,7 @@ async def _lifespan(app: FastAPI):
         app_id=settings.feishu_app_id,
         app_secret=settings.feishu_app_secret,
     )
-    auth = AuthChecker(session_factory)
+    auth = AuthChecker(session_factory, dashboard_base_url=settings.dashboard_base_url)
     gateway_bot = GatewayBot(
         pool=pool,
         auth=auth,

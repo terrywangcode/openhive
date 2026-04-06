@@ -28,9 +28,11 @@ def _make_plugin(pm_user_id: str | None = "alice", feishu_user_id: str | None = 
 
     binding_result = MagicMock()
     if feishu_user_id:
-        binding_result.first.return_value = (feishu_user_id,)
+        binding_mock = MagicMock()
+        binding_mock.feishu_user_id = feishu_user_id
+        binding_result.scalars.return_value.first.return_value = binding_mock
     else:
-        binding_result.first.return_value = None
+        binding_result.scalars.return_value.first.return_value = None
 
     session_mock.execute = AsyncMock(side_effect=[project_result, binding_result])
 
@@ -127,7 +129,9 @@ def _make_plugin_with_card():
     project_result.scalars.return_value.first.return_value = project_mock
 
     binding_result = MagicMock()
-    binding_result.first.return_value = ("ou_alice",)
+    binding_mock = MagicMock()
+    binding_mock.feishu_user_id = "ou_alice"
+    binding_result.scalars.return_value.first.return_value = binding_mock
 
     session_mock.execute = AsyncMock(side_effect=[project_result, binding_result])
     plugin = FeishuNotificationPlugin(feishu_client=feishu, session_factory=session_factory)

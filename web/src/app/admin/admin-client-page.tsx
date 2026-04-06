@@ -136,6 +136,7 @@ function UsersSection() {
               <tr>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Username</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Role</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Status</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Feishu ID</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Invited by</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Added</th>
@@ -148,6 +149,9 @@ function UsersSection() {
                   <td className="px-4 py-3 font-mono text-xs">{user.username}</td>
                   <td className="px-4 py-3">
                     <RoleBadge role={user.role} />
+                  </td>
+                  <td className="px-4 py-3">
+                    <UserStatusBadge status={user.status ?? "active"} />
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-gray-600">
                     {user.feishu_user_id ?? <span className="text-gray-400">--</span>}
@@ -198,6 +202,24 @@ function UsersSection() {
   );
 }
 
+function UserStatusBadge({ status }: { status: "pending_activation" | "active" | "disabled" }) {
+  const styles: Record<string, string> = {
+    pending_activation: "bg-amber-100 text-amber-800",
+    active: "bg-emerald-100 text-emerald-800",
+    disabled: "bg-slate-200 text-slate-700",
+  };
+  const labels: Record<string, string> = {
+    pending_activation: "Pending activation",
+    active: "Active",
+    disabled: "Disabled",
+  };
+  return (
+    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${styles[status] ?? styles.active}`}>
+      {labels[status] ?? status}
+    </span>
+  );
+}
+
 // ============================================================================
 // Invite Codes Section
 // ============================================================================
@@ -233,6 +255,10 @@ function InviteCodesSection() {
   return (
     <section>
       <h2 className="text-lg font-semibold text-gray-900 mb-4">Invite Codes</h2>
+      <p className="mb-4 text-sm text-gray-500">
+        Invite codes are for platform admission through GatewayBot. They are not the same as
+        project Keeper pairing codes.
+      </p>
 
       {/* Generate form */}
       <div className="flex gap-3 mb-6 p-4 bg-gray-50 rounded-lg border">

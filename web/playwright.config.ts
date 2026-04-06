@@ -21,9 +21,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `${NODE_BIN} node_modules/next/dist/bin/next dev --port 3000 --hostname 127.0.0.1`,
+    command: `npm run build && ${NODE_BIN} node_modules/next/dist/bin/next start --port 3000 --hostname 127.0.0.1`,
     port: 3000,
-    reuseExistingServer: !process.env.CI,
-    timeout: 30_000,
+    reuseExistingServer: false,
+    timeout: 120_000,
   },
 });
