@@ -1,0 +1,100 @@
+# OpenHive Architecture Guide
+
+This is the short, canonical architecture map for coding agents and human
+contributors. Use it before diving into implementation details.
+
+For deeper design rationale, read:
+
+- [`internal-docs/architecture.md`](../internal-docs/architecture.md)
+- [`internal-docs/module-specs.md`](../internal-docs/module-specs.md)
+- [`docs/project-layout.md`](project-layout.md)
+
+## System Shape
+
+OpenHive is a general-purpose business Agent platform with three main layers:
+
+- `server/` — the FastAPI backend, agent runtime, gateway, sandbox, and DB code
+- `web/` — the Next.js dashboard
+- `packages/shared/` — shared API contracts used by both backend and frontend
+
+The backend is the architectural center. Frontend changes must preserve the
+contracts defined in `packages/shared/`.
+
+## Non-Negotiable Invariants
+
+- `HiveAgent` is the only agent runtime. Keeper, Scout, and Queen are configured
+  instances, not separate runtime classes.
+- `ScopedDB` is the only path for scoped data access. Do not bypass scope
+  filtering with ad hoc session queries in upper layers.
+- `server/hive/` stays scenario-agnostic. Business-specific behavior belongs in
+  plugins or skills.
+- Gateway flows are LLM-free. The one exception is the sandbox dev-task relay in
+  `server/hive/gateway/dev_task_relay.py`, which proxies model access while
+  keeping real vendor secrets in gateway memory.
+- Agent lifecycle orchestration goes through the `AgentPool` abstraction. Treat
+  concrete pool implementations as composition-root details.
+- Shared contracts under `packages/shared/` must not depend on backend or
+  frontend application code.
+
+## Module Boundaries
+
+### Backend
+
+- `server/hive/agent/` — unified runtime, provider abstraction, prompt assembly,
+  memory, and tools
+- `server/hive/gateway/` — long-running control plane, routing, auth, webhook
+  handling, schedulers, and dashboard API
+- `server/hive/pool/` — agent lifecycle implementations behind `AgentPool`
+- `server/hive/db/` — models, migrations, scoped queries, and persistence
+- `server/hive/plugins/` — business-specific extensions injected into the
+  runtime
+- `server/hive/skills/` — shared skill execution engine
+- `server/hive/container/` and `server/hive/sandbox/` — sandbox and container
+  task execution surfaces
+
+### Frontend
+
+- `web/src/app/` — routes and page-level UI
+- `web/src/components/` — reusable client UI
+- `web/src/lib/api.ts` — typed API layer; components should not perform ad hoc
+  fetches
+
+### Shared Types
+
+- `packages/shared/api_types.py` — source of truth for the Python API schema
+- `packages/shared/api_types.ts` — generated TypeScript contract mirror
+
+## Dependency Rules
+
+- Higher-level modules may depend on lower-level modules, but lower-level
+  modules must not depend on application entrypoints.
+- `packages/shared/` must not import `server/`, `web/`, or `hive.*`.
+- Dashboard components must use the shared API layer and shared contracts rather
+  than duplicating schemas or making raw `fetch()` calls.
+- Gateway code must not directly import model SDKs or runtime provider modules,
+  except for the relay entrypoint noted above.
+- Files outside `server/hive/pool/` and `server/hive/main.py` should not import
+  concrete pool implementations such as `LocalAgentPool` or `ContainerAgentPool`.
+- Tool modules must use scope-bound `ScopedDB` for scoped data access; platform
+  exceptions must stay isolated to Queen-only tooling.
+- Plugin modules must not import SQLAlchemy statements or ORM models directly.
+  If a plugin needs data, move the query into `hive.db.queries` or fetch it
+  through scoped application services.
+- When backend API models change, the generated artifacts in `packages/shared/`
+  must be regenerated in the same change.
+
+## Architecture Review Checklist
+
+Before merging a structural change, verify:
+
+- the change preserves the `HiveAgent` single-runtime model
+- scoped data access still goes through `ScopedDB`
+- gateway code remains control-plane only
+- business-specific terms did not leak into generic runtime modules
+- shared contracts changed in a coordinated way across backend and frontend
+
+For a mechanical check of the current enforced rules, run:
+
+```bash
+python3 scripts/validate.py quick
+```

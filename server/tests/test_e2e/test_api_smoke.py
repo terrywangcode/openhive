@@ -5,7 +5,7 @@ These tests run against a *live* server and require:
   - Database: docker compose up -d postgres
 
 Run with:
-    cd server && python3.14 -m pytest tests/test_e2e/ -m integration -v
+    cd server && .venv/bin/python -m pytest tests/test_e2e/ -v --tb=short -m integration
 
 Skipped by default in CI (no running server).
 """
@@ -24,7 +24,7 @@ import pytest
 SERVER_URL = os.environ.get("SERVER_URL", "http://localhost:8080")
 
 # Generate a test token once:
-#   cd server && python3.14 -c "
+#   cd server && .venv/bin/python -c "
 #   import sys; sys.path.insert(0, '..')
 #   from hive.gateway.middleware import encode_session_token
 #   print(encode_session_token('ou_admin', 'admin', 'change-me-in-production'))

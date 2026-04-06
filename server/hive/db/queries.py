@@ -191,6 +191,19 @@ async def get_project_pm_binding(
     return project, binding
 
 
+async def get_project_pm_feishu_user_id(
+    session: AsyncSession,
+    *,
+    project_id: str,
+) -> str | None:
+    """Return the project-bound PM Feishu user ID, if one exists."""
+    _, binding = await get_project_pm_binding(session, project_id)
+    if binding is None or not binding.feishu_user_id:
+        return None
+    normalized = binding.feishu_user_id.strip()
+    return normalized or None
+
+
 async def get_invite_code(
     session: AsyncSession, code: str
 ) -> InviteCode | None:

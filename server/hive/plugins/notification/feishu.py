@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import structlog
-from sqlalchemy import select
 
-from hive.db.models import Project, ProjectPmBinding
+from hive.db.queries import get_project_pm_feishu_user_id
 from hive.plugins.base import NotificationPlugin
 
 logger = structlog.get_logger("hive.plugins.notification.feishu")
@@ -24,30 +23,9 @@ class FeishuNotificationPlugin(NotificationPlugin):
         self._session_factory = session_factory
 
     async def _get_pm_feishu_id(self, project_id: str) -> str | None:
-        """Look up the PM's Feishu user ID for *project_id*.
-
-        Goes through Project → project_pm_bindings.feishu_user_id.
-        """
+        """Look up the PM's Feishu user ID for *project_id*."""
         async with self._session_factory() as session:
-            result = await session.execute(
-                select(Project).where(Project.id == project_id)
-            )
-            project = result.scalars().first()
-
-        if project is None or not project.pm_user_id:
-            return None
-
-        async with self._session_factory() as session:
-            result = await session.execute(
-                select(ProjectPmBinding.feishu_user_id).where(
-                    ProjectPmBinding.project_id == project_id
-                )
-            )
-            row = result.first()
-
-        if row is None or not row[0]:
-            return None
-        return row[0]
+            return await get_project_pm_feishu_user_id(session, project_id=project_id)
 
     async def notify_pm(
         self,
