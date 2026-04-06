@@ -17,8 +17,14 @@ export interface ActivateAccountResponse {
 
 export interface AddUserRequest {
   username: string;
-  password: string;
+  password?: string | null;
   role?: "pm" | "admin";
+  activation_mode?: "pending_activation" | "active";
+}
+
+export interface AddUserResponse {
+  user: AuthorizedUser;
+  activation_url?: string | null;
 }
 
 export interface AgentPoolHealth {
@@ -85,6 +91,7 @@ export interface AuthorizedUser {
   name?: string | null;
   role: "pm" | "admin";
   status?: "pending_activation" | "active" | "disabled";
+  activation_expires_at?: string | null;
   feishu_user_id?: string | null;
   invited_by?: string | null;
   created_at: string;
@@ -434,6 +441,11 @@ export interface PromptTestRecord {
   total_count: number;
   status: "pending" | "approved" | "rejected";
   created_at: string;
+}
+
+export interface ReissueActivationResponse {
+  user: AuthorizedUser;
+  activation_url: string;
 }
 
 export interface RelayChatRequest {

@@ -9,6 +9,7 @@
 
 import type {
   AddUserRequest,
+  AddUserResponse,
   ActivateAccountRequest,
   ActivateAccountResponse,
   AgentRunDetail,
@@ -35,6 +36,7 @@ import type {
   ProjectDetail,
   PromptTestRecord,
   ResetPasswordRequest,
+  ReissueActivationResponse,
   ProjectSummary,
   ScoutInfo,
   TemplateInfo,
@@ -129,6 +131,19 @@ async function resolveE2eMock<T>(
     return { message: "ok" } as T;
   }
 
+  if (path === "/api/auth/activate" && method === "POST") {
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as { token?: string; username?: string }
+      : {};
+    if (body.token === "expired-token" || body.token === "invalid-token") {
+      return reject(410, "Activation link is invalid or has expired");
+    }
+    return {
+      message: "Account activated successfully",
+      username: body.username ?? "new-user",
+    } as T;
+  }
+
   if (path === "/api/projects") {
     return (method === "GET" ? mocks.mockProjects : mocks.mockProjects[0]) as T;
   }
@@ -170,7 +185,20 @@ async function resolveE2eMock<T>(
   }
 
   if (path === "/api/admin/users") {
-    return (method === "GET" ? mocks.mockAdminUsers : mocks.mockAdminUsers[0]) as T;
+    if (method === "GET") {
+      return mocks.mockAdminUsers as T;
+    }
+    return {
+      user: mocks.mockAdminUsers[1] ?? mocks.mockAdminUsers[0],
+      activation_url: "http://127.0.0.1:3000/activate?token=mock-admin-activation",
+    } as T;
+  }
+
+  if (path.match(/^\/api\/admin\/users\/[^/]+\/reissue-activation$/) && method === "POST") {
+    return {
+      user: mocks.mockAdminUsers[1] ?? mocks.mockAdminUsers[0],
+      activation_url: "http://127.0.0.1:3000/activate?token=mock-admin-reissue",
+    } as T;
   }
 
   if (path === "/api/admin/invite-codes") {
@@ -391,7 +419,7 @@ export const adminApi = {
   listUsers: (): Promise<AuthorizedUser[]> =>
     request("/api/admin/users"),
 
-  addUser: (data: AddUserRequest): Promise<AuthorizedUser> =>
+  addUser: (data: AddUserRequest): Promise<AddUserResponse> =>
     request("/api/admin/users", {
       method: "POST",
       body: JSON.stringify(data),
@@ -419,6 +447,11 @@ export const adminApi = {
     request(`/api/admin/users/${encodeURIComponent(username)}/reset-password`, {
       method: "POST",
       body: JSON.stringify(data),
+    }),
+
+  reissueActivation: (username: string): Promise<ReissueActivationResponse> =>
+    request(`/api/admin/users/${encodeURIComponent(username)}/reissue-activation`, {
+      method: "POST",
     }),
 };
 

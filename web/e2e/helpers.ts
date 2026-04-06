@@ -88,10 +88,19 @@ export async function mockApi(
     }
 
     if (path === "/api/auth/activate" && method === "POST") {
-      const raw = request.postData();
-      const body = raw
-        ? (JSON.parse(raw) as { token?: string; username?: string } | null)
-        : null;
+      let body: { token?: string; username?: string } | null = null;
+      try {
+        body = request.postDataJSON() as { token?: string; username?: string } | null;
+      } catch {
+        const raw = request.postData();
+        body = raw
+          ? (JSON.parse(raw) as { token?: string; username?: string } | null)
+          : null;
+      }
+      if (body?.token === "expired-token" || body?.token === "invalid-token") {
+        await fulfillJson({ detail: "Activation link is invalid or has expired" }, 410);
+        return;
+      }
       await fulfillJson({
         message: "Account activated successfully",
         username: body?.username ?? "new-user",
@@ -150,7 +159,22 @@ export async function mockApi(
     }
 
     if (path === "/api/admin/users") {
-      await fulfillJson(method === "GET" ? mockAdminUsers : mockAdminUsers[0]);
+      await fulfillJson(
+        method === "GET"
+          ? mockAdminUsers
+          : {
+              user: mockAdminUsers[0],
+              activation_url: "http://127.0.0.1:3000/activate?token=mock-admin-activation",
+            },
+      );
+      return;
+    }
+
+    if (path.match(/^\/api\/admin\/users\/[^/]+\/reissue-activation$/) && method === "POST") {
+      await fulfillJson({
+        user: mockAdminUsers[1],
+        activation_url: "http://127.0.0.1:3000/activate?token=mock-admin-reissue",
+      });
       return;
     }
 

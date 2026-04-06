@@ -2179,7 +2179,50 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthorizedUser"
+                  "$ref": "#/components/schemas/AddUserResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/users/{username}/reissue-activation": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Reissue User Activation",
+        "description": "Generate a fresh activation link for a pending user.",
+        "operationId": "reissue_user_activation_api_admin_users__username__reissue_activation_post",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReissueActivationResponse"
                 }
               }
             }
@@ -3208,10 +3251,20 @@
         "properties": {
           "username": {
             "type": "string",
+            "maxLength": 128,
+            "minLength": 3,
             "title": "Username"
           },
           "password": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 8
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Password"
           },
           "role": {
@@ -3222,15 +3275,47 @@
             ],
             "title": "Role",
             "default": "pm"
+          },
+          "activation_mode": {
+            "type": "string",
+            "enum": [
+              "pending_activation",
+              "active"
+            ],
+            "title": "Activation Mode",
+            "default": "pending_activation"
           }
         },
         "type": "object",
         "required": [
-          "username",
-          "password"
+          "username"
         ],
         "title": "AddUserRequest",
         "description": "Request to add an authorized user."
+      },
+      "AddUserResponse": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/AuthorizedUser"
+          },
+          "activation_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activation Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user"
+        ],
+        "title": "AddUserResponse",
+        "description": "Result of creating an authorized user from the admin UI."
       },
       "AgentPoolHealth": {
         "properties": {
@@ -3620,6 +3705,18 @@
             ],
             "title": "Status",
             "default": "active"
+          },
+          "activation_expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activation Expires At"
           },
           "feishu_user_id": {
             "anyOf": [
@@ -5635,6 +5732,24 @@
         ],
         "title": "PromptTestRecord",
         "description": "Shadow prompt A/B test result record."
+      },
+      "ReissueActivationResponse": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/AuthorizedUser"
+          },
+          "activation_url": {
+            "type": "string",
+            "title": "Activation Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user",
+          "activation_url"
+        ],
+        "title": "ReissueActivationResponse",
+        "description": "Result of reissuing a dashboard activation link."
       },
       "RelayChatRequest": {
         "properties": {
