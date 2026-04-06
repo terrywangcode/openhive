@@ -11,9 +11,9 @@ Three ways a user may be authorised (any one is sufficient):
 
 from __future__ import annotations
 
+import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-import secrets
 
 import structlog
 from sqlalchemy import select
@@ -100,7 +100,12 @@ class AuthChecker:
                 invite.used_by = feishu_user_id
                 invite.used_at = now
                 if user.status == "pending_activation":
-                    if not user.activation_token or user.activation_expires_at is None or user.activation_expires_at < now:
+                    activation_missing = (
+                        not user.activation_token
+                        or user.activation_expires_at is None
+                        or user.activation_expires_at < now
+                    )
+                    if activation_missing:
                         user.activation_token = secrets.token_urlsafe(24)
                         user.activation_expires_at = now.replace(microsecond=0) + timedelta(hours=24)
                 await session.commit()
