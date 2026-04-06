@@ -22,6 +22,7 @@ def _make_user(username: str = "ou_pm1", role: str = "pm"):
     u.name = None
     u.feishu_user_id = None
     u.role = role
+    u.status = "active"
     u.invited_by = None
     u.created_at = datetime(2026, 1, 1)
     return u

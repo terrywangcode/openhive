@@ -2407,6 +2407,48 @@
         }
       }
     },
+    "/api/auth/activate": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Activate Account",
+        "description": "Activate a pending account after invite-code redemption.",
+        "operationId": "activate_account_api_auth_activate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivateAccountResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/me": {
       "get": {
         "tags": [
@@ -3103,6 +3145,65 @@
   },
   "components": {
     "schemas": {
+      "ActivateAccountRequest": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 8,
+            "title": "Token"
+          },
+          "username": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 3,
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "title": "Password"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "username",
+          "password"
+        ],
+        "title": "ActivateAccountRequest",
+        "description": "Request to activate a pending account after invite redemption."
+      },
+      "ActivateAccountResponse": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message",
+          "username"
+        ],
+        "title": "ActivateAccountResponse",
+        "description": "Result of successfully activating a pending account."
+      },
       "AddUserRequest": {
         "properties": {
           "username": {
@@ -3509,6 +3610,16 @@
               "admin"
             ],
             "title": "Role"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_activation",
+              "active",
+              "disabled"
+            ],
+            "title": "Status",
+            "default": "active"
           },
           "feishu_user_id": {
             "anyOf": [

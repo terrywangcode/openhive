@@ -75,6 +75,9 @@ class GatewayBot:
 
         intent = self._detect_intent(text)
         if intent == "create_project":
+            if await self._is_pending_activation(sender):
+                await self._send_activation_reminder(msg)
+                return
             await self._start_create_flow(msg)
         elif intent == "list_projects":
             await self._list_projects(msg)
@@ -97,13 +100,23 @@ class GatewayBot:
             return False
 
         code = match.group(1)
-        success = await self.auth.redeem_invite_code(msg.sender_id, code)
-        if success:
+        result = await self.auth.redeem_invite_code(msg.sender_id, code)
+        if result is not None:
+            if result.status == "pending_activation" and result.activation_url:
+                await self.feishu.reply(
+                    msg,
+                    "Invite code verified successfully. Your platform access is ready.\n\n"
+                    "Next step:\n"
+                    f"- Activate your dashboard account: {result.activation_url}\n\n"
+                    "After activation, log in to the Dashboard to create and manage projects. "
+                    "Keeper pairing happens later on each project page.",
+                )
+                return True
             await self.feishu.reply(
                 msg,
-                "Invite code verified successfully! Welcome to Hive!\n\n"
-                "You can now:\n"
-                "- Reply with 'create project' to create your first project\n"
+                "Invite code verified successfully. Your account is already active.\n\n"
+                f"Go to the Dashboard: {result.dashboard_url}\n"
+                "- Reply with 'my projects' to see your current projects\n"
                 "- Reply with 'help' to see usage instructions",
             )
         else:
@@ -112,6 +125,23 @@ class GatewayBot:
                 "Invalid or expired invite code. Please contact the administrator for a new code.",
             )
         return True
+
+    async def _is_pending_activation(self, sender_id: str) -> bool:
+        """Return True when the sender still needs to finish dashboard activation."""
+        from hive.db import queries
+
+        async with self._session_factory() as session:
+            user = await queries.get_authorized_user(session, sender_id)
+        return bool(user and user.status == "pending_activation")
+
+    async def _send_activation_reminder(self, msg: InboundMessage) -> None:
+        """Nudge invite-redeemed users to finish dashboard activation first."""
+        await self.feishu.reply(
+            msg,
+            "Finish activating your Dashboard account before using platform setup commands.\n\n"
+            "If you redeemed an invite code recently, use the activation link from GatewayBot. "
+            "Once activated, log in to the Dashboard to create your first project.",
+        )
 
     # ------------------------------------------------------------------
     # Project creation flow (multi-turn)
@@ -275,11 +305,19 @@ class GatewayBot:
     async def _list_projects(self, msg: InboundMessage) -> None:
         from hive.db import queries
 
+        if await self._is_pending_activation(msg.sender_id):
+            await self._send_activation_reminder(msg)
+            return
+
         async with self._session_factory() as session:
             project = await queries.get_project_by_pm_user(session, msg.sender_id)
 
         if not project:
-            await self.feishu.reply(msg, "You don't have any projects yet. Reply 'create project' to get started.")
+            await self.feishu.reply(
+                msg,
+                "You don't have any projects yet.\n\n"
+                "Recommended next step: log in to the Dashboard and create your first project there.",
+            )
             return
 
         await self.feishu.reply(
@@ -287,23 +325,44 @@ class GatewayBot:
         )
 
     async def _send_help(self, msg: InboundMessage) -> None:
+        if await self._is_pending_activation(msg.sender_id):
+            await self.feishu.reply(
+                msg,
+                "OpenHive usage guide:\n\n"
+                "- GatewayBot: platform admission and navigation\n"
+                "- Dashboard: account activation, project setup, and management\n"
+                "- Keeper: project-level conversations after pairing\n"
+                "- Scout: group-level assistance in registered Feishu groups\n\n"
+                "Next step for you: finish Dashboard activation using the link from your invite confirmation.",
+            )
+            return
+
         await self.feishu.reply(
             msg,
-            "Hive Platform Usage Guide:\n\n"
-            "- 'create project' — Create a new monitoring project\n"
+            "OpenHive usage guide:\n\n"
+            "- Dashboard: create projects, manage channels and Scouts, and review runs\n"
+            "- GatewayBot: platform onboarding, navigation, and lightweight help\n"
+            "- Keeper: project-level PM bot after pairing\n"
+            "- Scout: group assistant inside registered Feishu groups\n\n"
+            "Useful commands here:\n"
             "- 'my projects' — View existing projects\n"
             "- 'help' — Show this help message\n\n"
-            "After creating a project, your Keeper will contact you privately.\n"
-            "All operations (create Scout, deploy Pipeline, etc.) are handled through Keeper.",
+            "Recommended setup path: activate your account, log in to the Dashboard, create a project, "
+            "then generate a Keeper pairing code from the project page.",
         )
 
     async def _send_default(self, msg: InboundMessage) -> None:
+        if await self._is_pending_activation(msg.sender_id):
+            await self._send_activation_reminder(msg)
+            return
+
         await self.feishu.reply(
             msg,
-            "I'm the Hive platform assistant. I can help you:\n"
-            "- Reply 'create project' to create a new project\n"
+            "I'm the OpenHive platform assistant.\n\n"
+            "I can help you:\n"
             "- Reply 'my projects' to view existing projects\n"
-            "- Reply 'help' to see usage instructions",
+            "- Reply 'help' to see usage instructions\n\n"
+            "For project setup and management, use the Dashboard after account activation.",
         )
 
     # ------------------------------------------------------------------

@@ -1,5 +1,6 @@
 """Tests for Dashboard auth API endpoints and session token utilities."""
 
+from datetime import UTC, datetime, timedelta
 import time
 from unittest.mock import AsyncMock, MagicMock
 
@@ -187,6 +188,9 @@ def _mock_db_user(username: str = "alice", password: str = "secret123", role: st
     user.username = username
     user.password_hash = hash_password(password)
     user.role = role
+    user.status = "active"
+    user.activation_token = None
+    user.activation_expires_at = None
     return user
 
 
@@ -254,6 +258,25 @@ def test_login_unknown_user():
     assert resp.status_code == 401
 
 
+def test_login_pending_activation_user_gets_403():
+    """Pending users must activate before standard login."""
+    session = AsyncMock()
+    db_user = _mock_db_user("alice", "secret123", "pm")
+    db_user.status = "pending_activation"
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = db_user
+    session.execute.return_value = mock_result
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_dashboard_secret] = lambda: "test-secret"
+
+    client = TestClient(app)
+    resp = client.post("/api/auth/login", json={"username": "alice", "password": "secret123"})
+    assert resp.status_code == 403
+
+
 # ---------------------------------------------------------------------------
 # /api/auth/password (change password)
 # ---------------------------------------------------------------------------
@@ -315,6 +338,108 @@ def test_change_password_too_short():
     resp = client.patch(
         "/api/auth/password",
         json={"current_password": "old_pass", "new_password": "short"},
+    )
+    assert resp.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# /api/auth/activate
+# ---------------------------------------------------------------------------
+
+def test_activate_account_success():
+    """Valid token activates the user and updates credentials."""
+    session = AsyncMock()
+    db_user = _mock_db_user("ou_temp", "placeholder", "pm")
+    db_user.status = "pending_activation"
+    db_user.activation_token = "token-123"
+    db_user.activation_expires_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0) + timedelta(hours=1)
+    db_user.id = 1
+
+    token_result = MagicMock()
+    token_result.scalar_one_or_none.return_value = db_user
+    dup_result = MagicMock()
+    dup_result.scalar_one_or_none.return_value = None
+    session.execute = AsyncMock(side_effect=[token_result, dup_result])
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/auth/activate",
+        json={
+            "token": "token-123",
+            "username": "alice",
+            "password": "new_password_123",
+            "name": "Alice",
+        },
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["username"] == "alice"
+    assert db_user.status == "active"
+    assert db_user.activation_token is None
+    assert verify_password("new_password_123", db_user.password_hash)
+
+
+def test_activate_account_rejects_duplicate_username():
+    """Activation must fail when the chosen username already exists."""
+    session = AsyncMock()
+    db_user = _mock_db_user("ou_temp", "placeholder", "pm")
+    db_user.status = "pending_activation"
+    db_user.activation_token = "token-123"
+    db_user.activation_expires_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0) + timedelta(hours=1)
+    db_user.id = 1
+
+    token_result = MagicMock()
+    token_result.scalar_one_or_none.return_value = db_user
+    dup_result = MagicMock()
+    dup_result.scalar_one_or_none.return_value = MagicMock()
+    session.execute = AsyncMock(side_effect=[token_result, dup_result])
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/auth/activate",
+        json={
+            "token": "token-123",
+            "username": "alice",
+            "password": "new_password_123",
+        },
+    )
+    assert resp.status_code == 409
+
+
+def test_activate_account_rejects_blank_username_after_trimming():
+    """Activation must reject usernames that become blank after trimming."""
+    session = AsyncMock()
+    db_user = _mock_db_user("ou_temp", "placeholder", "pm")
+    db_user.status = "pending_activation"
+    db_user.activation_token = "token-123"
+    db_user.activation_expires_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0) + timedelta(hours=1)
+    db_user.id = 1
+
+    token_result = MagicMock()
+    token_result.scalar_one_or_none.return_value = db_user
+    session.execute = AsyncMock(return_value=token_result)
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/auth/activate",
+        json={
+            "token": "token-123",
+            "username": "   ",
+            "password": "new_password_123",
+        },
     )
     assert resp.status_code == 422
 

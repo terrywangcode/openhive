@@ -14,6 +14,15 @@ def _make_bot(tmp_path):
     feishu = MagicMock()
     feishu.reply = AsyncMock()
     session_factory = MagicMock()
+    session = AsyncMock()
+    session.__aenter__.return_value = session
+    session.__aexit__.return_value = None
+    result = MagicMock()
+    scalars = MagicMock()
+    scalars.first.return_value = None
+    result.scalars.return_value = scalars
+    session.execute = AsyncMock(return_value=result)
+    session_factory.return_value = session
 
     bot = GatewayBot(
         pool=pool,
@@ -90,7 +99,7 @@ async def test_handle_help(tmp_path):
     await bot.handle(_msg("help"))
 
     call_text = feishu.reply.call_args[0][1]
-    assert "create project" in call_text.lower()
+    assert "dashboard" in call_text.lower()
 
 
 @pytest.mark.asyncio
@@ -104,20 +113,26 @@ async def test_handle_default_fallback(tmp_path):
 @pytest.mark.asyncio
 async def test_try_handle_invite_code_success(tmp_path):
     bot, feishu = _make_bot(tmp_path)
-    bot.auth.redeem_invite_code = AsyncMock(return_value=True)
+    bot.auth.redeem_invite_code = AsyncMock(
+        return_value=MagicMock(
+            status="pending_activation",
+            activation_url="http://localhost:3000/activate?token=abc",
+            dashboard_url="http://localhost:3000/login",
+        )
+    )
 
     msg = _msg("invite code ABC123")
     result = await bot.try_handle_invite_code(msg)
 
     assert result is True
     call_text = feishu.reply.call_args[0][1]
-    assert "verified" in call_text.lower()
+    assert "activate" in call_text.lower()
 
 
 @pytest.mark.asyncio
 async def test_try_handle_invite_code_invalid(tmp_path):
     bot, feishu = _make_bot(tmp_path)
-    bot.auth.redeem_invite_code = AsyncMock(return_value=False)
+    bot.auth.redeem_invite_code = AsyncMock(return_value=None)
 
     msg = _msg("invite code BADCODE")
     result = await bot.try_handle_invite_code(msg)
@@ -125,6 +140,17 @@ async def test_try_handle_invite_code_invalid(tmp_path):
     assert result is True
     call_text = feishu.reply.call_args[0][1]
     assert "invalid" in call_text.lower()
+
+
+@pytest.mark.asyncio
+async def test_pending_user_cannot_start_create_flow(tmp_path):
+    bot, feishu = _make_bot(tmp_path)
+    bot._is_pending_activation = AsyncMock(return_value=True)
+
+    await bot.handle(_msg("create project"))
+
+    call_text = feishu.reply.call_args[0][1]
+    assert "activate" in call_text.lower()
 
 
 @pytest.mark.asyncio

@@ -65,7 +65,9 @@ async def test_redeem_invite_code_success():
         q.get_invite_code = AsyncMock(return_value=invite)
         result = await auth.redeem_invite_code("ou_new_user", "CODE123")
 
-    assert result is True
+    assert result is not None
+    assert result.status == "pending_activation"
+    assert result.activation_url is not None
     assert invite.used_by == "ou_new_user"
     session.add.assert_called_once()
     session.commit.assert_called_once()
@@ -83,7 +85,7 @@ async def test_redeem_invite_code_already_used():
         q.get_invite_code = AsyncMock(return_value=invite)
         result = await auth.redeem_invite_code("ou_new_user", "CODE123")
 
-    assert result is False
+    assert result is None
 
 
 @pytest.mark.asyncio
@@ -100,7 +102,7 @@ async def test_redeem_invite_code_expired():
         q.get_invite_code = AsyncMock(return_value=invite)
         result = await auth.redeem_invite_code("ou_new_user", "CODE123")
 
-    assert result is False
+    assert result is None
 
 
 @pytest.mark.asyncio
@@ -112,4 +114,4 @@ async def test_redeem_invite_code_not_found():
         q.get_invite_code = AsyncMock(return_value=None)
         result = await auth.redeem_invite_code("ou_new_user", "INVALID")
 
-    assert result is False
+    assert result is None
