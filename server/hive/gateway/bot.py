@@ -108,6 +108,8 @@ class GatewayBot:
                     "Invite code verified successfully. Your platform access is ready.\n\n"
                     "Next step:\n"
                     f"- Activate your dashboard account: {result.activation_url}\n\n"
+                    "If you already have an OpenHive Dashboard account, open that link and choose "
+                    "the existing-account option instead of creating a duplicate account.\n\n"
                     "After activation, log in to the Dashboard to create and manage projects. "
                     "Keeper pairing happens later on each project page.",
                 )
@@ -140,7 +142,9 @@ class GatewayBot:
             msg,
             "Finish activating your Dashboard account before using platform setup commands.\n\n"
             "If you redeemed an invite code recently, use the activation link from GatewayBot. "
-            "Once activated, log in to the Dashboard to create your first project.",
+            "If you already have an OpenHive account, choose the existing-account option on the "
+            "activation page. Once identity setup is complete, log in to the Dashboard to create "
+            "your first project.",
         )
 
     # ------------------------------------------------------------------
@@ -333,7 +337,8 @@ class GatewayBot:
                 "- Dashboard: account activation, project setup, and management\n"
                 "- Keeper: project-level conversations after pairing\n"
                 "- Scout: group-level assistance in registered Feishu groups\n\n"
-                "Next step for you: finish Dashboard activation using the link from your invite confirmation.",
+                "Next step for you: finish Dashboard activation using the link from your invite confirmation. "
+                "If you already have a Dashboard account, choose the existing-account option there.",
             )
             return
 
@@ -348,7 +353,9 @@ class GatewayBot:
             "- 'my projects' — View existing projects\n"
             "- 'help' — Show this help message\n\n"
             "Recommended setup path: activate your account, log in to the Dashboard, create a project, "
-            "then generate a Keeper pairing code from the project page.",
+            "then generate a Keeper pairing code from the project page.\n\n"
+            "Already have a Dashboard account? Use the activation link to bind this admission to your "
+            "existing account instead of creating another one.",
         )
 
     async def _send_default(self, msg: InboundMessage) -> None:
@@ -362,7 +369,8 @@ class GatewayBot:
             "I can help you:\n"
             "- Reply 'my projects' to view existing projects\n"
             "- Reply 'help' to see usage instructions\n\n"
-            "For project setup and management, use the Dashboard after account activation.",
+            "For project setup and management, use the Dashboard after account activation. "
+            "If you already have an account, use the activation flow to bind this admission to it.",
         )
 
     # ------------------------------------------------------------------
