@@ -21,6 +21,23 @@ test.describe("Admin page", () => {
     await expect(page.getByText(/platform admission through GatewayBot/i)).toBeVisible({ timeout: 10000 });
   });
 
+  test("generated invite code shows the exact GatewayBot command", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/admin");
+    await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
+
+    await page.getByRole("button", { name: "Generate Code" }).click();
+
+    await expect(page.getByText("Send This Exact Message")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("invite code INV-ABC123")).toBeVisible({ timeout: 10000 });
+    await expect(
+      page.getByText(/paste it into a private chat with GatewayBot in Feishu exactly as shown/i),
+    ).toBeVisible({ timeout: 10000 });
+    await expect(
+      page.getByText(/Invite codes are for GatewayBot platform admission, not project pairing/i),
+    ).toBeVisible({ timeout: 10000 });
+  });
+
   test("shows user activation status in admin table", async ({ page }) => {
     await loginAs(page);
     await page.goto("/admin");

@@ -6,7 +6,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useE2eMocks } from "@/lib/e2e-mocks";
-import type { AddUserRequest, AuthorizedUser, ReissueActivationResponse } from "@/types/api";
+import type {
+  AddUserRequest,
+  AuthorizedUser,
+  InviteCodeInfo,
+  ReissueActivationResponse,
+} from "@/types/api";
 
 export default function AdminPage() {
   const { user, isLoading } = useAuth();
@@ -360,6 +365,8 @@ function InviteCodesSection() {
   const e2eMocks = useE2eMocks();
   const [expiresHours, setExpiresHours] = useState(72);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [createdCode, setCreatedCode] = useState<InviteCodeInfo | null>(null);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
 
   const codesQuery = useQuery({
     queryKey: ["admin", "invite-codes"],
@@ -372,23 +379,40 @@ function InviteCodesSection() {
 
   const createCode = useMutation({
     mutationFn: () => adminApi.createInviteCode({ expires_in_hours: expiresHours }),
-    onSuccess: () => {
+    onSuccess: (code) => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "invite-codes"] });
+      setCreatedCode(code);
+      setCopyState("idle");
       setCreateError(null);
     },
     onError: (err) => {
+      setCreatedCode(null);
+      setCopyState("idle");
       setCreateError(
         err instanceof ApiError ? err.message : "Failed to create invite code",
       );
     },
   });
 
+  const inviteCommand = createdCode ? `invite code ${createdCode.code}` : "";
+
+  const copyInviteCommand = async () => {
+    if (!inviteCommand) return;
+    try {
+      await navigator.clipboard.writeText(inviteCommand);
+      setCopyState("copied");
+    } catch {
+      setCopyState("error");
+    }
+  };
+
   return (
     <section>
       <h2 className="text-lg font-semibold text-gray-900 mb-4">Invite Codes</h2>
       <p className="mb-4 text-sm text-gray-500">
-        Invite codes are for platform admission through GatewayBot. They are not the same as
-        project Keeper pairing codes.
+        Invite codes are for platform admission through GatewayBot. Generate a code, then send the
+        full command to the user so they can paste it into a private chat with GatewayBot. They
+        are not the same as project Keeper pairing codes.
       </p>
 
       {/* Generate form */}
@@ -414,6 +438,53 @@ function InviteCodesSection() {
       {createError && (
         <div className="mb-4 px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">
           {createError}
+        </div>
+      )}
+
+      {createdCode && (
+        <div className="mb-6 rounded-md border border-blue-200 bg-blue-50/70 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-xs uppercase tracking-wide text-gray-500">Send This Exact Message</div>
+              <div className="mt-1 rounded-md bg-gray-900 px-3 py-2 font-mono text-xl font-semibold text-white">
+                {inviteCommand}
+              </div>
+              <div className="mt-2 text-sm text-gray-600">
+                Send it to the user and ask them to paste it into a private chat with GatewayBot in
+                Feishu exactly as shown.
+              </div>
+              <div className="mt-1 text-xs text-gray-500">
+                After GatewayBot verifies the invite code, the user receives an activation link to
+                finish Dashboard account setup.
+              </div>
+              <div className="mt-1 text-xs text-gray-500">
+                Do not send this to Keeper. Invite codes are for GatewayBot platform admission, not
+                project pairing.
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void copyInviteCommand()}
+              className={`inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
+                copyState === "copied"
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                  : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+              }`}
+            >
+              {copyState === "copied" ? "Copied" : "Copy Command"}
+            </button>
+          </div>
+          <div className="mt-3 text-sm text-gray-600">
+            {copyState === "copied" && "Invite command copied."}
+            {copyState === "error" && "Failed to copy. Please copy the full command manually."}
+          </div>
+          <div className="mt-3 text-xs uppercase tracking-wide text-gray-500">Raw One-Time Code</div>
+          <div className="mt-1 font-mono text-lg font-semibold tracking-widest text-gray-900">
+            {createdCode.code}
+          </div>
+          <div className="mt-2 text-sm text-gray-600">
+            Expires at {new Date(createdCode.expires_at).toLocaleString()}
+          </div>
         </div>
       )}
 
