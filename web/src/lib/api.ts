@@ -9,6 +9,8 @@
 
 import type {
   AddUserRequest,
+  ActivateAccountRequest,
+  ActivateAccountResponse,
   AgentRunDetail,
   AgentRunListItem,
   AuthorizedUser,
@@ -427,6 +429,12 @@ export const adminApi = {
 export const authApi = {
   login: (data: LoginRequest): Promise<{ message: string }> =>
     request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  activate: (data: ActivateAccountRequest): Promise<ActivateAccountResponse> =>
+    request("/api/auth/activate", {
       method: "POST",
       body: JSON.stringify(data),
     }),

@@ -87,6 +87,18 @@ export async function mockApi(
       return;
     }
 
+    if (path === "/api/auth/activate" && method === "POST") {
+      const raw = request.postData();
+      const body = raw
+        ? (JSON.parse(raw) as { token?: string; username?: string } | null)
+        : null;
+      await fulfillJson({
+        message: "Account activated successfully",
+        username: body?.username ?? "new-user",
+      });
+      return;
+    }
+
     if (path === "/api/auth/logout" && method === "POST") {
       await fulfillJson({ message: "ok" });
       return;

@@ -20,6 +20,13 @@ describe("proxy", () => {
     expect(response.headers.get("location")).toBeNull();
   });
 
+  it("allows unauthenticated users to visit /activate", () => {
+    const response = proxy(buildRequest("/activate?token=abc"));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+  });
+
   it("redirects unauthenticated users away from protected routes", () => {
     const response = proxy(buildRequest("/projects"));
 

@@ -4,9 +4,10 @@ export function proxy(request: NextRequest) {
   const token = request.cookies.get("session_token");
   const { pathname } = request.nextUrl;
   const isLoginPage = pathname === "/login";
+  const isActivationPage = pathname === "/activate";
 
-  // Keep the login page reachable without a session cookie.
-  if (!token && !isLoginPage) {
+  // Keep public onboarding pages reachable without a session cookie.
+  if (!token && !isLoginPage && !isActivationPage) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 

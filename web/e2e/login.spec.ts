@@ -21,6 +21,7 @@ test.describe("Login page", () => {
     await expect(page.getByLabel("Username")).toBeVisible();
     await expect(page.getByLabel("Password")).toBeVisible();
     await expect(page.getByRole("button", { name: "Login" })).toBeVisible();
+    await expect(page.getByText(/Redeemed an invite code in GatewayBot/i)).toBeVisible();
   });
 
   test("login with valid credentials redirects to /projects", async ({ page }) => {
@@ -64,5 +65,12 @@ test.describe("Login page", () => {
     await expect(page.getByText("Invalid username or password")).toBeVisible({
       timeout: 10000,
     });
+  });
+
+  test("shows activation success hint when redirected from activation flow", async ({ page }) => {
+    await mockApi(page, { authenticated: false });
+    await page.goto("/login?activated=1");
+
+    await expect(page.getByText("Account activated. Sign in with your new credentials.")).toBeVisible();
   });
 });

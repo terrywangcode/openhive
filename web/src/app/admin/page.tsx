@@ -13,12 +13,17 @@ function AdminE2ePage() {
 
       <section>
         <h2 className="text-lg font-semibold text-gray-900 mb-4">Authorized Users</h2>
+        <p className="mb-4 text-sm text-gray-500">
+          Platform users can appear as pending activation until they finish Dashboard setup after
+          GatewayBot invite admission.
+        </p>
         <div className="overflow-x-auto">
           <table className="w-full text-sm bg-white border rounded-lg overflow-hidden">
             <thead className="bg-gray-50 border-b">
               <tr>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Username</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Role</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Status</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Feishu ID</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Invited by</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Added</th>
@@ -28,6 +33,7 @@ function AdminE2ePage() {
               <tr>
                 <td className="px-4 py-3 font-mono text-xs">admin</td>
                 <td className="px-4 py-3">admin</td>
+                <td className="px-4 py-3">Active</td>
                 <td className="px-4 py-3 text-gray-400">--</td>
                 <td className="px-4 py-3 text-gray-400">--</td>
                 <td className="px-4 py-3 text-gray-500">1/1/2025</td>
@@ -35,6 +41,7 @@ function AdminE2ePage() {
               <tr>
                 <td className="px-4 py-3 font-mono text-xs">viewer</td>
                 <td className="px-4 py-3">pm</td>
+                <td className="px-4 py-3">Pending activation</td>
                 <td className="px-4 py-3 font-mono text-xs text-gray-600">ou_viewer1</td>
                 <td className="px-4 py-3 text-gray-600 font-mono text-xs">admin</td>
                 <td className="px-4 py-3 text-gray-500">3/1/2025</td>
@@ -46,6 +53,10 @@ function AdminE2ePage() {
 
       <section>
         <h2 className="text-lg font-semibold text-gray-900 mb-4">Invite Codes</h2>
+        <p className="mb-4 text-sm text-gray-500">
+          Invite codes are for platform admission through GatewayBot. They are not the same as
+          project Keeper pairing codes.
+        </p>
         <div className="overflow-x-auto">
           <table className="w-full text-sm bg-white border rounded-lg overflow-hidden">
             <thead className="bg-gray-50 border-b">
