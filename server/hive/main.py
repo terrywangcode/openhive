@@ -274,7 +274,6 @@ async def _lifespan(app: FastAPI):
         auth=auth,
         feishu=feishu_client,
         session_factory=session_factory,
-        workspace=workspace,
     )
 
     # Rate limiters

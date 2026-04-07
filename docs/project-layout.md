@@ -27,7 +27,7 @@ openhive/
 │   │   │   ├── password.py       # scrypt password hashing + verification
 │   │   │   ├── middleware.py     # Dashboard session token encode/decode + FastAPI dependency
 │   │   │   ├── router.py         # Message routing
-│   │   │   ├── bot.py            # GatewayBot (project creation, no LLM)
+│   │   │   ├── bot.py            # GatewayBot (admission + navigation, no LLM)
 │   │   │   ├── auth.py           # AuthChecker (whitelist + invite codes)
 │   │   │   ├── scheduler.py      # Config-driven cron scheduler
 │   │   │   ├── template_service.py  # load_templates / apply_template

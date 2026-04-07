@@ -153,11 +153,13 @@ Use the Dashboard first; it is the fastest way to verify the platform is working
 2. Click **New Project**
 3. Choose a template
 4. Enter the project name and keywords
-5. Create the project and confirm it appears in the project list
+5. Create the project and confirm you are redirected into the new project's setup flow
 
 Then open the project detail page and verify that:
 
 - the project summary loads
+- the recommended setup order is visible
+- the Keeper pairing section is visible
 - Sessions and Runs pages render
 - Settings page is accessible
 
@@ -170,7 +172,17 @@ If you want live message routing after the dashboard flow is working:
 1. Set the Feishu credentials in `.env`
 2. Restart the backend
 3. Open the project **Settings** page
-4. Add a Feishu channel and any Scouts you need
+4. Add at least one Feishu channel
+5. Designate one channel as the **Keeper channel**
+6. Return to the project page and generate a Keeper pairing command
+7. Send the full `pair ...` command to the project-specific Keeper bot in Feishu
+8. Add Scouts if you need group coverage
+
+Notes:
+
+- `GatewayBot` is for invite admission, activation reminders, and lightweight navigation
+- project creation, settings, and Keeper pairing are Dashboard-led flows
+- Scouts are optional; Keeper pairing is the critical first project handoff
 
 For webhook-based local development, expose the backend with a tunnel such as `ngrok`:
 
