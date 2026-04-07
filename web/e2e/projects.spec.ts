@@ -2,6 +2,20 @@ import { expect, test } from "@playwright/test";
 import { loginAs } from "./helpers";
 
 test.describe("Projects list", () => {
+  test("guides first-time users from the empty projects state", async ({ page }) => {
+    await loginAs(page, {
+      overrides: {
+        mockProjects: [],
+      },
+    });
+    await page.goto("/projects");
+
+    await expect(page.getByRole("heading", { name: "Create your first project" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Most teams start here/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Configure Feishu access")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Pair with Keeper")).toBeVisible({ timeout: 10000 });
+  });
+
   test("renders project cards with names", async ({ page }) => {
     await loginAs(page);
     await page.goto("/projects");
@@ -25,5 +39,19 @@ test.describe("Projects list", () => {
     await expect(page.getByText("Loading projects…")).not.toBeVisible({ timeout: 15000 });
 
     await expect(page.getByRole("button", { name: /New Project/i })).toBeVisible({ timeout: 10000 });
+  });
+
+  test("redirects into the project setup flow after creating a project", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/projects");
+    await expect(page.getByText("Loading projects…")).not.toBeVisible({ timeout: 15000 });
+
+    await page.getByRole("button", { name: /New Project/i }).click();
+    await page.getByLabel("Project Name").fill("Xiaomi Auto");
+    await page.getByRole("button", { name: "Create Project" }).click();
+
+    await expect(page).toHaveURL(/\/projects\/proj-001\?setup=created/);
+    await expect(page.getByRole("heading", { name: "Project created" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Recommended setup order" })).toBeVisible({ timeout: 10000 });
   });
 });

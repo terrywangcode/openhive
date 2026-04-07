@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { channelsApi, projectsApi } from "@/lib/api";
 import { AgentCard } from "@/components/agent-status";
@@ -12,6 +12,7 @@ import type { ChangeRecord, FeedbackRecord, KeeperPairingCodeInfo, ScoutInfo } f
 
 export default function ProjectDetailPage() {
   const params = useParams();
+  const searchParams = useSearchParams();
   const projectId = params.id as string;
   const e2eMocks = useE2eMocks();
   const [metricDays, setMetricDays] = useState(7);
@@ -57,6 +58,8 @@ export default function ProjectDetailPage() {
   const changes = e2eMocks ? e2eMocks.mockChanges : changesQuery.data;
   const feedback = e2eMocks ? e2eMocks.mockFeedback : feedbackQuery.data;
   const channels = e2eMocks ? [] : channelsQuery.data;
+  const isNewlyCreated = searchParams.get("setup") === "created";
+  const hasChannels = Boolean(channels && channels.length > 0);
 
   const createPairingCode = useMutation({
     mutationFn: () => projectsApi.createKeeperPairingCode(projectId),
@@ -153,7 +156,17 @@ export default function ProjectDetailPage() {
         </div>
       </div>
 
-      {channels && channels.length === 0 && (
+      {isNewlyCreated && (
+        <ProjectCreatedNotice projectId={projectId} />
+      )}
+
+      <ProjectSetupChecklist
+        projectId={projectId}
+        hasChannels={hasChannels}
+        pairingReady={Boolean(pairingCode)}
+      />
+
+      {!hasChannels && (
         <ChannelSetupBanner projectId={projectId} />
       )}
 
@@ -334,16 +347,143 @@ export default function ProjectDetailPage() {
 
 function ChannelSetupBanner({ projectId }: { projectId: string }) {
   return (
-    <div className="flex items-center justify-between gap-4 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-800">
+    <div className="flex items-center justify-between gap-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
       <span>
-        <strong>飞书 Bot 未配置</strong> — 配置 App ID 和 App Secret 后，Keeper 和 Scout 才能通过飞书接收消息。
+        <strong>Feishu bot access is not configured yet.</strong> Add the project&apos;s App ID and App Secret before Keeper and Scouts can receive Feishu messages.
       </span>
       <Link
         href={`/projects/${projectId}/settings`}
-        className="shrink-0 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium rounded-md transition-colors"
+        className="shrink-0 rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-amber-700"
       >
-        立即配置
+        Open Feishu Settings
       </Link>
+    </div>
+  );
+}
+
+function ProjectCreatedNotice({ projectId }: { projectId: string }) {
+  return (
+    <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-semibold text-emerald-900">Project created</h2>
+          <p className="mt-1 text-sm text-emerald-800">
+            Next, complete the setup below so this project can receive Feishu traffic
+            and you can start talking to Keeper.
+          </p>
+        </div>
+        <Link
+          href={`/projects/${projectId}/settings`}
+          className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-800"
+        >
+          Configure Feishu Settings
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+function ProjectSetupChecklist({
+  projectId,
+  hasChannels,
+  pairingReady,
+}: {
+  projectId: string;
+  hasChannels: boolean;
+  pairingReady: boolean;
+}) {
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-semibold text-gray-900">Recommended setup order</h2>
+          <p className="mt-1 text-sm text-gray-600">
+            Set up the project in this order: connect Feishu first, then channels,
+            then pair yourself with Keeper.
+          </p>
+        </div>
+        <Link
+          href={`/projects/${projectId}/settings`}
+          className="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+        >
+          Open Settings
+        </Link>
+      </div>
+
+      <div className="mt-5 grid gap-4 md:grid-cols-3">
+        <SetupStepCard
+          step="1"
+          title="Configure Feishu settings"
+          description="Add the App ID and App Secret for this project's Feishu bot connection."
+          actionLabel="Open Feishu Settings"
+          href={`/projects/${projectId}/settings`}
+          tone={hasChannels ? "complete" : "active"}
+        />
+        <SetupStepCard
+          step="2"
+          title="Connect at least one channel"
+          description="Register the groups or channels where Keeper and Scouts should receive traffic."
+          actionLabel="Manage Channels"
+          href={`/projects/${projectId}/settings`}
+          tone={hasChannels ? "complete" : "active"}
+          statusText={hasChannels ? "Channels connected" : "Required before Scout activity"}
+        />
+        <SetupStepCard
+          step="3"
+          title="Pair with Keeper"
+          description="Generate a one-time `pair ...` command below and send it to the project-specific Keeper bot."
+          tone={pairingReady ? "complete" : (hasChannels ? "active" : "upcoming")}
+          statusText={pairingReady ? "Pairing command ready" : "Generate a pairing code below"}
+        />
+      </div>
+    </section>
+  );
+}
+
+function SetupStepCard({
+  step,
+  title,
+  description,
+  href,
+  actionLabel,
+  tone,
+  statusText,
+}: {
+  step: string;
+  title: string;
+  description: string;
+  href?: string;
+  actionLabel?: string;
+  tone: "active" | "complete" | "upcoming";
+  statusText?: string;
+}) {
+  const tones = {
+    active: "border-blue-200 bg-blue-50",
+    complete: "border-emerald-200 bg-emerald-50",
+    upcoming: "border-slate-200 bg-slate-50",
+  };
+  const badgeTones = {
+    active: "bg-blue-600 text-white",
+    complete: "bg-emerald-600 text-white",
+    upcoming: "bg-slate-700 text-white",
+  };
+
+  return (
+    <div className={`rounded-xl border p-4 ${tones[tone]}`}>
+      <div className={`inline-flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold ${badgeTones[tone]}`}>
+        {step}
+      </div>
+      <h3 className="mt-4 text-sm font-semibold text-gray-900">{title}</h3>
+      <p className="mt-2 text-sm leading-6 text-gray-600">{description}</p>
+      {statusText && <p className="mt-3 text-xs font-medium uppercase tracking-wide text-gray-500">{statusText}</p>}
+      {href && actionLabel && (
+        <Link
+          href={href}
+          className="mt-4 inline-flex rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+        >
+          {actionLabel}
+        </Link>
+      )}
     </div>
   );
 }
