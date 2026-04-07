@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, authApi } from "@/lib/api";
 
 type ActivationMode = "new_account" | "existing_account";
+type ActivationState = "checking" | "pending_activation" | "already_activated" | "invalid_or_expired";
 
 export default function ActivateClientPage({
   initialToken,
@@ -14,12 +15,32 @@ export default function ActivateClientPage({
   const router = useRouter();
   const [mode, setMode] = useState<ActivationMode>("new_account");
   const [token, setToken] = useState(initialToken);
+  const [activationState, setActivationState] = useState<ActivationState>("checking");
+  const [statusMessage, setStatusMessage] = useState("");
   const [username, setUsername] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    void (async () => {
+      if (!initialToken.trim()) {
+        setActivationState("invalid_or_expired");
+        setStatusMessage("Activation link is invalid or has expired.");
+        return;
+      }
+      try {
+        const result = await authApi.activationStatus(initialToken.trim());
+        setActivationState(result.status);
+        setStatusMessage(result.message);
+      } catch {
+        setActivationState("invalid_or_expired");
+        setStatusMessage("Activation link is invalid or has expired.");
+      }
+    })();
+  }, [initialToken]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -75,6 +96,40 @@ export default function ActivateClientPage({
     } finally {
       setLoading(false);
     }
+  }
+
+  if (activationState === "checking") {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+        <div className="w-full max-w-md rounded-lg border border-gray-200 bg-white p-8 text-center shadow-sm">
+          <h1 className="text-2xl font-bold text-gray-900">Checking activation link...</h1>
+          <p className="mt-3 text-sm text-gray-500">Please wait while we verify your invite admission.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (activationState === "already_activated") {
+    return (
+      <ActivationStateCard
+        title="Activation already completed"
+        description={statusMessage || "This activation link has already been used."}
+        ctaLabel="Go to Login"
+        onClick={() => router.push("/login")}
+      />
+    );
+  }
+
+  if (activationState === "invalid_or_expired") {
+    return (
+      <ActivationStateCard
+        title="Activation link unavailable"
+        description={statusMessage || "Activation link is invalid or has expired."}
+        secondaryText="Please request a new invite or ask an admin to reissue your activation link."
+        ctaLabel="Go to Login"
+        onClick={() => router.push("/login")}
+      />
+    );
   }
 
   return (
@@ -223,6 +278,37 @@ export default function ActivateClientPage({
               : (mode === "new_account" ? "Activate Account" : "Bind Existing Account")}
           </button>
         </form>
+      </div>
+    </div>
+  );
+}
+
+function ActivationStateCard({
+  title,
+  description,
+  secondaryText,
+  ctaLabel,
+  onClick,
+}: {
+  title: string;
+  description: string;
+  secondaryText?: string;
+  ctaLabel: string;
+  onClick: () => void;
+}) {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+      <div className="w-full max-w-md rounded-lg border border-gray-200 bg-white p-8 text-center shadow-sm">
+        <h1 className="text-2xl font-bold text-gray-900">{title}</h1>
+        <p className="mt-3 text-sm text-gray-600">{description}</p>
+        {secondaryText && <p className="mt-2 text-sm text-gray-500">{secondaryText}</p>}
+        <button
+          type="button"
+          onClick={onClick}
+          className="mt-6 w-full rounded-md bg-blue-600 px-4 py-2.5 font-medium text-white transition-colors hover:bg-blue-700"
+        >
+          {ctaLabel}
+        </button>
       </div>
     </div>
   );

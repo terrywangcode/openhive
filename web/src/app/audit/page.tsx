@@ -57,7 +57,10 @@ export default function AuditPage() {
   const handleFilterChange = () => setPage(1);
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div
+      data-testid="audit-page-container"
+      className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8"
+    >
       <h1 className="text-2xl font-bold text-gray-900 mb-6">Audit Log</h1>
 
       {/* Filters */}
