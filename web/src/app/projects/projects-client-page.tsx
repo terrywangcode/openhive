@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { ApiError, platformApi, projectsApi, templatesApi } from "@/lib/api";
 import { ProjectCard } from "@/components/project-card";
 import { useE2eMocks } from "@/lib/e2e-mocks";
@@ -72,18 +73,45 @@ export default function ProjectsPage() {
       </div>
 
       {projects.length === 0 ? (
-        <div className="text-center py-20 bg-white border rounded-lg">
-          <div className="text-4xl mb-4">🐝</div>
-          <h2 className="text-xl font-semibold text-gray-700 mb-2">No projects yet</h2>
-          <p className="text-gray-500 mb-6">
-            Create your first project to get started.
-          </p>
-          <button
-            onClick={() => setShowModal(true)}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md transition-colors"
-          >
-            + New Project
-          </button>
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm sm:p-10">
+          <div className="mx-auto max-w-3xl text-center">
+            <div className="mb-4 text-4xl">🐝</div>
+            <h2 className="text-2xl font-semibold text-gray-900">Create your first project</h2>
+            <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-gray-600">
+              Your dashboard account is ready. Most teams start here: create a project,
+              connect its Feishu app settings, then pair with the project&apos;s Keeper bot.
+            </p>
+          </div>
+
+          <div className="mt-8 grid gap-4 md:grid-cols-3">
+            <OnboardingStep
+              step="1"
+              title="Name the project"
+              description="Create the workspace that Keeper, Scouts, runs, and audit history will belong to."
+            />
+            <OnboardingStep
+              step="2"
+              title="Configure Feishu access"
+              description="Add the project's Feishu App ID and App Secret so bots can receive messages."
+            />
+            <OnboardingStep
+              step="3"
+              title="Pair with Keeper"
+              description="Generate a one-time `pair ...` command and send it to the project-specific Keeper bot."
+            />
+          </div>
+
+          <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+            <button
+              onClick={() => setShowModal(true)}
+              className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+            >
+              + New Project
+            </button>
+            <p className="text-center text-xs text-gray-500">
+              You will land on the new project&apos;s setup page right after creation.
+            </p>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -94,6 +122,28 @@ export default function ProjectsPage() {
       )}
 
       {showModal && <NewProjectModal onClose={() => setShowModal(false)} />}
+    </div>
+  );
+}
+
+function OnboardingStep({
+  step,
+  title,
+  description,
+}: {
+  step: string;
+  title: string;
+  description: string;
+}) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-left">
+      <div className="flex items-center gap-3">
+        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-sm font-semibold text-white">
+          {step}
+        </div>
+        <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
+      </div>
+      <p className="mt-3 text-sm leading-6 text-gray-600">{description}</p>
     </div>
   );
 }
@@ -135,6 +185,7 @@ function PlatformStatusWidget({ health }: { health: PlatformHealth }) {
 // ============================================================================
 
 function NewProjectModal({ onClose }: { onClose: () => void }) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const [projectName, setProjectName] = useState("");
   const [keywordsRaw, setKeywordsRaw] = useState("");
@@ -156,9 +207,10 @@ function NewProjectModal({ onClose }: { onClose: () => void }) {
           .filter(Boolean),
         template_name: templateName,
       }),
-    onSuccess: () => {
+    onSuccess: (project) => {
       void queryClient.invalidateQueries({ queryKey: ["projects"] });
       onClose();
+      router.push(`/projects/${project.project_id}?setup=created`);
     },
     onError: (err) => {
       setFormError(
@@ -187,10 +239,11 @@ function NewProjectModal({ onClose }: { onClose: () => void }) {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="project-template" className="block text-sm font-medium text-gray-700 mb-1">
               Template
             </label>
             <select
+              id="project-template"
               value={templateName ?? ""}
               onChange={(e) => setTemplateName(e.target.value || null)}
               className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white"
@@ -204,10 +257,11 @@ function NewProjectModal({ onClose }: { onClose: () => void }) {
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="project-name" className="block text-sm font-medium text-gray-700 mb-1">
               Project Name <span className="text-red-500">*</span>
             </label>
             <input
+              id="project-name"
               type="text"
               value={projectName}
               onChange={(e) => setProjectName(e.target.value)}
@@ -218,11 +272,12 @@ function NewProjectModal({ onClose }: { onClose: () => void }) {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="project-keywords" className="block text-sm font-medium text-gray-700 mb-1">
               Keywords
               <span className="ml-1 text-xs text-gray-400">(comma-separated, optional)</span>
             </label>
             <input
+              id="project-keywords"
               type="text"
               value={keywordsRaw}
               onChange={(e) => setKeywordsRaw(e.target.value)}

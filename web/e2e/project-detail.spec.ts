@@ -38,4 +38,17 @@ test.describe("Project detail page", () => {
       timeout: 10000,
     });
   });
+
+  test("shows the recommended project setup order in English", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/projects/proj-001");
+    await expect(page.getByText("Loading project…")).not.toBeVisible({ timeout: 15000 });
+
+    await expect(page.getByRole("heading", { name: "Recommended setup order" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Set up the project in this order/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Configure Feishu settings")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Connect at least one channel")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Feishu bot access is not configured yet.")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("link", { name: "Open Feishu Settings" }).first()).toBeVisible({ timeout: 10000 });
+  });
 });

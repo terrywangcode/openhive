@@ -30,9 +30,12 @@ import {
  */
 export async function mockApi(
   page: Page,
-  options: { authenticated?: boolean } = {},
+  options: {
+    authenticated?: boolean;
+    overrides?: Partial<E2eMocks>;
+  } = {},
 ) {
-  const { authenticated = true } = options;
+  const { authenticated = true, overrides } = options;
   const mockPayload: E2eMocks = {
     authenticated,
     mockUser,
@@ -45,6 +48,7 @@ export async function mockApi(
     mockInviteCodes,
     mockAuditEntries,
     mockTemplates,
+    ...overrides,
   };
 
   await page.context().addInitScript(
@@ -73,7 +77,7 @@ export async function mockApi(
         await fulfillJson({ detail: "Not authenticated" }, 401);
         return;
       }
-      await fulfillJson(mockUser);
+      await fulfillJson(mockPayload.mockUser);
       return;
     }
 
@@ -139,37 +143,37 @@ export async function mockApi(
     }
 
     if (path === "/api/projects" && method === "GET") {
-      await fulfillJson(mockProjects);
+      await fulfillJson(mockPayload.mockProjects);
       return;
     }
 
     if (path === "/api/projects" && method === "POST") {
-      await fulfillJson(mockProjects[0], 201);
+      await fulfillJson(mockPayload.mockProjects[0] ?? mockProjects[0], 201);
       return;
     }
 
-    if (path === `/api/projects/${mockProjectDetail.project_id}`) {
-      await fulfillJson(mockProjectDetail);
+    if (path === `/api/projects/${mockPayload.mockProjectDetail.project_id}`) {
+      await fulfillJson(mockPayload.mockProjectDetail);
       return;
     }
 
     if (path.endsWith("/metrics")) {
-      await fulfillJson(mockMetrics);
+      await fulfillJson(mockPayload.mockMetrics);
       return;
     }
 
     if (path.endsWith("/changes")) {
-      await fulfillJson(mockChanges);
+      await fulfillJson(mockPayload.mockChanges);
       return;
     }
 
     if (path.endsWith("/feedback")) {
-      await fulfillJson(mockFeedback);
+      await fulfillJson(mockPayload.mockFeedback);
       return;
     }
 
     if (path.endsWith("/scouts")) {
-      await fulfillJson(mockProjectDetail.scouts);
+      await fulfillJson(mockPayload.mockProjectDetail.scouts);
       return;
     }
 
@@ -186,9 +190,9 @@ export async function mockApi(
     if (path === "/api/admin/users") {
       await fulfillJson(
         method === "GET"
-          ? mockAdminUsers
+          ? mockPayload.mockAdminUsers
           : {
-              user: mockAdminUsers[0],
+              user: mockPayload.mockAdminUsers[0],
               activation_url: "http://127.0.0.1:3000/activate?token=mock-admin-activation",
             },
       );
@@ -197,24 +201,26 @@ export async function mockApi(
 
     if (path.match(/^\/api\/admin\/users\/[^/]+\/reissue-activation$/) && method === "POST") {
       await fulfillJson({
-        user: mockAdminUsers[1],
+        user: mockPayload.mockAdminUsers[1] ?? mockPayload.mockAdminUsers[0],
         activation_url: "http://127.0.0.1:3000/activate?token=mock-admin-reissue",
       });
       return;
     }
 
     if (path === "/api/admin/invite-codes") {
-      await fulfillJson(method === "GET" ? mockInviteCodes : mockInviteCodes[0]);
+      await fulfillJson(
+        method === "GET" ? mockPayload.mockInviteCodes : mockPayload.mockInviteCodes[0]
+      );
       return;
     }
 
     if (path === "/api/audit") {
-      await fulfillJson(mockAuditEntries);
+      await fulfillJson(mockPayload.mockAuditEntries);
       return;
     }
 
     if (path === "/api/templates") {
-      await fulfillJson(mockTemplates);
+      await fulfillJson(mockPayload.mockTemplates);
       return;
     }
 
@@ -231,7 +237,13 @@ export async function mockApi(
  * 1. Setting the session_token cookie (bypasses Next.js proxy redirect)
  * 2. Setting up all API mocks
  */
-export async function loginAs(page: Page) {
+export async function loginAs(
+  page: Page,
+  options: {
+    authenticated?: boolean;
+    overrides?: Partial<E2eMocks>;
+  } = {},
+) {
   // Set cookie so Next.js proxy allows access to protected routes
   await page.context().addCookies([
     {
@@ -240,5 +252,5 @@ export async function loginAs(page: Page) {
       url: "http://127.0.0.1:3000",
     },
   ]);
-  await mockApi(page, { authenticated: true });
+  await mockApi(page, { authenticated: true, ...options });
 }
