@@ -1,25 +1,29 @@
 import { expect, test } from "@playwright/test";
-import { mockApi } from "./helpers";
+import { loginAs } from "./helpers";
 import { mockAuditEntries } from "./fixtures";
 
 test.describe("Audit log page", () => {
-  test("renders audit entries", async ({ page }) => {
-    await mockApi(page);
+  test("uses the full dashboard content width", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/audit");
 
-    // Also intercept any audit-specific endpoints
-    await page.route("**/api/audit*", (route) => {
-      return route.fulfill({ status: 200, json: mockAuditEntries });
+    const container = page.getByTestId("audit-page-container");
+    await expect(container).toBeVisible({ timeout: 10000 });
+
+    const box = await container.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box?.width ?? 0).toBeGreaterThan(1100);
+  });
+
+  test("renders audit entries", async ({ page }) => {
+    await loginAs(page, {
+      overrides: {
+        mockAuditEntries,
+      },
     });
 
     await page.goto("/audit");
-
-    // Should show audit log entries or a "no entries" state
-    // The page may redirect to login or show entries depending on auth
-    const hasEntries = await page.getByText(/project\.created|scout\.created/i).first().isVisible({ timeout: 5000 }).catch(() => false);
-    const hasAuditHeading = await page.getByText(/audit/i).first().isVisible({ timeout: 3000 }).catch(() => false);
-    const isOnLoginPage = page.url().includes("/login");
-
-    // Either we see audit data, the audit page heading, or were redirected to login
-    expect(hasEntries || hasAuditHeading || isOnLoginPage).toBeTruthy();
+    await expect(page.getByRole("heading", { name: "Audit Log" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Select a project to view its audit log.")).toBeVisible({ timeout: 10000 });
   });
 });
