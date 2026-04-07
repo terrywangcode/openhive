@@ -14,6 +14,7 @@ import type { E2eMocks } from "@/lib/e2e-mocks";
 import {
   mockAdminUsers,
   mockAuditEntries,
+  mockChannels,
   mockChanges,
   mockFeedback,
   mockInviteCodes,
@@ -49,6 +50,7 @@ export async function mockApi(
     mockAuditEntries,
     mockTemplates,
     ...overrides,
+    mockChannels: overrides?.mockChannels ?? mockChannels,
   };
 
   await page.context().addInitScript(
@@ -178,7 +180,7 @@ export async function mockApi(
     }
 
     if (path.endsWith("/channels")) {
-      await fulfillJson([]);
+      await fulfillJson(mockPayload.mockChannels);
       return;
     }
 

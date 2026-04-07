@@ -170,7 +170,7 @@ export default function ProjectDetailPage() {
         <ChannelSetupBanner projectId={projectId} />
       )}
 
-      <section className="rounded-lg border border-blue-200 bg-blue-50/70 p-5">
+      <section id="keeper-pairing" className="rounded-lg border border-blue-200 bg-blue-50/70 p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-gray-900">Keeper Pairing</h2>

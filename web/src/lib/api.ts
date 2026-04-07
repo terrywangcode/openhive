@@ -187,7 +187,7 @@ async function resolveE2eMock<T>(
   }
 
   if (path.endsWith("/channels")) {
-    return [] as T;
+    return mocks.mockChannels as T;
   }
 
   if (path.endsWith("/prompt-tests")) {
