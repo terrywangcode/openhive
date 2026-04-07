@@ -354,6 +354,10 @@ function UsersSection() {
                         </button>
                       )}
                     </div>
+                    <p className="mt-2 max-w-xs text-[11px] text-gray-500">
+                      Use Feishu binding only as an admin override. Normal onboarding should go
+                      through Dashboard activation and existing-account binding first.
+                    </p>
                   </td>
                 </tr>
               ))}
@@ -675,6 +679,11 @@ function FeishuBindingModal({
           Update the Feishu user ID for{" "}
           <span className="font-mono font-medium">{user.username}</span>.
         </p>
+        <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          Use this only as an admin override when the normal activation flow cannot complete the
+          binding. Preferred default: let the user finish activation and use the existing-account
+          option when appropriate.
+        </div>
 
         {success && (
           <div className="mb-4 px-3 py-2 bg-green-50 text-green-700 text-sm rounded border border-green-200">
@@ -697,7 +706,8 @@ function FeishuBindingModal({
             className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           <p className="text-xs text-gray-500">
-            Leave empty to clear the binding.
+            Leave empty to clear the binding. Manual binding changes the external Feishu identity
+            linked to this platform account, but it does not replace the normal activation flow.
           </p>
           <div className="flex gap-3 pt-1">
             <button

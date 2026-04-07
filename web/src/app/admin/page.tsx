@@ -35,6 +35,7 @@ function AdminE2ePage() {
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Feishu ID</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Invited by</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Added</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -46,6 +47,7 @@ function AdminE2ePage() {
                 <td className="px-4 py-3 text-gray-400">--</td>
                 <td className="px-4 py-3 text-gray-400">--</td>
                 <td className="px-4 py-3 text-gray-500">1/1/2025</td>
+                <td className="px-4 py-3 text-gray-400">--</td>
               </tr>
               <tr>
                 <td className="px-4 py-3 font-mono text-xs">viewer</td>
@@ -55,6 +57,23 @@ function AdminE2ePage() {
                 <td className="px-4 py-3 font-mono text-xs text-gray-600">ou_viewer1</td>
                 <td className="px-4 py-3 text-gray-600 font-mono text-xs">admin</td>
                 <td className="px-4 py-3 text-gray-500">3/1/2025</td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-wrap gap-3">
+                    <button className="text-xs text-blue-600 hover:text-blue-800 hover:underline">
+                      Edit Feishu ID
+                    </button>
+                    <button className="text-xs text-amber-600 hover:text-amber-800 hover:underline">
+                      Reset Password
+                    </button>
+                    <button className="text-xs text-emerald-700 hover:text-emerald-900 hover:underline">
+                      Reissue Activation
+                    </button>
+                  </div>
+                  <p className="mt-2 max-w-xs text-[11px] text-gray-500">
+                    Use Feishu binding only as an admin override. Normal onboarding should go
+                    through Dashboard activation and existing-account binding first.
+                  </p>
+                </td>
               </tr>
             </tbody>
           </table>
