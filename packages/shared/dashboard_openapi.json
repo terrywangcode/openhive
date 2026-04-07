@@ -2450,6 +2450,50 @@
         }
       }
     },
+    "/api/auth/activate/status": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Get Activation Status",
+        "description": "Return the current status of an activation token before rendering the form.",
+        "operationId": "get_activation_status_api_auth_activate_status_get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivationStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/activate": {
       "post": {
         "tags": [
@@ -3288,6 +3332,41 @@
         ],
         "title": "ActivateAccountResponse",
         "description": "Result of successfully activating a pending account."
+      },
+      "ActivationStatusResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_activation",
+              "already_activated",
+              "invalid_or_expired"
+            ],
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "ActivationStatusResponse",
+        "description": "Status of an activation token before showing the activation form."
       },
       "AddUserRequest": {
         "properties": {
