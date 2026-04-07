@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type {
   AuthorizedUser,
+  ChannelInfo,
   ChangeRecord,
   CurrentUser,
   FeedbackRecord,
@@ -21,6 +22,7 @@ export type E2eMocks = {
   mockMetrics: MetricsData;
   mockChanges: ChangeRecord[];
   mockFeedback: FeedbackRecord[];
+  mockChannels: ChannelInfo[];
   mockAdminUsers: AuthorizedUser[];
   mockInviteCodes: InviteCodeInfo[];
   mockAuditEntries: unknown[];
@@ -138,6 +140,7 @@ const STATIC_E2E_MOCKS: E2eMocks = {
       processed_at: null,
     },
   ],
+  mockChannels: [],
   mockAdminUsers: [
     {
       username: "admin",

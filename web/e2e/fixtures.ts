@@ -5,6 +5,7 @@
 
 import type {
   AuthorizedUser,
+  ChannelInfo,
   ChangeRecord,
   CurrentUser,
   FeedbackRecord,
@@ -138,6 +139,8 @@ export const mockAdminUsers: AuthorizedUser[] = [
     created_at: "2025-03-01T00:00:00Z",
   },
 ] satisfies AuthorizedUser[];
+
+export const mockChannels: ChannelInfo[] = [] satisfies ChannelInfo[];
 
 export const mockInviteCodes: InviteCodeInfo[] = [
   {

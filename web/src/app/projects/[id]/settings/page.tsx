@@ -41,8 +41,121 @@ export default function ProjectSettingsPage() {
         <h1 className="text-2xl font-bold text-gray-900 mt-2">Project Settings</h1>
       </div>
 
+      <ProjectSetupStatus
+        projectId={projectId}
+        channels={channels ?? []}
+        scouts={scouts}
+      />
+
       <ChannelsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />
       <ScoutsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />
+    </div>
+  );
+}
+
+function ProjectSetupStatus({
+  projectId,
+  channels,
+  scouts,
+}: {
+  projectId: string;
+  channels: ChannelInfo[];
+  scouts: ScoutInfo[];
+}) {
+  const hasChannels = channels.length > 0;
+  const hasKeeperChannel = channels.some((channel) => channel.is_keeper);
+  const nextStepHref = hasKeeperChannel
+    ? `/projects/${projectId}#keeper-pairing`
+    : `/projects/${projectId}`;
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-slate-50 p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-base font-semibold text-gray-900">Setup progress</h2>
+          <p className="mt-1 text-sm text-gray-600">
+            Finish channel setup here, then return to the project page to pair with Keeper.
+          </p>
+        </div>
+        <Link
+          href={nextStepHref}
+          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-800"
+        >
+          {hasKeeperChannel ? "Return to Keeper Pairing" : "Return to Project Overview"}
+        </Link>
+      </div>
+
+      <div className="mt-5 grid gap-4 md:grid-cols-3">
+        <SetupStatusCard
+          title="1. Feishu channel"
+          status={hasChannels ? "complete" : "action"}
+          description={
+            hasChannels
+              ? `${channels.length} channel${channels.length === 1 ? "" : "s"} configured for this project.`
+              : "Add at least one Feishu App so Keeper and Scouts can receive traffic."
+          }
+        />
+        <SetupStatusCard
+          title="2. Keeper channel"
+          status={hasKeeperChannel ? "complete" : "action"}
+          description={
+            hasKeeperChannel
+              ? "A Keeper channel is ready for PM direct messages."
+              : "Choose one channel as the Keeper channel before pairing a PM account."
+          }
+        />
+        <SetupStatusCard
+          title="3. Next step"
+          status={hasKeeperChannel ? "ready" : "upcoming"}
+          description={
+            hasKeeperChannel
+              ? "Go back to the project page and generate a one-time `pair ...` command for Keeper."
+              : scouts.length > 0
+                ? "Scouts are optional, but Keeper pairing still waits on a Keeper channel."
+                : "Scouts are optional. After channel setup, go back to the project page to pair with Keeper."
+          }
+        />
+      </div>
+
+      <p className="mt-4 text-xs text-gray-500">
+        Scouts are optional. The critical handoff after Settings is pairing your PM account with the
+        project-specific Keeper bot.
+      </p>
+    </section>
+  );
+}
+
+function SetupStatusCard({
+  title,
+  description,
+  status,
+}: {
+  title: string;
+  description: string;
+  status: "complete" | "action" | "ready" | "upcoming";
+}) {
+  const tones = {
+    complete: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    action: "border-amber-200 bg-amber-50 text-amber-800",
+    ready: "border-blue-200 bg-blue-50 text-blue-800",
+    upcoming: "border-slate-200 bg-white text-slate-700",
+  };
+  const labels = {
+    complete: "Complete",
+    action: "Action needed",
+    ready: "Ready",
+    upcoming: "Next",
+  };
+
+  return (
+    <div className={`rounded-xl border p-4 ${tones[status]}`}>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <span className="rounded-full border border-current/20 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide">
+          {labels[status]}
+        </span>
+      </div>
+      <p className="mt-3 text-sm leading-6 text-current/90">{description}</p>
     </div>
   );
 }
@@ -214,7 +327,7 @@ function ChannelRow({
             type="text"
             value={newLabel}
             onChange={(e) => setNewLabel(e.target.value)}
-            placeholder="e.g. 采集Bot"
+            placeholder="e.g. Collector Bot"
             className="w-full px-2 py-1 border rounded text-sm"
           />
         </div>
@@ -360,7 +473,7 @@ function AddChannelForm({
       </div>
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-1">
-          Label <span className="ml-1 text-xs text-gray-400 font-normal">(optional, e.g. 采集Bot)</span>
+          Label <span className="ml-1 text-xs text-gray-400 font-normal">(optional, e.g. Collector Bot)</span>
         </label>
         <input type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Default"
           className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
