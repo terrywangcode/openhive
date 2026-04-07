@@ -120,12 +120,23 @@ function AdminE2ePage() {
               <tr>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Code</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Status</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               <tr>
                 <td className="px-4 py-3 font-mono text-xs">INV-ABC123</td>
                 <td className="px-4 py-3">active</td>
+                <td className="px-4 py-3">
+                  <div className="space-y-1">
+                    <button className="inline-flex rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors">
+                      Copy Command
+                    </button>
+                    <div className="text-[11px] text-gray-500">
+                      Share with the user to send to GatewayBot.
+                    </div>
+                  </div>
+                </td>
               </tr>
             </tbody>
           </table>
