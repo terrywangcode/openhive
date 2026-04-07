@@ -2,6 +2,19 @@ import { expect, test } from "@playwright/test";
 import { loginAs } from "./helpers";
 
 test.describe("Admin page", () => {
+  test("uses the full dashboard content width", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/admin");
+    await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
+
+    const container = page.getByTestId("admin-page-container");
+    await expect(container).toBeVisible({ timeout: 10000 });
+
+    const box = await container.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box?.width ?? 0).toBeGreaterThan(1100);
+  });
+
   test("renders user table with users", async ({ page }) => {
     await loginAs(page);
     await page.goto("/admin");
