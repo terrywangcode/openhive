@@ -366,7 +366,8 @@ function InviteCodesSection() {
   const [expiresHours, setExpiresHours] = useState(72);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createdCode, setCreatedCode] = useState<InviteCodeInfo | null>(null);
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
+  const [copiedCommandCode, setCopiedCommandCode] = useState<string | null>(null);
+  const [copyErrorCode, setCopyErrorCode] = useState<string | null>(null);
 
   const codesQuery = useQuery({
     queryKey: ["admin", "invite-codes"],
@@ -382,27 +383,29 @@ function InviteCodesSection() {
     onSuccess: (code) => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "invite-codes"] });
       setCreatedCode(code);
-      setCopyState("idle");
+      setCopiedCommandCode(null);
+      setCopyErrorCode(null);
       setCreateError(null);
     },
     onError: (err) => {
       setCreatedCode(null);
-      setCopyState("idle");
+      setCopiedCommandCode(null);
+      setCopyErrorCode(null);
       setCreateError(
         err instanceof ApiError ? err.message : "Failed to create invite code",
       );
     },
   });
 
-  const inviteCommand = createdCode ? `invite code ${createdCode.code}` : "";
-
-  const copyInviteCommand = async () => {
-    if (!inviteCommand) return;
+  const copyInviteCommand = async (code: string) => {
+    const inviteCommand = `invite code ${code}`;
     try {
       await navigator.clipboard.writeText(inviteCommand);
-      setCopyState("copied");
+      setCopiedCommandCode(code);
+      setCopyErrorCode(null);
     } catch {
-      setCopyState("error");
+      setCopiedCommandCode(null);
+      setCopyErrorCode(code);
     }
   };
 
@@ -447,7 +450,7 @@ function InviteCodesSection() {
             <div className="min-w-0 flex-1">
               <div className="text-xs uppercase tracking-wide text-gray-500">Send This Exact Message</div>
               <div className="mt-1 rounded-md bg-gray-900 px-3 py-2 font-mono text-xl font-semibold text-white">
-                {inviteCommand}
+                {`invite code ${createdCode.code}`}
               </div>
               <div className="mt-2 text-sm text-gray-600">
                 Send it to the user and ask them to paste it into a private chat with GatewayBot in
@@ -464,19 +467,19 @@ function InviteCodesSection() {
             </div>
             <button
               type="button"
-              onClick={() => void copyInviteCommand()}
+              onClick={() => void copyInviteCommand(createdCode.code)}
               className={`inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
-                copyState === "copied"
+                copiedCommandCode === createdCode.code
                   ? "border-emerald-300 bg-emerald-50 text-emerald-700"
                   : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
               }`}
             >
-              {copyState === "copied" ? "Copied" : "Copy Command"}
+              {copiedCommandCode === createdCode.code ? "Copied" : "Copy Command"}
             </button>
           </div>
           <div className="mt-3 text-sm text-gray-600">
-            {copyState === "copied" && "Invite command copied."}
-            {copyState === "error" && "Failed to copy. Please copy the full command manually."}
+            {copiedCommandCode === createdCode.code && "Invite command copied."}
+            {copyErrorCode === createdCode.code && "Failed to copy. Please copy the full command manually."}
           </div>
           <div className="mt-3 text-xs uppercase tracking-wide text-gray-500">Raw One-Time Code</div>
           <div className="mt-1 font-mono text-lg font-semibold tracking-widest text-gray-900">
@@ -504,6 +507,7 @@ function InviteCodesSection() {
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Status</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Expires</th>
                 <th className="text-left px-4 py-3 font-medium text-gray-700">Used by</th>
+                <th className="text-left px-4 py-3 font-medium text-gray-700">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -520,6 +524,33 @@ function InviteCodesSection() {
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-gray-600">
                     {code.used_by ?? <span className="text-gray-400">--</span>}
+                  </td>
+                  <td className="px-4 py-3">
+                    {code.status === "active" ? (
+                      <div className="space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => void copyInviteCommand(code.code)}
+                          className={`inline-flex rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+                            copiedCommandCode === code.code
+                              ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                              : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                          }`}
+                        >
+                          {copiedCommandCode === code.code ? "Copied" : "Copy Command"}
+                        </button>
+                        <div className="text-[11px] text-gray-500">
+                          Share with the user to send to GatewayBot.
+                        </div>
+                        {copyErrorCode === code.code && (
+                          <div className="text-[11px] text-red-600">
+                            Failed to copy. Please copy the full command manually.
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-gray-400 text-xs">--</span>
+                    )}
                   </td>
                 </tr>
               ))}

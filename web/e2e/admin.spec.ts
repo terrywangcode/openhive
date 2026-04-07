@@ -19,6 +19,8 @@ test.describe("Admin page", () => {
     await expect(page.getByRole("heading", { name: "Invite Codes" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("cell", { name: "INV-ABC123" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/platform admission through GatewayBot/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("button", { name: "Copy Command" }).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/share with the user to send to GatewayBot/i)).toBeVisible({ timeout: 10000 });
   });
 
   test("generated invite code shows the exact GatewayBot command", async ({ page }) => {
