@@ -14,8 +14,6 @@ from typing import TYPE_CHECKING
 import structlog
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from hive.gateway.auth import AuthChecker
     from hive.gateway.im_adapter import IMAdapter, InboundMessage
     from hive.pool.base import AgentPool
@@ -40,17 +38,11 @@ class GatewayBot:
         auth: AuthChecker | None = None,
         feishu: IMAdapter | None = None,
         session_factory=None,
-        workspace: Path | None = None,
-        templates_root: Path | None = None,
     ):
         self.pool = pool
         self.auth = auth
         self.feishu = feishu
         self._session_factory = session_factory
-        self._workspace = workspace or Path("projects")
-        self._templates_root = templates_root  # None → uses default server/templates/
-        # Per-user create-flow session state (not persisted — restarts on process restart)
-        self._sessions: dict[str, dict] = {}
 
     def _detect_intent(self, text: str) -> str:
         """Return the intent label for *text* using rule matching (no LLM)."""
@@ -66,11 +58,6 @@ class GatewayBot:
         """Route message to the appropriate handler."""
         text = msg.text.strip()
         sender = msg.sender_id
-
-        # Ongoing create flow takes priority
-        if sender in self._sessions:
-            await self._continue_create_flow(msg)
-            return
 
         intent = self._detect_intent(text)
         if intent == "create_project":

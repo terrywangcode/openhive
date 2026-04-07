@@ -29,7 +29,6 @@ def _make_bot(tmp_path):
         auth=auth,
         feishu=feishu,
         session_factory=session_factory,
-        workspace=tmp_path / "projects",
     )
     return bot, feishu
 
@@ -53,7 +52,6 @@ async def test_handle_create_keyword_redirects_to_dashboard(tmp_path):
     assert "dashboard" in call_text.lower()
     assert "new project" in call_text.lower()
     assert "keeper" in call_text.lower()
-    assert bot._sessions == {}
 
 
 @pytest.mark.asyncio

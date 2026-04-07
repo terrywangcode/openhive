@@ -7,7 +7,7 @@ Hive Platform Gateway — the only long-running process. Contains NO LLM inferen
 - `app.py` — FastAPI app, registers all routes
 - `feishu.py` — Feishu webhook signature verification + message parsing
 - `router.py` — Message routing: auth check → Gateway Bot / Keeper / Scout
-- `bot.py` — Gateway Bot: project creation, PM onboarding (rule-based, no LLM)
+- `bot.py` — Gateway Bot: invite admission, activation reminders, navigation, help (rule-based, no LLM)
 - `auth.py` — AuthChecker: allowlist + invite codes
 - `scheduler.py` — HiveScheduler: config-driven cron (supports prompt_file)
 - `credential_proxy.py` — CredentialProxy: secret proxy + per-agent permission control
