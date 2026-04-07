@@ -8,6 +8,7 @@ async function hasE2eSessionCookie(): Promise<boolean> {
 
 function AdminE2ePage() {
   const inviteCommand = "invite code INV-ABC123";
+  const activationLink = "http://127.0.0.1:3000/activate?token=mock-admin-activation";
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-10">
@@ -62,6 +63,21 @@ function AdminE2ePage() {
           Pending users can receive a fresh activation link from the Admin page if the original one
           expires or gets lost.
         </p>
+        <div className="mt-4 rounded border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <p className="font-medium">User `viewer` updated as pending activation.</p>
+          <p className="mt-1">
+            Share this activation link with the user so they can finish setup in the Dashboard.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button className="inline-flex rounded-md border border-emerald-300 bg-white px-3 py-2 text-sm font-medium text-emerald-900 hover:bg-emerald-100 transition-colors">
+              Copy Link
+            </button>
+            <span className="text-xs text-emerald-800">
+              Send this link to the user so they can complete account setup.
+            </span>
+          </div>
+          <p className="mt-2 break-all font-mono text-xs text-emerald-800">{activationLink}</p>
+        </div>
       </section>
 
       <section>

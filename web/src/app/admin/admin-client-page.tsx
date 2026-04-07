@@ -63,6 +63,8 @@ function UsersSection() {
     activation_url: string | null;
     context: "created" | "reissued";
   } | null>(null);
+  const [copiedActivationUsername, setCopiedActivationUsername] = useState<string | null>(null);
+  const [activationCopyError, setActivationCopyError] = useState(false);
   const [resetTarget, setResetTarget] = useState<AuthorizedUser | null>(null);
   const [bindingTarget, setBindingTarget] = useState<AuthorizedUser | null>(null);
 
@@ -90,10 +92,14 @@ function UsersSection() {
         role: "pm",
         activation_mode: "pending_activation",
       });
+      setCopiedActivationUsername(null);
+      setActivationCopyError(false);
       setFormError(null);
     },
     onError: (err) => {
       setActivationNotice(null);
+      setCopiedActivationUsername(null);
+      setActivationCopyError(false);
       setFormError(err instanceof ApiError ? err.message : "Failed to add user");
     },
   });
@@ -107,12 +113,26 @@ function UsersSection() {
         activation_url: result.activation_url ?? null,
         context: "reissued",
       });
+      setCopiedActivationUsername(null);
+      setActivationCopyError(false);
       setFormError(null);
     },
     onError: (err) => {
       setFormError(err instanceof ApiError ? err.message : "Failed to reissue activation");
     },
   });
+
+  const copyActivationLink = async () => {
+    if (!activationNotice?.activation_url) return;
+    try {
+      await navigator.clipboard.writeText(activationNotice.activation_url);
+      setCopiedActivationUsername(activationNotice.user.username);
+      setActivationCopyError(false);
+    } catch {
+      setCopiedActivationUsername(null);
+      setActivationCopyError(true);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -222,9 +242,30 @@ function UsersSection() {
               <p className="mt-1">
                 Share this activation link with the user so they can finish setup in the Dashboard.
               </p>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void copyActivationLink()}
+                  className={`inline-flex rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
+                    copiedActivationUsername === activationNotice.user.username
+                      ? "border-emerald-300 bg-white text-emerald-700"
+                      : "border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100"
+                  }`}
+                >
+                  {copiedActivationUsername === activationNotice.user.username ? "Copied" : "Copy Link"}
+                </button>
+                <span className="text-xs text-emerald-800">
+                  Send this link to the user so they can complete account setup.
+                </span>
+              </div>
               <p className="mt-2 break-all font-mono text-xs text-emerald-800">
                 {activationNotice.activation_url}
               </p>
+              {activationCopyError && (
+                <p className="mt-2 text-xs text-red-700">
+                  Failed to copy. Please copy the activation link manually.
+                </p>
+              )}
             </>
           ) : (
             <p className="mt-1">
@@ -730,7 +771,7 @@ function ResetPasswordModal({
 
         {success ? (
           <div className="mb-4 px-3 py-2 bg-green-50 text-green-700 text-sm rounded border border-green-200">
-            Password reset successfully.
+            Password reset successfully. Share the new password with the user through your secure channel.
           </div>
         ) : (
           <>
