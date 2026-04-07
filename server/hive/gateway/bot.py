@@ -2,21 +2,20 @@
 
 Design constraints:
 - MUST NOT call any LLM API (rule matching + template replies only).
-- Phase 2: upgrade to Queen-based conversational entry point.
-- Supports: project creation flow (multi-turn), project listing, help, invite-code redemption.
+- GatewayBot focuses on admission, activation reminders, and navigation.
+- Project creation and setup belong in the Dashboard, not this bot.
 """
 
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import structlog
 
-from hive.gateway.project_service import activate_keeper, create_project
-
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from hive.gateway.auth import AuthChecker
     from hive.gateway.im_adapter import IMAdapter, InboundMessage
     from hive.pool.base import AgentPool
@@ -25,7 +24,7 @@ logger = structlog.get_logger("hive.gateway.bot")
 
 
 class GatewayBot:
-    """Rule-based platform assistant for onboarding and project creation.
+    """Rule-based platform assistant for onboarding and navigation.
 
     Handles messages from authorised users who do not yet have a bound project.
     """
@@ -78,7 +77,7 @@ class GatewayBot:
             if await self._is_pending_activation(sender):
                 await self._send_activation_reminder(msg)
                 return
-            await self._start_create_flow(msg)
+            await self._send_project_creation_redirect(msg)
         elif intent == "list_projects":
             await self._list_projects(msg)
         elif intent == "help":
@@ -147,159 +146,17 @@ class GatewayBot:
             "your first project.",
         )
 
-    # ------------------------------------------------------------------
-    # Project creation flow (multi-turn)
-    # ------------------------------------------------------------------
-
-    def _build_template_menu(self) -> tuple[list[tuple[str, str]], str]:
-        """Load available templates and build the numbered menu string.
-
-        Returns:
-            (options, menu_text) where options is a list of (key, display_name) tuples
-            (Custom appended at end) and menu_text is the reply string.
-        """
-        from hive.gateway.template_service import load_templates
-
-        templates = load_templates(self._templates_root)
-        # Sort by key for deterministic numbering
-        options: list[tuple[str, str]] = [
-            (key, tmpl.name) for key, tmpl in sorted(templates.items())
-        ]
-        lines = ["Please select a project template:\n"]
-        for i, (_, display_name) in enumerate(options, start=1):
-            lines.append(f"{i}: {display_name}")
-        lines.append(f"{len(options) + 1}: Custom — start from scratch")
-        lines.append("\nReply with a number or type 'custom'.")
-        return options, "\n".join(lines)
-
-    async def _start_create_flow(self, msg: InboundMessage) -> None:
-        options, menu_text = self._build_template_menu()
-        self._sessions[msg.sender_id] = {
-            "step": "template",
-            "_template_options": options,
-        }
-        await self.feishu.reply(msg, "Let's create a new project.\n\n" + menu_text)
-
-    async def _continue_create_flow(self, msg: InboundMessage) -> None:
-        session = self._sessions[msg.sender_id]
-        text = msg.text.strip()
-
-        if session["step"] == "template":
-            if "_template_options" not in session:
-                from hive.gateway.template_service import load_templates
-                templates = load_templates(self._templates_root)
-                session["_template_options"] = [
-                    (key, tmpl.name) for key, tmpl in sorted(templates.items())
-                ]
-            options: list[tuple[str, str]] = session["_template_options"]
-            template_name: str | None = None
-            chosen = False
-
-            if text.lower() in ("custom", "自定义"):
-                chosen = True
-                template_name = None
-            else:
-                try:
-                    idx = int(text)
-                    if 1 <= idx <= len(options):
-                        template_name = options[idx - 1][0]
-                        chosen = True
-                    elif idx == len(options) + 1:
-                        chosen = True
-                        template_name = None
-                except ValueError:
-                    pass
-
-            if chosen:
-                session["template_name"] = template_name
-                session["step"] = "name"
-                session.pop("_template_options", None)
-                await self.feishu.reply(
-                    msg,
-                    "Please tell me the project name (e.g., Xiaomi Auto Sentiment Monitor):",
-                )
-            else:
-                _, menu_text = self._build_template_menu()
-                await self.feishu.reply(
-                    msg,
-                    "Invalid selection. " + menu_text,
-                )
-            return
-
-        if session["step"] == "name":
-            session["project_name"] = text
-            session["step"] = "keywords"
-            await self.feishu.reply(
-                msg,
-                f"Project name: {text} ✓\n\n"
-                "Please provide main keywords (comma-separated):",
-            )
-
-        elif session["step"] == "keywords":
-            session["keywords"] = [k.strip() for k in text.replace("，", ",").split(",")]
-            session["step"] = "confirm"
-            await self.feishu.reply(
-                msg,
-                f"Please confirm the project details:\n"
-                f"- Name: {session['project_name']}\n"
-                f"- Keywords: {', '.join(session['keywords'])}\n\n"
-                "Reply 'confirm' to create, or 'cancel' to abort.",
-            )
-
-        elif session["step"] == "confirm":
-            if "confirm" in text.lower() or text.lower() in ("ok", "yes", "确认"):
-                project_id = await self._create_project(msg.sender_id, session)
-                del self._sessions[msg.sender_id]
-                await self.feishu.reply(
-                    msg,
-                    "Project created! ✅\n\n"
-                    "Your Keeper is now online and will contact you privately.\n"
-                    "All project operations will be handled through Keeper.",
-                )
-                await self._activate_keeper(project_id, msg.sender_id, msg.chat_id)
-            else:
-                del self._sessions[msg.sender_id]
-                await self.feishu.reply(msg, "Cancelled. Reply 'create project' to try again.")
-
-    async def _create_project(self, pm_user_id: str, session: dict) -> str:
-        """Persist the new project to DB and initialise the project directory structure."""
-        async with self._session_factory() as db_session:
-            return await create_project(
-                project_name=session["project_name"],
-                keywords=session["keywords"],
-                pm_user_id=pm_user_id,
-                session=db_session,
-                workspace=self._workspace,
-                template_name=session.get("template_name"),
-                templates_root=self._templates_root,
-            )
-
-    async def _activate_keeper(
-        self, project_id: str, pm_user_id: str, pm_chat_id: str
-    ) -> None:
-        """Instantiate the Keeper and trigger its introductory message to the PM."""
-        import asyncio
-
-        await activate_keeper(
-            project_id=project_id,
-            pool=self.pool,
-            workspace=self._workspace,
-        )
-
-        # Fire-and-forget: Keeper introduces itself to the PM via Feishu
-        from hive.agent.config import build_keeper_config
-        from hive.config import load_project_config
-
-        project_config = load_project_config(project_id, workspace=self._workspace)
-        config = build_keeper_config(project_id, project_config)
-        keeper = await self.pool.get_or_create(config)
-        asyncio.create_task(
-            keeper.run(
-                "You have just been created as the Keeper for this project. "
-                "Introduce yourself to the PM and ask what they would like to do first "
-                "(configure data sources / create group assistant / deploy Pipeline).",
-                sender="System",
-            )
+    async def _send_project_creation_redirect(self, msg: InboundMessage) -> None:
+        """Redirect project creation requests to the Dashboard."""
+        await self.feishu.reply(
+            msg,
+            "Create new projects in the OpenHive Dashboard.\n\n"
+            "Recommended path:\n"
+            "- Log in to the Dashboard\n"
+            "- Open Projects\n"
+            "- Click New Project\n"
+            "- After creation, configure Feishu settings and pair with Keeper from the project page\n\n"
+            "GatewayBot stays focused on admission, lightweight help, and navigation.",
         )
 
     # ------------------------------------------------------------------
@@ -345,15 +202,15 @@ class GatewayBot:
         await self.feishu.reply(
             msg,
             "OpenHive usage guide:\n\n"
-            "- Dashboard: create projects, manage channels and Scouts, and review runs\n"
+            "- Dashboard: create projects, configure Feishu settings, manage channels and Scouts, and review runs\n"
             "- GatewayBot: platform onboarding, navigation, and lightweight help\n"
             "- Keeper: project-level PM bot after pairing\n"
             "- Scout: group assistant inside registered Feishu groups\n\n"
             "Useful commands here:\n"
             "- 'my projects' — View existing projects\n"
             "- 'help' — Show this help message\n\n"
-            "Recommended setup path: activate your account, log in to the Dashboard, create a project, "
-            "then generate a Keeper pairing code from the project page.\n\n"
+            "Recommended setup path: activate your account, log in to the Dashboard, create a project there, "
+            "configure Feishu settings, then generate a Keeper pairing code from the project page.\n\n"
             "Already have a Dashboard account? Use the activation link to bind this admission to your "
             "existing account instead of creating another one.",
         )
@@ -369,7 +226,7 @@ class GatewayBot:
             "I can help you:\n"
             "- Reply 'my projects' to view existing projects\n"
             "- Reply 'help' to see usage instructions\n\n"
-            "For project setup and management, use the Dashboard after account activation. "
+            "For project creation, setup, and management, use the Dashboard after account activation. "
             "If you already have an account, use the activation flow to bind this admission to it.",
         )
 

@@ -4,7 +4,7 @@ Routing logic:
   Private message:
     1. AuthChecker.is_authorized() → reject unknown users with invite-code prompt
     2. If bound to a project → route to Keeper
-    3. Otherwise → route to GatewayBot (project creation / help)
+    3. Otherwise → route to GatewayBot (admission reminders / navigation / help)
   Group message:
     1. Look up registered group → route to Scout
     2. Unregistered group → silently ignore
@@ -337,7 +337,7 @@ async def _route_private(
         _BACKGROUND_TASKS.add(task)
         task.add_done_callback(_BACKGROUND_TASKS.discard)
     else:
-        # No project yet → GatewayBot handles project creation / help
+        # No project yet → GatewayBot handles admission reminders, navigation, and help
         await gateway_bot.handle(msg)
 
 

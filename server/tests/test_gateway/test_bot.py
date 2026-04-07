@@ -1,4 +1,4 @@
-"""Tests for GatewayBot — rule matching, create flow, invite code handling."""
+"""Tests for GatewayBot — rule matching, navigation, and invite code handling."""
 
 from unittest.mock import AsyncMock, MagicMock
 
@@ -44,53 +44,16 @@ def _msg(text: str, sender: str = "ou_alice", chat_id: str = "p2p_001"):
 
 
 @pytest.mark.asyncio
-async def test_handle_creates_project_flow_on_create_keyword(tmp_path):
+async def test_handle_create_keyword_redirects_to_dashboard(tmp_path):
     bot, feishu = _make_bot(tmp_path)
-    msg = _msg("create project")
-    await bot.handle(msg)
+    await bot.handle(_msg("create project"))
 
     feishu.reply.assert_called_once()
     call_text = feishu.reply.call_args[0][1]
-    # Flow now starts with template selection
-    assert "template" in call_text.lower() or "custom" in call_text.lower()
-    assert "ou_alice" in bot._sessions
-    assert bot._sessions["ou_alice"]["step"] == "template"
-
-
-@pytest.mark.asyncio
-async def test_handle_create_flow_multi_step(tmp_path):
-    bot, feishu = _make_bot(tmp_path)
-
-    # Step 1: trigger create → template selection
-    await bot.handle(_msg("create"))
-    assert "ou_alice" in bot._sessions
-    assert bot._sessions["ou_alice"]["step"] == "template"
-
-    # Step 2: select custom template → go to name
-    await bot.handle(_msg("custom"))
-    assert bot._sessions["ou_alice"]["step"] == "name"
-    assert bot._sessions["ou_alice"]["template_name"] is None
-
-    # Step 3: provide project name
-    await bot.handle(_msg("Xiaomi Auto Monitor"))
-    assert bot._sessions["ou_alice"]["step"] == "keywords"
-    assert bot._sessions["ou_alice"]["project_name"] == "Xiaomi Auto Monitor"
-
-    # Step 4: provide keywords
-    await bot.handle(_msg("Xiaomi SU7, Xiaomi Auto"))
-    assert bot._sessions["ou_alice"]["step"] == "confirm"
-    assert "Xiaomi SU7" in bot._sessions["ou_alice"]["keywords"]
-
-
-@pytest.mark.asyncio
-async def test_handle_create_flow_cancel(tmp_path):
-    bot, feishu = _make_bot(tmp_path)
-    bot._sessions["ou_alice"] = {"step": "confirm", "project_name": "Test", "keywords": []}
-
-    await bot.handle(_msg("cancel"))
-    assert "ou_alice" not in bot._sessions
-    call_text = feishu.reply.call_args[0][1]
-    assert "cancelled" in call_text.lower()
+    assert "dashboard" in call_text.lower()
+    assert "new project" in call_text.lower()
+    assert "keeper" in call_text.lower()
+    assert bot._sessions == {}
 
 
 @pytest.mark.asyncio
