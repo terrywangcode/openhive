@@ -52,5 +52,9 @@ test.describe("Admin page", () => {
     await expect(page.getByText(/New PM users should usually start as pending activation/i)).toBeVisible({
       timeout: 10000,
     });
+    await expect(page.getByRole("button", { name: "Copy Link" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Send this link to the user so they can complete account setup/i)).toBeVisible({
+      timeout: 10000,
+    });
   });
 });
