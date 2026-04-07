@@ -12,6 +12,7 @@ import type {
   AddUserResponse,
   ActivateAccountRequest,
   ActivateAccountResponse,
+  ActivationStatusResponse,
   AgentRunDetail,
   AgentRunListItem,
   AuthorizedUser,
@@ -143,6 +144,29 @@ async function resolveE2eMock<T>(
     return {
       message: "Account activated successfully",
       username: body.username ?? "new-user",
+    } as T;
+  }
+
+  if (path === "/api/auth/activate/status" && method === "GET") {
+    const token = new URLSearchParams(url.search).get("token");
+    if (token === "expired-token" || token === "invalid-token") {
+      return {
+        status: "invalid_or_expired",
+        message: "Activation link is invalid or has expired.",
+        username: null,
+      } as T;
+    }
+    if (token === "used-token") {
+      return {
+        status: "already_activated",
+        message: "This activation link has already been used.",
+        username: "existing-user",
+      } as T;
+    }
+    return {
+      status: "pending_activation",
+      message: "Activation link is valid.",
+      username: "new-user",
     } as T;
   }
 
@@ -489,6 +513,9 @@ export const authApi = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+
+  activationStatus: (token: string): Promise<ActivationStatusResponse> =>
+    request(`/api/auth/activate/status?token=${encodeURIComponent(token)}`),
 
   bindExistingAccount: (data: BindExistingAccountRequest): Promise<BindExistingAccountResponse> =>
     request("/api/auth/activate/bind-existing", {

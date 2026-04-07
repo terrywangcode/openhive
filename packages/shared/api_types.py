@@ -280,6 +280,14 @@ class BindExistingAccountResponse(BaseModel):
     username: str
 
 
+class ActivationStatusResponse(BaseModel):
+    """Status of an activation token before showing the activation form."""
+
+    status: Literal["pending_activation", "already_activated", "invalid_or_expired"]
+    message: str
+    username: str | None = None
+
+
 class ResetPasswordRequest(BaseModel):
     """Admin request to reset another user's password (no current password required)."""
 

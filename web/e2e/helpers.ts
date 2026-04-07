@@ -114,6 +114,32 @@ export async function mockApi(
       return;
     }
 
+    if (path === "/api/auth/activate/status" && method === "GET") {
+      const token = url.searchParams.get("token");
+      if (token === "expired-token" || token === "invalid-token") {
+        await fulfillJson({
+          status: "invalid_or_expired",
+          message: "Activation link is invalid or has expired.",
+          username: null,
+        });
+        return;
+      }
+      if (token === "used-token") {
+        await fulfillJson({
+          status: "already_activated",
+          message: "This activation link has already been used.",
+          username: "existing-user",
+        });
+        return;
+      }
+      await fulfillJson({
+        status: "pending_activation",
+        message: "Activation link is valid.",
+        username: "new-user",
+      });
+      return;
+    }
+
     if (path === "/api/auth/activate/bind-existing" && method === "POST") {
       let body: { token?: string; username?: string } | null = null;
       try {

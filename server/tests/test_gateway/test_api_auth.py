@@ -380,8 +380,72 @@ def test_activate_account_success():
     assert resp.status_code == 200
     assert resp.json()["username"] == "alice"
     assert db_user.status == "active"
-    assert db_user.activation_token is None
+    assert db_user.activation_token == "token-123"
     assert verify_password("new_password_123", db_user.password_hash)
+
+
+def test_activation_status_pending_token():
+    """Pending activation tokens should report a valid precheck state."""
+    session = AsyncMock()
+    db_user = _mock_db_user("ou_temp", "placeholder", "pm")
+    db_user.status = "pending_activation"
+    db_user.activation_token = "token-123"
+    db_user.activation_expires_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0) + timedelta(hours=1)
+
+    token_result = MagicMock()
+    token_result.scalar_one_or_none.return_value = db_user
+    session.execute = AsyncMock(return_value=token_result)
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/auth/activate/status", params={"token": "token-123"})
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "pending_activation"
+
+
+def test_activation_status_already_activated_token():
+    """Tokens attached to active users should report already activated."""
+    session = AsyncMock()
+    db_user = _mock_db_user("alice", "placeholder", "pm")
+    db_user.status = "active"
+    db_user.activation_token = "token-123"
+    db_user.activation_expires_at = None
+
+    token_result = MagicMock()
+    token_result.scalar_one_or_none.return_value = db_user
+    session.execute = AsyncMock(return_value=token_result)
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/auth/activate/status", params={"token": "token-123"})
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "already_activated"
+
+
+def test_activation_status_invalid_token():
+    """Unknown activation tokens should report invalid or expired."""
+    session = AsyncMock()
+    token_result = MagicMock()
+    token_result.scalar_one_or_none.return_value = None
+    session.execute = AsyncMock(return_value=token_result)
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/auth/activate/status", params={"token": "missing-token"})
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "invalid_or_expired"
 
 
 def test_activate_account_rejects_duplicate_username():
@@ -481,6 +545,7 @@ def test_bind_existing_account_success():
     assert resp.status_code == 200
     assert resp.json()["username"] == "alice"
     assert active_user.feishu_user_id == "ou_real_user"
+    assert active_user.activation_token == "token-123"
     session.delete.assert_awaited_once_with(pending_user)
 
 

@@ -15,6 +15,12 @@ export interface ActivateAccountResponse {
   username: string;
 }
 
+export interface ActivationStatusResponse {
+  status: "pending_activation" | "already_activated" | "invalid_or_expired";
+  message: string;
+  username?: string | null;
+}
+
 export interface AddUserRequest {
   username: string;
   password?: string | null;
