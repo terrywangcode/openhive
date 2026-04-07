@@ -69,6 +69,9 @@ test.describe("Admin page", () => {
     await expect(page.getByText(/Send this link to the user so they can complete account setup/i)).toBeVisible({
       timeout: 10000,
     });
+    const tooltipTrigger = page.getByRole("button", { name: "Feishu binding guidance" }).first();
+    await expect(tooltipTrigger).toBeVisible({ timeout: 10000 });
+    await tooltipTrigger.hover();
     await expect(page.getByText(/Use Feishu binding only as an admin override/i)).toBeVisible({
       timeout: 10000,
     });
