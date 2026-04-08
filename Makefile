@@ -1,4 +1,4 @@
-.PHONY: run test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate validate validate-full verify-api
+.PHONY: run test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate validate validate-full verify-api kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
 
 # === Backend ===
 run:
@@ -66,7 +66,39 @@ validate-full:
 verify-api:
 	python3 scripts/verify/api_smoke.py
 
+# === Knowledge base ===
+# These KB targets use repo-local wrappers in `scripts/`, while the reusable
+# implementation lives in the shared `llm-knowledge-base` Codex skill.
+# OpenHive-specific defaults:
+# - repo root: this repository
+# - KB root: internal-docs/kb
+# Prerequisite:
+# - optionally install the shared skill under `$CODEX_HOME/skills/llm-knowledge-base`
+#   or `~/.codex/skills/llm-knowledge-base`
+# - if not installed, these wrappers fall back to `tools/vendor/llm-knowledge-base`
+kb-check:
+	python3 scripts/kb_status_report.py
+
+kb-check-strict:
+	python3 scripts/kb_status_report.py --strict
+
+kb-snapshot:
+	python3 scripts/kb_snapshot.py --write
+
 k8s-validate:
 	kubectl kustomize deploy/k8s/base >/dev/null
 	kubectl kustomize deploy/k8s/overlays/sandbox-whitelist-example >/dev/null
 	sh scripts/k8s/verify-bootstrap.sh
+
+kb-check-all:
+	python3 scripts/kb_status_report.py && python3 scripts/kb_status_report.py --strict
+
+kb-new-answer:
+	@test -n "$(slug)" || (echo "Usage: make kb-new-answer slug=<slug> title=<title> [question=<question>] [scope=<scope>]" && exit 1)
+	@test -n "$(title)" || (echo "Missing required title=<title>" && exit 1)
+	python3 scripts/kb_create_output.py answer "$(slug)" --title "$(title)" $(if $(question),--question "$(question)") $(if $(scope),--scope "$(scope)")
+
+kb-new-audit:
+	@test -n "$(slug)" || (echo "Usage: make kb-new-audit slug=<slug> title=<title> [scope=<scope>]" && exit 1)
+	@test -n "$(title)" || (echo "Missing required title=<title>" && exit 1)
+	python3 scripts/kb_create_output.py audit "$(slug)" --title "$(title)" $(if $(scope),--scope "$(scope)")

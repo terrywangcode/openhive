@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""OpenHive wrapper for the shared KB snapshot script."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def _codex_home() -> Path:
+    return Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+
+
+def _shared_target() -> Path:
+    return _codex_home() / "skills" / "llm-knowledge-base" / "scripts" / "kb_snapshot.py"
+
+
+def _vendored_target() -> Path:
+    return Path(__file__).resolve().parent.parent / "tools" / "vendor" / "llm-knowledge-base" / "scripts" / "kb_snapshot.py"
+
+
+def _resolve_target() -> Path:
+    for candidate in (_shared_target(), _vendored_target()):
+        if candidate.exists():
+            return candidate
+    raise SystemExit(
+        "Could not find kb_snapshot.py in the shared Codex skill or the vendored fallback. "
+        "Install `llm-knowledge-base` under $CODEX_HOME/skills or use the repo vendored copy."
+    )
+
+
+def _has_option(extra_args: list[str], name: str) -> bool:
+    return any(arg == name or arg.startswith(f"{name}=") for arg in extra_args)
+
+
+def main() -> int:
+    repo_root = Path(__file__).resolve().parent.parent
+    target = _resolve_target()
+    extra_args = list(sys.argv[1:])
+    if not _has_option(extra_args, "--repo-root"):
+        extra_args.extend(["--repo-root", str(repo_root)])
+    if not _has_option(extra_args, "--kb-root"):
+        extra_args.extend(["--kb-root", "internal-docs/kb"])
+    cmd = [
+        sys.executable,
+        str(target),
+        *extra_args,
+    ]
+    return subprocess.call(cmd)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
