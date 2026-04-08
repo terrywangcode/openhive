@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated Playwright HTML report assets are bundled vendor files.
+    "playwright-report/**",
   ]),
 ]);
 
