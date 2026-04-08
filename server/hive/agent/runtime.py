@@ -68,6 +68,7 @@ class HiveAgent:
     """
 
     default_max_turns = 20
+    _DUPLICATE_NOTIFY_PM_TOOL = "notify_pm"
 
     @staticmethod
     def _build_llm_rate_limit_config(config: AgentRateLimitConfig | None):
@@ -333,6 +334,26 @@ class HiveAgent:
                     stop_reason=resp.stop_reason,
                 )
 
+                if self._should_short_circuit_duplicate_notify_pm(messages, resp):
+                    logger.warning(
+                        "agent.duplicate_notify_pm_suppressed",
+                        agent_id=self.config.agent_id,
+                        turn=turn,
+                    )
+                    await self._record_run_event(
+                        "tool",
+                        "duplicate_notify_pm_suppressed",
+                        {"turn": turn, "reply_preview": resp.text[:120]},
+                    )
+                    messages.append({"role": "assistant", "content": resp.text})
+                    scratch_updated = await self.memory.refresh_session_scratch(messages)
+                    await self._record_run_event(
+                        "memory",
+                        "session_scratch_refresh",
+                        {"updated": scratch_updated, "message_count": len(messages)},
+                    )
+                    break
+
                 if not resp.tool_calls:
                     messages.append({"role": "assistant", "content": resp.text})
                     scratch_updated = await self.memory.refresh_session_scratch(messages)
@@ -538,6 +559,55 @@ class HiveAgent:
 
     def _is_overflow_error(self, error: Exception) -> bool:
         return bool(OVERFLOW_RE.search(str(error)))
+
+    def _should_short_circuit_duplicate_notify_pm(self, messages: list[dict], resp) -> bool:
+        """Return True when Keeper repeats the same notify_pm call on consecutive turns."""
+        tool_calls = resp.tool_calls or []
+        if len(tool_calls) != 1:
+            return False
+
+        current_call = tool_calls[0]
+        if current_call.name != self._DUPLICATE_NOTIFY_PM_TOOL:
+            return False
+
+        if len(messages) < 2:
+            return False
+
+        previous_tool = messages[-1]
+        previous_assistant = messages[-2]
+        if previous_tool.get("role") != "tool":
+            return False
+        if previous_assistant.get("role") != "assistant":
+            return False
+
+        previous_calls = previous_assistant.get("tool_calls") or []
+        if len(previous_calls) != 1:
+            return False
+
+        previous_call = previous_calls[0]
+        previous_function = previous_call.get("function", {})
+        if previous_function.get("name") != self._DUPLICATE_NOTIFY_PM_TOOL:
+            return False
+
+        if not resp.text:
+            return False
+
+        if previous_assistant.get("content") == resp.text:
+            return True
+
+        previous_arguments = previous_function.get("arguments", "{}")
+        if isinstance(previous_arguments, str):
+            try:
+                previous_arguments = json.loads(previous_arguments)
+            except json.JSONDecodeError:
+                previous_arguments = None
+
+        if previous_arguments == current_call.arguments:
+            return True
+
+        # A consecutive notify_pm call is almost always an unwanted loop, even
+        # if the model mutates formatting slightly between turns.
+        return True
 
     def _accumulate_usage(self, total: TokenUsage, delta: TokenUsage) -> None:
         total.input_tokens += delta.input_tokens
