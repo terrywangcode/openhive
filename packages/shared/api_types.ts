@@ -37,36 +37,6 @@ export interface AgentPoolHealth {
   active: number;
 }
 
-export interface PlatformHealth {
-  status: "ok" | "degraded";
-  db: "healthy" | "unreachable";
-  agents: AgentPoolHealth;
-}
-
-export interface QueenMonitorStatus {
-  agent_id: string;
-  current_status: "healthy" | "running" | "delayed" | "failed" | "never_run";
-  loaded_in_pool: boolean;
-  active_agent_count: number;
-  silent_agent_count: number;
-  silent_keeper_count: number;
-  anomalies_in_latest_window: number;
-  restart_actions_in_latest_window: number;
-  last_heartbeat_at?: string | null;
-  last_finished_at?: string | null;
-  last_success_at?: string | null;
-  next_scheduled_run_at: string;
-  last_duration_ms?: number | null;
-  latest_trace_id?: string | null;
-  latest_error_message?: string | null;
-  failed_runs_last_12: number;
-  consecutive_healthy_runs: number;
-  last_non_healthy_at?: string | null;
-  last_failed_at?: string | null;
-  last_delayed_by_minutes?: number | null;
-  missed_runs_last_24h: number;
-}
-
 export interface AgentRunDetail {
   run_id: string;
   trace_id?: string | null;
@@ -443,6 +413,12 @@ export interface MetricsDataPoint {
   value: number;
 }
 
+export interface PlatformHealth {
+  status: "ok" | "degraded";
+  db: "healthy" | "unreachable";
+  agents: AgentPoolHealth;
+}
+
 export interface PostSessionMessageRequest {
   content_text: string;
 }
@@ -485,6 +461,30 @@ export interface PromptTestRecord {
   total_count: number;
   status: "pending" | "approved" | "rejected";
   created_at: string;
+}
+
+export interface QueenMonitorStatus {
+  agent_id: string;
+  current_status: "healthy" | "running" | "delayed" | "failed" | "never_run";
+  loaded_in_pool: boolean;
+  active_agent_count: number;
+  silent_agent_count: number;
+  silent_keeper_count: number;
+  anomalies_in_latest_window: number;
+  restart_actions_in_latest_window: number;
+  last_heartbeat_at?: string | null;
+  last_finished_at?: string | null;
+  last_success_at?: string | null;
+  next_scheduled_run_at: string;
+  last_duration_ms?: number | null;
+  latest_trace_id?: string | null;
+  latest_error_message?: string | null;
+  failed_runs_last_12?: number;
+  consecutive_healthy_runs?: number;
+  last_non_healthy_at?: string | null;
+  last_failed_at?: string | null;
+  last_delayed_by_minutes?: number | null;
+  missed_runs_last_24h?: number;
 }
 
 export interface ReissueActivationResponse {

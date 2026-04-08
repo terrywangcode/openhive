@@ -11,8 +11,8 @@ tasks by waking Keeper with the resolved prompt.
 
 from __future__ import annotations
 
-from pathlib import Path
 from datetime import UTC, datetime
+from pathlib import Path
 
 import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler

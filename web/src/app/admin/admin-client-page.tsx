@@ -18,6 +18,15 @@ import type {
   ReissueActivationResponse,
 } from "@/types/api";
 
+const EMPTY_RUNS: AgentRunListItem[] = [];
+
+function getSearchParam(param: string): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  return new URLSearchParams(window.location.search).get(param);
+}
+
 export default function AdminPage() {
   const { user, isLoading } = useAuth();
   const router = useRouter();
@@ -160,8 +169,8 @@ function QueenStatusBadge({ status }: { status: QueenMonitorStatus["current_stat
 
 function QueenMonitorSection() {
   const e2eMocks = useE2eMocks();
-  const [showRuns, setShowRuns] = useState(false);
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [showRuns, setShowRuns] = useState<boolean>(() => getSearchParam("queenRun") !== null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(() => getSearchParam("queenRun"));
 
   const statusQuery = useQuery({
     queryKey: ["admin", "queen", "status"],
@@ -175,14 +184,15 @@ function QueenMonitorSection() {
   });
 
   const status = e2eMocks ? e2eMocks.mockQueenStatus : statusQuery.data;
-  const runs = e2eMocks ? e2eMocks.mockQueenRuns : (runsQuery.data ?? []);
+  const runs = e2eMocks ? e2eMocks.mockQueenRuns : (runsQuery.data ?? EMPTY_RUNS);
+  const resolvedSelectedRunId = selectedRunId ?? (showRuns ? runs[0]?.run_id ?? null : null);
   const runDetailQuery = useQuery({
-    queryKey: ["admin", "queen", "run-detail", selectedRunId],
-    queryFn: () => adminApi.getQueenRun(selectedRunId as string),
-    enabled: !!selectedRunId && !e2eMocks,
+    queryKey: ["admin", "queen", "run-detail", resolvedSelectedRunId],
+    queryFn: () => adminApi.getQueenRun(resolvedSelectedRunId as string),
+    enabled: !!resolvedSelectedRunId && !e2eMocks,
   });
   const selectedRun: AgentRunDetail | null = e2eMocks
-    ? (selectedRunId ? e2eMocks.mockQueenRunDetail : null)
+    ? (resolvedSelectedRunId ? e2eMocks.mockQueenRunDetail : null)
     : (runDetailQuery.data ?? null);
   const timeline = buildHeartbeatTimeline(runs);
   const failedRuns = runs.filter((run) => run.status === "failed").length;
@@ -194,25 +204,6 @@ function QueenMonitorSection() {
   const lastFailedAt = status?.last_failed_at ?? null;
   const lastDelayedByMinutes = status?.last_delayed_by_minutes ?? null;
   const missedRunsLast24h = status?.missed_runs_last_24h ?? 0;
-
-  useEffect(() => {
-    if (!showRuns || runs.length === 0) {
-      return;
-    }
-    setSelectedRunId((current) => current ?? runs[0]?.run_id ?? null);
-  }, [showRuns, runs]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-    const runId = new URLSearchParams(window.location.search).get("queenRun");
-    if (!runId) {
-      return;
-    }
-    setShowRuns(true);
-    setSelectedRunId(runId);
-  }, []);
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-[linear-gradient(135deg,#f8fafc_0%,#eef6ff_45%,#fff7ed_100%)] p-6 shadow-sm">
@@ -442,11 +433,11 @@ function QueenMonitorSection() {
         </div>
       )}
 
-      {showRuns && selectedRunId && (
+      {showRuns && resolvedSelectedRunId && (
         <div className="mt-6">
           <RunDetailPanel
             run={selectedRun}
-            selectedRunId={selectedRunId}
+            selectedRunId={resolvedSelectedRunId}
             onSelectRun={setSelectedRunId}
             runIds={runs.map((run) => run.run_id)}
           />

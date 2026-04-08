@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { adminApi, ApiError, projectsApi } from "@/lib/api";
 import { ChangeDiff } from "@/components/change-diff";
@@ -23,16 +23,27 @@ const CHANGE_TYPES: ChangeRecord["change_type"][] = [
 
 const TRIGGERED_BY: ChangeRecord["triggered_by"][] = ["keeper", "pm", "system"];
 
+function getSearchParam(param: string): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  return new URLSearchParams(window.location.search).get(param);
+}
+
 export default function AuditPage() {
   const e2eMocks = useE2eMocks();
   const { user } = useAuth();
   const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
   const isAdmin = effectiveUser?.role === "admin";
 
-  const [scope, setScope] = useState<AuditScope>("project");
+  const [scope, setScope] = useState<AuditScope>(() => (
+    getSearchParam("scope") === "platform" ? "platform" : "project"
+  ));
   const [projectId, setProjectId] = useState("");
   const [changeType, setChangeType] = useState("");
-  const [agentId, setAgentId] = useState("");
+  const [agentId, setAgentId] = useState(() => (
+    getSearchParam("agent") === QUEEN_AGENT_ID ? QUEEN_AGENT_ID : ""
+  ));
   const [triggeredBy, setTriggeredBy] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -108,19 +119,6 @@ export default function AuditPage() {
   };
 
   const handleFilterChange = () => setPage(1);
-
-  useEffect(() => {
-    if (!isAdmin || typeof window === "undefined") {
-      return;
-    }
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("scope") === "platform") {
-      setScope("platform");
-    }
-    if (params.get("agent") === QUEEN_AGENT_ID) {
-      setAgentId(QUEEN_AGENT_ID);
-    }
-  }, [isAdmin]);
 
   return (
     <div

@@ -32,8 +32,8 @@ from sqlalchemy import select
 from hive.agent.config import QUEEN_AGENT_ID, QUEEN_PROJECT_ID
 from hive.db.models import AgentChange, AgentRun, InviteCode, PlatformAuthorizedUser
 from hive.db.queries import get_agent_run, get_run_spans, get_trace_spans, list_agent_run_events, list_agent_runs
-from hive.gateway.password import hash_password
 from hive.gateway.api.projects import _extract_change_links
+from hive.gateway.password import hash_password
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession

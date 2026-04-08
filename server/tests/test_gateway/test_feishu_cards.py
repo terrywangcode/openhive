@@ -378,6 +378,7 @@ def _make_change_obj(change_type="config_update", triggered_by="keeper"):
     c = MagicMock()
     c.id = 1
     c.project_id = "proj1"
+    c.agent_id = "keeper:proj1"
     c.change_type = change_type
     c.description = "desc"
     c.triggered_by = triggered_by

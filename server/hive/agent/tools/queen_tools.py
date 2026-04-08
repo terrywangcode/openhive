@@ -261,7 +261,7 @@ class RestartKeeperTool(Tool):
             project_id=project_id,
             agent_id=self.scope.agent_id,
             description=(
-                f"Queen restarted this project's Keeper after silent-agent detection."
+                "Queen restarted this project's Keeper after silent-agent detection."
             ),
             diff_content=diff_content,
         )

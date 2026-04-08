@@ -334,6 +334,22 @@
             }
           },
           {
+            "name": "agent_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent Id"
+            }
+          },
+          {
             "name": "triggered_by",
             "in": "query",
             "required": false,
@@ -2410,6 +2426,241 @@
         }
       }
     },
+    "/api/admin/platform/queen/status": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Queen Monitor Status",
+        "description": "Return the current admin-facing Queen status summary.",
+        "operationId": "get_queen_monitor_status_api_admin_platform_queen_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueenMonitorStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/platform/queen/runs": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Queen Runs",
+        "description": "Return recent Queen heartbeat runs for the admin monitor.",
+        "operationId": "list_queen_runs_api_admin_platform_queen_runs_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 10,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentRunListItem"
+                  },
+                  "title": "Response List Queen Runs Api Admin Platform Queen Runs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/platform/queen/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Queen Run Detail",
+        "description": "Return one detailed Queen heartbeat run with events and spans.",
+        "operationId": "get_queen_run_detail_api_admin_platform_queen_runs__run_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/platform/changes": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Platform Changes",
+        "description": "Return platform-level audit rows, including Queen events.",
+        "operationId": "list_platform_changes_api_admin_platform_changes_get",
+        "parameters": [
+          {
+            "name": "change_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Change Type"
+            }
+          },
+          {
+            "name": "agent_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChangeRecord"
+                  },
+                  "title": "Response List Platform Changes Api Admin Platform Changes Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/login": {
       "post": {
         "tags": [
@@ -3950,8 +4201,19 @@
             "title": "Change Id"
           },
           "project_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Project Id"
+          },
+          "agent_id": {
+            "type": "string",
+            "title": "Agent Id"
           },
           "change_type": {
             "type": "string",
@@ -3999,6 +4261,28 @@
             ],
             "title": "Diff Content"
           },
+          "related_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Related Run Id"
+          },
+          "related_trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Related Trace Id"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -4020,7 +4304,7 @@
         "type": "object",
         "required": [
           "change_id",
-          "project_id",
+          "agent_id",
           "change_type",
           "description",
           "triggered_by",
@@ -5900,6 +6184,187 @@
         ],
         "title": "PromptTestRecord",
         "description": "Shadow prompt A/B test result record."
+      },
+      "QueenMonitorStatus": {
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "title": "Agent Id"
+          },
+          "current_status": {
+            "type": "string",
+            "enum": [
+              "healthy",
+              "running",
+              "delayed",
+              "failed",
+              "never_run"
+            ],
+            "title": "Current Status"
+          },
+          "loaded_in_pool": {
+            "type": "boolean",
+            "title": "Loaded In Pool"
+          },
+          "active_agent_count": {
+            "type": "integer",
+            "title": "Active Agent Count"
+          },
+          "silent_agent_count": {
+            "type": "integer",
+            "title": "Silent Agent Count"
+          },
+          "silent_keeper_count": {
+            "type": "integer",
+            "title": "Silent Keeper Count"
+          },
+          "anomalies_in_latest_window": {
+            "type": "integer",
+            "title": "Anomalies In Latest Window"
+          },
+          "restart_actions_in_latest_window": {
+            "type": "integer",
+            "title": "Restart Actions In Latest Window"
+          },
+          "last_heartbeat_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Heartbeat At"
+          },
+          "last_finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Finished At"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "next_scheduled_run_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Next Scheduled Run At"
+          },
+          "last_duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Duration Ms"
+          },
+          "latest_trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Trace Id"
+          },
+          "latest_error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Error Message"
+          },
+          "failed_runs_last_12": {
+            "type": "integer",
+            "title": "Failed Runs Last 12",
+            "default": 0
+          },
+          "consecutive_healthy_runs": {
+            "type": "integer",
+            "title": "Consecutive Healthy Runs",
+            "default": 0
+          },
+          "last_non_healthy_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Non Healthy At"
+          },
+          "last_failed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Failed At"
+          },
+          "last_delayed_by_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Delayed By Minutes"
+          },
+          "missed_runs_last_24h": {
+            "type": "integer",
+            "title": "Missed Runs Last 24H",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "agent_id",
+          "current_status",
+          "loaded_in_pool",
+          "active_agent_count",
+          "silent_agent_count",
+          "silent_keeper_count",
+          "anomalies_in_latest_window",
+          "restart_actions_in_latest_window",
+          "next_scheduled_run_at"
+        ],
+        "title": "QueenMonitorStatus",
+        "description": "Admin-only summary of the Queen platform monitor's current health."
       },
       "ReissueActivationResponse": {
         "properties": {
