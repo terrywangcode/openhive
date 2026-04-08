@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import UTC, datetime, timedelta
+from math import ceil
 from typing import TYPE_CHECKING
 
 import structlog
@@ -480,7 +481,7 @@ async def get_queen_monitor_status(
     last_delayed_by_minutes = None
     if current_status == "delayed":
         next_run_at = _next_queen_run(now - timedelta(hours=1))
-        overdue_minutes = int(max(0, round((now - next_run_at).total_seconds() / 60)))
+        overdue_minutes = int(max(0, ceil((now - next_run_at).total_seconds() / 60)))
         last_delayed_by_minutes = overdue_minutes
     missed_runs_last_24h = _count_missed_runs_last_24h(runs, now=now)
 
