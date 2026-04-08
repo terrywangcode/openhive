@@ -380,6 +380,62 @@ async def test_runtime_short_circuits_duplicate_notify_pm_loop(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_runtime_does_not_short_circuit_distinct_notify_pm_calls(tmp_path):
+    """Consecutive notify_pm calls with different payloads should both execute."""
+    from hive.agent.providers.base import ToolCall
+    from hive.agent.tools.orchestration import ToolExecutionEnvelope
+    from hive.agent.tools.registry import ToolRegistry
+
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+
+    registry_mock = MagicMock(spec=ToolRegistry)
+    registry_mock.schemas.return_value = []
+    registry_mock.execute_envelopes = AsyncMock(
+        side_effect=[
+            [
+                ToolExecutionEnvelope(
+                    tool_use_id="call_1",
+                    tool_name="notify_pm",
+                    content="[PM notification logged — no plugin configured]: first alert",
+                )
+            ],
+            [
+                ToolExecutionEnvelope(
+                    tool_use_id="call_2",
+                    tool_name="notify_pm",
+                    content="[PM notification logged — no plugin configured]: second alert",
+                )
+            ],
+        ]
+    )
+    agent.tools = registry_mock
+
+    call_count = 0
+
+    async def mock_chat(messages, tools=None):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return _llm_response(
+                "Need to alert PM twice.",
+                tool_calls=[ToolCall(id="call_1", name="notify_pm", arguments={"message": "first alert"})],
+            )
+        if call_count == 2:
+            return _llm_response(
+                "Need to alert PM twice.",
+                tool_calls=[ToolCall(id="call_2", name="notify_pm", arguments={"message": "second alert"})],
+            )
+        return _llm_response("Both notifications sent.")
+
+    with patch.object(agent.llm, "chat", new=mock_chat):
+        result = await agent.run("heartbeat")
+
+    assert result == "Both notifications sent."
+    assert registry_mock.execute_envelopes.await_count == 2
+
+
+@pytest.mark.asyncio
 async def test_runtime_microcompacts_large_tool_output_before_next_llm_call(tmp_path):
     """Large tool outputs should be shrunk before the next LLM round."""
     from hive.agent.providers.base import ToolCall

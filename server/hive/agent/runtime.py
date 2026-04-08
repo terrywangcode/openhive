@@ -589,12 +589,6 @@ class HiveAgent:
         if previous_function.get("name") != self._DUPLICATE_NOTIFY_PM_TOOL:
             return False
 
-        if not resp.text:
-            return False
-
-        if previous_assistant.get("content") == resp.text:
-            return True
-
         previous_arguments = previous_function.get("arguments", "{}")
         if isinstance(previous_arguments, str):
             try:
@@ -602,12 +596,13 @@ class HiveAgent:
             except json.JSONDecodeError:
                 previous_arguments = None
 
-        if previous_arguments == current_call.arguments:
-            return True
+        if previous_arguments != current_call.arguments:
+            return False
 
-        # A consecutive notify_pm call is almost always an unwanted loop, even
-        # if the model mutates formatting slightly between turns.
-        return True
+        if not resp.text:
+            return False
+
+        return previous_assistant.get("content") == resp.text
 
     def _accumulate_usage(self, total: TokenUsage, delta: TokenUsage) -> None:
         total.input_tokens += delta.input_tokens
