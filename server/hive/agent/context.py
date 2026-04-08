@@ -97,7 +97,7 @@ class ContextManager:
             ),
         )
 
-        return layered + protected
+        return self._repair_tool_call_sequences(layered + protected)
 
     async def compact_if_needed(
         self,
@@ -172,7 +172,7 @@ class ContextManager:
             )
         # _flush_done_for_current_compaction stays True until ratio drops below threshold
 
-        return summary_messages + recent_messages
+        return self._repair_tool_call_sequences(summary_messages + recent_messages)
 
     async def _memory_flush(self, messages: list[dict], memory_system) -> None:
         """Extract durable facts from messages and append to today's memory log.
@@ -280,6 +280,48 @@ class ContextManager:
     def _merge_layers(self, history: list[dict], layers: ContextLayers) -> list[dict]:
         selected_ids = {id(msg) for msg in layers.recent_dialogue + layers.recent_tool_results}
         return [msg for msg in history if id(msg) in selected_ids]
+
+    def _repair_tool_call_sequences(self, messages: list[dict]) -> list[dict]:
+        """Drop incomplete tool-call bundles so OpenAI-compatible APIs receive valid history."""
+        repaired: list[dict] = []
+        idx = 0
+
+        while idx < len(messages):
+            msg = messages[idx]
+
+            if msg.get("role") == "tool":
+                idx += 1
+                continue
+
+            tool_calls = msg.get("tool_calls")
+            if not tool_calls:
+                repaired.append(msg)
+                idx += 1
+                continue
+
+            tool_results: list[dict] = []
+            tool_result_ids: set[str] = set()
+            cursor = idx + 1
+            while cursor < len(messages) and messages[cursor].get("role") == "tool":
+                tool_msg = messages[cursor]
+                tool_results.append(tool_msg)
+                tool_use_id = tool_msg.get("tool_use_id")
+                if isinstance(tool_use_id, str):
+                    tool_result_ids.add(tool_use_id)
+                cursor += 1
+
+            expected_ids = {
+                tc["id"]
+                for tc in tool_calls
+                if isinstance(tc, dict) and isinstance(tc.get("id"), str)
+            }
+            if expected_ids and expected_ids.issubset(tool_result_ids):
+                repaired.append(msg)
+                repaired.extend(tool_results)
+
+            idx = cursor
+
+        return repaired
 
     def estimate_usage_ratio(self, system_prompt: str, messages: list[dict]) -> float:
         """Return current token usage as a fraction of the allowed input budget."""
