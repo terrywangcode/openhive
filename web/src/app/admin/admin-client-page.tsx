@@ -1,15 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi, ApiError } from "@/lib/api";
+import { RunDetailPanel } from "@/components/run-detail";
 import { useAuth } from "@/lib/auth-context";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import type {
   AddUserRequest,
+  AgentRunDetail,
+  AgentRunListItem,
   AuthorizedUser,
   InviteCodeInfo,
+  QueenMonitorStatus,
   ReissueActivationResponse,
 } from "@/types/api";
 
@@ -41,6 +46,7 @@ export default function AdminPage() {
       className="mx-auto max-w-7xl space-y-10 px-4 py-8 sm:px-6 lg:px-8"
     >
       <h1 className="text-2xl font-bold text-gray-900">Admin</h1>
+      <QueenMonitorSection />
       <UsersSection />
       <InviteCodesSection />
     </div>
@@ -62,6 +68,440 @@ function FeishuBindingTooltip() {
         Dashboard activation and existing-account binding first.
       </div>
     </div>
+  );
+}
+
+function formatTimestamp(value: string | null | undefined): string {
+  if (!value) return "--";
+  return new Date(value).toLocaleString();
+}
+
+function formatDuration(durationMs: number | null | undefined): string {
+  if (durationMs == null) return "--";
+  if (durationMs < 1000) return `${durationMs} ms`;
+  return `${(durationMs / 1000).toFixed(1)} s`;
+}
+
+function formatRelativeMinutes(targetAt: string | null | undefined): string {
+  if (!targetAt) return "--";
+  const deltaMs = new Date(targetAt).getTime() - Date.now();
+  const deltaMinutes = Math.round(Math.abs(deltaMs) / 60000);
+  if (deltaMinutes === 0) return "now";
+  return deltaMs >= 0 ? `in ${deltaMinutes}m` : `${deltaMinutes}m ago`;
+}
+
+function describeQueenSla(status: QueenMonitorStatus): string {
+  if (status.current_status === "healthy") {
+    return `On schedule. Next heartbeat ${formatRelativeMinutes(status.next_scheduled_run_at)}.`;
+  }
+  if (status.current_status === "running") {
+    return `Heartbeat currently running. Started ${formatRelativeMinutes(status.last_heartbeat_at)}.`;
+  }
+  if (status.current_status === "delayed") {
+    return `Heartbeat overdue. Expected ${formatRelativeMinutes(status.next_scheduled_run_at)}.`;
+  }
+  if (status.current_status === "failed") {
+    return `Latest heartbeat failed ${formatRelativeMinutes(status.last_finished_at ?? status.last_heartbeat_at)}.`;
+  }
+  return "No heartbeat has completed yet.";
+}
+
+function heartbeatTone(status: AgentRunListItem["status"]): string {
+  if (status === "completed") return "bg-emerald-400";
+  if (status === "failed") return "bg-red-400";
+  return "bg-amber-400";
+}
+
+function heartbeatTextTone(status: AgentRunListItem["status"]): string {
+  if (status === "completed") return "text-emerald-700";
+  if (status === "failed") return "text-red-700";
+  return "text-amber-700";
+}
+
+function buildHeartbeatTimeline(runs: AgentRunListItem[]) {
+  const latestTimestamp = runs.length > 0
+    ? Math.max(...runs.map((run) => new Date(run.started_at).getTime()))
+    : Date.now();
+  const latest = new Date(latestTimestamp);
+  latest.setMinutes(0, 0, 0);
+
+  return Array.from({ length: 24 }, (_, index) => {
+    const slotEnd = new Date(latest.getTime() - (23 - index) * 60 * 60 * 1000);
+    const slotStart = new Date(slotEnd.getTime() - 60 * 60 * 1000);
+    const slotRuns = runs.filter((run) => {
+      const startedAt = new Date(run.started_at).getTime();
+      return startedAt >= slotStart.getTime() && startedAt < slotEnd.getTime();
+    });
+    const representative = slotRuns[slotRuns.length - 1] ?? null;
+    return {
+      key: slotStart.toISOString(),
+      label: slotStart.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      status: representative?.status ?? "missing",
+      count: slotRuns.length,
+    };
+  });
+}
+
+function QueenStatusBadge({ status }: { status: QueenMonitorStatus["current_status"] }) {
+  const styles: Record<QueenMonitorStatus["current_status"], string> = {
+    healthy: "bg-emerald-100 text-emerald-800",
+    running: "bg-blue-100 text-blue-800",
+    delayed: "bg-amber-100 text-amber-800",
+    failed: "bg-red-100 text-red-800",
+    never_run: "bg-slate-200 text-slate-700",
+  };
+
+  return (
+    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${styles[status]}`}>
+      {status.replace("_", " ")}
+    </span>
+  );
+}
+
+function QueenMonitorSection() {
+  const e2eMocks = useE2eMocks();
+  const [showRuns, setShowRuns] = useState(false);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+
+  const statusQuery = useQuery({
+    queryKey: ["admin", "queen", "status"],
+    queryFn: () => adminApi.getQueenStatus(),
+    enabled: !e2eMocks,
+  });
+  const runsQuery = useQuery({
+    queryKey: ["admin", "queen", "runs"],
+    queryFn: () => adminApi.listQueenRuns(12),
+    enabled: !e2eMocks,
+  });
+
+  const status = e2eMocks ? e2eMocks.mockQueenStatus : statusQuery.data;
+  const runs = e2eMocks ? e2eMocks.mockQueenRuns : (runsQuery.data ?? []);
+  const runDetailQuery = useQuery({
+    queryKey: ["admin", "queen", "run-detail", selectedRunId],
+    queryFn: () => adminApi.getQueenRun(selectedRunId as string),
+    enabled: !!selectedRunId && !e2eMocks,
+  });
+  const selectedRun: AgentRunDetail | null = e2eMocks
+    ? (selectedRunId ? e2eMocks.mockQueenRunDetail : null)
+    : (runDetailQuery.data ?? null);
+  const timeline = buildHeartbeatTimeline(runs);
+  const failedRuns = runs.filter((run) => run.status === "failed").length;
+  const nonCompletedRuns = runs.filter((run) => run.status !== "completed").length;
+  const recentWindowSize = Math.min(12, runs.length || 12);
+  const failedOfLastTwelve = status?.failed_runs_last_12 ?? 0;
+  const consecutiveHealthyRuns = status?.consecutive_healthy_runs ?? 0;
+  const lastNonHealthyAt = status?.last_non_healthy_at ?? null;
+  const lastFailedAt = status?.last_failed_at ?? null;
+  const lastDelayedByMinutes = status?.last_delayed_by_minutes ?? null;
+  const missedRunsLast24h = status?.missed_runs_last_24h ?? 0;
+
+  useEffect(() => {
+    if (!showRuns || runs.length === 0) {
+      return;
+    }
+    setSelectedRunId((current) => current ?? runs[0]?.run_id ?? null);
+  }, [showRuns, runs]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const runId = new URLSearchParams(window.location.search).get("queenRun");
+    if (!runId) {
+      return;
+    }
+    setShowRuns(true);
+    setSelectedRunId(runId);
+  }, []);
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-[linear-gradient(135deg,#f8fafc_0%,#eef6ff_45%,#fff7ed_100%)] p-6 shadow-sm">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="space-y-2">
+          <div className="inline-flex rounded-full border border-slate-300 bg-white/80 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-600">
+            Platform Monitor
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-xl font-semibold text-slate-900">Queen Monitor</h2>
+            {status && <QueenStatusBadge status={status.current_status} />}
+          </div>
+          <p className="max-w-3xl text-sm leading-6 text-slate-600">
+            This panel answers whether Queen is still running her hourly platform heartbeat and
+            whether the latest sweep detected or acted on any anomalies.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setShowRuns((current) => !current)}
+            className="inline-flex rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+          >
+            {showRuns ? "Hide recent runs" : "Show recent runs"}
+          </button>
+          <Link
+            href="/audit?scope=platform&agent=queen%3A__platform__"
+            className="inline-flex rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 transition-colors hover:bg-amber-100"
+          >
+            Open platform audit
+          </Link>
+        </div>
+      </div>
+
+      {!status ? (
+        statusQuery.isPending ? (
+          <div className="mt-6 text-sm text-slate-500">Loading Queen status...</div>
+        ) : (
+          <div className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {statusQuery.error instanceof ApiError
+              ? statusQuery.error.message
+              : "Failed to load Queen monitor status."}
+          </div>
+        )
+      ) : (
+        <>
+          <div className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            <MetricCard label="Last heartbeat" value={formatTimestamp(status.last_heartbeat_at)} />
+            <MetricCard label="Next scheduled run" value={formatTimestamp(status.next_scheduled_run_at)} />
+            <MetricCard label="Last duration" value={formatDuration(status.last_duration_ms)} />
+            <MetricCard label="Latest trace" value={status.latest_trace_id ?? "--"} mono />
+            <MetricCard label="Active agents loaded" value={String(status.active_agent_count)} />
+            <MetricCard label="Silent agents now" value={String(status.silent_agent_count)} />
+            <MetricCard label="Silent Keepers now" value={String(status.silent_keeper_count)} />
+            <MetricCard label="Restart actions this window" value={String(status.restart_actions_in_latest_window)} />
+          </div>
+
+          <div className="mt-5 rounded-xl border border-slate-200 bg-white/85 p-4">
+            <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+              <div>
+                <div className="text-sm font-medium text-slate-900">Heartbeat SLA</div>
+                <div className="mt-1 text-sm text-slate-600">
+                  {describeQueenSla(status)}
+                </div>
+              </div>
+              <div className="text-sm text-slate-500">
+                Pool residency: {status.loaded_in_pool ? "loaded" : "not loaded"}
+              </div>
+            </div>
+            <div className="mt-4 grid gap-3 md:grid-cols-3">
+              <SlaPill
+                label="Last success"
+                value={formatRelativeMinutes(status.last_success_at)}
+                tone="emerald"
+              />
+              <SlaPill
+                label="Latest anomaly window"
+                value={`${status.anomalies_in_latest_window} event(s)`}
+                tone={status.anomalies_in_latest_window > 0 ? "amber" : "slate"}
+              />
+              <SlaPill
+                label="Next run"
+                value={formatRelativeMinutes(status.next_scheduled_run_at)}
+                tone={status.current_status === "delayed" ? "red" : "blue"}
+              />
+            </div>
+            <div className="mt-3 grid gap-3 md:grid-cols-3">
+              <SlaPill
+                label="Failed of last 12"
+                value={`${failedOfLastTwelve} / ${recentWindowSize}`}
+                tone={failedOfLastTwelve > 0 ? "red" : "slate"}
+              />
+              <SlaPill
+                label="Consecutive healthy"
+                value={`${consecutiveHealthyRuns} run(s)`}
+                tone={consecutiveHealthyRuns >= 3 ? "emerald" : "amber"}
+              />
+              <SlaPill
+                label="Last non-healthy"
+                value={lastNonHealthyAt ? formatRelativeMinutes(lastNonHealthyAt) : "none"}
+                tone={lastNonHealthyAt ? "amber" : "emerald"}
+              />
+            </div>
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              <SlaPill
+                label="Last delayed by"
+                value={lastDelayedByMinutes != null ? `${lastDelayedByMinutes} minute(s)` : "not delayed"}
+                tone={lastDelayedByMinutes && lastDelayedByMinutes > 0 ? "red" : "emerald"}
+              />
+              <SlaPill
+                label="Last failed at"
+                value={lastFailedAt ? formatRelativeMinutes(lastFailedAt) : "none"}
+                tone={lastFailedAt ? "red" : "emerald"}
+              />
+            </div>
+            <div className="mt-3 grid gap-3 md:grid-cols-1">
+              <SlaPill
+                label="Missed runs in 24h"
+                value={`${missedRunsLast24h}`}
+                tone={missedRunsLast24h > 0 ? "amber" : "emerald"}
+              />
+            </div>
+            {status.latest_error_message && (
+              <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {status.latest_error_message}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-5 rounded-xl border border-slate-200 bg-white/90 p-4">
+            <div className="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
+              <div>
+                <div className="text-sm font-medium text-slate-900">Recent heartbeat outcomes</div>
+                <div className="mt-1 text-sm text-slate-600">
+                  A compact view of the latest scheduled Queen runs.
+                </div>
+              </div>
+              <div className="text-sm text-slate-500">
+                {runs.length > 0 ? `${runs.length} recorded run(s)` : "No recent runs"}
+              </div>
+            </div>
+            {runs.length > 0 ? (
+              <div className="mt-4">
+                <div className="grid grid-cols-6 gap-2 md:grid-cols-12 xl:grid-cols-24">
+                  {timeline.map((slot) => (
+                    <div
+                      key={slot.key}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-2"
+                      title={`${slot.label} · ${slot.status}${slot.count ? ` · ${slot.count} run(s)` : ""}`}
+                    >
+                      <div
+                        className={`h-1.5 rounded-full ${
+                          slot.status === "completed"
+                            ? "bg-emerald-400"
+                            : slot.status === "failed"
+                              ? "bg-red-400"
+                              : slot.status === "missing"
+                                ? "bg-slate-200"
+                                : "bg-amber-400"
+                        }`}
+                      />
+                      <div className="mt-2 text-[11px] font-semibold text-slate-700">{slot.label}</div>
+                      <div className="mt-1 text-[10px] text-slate-500">
+                        {slot.status === "missing" ? "no run" : slot.status}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-slate-600">
+                  <span className="font-medium text-slate-700">24h heartbeat view</span>
+                  <span>failed: <strong className="text-red-700">{failedRuns}</strong></span>
+                  <span>non-completed: <strong className="text-amber-700">{nonCompletedRuns}</strong></span>
+                  <span>completed: <strong className="text-emerald-700">{runs.length - nonCompletedRuns}</strong></span>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {runs.map((run) => (
+                    <div key={run.run_id} className="min-w-[112px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                      <div className={`h-1.5 rounded-full ${heartbeatTone(run.status)}`} />
+                      <div className="mt-2 text-xs font-semibold text-slate-700">
+                        {new Date(run.started_at).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </div>
+                      <div className={`mt-1 text-[11px] ${heartbeatTextTone(run.status)}`}>{run.status}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4 text-sm text-slate-500">No heartbeat outcomes recorded yet.</div>
+            )}
+          </div>
+        </>
+      )}
+
+      {showRuns && (
+        <div className="mt-6 rounded-xl border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 px-4 py-3">
+            <h3 className="text-sm font-semibold text-slate-900">Recent Queen heartbeat runs</h3>
+          </div>
+          {runsQuery.isPending && !e2eMocks ? (
+            <div className="px-4 py-4 text-sm text-slate-500">Loading recent Queen runs...</div>
+          ) : runs.length === 0 ? (
+            <div className="px-4 py-4 text-sm text-slate-500">No Queen runs recorded yet.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 text-slate-600">
+                  <tr>
+                    <th className="px-4 py-3 text-left font-medium">Started</th>
+                    <th className="px-4 py-3 text-left font-medium">Status</th>
+                    <th className="px-4 py-3 text-left font-medium">Duration</th>
+                    <th className="px-4 py-3 text-left font-medium">LLM</th>
+                    <th className="px-4 py-3 text-left font-medium">Tools</th>
+                    <th className="px-4 py-3 text-left font-medium">Trace</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {runs.map((run) => (
+                    <QueenRunRow key={run.run_id} run={run} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {showRuns && selectedRunId && (
+        <div className="mt-6">
+          <RunDetailPanel
+            run={selectedRun}
+            selectedRunId={selectedRunId}
+            onSelectRun={setSelectedRunId}
+            runIds={runs.map((run) => run.run_id)}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function MetricCard(
+  { label, value, mono = false }: { label: string; value: string; mono?: boolean },
+) {
+  return (
+    <div className="rounded-xl border border-white/70 bg-white/80 p-4 shadow-sm shadow-slate-200/50">
+      <div className="text-xs uppercase tracking-wide text-slate-500">{label}</div>
+      <div className={`mt-2 text-base font-semibold text-slate-900 ${mono ? "font-mono text-sm" : ""}`}>
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function SlaPill(
+  { label, value, tone }: { label: string; value: string; tone: "emerald" | "amber" | "red" | "blue" | "slate" },
+) {
+  const toneClasses = {
+    emerald: "border-emerald-200 bg-emerald-50 text-emerald-900",
+    amber: "border-amber-200 bg-amber-50 text-amber-900",
+    red: "border-red-200 bg-red-50 text-red-900",
+    blue: "border-blue-200 bg-blue-50 text-blue-900",
+    slate: "border-slate-200 bg-slate-50 text-slate-900",
+  };
+
+  return (
+    <div className={`rounded-xl border px-3 py-3 ${toneClasses[tone]}`}>
+      <div className="text-[11px] uppercase tracking-wide opacity-70">{label}</div>
+      <div className="mt-1 text-sm font-semibold">{value}</div>
+    </div>
+  );
+}
+
+function QueenRunRow({ run }: { run: AgentRunListItem }) {
+  return (
+    <tr>
+      <td className="px-4 py-3 text-slate-700">{formatTimestamp(run.started_at)}</td>
+      <td className="px-4 py-3">
+        <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+          {run.status}
+        </span>
+      </td>
+      <td className="px-4 py-3 text-slate-700">{formatDuration(run.duration_ms)}</td>
+      <td className="px-4 py-3 text-slate-700">{run.llm_calls}</td>
+      <td className="px-4 py-3 text-slate-700">{run.tool_calls}</td>
+      <td className="px-4 py-3 font-mono text-xs text-slate-600">{run.trace_id ?? "--"}</td>
+    </tr>
   );
 }
 

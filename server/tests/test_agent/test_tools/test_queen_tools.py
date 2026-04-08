@@ -33,6 +33,20 @@ def _fake_session_factory(metrics=None):
     return factory
 
 
+def _session_factory_with_session(metrics=None):
+    mock_session = AsyncMock()
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.all.return_value = metrics or []
+    mock_session.execute = AsyncMock(return_value=mock_result)
+    mock_session.add = MagicMock()
+
+    @asynccontextmanager
+    async def factory():
+        yield mock_session
+
+    return factory, mock_session
+
+
 # ---------------------------------------------------------------------------
 # CheckPlatformHealthTool
 # ---------------------------------------------------------------------------
@@ -79,11 +93,14 @@ async def test_check_platform_health_silent_agent():
             "is_idle": True,
         },
     ])
-    tool = CheckPlatformHealthTool(scope=_scope(), pool=mock_pool)
+    session_factory, session = _session_factory_with_session()
+    tool = CheckPlatformHealthTool(scope=_scope(), pool=mock_pool, session_factory=session_factory)
     result = await tool.execute()
     assert "ALERT" in result
     assert "keeper:stuck_proj" in result
     assert "SILENT" in result
+    session.add.assert_called_once()
+    session.commit.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
@@ -140,13 +157,22 @@ async def test_restart_keeper_no_pool():
 async def test_restart_keeper_calls_pool_release():
     mock_pool = AsyncMock()
     mock_pool.release = AsyncMock()
-    tool = RestartKeeperTool(scope=_scope(), pool=mock_pool)
+    session_factory, session = _session_factory_with_session()
+    tool = RestartKeeperTool(scope=_scope(), pool=mock_pool, session_factory=session_factory)
 
     result = await tool.execute(project_id="xiaomi_auto")
 
     mock_pool.release.assert_awaited_once_with("keeper:xiaomi_auto")
     assert "xiaomi_auto" in result
     assert "released" in result.lower() or "restart" in result.lower()
+    assert session.add.call_count == 2
+    platform_change = session.add.call_args_list[0].args[0]
+    project_change = session.add.call_args_list[1].args[0]
+    assert platform_change.project_id is None
+    assert project_change.project_id == "xiaomi_auto"
+    assert project_change.agent_id == "queen:__platform__"
+    assert "run_id=" in project_change.diff_content
+    assert session.commit.await_count == 2
 
 
 # ---------------------------------------------------------------------------

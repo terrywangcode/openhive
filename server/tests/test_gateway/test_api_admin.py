@@ -10,6 +10,7 @@ from hive.gateway.api.admin import (
     get_current_user,
     get_dashboard_base_url,
     get_db_session,
+    get_pool,
     router,
 )
 
@@ -46,6 +47,49 @@ def _make_invite_code(
     return c
 
 
+def _make_run(
+    run_id: str = "queen-run-1",
+    status: str = "completed",
+    started_at: datetime | None = None,
+    finished_at: datetime | None = None,
+):
+    row = MagicMock()
+    row.id = run_id
+    row.trace_id = "trace-queen-1"
+    row.project_id = "__platform__"
+    row.agent_id = "queen:__platform__"
+    row.role = "queen"
+    row.invocation_source = "scheduler"
+    row.sender_name = "Scheduler"
+    row.status = status
+    row.llm_calls = 1
+    row.tool_calls = 3
+    row.total_input_tokens = 120
+    row.total_output_tokens = 80
+    row.duration_ms = 6400
+    row.error_message = None if status == "completed" else "scheduler failed"
+    row.started_at = started_at or datetime(2026, 4, 8, 9, 7, 0)
+    row.finished_at = finished_at or datetime(2026, 4, 8, 9, 7, 6)
+    return row
+
+
+def _make_change(
+    description: str = "Queen restarted Keeper",
+    diff_content: str = "event=restart_keeper\nrun_id=queen-run-1\ntrace_id=trace-queen-1",
+):
+    row = MagicMock()
+    row.id = 1
+    row.project_id = None
+    row.agent_id = "queen:__platform__"
+    row.change_type = "manual"
+    row.description = description
+    row.triggered_by = "system"
+    row.status = "applied"
+    row.diff_content = diff_content
+    row.created_at = datetime(2026, 4, 8, 9, 7, 5)
+    return row
+
+
 def _scalar_result(items: list):
     result = MagicMock()
     scalars = MagicMock()
@@ -65,9 +109,12 @@ def _build_app(role: str = "admin") -> tuple[FastAPI, AsyncMock]:
     app = FastAPI()
     app.include_router(router)
     session = AsyncMock()
+    pool = AsyncMock()
+    app.state.test_pool = pool
     user = {"user_id": "ou_admin", "role": role}
     app.dependency_overrides[get_current_user] = lambda: user
     app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_pool] = lambda: app.state.test_pool
     app.dependency_overrides[get_dashboard_base_url] = lambda: "http://localhost:3000"
     return app, session
 
@@ -487,3 +534,143 @@ def test_reset_password_rejects_short_password():
         json={"new_password": "short"},
     )
     assert resp.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Queen monitor / platform audit
+# ---------------------------------------------------------------------------
+
+
+def test_get_queen_monitor_status_returns_summary():
+    app, session = _build_app(role="admin")
+    now = datetime.now(UTC).replace(tzinfo=None)
+    latest_run = _make_run(
+        started_at=now - timedelta(minutes=20),
+        finished_at=now - timedelta(minutes=19),
+    )
+    failed_run = _make_run(
+        run_id="queen-run-0",
+        status="failed",
+        started_at=now - timedelta(hours=1, minutes=20),
+        finished_at=now - timedelta(hours=1, minutes=18),
+    )
+    session.execute.side_effect = [
+        _scalar_result([latest_run, failed_run]),
+        _scalar_result([latest_run]),
+        _scalar_result([_make_change(), _make_change(diff_content="event=platform_health_alert")]),
+    ]
+    app.state.test_pool.list_agents = AsyncMock(return_value=[
+        {"agent_id": "queen:__platform__", "role": "queen", "idle_seconds": 0, "is_idle": False},
+        {"agent_id": "keeper:proj1", "role": "keeper", "idle_seconds": 2200, "is_idle": True},
+    ])
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/platform/queen/status")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["agent_id"] == "queen:__platform__"
+    assert data["current_status"] in {"healthy", "delayed", "running"}
+    assert data["silent_keeper_count"] == 1
+    assert data["restart_actions_in_latest_window"] == 1
+    assert data["latest_trace_id"] == "trace-queen-1"
+    assert data["failed_runs_last_12"] == 1
+    assert data["consecutive_healthy_runs"] == 1
+    assert data["last_non_healthy_at"] == failed_run.started_at.isoformat()
+    assert data["last_failed_at"] == failed_run.started_at.isoformat()
+    assert data["last_delayed_by_minutes"] is None
+    assert data["missed_runs_last_24h"] == 22
+
+
+def test_get_queen_monitor_status_reports_delay_window():
+    app, session = _build_app(role="admin")
+    now = datetime.now(UTC).replace(tzinfo=None)
+    delayed_run = _make_run(
+        run_id="queen-run-delayed",
+        started_at=now - timedelta(hours=2, minutes=5),
+        finished_at=now - timedelta(hours=2, minutes=4),
+    )
+    previous_success = _make_run(
+        run_id="queen-run-ok",
+        started_at=now - timedelta(hours=3, minutes=5),
+        finished_at=now - timedelta(hours=3, minutes=4),
+    )
+    session.execute.side_effect = [
+        _scalar_result([delayed_run, previous_success]),
+        _scalar_result([delayed_run]),
+        _scalar_result([]),
+    ]
+    app.state.test_pool.list_agents = AsyncMock(return_value=[
+        {"agent_id": "queen:__platform__", "role": "queen", "idle_seconds": 0, "is_idle": False},
+    ])
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/platform/queen/status")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["current_status"] == "delayed"
+    assert data["failed_runs_last_12"] == 0
+    assert data["consecutive_healthy_runs"] == 2
+    assert data["last_non_healthy_at"] is None
+    assert data["last_failed_at"] is None
+    assert isinstance(data["last_delayed_by_minutes"], int)
+    assert data["last_delayed_by_minutes"] > 0
+    assert data["missed_runs_last_24h"] == 22
+
+
+def test_list_queen_runs_returns_recent_heartbeat_runs():
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([_make_run(run_id="queen-run-1"), _make_run(run_id="queen-run-0")])
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/platform/queen/runs?limit=2")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert [row["run_id"] for row in data] == ["queen-run-1", "queen-run-0"]
+    assert data[0]["project_id"] == "__platform__"
+
+
+def test_get_queen_run_detail_returns_events_and_spans():
+    app, session = _build_app(role="admin")
+    run = _make_run(run_id="queen-run-1")
+    event = MagicMock()
+    event.sequence_no = 1
+    event.category = "run"
+    event.event_type = "run_started"
+    event.payload = {"sender": "Scheduler"}
+    event.created_at = datetime(2026, 4, 8, 9, 7, 0)
+    span = MagicMock()
+    span.span_id = "span-1"
+    span.parent_span_id = None
+    span.operation = "agent.run"
+    span.status = "ok"
+    span.start_time = datetime(2026, 4, 8, 9, 7, 0)
+    span.duration_ms = 6400
+    span.attributes = {}
+    span.run_id = "queen-run-1"
+    session.execute.side_effect = [
+        _scalar_result([run]),
+        _scalar_result([event]),
+        _scalar_result([span]),
+    ]
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/platform/queen/runs/queen-run-1")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["run_id"] == "queen-run-1"
+    assert data["events"][0]["event_type"] == "run_started"
+    assert data["spans"][0]["operation"] == "agent.run"
+
+
+def test_list_platform_changes_filters_queen_events():
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([_make_change()])
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/platform/changes?agent_id=queen:__platform__")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["project_id"] is None
+    assert data[0]["agent_id"] == "queen:__platform__"
+    assert data[0]["related_run_id"] == "queen-run-1"

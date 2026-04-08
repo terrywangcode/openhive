@@ -41,6 +41,7 @@ import type {
   ResetPasswordRequest,
   ReissueActivationResponse,
   ProjectSummary,
+  QueenMonitorStatus,
   ScoutInfo,
   TemplateInfo,
   TestChannelRequest,
@@ -247,6 +248,22 @@ async function resolveE2eMock<T>(
     return (method === "GET" ? mocks.mockInviteCodes : mocks.mockInviteCodes[0]) as T;
   }
 
+  if (path === "/api/admin/platform/queen/status") {
+    return mocks.mockQueenStatus as T;
+  }
+
+  if (path === "/api/admin/platform/queen/runs") {
+    return mocks.mockQueenRuns as T;
+  }
+
+  if (path.match(/^\/api\/admin\/platform\/queen\/runs\/[^/]+$/)) {
+    return mocks.mockQueenRunDetail as T;
+  }
+
+  if (path === "/api/admin/platform/changes") {
+    return mocks.mockChanges.filter((change) => change.project_id == null) as T;
+  }
+
   if (path === "/api/audit") {
     return mocks.mockAuditEntries as T;
   }
@@ -283,12 +300,14 @@ export const projectsApi = {
     limit = 50,
     offset = 0,
     changeType?: string,
+    agentId?: string,
     triggeredBy?: string,
     dateFrom?: string,
     dateTo?: string,
   ): Promise<ChangeRecord[]> => {
     const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
     if (changeType) params.set("change_type", changeType);
+    if (agentId) params.set("agent_id", agentId);
     if (triggeredBy) params.set("triggered_by", triggeredBy);
     if (dateFrom) params.set("date_from", dateFrom);
     if (dateTo) params.set("date_to", dateTo);
@@ -495,6 +514,34 @@ export const adminApi = {
     request(`/api/admin/users/${encodeURIComponent(username)}/reissue-activation`, {
       method: "POST",
     }),
+
+  getQueenStatus: (): Promise<QueenMonitorStatus> =>
+    request("/api/admin/platform/queen/status"),
+
+  listQueenRuns: (limit = 10): Promise<AgentRunListItem[]> =>
+    request(`/api/admin/platform/queen/runs?limit=${limit}`),
+
+  getQueenRun: (runId: string): Promise<AgentRunDetail> =>
+    request(`/api/admin/platform/queen/runs/${encodeURIComponent(runId)}`),
+
+  listPlatformChanges: (params?: {
+    changeType?: string;
+    agentId?: string;
+    limit?: number;
+    offset?: number;
+    dateFrom?: string;
+    dateTo?: string;
+  }): Promise<ChangeRecord[]> => {
+    const search = new URLSearchParams();
+    if (params?.changeType) search.set("change_type", params.changeType);
+    if (params?.agentId) search.set("agent_id", params.agentId);
+    if (params?.limit) search.set("limit", String(params.limit));
+    if (params?.offset) search.set("offset", String(params.offset));
+    if (params?.dateFrom) search.set("date_from", params.dateFrom);
+    if (params?.dateTo) search.set("date_to", params.dateTo);
+    const qs = search.toString();
+    return request(`/api/admin/platform/changes${qs ? `?${qs}` : ""}`);
+  },
 };
 
 // ============================================================================

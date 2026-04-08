@@ -7,6 +7,7 @@ import type { ChangeRecord } from "@/types/api";
 const baseChange: ChangeRecord = {
   change_id: "1",
   project_id: "proj1",
+  agent_id: "keeper:proj1",
   change_type: "config_update",
   description: "Update prompt template",
   triggered_by: "keeper",
@@ -67,5 +68,19 @@ describe("ChangeDiff", () => {
     // for /applied/ (status badge + applied_at line). Check count >= 2.
     const matches = screen.getAllByText(/applied/);
     expect(matches.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("shows Queen run detail link when the change is tied to a Queen run", () => {
+    const queenChange: ChangeRecord = {
+      ...baseChange,
+      project_id: null,
+      agent_id: "queen:__platform__",
+      triggered_by: "system",
+      related_run_id: "queen-run-1",
+      related_trace_id: "trace-queen-1",
+    };
+    render(<ChangeDiff change={queenChange} />);
+    const link = screen.getByRole("link", { name: "Open Queen run detail" });
+    expect(link).toHaveAttribute("href", "/admin?queenRun=queen-run-1");
   });
 });

@@ -15,11 +15,42 @@ from typing import Any
 import structlog
 
 from hive.agent.tools.base import Tool, register_tool
+from hive.tracing import get_run_id, get_trace_id
 
 logger = structlog.get_logger("hive.agent.tools.queen")
 
 # Threshold: agents silent longer than this are flagged as potentially stuck.
 _SILENT_THRESHOLD_SECONDS = 30 * 60
+
+
+async def _write_change(
+    *,
+    session_factory,
+    project_id: str | None,
+    agent_id: str,
+    description: str,
+    diff_content: str,
+) -> None:
+    """Persist one audit row for a Queen action or anomaly."""
+    if session_factory is None:
+        return
+
+    from hive.db.models import AgentChange
+
+    async with session_factory() as session:
+        session.add(
+            AgentChange(
+                project_id=project_id,
+                agent_id=agent_id,
+                change_type="manual",
+                description=description,
+                diff_content=diff_content,
+                triggered_by="system",
+                status="applied",
+                created_at=datetime.now(UTC).replace(tzinfo=None),
+            )
+        )
+        await session.commit()
 
 
 # ---------------------------------------------------------------------------
@@ -40,6 +71,7 @@ class CheckPlatformHealthTool(Tool):
     def __init__(self, scope, pool=None, **kwargs: Any) -> None:
         self.scope = scope
         self._pool = pool
+        self._session_factory = kwargs.get("session_factory")
 
     def parameters_schema(self) -> dict:
         return {"type": "object", "properties": {}}
@@ -67,6 +99,20 @@ class CheckPlatformHealthTool(Tool):
             ids = ", ".join(a["agent_id"] for a in silent)
             lines.append(f"\nALERT: {len(silent)} agent(s) silent >30 min: {ids}")
             lines.append("Consider restarting stuck Keepers with the restart_keeper tool.")
+            await _write_change(
+                session_factory=self._session_factory,
+                project_id=None,
+                agent_id=self.scope.agent_id,
+                description=(
+                    f"Queen detected {len(silent)} silent agent(s) during platform heartbeat."
+                ),
+                diff_content=(
+                    f"event=platform_health_alert\n"
+                    f"run_id={get_run_id() or ''}\n"
+                    f"trace_id={get_trace_id() or ''}\n"
+                    f"silent_agents={ids}"
+                ),
+            )
         else:
             lines.append("\nAll agents healthy.")
 
@@ -174,6 +220,7 @@ class RestartKeeperTool(Tool):
     def __init__(self, scope, pool=None, **kwargs: Any) -> None:
         self.scope = scope
         self._pool = pool
+        self._session_factory = kwargs.get("session_factory")
 
     def parameters_schema(self) -> dict:
         return {
@@ -193,6 +240,31 @@ class RestartKeeperTool(Tool):
 
         agent_id = f"keeper:{project_id}"
         await self._pool.release(agent_id)
+        diff_content = (
+            f"event=restart_keeper\n"
+            f"run_id={get_run_id() or ''}\n"
+            f"trace_id={get_trace_id() or ''}\n"
+            f"project_id={project_id}\n"
+            f"released_agent_id={agent_id}"
+        )
+        await _write_change(
+            session_factory=self._session_factory,
+            project_id=None,
+            agent_id=self.scope.agent_id,
+            description=(
+                f"Queen restarted Keeper for project '{project_id}' after silent-agent detection."
+            ),
+            diff_content=diff_content,
+        )
+        await _write_change(
+            session_factory=self._session_factory,
+            project_id=project_id,
+            agent_id=self.scope.agent_id,
+            description=(
+                f"Queen restarted this project's Keeper after silent-agent detection."
+            ),
+            diff_content=diff_content,
+        )
 
         logger.info(
             "queen_tool.restart_keeper",

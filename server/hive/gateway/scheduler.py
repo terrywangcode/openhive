@@ -12,6 +12,7 @@ tasks by waking Keeper with the resolved prompt.
 from __future__ import annotations
 
 from pathlib import Path
+from datetime import UTC, datetime
 
 import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -20,7 +21,7 @@ from apscheduler.triggers.cron import CronTrigger
 from hive.agent.config import AgentConfig, build_keeper_config
 from hive.config import load_project_config
 from hive.db import queries
-from hive.tracing import clear_trace_id, generate_trace_id, set_trace_id
+from hive.tracing import clear_trace_id, generate_trace_id, get_trace_id, set_trace_id
 
 logger = structlog.get_logger("hive.gateway.scheduler")
 
@@ -105,6 +106,30 @@ class HiveScheduler:
             replace_existing=True,
         )
         logger.info("scheduler.queen_heartbeat_registered")
+
+    async def _record_queen_failure(self, error: str) -> None:
+        """Persist a platform-level audit row when Queen's heartbeat fails."""
+        from hive.db.models import AgentChange
+
+        async with self._session_factory() as session:
+            session.add(
+                AgentChange(
+                    project_id=None,
+                    agent_id="queen:__platform__",
+                    change_type="manual",
+                    description="Queen heartbeat failed before completing the scheduled check.",
+                    diff_content=(
+                        f"event=heartbeat_failed\n"
+                        f"trace_id={get_trace_id() or ''}\n"
+                        f"error={error}"
+                    ),
+                    triggered_by="system",
+                    status="failed",
+                    created_at=datetime.now(UTC).replace(tzinfo=None),
+                )
+            )
+            await session.commit()
+            await session.commit()
 
     # ------------------------------------------------------------------
     # Internal
@@ -194,6 +219,7 @@ class HiveScheduler:
             )
         except Exception as exc:
             logger.error("scheduler.queen_heartbeat_failed", error=str(exc))
+            await self._record_queen_failure(str(exc))
         finally:
             clear_trace_id()
 

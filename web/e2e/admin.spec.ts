@@ -20,6 +20,15 @@ test.describe("Admin page", () => {
     await page.goto("/admin");
     await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
 
+    await expect(page.getByRole("heading", { name: "Queen Monitor" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Heartbeat SLA/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Recent heartbeat outcomes/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/24h heartbeat view/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Failed of last 12/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Consecutive healthy/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Last delayed by/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Last failed at/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Missed runs in 24h/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Authorized Users" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("cell", { name: "viewer", exact: true })).toBeVisible({ timeout: 10000 });
   });
@@ -75,5 +84,33 @@ test.describe("Admin page", () => {
     await expect(page.getByText(/Use Feishu binding only as an admin override/i)).toBeVisible({
       timeout: 10000,
     });
+  });
+
+  test("can deep-link directly into a Queen run detail", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/admin?queenRun=queen-run-001");
+    await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
+
+    await expect(page.getByRole("button", { name: "Hide recent runs" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Run Detail")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("queen-run-001").first()).toBeVisible({ timeout: 10000 });
+  });
+
+  test("can open platform audit from the Queen monitor", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/admin");
+    await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
+
+    const auditLink = page.getByRole("link", { name: "Open platform audit" });
+    await expect(auditLink).toHaveAttribute("href", "/audit?scope=platform&agent=queen%3A__platform__");
+
+    await auditLink.click();
+
+    await expect(page).toHaveURL(/\/audit\?scope=platform&agent=queen%3A__platform__/);
+    await expect(page.getByRole("button", { name: "Platform events" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/platform-level Queen events and remediation history/i)).toBeVisible({
+      timeout: 10000,
+    });
+    await expect(page.getByRole("link", { name: "Open Queen run detail" }).first()).toBeVisible({ timeout: 10000 });
   });
 });

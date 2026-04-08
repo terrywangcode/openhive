@@ -14,17 +14,26 @@ from fastapi import APIRouter, Depends, HTTPException
 from packages.shared.api_types import (
     AddUserRequest,
     AddUserResponse,
+    AgentRunDetail,
+    AgentRunEventItem,
+    AgentRunListItem,
     AuthorizedUser,
+    ChangeRecord,
     CreateInviteCodeRequest,
     InviteCodeInfo,
+    QueenMonitorStatus,
     ReissueActivationResponse,
     ResetPasswordRequest,
+    SpanDetail,
     UpdateUserFeishuBindingRequest,
 )
 from sqlalchemy import select
 
-from hive.db.models import InviteCode, PlatformAuthorizedUser
+from hive.agent.config import QUEEN_AGENT_ID, QUEEN_PROJECT_ID
+from hive.db.models import AgentChange, AgentRun, InviteCode, PlatformAuthorizedUser
+from hive.db.queries import get_agent_run, get_run_spans, get_trace_spans, list_agent_run_events, list_agent_runs
 from hive.gateway.password import hash_password
+from hive.gateway.api.projects import _extract_change_links
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,6 +67,11 @@ async def get_db_session() -> AsyncSession:
     raise NotImplementedError("Must be overridden by app.py")
 
 
+def get_pool():
+    """Get the AgentPool instance."""
+    raise NotImplementedError("Must be overridden by main.py")
+
+
 def get_dashboard_base_url() -> str:
     """Get dashboard base URL for activation links."""
     raise NotImplementedError("Must be overridden by app.py")
@@ -68,6 +82,77 @@ def require_admin(current_user: dict = Depends(get_current_user)):
     if current_user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     return current_user
+
+
+def _serialize_change(change) -> ChangeRecord:
+    related_run_id, related_trace_id = _extract_change_links(change.diff_content)
+    return ChangeRecord(
+        change_id=str(change.id),
+        project_id=change.project_id,
+        agent_id=change.agent_id,
+        change_type=change.change_type,
+        description=change.description or "",
+        triggered_by=change.triggered_by or "system",
+        status=change.status or "applied",
+        diff_content=change.diff_content,
+        related_run_id=related_run_id,
+        related_trace_id=related_trace_id,
+        created_at=change.created_at,
+        applied_at=None,
+    )
+
+
+def _next_queen_run(now: datetime) -> datetime:
+    candidate = now.replace(minute=7, second=0, microsecond=0)
+    if candidate <= now:
+        candidate += timedelta(hours=1)
+    return candidate
+
+
+def _derive_queen_status(
+    *,
+    latest_run_status: str | None,
+    latest_started_at: datetime | None,
+    latest_finished_at: datetime | None,
+    now: datetime,
+) -> str:
+    if latest_started_at is None:
+        return "never_run"
+    if latest_run_status == "running":
+        if now - latest_started_at > timedelta(minutes=15):
+            return "delayed"
+        return "running"
+    if latest_run_status == "failed":
+        return "failed"
+    if latest_finished_at is None:
+        return "delayed"
+    return "healthy" if now - latest_started_at <= timedelta(minutes=90) else "delayed"
+
+
+def _count_consecutive_healthy_runs(runs: list) -> int:
+    streak = 0
+    for run in runs:
+        if run.status != "completed":
+            break
+        streak += 1
+    return streak
+
+
+def _count_missed_runs_last_24h(runs: list, *, now: datetime) -> int:
+    bucketed_hours: set[datetime] = set()
+    cutoff = now - timedelta(hours=24)
+    for run in runs:
+        started_at = getattr(run, "started_at", None)
+        if started_at is None or started_at < cutoff:
+            continue
+        hour_bucket = started_at.replace(minute=0, second=0, microsecond=0)
+        bucketed_hours.add(hour_bucket)
+
+    expected_hours = {
+        (now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=offset))
+        for offset in range(24)
+    }
+    return len(expected_hours - bucketed_hours)
 
 
 @router.get("/users", response_model=list[AuthorizedUser])
@@ -335,3 +420,211 @@ async def create_invite_code(
         expires_at=invite.expires_at,
         status="active",
     )
+
+
+@router.get("/platform/queen/status", response_model=QueenMonitorStatus)
+async def get_queen_monitor_status(
+    _admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+    pool=Depends(get_pool),
+):
+    """Return the current admin-facing Queen status summary."""
+    now = datetime.now(UTC).replace(tzinfo=None)
+    runs = await list_agent_runs(
+        session,
+        project_id=QUEEN_PROJECT_ID,
+        agent_id=QUEEN_AGENT_ID,
+        limit=24,
+    )
+    latest_run = runs[0] if runs else None
+    success_result = await session.execute(
+        select(AgentRun)
+        .where(
+            AgentRun.project_id == QUEEN_PROJECT_ID,
+            AgentRun.agent_id == QUEEN_AGENT_ID,
+            AgentRun.status == "completed",
+        )
+        .order_by(AgentRun.started_at.desc())
+        .limit(1)
+    )
+    last_success = success_result.scalars().first()
+
+    active_agents = await pool.list_agents() if pool is not None else []
+    silent_agents = [agent for agent in active_agents if int(agent.get("idle_seconds", 0)) > 30 * 60]
+    silent_keepers = [agent for agent in silent_agents if agent.get("role") == "keeper"]
+
+    anomaly_since = latest_run.started_at if latest_run is not None else now - timedelta(hours=24)
+    change_result = await session.execute(
+        select(AgentChange)
+        .where(
+            AgentChange.project_id.is_(None),
+            AgentChange.agent_id == QUEEN_AGENT_ID,
+            AgentChange.created_at >= anomaly_since,
+        )
+        .order_by(AgentChange.created_at.desc())
+    )
+    recent_changes = list(change_result.scalars().all())
+    restart_actions = [
+        change for change in recent_changes if "restart_keeper" in (change.diff_content or "")
+    ]
+    failed_runs_last_12 = sum(1 for run in runs[:12] if run.status == "failed")
+    consecutive_healthy_runs = _count_consecutive_healthy_runs(runs)
+    last_non_healthy = next((run for run in runs if run.status != "completed"), None)
+    last_failed = next((run for run in runs if run.status == "failed"), None)
+    current_status = _derive_queen_status(
+        latest_run_status=latest_run.status if latest_run is not None else None,
+        latest_started_at=latest_run.started_at if latest_run is not None else None,
+        latest_finished_at=latest_run.finished_at if latest_run is not None else None,
+        now=now,
+    )
+    last_delayed_by_minutes = None
+    if current_status == "delayed":
+        next_run_at = _next_queen_run(now - timedelta(hours=1))
+        overdue_minutes = int(max(0, round((now - next_run_at).total_seconds() / 60)))
+        last_delayed_by_minutes = overdue_minutes
+    missed_runs_last_24h = _count_missed_runs_last_24h(runs, now=now)
+
+    return QueenMonitorStatus(
+        agent_id=QUEEN_AGENT_ID,
+        current_status=current_status,
+        loaded_in_pool=any(agent.get("agent_id") == QUEEN_AGENT_ID for agent in active_agents),
+        active_agent_count=len(active_agents),
+        silent_agent_count=len(silent_agents),
+        silent_keeper_count=len(silent_keepers),
+        anomalies_in_latest_window=len(recent_changes),
+        restart_actions_in_latest_window=len(restart_actions),
+        last_heartbeat_at=latest_run.started_at if latest_run is not None else None,
+        last_finished_at=latest_run.finished_at if latest_run is not None else None,
+        last_success_at=last_success.started_at if last_success is not None else None,
+        next_scheduled_run_at=_next_queen_run(now),
+        last_duration_ms=latest_run.duration_ms if latest_run is not None else None,
+        latest_trace_id=latest_run.trace_id if latest_run is not None else None,
+        latest_error_message=latest_run.error_message if latest_run is not None else None,
+        failed_runs_last_12=failed_runs_last_12,
+        consecutive_healthy_runs=consecutive_healthy_runs,
+        last_non_healthy_at=last_non_healthy.started_at if last_non_healthy is not None else None,
+        last_failed_at=last_failed.started_at if last_failed is not None else None,
+        last_delayed_by_minutes=last_delayed_by_minutes,
+        missed_runs_last_24h=missed_runs_last_24h,
+    )
+
+
+@router.get("/platform/queen/runs", response_model=list[AgentRunListItem])
+async def list_queen_runs(
+    limit: int = 10,
+    _admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return recent Queen heartbeat runs for the admin monitor."""
+    runs = await list_agent_runs(
+        session,
+        project_id=QUEEN_PROJECT_ID,
+        agent_id=QUEEN_AGENT_ID,
+        limit=limit,
+    )
+    return [
+        AgentRunListItem(
+            run_id=run.id,
+            trace_id=run.trace_id,
+            project_id=run.project_id,
+            agent_id=run.agent_id,
+            role=run.role,
+            invocation_source=run.invocation_source,
+            sender_name=run.sender_name,
+            status=run.status,
+            llm_calls=run.llm_calls,
+            tool_calls=run.tool_calls,
+            total_input_tokens=run.total_input_tokens,
+            total_output_tokens=run.total_output_tokens,
+            duration_ms=run.duration_ms,
+            started_at=run.started_at,
+            finished_at=run.finished_at,
+        )
+        for run in runs
+    ]
+
+
+@router.get("/platform/queen/runs/{run_id}", response_model=AgentRunDetail)
+async def get_queen_run_detail(
+    run_id: str,
+    _admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return one detailed Queen heartbeat run with events and spans."""
+    run = await get_agent_run(session, project_id=QUEEN_PROJECT_ID, run_id=run_id)
+    if run is None or run.agent_id != QUEEN_AGENT_ID:
+        raise HTTPException(status_code=404, detail="Queen run not found")
+
+    events = await list_agent_run_events(session, project_id=QUEEN_PROJECT_ID, run_id=run_id)
+    span_rows = await get_run_spans(session, project_id=QUEEN_PROJECT_ID, run_id=run_id)
+    if run.trace_id and (
+        not span_rows or any(getattr(span, "run_id", run_id) != run.id for span in span_rows)
+    ):
+        span_rows = await get_trace_spans(session, project_id=QUEEN_PROJECT_ID, trace_id=run.trace_id)
+
+    return AgentRunDetail(
+        run_id=run.id,
+        trace_id=run.trace_id or None,
+        project_id=run.project_id,
+        agent_id=run.agent_id,
+        role=run.role,
+        invocation_source=run.invocation_source,
+        sender_name=run.sender_name,
+        status=run.status,
+        llm_calls=run.llm_calls,
+        tool_calls=run.tool_calls,
+        total_input_tokens=run.total_input_tokens,
+        total_output_tokens=run.total_output_tokens,
+        duration_ms=run.duration_ms,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        error_message=run.error_message,
+        events=[
+            AgentRunEventItem(
+                sequence_no=int(event.sequence_no),
+                category=event.category,
+                event_type=event.event_type,
+                payload=event.payload or {},
+                created_at=event.created_at,
+            )
+            for event in events
+        ],
+        spans=[
+            SpanDetail(
+                span_id=str(span.span_id),
+                parent_span_id=str(span.parent_span_id) if span.parent_span_id is not None else None,
+                operation=str(span.operation),
+                status=str(span.status),
+                start_time=span.start_time,
+                duration_ms=span.duration_ms,
+                attributes=dict(span.attributes or {}),
+            )
+            for span in span_rows
+        ],
+    )
+
+
+@router.get("/platform/changes", response_model=list[ChangeRecord])
+async def list_platform_changes(
+    change_type: str | None = None,
+    agent_id: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    _admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return platform-level audit rows, including Queen events."""
+    stmt = select(AgentChange).where(AgentChange.project_id.is_(None))
+    if change_type:
+        stmt = stmt.where(AgentChange.change_type == change_type)
+    if agent_id:
+        stmt = stmt.where(AgentChange.agent_id == agent_id)
+    if date_from:
+        stmt = stmt.where(AgentChange.created_at >= datetime.fromisoformat(date_from))
+    if date_to:
+        stmt = stmt.where(AgentChange.created_at <= datetime.fromisoformat(date_to))
+    stmt = stmt.order_by(AgentChange.created_at.desc()).limit(limit).offset(offset)
+    result = await session.execute(stmt)
+    return [_serialize_change(change) for change in result.scalars().all()]

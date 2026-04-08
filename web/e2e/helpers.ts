@@ -21,6 +21,9 @@ import {
   mockMetrics,
   mockProjectDetail,
   mockProjects,
+  mockQueenRunDetail,
+  mockQueenRuns,
+  mockQueenStatus,
   mockTemplates,
   mockUser,
 } from "./fixtures";
@@ -47,6 +50,9 @@ export async function mockApi(
     mockFeedback,
     mockAdminUsers,
     mockInviteCodes,
+    mockQueenStatus,
+    mockQueenRuns,
+    mockQueenRunDetail,
     mockAuditEntries,
     mockTemplates,
     ...overrides,
@@ -239,6 +245,26 @@ export async function mockApi(
       await fulfillJson(
         method === "GET" ? mockPayload.mockInviteCodes : mockPayload.mockInviteCodes[0]
       );
+      return;
+    }
+
+    if (path === "/api/admin/platform/queen/status") {
+      await fulfillJson(mockPayload.mockQueenStatus);
+      return;
+    }
+
+    if (path === "/api/admin/platform/queen/runs") {
+      await fulfillJson(mockPayload.mockQueenRuns);
+      return;
+    }
+
+    if (path.match(/^\/api\/admin\/platform\/queen\/runs\/[^/]+$/)) {
+      await fulfillJson(mockPayload.mockQueenRunDetail);
+      return;
+    }
+
+    if (path === "/api/admin/platform/changes") {
+      await fulfillJson(mockPayload.mockChanges.filter((change) => change.project_id == null));
       return;
     }
 

@@ -538,8 +538,18 @@ function ChangeRow({ change }: { change: ChangeRecord }) {
       <div className="flex-1 min-w-0">
         <div className="text-sm text-gray-800">{change.description || "No description"}</div>
         <div className="text-xs text-gray-400 mt-0.5">
-          {change.triggered_by} · {new Date(change.created_at).toLocaleString()}
+          {change.agent_id === "queen:__platform__" ? "Queen" : change.triggered_by} · {new Date(change.created_at).toLocaleString()}
         </div>
+        {change.agent_id === "queen:__platform__" && change.related_run_id && (
+          <div className="mt-1">
+            <Link
+              href={`/admin?queenRun=${encodeURIComponent(change.related_run_id)}`}
+              className="text-xs font-medium text-blue-600 hover:text-blue-800 hover:underline"
+            >
+              Open Queen run detail
+            </Link>
+          </div>
+        )}
       </div>
     </div>
   );

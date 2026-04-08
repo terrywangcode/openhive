@@ -67,19 +67,22 @@ def _make_group(id: str = "gc_group1", name: str = "Group 1", group_type: str = 
 def _make_change(
     id: int = 1,
     project_id: str = "proj1",
+    agent_id: str = "keeper:proj1",
     change_type: str = "config_update",
     description: str = "Updated config",
     triggered_by: str = "keeper",
     status: str = "applied",
+    diff_content: str | None = None,
 ):
     c = MagicMock()
     c.id = id
     c.project_id = project_id
+    c.agent_id = agent_id
     c.change_type = change_type
     c.description = description
     c.triggered_by = triggered_by
     c.status = status
-    c.diff_content = None
+    c.diff_content = diff_content
     c.created_at = datetime(2026, 1, 1)
     return c
 
@@ -386,7 +389,7 @@ async def test_get_project_metrics_returns_empty_when_no_agents():
 async def test_get_project_changes_returns_change_records():
     """Changes endpoint returns list of ChangeRecord."""
     project = _make_project()
-    change = _make_change()
+    change = _make_change(diff_content="event=restart_keeper\nrun_id=queen-run-1\ntrace_id=trace-queen-1")
 
     session = AsyncMock()
     session.execute.side_effect = [
@@ -407,6 +410,8 @@ async def test_get_project_changes_returns_change_records():
     data = resp.json()
     assert len(data) == 1
     assert data[0]["change_type"] == "config_update"
+    assert data[0]["related_run_id"] == "queen-run-1"
+    assert data[0]["related_trace_id"] == "trace-queen-1"
     assert data[0]["applied_at"] is None
 
 
@@ -533,6 +538,7 @@ async def test_get_project_detail_pm_can_access_own():
     assert len(data["scouts"]) == 1
     assert data["scouts"][0]["group_name"] == "Group 1"
     assert len(data["recent_changes"]) == 1
+    assert data["recent_changes"][0]["agent_id"] == "keeper:proj1"
 
 
 # ---------------------------------------------------------------------------

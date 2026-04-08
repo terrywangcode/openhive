@@ -94,6 +94,22 @@ logger = structlog.get_logger("hive.gateway.api.projects")
 router = APIRouter(prefix="/api/projects", tags=["projects"], redirect_slashes=False)
 
 
+def _extract_change_links(diff_content: str | None) -> tuple[str | None, str | None]:
+    """Return related run_id / trace_id hints encoded in diff_content metadata."""
+    if not diff_content:
+        return None, None
+
+    run_id: str | None = None
+    trace_id: str | None = None
+    for raw_line in diff_content.splitlines():
+        line = raw_line.strip()
+        if line.startswith("run_id="):
+            run_id = line.removeprefix("run_id=").strip() or None
+        elif line.startswith("trace_id="):
+            trace_id = line.removeprefix("trace_id=").strip() or None
+    return run_id, trace_id
+
+
 # Dependency injection placeholders (overridden by app.py via dependency_overrides)
 async def get_current_user() -> dict:
     """Get current authenticated user from session."""
@@ -397,11 +413,14 @@ async def get_project_detail(
         ChangeRecord(
             change_id=str(change.id),
             project_id=change.project_id,
+            agent_id=change.agent_id,
             change_type=change.change_type,
             description=change.description or "",
             triggered_by=change.triggered_by or "system",
             status=change.status or "applied",
             diff_content=change.diff_content,
+            related_run_id=_extract_change_links(change.diff_content)[0],
+            related_trace_id=_extract_change_links(change.diff_content)[1],
             created_at=change.created_at,
             applied_at=None,
         )
@@ -490,6 +509,7 @@ async def get_project_metrics(
 async def get_project_changes(
     project_id: str,
     change_type: str | None = None,
+    agent_id: str | None = None,
     triggered_by: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
@@ -515,6 +535,8 @@ async def get_project_changes(
 
     if change_type:
         stmt = stmt.where(AgentChange.change_type == change_type)
+    if agent_id:
+        stmt = stmt.where(AgentChange.agent_id == agent_id)
     if triggered_by:
         stmt = stmt.where(AgentChange.triggered_by == triggered_by)
     if date_from:
@@ -527,20 +549,26 @@ async def get_project_changes(
     changes_result = await session.execute(stmt)
     changes = changes_result.scalars().all()
 
-    return [
-        ChangeRecord(
-            change_id=str(change.id),
-            project_id=change.project_id,
-            change_type=change.change_type,
-            description=change.description or "",
-            triggered_by=change.triggered_by or "system",
-            status=change.status or "applied",
-            diff_content=change.diff_content,
-            created_at=change.created_at,
-            applied_at=None,
+    records: list[ChangeRecord] = []
+    for change in changes:
+        related_run_id, related_trace_id = _extract_change_links(change.diff_content)
+        records.append(
+            ChangeRecord(
+                change_id=str(change.id),
+                project_id=change.project_id,
+                agent_id=change.agent_id,
+                change_type=change.change_type,
+                description=change.description or "",
+                triggered_by=change.triggered_by or "system",
+                status=change.status or "applied",
+                diff_content=change.diff_content,
+                related_run_id=related_run_id,
+                related_trace_id=related_trace_id,
+                created_at=change.created_at,
+                applied_at=None,
+            )
         )
-        for change in changes
-    ]
+    return records
 
 
 @router.get("/{project_id}/changes/{change_id}", response_model=ChangeRecord)
@@ -571,14 +599,18 @@ async def get_project_change_detail(
     if not change:
         raise HTTPException(status_code=404, detail="Change not found")
 
+    related_run_id, related_trace_id = _extract_change_links(change.diff_content)
     return ChangeRecord(
         change_id=str(change.id),
         project_id=change.project_id,
+        agent_id=change.agent_id,
         change_type=change.change_type,
         description=change.description or "",
         triggered_by=change.triggered_by or "system",
         status=change.status or "applied",
         diff_content=change.diff_content,
+        related_run_id=related_run_id,
+        related_trace_id=related_trace_id,
         created_at=change.created_at,
         applied_at=None,
     )

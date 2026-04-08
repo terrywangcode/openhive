@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import type { ChangeRecord } from "@/types/api";
 
@@ -32,44 +33,64 @@ interface ChangeDiffProps {
 export function ChangeDiff({ change }: ChangeDiffProps) {
   const [expanded, setExpanded] = useState(false);
   const hasDiff = !!change.diff_content;
+  const queenRunHref = (
+    change.agent_id === "queen:__platform__" && change.related_run_id
+      ? `/admin?queenRun=${encodeURIComponent(change.related_run_id)}`
+      : null
+  );
 
   return (
     <div className="border rounded-lg overflow-hidden bg-white">
       <button
-        className="w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-gray-50 transition-colors"
+        className="w-full text-left px-4 py-3 hover:bg-gray-50 transition-colors"
         onClick={() => hasDiff && setExpanded((v) => !v)}
         aria-expanded={expanded}
       >
-        <span
-          className={`shrink-0 mt-0.5 px-2 py-0.5 rounded text-xs font-medium ${CHANGE_TYPE_COLORS[change.change_type]}`}
-        >
-          {change.change_type.replace("_", " ")}
-        </span>
-
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-sm font-medium text-gray-900">
-              {change.description || "No description"}
-            </span>
-            <span className={`text-xs font-medium ${STATUS_COLORS[change.status]}`}>
-              {change.status}
-            </span>
-          </div>
-          <div className="text-xs text-gray-400 mt-0.5">
-            {TRIGGERED_BY_LABELS[change.triggered_by]} ·{" "}
-            {new Date(change.created_at).toLocaleString()}
-            {change.applied_at && (
-              <> · applied {new Date(change.applied_at).toLocaleString()}</>
-            )}
-          </div>
-        </div>
-
-        {hasDiff && (
-          <span className="shrink-0 text-xs text-gray-400 mt-1">
-            {expanded ? "▲ hide diff" : "▼ show diff"}
+        <div className="flex items-start gap-3">
+          <span
+            className={`shrink-0 mt-0.5 px-2 py-0.5 rounded text-xs font-medium ${CHANGE_TYPE_COLORS[change.change_type]}`}
+          >
+            {change.change_type.replace("_", " ")}
           </span>
-        )}
+
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm font-medium text-gray-900">
+                {change.description || "No description"}
+              </span>
+              <span className={`text-xs font-medium ${STATUS_COLORS[change.status]}`}>
+                {change.status}
+              </span>
+            </div>
+            <div className="text-xs text-gray-400 mt-0.5">
+              {TRIGGERED_BY_LABELS[change.triggered_by]} ·{" "}
+              {new Date(change.created_at).toLocaleString()}
+              {change.project_id ? <> · project {change.project_id}</> : <> · platform scope</>}
+              {change.agent_id && <> · {change.agent_id}</>}
+              {change.applied_at && (
+                <> · applied {new Date(change.applied_at).toLocaleString()}</>
+              )}
+            </div>
+          </div>
+
+          {hasDiff && (
+            <span className="shrink-0 text-xs text-gray-400 mt-1">
+              {expanded ? "▲ hide diff" : "▼ show diff"}
+            </span>
+          )}
+        </div>
       </button>
+
+      {queenRunHref && (
+        <div className="border-t border-gray-100 px-4 py-2">
+          <Link
+            href={queenRunHref}
+            className="text-xs font-medium text-blue-600 hover:text-blue-800 hover:underline"
+          >
+            Open Queen run detail
+          </Link>
+        </div>
+      )}
 
       {expanded && hasDiff && (
         <div className="border-t bg-gray-900 overflow-x-auto">

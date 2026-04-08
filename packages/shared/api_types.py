@@ -39,6 +39,32 @@ class PlatformHealth(BaseModel):
     agents: AgentPoolHealth
 
 
+class QueenMonitorStatus(BaseModel):
+    """Admin-only summary of the Queen platform monitor's current health."""
+
+    agent_id: str
+    current_status: Literal["healthy", "running", "delayed", "failed", "never_run"]
+    loaded_in_pool: bool
+    active_agent_count: int
+    silent_agent_count: int
+    silent_keeper_count: int
+    anomalies_in_latest_window: int
+    restart_actions_in_latest_window: int
+    last_heartbeat_at: datetime | None = None
+    last_finished_at: datetime | None = None
+    last_success_at: datetime | None = None
+    next_scheduled_run_at: datetime
+    last_duration_ms: int | None = None
+    latest_trace_id: str | None = None
+    latest_error_message: str | None = None
+    failed_runs_last_12: int = 0
+    consecutive_healthy_runs: int = 0
+    last_non_healthy_at: datetime | None = None
+    last_failed_at: datetime | None = None
+    last_delayed_by_minutes: int | None = None
+    missed_runs_last_24h: int = 0
+
+
 class ProjectSummary(BaseModel):
     """Project card data for overview page."""
 
@@ -110,12 +136,15 @@ class ChangeRecord(BaseModel):
     """Change/audit log record."""
 
     change_id: str
-    project_id: str
+    project_id: str | None = None
+    agent_id: str
     change_type: Literal["config_update", "prompt_update", "skill_update", "skill_install", "forager_deploy", "manual"]
     description: str
     triggered_by: Literal["keeper", "pm", "system"]
     status: Literal["pending", "approved", "rejected", "applied"]
     diff_content: str | None = None
+    related_run_id: str | None = None
+    related_trace_id: str | None = None
     created_at: datetime
     applied_at: datetime | None = None
 
