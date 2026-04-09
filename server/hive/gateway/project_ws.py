@@ -146,6 +146,16 @@ class ProjectWSManager:
         )
 
         client = start_ws_client(app_id, app_secret, handler)
+        if client is None:
+            logger.warning(
+                "project_ws.start_failed",
+                channel_id=channel_id,
+                project_id=project_id,
+                app_id=app_id,
+                reason="client_not_ready",
+            )
+            return
+
         self._clients[channel_id] = client
         logger.info(
             "project_ws.started",
@@ -167,8 +177,11 @@ class ProjectWSManager:
 
     def stop_channel(self, channel_id: str) -> None:
         """Stop the WS listener for a channel (if running)."""
+        from hive.gateway.feishu_ws import stop_ws_client
+
         client = self._clients.pop(channel_id, None)
         if client is not None:
+            stop_ws_client(client)
             logger.info("project_ws.stopped", channel_id=channel_id)
 
     def stop_project(self, project_id: str) -> None:

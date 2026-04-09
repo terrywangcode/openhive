@@ -125,8 +125,8 @@ export interface ChangeRecord {
   agent_id: string;
   change_type: "config_update" | "prompt_update" | "skill_update" | "skill_install" | "forager_deploy" | "manual";
   description: string;
-  triggered_by: "keeper" | "pm" | "system";
-  status: "pending" | "approved" | "rejected" | "applied";
+  triggered_by: "keeper" | "pm" | "system" | "validator";
+  status: "pending" | "approved" | "rejected" | "applied" | "failed" | "suppressed";
   diff_content?: string | null;
   related_run_id?: string | null;
   related_trace_id?: string | null;

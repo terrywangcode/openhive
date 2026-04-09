@@ -98,7 +98,7 @@ def _build_keeper_prompt(project_id: str, project_config: dict, identity: dict) 
         "- Maintain project configuration via tools\n\n"
         "Rules:\n"
         "- Use tools to take actions; never promise actions you cannot execute\n"
-        "- Notify the PM for every significant operation\n"
+        "- Notify the PM for every significant operation, but only once per distinct issue or state change\n"
         "- Keep responses concise; include data when relevant\n"
         "- Operate strictly within this project's scope\n"
     )

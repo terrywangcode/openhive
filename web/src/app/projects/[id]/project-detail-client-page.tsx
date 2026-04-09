@@ -530,6 +530,12 @@ function ChangeRow({ change }: { change: ChangeRecord }) {
     forager_deploy: "bg-orange-100 text-orange-700",
     manual: "bg-gray-100 text-gray-700",
   };
+  const actorLabels: Record<ChangeRecord["triggered_by"], string> = {
+    keeper: "Keeper",
+    pm: "PM",
+    system: "System",
+    validator: "Validator",
+  };
   return (
     <div className="px-4 py-3 flex items-start gap-3">
       <span className={`shrink-0 mt-0.5 px-2 py-0.5 rounded text-xs font-medium ${typeColors[change.change_type] ?? "bg-gray-100 text-gray-700"}`}>
@@ -538,7 +544,7 @@ function ChangeRow({ change }: { change: ChangeRecord }) {
       <div className="flex-1 min-w-0">
         <div className="text-sm text-gray-800">{change.description || "No description"}</div>
         <div className="text-xs text-gray-400 mt-0.5">
-          {change.agent_id === "queen:__platform__" ? "Queen" : change.triggered_by} · {new Date(change.created_at).toLocaleString()}
+          {change.agent_id === "queen:__platform__" ? "Queen" : actorLabels[change.triggered_by]} · {new Date(change.created_at).toLocaleString()}
         </div>
         {change.agent_id === "queen:__platform__" && change.related_run_id && (
           <div className="mt-1">

@@ -140,8 +140,8 @@ class ChangeRecord(BaseModel):
     agent_id: str
     change_type: Literal["config_update", "prompt_update", "skill_update", "skill_install", "forager_deploy", "manual"]
     description: str
-    triggered_by: Literal["keeper", "pm", "system"]
-    status: Literal["pending", "approved", "rejected", "applied"]
+    triggered_by: Literal["keeper", "pm", "system", "validator"]
+    status: Literal["pending", "approved", "rejected", "applied", "failed", "suppressed"]
     diff_content: str | None = None
     related_run_id: str | None = None
     related_trace_id: str | None = None

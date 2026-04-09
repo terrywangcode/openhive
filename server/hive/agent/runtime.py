@@ -335,6 +335,8 @@ class HiveAgent:
                 )
 
                 if self._should_short_circuit_duplicate_notify_pm(messages, resp):
+                    if not resp.text:
+                        resp.text = self._previous_assistant_content(messages)
                     logger.warning(
                         "agent.duplicate_notify_pm_suppressed",
                         agent_id=self.config.agent_id,
@@ -599,10 +601,15 @@ class HiveAgent:
         if previous_arguments != current_call.arguments:
             return False
 
-        if not resp.text:
-            return False
+        return True
 
-        return previous_assistant.get("content") == resp.text
+    @staticmethod
+    def _previous_assistant_content(messages: list[dict]) -> str:
+        if len(messages) < 2:
+            return ""
+        previous_assistant = messages[-2]
+        content = previous_assistant.get("content", "")
+        return str(content) if content else ""
 
     def _accumulate_usage(self, total: TokenUsage, delta: TokenUsage) -> None:
         total.input_tokens += delta.input_tokens

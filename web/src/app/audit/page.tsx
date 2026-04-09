@@ -21,7 +21,7 @@ const CHANGE_TYPES: ChangeRecord["change_type"][] = [
   "manual",
 ];
 
-const TRIGGERED_BY: ChangeRecord["triggered_by"][] = ["keeper", "pm", "system"];
+const TRIGGERED_BY: ChangeRecord["triggered_by"][] = ["keeper", "pm", "system", "validator"];
 
 function getSearchParam(param: string): string | null {
   if (typeof window === "undefined") {

@@ -541,6 +541,68 @@ async def test_get_project_detail_pm_can_access_own():
     assert data["recent_changes"][0]["agent_id"] == "keeper:proj1"
 
 
+@pytest.mark.asyncio
+async def test_get_project_detail_accepts_validator_triggered_changes():
+    """Project detail serializes validator-authored audit rows."""
+    project = _make_project(pm_user_id="ou_pm1")
+    agent = _make_agent(role="keeper")
+    group = _make_group()
+    change = _make_change(triggered_by="validator", status="rejected", change_type="manual")
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([agent]),
+        _scalar_result([group]),
+        _scalar_result([change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["recent_changes"][0]["triggered_by"] == "validator"
+
+
+@pytest.mark.asyncio
+async def test_get_project_detail_accepts_suppressed_change_status():
+    """Project detail serializes suppressed audit rows."""
+    project = _make_project(pm_user_id="ou_pm1")
+    agent = _make_agent(role="keeper")
+    group = _make_group()
+    change = _make_change(triggered_by="keeper", status="suppressed", change_type="manual")
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([agent]),
+        _scalar_result([group]),
+        _scalar_result([change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["recent_changes"][0]["status"] == "suppressed"
+
+
 # ---------------------------------------------------------------------------
 # get_project_metrics — with actual data
 # ---------------------------------------------------------------------------
@@ -616,6 +678,32 @@ async def test_get_project_changes_type_filter_applied():
     data = resp.json()
     assert len(data) == 1
     assert data[0]["change_type"] == "skill_install"
+
+
+@pytest.mark.asyncio
+async def test_get_project_changes_accepts_validator_triggered_rows():
+    """Changes endpoint serializes validator-authored audit rows."""
+    project = _make_project()
+    change = _make_change(triggered_by="validator", status="rejected", change_type="manual")
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/changes")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data[0]["triggered_by"] == "validator"
 
 
 # ---------------------------------------------------------------------------

@@ -6,7 +6,9 @@ Dashboard Audit Log is populated after Keeper tool executions.
 
 from __future__ import annotations
 
+import json
 from contextlib import asynccontextmanager
+from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -124,3 +126,256 @@ async def test_after_tool_call_skips_audit_when_no_session_factory():
         await registry._after_tool_call(call, result)
 
     mock_db_instance.insert.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_execute_notify_pm_uses_notification_plugin_and_writes_audit():
+    """Explicit notify_pm tool calls should use the injected notification plugin."""
+    scope = _scope()
+    factory = _fake_session_factory()
+    notification = MagicMock()
+    notification.notify_pm = AsyncMock()
+
+    registry = ToolRegistry(
+        tool_names=["notify_pm"],
+        scope=scope,
+        session_factory=factory,
+        notification=notification,
+    )
+    call = _make_tool_call("notify_pm", {"message": "Pipeline alert"})
+
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
+        mock_db_instance = AsyncMock()
+        mock_db_instance.query = AsyncMock(return_value=[])
+        mock_scoped_db_cls.return_value = mock_db_instance
+
+        envelopes = await registry.execute_envelopes([call])
+
+    notification.notify_pm.assert_awaited_once_with("proj_audit", "Pipeline alert")
+    assert envelopes[0].content.startswith("Notification sent to PM:")
+
+    changes_call = next(
+        c for c in mock_db_instance.insert.call_args_list if c.args[0] == "agent_changes"
+    )
+    payload = json.loads(changes_call.kwargs["diff_content"])
+    assert payload["tool"] == "notify_pm"
+    assert payload["message"] == "Pipeline alert"
+    assert changes_call.kwargs["status"] == "applied"
+
+
+@pytest.mark.asyncio
+async def test_execute_notify_pm_suppresses_duplicate_alert_from_prior_run():
+    """Matching prior notify_pm audit rows suppress unchanged alerts across runs."""
+    scope = _scope()
+    factory = _fake_session_factory()
+    notification = MagicMock()
+    notification.notify_pm = AsyncMock()
+
+    registry = ToolRegistry(
+        tool_names=["notify_pm"],
+        scope=scope,
+        session_factory=factory,
+        notification=notification,
+    )
+    call = _make_tool_call(
+        "notify_pm",
+        {"message": "Keeper Checklist Alert: deployment plugin missing"},
+    )
+    fingerprint = registry._notify_pm_fingerprint(call.arguments["message"])
+    prior_row = {
+        "id": 9,
+        "created_at": datetime(2026, 4, 9, 9, 0, 0),
+        "status": "applied",
+        "diff_content": json.dumps(
+            {
+                "tool": "notify_pm",
+                "message": call.arguments["message"],
+                "message_fingerprint": fingerprint,
+                "issue_key": registry._notify_pm_issue_key(call.arguments["message"]),
+            }
+        ),
+    }
+
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
+        mock_db_instance = AsyncMock()
+        mock_db_instance.query = AsyncMock(return_value=[prior_row])
+        mock_scoped_db_cls.return_value = mock_db_instance
+
+        envelopes = await registry.execute_envelopes([call])
+
+    notification.notify_pm.assert_not_awaited()
+    assert "Duplicate alert suppressed" in envelopes[0].content
+
+    changes_call = next(
+        c for c in mock_db_instance.insert.call_args_list if c.args[0] == "agent_changes"
+    )
+    assert changes_call.kwargs["status"] == "suppressed"
+
+
+@pytest.mark.asyncio
+async def test_execute_notify_pm_allows_new_alert_state_after_prior_run():
+    """A different notify_pm message should still be delivered after prior alerts."""
+    scope = _scope()
+    factory = _fake_session_factory()
+    notification = MagicMock()
+    notification.notify_pm = AsyncMock()
+
+    registry = ToolRegistry(
+        tool_names=["notify_pm"],
+        scope=scope,
+        session_factory=factory,
+        notification=notification,
+    )
+    call = _make_tool_call(
+        "notify_pm",
+        {"message": "Keeper Checklist Alert: deployment plugin restored; pipeline healthy"},
+    )
+    prior_row = {
+        "id": 8,
+        "created_at": datetime(2026, 4, 9, 8, 0, 0),
+        "status": "applied",
+        "diff_content": json.dumps(
+            {
+                "tool": "notify_pm",
+                "message": "Keeper Checklist Alert: deployment plugin missing",
+                "message_fingerprint": registry._notify_pm_fingerprint(
+                    "Keeper Checklist Alert: deployment plugin missing"
+                ),
+                "issue_key": registry._notify_pm_issue_key(
+                    "Keeper Checklist Alert: deployment plugin missing"
+                ),
+            }
+        ),
+    }
+
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
+        mock_db_instance = AsyncMock()
+        mock_db_instance.query = AsyncMock(return_value=[prior_row])
+        mock_scoped_db_cls.return_value = mock_db_instance
+
+        envelopes = await registry.execute_envelopes([call])
+
+    notification.notify_pm.assert_awaited_once_with(
+        "proj_audit",
+        "Keeper Checklist Alert: deployment plugin restored; pipeline healthy",
+    )
+    assert envelopes[0].content.startswith("Notification sent to PM:")
+
+
+@pytest.mark.asyncio
+async def test_execute_notify_pm_suppresses_same_issue_when_only_counts_change():
+    """Numeric drift in alert text should not create a new PM notification."""
+    scope = _scope()
+    factory = _fake_session_factory()
+    notification = MagicMock()
+    notification.notify_pm = AsyncMock()
+
+    registry = ToolRegistry(
+        tool_names=["notify_pm"],
+        scope=scope,
+        session_factory=factory,
+        notification=notification,
+    )
+    prior_message = "Keeper Checklist Alert: deployment plugin missing after 478 checks"
+    current_message = "Keeper Checklist Alert: deployment plugin missing after 499 checks"
+    prior_row = {
+        "id": 10,
+        "created_at": datetime(2026, 4, 9, 10, 0, 0),
+        "status": "applied",
+        "diff_content": json.dumps(
+            {
+                "tool": "notify_pm",
+                "message": prior_message,
+                "message_fingerprint": registry._notify_pm_fingerprint(prior_message),
+                "issue_key": registry._notify_pm_issue_key(prior_message),
+            }
+        ),
+    }
+
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
+        mock_db_instance = AsyncMock()
+        mock_db_instance.query = AsyncMock(return_value=[prior_row])
+        mock_scoped_db_cls.return_value = mock_db_instance
+
+        envelopes = await registry.execute_envelopes(
+            [_make_tool_call("notify_pm", {"message": current_message})]
+        )
+
+    notification.notify_pm.assert_not_awaited()
+    assert "Duplicate alert suppressed" in envelopes[0].content
+
+
+@pytest.mark.asyncio
+async def test_execute_notify_pm_suppresses_first_repeat_in_same_registry_run():
+    """Once an issue is alerted successfully, the next same-issue alert suppresses immediately."""
+    scope = _scope()
+    factory = _fake_session_factory()
+    notification = MagicMock()
+    notification.notify_pm = AsyncMock()
+
+    registry = ToolRegistry(
+        tool_names=["notify_pm"],
+        scope=scope,
+        session_factory=factory,
+        notification=notification,
+    )
+    first_message = (
+        "Keeper Checklist Alert: deployment plugin missing after 762nd check without resolution"
+    )
+    second_message = (
+        "Keeper Checklist Alert: deployment plugin missing after 763rd check without resolution"
+    )
+
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
+        mock_db_instance = AsyncMock()
+        mock_db_instance.query = AsyncMock(return_value=[])
+        mock_scoped_db_cls.return_value = mock_db_instance
+
+        first = await registry.execute_envelopes(
+            [_make_tool_call("notify_pm", {"message": first_message})]
+        )
+        second = await registry.execute_envelopes(
+            [_make_tool_call("notify_pm", {"message": second_message})]
+        )
+
+    notification.notify_pm.assert_awaited_once_with("proj_audit", first_message)
+    assert first[0].content.startswith("Notification sent to PM:")
+    assert "Duplicate alert suppressed" in second[0].content
+
+
+@pytest.mark.asyncio
+async def test_execute_notify_pm_allows_issue_to_recur_after_resolution():
+    """A later state-change notification should allow the original issue to alert again."""
+    scope = _scope()
+    factory = _fake_session_factory()
+    notification = MagicMock()
+    notification.notify_pm = AsyncMock()
+
+    registry = ToolRegistry(
+        tool_names=["notify_pm"],
+        scope=scope,
+        session_factory=factory,
+        notification=notification,
+    )
+    missing_message = "Keeper Checklist Alert: deployment plugin missing after 762 checks"
+    healthy_message = "Keeper Checklist Alert: deployment plugin restored; pipeline healthy"
+
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
+        mock_db_instance = AsyncMock()
+        mock_db_instance.query = AsyncMock(return_value=[])
+        mock_scoped_db_cls.return_value = mock_db_instance
+
+        first = await registry.execute_envelopes(
+            [_make_tool_call("notify_pm", {"message": missing_message})]
+        )
+        resolved = await registry.execute_envelopes(
+            [_make_tool_call("notify_pm", {"message": healthy_message})]
+        )
+        repeated = await registry.execute_envelopes(
+            [_make_tool_call("notify_pm", {"message": missing_message})]
+        )
+
+    assert first[0].content.startswith("Notification sent to PM:")
+    assert resolved[0].content.startswith("Notification sent to PM:")
+    assert repeated[0].content.startswith("Notification sent to PM:")
+    assert notification.notify_pm.await_count == 3

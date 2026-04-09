@@ -4236,7 +4236,8 @@
             "enum": [
               "keeper",
               "pm",
-              "system"
+              "system",
+              "validator"
             ],
             "title": "Triggered By"
           },
@@ -4246,7 +4247,9 @@
               "pending",
               "approved",
               "rejected",
-              "applied"
+              "applied",
+              "failed",
+              "suppressed"
             ],
             "title": "Status"
           },

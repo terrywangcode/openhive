@@ -380,6 +380,76 @@ async def test_runtime_short_circuits_duplicate_notify_pm_loop(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_runtime_short_circuits_repeated_notify_pm_when_reply_text_changes(tmp_path):
+    """Repeated notify_pm calls with the same payload should stop even if wording drifts."""
+    from hive.agent.providers.base import ToolCall
+    from hive.agent.tools.orchestration import ToolExecutionEnvelope
+    from hive.agent.tools.registry import ToolRegistry
+
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+
+    registry_mock = MagicMock(spec=ToolRegistry)
+    registry_mock.schemas.return_value = []
+    registry_mock.execute_envelopes = AsyncMock(
+        return_value=[
+            ToolExecutionEnvelope(
+                tool_use_id="call_1",
+                tool_name="notify_pm",
+                content=(
+                    "[PM notification logged -- no plugin configured]: "
+                    "Keeper Checklist Alert: Forager pipeline monitoring remains unavailable."
+                ),
+            )
+        ]
+    )
+    agent.tools = registry_mock
+
+    call_count = 0
+
+    async def mock_chat(messages, tools=None):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return _llm_response(
+                "Keeper Checklist completed. Issue persists (478 consecutive alerts).",
+                tool_calls=[
+                    ToolCall(
+                        id="call_1",
+                        name="notify_pm",
+                        arguments={
+                            "message": (
+                                "Keeper Checklist Alert: Forager pipeline monitoring remains unavailable "
+                                "due to missing deployment plugin."
+                            )
+                        },
+                    )
+                ],
+            )
+        return _llm_response(
+            "Keeper Checklist completed. PM notification rate limit reached; monitoring continues.",
+            tool_calls=[
+                ToolCall(
+                    id="call_2",
+                    name="notify_pm",
+                    arguments={
+                        "message": (
+                            "Keeper Checklist Alert: Forager pipeline monitoring remains unavailable "
+                            "due to missing deployment plugin."
+                        )
+                    },
+                )
+            ],
+        )
+
+    with patch.object(agent.llm, "chat", new=mock_chat):
+        result = await agent.run("heartbeat")
+
+    assert result == "Keeper Checklist completed. PM notification rate limit reached; monitoring continues."
+    registry_mock.execute_envelopes.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_runtime_does_not_short_circuit_distinct_notify_pm_calls(tmp_path):
     """Consecutive notify_pm calls with different payloads should both execute."""
     from hive.agent.providers.base import ToolCall

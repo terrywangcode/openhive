@@ -7,8 +7,10 @@ the PM-transparency pattern from HiClaw: critical operations auto-notify the PM.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
 import json
+import re
 import time
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
@@ -50,6 +52,10 @@ _TOOL_TO_CHANGE_TYPE: dict[str, str] = {
     "approve_change": "prompt_update",
     "run_project_command": "manual",
 }
+
+_NOTIFY_PM_TOOL = "notify_pm"
+_NOTIFY_PM_AUDIT_TAG = "notify_pm"
+_NOTIFY_PM_DUPLICATE_TEXT = "PM notification already sent for this issue. Duplicate alert suppressed."
 
 
 class ToolRegistry:
@@ -105,12 +111,14 @@ class ToolRegistry:
         self._exposed_tool_names: set[str] = set()
         self._discoverable_tool_names: set[str] = set()
         self._discoverability_enabled = False
+        self._last_notify_pm_issue_key: str | None = None
 
         for name in tool_names:
             tool_cls = TOOL_REGISTRY.get(name)
             if tool_cls:
                 self._tools[name] = tool_cls(
                     scope=scope,
+                    notification_plugin=notification,
                     session_factory=session_factory,
                     pool=pool,
                     feishu_client=feishu_client,
@@ -242,6 +250,15 @@ class ToolRegistry:
             blocked = await self._before_tool_call(call)
             if blocked:
                 results.append(self._error_envelope(call, blocked))
+                continue
+            suppressed = await self._maybe_suppress_notify_pm(call)
+            if suppressed is not None:
+                results.append(suppressed)
+                await self._after_tool_call(
+                    call,
+                    suppressed.to_message(),
+                    duration_ms=0,
+                )
                 continue
             prepared_calls.append(PreparedToolCall(call=call, tool=tool))
 
@@ -478,6 +495,10 @@ class ToolRegistry:
             except Exception as exc:
                 logger.warning("tool.metrics_write_failed", tool=call.name, error=str(exc))
 
+        if call.name == _NOTIFY_PM_TOOL:
+            await self._record_notify_pm_audit(call, result)
+            return
+
         if call.name not in self._notify_pm_tools:
             return
 
@@ -513,6 +534,148 @@ class ToolRegistry:
                 )
             except Exception as exc:
                 logger.warning("tool.audit_write_failed", tool=call.name, error=str(exc))
+
+    async def _maybe_suppress_notify_pm(self, call: ToolCall) -> ToolExecutionEnvelope | None:
+        if call.name != _NOTIFY_PM_TOOL or self._session_factory is None:
+            return None
+
+        message = str(call.arguments.get("message") or "").strip()
+        if not message:
+            return None
+
+        issue_key = self._notify_pm_issue_key(message)
+        if self._last_notify_pm_issue_key == issue_key:
+            logger.info(
+                "tool.notify_pm_duplicate_suppressed",
+                tool_use_id=call.id,
+                agent_id=self.scope.agent_id,
+                project_id=self.scope.project_id,
+                source="in_memory",
+            )
+            return self._info_envelope(call, _NOTIFY_PM_DUPLICATE_TEXT)
+
+        latest = await self._latest_notify_pm_audit()
+        if latest is None:
+            return None
+        latest_issue_key = str(latest.get("issue_key") or "")
+        if not latest_issue_key:
+            latest_issue_key = self._notify_pm_issue_key(str(latest.get("message") or ""))
+        if latest_issue_key != issue_key:
+            return None
+        if str(latest.get("status") or "").lower() not in {"applied", "suppressed"}:
+            return None
+
+        logger.info(
+            "tool.notify_pm_duplicate_suppressed",
+            tool_use_id=call.id,
+            agent_id=self.scope.agent_id,
+            project_id=self.scope.project_id,
+            source="audit_log",
+        )
+        return self._info_envelope(call, _NOTIFY_PM_DUPLICATE_TEXT)
+
+    async def _latest_notify_pm_audit(self) -> dict | None:
+        if self._session_factory is None:
+            return None
+
+        db = ScopedDB(self.scope, self._session_factory)
+        rows = await db.query("agent_changes", agent_id=self.scope.agent_id)
+        matching = []
+        for row in rows:
+            payload = self._parse_notify_pm_audit(row.get("diff_content"))
+            if payload is None:
+                continue
+            matching.append({**row, **payload})
+        if not matching:
+            return None
+        matching.sort(
+            key=lambda row: (
+                str(row.get("created_at") or ""),
+                int(row.get("id") or 0),
+            )
+        )
+        return matching[-1]
+
+    async def _record_notify_pm_audit(self, call: ToolCall, result: dict) -> None:
+        if self._session_factory is None:
+            return
+
+        message = str(call.arguments.get("message") or "").strip()
+        if not message:
+            return
+
+        status = "failed" if result.get("is_error", False) else "applied"
+        content = str(result.get("content", ""))[:200]
+        if _NOTIFY_PM_DUPLICATE_TEXT in content:
+            status = "suppressed"
+        issue_key = self._notify_pm_issue_key(message)
+
+        try:
+            db = ScopedDB(self.scope, self._session_factory)
+            await db.insert(
+                "agent_changes",
+                agent_id=self.scope.agent_id,
+                change_type="manual",
+                description=f"notify_pm: {content or message[:160]}",
+                triggered_by="keeper",
+                status=status,
+                diff_content=json.dumps(
+                    {
+                        "tool": _NOTIFY_PM_AUDIT_TAG,
+                        "message": message,
+                        "message_fingerprint": self._notify_pm_fingerprint(message),
+                        "issue_key": issue_key,
+                        "result_preview": content,
+                    },
+                    ensure_ascii=False,
+                    sort_keys=True,
+                )[:2000],
+            )
+            if status in {"applied", "suppressed"}:
+                self._last_notify_pm_issue_key = issue_key
+            logger.info(
+                "tool.notify_pm_audit_written",
+                agent_id=self.scope.agent_id,
+                project_id=self.scope.project_id,
+                status=status,
+            )
+        except Exception as exc:
+            logger.warning("tool.notify_pm_audit_failed", error=str(exc))
+
+    @staticmethod
+    def _notify_pm_fingerprint(message: str) -> str:
+        normalized = " ".join(message.lower().split())
+        return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _notify_pm_issue_key(message: str) -> str:
+        normalized = " ".join(message.lower().split())
+        normalized = re.sub(r"\d+(?:st|nd|rd|th|\+)?", "<num>", normalized)
+        return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _parse_notify_pm_audit(diff_content: object) -> dict[str, str] | None:
+        if not isinstance(diff_content, str) or not diff_content.strip():
+            return None
+        try:
+            payload = json.loads(diff_content)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(payload, dict):
+            return None
+        if payload.get("tool") != _NOTIFY_PM_AUDIT_TAG:
+            return None
+        return payload
+
+    def _info_envelope(self, call: ToolCall, content: str) -> ToolExecutionEnvelope:
+        return ToolExecutionEnvelope(
+            tool_use_id=call.id,
+            tool_name=call.name,
+            content=content,
+            artifact_class=classify_tool_artifact(call.name, content),
+            raw_size_chars=len(content),
+            metadata=self._build_execution_metadata(call=call, tool=self._tools.get(call.name)),
+        )
 
     def _error_envelope(self, call: ToolCall, error: str) -> ToolExecutionEnvelope:
         content = f"Error: {error}"

@@ -27,6 +27,13 @@ from hive.gateway.feishu import FeishuMessage
 logger = structlog.get_logger("hive.gateway.feishu_ws")
 
 
+class _NoopCancelable:
+    """Fallback cancel handle used after tearing down lark's ExpiringCache."""
+
+    def cancel(self) -> bool:
+        return False
+
+
 # ---------------------------------------------------------------------------
 # Cross-WS message deduplication
 # ---------------------------------------------------------------------------
@@ -82,6 +89,26 @@ def schedule_on_loop(
 # moment we replace the module-level loop until _connect() finishes
 # scheduling all internal tasks on that loop.
 _ws_module_lock = threading.Lock()
+
+
+def _detach_expiring_cache_cron(client: lark.ws.Client | None) -> None:
+    """Replace lark's cache cron with a no-op handle after shutdown.
+
+    The upstream SDK's ``ExpiringCache.__del__`` always calls ``self._cron.cancel()``.
+    If the task is still bound to a closed event loop, Python emits an
+    unraisable ``RuntimeError: Event loop is closed`` during garbage collection.
+    """
+    if client is None:
+        return
+
+    cache = getattr(client, "_cache", None)
+    cron = getattr(cache, "_cron", None)
+    if cron is None:
+        return
+
+    if isinstance(cron, asyncio.Task) and not cron.done():
+        cron.cancel()
+    cache._cron = _NoopCancelable()
 
 
 def _extract_text_from_post(content: dict) -> str:
@@ -317,43 +344,65 @@ def start_ws_client(
 
     def _run() -> None:
         from lark_oapi.ws import client as ws_mod
-        from lark_oapi.ws.client import _select
 
         thread_loop = asyncio.SelectorEventLoop()
         asyncio.set_event_loop(thread_loop)
+        client: lark.ws.Client | None = None
+        connected = False
 
-        # Hold the lock while we patch the module-level ``loop`` and run
-        # ``_connect()``.  The SDK's ``_connect()`` calls
-        # ``loop.create_task(self._receive_message_loop())`` using the
-        # module-level variable, so it MUST point to our thread_loop for
-        # the entire duration of ``_connect()``.
-        with _ws_module_lock:
-            ws_mod.loop = thread_loop
+        try:
+            # Hold the lock while we patch the module-level ``loop`` and run
+            # ``_connect()``.  The SDK's ``_connect()`` calls
+            # ``loop.create_task(self._receive_message_loop())`` using the
+            # module-level variable, so it MUST point to our thread_loop for
+            # the entire duration of ``_connect()``.
+            with _ws_module_lock:
+                ws_mod.loop = thread_loop
 
-            client = lark.ws.Client(
-                app_id=app_id,
-                app_secret=app_secret,
-                event_handler=handler,
-                log_level=lark.LogLevel.INFO,
-                auto_reconnect=True,
-            )
-            # Publish the client reference before blocking on _connect() so
-            # callers receive it even if the connection takes a while.
-            client_ref.append(client)
-            client_ready.set()
+                client = lark.ws.Client(
+                    app_id=app_id,
+                    app_secret=app_secret,
+                    event_handler=handler,
+                    log_level=lark.LogLevel.INFO,
+                    auto_reconnect=True,
+                )
+                setattr(client, "_openhive_thread_loop", thread_loop)
+                setattr(client, "_openhive_thread", threading.current_thread())
+                # Publish the client reference before blocking on _connect() so
+                # callers receive it even if the connection takes a while.
+                client_ref.append(client)
+                client_ready.set()
 
+                try:
+                    thread_loop.run_until_complete(client._connect())
+                    connected = True
+                except Exception as exc:
+                    logger.warning("feishu_ws.connect_error", error=str(exc))
+
+            if not connected or client is None:
+                return
+
+            thread_loop.create_task(client._ping_loop())
             try:
-                thread_loop.run_until_complete(client._connect())
-            except Exception as exc:
-                logger.warning("feishu_ws.connect_error", error=str(exc))
+                thread_loop.run_forever()
+            finally:
+                client._auto_reconnect = False
                 try:
                     thread_loop.run_until_complete(client._disconnect())
                 except Exception:
-                    pass
-                return
+                    logger.debug("feishu_ws.disconnect_failed", exc_info=True)
 
-        thread_loop.create_task(client._ping_loop())
-        thread_loop.run_until_complete(_select())
+                pending = [task for task in asyncio.all_tasks(thread_loop) if not task.done()]
+                for task in pending:
+                    task.cancel()
+                if pending:
+                    thread_loop.run_until_complete(
+                        asyncio.gather(*pending, return_exceptions=True)
+                    )
+        finally:
+            _detach_expiring_cache_cron(client)
+            asyncio.set_event_loop(None)
+            thread_loop.close()
 
     thread = threading.Thread(target=_run, name=f"feishu-ws-{app_id[:16]}", daemon=True)
     thread.start()
@@ -362,3 +411,22 @@ def start_ws_client(
     client_ready.wait(timeout=2)
     logger.info("feishu_ws.started")
     return client_ref[0] if client_ref else None
+
+
+def stop_ws_client(client: lark.ws.Client | None) -> None:
+    """Stop a client started by :func:`start_ws_client` and silence SDK GC noise."""
+    if client is None:
+        return
+
+    loop = getattr(client, "_openhive_thread_loop", None)
+    thread = getattr(client, "_openhive_thread", None)
+    if isinstance(loop, asyncio.AbstractEventLoop) and not loop.is_closed():
+        try:
+            loop.call_soon_threadsafe(loop.stop)
+        except RuntimeError:
+            pass
+
+    if isinstance(thread, threading.Thread) and thread.is_alive() and thread is not threading.current_thread():
+        thread.join(timeout=2)
+
+    _detach_expiring_cache_cron(client)

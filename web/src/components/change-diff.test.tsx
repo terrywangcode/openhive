@@ -30,6 +30,16 @@ describe("ChangeDiff", () => {
     expect(screen.getByText("applied")).toBeInTheDocument();
   });
 
+  it("renders validator-triggered changes", () => {
+    render(<ChangeDiff change={{ ...baseChange, triggered_by: "validator" }} />);
+    expect(screen.getByText(/Validator/)).toBeInTheDocument();
+  });
+
+  it("renders suppressed statuses", () => {
+    render(<ChangeDiff change={{ ...baseChange, status: "suppressed" }} />);
+    expect(screen.getByText("suppressed")).toBeInTheDocument();
+  });
+
   it("shows diff toggle when diff_content is present", () => {
     render(<ChangeDiff change={baseChange} />);
     expect(screen.getByText(/show diff/)).toBeInTheDocument();

@@ -18,12 +18,15 @@ const STATUS_COLORS: Record<ChangeRecord["status"], string> = {
   approved: "text-green-600",
   rejected: "text-red-500",
   applied: "text-gray-500",
+  failed: "text-rose-600",
+  suppressed: "text-amber-600",
 };
 
 const TRIGGERED_BY_LABELS: Record<ChangeRecord["triggered_by"], string> = {
   keeper: "Keeper",
   pm: "PM",
   system: "System",
+  validator: "Validator",
 };
 
 interface ChangeDiffProps {

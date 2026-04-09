@@ -47,6 +47,7 @@ from hive.gateway.auth import AuthChecker
 from hive.gateway.bot import GatewayBot
 from hive.gateway.credential_proxy import CredentialProxy
 from hive.gateway.feishu import FeishuIMAdapter
+from hive.gateway.feishu_ws import stop_ws_client
 from hive.gateway.project_ws import ProjectWSManager
 from hive.gateway.rate_limiter import (
     ApiRateLimitMiddleware,
@@ -309,8 +310,9 @@ async def _lifespan(app: FastAPI):
 
     # Start Feishu WebSocket long connection for event receiving
     # (skip if app_id is a placeholder — avoids noisy ExpiringCache GC errors)
+    global_ws_client = None
     if settings.feishu_app_id and "placeholder" not in settings.feishu_app_id:
-        _start_feishu_ws(
+        global_ws_client = _start_feishu_ws(
             settings=settings,
             pool=pool,
             gateway_bot=gateway_bot,
@@ -322,6 +324,7 @@ async def _lifespan(app: FastAPI):
         )
     else:
         logger.info("main.global_feishu_ws_skipped", reason="placeholder credentials")
+    app.state.global_feishu_ws_client = global_ws_client
 
     # Start per-project Feishu WebSocket connections
     project_ws_manager = ProjectWSManager(
@@ -373,20 +376,6 @@ async def _lifespan(app: FastAPI):
     try:
         await scheduler.start()
         scheduler.register_queen_heartbeat(build_queen_config())
-        # Register a 30-min HEARTBEAT.md inspection job for every active project
-        async with session_factory() as _sess:
-            _projects = await queries.list_active_projects(_sess)
-        for _proj in _projects:
-            try:
-                _proj_config = load_project_config(_proj.id, workspace=workspace)
-                _keeper_cfg = build_keeper_config(_proj.id, _proj_config)
-                scheduler.register_keeper_heartbeat(_proj.id, _keeper_cfg)
-            except Exception as _exc:
-                logger.warning(
-                    "main.keeper_heartbeat_register_failed",
-                    project_id=_proj.id,
-                    error=str(_exc),
-                )
     except Exception as exc:
         logger.warning("main.scheduler_start_failed", error=str(exc))
 
@@ -395,6 +384,7 @@ async def _lifespan(app: FastAPI):
     yield  # --- application is running ---
 
     project_ws_manager.stop_all()
+    stop_ws_client(getattr(app.state, "global_feishu_ws_client", None))
     await scheduler.stop()
     await pool.stop()
     await engine.dispose()
@@ -403,7 +393,7 @@ async def _lifespan(app: FastAPI):
 
 def _start_feishu_ws(
     *, settings, pool, gateway_bot, auth, feishu_client, session_factory, workspace, bot_limiter=None
-) -> None:
+) -> object | None:
     """Build event handlers and start the Feishu WebSocket client."""
     from hive.gateway.card_handlers import handle_change_approval, handle_mark_feedback
     from hive.gateway.feishu_ws import build_event_handler, start_ws_client
@@ -461,7 +451,7 @@ def _start_feishu_ws(
         loop=loop,
     )
 
-    start_ws_client(
+    return start_ws_client(
         app_id=settings.feishu_app_id,
         app_secret=settings.feishu_app_secret,
         handler=event_handler,
