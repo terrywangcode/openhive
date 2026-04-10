@@ -3555,6 +3555,144 @@
         }
       }
     },
+    "/dev-tasks/{task_id}/workspace/write": {
+      "post": {
+        "tags": [
+          "sandbox-dev-tasks"
+        ],
+        "summary": "Write Dev Task Workspace File",
+        "description": "Write one bounded workspace file for a dev task.",
+        "operationId": "write_dev_task_workspace_file_dev_tasks__task_id__workspace_write_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "x-project-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceWriteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceWriteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dev-tasks/{task_id}/workspace/patch": {
+      "post": {
+        "tags": [
+          "sandbox-dev-tasks"
+        ],
+        "summary": "Patch Dev Task Workspace File",
+        "description": "Apply one deterministic bounded patch for a dev task.",
+        "operationId": "patch_dev_task_workspace_file_dev_tasks__task_id__workspace_patch_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "x-project-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspacePatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacePatchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/dev-tasks/{task_id}/runtime-events/stream": {
       "get": {
         "tags": [
@@ -7502,6 +7640,66 @@
         "title": "WorkspaceListResponse",
         "description": "Bounded workspace listing payload."
       },
+      "WorkspacePatchRequest": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Path"
+          },
+          "search_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Search Text"
+          },
+          "replace_text": {
+            "type": "string",
+            "title": "Replace Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "search_text",
+          "replace_text"
+        ],
+        "title": "WorkspacePatchRequest",
+        "description": "Typed request for deterministic workspace patching."
+      },
+      "WorkspacePatchResponse": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "replacements": {
+            "type": "integer",
+            "title": "Replacements"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "diff_preview": {
+            "type": "string",
+            "title": "Diff Preview"
+          },
+          "truncated_preview": {
+            "type": "boolean",
+            "title": "Truncated Preview",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "replacements",
+          "size_bytes",
+          "diff_preview"
+        ],
+        "title": "WorkspacePatchResponse",
+        "description": "Bounded workspace patch payload."
+      },
       "WorkspaceReadRequest": {
         "properties": {
           "path": {
@@ -7668,6 +7866,75 @@
         ],
         "title": "WorkspaceSearchResponse",
         "description": "Bounded workspace search payload."
+      },
+      "WorkspaceWriteRequest": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Path"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "overwrite": {
+            "type": "boolean",
+            "title": "Overwrite",
+            "default": false
+          },
+          "create_parents": {
+            "type": "boolean",
+            "title": "Create Parents",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "content"
+        ],
+        "title": "WorkspaceWriteRequest",
+        "description": "Typed request for bounded workspace file writes."
+      },
+      "WorkspaceWriteResponse": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created"
+          },
+          "overwritten": {
+            "type": "boolean",
+            "title": "Overwritten"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "preview": {
+            "type": "string",
+            "title": "Preview"
+          },
+          "truncated_preview": {
+            "type": "boolean",
+            "title": "Truncated Preview",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "created",
+          "overwritten",
+          "size_bytes",
+          "preview"
+        ],
+        "title": "WorkspaceWriteResponse",
+        "description": "Bounded workspace write payload."
       }
     }
   }

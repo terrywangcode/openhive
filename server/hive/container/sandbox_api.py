@@ -37,8 +37,11 @@ from hive.sandbox.service import SandboxCommandService
 from hive.sandbox.workspace_files import (
     WorkspaceFileEntry,
     WorkspaceFileService,
+    WorkspaceMutationError,
+    WorkspacePatchResult,
     WorkspacePathError,
     WorkspaceSearchHit,
+    WorkspaceWriteResult,
 )
 
 try:
@@ -194,6 +197,44 @@ class WorkspaceSearchResponse(BaseModel):
     truncated: bool = False
 
 
+class WorkspaceWriteRequest(BaseModel):
+    """Typed request for bounded workspace file writes."""
+
+    path: str = Field(min_length=1)
+    content: str
+    overwrite: bool = False
+    create_parents: bool = False
+
+
+class WorkspaceWriteResponse(BaseModel):
+    """Bounded workspace write payload."""
+
+    path: str
+    created: bool
+    overwritten: bool
+    size_bytes: int
+    preview: str
+    truncated_preview: bool = False
+
+
+class WorkspacePatchRequest(BaseModel):
+    """Typed request for deterministic workspace patching."""
+
+    path: str = Field(min_length=1)
+    search_text: str = Field(min_length=1)
+    replace_text: str
+
+
+class WorkspacePatchResponse(BaseModel):
+    """Bounded workspace patch payload."""
+
+    path: str
+    replacements: int
+    size_bytes: int
+    diff_preview: str
+    truncated_preview: bool = False
+
+
 router = APIRouter(tags=["sandbox-dev-tasks"], redirect_slashes=False)
 _workspace_files = WorkspaceFileService()
 
@@ -273,6 +314,14 @@ def _serialize_workspace_hit(item: WorkspaceSearchHit) -> WorkspaceSearchHitInfo
         line_number=item.line_number,
         line_text=item.line_text,
     )
+
+
+def _serialize_workspace_write(result: WorkspaceWriteResult) -> WorkspaceWriteResponse:
+    return WorkspaceWriteResponse(**result.__dict__)
+
+
+def _serialize_workspace_patch(result: WorkspacePatchResult) -> WorkspacePatchResponse:
+    return WorkspacePatchResponse(**result.__dict__)
 
 
 def _serialize_runtime_event(row: object) -> DevTaskRuntimeEventInfo:
@@ -524,6 +573,13 @@ def _task_workspace_root(task: object) -> str:
     if not workspace_path:
         raise HTTPException(status_code=409, detail="Dev task workspace is unavailable")
     return str(workspace_path)
+
+
+def _task_writable_paths(task: object) -> list[str]:
+    target_paths = list(getattr(task, "target_paths", []) or [])
+    if target_paths:
+        return [str(item) for item in target_paths]
+    return ["."]
 
 
 def _validate_task_patch_storage(task: object) -> str:
@@ -797,6 +853,55 @@ async def search_dev_task_workspace_files(
         items=[_serialize_workspace_hit(item) for item in items],
         truncated=truncated,
     )
+
+
+@router.post("/dev-tasks/{task_id}/workspace/write", response_model=WorkspaceWriteResponse)
+async def write_dev_task_workspace_file(
+    task_id: str,
+    request: WorkspaceWriteRequest,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+) -> WorkspaceWriteResponse:
+    """Write one bounded workspace file for a dev task."""
+    task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Dev task not found")
+    try:
+        result = _workspace_files.write_file(
+            workspace_root=_task_workspace_root(task),
+            writable_paths=_task_writable_paths(task),
+            path=request.path,
+            content=request.content,
+            overwrite=request.overwrite,
+            create_parents=request.create_parents,
+        )
+    except (WorkspaceMutationError, WorkspacePathError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _serialize_workspace_write(result)
+
+
+@router.post("/dev-tasks/{task_id}/workspace/patch", response_model=WorkspacePatchResponse)
+async def patch_dev_task_workspace_file(
+    task_id: str,
+    request: WorkspacePatchRequest,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+) -> WorkspacePatchResponse:
+    """Apply one deterministic bounded patch for a dev task."""
+    task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Dev task not found")
+    try:
+        result = _workspace_files.patch_file(
+            workspace_root=_task_workspace_root(task),
+            writable_paths=_task_writable_paths(task),
+            path=request.path,
+            search_text=request.search_text,
+            replace_text=request.replace_text,
+        )
+    except (WorkspaceMutationError, WorkspacePathError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _serialize_workspace_patch(result)
 
 
 @router.get("/dev-tasks/{task_id}/runtime-events/stream")

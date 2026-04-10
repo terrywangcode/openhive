@@ -665,6 +665,20 @@ export interface WorkspaceListResponse {
   truncated?: boolean;
 }
 
+export interface WorkspacePatchRequest {
+  path: string;
+  search_text: string;
+  replace_text: string;
+}
+
+export interface WorkspacePatchResponse {
+  path: string;
+  replacements: number;
+  size_bytes: number;
+  diff_preview: string;
+  truncated_preview?: boolean;
+}
+
 export interface WorkspaceReadRequest {
   path: string;
   start_line?: number | null;
@@ -698,4 +712,20 @@ export interface WorkspaceSearchResponse {
   query: string;
   items?: WorkspaceSearchHitInfo[];
   truncated?: boolean;
+}
+
+export interface WorkspaceWriteRequest {
+  path: string;
+  content: string;
+  overwrite?: boolean;
+  create_parents?: boolean;
+}
+
+export interface WorkspaceWriteResponse {
+  path: string;
+  created: boolean;
+  overwritten: boolean;
+  size_bytes: number;
+  preview: string;
+  truncated_preview?: boolean;
 }

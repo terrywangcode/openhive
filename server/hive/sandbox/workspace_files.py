@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import subprocess
 from dataclasses import dataclass
+from difflib import unified_diff
 from pathlib import Path
 from shutil import which
+from tempfile import NamedTemporaryFile
 
 
 class WorkspacePathError(ValueError):
     """Raised when a requested workspace path is invalid or out of bounds."""
+
+
+class WorkspaceMutationError(ValueError):
+    """Raised when a requested workspace mutation is invalid or unsafe."""
 
 
 @dataclass(frozen=True)
@@ -41,6 +47,29 @@ class WorkspaceSearchHit:
     path: str
     line_number: int
     line_text: str
+
+
+@dataclass(frozen=True)
+class WorkspaceWriteResult:
+    """Normalized bounded file-write payload."""
+
+    path: str
+    created: bool
+    overwritten: bool
+    size_bytes: int
+    preview: str
+    truncated_preview: bool
+
+
+@dataclass(frozen=True)
+class WorkspacePatchResult:
+    """Normalized deterministic patch payload."""
+
+    path: str
+    replacements: int
+    size_bytes: int
+    diff_preview: str
+    truncated_preview: bool
 
 
 class WorkspaceFileService:
@@ -141,6 +170,90 @@ class WorkspaceFileService:
             hits = self._search_with_python(root=root, base=resolved_base, query=query, limit=limit)
         return hits[:limit], len(hits) > limit
 
+    def write_file(
+        self,
+        *,
+        workspace_root: str,
+        writable_paths: list[str] | None,
+        path: str,
+        content: str,
+        overwrite: bool = False,
+        create_parents: bool = False,
+        max_preview_bytes: int = 4_000,
+    ) -> WorkspaceWriteResult:
+        root = self.resolve_workspace_root(workspace_root)
+        resolved = self.resolve_write_path(root, writable_paths=writable_paths, path=path)
+
+        existed = resolved.exists()
+        if existed and resolved.is_dir():
+            raise WorkspaceMutationError(f"Workspace path {path!r} is a directory, not a file.")
+        if existed and not overwrite:
+            raise WorkspaceMutationError(f"Workspace path {path!r} already exists.")
+
+        if not resolved.parent.exists():
+            if not create_parents:
+                raise WorkspaceMutationError(f"Parent directory for workspace path {path!r} does not exist.")
+            resolved.parent.mkdir(parents=True, exist_ok=True)
+        elif not resolved.parent.is_dir():
+            raise WorkspaceMutationError(f"Parent directory for workspace path {path!r} is invalid.")
+
+        self._atomic_write_text(resolved, content)
+        preview, truncated_preview = self._truncate_text(content, max_bytes=max_preview_bytes)
+        return WorkspaceWriteResult(
+            path=self._relative_to_root(root, resolved),
+            created=not existed,
+            overwritten=existed,
+            size_bytes=resolved.stat().st_size,
+            preview=preview,
+            truncated_preview=truncated_preview,
+        )
+
+    def patch_file(
+        self,
+        *,
+        workspace_root: str,
+        writable_paths: list[str] | None,
+        path: str,
+        search_text: str,
+        replace_text: str,
+        max_preview_bytes: int = 4_000,
+    ) -> WorkspacePatchResult:
+        if not search_text:
+            raise WorkspaceMutationError("Patch search text must not be empty.")
+
+        root = self.resolve_workspace_root(workspace_root)
+        resolved = self.resolve_write_path(root, writable_paths=writable_paths, path=path)
+        if not resolved.is_file():
+            raise WorkspaceMutationError(f"Workspace path {path!r} is not a file.")
+
+        original = resolved.read_text(encoding="utf-8", errors="replace")
+        match_count = original.count(search_text)
+        if match_count == 0:
+            raise WorkspaceMutationError("Patch target text was not found.")
+        if match_count != 1:
+            raise WorkspaceMutationError("Patch target text matched multiple locations.")
+
+        updated = original.replace(search_text, replace_text, 1)
+        self._atomic_write_text(resolved, updated)
+
+        diff_text = "\n".join(
+            unified_diff(
+                original.splitlines(),
+                updated.splitlines(),
+                fromfile=self._relative_to_root(root, resolved),
+                tofile=self._relative_to_root(root, resolved),
+                lineterm="",
+            )
+        )
+        diff_preview, truncated_preview = self._truncate_text(diff_text, max_bytes=max_preview_bytes)
+        return WorkspacePatchResult(
+            path=self._relative_to_root(root, resolved),
+            replacements=1,
+            size_bytes=resolved.stat().st_size,
+            diff_preview=diff_preview,
+            truncated_preview=truncated_preview,
+        )
+
     def resolve_workspace_root(self, workspace_root: str) -> Path:
         root = Path(workspace_root).resolve()
         if not root.exists():
@@ -158,6 +271,19 @@ class WorkspaceFileService:
             raise WorkspacePathError(f"Workspace path {path!r} is not accessible.")
         return candidate
 
+    def resolve_write_path(
+        self,
+        workspace_root: Path,
+        *,
+        writable_paths: list[str] | None,
+        path: str,
+    ) -> Path:
+        candidate = self.resolve_read_path(workspace_root, path)
+        writable_roots = self._resolve_writable_roots(workspace_root, writable_paths)
+        if any(self._is_writable_path(candidate, allowed_root) for allowed_root in writable_roots):
+            return candidate
+        raise WorkspacePathError(f"Workspace path {path!r} is not writable for this task.")
+
     @staticmethod
     def _truncate_text(text: str, *, max_bytes: int) -> tuple[str, bool]:
         encoded = text.encode("utf-8")
@@ -173,6 +299,32 @@ class WorkspaceFileService:
     @staticmethod
     def _is_ignored(candidate: Path) -> bool:
         return ".git" in candidate.parts
+
+    def _resolve_writable_roots(self, workspace_root: Path, writable_paths: list[str] | None) -> list[Path]:
+        raw_paths = list(writable_paths or [])
+        if not raw_paths:
+            return [workspace_root]
+        return [self.resolve_read_path(workspace_root, item) for item in raw_paths]
+
+    @staticmethod
+    def _is_writable_path(candidate: Path, allowed_root: Path) -> bool:
+        if candidate == allowed_root:
+            return True
+        if allowed_root.exists() and allowed_root.is_dir():
+            return allowed_root in candidate.parents
+        return False
+
+    @staticmethod
+    def _atomic_write_text(path: Path, content: str) -> None:
+        temp_path: Path | None = None
+        try:
+            with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+                handle.write(content)
+                temp_path = Path(handle.name)
+            temp_path.replace(path)
+        finally:
+            if temp_path is not None and temp_path.exists():
+                temp_path.unlink(missing_ok=True)
 
     def _search_with_rg(
         self,

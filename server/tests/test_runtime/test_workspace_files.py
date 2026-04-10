@@ -104,3 +104,81 @@ def test_list_files_rejects_missing_base_path(tmp_path: Path) -> None:
 
     with pytest.raises(WorkspacePathError, match="does not exist"):
         service.list_files(workspace_root=str(workspace), base_path="missing")
+
+
+def test_write_file_creates_file_within_allowed_root(tmp_path: Path) -> None:
+    workspace = _build_workspace(tmp_path)
+    service = WorkspaceFileService()
+
+    result = service.write_file(
+        workspace_root=str(workspace),
+        writable_paths=["docs"],
+        path="docs/new.txt",
+        content="new content\n",
+    )
+
+    assert result.path == "docs/new.txt"
+    assert result.created is True
+    assert result.overwritten is False
+    assert result.preview == "new content\n"
+    assert (workspace / "docs" / "new.txt").read_text(encoding="utf-8") == "new content\n"
+
+
+def test_write_file_rejects_paths_outside_writable_roots(tmp_path: Path) -> None:
+    workspace = _build_workspace(tmp_path)
+    service = WorkspaceFileService()
+
+    with pytest.raises(WorkspacePathError, match="not writable"):
+        service.write_file(
+            workspace_root=str(workspace),
+            writable_paths=["docs/guide.md"],
+            path="docs/other.txt",
+            content="nope",
+        )
+
+
+def test_patch_file_updates_single_occurrence_and_returns_diff_preview(tmp_path: Path) -> None:
+    workspace = _build_workspace(tmp_path)
+    service = WorkspaceFileService()
+
+    result = service.patch_file(
+        workspace_root=str(workspace),
+        writable_paths=["docs/guide.md"],
+        path="docs/guide.md",
+        search_text="beta line",
+        replace_text="delta line",
+    )
+
+    assert result.path == "docs/guide.md"
+    assert result.replacements == 1
+    assert "--- docs/guide.md" in result.diff_preview
+    assert "+delta line" in result.diff_preview
+    assert (workspace / "docs" / "guide.md").read_text(encoding="utf-8") == "alpha line\ndelta line\ngamma line\n"
+
+
+def test_patch_file_rejects_missing_target_text(tmp_path: Path) -> None:
+    workspace = _build_workspace(tmp_path)
+    service = WorkspaceFileService()
+
+    with pytest.raises(ValueError, match="not found"):
+        service.patch_file(
+            workspace_root=str(workspace),
+            writable_paths=["docs/guide.md"],
+            path="docs/guide.md",
+            search_text="missing text",
+            replace_text="replacement",
+        )
+
+
+def test_patch_file_rejects_ambiguous_target_text(tmp_path: Path) -> None:
+    workspace = _build_workspace(tmp_path)
+    service = WorkspaceFileService()
+
+    with pytest.raises(ValueError, match="multiple locations"):
+        service.patch_file(
+            workspace_root=str(workspace),
+            writable_paths=["docs/notes.txt"],
+            path="docs/notes.txt",
+            search_text="find me",
+            replace_text="updated",
+        )

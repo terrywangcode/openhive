@@ -738,6 +738,87 @@ def test_workspace_endpoints_require_workspace_path():
     assert resp.json()["detail"] == "Dev task workspace is unavailable"
 
 
+def test_write_dev_task_workspace_file_writes_within_allowed_root(tmp_path: Path):
+    session = AsyncMock()
+    workspace = _workspace_fixture(tmp_path)
+    task = _task_row(status="running", workspace_path=str(workspace), target_paths=["docs"])
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session)
+        resp = client.post(
+            "/dev-tasks/task_1/workspace/write",
+            headers={"X-Project-Id": "proj_1"},
+            json={"path": "docs/new.txt", "content": "hello workspace\n"},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "path": "docs/new.txt",
+        "created": True,
+        "overwritten": False,
+        "size_bytes": 16,
+        "preview": "hello workspace\n",
+        "truncated_preview": False,
+    }
+    assert (workspace / "docs" / "new.txt").read_text(encoding="utf-8") == "hello workspace\n"
+
+
+def test_write_dev_task_workspace_file_rejects_non_writable_target(tmp_path: Path):
+    session = AsyncMock()
+    workspace = _workspace_fixture(tmp_path)
+    task = _task_row(status="running", workspace_path=str(workspace), target_paths=["docs/guide.md"])
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session)
+        resp = client.post(
+            "/dev-tasks/task_1/workspace/write",
+            headers={"X-Project-Id": "proj_1"},
+            json={"path": "docs/new.txt", "content": "blocked"},
+        )
+
+    assert resp.status_code == 400
+    assert "not writable" in resp.json()["detail"]
+
+
+def test_patch_dev_task_workspace_file_applies_single_occurrence_edit(tmp_path: Path):
+    session = AsyncMock()
+    workspace = _workspace_fixture(tmp_path)
+    task = _task_row(status="running", workspace_path=str(workspace), target_paths=["docs/guide.md"])
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session)
+        resp = client.post(
+            "/dev-tasks/task_1/workspace/patch",
+            headers={"X-Project-Id": "proj_1"},
+            json={"path": "docs/guide.md", "search_text": "beta", "replace_text": "delta"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["path"] == "docs/guide.md"
+    assert body["replacements"] == 1
+    assert body["truncated_preview"] is False
+    assert "+delta" in body["diff_preview"]
+    assert (workspace / "docs" / "guide.md").read_text(encoding="utf-8") == "alpha\ndelta\ngamma\n"
+
+
+def test_patch_dev_task_workspace_file_rejects_ambiguous_match(tmp_path: Path):
+    session = AsyncMock()
+    workspace = _workspace_fixture(tmp_path)
+    task = _task_row(status="running", workspace_path=str(workspace), target_paths=["docs/notes.txt"])
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session)
+        resp = client.post(
+            "/dev-tasks/task_1/workspace/patch",
+            headers={"X-Project-Id": "proj_1"},
+            json={"path": "docs/notes.txt", "search_text": "needle", "replace_text": "thread"},
+        )
+
+    assert resp.status_code == 400
+    assert "multiple locations" in resp.json()["detail"]
+
+
 def test_apply_dev_task_patch_prevents_double_apply():
     session = AsyncMock()
     session.commit = AsyncMock()
