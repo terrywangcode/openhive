@@ -44,6 +44,8 @@ def deps(tmp_path):
     feishu = MagicMock()
     feishu.reply = AsyncMock()
     feishu.send_text = AsyncMock()
+    feishu.add_reaction = AsyncMock(return_value="reaction_1")
+    feishu.remove_reaction = AsyncMock()
 
     session = AsyncMock()
     session.__aenter__ = AsyncMock(return_value=session)
@@ -103,6 +105,11 @@ def _stub_transcript_queries(mock_queries) -> None:
     mock_queries.get_conversation_session = AsyncMock(return_value=conversation)
 
 
+async def _flush_background_tasks() -> None:
+    for _ in range(3):
+        await asyncio.sleep(0)
+
+
 @pytest.mark.asyncio
 async def test_unauthorized_user_gets_prompt(deps):
     deps["auth"].is_authorized = AsyncMock(return_value=False)
@@ -136,6 +143,19 @@ async def test_authorized_user_without_project_goes_to_gateway_bot(deps):
         await route_message(msg, **deps)
 
     deps["gateway_bot"].handle.assert_called_once_with(msg)
+
+
+@pytest.mark.asyncio
+async def test_gateway_bot_route_adds_and_removes_typing_reaction(deps):
+    deps["auth"].is_authorized = AsyncMock(return_value=True)
+
+    with patch("hive.gateway.router.queries") as mock_queries:
+        mock_queries.list_projects_for_pm_feishu_user = AsyncMock(return_value=[])
+        msg = _private_msg()
+        await route_message(msg, **deps)
+
+    deps["feishu"].add_reaction.assert_awaited_once_with(msg.message_id)
+    deps["feishu"].remove_reaction.assert_awaited_once_with(msg.message_id, "reaction_1")
 
 
 @pytest.mark.asyncio
@@ -215,11 +235,13 @@ async def test_keeper_sends_reply_when_agent_returns_text(deps):
         _stub_transcript_queries(mock_queries)
         msg = _private_msg(text="run pwd and show me the results")
         await route_message(msg, **deps)
-        await asyncio.sleep(0)
+        await _flush_background_tasks()
 
     deps["feishu"].send_text.assert_called_once()
     sent_text = deps["feishu"].send_text.call_args[0][1]
     assert sent_text == "I cannot run shell commands."
+    deps["feishu"].add_reaction.assert_awaited_once_with(msg.message_id)
+    deps["feishu"].remove_reaction.assert_awaited_once_with(msg.message_id, "reaction_1")
 
 
 # ---------------------------------------------------------------------------
@@ -258,10 +280,12 @@ async def test_scout_no_fallback_when_send_message_tool_fired(deps):
         _stub_transcript_queries(mock_queries)
         msg = _group_msg(text="run pwd and show me the results")
         await route_message(msg, **deps)
-        await asyncio.sleep(0)
+        await _flush_background_tasks()
 
     # send_text should NOT be called by the router (Scout already replied via tool)
     deps["feishu"].send_text.assert_not_called()
+    deps["feishu"].add_reaction.assert_awaited_once_with(msg.message_id)
+    deps["feishu"].remove_reaction.assert_awaited_once_with(msg.message_id, "reaction_1")
 
 
 @pytest.mark.asyncio
