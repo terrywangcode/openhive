@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
+from hive.policy import PolicyDecision, PolicyEffect
 from hive.security.policy_engine import OpaPolicyEngine, PolicyInput, ReloadablePolicyEngine
 
 
@@ -98,8 +99,8 @@ def test_policy_engine_uses_opa_when_available(monkeypatch, tmp_path):
     monkeypatch.setattr(
         engine._opa,
         "evaluate",
-        lambda **_: __import__("hive.security.policy_engine", fromlist=["PolicyDecision"]).PolicyDecision(
-            allow=False,
+        lambda **_: PolicyDecision(
+            effect=PolicyEffect.DENY,
             reason="opa-block",
             rule_id="opa.rule",
         ),
@@ -128,7 +129,13 @@ def test_opa_policy_engine_starts_server_once(monkeypatch):
 
     response = MagicMock()
     response.raise_for_status.return_value = None
-    response.json.return_value = {"result": {"allow": False, "reason": "blocked", "rule_id": "opa.rule"}}
+    response.json.return_value = {
+        "result": {
+            "effect": "deny",
+            "reason": "blocked",
+            "rule_id": "opa.rule",
+        }
+    }
     engine._client = MagicMock()
     engine._client.post.return_value = response
 
@@ -137,3 +144,24 @@ def test_opa_policy_engine_starts_server_once(monkeypatch):
     assert decision.rule_id == "opa.rule"
     popen.assert_called_once()
     engine.close()
+
+
+def test_policy_engine_returns_capability_aware_decision(tmp_path):
+    policy_path = tmp_path / "skill_execution.yaml"
+    _write_policy(policy_path, allowed_tools=["query_data"])
+
+    engine = ReloadablePolicyEngine(policy_path=policy_path)
+    engine._opa._binary = ""
+
+    decision = engine.evaluate(
+        PolicyInput(
+            agent_id="keeper:proj",
+            agent_role="keeper",
+            tool_name="query_data",
+            args={},
+            capability_id="core.data.query",
+        )
+    )
+
+    assert decision.effect == PolicyEffect.ALLOW
+    assert decision.capability_id == "core.data.query"

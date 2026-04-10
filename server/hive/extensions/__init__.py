@@ -14,6 +14,7 @@ from hive.extensions.models import (
     TrustTier,
     parse_extension_manifest,
 )
+from hive.extensions.policy import extension_enablement_decision
 
 __all__ = [
     "AgentArchetype",
@@ -27,5 +28,6 @@ __all__ = [
     "SkillPackManifest",
     "TrustModel",
     "TrustTier",
+    "extension_enablement_decision",
     "parse_extension_manifest",
 ]

@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from hive.agent.scope import AgentScope
+from hive.policy import PolicyEffect
 
 
 def _scope(role: str, agent_id: str = "test_agent") -> AgentScope:
@@ -98,6 +99,18 @@ def test_safe_query_passes_arg_check():
     scope = _scope("keeper")
     allowed, _ = v.validate(scope, "query_data", {"query_type": "feedback_count"})
     assert allowed
+
+
+def test_validator_returns_capability_aware_policy_decision():
+    from hive.security.skill_call_validator import SkillCallValidator
+
+    v = SkillCallValidator()
+    scope = _scope("keeper")
+
+    decision = v.decide(scope, "query_data", {"query_type": "feedback_count"})
+
+    assert decision.effect == PolicyEffect.ALLOW
+    assert decision.capability_id == "core.data.query"
 
 
 # ---------------------------------------------------------------------------

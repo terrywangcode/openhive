@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from hive.capabilities.bindings import resolve_tool_capability_ids
+from hive.policy import PolicyDecision
 from hive.security.policy_engine import PolicyInput, ReloadablePolicyEngine
 
 if TYPE_CHECKING:
@@ -33,25 +35,37 @@ class SkillCallValidator:
             (True, "") when the call is permitted.
             (False, reason) when any rule blocks the call.
         """
-        decision = self._engine.evaluate(
-            PolicyInput(
-                agent_id=scope.agent_id,
-                agent_role=self._derive_role(scope),
-                tool_name=tool_name,
-                args=args,
-            )
-        )
+        decision = self.decide(scope, tool_name, args)
         if not decision.allow:
             logger.warning(
                 "validator.blocked",
                 agent_id=scope.agent_id,
                 tool=tool_name,
+                capability_id=decision.capability_id,
                 rule_id=decision.rule_id,
                 reason=decision.reason,
             )
             return False, decision.reason
 
         return True, ""
+
+    def decide(
+        self,
+        scope: AgentScope,
+        tool_name: str,
+        args: dict,
+    ) -> PolicyDecision:
+        """Return the structured policy decision for a pending tool call."""
+        capability_ids = resolve_tool_capability_ids(tool_name)
+        return self._engine.evaluate(
+            PolicyInput(
+                agent_id=scope.agent_id,
+                agent_role=self._derive_role(scope),
+                tool_name=tool_name,
+                args=args,
+                capability_id=capability_ids[0] if capability_ids else None,
+            )
+        )
 
     @staticmethod
     def _derive_role(scope: AgentScope) -> str:

@@ -23,6 +23,8 @@ import httpx
 import structlog
 import yaml
 
+from hive.policy import PolicyDecision, PolicyEffect
+
 logger = structlog.get_logger("hive.security.policy_engine")
 
 
@@ -33,13 +35,7 @@ class PolicyInput:
     tool_name: str
     args: dict
     args_text: str = ""
-
-
-@dataclass(frozen=True)
-class PolicyDecision:
-    allow: bool
-    reason: str = ""
-    rule_id: str = "allow.default"
+    capability_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -85,11 +81,12 @@ class ReloadablePolicyEngine:
         role_tools = config.role_whitelist.get(policy_input.agent_role)
         if role_tools is not None and policy_input.tool_name not in role_tools:
             decision = PolicyDecision(
-                allow=False,
+                effect=PolicyEffect.DENY,
                 reason=(
                     f"Role whitelist: tool {policy_input.tool_name!r} is not permitted for "
                     f"{policy_input.agent_role.capitalize()} agents. Allowed: {sorted(role_tools)}"
                 ),
+                capability_id=policy_input.capability_id,
                 rule_id=f"role.{policy_input.agent_role}_whitelist",
             )
             self._log_decision(policy_input, decision)
@@ -101,12 +98,13 @@ class ReloadablePolicyEngine:
                 match = pattern.regex.search(args_text)
                 if match:
                     decision = PolicyDecision(
-                        allow=False,
+                        effect=PolicyEffect.DENY,
                         reason=pattern.reason_template.format(
                             match=match.group(),
                             tool_name=policy_input.tool_name,
                             agent_role=policy_input.agent_role,
                         ),
+                        capability_id=policy_input.capability_id,
                         rule_id=pattern.rule_id,
                     )
                     self._log_decision(policy_input, decision)
@@ -120,14 +118,15 @@ class ReloadablePolicyEngine:
         )
         if rate_reason is not None:
             decision = PolicyDecision(
-                allow=False,
+                effect=PolicyEffect.DENY,
                 reason=rate_reason,
+                capability_id=policy_input.capability_id,
                 rule_id="rate.tool_call_window",
             )
             self._log_decision(policy_input, decision)
             return decision
 
-        decision = PolicyDecision(allow=True)
+        decision = PolicyDecision.allow_decision(capability_id=policy_input.capability_id)
         self._log_decision(policy_input, decision)
         return decision
 
@@ -146,6 +145,7 @@ class ReloadablePolicyEngine:
                 "tool_name": policy_input.tool_name,
                 "args": policy_input.args,
                 "args_text": _flatten_to_str(policy_input.args),
+                "capability_id": policy_input.capability_id,
                 "rate": {
                     "current_count": current_count,
                     "max_calls": config.rate_max_calls,
@@ -240,7 +240,9 @@ class ReloadablePolicyEngine:
             agent_id=policy_input.agent_id,
             role=policy_input.agent_role,
             tool=policy_input.tool_name,
+            effect=decision.effect.value,
             allow=decision.allow,
+            capability_id=decision.capability_id,
             rule_id=decision.rule_id,
             reason=decision.reason,
         )
@@ -286,9 +288,17 @@ class OpaPolicyEngine:
         )
         response.raise_for_status()
         value = response.json()["result"]
+        effect_value = value.get("effect")
+        effect = PolicyEffect(effect_value) if effect_value else (
+            PolicyEffect.ALLOW if bool(value.get("allow", False)) else PolicyEffect.DENY
+        )
         return PolicyDecision(
-            allow=bool(value.get("allow", False)),
+            effect=effect,
             reason=str(value.get("reason", "")),
+            capability_id=_string_or_none(value.get("capability_id")),
+            execution_profile_id=_string_or_none(value.get("execution_profile_id")),
+            redactions=tuple(str(item) for item in value.get("redactions", []) or []),
+            restrictions=dict(value.get("restrictions") or {}),
             rule_id=str(value.get("rule_id", "allow.default")),
         )
 
@@ -337,3 +347,9 @@ class OpaPolicyEngine:
 
     def _url(self, path: str) -> str:
         return f"http://127.0.0.1:{self._port}{path}"
+
+
+def _string_or_none(value: object) -> str | None:
+    if isinstance(value, str) and value:
+        return value
+    return None
