@@ -23,7 +23,7 @@ docker compose restart gateway
 
 ### Kubernetes baseline
 
-The v2.0 containerization baseline lives under `deploy/k8s/`.
+The preview-era containerization baseline lives under `deploy/k8s/`.
 Use [docs/deploy-k8s.md](/Users/terrywong/Downloads/vibe_coding/openhive/docs/deploy-k8s.md) for namespace layout, NetworkPolicy checks, and init-container bootstrap verification.
 Use [docs/container-runtime-contracts.md](/Users/terrywong/Downloads/vibe_coding/openhive/docs/container-runtime-contracts.md)
 for the explicit startup, health, volume, and isolation contract of the Gateway,

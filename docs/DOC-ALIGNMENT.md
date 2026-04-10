@@ -1,0 +1,186 @@
+# OpenHive Document Alignment Notes
+
+This document records the current alignment rules between:
+
+- public, tracked product/platform docs under `docs/`
+- historical design and planning material under `internal-docs/`
+
+It exists because OpenHive is transitioning from a private, Feishu-first MVP
+into a broader extension-driven platform, while some older design documents
+still use earlier naming and milestone conventions.
+
+This file is the tracked reference that future docs should follow.
+
+Start here when updating older planning or onboarding docs, then cross-check:
+
+- `docs/VERSIONING.md`
+- `docs/ROADMAP.md`
+- `docs/EXTENSIONS.md`
+- `docs/MARKETPLACE.md`
+- `docs/MARKETPLACE-API.md`
+- `docs/CHANNELS.md`
+- `docs/IMPLEMENTATION-BACKLOG.md`
+- `docs/ISSUE-DRAFTS.md`
+- `docs/ARCHITECTURE.md`
+
+## Why This Exists
+
+Several older documents were written before the current public release strategy
+was defined.
+
+Those documents are still useful, but they may use:
+
+- legacy stage labels such as `v1.x`, `v2.x`, `v3.x`
+- Feishu-first wording that reflects the current baseline rather than the
+  future target architecture
+- MVP-era assumptions about Keeper, Scout, Dashboard, and containerization
+
+Without an explicit alignment note, those older terms are easy to misread as
+today's public platform commitments.
+
+## Source-Of-Truth Order
+
+When documents appear to disagree, use this order:
+
+1. `AGENTS.md`
+2. `docs/ARCHITECTURE.md`
+3. `docs/VERSIONING.md`
+4. `docs/ROADMAP.md`
+5. `docs/EXTENSIONS.md`
+6. newer tracked design docs under `docs/`
+7. historical or local design material under `internal-docs/`
+
+For release positioning and version meaning, `docs/VERSIONING.md` and
+`docs/ROADMAP.md` win over older internal stage labels.
+
+## Public Versioning Rule
+
+OpenHive now follows this public versioning direction:
+
+- `0.x` = preview and platform-forming releases
+- `1.0.0` = stable GA only after the full platform scope is implemented and
+  proven stable
+
+Therefore:
+
+- old internal references to `v1.0`, `v1.1`, `v1.2`, `v2.0`, or `v3.0` should
+  usually be read as historical planning phases
+- they should not be copied into new public docs as release promises
+
+## Legacy Stage Label Mapping
+
+The older internal planning docs often used stage labels like this:
+
+| Legacy label | Historical meaning | How to interpret it now |
+| --- | --- | --- |
+| `v1.x` | single-machine / MVP-era evolution | maps to early preview-era platform work, before stable GA |
+| `v2.x` | containerization era | maps to post-preview container/runtime scaling work |
+| `v3.x` | platform/ecosystem era | maps to later extension/marketplace ecosystem growth |
+
+Use the capability stage, not the old number, when writing new docs.
+
+## Keeper / Scout Interpretation Rule
+
+Older docs often describe `Keeper` and `Scout` as if they were the primary
+platform architecture.
+
+Read them now as:
+
+- official agent archetypes
+- current product-facing entry modes
+- trust-boundary patterns
+
+Do not treat them as the only future interaction model.
+
+The platform direction is:
+
+- `HiveAgent` remains the only runtime
+- interaction modes become more general
+- channel/provider support becomes more general
+- Keeper and Scout remain useful archetypes on top of that model
+
+## Feishu-First Interpretation Rule
+
+Many current onboarding, identity, routing, and security docs are Feishu-first
+because Feishu is the current implementation baseline.
+
+Read those docs as:
+
+- authoritative for the current Feishu path
+- not a statement that OpenHive will remain permanently Feishu-only
+
+The long-term direction is provider-neutral channel abstractions with adapters
+for providers such as Feishu, DingTalk, Telegram, and Discord.
+
+New docs should be careful to distinguish:
+
+- current implementation baseline
+- future platform direction
+
+## Containerization Interpretation Rule
+
+Older docs may refer to a `v2.0` containerization transition or baseline.
+
+In new docs, prefer language such as:
+
+- preview-era containerization baseline
+- current containerization transition
+- current Kubernetes baseline
+
+This avoids implying that OpenHive is already on a public `v2.0` line.
+
+## Marketplace And Extension Interpretation Rule
+
+Older docs may talk about:
+
+- Skill Marketplace
+- PM-installed skills
+- Feishu-driven install flows
+
+New docs should use the broader platform model:
+
+- `extension` is the umbrella term
+- `plugin`, `skill pack`, `bundle`, and `blueprint` are extension types
+- marketplace flows should be described in terms of local and community
+  marketplace layers
+
+## Practical Writing Rules For New Docs
+
+When writing or updating docs:
+
+- do not use old internal version labels as public release numbers
+- explicitly call something "Feishu-first" if it only describes the current
+  implementation baseline
+- explicitly call something "historical" or "legacy stage label" if it comes
+  from an older internal plan
+- use `extension` terminology instead of only `skill marketplace` terminology
+- describe Keeper and Scout as archetypes or current entry modes when talking
+  about the future platform
+
+## Notes About `internal-docs/`
+
+`internal-docs/` is currently treated as local/internal design material rather
+than the main tracked public documentation surface.
+
+That means:
+
+- useful design corrections may happen there first
+- but tracked source-of-truth updates should still be reflected under `docs/`
+  when they affect public platform understanding
+
+This file exists to keep that tracked alignment visible even when the internal
+notes are not part of the normal public-facing doc workflow.
+
+## Related Docs
+
+- `docs/VERSIONING.md`
+- `docs/ROADMAP.md`
+- `docs/EXTENSIONS.md`
+- `docs/MARKETPLACE.md`
+- `docs/MARKETPLACE-API.md`
+- `docs/CHANNELS.md`
+- `docs/IMPLEMENTATION-BACKLOG.md`
+- `docs/ISSUE-DRAFTS.md`
+- `docs/ARCHITECTURE.md`
+- `internal-docs/release-plan-0x-to-1x.md`
+- `internal-docs/ga-criteria-1.0.md`

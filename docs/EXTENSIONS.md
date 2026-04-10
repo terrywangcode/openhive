@@ -1,0 +1,221 @@
+# OpenHive Extensions
+
+OpenHive supports a governed extension model so the platform can remain
+scenario-agnostic while still supporting diverse business workflows.
+
+This document describes the public extension concepts. Internal implementation
+details and rollout planning live under `internal-docs/`.
+
+Related docs:
+
+- `docs/ROADMAP.md` for when extension and marketplace milestones are expected
+- `docs/VERSIONING.md` for the current preview-to-GA release policy
+- `docs/MARKETPLACE.md` for the two-layer marketplace architecture
+- `docs/MARKETPLACE-API.md` for the local and community marketplace API shape
+- `docs/IMPLEMENTATION-BACKLOG.md` for issue-ready implementation slices
+- `docs/DOC-ALIGNMENT.md` for how extension terminology relates to older
+  "skill marketplace" wording
+- `docs/ARCHITECTURE.md` for the rule that core runtime stays scenario-agnostic
+
+## Goals
+
+The extension system exists to solve two competing needs at the same time:
+
+- agents must stay flexible enough to support new business workflows
+- the core runtime must stay stable, maintainable, and secure
+
+OpenHive therefore does not solve every new scenario by adding more built-in
+core code or by granting unrestricted shell access. Instead, it combines:
+
+- built-in atomic capabilities
+- governed workspace task execution
+- extensions that add capabilities or higher-level workflows
+
+## Extension Types
+
+OpenHive uses one public umbrella term: `extension`.
+
+Under that umbrella, there are four concrete types.
+
+### Plugin
+
+A plugin adds new platform capabilities.
+
+Typical plugin responsibilities:
+
+- new data connectors
+- new artifact renderers
+- new deploy targets
+- new execution recipes
+- new policy packs
+
+Use a plugin when the platform needs a new thing it can do.
+
+### Skill Pack
+
+A skill pack adds reusable task logic on top of existing capabilities.
+
+Typical skill pack responsibilities:
+
+- prompts
+- routing logic
+- evaluation logic
+- domain workflow logic
+- reusable transformation steps
+
+Use a skill pack when the platform already has the needed capabilities and you
+want a better way to use them.
+
+### Bundle
+
+A bundle packages multiple extensions together into one installable solution.
+
+A bundle can include:
+
+- plugins
+- skill packs
+- policy defaults
+- recommended recipes
+- dashboard presets
+
+Use a bundle when users should install one complete solution instead of
+assembling parts by hand.
+
+### Blueprint
+
+A blueprint is a project or agent template.
+
+A blueprint typically defines:
+
+- an agent archetype
+- the required bundle set
+- default schedules
+- default policies
+- default channel bindings
+
+Use a blueprint when you want a ready-to-run starting point for a use case such
+as sentiment monitoring, tabular analysis, or support QA.
+
+## Relationship Between Plugins And Skills
+
+The distinction must stay clear:
+
+- plugins add capabilities
+- skill packs consume capabilities
+
+This keeps the core model understandable and keeps security review focused.
+
+Examples:
+
+- a Twitter connector belongs in a plugin
+- a trend-analysis workflow belongs in a skill pack
+- an "industry monitoring" solution belongs in a bundle
+
+## Built-In Capabilities Vs Governed Workspace Tasks
+
+OpenHive supports two ways for agents to get work done.
+
+### Built-In Atomic Capabilities
+
+These are stable, structured capabilities such as:
+
+- file parsing
+- table writing
+- artifact generation
+- approval requests
+- message sending
+
+These are the default path for common workflows.
+
+### Governed Workspace Tasks
+
+Some tasks are too open-ended for a fixed capability set:
+
+- prompt evaluation
+- model training orchestration
+- web dashboard generation
+- code generation
+- preview deployment
+
+For those cases, OpenHive uses a governed workspace task lane instead of giving
+agents unrestricted shell access on the host.
+
+The governed workspace lane is:
+
+- task-local
+- recipe-bound
+- profile-bound
+- auditable
+- policy-controlled
+
+## Extension Sources
+
+An OpenHive instance can work with extensions from multiple sources:
+
+- built-in extensions shipped with OpenHive
+- official remote marketplace extensions
+- private remote registry extensions
+- local uploaded bundles
+
+The dashboard should show these through one `Extension Hub`, while still making
+the source visible.
+
+For the full local-vs-community marketplace model, see `docs/MARKETPLACE.md`.
+
+## Trust Tiers
+
+Extensions are not all trusted equally.
+
+Recommended trust tiers:
+
+- `first_party`
+- `verified_public`
+- `private_signed`
+- `private_unreviewed`
+- `experimental`
+
+The trust tier influences:
+
+- whether the extension can run in production
+- whether it can use sensitive secrets
+- whether it can request network access
+- whether it can be auto-upgraded
+
+## Typical Installation Flow
+
+1. A platform admin or project owner opens the Extension Hub.
+2. They choose a built-in, public, private, or local extension.
+3. OpenHive validates compatibility, trust tier, and policy requirements.
+4. The extension is installed locally into the instance.
+5. The extension is enabled for a project or agent.
+6. The platform exposes only the capabilities allowed by policy.
+
+## What Ships With OpenHive
+
+OpenHive should ship with:
+
+- built-in atomic capabilities
+- a small official extension set
+- a few official bundles and blueprints
+
+Recommended first-party bundles:
+
+- Excel Analysis Bundle
+- Prompt Eval Bundle
+- Trend Monitor Bundle
+
+## What Should Not Live In Core
+
+To keep the repository maintainable, OpenHive should avoid merging every
+business-specific extension into the core repository.
+
+Core should keep:
+
+- runtime contracts
+- extension contracts
+- loader and installer infrastructure
+- policy infrastructure
+- official curated extensions
+
+Third-party or organization-specific extensions should live outside the core
+repository and be installed through the extension system.

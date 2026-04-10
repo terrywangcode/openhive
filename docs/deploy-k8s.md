@@ -1,7 +1,7 @@
 # OpenHive Kubernetes Baseline
 
-This document describes the first v2.0 deployment baseline for issue `#35`
-and `#36`.
+This document describes the first preview-era Kubernetes deployment baseline
+for issue `#35` and `#36`.
 
 ## Scope
 

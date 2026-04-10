@@ -6,7 +6,7 @@
 ## Purpose
 
 OpenHive now has concrete container entrypoints for the three runtime roles that
-matter for the v2.0 transition:
+matter for the current containerization transition:
 
 - agent runtime containers
 - gateway containers

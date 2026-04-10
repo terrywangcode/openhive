@@ -2,11 +2,25 @@
 
 [![CI](https://github.com/TerryWongCode/openhive/actions/workflows/ci.yml/badge.svg)](https://github.com/TerryWongCode/openhive/actions/workflows/ci.yml)
 
-**A general-purpose multi-agent platform for business automation.**
+**An open-source control plane for governed agent systems.**
 
-OpenHive lets you deploy AI agents that collaborate through a messaging platform (Feishu/Lark). A **Keeper** agent manages each project, spawning **Scout** assistants that live inside group chats, while **Forager** pipelines run automated data-processing workflows in the background — all without writing a single line of agent logic.
+OpenHive helps teams create, run, and govern agent systems in production. A
+**Keeper** agent manages each project, **Scout** assistants operate inside
+group chats, and **Forager** pipelines run scheduled workflows in the
+background.
 
-The platform ships a complete sentiment-monitoring use case out of the box, but the runtime is fully scenario-agnostic; swap in your own Skills and Plugins to build any business workflow.
+The runtime is business-agnostic: behavior comes from templates, skills,
+plugins, bundles, and policies instead of hard-coded vertical logic. OpenHive
+is designed around secure execution, approval boundaries, auditability, trusted
+extensions, and fleet-style operations for many agents.
+
+The current repository still ships a Feishu-first preview with a packaged
+sentiment-monitoring example, but that example is only one workload on top of a
+general platform. The intended platform direction is broader, including:
+
+- **Secure Internal Agents** — coding, research, docs, and internal ops
+- **Research And Monitoring Workflows** — recurring analysis, alerts, and reports
+- **Agent Fleets For Customer And Operations** — many related agents under one control plane
 
 The current `v0.1` target is a **Feishu-first self-hosted preview**: one repo, one database, one dashboard, and a source-based local setup that gets you from clone to login to your first project without extra infrastructure.
 
@@ -26,9 +40,9 @@ Hive (platform gateway)
 | **Hive** | Platform gateway — routes messages, manages credentials, runs the scheduler |
 | **Keeper** | Project manager agent; creates Scouts, deploys Foragers, processes feedback |
 | **Scout** | Group chat assistant; queries data, collects feedback, runs Skills |
-| **Forager** | 7×24 data-processing pipeline (sentiment classifier → alert → daily report) |
+| **Forager** | 7×24 pipeline worker for scheduled analysis, alerts, reports, and other background jobs |
 | **Skill** | Stateless capability unit executed as a subprocess (stdin/stdout JSON) |
-| **Plugin** | Business-specific extension injected into Keeper (Evolution, Deployment, Notification) |
+| **Plugin** | Extension that adds platform capabilities such as connectors, policy packs, or deploy targets |
 
 ---
 
@@ -69,6 +83,7 @@ Hive (platform gateway)
 - **Skills are subprocesses** — each Skill runs as a sandboxed Python script; no direct DB access, no shared state.
 - **Gateway is LLM-free** — the platform entry point uses rule matching only; no LLM tokens are spent on routing.
 - **Secrets never reach agents** — the `CredentialProxy` issues one-time tokens; agents never hold API keys directly.
+- **Governance before sprawl** — approvals, audit, rollout, rollback, and trusted extensions matter more than raw agent count.
 
 ---
 

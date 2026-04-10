@@ -9,6 +9,14 @@ For deeper design rationale, read:
 - [`internal-docs/module-specs.md`](../internal-docs/module-specs.md)
 - [`docs/project-layout.md`](project-layout.md)
 
+For current platform direction and public terminology, also read:
+
+- [`docs/VERSIONING.md`](VERSIONING.md)
+- [`docs/ROADMAP.md`](ROADMAP.md)
+- [`docs/EXTENSIONS.md`](EXTENSIONS.md)
+- [`docs/CHANNELS.md`](CHANNELS.md)
+- [`docs/DOC-ALIGNMENT.md`](DOC-ALIGNMENT.md)
+
 ## System Shape
 
 OpenHive is a general-purpose business Agent platform with three main layers:

@@ -4,6 +4,19 @@ This document records the recommended onboarding and identity flow for
 OpenHive based on the current `main` branch implementation and the product
 gaps observed in the existing user journey.
 
+Alignment note (2026-04-09):
+
+- this document describes the current Feishu-first onboarding baseline
+- it should not be read as a claim that OpenHive will remain single-provider
+- the long-term provider-neutral direction is defined in `docs/ROADMAP.md`
+
+Related docs:
+
+- `docs/platform-identity-model.md`
+- `docs/ROADMAP.md`
+- `docs/CHANNELS.md`
+- `docs/DOC-ALIGNMENT.md`
+
 It is intended to answer four questions:
 
 1. What is broken or confusing in the current flow?
@@ -570,4 +583,3 @@ Instead:
 The simplest guiding sentence is:
 
 `GatewayBot gets you in; Dashboard gets you set up; Keeper gets the work done.`
-

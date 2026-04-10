@@ -4,6 +4,20 @@ This document defines the minimal identity model needed to support account
 binding, duplicate prevention, and the next onboarding step after the
 activation-first rollout completed in PRs #137 and #141.
 
+Alignment note (2026-04-09):
+
+- the current identity examples are Feishu-first because that is the current
+  implementation baseline
+- the model is intended to generalize to future external providers under the
+  provider-neutral channel direction in `docs/ROADMAP.md`
+
+Related docs:
+
+- `docs/onboarding-flow.md`
+- `docs/ROADMAP.md`
+- `docs/CHANNELS.md`
+- `docs/DOC-ALIGNMENT.md`
+
 It exists to guide issue `#148` and the implementation work that follows.
 
 ---
