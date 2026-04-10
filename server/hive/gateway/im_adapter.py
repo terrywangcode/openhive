@@ -10,17 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Protocol
 
-
-class InboundMessage(Protocol):
-    """Normalized incoming IM message shape consumed by gateway handlers."""
-
-    message_id: str
-    chat_id: str
-    sender_id: str
-    sender_name: str
-    text: str
-    is_private: bool
-    raw: Mapping[str, object]
+from hive.channels import InboundMessage
 
 
 class IMAdapter(Protocol):
