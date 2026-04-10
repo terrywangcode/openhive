@@ -35,3 +35,12 @@ assignment layers can reference them without guessing at tool names.
   capability IDs in later slices.
 - Additional capabilities should follow the same lowercase dotted naming
   convention used here.
+
+## Current Built-In Bindings
+
+The first built-in metadata mapping uses these capability bindings:
+
+| Surface | Example bindings |
+| --- | --- |
+| Built-in tools | `query_data` -> `core.data.query`, `create_scout` -> `project.scout.manage`, `install_skill` -> `project.skill.manage`, `run_project_command` -> `workspace.command.exec`, `approve_change` -> `governance.change.review` |
+| Workspace actions | `workspace.file.read`, `workspace.file.list`, and `workspace.file.search` -> `workspace.file.read`; `workspace.file.write` and `workspace.file.patch` -> `workspace.file.write`; `dev_task.create` and `dev_task.status.read` -> `workspace.task.manage`; `dev_task.patch.apply` -> `workspace.task.manage` + `governance.change.review` |

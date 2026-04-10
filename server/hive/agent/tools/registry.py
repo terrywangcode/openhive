@@ -29,6 +29,10 @@ from hive.agent.tools.orchestration import (
     tool_interrupt_behavior,
     tool_is_concurrency_safe,
 )
+from hive.capabilities import (
+    resolve_tool_capability_specs,
+    serialize_capability_specs,
+)
 from hive.db.scoped import ScopedDB
 from hive.security.skill_call_validator import SkillCallValidator
 from hive.skills.registry import SkillMeta, SkillRegistry
@@ -132,14 +136,7 @@ class ToolRegistry:
 
     def schemas(self) -> list[dict]:
         """Return JSON-schema descriptors for all loaded tools (passed to LLM)."""
-        return [
-            {
-                "name": name,
-                "description": tool.description,
-                "input_schema": tool.parameters_schema(),
-            }
-            for name, tool in self._iter_exposed_tools()
-        ]
+        return [self._build_tool_schema(name, tool) for name, tool in self._iter_exposed_tools()]
 
     def discover_capabilities(
         self,
@@ -160,10 +157,13 @@ class ToolRegistry:
             self._exposed_tool_names.update(matched_names)
             for _, name in ranked_tools[:max_results]:
                 tool = self._tools[name]
+                capability_specs = resolve_tool_capability_specs(name)
                 tool_matches.append(
                     {
                         "name": name,
                         "description": tool.description,
+                        "capability_ids": [spec.id for spec in capability_specs],
+                        "capabilities": list(serialize_capability_specs(capability_specs)),
                         "exposure": "discoverable",
                     }
                 )
@@ -401,12 +401,33 @@ class ToolRegistry:
             if name in self._exposed_tool_names:
                 yield name, self._tools[name]
 
+    def _build_tool_schema(self, name: str, tool: Tool) -> dict[str, object]:
+        schema: dict[str, object] = {
+            "name": name,
+            "description": tool.description,
+            "input_schema": tool.parameters_schema(),
+        }
+        capability_specs = resolve_tool_capability_specs(name)
+        if capability_specs:
+            schema["capability_ids"] = [spec.id for spec in capability_specs]
+            schema["capabilities"] = list(serialize_capability_specs(capability_specs))
+        return schema
+
     def _rank_tool_matches(self, query: str) -> list[tuple[int, str]]:
         ranked: list[tuple[int, str]] = []
         for name in self._tool_order:
             if name not in self._discoverable_tool_names:
                 continue
-            score = self._search_score(query, name, self._tools[name].description)
+            capability_specs = resolve_tool_capability_specs(name)
+            score = self._search_score(
+                query,
+                name,
+                self._tools[name].description,
+                *(spec.id for spec in capability_specs),
+                *(spec.title for spec in capability_specs),
+                *(spec.description for spec in capability_specs),
+                *(tag for spec in capability_specs for tag in spec.tags),
+            )
             if score <= 0:
                 continue
             ranked.append((score, name))

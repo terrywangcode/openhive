@@ -37,12 +37,16 @@ def test_schemas_hide_discoverable_keeper_tools_until_discovered():
         scope=_keeper_scope(),
     )
 
-    names = [schema["name"] for schema in registry.schemas()]
+    schemas = registry.schemas()
+    names = [schema["name"] for schema in schemas]
+    query_schema = next(schema for schema in schemas if schema["name"] == "query_data")
 
     assert "query_data" in names
     assert "discover_capabilities" in names
     assert "install_skill" not in names
     assert "run_project_command" not in names
+    assert query_schema["capability_ids"] == ["core.data.query"]
+    assert query_schema["capabilities"][0]["title"] == "Query scoped data"
 
 
 @pytest.mark.asyncio
@@ -63,6 +67,8 @@ async def test_discover_capabilities_exposes_matching_optional_tools():
     names = [schema["name"] for schema in registry.schemas()]
 
     assert payload["matched_tools"][0]["name"] == "install_skill"
+    assert payload["matched_tools"][0]["capability_ids"] == ["project.skill.manage"]
+    assert payload["matched_tools"][0]["capabilities"][0]["scope"] == "project"
     assert "install_skill" in names
     assert "query_data" in names
 
