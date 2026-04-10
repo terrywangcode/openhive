@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
@@ -66,6 +67,21 @@ def _client(session: AsyncMock, task_runtime: AsyncMock | None = None) -> TestCl
         runtime.read_artifact = AsyncMock(return_value=b"")
         runtime.list_runtime_events = AsyncMock(return_value=[])
     return TestClient(create_app(session_factory=_async_context_session(session), task_runtime=runtime))
+
+
+def _workspace_fixture(tmp_path: Path) -> Path:
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    (workspace / "docs").mkdir()
+    (workspace / "docs" / "guide.md").write_text(
+        "alpha\nbeta\ngamma\n",
+        encoding="utf-8",
+    )
+    (workspace / "docs" / "notes.txt").write_text(
+        "needle one\nneedle two\n",
+        encoding="utf-8",
+    )
+    return workspace
 
 
 def test_post_dev_task_creates_task_and_event():
@@ -619,6 +635,107 @@ def test_stream_dev_task_runtime_events_emits_sse_chunks():
     assert '"sequence_no":1001' in body
     assert task_runtime.list_runtime_events.await_args_list[0].kwargs == {"after_sequence": 0}
     assert task_runtime.list_runtime_events.await_args_list[1].kwargs == {"after_sequence": 10}
+
+
+def test_read_dev_task_workspace_file_returns_bounded_content(tmp_path: Path):
+    session = AsyncMock()
+    workspace = _workspace_fixture(tmp_path)
+    task = _task_row(status="running", workspace_path=str(workspace))
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session)
+        resp = client.post(
+            "/dev-tasks/task_1/workspace/read",
+            headers={"X-Project-Id": "proj_1"},
+            json={"path": "docs/guide.md", "start_line": 2, "end_line": 3, "max_bytes": 100},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "path": "docs/guide.md",
+        "content": "beta\ngamma",
+        "truncated": False,
+        "start_line": 2,
+        "end_line": 3,
+        "total_lines": 3,
+        "size_bytes": 17,
+    }
+
+
+def test_list_dev_task_workspace_files_returns_structured_entries(tmp_path: Path):
+    session = AsyncMock()
+    workspace = _workspace_fixture(tmp_path)
+    task = _task_row(status="running", workspace_path=str(workspace))
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session)
+        resp = client.post(
+            "/dev-tasks/task_1/workspace/list",
+            headers={"X-Project-Id": "proj_1"},
+            json={"base_path": "docs", "recursive": False, "limit": 10},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["base_path"] == "docs"
+    assert body["truncated"] is False
+    assert [item["path"] for item in body["items"]] == ["docs/guide.md", "docs/notes.txt"]
+
+
+def test_search_dev_task_workspace_files_returns_structured_hits(tmp_path: Path):
+    session = AsyncMock()
+    workspace = _workspace_fixture(tmp_path)
+    task = _task_row(status="running", workspace_path=str(workspace))
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session)
+        resp = client.post(
+            "/dev-tasks/task_1/workspace/search",
+            headers={"X-Project-Id": "proj_1"},
+            json={"query": "needle", "base_path": "docs", "limit": 10},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["query"] == "needle"
+    assert body["truncated"] is False
+    assert [(item["path"], item["line_number"]) for item in body["items"]] == [
+        ("docs/notes.txt", 1),
+        ("docs/notes.txt", 2),
+    ]
+
+
+def test_workspace_endpoints_reject_path_escape(tmp_path: Path):
+    session = AsyncMock()
+    workspace = _workspace_fixture(tmp_path)
+    task = _task_row(status="running", workspace_path=str(workspace))
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session)
+        resp = client.post(
+            "/dev-tasks/task_1/workspace/read",
+            headers={"X-Project-Id": "proj_1"},
+            json={"path": "../outside.txt"},
+        )
+
+    assert resp.status_code == 400
+    assert "outside the task workspace root" in resp.json()["detail"]
+
+
+def test_workspace_endpoints_require_workspace_path():
+    session = AsyncMock()
+    task = _task_row(status="running", workspace_path=None)
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session)
+        resp = client.post(
+            "/dev-tasks/task_1/workspace/list",
+            headers={"X-Project-Id": "proj_1"},
+            json={"base_path": "."},
+        )
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Dev task workspace is unavailable"
 
 
 def test_apply_dev_task_patch_prevents_double_apply():

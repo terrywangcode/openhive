@@ -3348,6 +3348,213 @@
         }
       }
     },
+    "/dev-tasks/{task_id}/workspace/read": {
+      "post": {
+        "tags": [
+          "sandbox-dev-tasks"
+        ],
+        "summary": "Read Dev Task Workspace File",
+        "description": "Read one bounded workspace file for a dev task.",
+        "operationId": "read_dev_task_workspace_file_dev_tasks__task_id__workspace_read_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "x-project-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceReadRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceReadResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dev-tasks/{task_id}/workspace/list": {
+      "post": {
+        "tags": [
+          "sandbox-dev-tasks"
+        ],
+        "summary": "List Dev Task Workspace Files",
+        "description": "List bounded workspace files for a dev task.",
+        "operationId": "list_dev_task_workspace_files_dev_tasks__task_id__workspace_list_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "x-project-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceListRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dev-tasks/{task_id}/workspace/search": {
+      "post": {
+        "tags": [
+          "sandbox-dev-tasks"
+        ],
+        "summary": "Search Dev Task Workspace Files",
+        "description": "Search text within bounded workspace files for a dev task.",
+        "operationId": "search_dev_task_workspace_files_dev_tasks__task_id__workspace_search_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "x-project-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceSearchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSearchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/dev-tasks/{task_id}/runtime-events/stream": {
       "get": {
         "tags": [
@@ -7220,6 +7427,247 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WorkspaceFileEntryInfo": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "is_dir": {
+            "type": "boolean",
+            "title": "Is Dir"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "is_dir",
+          "size_bytes"
+        ],
+        "title": "WorkspaceFileEntryInfo",
+        "description": "One workspace file-system entry."
+      },
+      "WorkspaceListRequest": {
+        "properties": {
+          "base_path": {
+            "type": "string",
+            "title": "Base Path",
+            "default": "."
+          },
+          "recursive": {
+            "type": "boolean",
+            "title": "Recursive",
+            "default": false
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 200
+          }
+        },
+        "type": "object",
+        "title": "WorkspaceListRequest",
+        "description": "Typed request for bounded workspace file listing."
+      },
+      "WorkspaceListResponse": {
+        "properties": {
+          "base_path": {
+            "type": "string",
+            "title": "Base Path"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceFileEntryInfo"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "base_path"
+        ],
+        "title": "WorkspaceListResponse",
+        "description": "Bounded workspace listing payload."
+      },
+      "WorkspaceReadRequest": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Path"
+          },
+          "start_line": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Line"
+          },
+          "end_line": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Line"
+          },
+          "max_bytes": {
+            "type": "integer",
+            "maximum": 200000.0,
+            "minimum": 1.0,
+            "title": "Max Bytes",
+            "default": 50000
+          }
+        },
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "title": "WorkspaceReadRequest",
+        "description": "Typed request for one bounded workspace file read."
+      },
+      "WorkspaceReadResponse": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          },
+          "start_line": {
+            "type": "integer",
+            "title": "Start Line"
+          },
+          "end_line": {
+            "type": "integer",
+            "title": "End Line"
+          },
+          "total_lines": {
+            "type": "integer",
+            "title": "Total Lines"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "content",
+          "start_line",
+          "end_line",
+          "total_lines",
+          "size_bytes"
+        ],
+        "title": "WorkspaceReadResponse",
+        "description": "Bounded workspace file-read payload."
+      },
+      "WorkspaceSearchHitInfo": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "line_number": {
+            "type": "integer",
+            "title": "Line Number"
+          },
+          "line_text": {
+            "type": "string",
+            "title": "Line Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "line_number",
+          "line_text"
+        ],
+        "title": "WorkspaceSearchHitInfo",
+        "description": "One structured workspace text-search hit."
+      },
+      "WorkspaceSearchRequest": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Query"
+          },
+          "base_path": {
+            "type": "string",
+            "title": "Base Path",
+            "default": "."
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 100
+          }
+        },
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "WorkspaceSearchRequest",
+        "description": "Typed request for bounded workspace text search."
+      },
+      "WorkspaceSearchResponse": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceSearchHitInfo"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "WorkspaceSearchResponse",
+        "description": "Bounded workspace search payload."
       }
     }
   }

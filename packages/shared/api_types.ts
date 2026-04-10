@@ -646,3 +646,56 @@ export interface ValidationError {
   input?: unknown;
   ctx?: Record<string, unknown>;
 }
+
+export interface WorkspaceFileEntryInfo {
+  path: string;
+  is_dir: boolean;
+  size_bytes: number;
+}
+
+export interface WorkspaceListRequest {
+  base_path?: string;
+  recursive?: boolean;
+  limit?: number;
+}
+
+export interface WorkspaceListResponse {
+  base_path: string;
+  items?: WorkspaceFileEntryInfo[];
+  truncated?: boolean;
+}
+
+export interface WorkspaceReadRequest {
+  path: string;
+  start_line?: number | null;
+  end_line?: number | null;
+  max_bytes?: number;
+}
+
+export interface WorkspaceReadResponse {
+  path: string;
+  content: string;
+  truncated?: boolean;
+  start_line: number;
+  end_line: number;
+  total_lines: number;
+  size_bytes: number;
+}
+
+export interface WorkspaceSearchHitInfo {
+  path: string;
+  line_number: number;
+  line_text: string;
+}
+
+export interface WorkspaceSearchRequest {
+  query: string;
+  base_path?: string;
+  limit?: number;
+}
+
+export interface WorkspaceSearchResponse {
+  query: string;
+  items?: WorkspaceSearchHitInfo[];
+  truncated?: boolean;
+}

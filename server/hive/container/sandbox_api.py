@@ -34,6 +34,12 @@ from hive.sandbox.api import get_command_service
 from hive.sandbox.api import router as sandbox_command_router
 from hive.sandbox.local_command_service import SandboxLocalCommandService
 from hive.sandbox.service import SandboxCommandService
+from hive.sandbox.workspace_files import (
+    WorkspaceFileEntry,
+    WorkspaceFileService,
+    WorkspacePathError,
+    WorkspaceSearchHit,
+)
 
 try:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -119,7 +125,77 @@ class DevTaskArtifactContent(BaseModel):
     metadata: dict[str, object] = Field(default_factory=dict)
 
 
+class WorkspaceReadRequest(BaseModel):
+    """Typed request for one bounded workspace file read."""
+
+    path: str = Field(min_length=1)
+    start_line: int | None = Field(default=None, ge=1)
+    end_line: int | None = Field(default=None, ge=1)
+    max_bytes: int = Field(default=50_000, ge=1, le=200_000)
+
+
+class WorkspaceReadResponse(BaseModel):
+    """Bounded workspace file-read payload."""
+
+    path: str
+    content: str
+    truncated: bool = False
+    start_line: int
+    end_line: int
+    total_lines: int
+    size_bytes: int
+
+
+class WorkspaceListRequest(BaseModel):
+    """Typed request for bounded workspace file listing."""
+
+    base_path: str = "."
+    recursive: bool = False
+    limit: int = Field(default=200, ge=1, le=1000)
+
+
+class WorkspaceFileEntryInfo(BaseModel):
+    """One workspace file-system entry."""
+
+    path: str
+    is_dir: bool
+    size_bytes: int
+
+
+class WorkspaceListResponse(BaseModel):
+    """Bounded workspace listing payload."""
+
+    base_path: str
+    items: list[WorkspaceFileEntryInfo] = Field(default_factory=list)
+    truncated: bool = False
+
+
+class WorkspaceSearchRequest(BaseModel):
+    """Typed request for bounded workspace text search."""
+
+    query: str = Field(min_length=1)
+    base_path: str = "."
+    limit: int = Field(default=100, ge=1, le=500)
+
+
+class WorkspaceSearchHitInfo(BaseModel):
+    """One structured workspace text-search hit."""
+
+    path: str
+    line_number: int
+    line_text: str
+
+
+class WorkspaceSearchResponse(BaseModel):
+    """Bounded workspace search payload."""
+
+    query: str
+    items: list[WorkspaceSearchHitInfo] = Field(default_factory=list)
+    truncated: bool = False
+
+
 router = APIRouter(tags=["sandbox-dev-tasks"], redirect_slashes=False)
+_workspace_files = WorkspaceFileService()
 
 
 async def get_db_session() -> AsyncSession:
@@ -180,6 +256,22 @@ def _serialize_artifact(row: object) -> DevTaskArtifactInfo:
         size_bytes=int(row.size_bytes),
         summary=str(row.summary) if row.summary is not None else None,
         metadata=dict(row.metadata or {}),
+    )
+
+
+def _serialize_workspace_entry(item: WorkspaceFileEntry) -> WorkspaceFileEntryInfo:
+    return WorkspaceFileEntryInfo(
+        path=item.path,
+        is_dir=item.is_dir,
+        size_bytes=item.size_bytes,
+    )
+
+
+def _serialize_workspace_hit(item: WorkspaceSearchHit) -> WorkspaceSearchHitInfo:
+    return WorkspaceSearchHitInfo(
+        path=item.path,
+        line_number=item.line_number,
+        line_text=item.line_text,
     )
 
 
@@ -427,6 +519,13 @@ def _task_layout_for_task(task: object):
     return DevTaskWorkspaceManager().resolve_task_layout(str(task.id))
 
 
+def _task_workspace_root(task: object) -> str:
+    workspace_path = getattr(task, "workspace_path", None)
+    if not workspace_path:
+        raise HTTPException(status_code=409, detail="Dev task workspace is unavailable")
+    return str(workspace_path)
+
+
 def _validate_task_patch_storage(task: object) -> str:
     layout = _task_layout_for_task(task)
     patch_path = _task_patch_path(task)
@@ -620,6 +719,84 @@ async def list_dev_task_runtime_events(
     serialized = [_serialize_runtime_event(item) for item in items]
     next_after = serialized[-1].sequence_no if serialized else after
     return DevTaskRuntimeEventPage(items=serialized, next_after=next_after)
+
+
+@router.post("/dev-tasks/{task_id}/workspace/read", response_model=WorkspaceReadResponse)
+async def read_dev_task_workspace_file(
+    task_id: str,
+    request: WorkspaceReadRequest,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+) -> WorkspaceReadResponse:
+    """Read one bounded workspace file for a dev task."""
+    task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Dev task not found")
+    try:
+        result = _workspace_files.read_file(
+            workspace_root=_task_workspace_root(task),
+            path=request.path,
+            start_line=request.start_line,
+            end_line=request.end_line,
+            max_bytes=request.max_bytes,
+        )
+    except WorkspacePathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return WorkspaceReadResponse(**result.__dict__)
+
+
+@router.post("/dev-tasks/{task_id}/workspace/list", response_model=WorkspaceListResponse)
+async def list_dev_task_workspace_files(
+    task_id: str,
+    request: WorkspaceListRequest,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+) -> WorkspaceListResponse:
+    """List bounded workspace files for a dev task."""
+    task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Dev task not found")
+    try:
+        items, truncated = _workspace_files.list_files(
+            workspace_root=_task_workspace_root(task),
+            base_path=request.base_path,
+            recursive=request.recursive,
+            limit=request.limit,
+        )
+    except WorkspacePathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return WorkspaceListResponse(
+        base_path=request.base_path,
+        items=[_serialize_workspace_entry(item) for item in items],
+        truncated=truncated,
+    )
+
+
+@router.post("/dev-tasks/{task_id}/workspace/search", response_model=WorkspaceSearchResponse)
+async def search_dev_task_workspace_files(
+    task_id: str,
+    request: WorkspaceSearchRequest,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+) -> WorkspaceSearchResponse:
+    """Search text within bounded workspace files for a dev task."""
+    task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Dev task not found")
+    try:
+        items, truncated = _workspace_files.search_files(
+            workspace_root=_task_workspace_root(task),
+            query=request.query,
+            base_path=request.base_path,
+            limit=request.limit,
+        )
+    except WorkspacePathError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return WorkspaceSearchResponse(
+        query=request.query,
+        items=[_serialize_workspace_hit(item) for item in items],
+        truncated=truncated,
+    )
 
 
 @router.get("/dev-tasks/{task_id}/runtime-events/stream")
