@@ -583,6 +583,113 @@ class ToolArtifactDetail(ToolArtifactListItem):
 
 
 # ============================================================================
+# Extension Hub Types
+# ============================================================================
+
+
+type MarketplaceSourceType = Literal[
+    "built_in",
+    "community_registry",
+    "private_registry",
+    "local_upload",
+]
+
+type ExtensionInstallState = Literal["installed", "failed", "pending", "removed"]
+
+type ExtensionTrustTier = Literal[
+    "first_party",
+    "verified_public",
+    "private_signed",
+    "private_unreviewed",
+    "experimental",
+]
+
+type ExtensionRuntime = Literal["builtin", "sandboxed_package", "remote_plugin"]
+
+type ExtensionKind = Literal["plugin", "skill_pack", "bundle", "blueprint"]
+
+
+class ExtensionCatalogRecord(BaseModel):
+    """One extension entry exposed through the dashboard Extension Hub."""
+
+    extension_id: str
+    extension_type: ExtensionKind
+    version: str
+    publisher: str
+    display_name: str
+    description: str
+    source_type: MarketplaceSourceType
+    source_id: str
+    trust_tier: ExtensionTrustTier
+    review_status: str
+    runtime: ExtensionRuntime
+    supported_channel_providers: list[str] = Field(default_factory=list)
+    capabilities_provided: list[str] = Field(default_factory=list)
+    capabilities_required: list[str] = Field(default_factory=list)
+    install_ref: str | None = None
+    docs_url: str | None = None
+
+
+class InstalledExtensionRecord(BaseModel):
+    """Local operational install state for one extension."""
+
+    extension_id: str
+    version: str
+    installed_from_source_id: str
+    installed_from_source_type: MarketplaceSourceType
+    install_state: ExtensionInstallState
+    enabled: bool
+    installed_at: datetime
+    installed_by: str
+    local_runtime_ref: str | None = None
+    error: str | None = None
+
+
+class ListExtensionCatalogResponse(BaseModel):
+    """Merged extension catalog response for the dashboard Extension Hub."""
+
+    items: list[ExtensionCatalogRecord] = Field(default_factory=list)
+    total: int = 0
+
+
+class ListInstalledExtensionsResponse(BaseModel):
+    """Local install-state response for the Extension Hub."""
+
+    items: list[InstalledExtensionRecord] = Field(default_factory=list)
+
+
+class InstallExtensionRequest(BaseModel):
+    """Request to install one extension from a known local source."""
+
+    source_id: str = Field(min_length=1, max_length=120)
+    extension_id: str = Field(min_length=3, max_length=120)
+    version: str = Field(min_length=1, max_length=64)
+
+
+class InstallExtensionResponse(BaseModel):
+    """Result of a local extension install action."""
+
+    extension_id: str
+    version: str
+    install_state: ExtensionInstallState
+
+
+class SetExtensionEnabledRequest(BaseModel):
+    """Request to enable or disable one installed extension."""
+
+    enabled: bool
+
+
+class SetExtensionEnabledResponse(BaseModel):
+    """Result of toggling the enabled state for an installed extension."""
+
+    extension_id: str
+    version: str
+    install_state: ExtensionInstallState
+    enabled: bool
+
+
+# ============================================================================
 # Sandbox Runtime Event Types
 # ============================================================================
 

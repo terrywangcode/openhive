@@ -369,6 +369,33 @@ export interface DevTaskTokenIssueRequest {
   expires_in_seconds?: number;
 }
 
+export interface ExtensionCatalogRecord {
+  extension_id: string;
+  extension_type: ExtensionKind;
+  version: string;
+  publisher: string;
+  display_name: string;
+  description: string;
+  source_type: MarketplaceSourceType;
+  source_id: string;
+  trust_tier: ExtensionTrustTier;
+  review_status: string;
+  runtime: ExtensionRuntime;
+  supported_channel_providers?: string[];
+  capabilities_provided?: string[];
+  capabilities_required?: string[];
+  install_ref?: string | null;
+  docs_url?: string | null;
+}
+
+export type ExtensionInstallState = "installed" | "failed" | "pending" | "removed";
+
+export type ExtensionKind = "plugin" | "skill_pack" | "bundle" | "blueprint";
+
+export type ExtensionRuntime = "builtin" | "sandboxed_package" | "remote_plugin";
+
+export type ExtensionTrustTier = "first_party" | "verified_public" | "private_signed" | "private_unreviewed" | "experimental";
+
 export interface FeedbackRecord {
   feedback_id: string;
   project_id: string;
@@ -383,6 +410,31 @@ export interface FeedbackRecord {
 
 export interface HTTPValidationError {
   detail?: ValidationError[];
+}
+
+export interface InstallExtensionRequest {
+  source_id: string;
+  extension_id: string;
+  version: string;
+}
+
+export interface InstallExtensionResponse {
+  extension_id: string;
+  version: string;
+  install_state: ExtensionInstallState;
+}
+
+export interface InstalledExtensionRecord {
+  extension_id: string;
+  version: string;
+  installed_from_source_id: string;
+  installed_from_source_type: MarketplaceSourceType;
+  install_state: ExtensionInstallState;
+  enabled: boolean;
+  installed_at: string;
+  installed_by: string;
+  local_runtime_ref?: string | null;
+  error?: string | null;
 }
 
 export interface InviteCodeInfo {
@@ -401,10 +453,21 @@ export interface KeeperPairingCodeInfo {
   status: "active" | "used" | "expired";
 }
 
+export interface ListExtensionCatalogResponse {
+  items?: ExtensionCatalogRecord[];
+  total?: number;
+}
+
+export interface ListInstalledExtensionsResponse {
+  items?: InstalledExtensionRecord[];
+}
+
 export interface LoginRequest {
   username: string;
   password: string;
 }
+
+export type MarketplaceSourceType = "built_in" | "community_registry" | "private_registry" | "local_upload";
 
 export interface MetricsData {
   metric_name: string;
@@ -528,6 +591,17 @@ export interface ScoutInfo {
   created_at: string;
 }
 
+export interface SetExtensionEnabledRequest {
+  enabled: boolean;
+}
+
+export interface SetExtensionEnabledResponse {
+  extension_id: string;
+  version: string;
+  install_state: ExtensionInstallState;
+  enabled: boolean;
+}
+
 export interface SpanDetail {
   span_id: string;
   parent_span_id?: string | null;
@@ -624,6 +698,8 @@ export interface TraceListItem {
   duration_ms: number;
   created_at: string;
 }
+
+export type TrustTier = "first_party" | "verified_public" | "private_signed" | "private_unreviewed" | "experimental";
 
 export interface UpdateChannelRequest {
   feishu_app_id?: string | null;

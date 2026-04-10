@@ -66,6 +66,8 @@ def test_healthz(client: httpx.Client):
 @pytest.mark.parametrize("path", [
     "/api/projects",
     "/api/projects/nonexistent",
+    "/api/extensions/catalog",
+    "/api/extensions/installed",
     "/api/admin/users",
     "/api/admin/invite-codes",
     "/api/auth/me",
@@ -165,6 +167,27 @@ def test_admin_invite_codes_returns_list(admin_client: httpx.Client):
     resp = admin_client.get("/api/admin/invite-codes")
     assert resp.status_code == 200
     assert isinstance(resp.json(), list)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_extensions_catalog_returns_object(admin_client: httpx.Client):
+    resp = admin_client.get("/api/extensions/catalog")
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert isinstance(payload, dict)
+    assert isinstance(payload["items"], list)
+    assert isinstance(payload["total"], int)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_extensions_installed_returns_object(admin_client: httpx.Client):
+    resp = admin_client.get("/api/extensions/installed")
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert isinstance(payload, dict)
+    assert isinstance(payload["items"], list)
 
 
 @pytest.mark.integration

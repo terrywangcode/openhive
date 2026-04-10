@@ -7,7 +7,9 @@ import type {
   ChannelInfo,
   ChangeRecord,
   CurrentUser,
+  ExtensionCatalogRecord,
   FeedbackRecord,
+  InstalledExtensionRecord,
   InviteCodeInfo,
   MetricsData,
   ProjectDetail,
@@ -28,6 +30,8 @@ export type E2eMocks = {
   mockChannels: ChannelInfo[];
   mockAdminUsers: AuthorizedUser[];
   mockInviteCodes: InviteCodeInfo[];
+  mockExtensionCatalog: ExtensionCatalogRecord[];
+  mockInstalledExtensions: InstalledExtensionRecord[];
   mockQueenStatus: QueenMonitorStatus;
   mockQueenRuns: AgentRunListItem[];
   mockQueenRunDetail: AgentRunDetail;
@@ -225,6 +229,58 @@ const STATIC_E2E_MOCKS: E2eMocks = {
       used_at: null,
       expires_at: "2025-06-01T00:00:00Z",
       status: "active",
+    },
+  ],
+  mockExtensionCatalog: [
+    {
+      extension_id: "plugin.alpha",
+      extension_type: "plugin",
+      version: "1.0.0",
+      publisher: "openhive",
+      display_name: "Plugin Alpha",
+      description: "Built-in extension for marketplace previews.",
+      source_type: "built_in",
+      source_id: "builtin",
+      trust_tier: "first_party",
+      review_status: "first_party",
+      runtime: "builtin",
+      supported_channel_providers: ["feishu"],
+      capabilities_provided: [],
+      capabilities_required: [],
+      install_ref: "/mock/extensions/builtin/plugin-alpha/extension.yaml",
+      docs_url: "/mock/extensions/builtin/plugin-alpha/README.md",
+    },
+    {
+      extension_id: "plugin.beta",
+      extension_type: "plugin",
+      version: "1.0.0",
+      publisher: "openhive-community",
+      display_name: "Plugin Beta",
+      description: "Uploaded extension used by Extension Hub mocks.",
+      source_type: "local_upload",
+      source_id: "uploaded",
+      trust_tier: "verified_public",
+      review_status: "verified",
+      runtime: "builtin",
+      supported_channel_providers: ["feishu"],
+      capabilities_provided: [],
+      capabilities_required: [],
+      install_ref: "/mock/extensions/uploaded/plugin-beta/extension.yaml",
+      docs_url: null,
+    },
+  ],
+  mockInstalledExtensions: [
+    {
+      extension_id: "plugin.alpha",
+      version: "1.0.0",
+      installed_from_source_id: "builtin",
+      installed_from_source_type: "built_in",
+      install_state: "installed",
+      enabled: true,
+      installed_at: "2025-06-01T08:00:00Z",
+      installed_by: "admin",
+      local_runtime_ref: "/mock/extensions/builtin/plugin-alpha/extension.yaml",
+      error: null,
     },
   ],
   mockQueenStatus: {

@@ -84,6 +84,30 @@ def evaluate_smoke(
                 )
             )
 
+        status, payload = request_fn(f"{server_url}/api/extensions/catalog", admin_token)
+        if status != 200 or not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+            issues.append(
+                SmokeIssue(
+                    name="extensions-catalog",
+                    detail=(
+                        "Expected 200/object-with-items for /api/extensions/catalog, "
+                        f"got {status}/{payload!r}"
+                    ),
+                )
+            )
+
+        status, payload = request_fn(f"{server_url}/api/extensions/installed", admin_token)
+        if status != 200 or not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+            issues.append(
+                SmokeIssue(
+                    name="extensions-installed",
+                    detail=(
+                        "Expected 200/object-with-items for /api/extensions/installed, "
+                        f"got {status}/{payload!r}"
+                    ),
+                )
+            )
+
     return issues
 
 

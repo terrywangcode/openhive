@@ -57,6 +57,8 @@ def test_evaluate_smoke_includes_admin_checks_when_token_present():
         ("http://localhost:8080/api/auth/me", None): (401, {"detail": "Not authenticated"}),
         ("http://localhost:8080/api/auth/me", "admin-token"): (200, {"role": "admin"}),
         ("http://localhost:8080/api/projects", "admin-token"): (200, []),
+        ("http://localhost:8080/api/extensions/catalog", "admin-token"): (200, {"items": [], "total": 0}),
+        ("http://localhost:8080/api/extensions/installed", "admin-token"): (200, {"items": []}),
     }
 
     issues = api_smoke.evaluate_smoke(

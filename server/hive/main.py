@@ -42,6 +42,7 @@ from hive.db import queries
 from hive.db.migration_runner import run_pending_migrations
 from hive.db.models import Base, PlatformAuthorizedUser
 from hive.errors import NotFoundError
+from hive.extensions.hub import build_local_extension_marketplace_service
 from hive.forager.manager import ForagerManager
 from hive.gateway.auth import AuthChecker
 from hive.gateway.bot import GatewayBot
@@ -296,6 +297,7 @@ async def _lifespan(app: FastAPI):
     app.state.engine = engine
     app.state.credential_proxy = credential_proxy
     app.state.session_secret = settings.dashboard_session_secret
+    app.state.extension_marketplace_service = build_local_extension_marketplace_service(workspace)
 
     # Attach routes to the already-created app instance
     _mount_routes(
@@ -306,6 +308,7 @@ async def _lifespan(app: FastAPI):
         feishu_client=feishu_client,
         session_factory=session_factory,
         workspace=workspace,
+        extension_marketplace_service=app.state.extension_marketplace_service,
     )
 
     # Start Feishu WebSocket long connection for event receiving
@@ -461,7 +464,7 @@ def _start_feishu_ws(
 def _mount_routes(app: FastAPI, **deps) -> None:
     """Register all route handlers on the existing FastAPI instance."""
     from hive.config import get_settings
-    from hive.gateway.api import admin, internal, projects
+    from hive.gateway.api import admin, extensions, internal, projects
     from hive.gateway.api import auth as auth_api
     from hive.gateway.dev_task_relay import DevTaskRelayService, DevTaskTokenService
     from hive.gateway.middleware import make_get_current_user, make_get_db_session
@@ -487,6 +490,10 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.dependency_overrides[admin.get_db_session] = get_db_session_dep
     app.dependency_overrides[admin.get_pool] = lambda: deps["pool"]
     app.dependency_overrides[admin.get_dashboard_base_url] = lambda: settings.dashboard_base_url
+    app.dependency_overrides[extensions.get_current_user] = get_current_user_dep
+    app.dependency_overrides[extensions.get_extension_marketplace_service] = (
+        lambda: deps["extension_marketplace_service"]
+    )
     app.dependency_overrides[auth_api.get_current_user] = get_current_user_dep
     app.dependency_overrides[auth_api.get_db_session] = get_db_session_dep
     app.dependency_overrides[auth_api.get_dashboard_secret] = lambda: settings.dashboard_session_secret
@@ -498,6 +505,7 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.include_router(projects.templates_router)
     app.include_router(projects.router)
     app.include_router(admin.router)
+    app.include_router(extensions.router)
     app.include_router(auth_api.router)
     app.include_router(internal.router)
 

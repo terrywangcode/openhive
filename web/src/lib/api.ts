@@ -27,6 +27,11 @@ import type {
   CreateInviteCodeRequest,
   CreateProjectRequest,
   CreateScoutRequest,
+  ExtensionCatalogRecord,
+  InstallExtensionRequest,
+  InstallExtensionResponse,
+  ListExtensionCatalogResponse,
+  ListInstalledExtensionsResponse,
   UpdateScoutRequest,
   CurrentUser,
   FeedbackRecord,
@@ -43,6 +48,8 @@ import type {
   ProjectSummary,
   QueenMonitorStatus,
   ScoutInfo,
+  SetExtensionEnabledRequest,
+  SetExtensionEnabledResponse,
   TemplateInfo,
   TestChannelRequest,
   TestChannelResponse,
@@ -272,6 +279,43 @@ async function resolveE2eMock<T>(
     return mocks.mockTemplates as T;
   }
 
+  if (path === "/api/extensions/catalog") {
+    return {
+      items: mocks.mockExtensionCatalog,
+      total: mocks.mockExtensionCatalog.length,
+    } as T;
+  }
+
+  if (path === "/api/extensions/installed") {
+    return { items: mocks.mockInstalledExtensions } as T;
+  }
+
+  if (path === "/api/extensions/install" && method === "POST") {
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as InstallExtensionRequest
+      : null;
+    const installed = mocks.mockInstalledExtensions.find((item) => item.extension_id === body?.extension_id);
+    return {
+      extension_id: body?.extension_id ?? installed?.extension_id ?? "plugin.alpha",
+      version: body?.version ?? installed?.version ?? "1.0.0",
+      install_state: installed?.install_state ?? "installed",
+    } as T;
+  }
+
+  if (path.match(/^\/api\/extensions\/[^/]+\/enable$/) && method === "POST") {
+    const extensionId = path.split("/")[3] ?? "plugin.alpha";
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as SetExtensionEnabledRequest
+      : { enabled: true };
+    const installed = mocks.mockInstalledExtensions.find((item) => item.extension_id === extensionId);
+    return {
+      extension_id: extensionId,
+      version: installed?.version ?? "1.0.0",
+      install_state: installed?.install_state ?? "installed",
+      enabled: body.enabled,
+    } as T;
+  }
+
   return reject(404, `Unhandled mock path: ${path}`);
 }
 
@@ -406,6 +450,53 @@ export const projectsApi = {
 
   rejectPromptTest: (id: string, testId: string): Promise<PromptTestRecord> =>
     request(`/api/projects/${id}/prompt-tests/${testId}/reject`, { method: "POST" }),
+};
+
+// ============================================================================
+// Extensions API
+// ============================================================================
+
+type ExtensionCatalogParams = {
+  type?: ExtensionCatalogRecord["extension_type"];
+  sourceType?: ExtensionCatalogRecord["source_type"];
+  trustTier?: ExtensionCatalogRecord["trust_tier"];
+  installed?: boolean;
+  enabled?: boolean;
+  q?: string;
+  channelProvider?: string;
+};
+
+export const extensionsApi = {
+  listCatalog: (params?: ExtensionCatalogParams): Promise<ListExtensionCatalogResponse> => {
+    const search = new URLSearchParams();
+    if (params?.type) search.set("type", params.type);
+    if (params?.sourceType) search.set("source_type", params.sourceType);
+    if (params?.trustTier) search.set("trust_tier", params.trustTier);
+    if (params?.installed !== undefined) search.set("installed", String(params.installed));
+    if (params?.enabled !== undefined) search.set("enabled", String(params.enabled));
+    if (params?.q) search.set("q", params.q);
+    if (params?.channelProvider) search.set("channel_provider", params.channelProvider);
+    const qs = search.toString();
+    return request(`/api/extensions/catalog${qs ? `?${qs}` : ""}`);
+  },
+
+  listInstalled: (): Promise<ListInstalledExtensionsResponse> =>
+    request("/api/extensions/installed"),
+
+  install: (data: InstallExtensionRequest): Promise<InstallExtensionResponse> =>
+    request("/api/extensions/install", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  setEnabled: (
+    extensionId: string,
+    data: SetExtensionEnabledRequest,
+  ): Promise<SetExtensionEnabledResponse> =>
+    request(`/api/extensions/${encodeURIComponent(extensionId)}/enable`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
 };
 
 // ============================================================================

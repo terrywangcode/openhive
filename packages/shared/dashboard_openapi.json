@@ -2661,6 +2661,277 @@
         }
       }
     },
+    "/api/extensions/catalog": {
+      "get": {
+        "tags": [
+          "extensions"
+        ],
+        "summary": "List Extension Catalog",
+        "operationId": "list_extension_catalog_api_extensions_catalog_get",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "plugin",
+                    "skill_pack",
+                    "bundle",
+                    "blueprint"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "name": "source_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "built_in",
+                    "community_registry",
+                    "private_registry",
+                    "local_upload"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Type"
+            }
+          },
+          {
+            "name": "trust_tier",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TrustTier"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trust Tier"
+            }
+          },
+          {
+            "name": "installed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Installed"
+            }
+          },
+          {
+            "name": "enabled",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Enabled"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "channel_provider",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel Provider"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListExtensionCatalogResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/extensions/installed": {
+      "get": {
+        "tags": [
+          "extensions"
+        ],
+        "summary": "List Installed Extensions",
+        "operationId": "list_installed_extensions_api_extensions_installed_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInstalledExtensionsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/extensions/install": {
+      "post": {
+        "tags": [
+          "extensions"
+        ],
+        "summary": "Install Extension",
+        "operationId": "install_extension_api_extensions_install_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallExtensionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallExtensionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/extensions/{extension_id}/enable": {
+      "post": {
+        "tags": [
+          "extensions"
+        ],
+        "summary": "Set Extension Enabled",
+        "operationId": "set_extension_enabled_api_extensions__extension_id__enable_post",
+        "parameters": [
+          {
+            "name": "extension_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Extension Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetExtensionEnabledRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetExtensionEnabledResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/login": {
       "post": {
         "tags": [
@@ -6056,6 +6327,145 @@
         ],
         "title": "DevTaskTokenIssueRequest"
       },
+      "ExtensionCatalogRecord": {
+        "properties": {
+          "extension_id": {
+            "type": "string",
+            "title": "Extension Id"
+          },
+          "extension_type": {
+            "$ref": "#/components/schemas/ExtensionKind"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "publisher": {
+            "type": "string",
+            "title": "Publisher"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "source_type": {
+            "$ref": "#/components/schemas/MarketplaceSourceType"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "trust_tier": {
+            "$ref": "#/components/schemas/ExtensionTrustTier"
+          },
+          "review_status": {
+            "type": "string",
+            "title": "Review Status"
+          },
+          "runtime": {
+            "$ref": "#/components/schemas/ExtensionRuntime"
+          },
+          "supported_channel_providers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Supported Channel Providers"
+          },
+          "capabilities_provided": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Capabilities Provided"
+          },
+          "capabilities_required": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Capabilities Required"
+          },
+          "install_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Install Ref"
+          },
+          "docs_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docs Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "extension_id",
+          "extension_type",
+          "version",
+          "publisher",
+          "display_name",
+          "description",
+          "source_type",
+          "source_id",
+          "trust_tier",
+          "review_status",
+          "runtime"
+        ],
+        "title": "ExtensionCatalogRecord",
+        "description": "One extension entry exposed through the dashboard Extension Hub."
+      },
+      "ExtensionInstallState": {
+        "type": "string",
+        "enum": [
+          "installed",
+          "failed",
+          "pending",
+          "removed"
+        ]
+      },
+      "ExtensionKind": {
+        "type": "string",
+        "enum": [
+          "plugin",
+          "skill_pack",
+          "bundle",
+          "blueprint"
+        ]
+      },
+      "ExtensionRuntime": {
+        "type": "string",
+        "enum": [
+          "builtin",
+          "sandboxed_package",
+          "remote_plugin"
+        ]
+      },
+      "ExtensionTrustTier": {
+        "type": "string",
+        "enum": [
+          "first_party",
+          "verified_public",
+          "private_signed",
+          "private_unreviewed",
+          "experimental"
+        ]
+      },
       "FeedbackRecord": {
         "properties": {
           "feedback_id": {
@@ -6140,6 +6550,129 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "InstallExtensionRequest": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Source Id"
+          },
+          "extension_id": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Extension Id"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "extension_id",
+          "version"
+        ],
+        "title": "InstallExtensionRequest",
+        "description": "Request to install one extension from a known local source."
+      },
+      "InstallExtensionResponse": {
+        "properties": {
+          "extension_id": {
+            "type": "string",
+            "title": "Extension Id"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "install_state": {
+            "$ref": "#/components/schemas/ExtensionInstallState"
+          }
+        },
+        "type": "object",
+        "required": [
+          "extension_id",
+          "version",
+          "install_state"
+        ],
+        "title": "InstallExtensionResponse",
+        "description": "Result of a local extension install action."
+      },
+      "InstalledExtensionRecord": {
+        "properties": {
+          "extension_id": {
+            "type": "string",
+            "title": "Extension Id"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "installed_from_source_id": {
+            "type": "string",
+            "title": "Installed From Source Id"
+          },
+          "installed_from_source_type": {
+            "$ref": "#/components/schemas/MarketplaceSourceType"
+          },
+          "install_state": {
+            "$ref": "#/components/schemas/ExtensionInstallState"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "installed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Installed At"
+          },
+          "installed_by": {
+            "type": "string",
+            "title": "Installed By"
+          },
+          "local_runtime_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Runtime Ref"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "extension_id",
+          "version",
+          "installed_from_source_id",
+          "installed_from_source_type",
+          "install_state",
+          "enabled",
+          "installed_at",
+          "installed_by"
+        ],
+        "title": "InstalledExtensionRecord",
+        "description": "Local operational install state for one extension."
       },
       "InviteCodeInfo": {
         "properties": {
@@ -6234,6 +6767,39 @@
         "title": "KeeperPairingCodeInfo",
         "description": "One-time code used to bind a PM's Feishu account to a project Keeper bot."
       },
+      "ListExtensionCatalogResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExtensionCatalogRecord"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ListExtensionCatalogResponse",
+        "description": "Merged extension catalog response for the dashboard Extension Hub."
+      },
+      "ListInstalledExtensionsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InstalledExtensionRecord"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "title": "ListInstalledExtensionsResponse",
+        "description": "Local install-state response for the Extension Hub."
+      },
       "LoginRequest": {
         "properties": {
           "username": {
@@ -6252,6 +6818,15 @@
         ],
         "title": "LoginRequest",
         "description": "Request to log in with username and password."
+      },
+      "MarketplaceSourceType": {
+        "type": "string",
+        "enum": [
+          "built_in",
+          "community_registry",
+          "private_registry",
+          "local_upload"
+        ]
       },
       "MetricsData": {
         "properties": {
@@ -6963,6 +7538,48 @@
         "title": "ScoutInfo",
         "description": "Scout information for project detail page."
       },
+      "SetExtensionEnabledRequest": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "SetExtensionEnabledRequest",
+        "description": "Request to enable or disable one installed extension."
+      },
+      "SetExtensionEnabledResponse": {
+        "properties": {
+          "extension_id": {
+            "type": "string",
+            "title": "Extension Id"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "install_state": {
+            "$ref": "#/components/schemas/ExtensionInstallState"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "extension_id",
+          "version",
+          "install_state",
+          "enabled"
+        ],
+        "title": "SetExtensionEnabledResponse",
+        "description": "Result of toggling the enabled state for an installed extension."
+      },
       "SpanDetail": {
         "properties": {
           "span_id": {
@@ -7438,6 +8055,18 @@
         ],
         "title": "TraceListItem",
         "description": "Summary of one root span for the trace list view."
+      },
+      "TrustTier": {
+        "type": "string",
+        "enum": [
+          "first_party",
+          "verified_public",
+          "private_signed",
+          "private_unreviewed",
+          "experimental"
+        ],
+        "title": "TrustTier",
+        "description": "Recommended review and trust classification for an extension."
       },
       "UpdateChannelRequest": {
         "properties": {

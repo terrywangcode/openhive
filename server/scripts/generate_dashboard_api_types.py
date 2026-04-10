@@ -21,13 +21,14 @@ def build_openapi_schema() -> dict[str, Any]:
     from packages.shared.api_types import PlatformHealth
 
     from hive.container import sandbox_api
-    from hive.gateway.api import admin, internal, projects
+    from hive.gateway.api import admin, extensions, internal, projects
     from hive.gateway.api import auth as auth_api
 
     app = FastAPI(title="Hive Gateway", version="0.1.0")
     app.include_router(projects.templates_router)
     app.include_router(projects.router)
     app.include_router(admin.router)
+    app.include_router(extensions.router)
     app.include_router(auth_api.router)
     app.include_router(internal.router)
     app.include_router(sandbox_api.router)
