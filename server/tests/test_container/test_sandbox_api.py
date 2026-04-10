@@ -32,6 +32,8 @@ def _task_row(**overrides):
     row.task_type = overrides.get("task_type", "modify_skill")
     row.status = overrides.get("status", "queued")
     row.network_mode = overrides.get("network_mode", "disabled")
+    row.recipe_id = overrides.get("recipe_id")
+    row.execution_profile_id = overrides.get("execution_profile_id")
     row.workspace_path = overrides.get("workspace_path")
     row.target_paths = overrides.get("target_paths", ["server/skills/demo"])
     row.prompt = overrides.get("prompt", "Update the skill.")
@@ -157,6 +159,85 @@ def test_post_dev_task_rejects_project_scope_mismatch():
 
     assert resp.status_code == 403
     assert resp.json()["detail"] == "Project scope mismatch"
+
+
+def test_post_dev_task_resolves_default_recipe_for_supported_task_type():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(
+        task_type="analysis",
+        recipe_id="recipe.tabular_analysis",
+        execution_profile_id="profile.tabular_transform",
+    )
+    event = _event_row()
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock(
+        return_value=BackendStatus(task_id="task_1", backend="codex", state="running", summary="Codex started.")
+    )
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+
+    with (
+        patch("hive.container.sandbox_api.create_dev_task", AsyncMock(return_value=task)) as create_task,
+        patch(
+            "hive.container.sandbox_api.create_dev_task_event",
+            AsyncMock(
+                side_effect=[
+                    event,
+                    _event_row(id=2, event_type="running", payload={"status": "running"}),
+                ]
+            ),
+        ),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.post(
+            "/dev-tasks",
+            headers={"X-Project-Id": "proj_1"},
+            json={
+                "project_id": "proj_1",
+                "requested_by": "pm_user",
+                "requested_via_agent_id": "keeper:proj_1",
+                "backend": "codex",
+                "task_type": "analysis",
+                "network_mode": "disabled",
+                "target_paths": ["workspace/input.csv"],
+                "prompt": "Analyze the workbook.",
+                "acceptance_criteria": ["Preview is readable"],
+            },
+        )
+
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["recipe_id"] == "recipe.tabular_analysis"
+    assert body["execution_profile_id"] == "profile.tabular_transform"
+    assert create_task.await_args.kwargs["recipe_id"] == "recipe.tabular_analysis"
+    assert create_task.await_args.kwargs["execution_profile_id"] == "profile.tabular_transform"
+    start_spec = task_runtime.start_task.await_args.args[0]
+    assert start_spec.recipe_id == "recipe.tabular_analysis"
+    assert start_spec.execution_profile_id == "profile.tabular_transform"
+
+
+def test_post_dev_task_rejects_recipe_task_type_mismatch():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    client = _client(session)
+
+    resp = client.post(
+        "/dev-tasks",
+        headers={"X-Project-Id": "proj_1"},
+        json={
+            "project_id": "proj_1",
+            "requested_by": "pm_user",
+            "requested_via_agent_id": "keeper:proj_1",
+            "backend": "codex",
+            "task_type": "analysis",
+            "recipe_id": "recipe.prompt_eval",
+            "prompt": "Analyze the workbook.",
+        },
+    )
+
+    assert resp.status_code == 422
+    assert "does not support task_type" in resp.json()["detail"]
 
 
 def test_post_dev_task_validation_failure():
@@ -292,6 +373,32 @@ def test_get_dev_task_emits_queryable_runtime_payload():
     assert payload["changed_file_count"] == 1
     assert payload["artifact_count"] == 3
     assert payload["result_summary"] == "Done"
+
+
+def test_get_dev_task_returns_recipe_metadata():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(
+        task_type="build_site",
+        recipe_id="recipe.web_dashboard_builder",
+        execution_profile_id="profile.web_preview_build",
+    )
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock()
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get("/dev-tasks/task_1", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["recipe_id"] == "recipe.web_dashboard_builder"
+    assert body["execution_profile_id"] == "profile.web_preview_build"
 
 
 def test_post_dev_task_handles_backend_start_failure_cleanly():

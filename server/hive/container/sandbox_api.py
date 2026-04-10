@@ -30,6 +30,7 @@ from hive.db.queries import (
     get_dev_task,
     list_dev_task_events,
 )
+from hive.recipes import BUILTIN_RECIPE_REGISTRY, ResolvedRecipeSelection
 from hive.sandbox.api import get_command_service
 from hive.sandbox.api import router as sandbox_command_router
 from hive.sandbox.local_command_service import SandboxLocalCommandService
@@ -59,6 +60,8 @@ class DevTaskCreateRequest(BaseModel):
     backend: Literal["codex", "claude_code"]
     task_type: str = Field(min_length=1, max_length=32)
     network_mode: Literal["disabled", "allowlisted"] = "disabled"
+    recipe_id: str | None = Field(default=None, max_length=120)
+    execution_profile_id: str | None = Field(default=None, max_length=120)
     target_paths: list[str] = Field(default_factory=list)
     prompt: str = Field(min_length=1)
     acceptance_criteria: list[str] = Field(default_factory=list)
@@ -85,6 +88,8 @@ class DevTaskInfo(BaseModel):
     task_type: str
     status: str
     network_mode: str
+    recipe_id: str | None = None
+    execution_profile_id: str | None = None
     workspace_path: str | None = None
     target_paths: list[str] = Field(default_factory=list)
     prompt: str
@@ -275,6 +280,10 @@ def _serialize_task(row: object, latest_event: object | None) -> DevTaskInfo:
         task_type=str(row.task_type),
         status=str(row.status),
         network_mode=str(row.network_mode),
+        recipe_id=str(row.recipe_id) if getattr(row, "recipe_id", None) else None,
+        execution_profile_id=(
+            str(row.execution_profile_id) if getattr(row, "execution_profile_id", None) else None
+        ),
         workspace_path=row.workspace_path,
         target_paths=list(row.target_paths or []),
         prompt=str(row.prompt),
@@ -432,6 +441,10 @@ def _build_event_payload(
         "backend": str(task.backend),
         "network_mode": str(task.network_mode),
         "workspace_path": str(task.workspace_path) if task.workspace_path else None,
+        "recipe_id": str(task.recipe_id) if getattr(task, "recipe_id", None) else None,
+        "execution_profile_id": (
+            str(task.execution_profile_id) if getattr(task, "execution_profile_id", None) else None
+        ),
         "target_count": len(list(task.target_paths or [])),
         "changed_file_count": len(_task_changed_files(task)),
         "artifact_count": _task_artifact_count(task),
@@ -594,6 +607,17 @@ def _validate_task_patch_storage(task: object) -> str:
     return str(resolved_patch)
 
 
+def _resolve_recipe_selection(request: DevTaskCreateRequest) -> ResolvedRecipeSelection | None:
+    try:
+        return BUILTIN_RECIPE_REGISTRY.resolve_for_task(
+            task_type=request.task_type,
+            recipe_id=request.recipe_id,
+            execution_profile_id=request.execution_profile_id,
+        )
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.post(
     "/dev-tasks",
     response_model=DevTaskInfo,
@@ -608,6 +632,7 @@ async def post_dev_task(
     """Create a queued dev task and its initial lifecycle event."""
     if request.project_id != project_scope:
         raise HTTPException(status_code=403, detail="Project scope mismatch")
+    recipe_selection = _resolve_recipe_selection(request)
 
     task = await create_dev_task(
         session,
@@ -617,6 +642,10 @@ async def post_dev_task(
         backend=request.backend,
         task_type=request.task_type,
         network_mode=request.network_mode,
+        recipe_id=recipe_selection.recipe.recipe_id if recipe_selection is not None else None,
+        execution_profile_id=(
+            recipe_selection.execution_profile_id if recipe_selection is not None else None
+        ),
         target_paths=request.target_paths,
         prompt=request.prompt,
         acceptance_criteria=request.acceptance_criteria,
@@ -624,6 +653,10 @@ async def post_dev_task(
     )
     workspace_repo_path = request.workspace_path or _default_workspace_repo_path(task.id)
     task.workspace_path = workspace_repo_path
+    task.recipe_id = recipe_selection.recipe.recipe_id if recipe_selection is not None else None
+    task.execution_profile_id = (
+        recipe_selection.execution_profile_id if recipe_selection is not None else None
+    )
     event = await create_dev_task_event(
         session,
         task_id=task.id,
@@ -643,6 +676,8 @@ async def post_dev_task(
                 task_type=request.task_type,
                 network_mode=request.network_mode,
                 workspace_path=workspace_repo_path,
+                recipe_id=task.recipe_id,
+                execution_profile_id=task.execution_profile_id,
                 target_paths=request.target_paths,
                 prompt=request.prompt,
                 acceptance_criteria=request.acceptance_criteria,

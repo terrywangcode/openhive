@@ -45,6 +45,8 @@ async def test_start_dev_task_posts_to_sandbox():
             "status": "queued",
             "backend": "codex",
             "task_type": "modify_skill",
+            "recipe_id": "recipe.tabular_analysis",
+            "execution_profile_id": "profile.tabular_transform",
             "latest_event": {"event_type": "created"},
         }
     )
@@ -57,13 +59,17 @@ async def test_start_dev_task_posts_to_sandbox():
         result = await tool.execute(
             requested_by="pm_user",
             prompt="Update the skill.",
-            task_type="modify_skill",
+            task_type="analysis",
+            recipe_id="recipe.tabular_analysis",
             target_paths=["server/skills/demo"],
         )
 
     client.post.assert_awaited_once()
+    payload = client.post.await_args.kwargs["json"]
+    assert payload["recipe_id"] == "recipe.tabular_analysis"
     assert "task_1" in result
     assert "queued" in result
+    assert "recipe.tabular_analysis" in result
 
 
 @pytest.mark.asyncio

@@ -357,6 +357,8 @@ class DevTask(Base):
     task_type = Column(String(32), nullable=False)
     status = Column(String(32), nullable=False, default="queued")
     network_mode = Column(String(32), nullable=False, default="disabled")
+    recipe_id = Column(String(120), nullable=True)
+    execution_profile_id = Column(String(120), nullable=True)
     workspace_path = Column(Text, nullable=True)
     target_paths = Column(JSONB, nullable=False, default=list)
     prompt = Column(Text, nullable=False)

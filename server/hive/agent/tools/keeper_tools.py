@@ -91,9 +91,18 @@ def _format_dev_task_summary(task: dict[str, Any]) -> str:
     latest_text = ""
     if isinstance(latest_event, dict):
         latest_text = f" Latest event: {latest_event.get('event_type', 'unknown')}."
+    recipe_text = ""
+    recipe_id = task.get("recipe_id")
+    execution_profile_id = task.get("execution_profile_id")
+    if isinstance(recipe_id, str) and recipe_id:
+        recipe_text = f" Recipe: {recipe_id}"
+        if isinstance(execution_profile_id, str) and execution_profile_id:
+            recipe_text += f" via {execution_profile_id}"
+        recipe_text += "."
     return (
         f"Dev task {task.get('id', 'unknown')} is {task.get('status', 'unknown')} "
         f"using backend {task.get('backend', 'unknown')} for {task.get('task_type', 'unknown')}."
+        f"{recipe_text}"
         f"{latest_text}"
     )
 
@@ -202,6 +211,14 @@ class StartDevTaskTool(Tool):
                     "description": "Outbound network policy for the task.",
                     "default": "disabled",
                 },
+                "recipe_id": {
+                    "type": "string",
+                    "description": "Optional governed recipe id such as recipe.tabular_analysis.",
+                },
+                "execution_profile_id": {
+                    "type": "string",
+                    "description": "Optional execution profile id. Defaults from the selected recipe.",
+                },
                 "workspace_path": {
                     "type": "string",
                     "description": "Optional sandbox workspace path override.",
@@ -219,6 +236,8 @@ class StartDevTaskTool(Tool):
         target_paths: list[str] | None = None,
         acceptance_criteria: list[str] | None = None,
         network_mode: str = "disabled",
+        recipe_id: str | None = None,
+        execution_profile_id: str | None = None,
         workspace_path: str | None = None,
         **_: Any,
     ) -> str:
@@ -229,6 +248,8 @@ class StartDevTaskTool(Tool):
             "backend": backend,
             "task_type": task_type,
             "network_mode": network_mode,
+            "recipe_id": recipe_id,
+            "execution_profile_id": execution_profile_id,
             "target_paths": target_paths or [],
             "prompt": prompt,
             "acceptance_criteria": acceptance_criteria or [],

@@ -266,6 +266,8 @@ export interface DevTaskCreateRequest {
   backend: "codex" | "claude_code";
   task_type: string;
   network_mode?: "disabled" | "allowlisted";
+  recipe_id?: string | null;
+  execution_profile_id?: string | null;
   target_paths?: string[];
   prompt: string;
   acceptance_criteria?: string[];
@@ -288,6 +290,8 @@ export interface DevTaskInfo {
   task_type: string;
   status: string;
   network_mode: string;
+  recipe_id?: string | null;
+  execution_profile_id?: string | null;
   workspace_path?: string | null;
   target_paths?: string[];
   prompt: string;

@@ -25,6 +25,8 @@ class _WorkspaceSpec:
     task_type: str
     network_mode: str
     workspace_path: str | None
+    recipe_id: str | None
+    execution_profile_id: str | None
     target_paths: list[str]
     prompt: str
     acceptance_criteria: list[str]
@@ -166,6 +168,8 @@ class LocalSandboxBackend:
                 task_type="command",
                 network_mode=profile.network_mode,
                 workspace_path=command.cwd,
+                recipe_id=None,
+                execution_profile_id=None,
                 target_paths=command.target_paths,
                 prompt=" ".join(command.command),
                 acceptance_criteria=[],

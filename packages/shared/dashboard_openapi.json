@@ -5455,6 +5455,30 @@
             "title": "Network Mode",
             "default": "disabled"
           },
+          "recipe_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id"
+          },
+          "execution_profile_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Profile Id"
+          },
           "target_paths": {
             "items": {
               "type": "string"
@@ -5561,6 +5585,28 @@
           "network_mode": {
             "type": "string",
             "title": "Network Mode"
+          },
+          "recipe_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id"
+          },
+          "execution_profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Profile Id"
           },
           "workspace_path": {
             "anyOf": [

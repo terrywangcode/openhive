@@ -60,6 +60,8 @@ class DevTaskWorkspaceManager:
                     "backend": task_spec.backend,
                     "task_type": task_spec.task_type,
                     "network_mode": task_spec.network_mode,
+                    "recipe_id": task_spec.recipe_id,
+                    "execution_profile_id": task_spec.execution_profile_id,
                     "workspace_root": str(layout.root),
                     "repo_path": str(layout.repo),
                     "scratch_path": str(layout.scratch),
@@ -113,6 +115,8 @@ class DevTaskWorkspaceManager:
             task_type: str
             network_mode: str
             workspace_path: str | None
+            recipe_id: str | None
+            execution_profile_id: str | None
             target_paths: list[str]
             prompt: str
             acceptance_criteria: list[str]
@@ -138,6 +142,8 @@ class DevTaskWorkspaceManager:
                 task_type="command",
                 network_mode="disabled",
                 workspace_path=str(repo_path),
+                recipe_id=None,
+                execution_profile_id=None,
                 target_paths=[],
                 prompt="",
                 acceptance_criteria=[],

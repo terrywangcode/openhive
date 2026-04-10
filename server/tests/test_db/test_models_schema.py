@@ -137,6 +137,8 @@ def test_dev_task_model_has_required_mvp_fields():
         "task_type",
         "status",
         "network_mode",
+        "recipe_id",
+        "execution_profile_id",
         "target_paths",
         "prompt",
         "acceptance_criteria",

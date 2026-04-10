@@ -36,6 +36,8 @@ def _task_row(**overrides):
     row.task_type = overrides.get("task_type", "modify_skill")
     row.status = overrides.get("status", "queued")
     row.network_mode = overrides.get("network_mode", "disabled")
+    row.recipe_id = overrides.get("recipe_id")
+    row.execution_profile_id = overrides.get("execution_profile_id")
     row.target_paths = overrides.get("target_paths", ["server/skills/demo"])
     row.prompt = overrides.get("prompt", "Update the skill.")
     row.acceptance_criteria = overrides.get("acceptance_criteria", ["Tests pass"])
@@ -73,6 +75,8 @@ async def test_create_dev_task_sets_queued_defaults():
         backend="codex",
         task_type="modify_skill",
         network_mode="disabled",
+        recipe_id="recipe.tabular_analysis",
+        execution_profile_id="profile.tabular_transform",
         target_paths=["server/skills/demo"],
         prompt="Update the skill.",
         acceptance_criteria=["Tests pass"],
@@ -81,6 +85,8 @@ async def test_create_dev_task_sets_queued_defaults():
     assert task.project_id == "proj_1"
     assert task.status == "queued"
     assert task.network_mode == "disabled"
+    assert task.recipe_id == "recipe.tabular_analysis"
+    assert task.execution_profile_id == "profile.tabular_transform"
     db.add.assert_called_once_with(task)
     db.flush.assert_awaited_once()
 

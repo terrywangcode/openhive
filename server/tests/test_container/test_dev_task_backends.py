@@ -26,6 +26,8 @@ def _task_spec(*, workspace_path: str | None = "/sandbox/tasks/task_1/repo") -> 
         task_type="modify_skill",
         network_mode="disabled",
         workspace_path=workspace_path,
+        recipe_id=None,
+        execution_profile_id=None,
         target_paths=["server/skills/demo"],
         prompt="Update the skill.",
         acceptance_criteria=["Tests pass"],
@@ -74,6 +76,33 @@ async def test_fake_adapter_collect_returns_normalized_artifacts():
     assert len(artifacts) == 2
     assert all(isinstance(item, BackendArtifact) for item in artifacts)
     assert {item.kind for item in artifacts} == {"summary", "changed_files"}
+
+
+async def test_fake_adapter_collect_generates_recipe_preview_artifact(tmp_path: Path):
+    adapter = FakeDevTaskAdapter()
+    handle = await adapter.start(
+        DevTaskSpec(
+            task_id="task_1",
+            project_id="proj_1",
+            requested_by="pm_user",
+            requested_via_agent_id="keeper:proj_1",
+            backend="codex",
+            task_type="analysis",
+            network_mode="disabled",
+            workspace_path=str(tmp_path / "task_1" / "repo"),
+            target_paths=["server/skills/demo"],
+            prompt="Update the skill.",
+            acceptance_criteria=["Tests pass"],
+            recipe_id="recipe.tabular_analysis",
+            execution_profile_id="profile.tabular_transform",
+        )
+    )
+
+    artifacts = await adapter.collect(handle)
+
+    preview_artifact = next(item for item in artifacts if item.metadata.get("preview") is True)
+    assert preview_artifact.path.endswith("tabular-analysis-preview.md")
+    assert preview_artifact.metadata["recipe_id"] == "recipe.tabular_analysis"
 
 
 def test_status_and_artifact_models_have_expected_shape():
@@ -135,7 +164,21 @@ async def test_codex_adapter_start_creates_workspace_and_handle(tmp_path: Path):
 
 
 async def test_codex_adapter_poll_completed_collects_artifacts(tmp_path: Path):
-    spec = _task_spec(workspace_path=str(tmp_path / "task_1" / "repo"))
+    spec = DevTaskSpec(
+        task_id="task_1",
+        project_id="proj_1",
+        requested_by="pm_user",
+        requested_via_agent_id="keeper:proj_1",
+        backend="codex",
+        task_type="build_site",
+        network_mode="disabled",
+        workspace_path=str(tmp_path / "task_1" / "repo"),
+        recipe_id="recipe.web_dashboard_builder",
+        execution_profile_id="profile.web_preview_build",
+        target_paths=["server/skills/demo"],
+        prompt="Update the skill.",
+        acceptance_criteria=["Tests pass"],
+    )
     process = _FakeProcess(returncode=0, stdout="done", stderr="")
     git_outputs = [
         subprocess.CompletedProcess(args=["git"], returncode=0, stdout="server/skills/demo/file.py\n", stderr=""),
@@ -158,6 +201,8 @@ async def test_codex_adapter_poll_completed_collects_artifacts(tmp_path: Path):
     assert status.state == "completed"
     assert any(item.kind == "patch" for item in artifacts)
     assert any(item.kind == "changed_files" for item in artifacts)
+    assert any(item.metadata.get("preview") is True for item in artifacts)
+    assert (tmp_path / "task_1" / "artifacts" / "web-dashboard-preview.html").exists()
     assert (tmp_path / "task_1" / "artifacts" / "manifest.json").exists()
 
 

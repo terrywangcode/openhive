@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Literal, Protocol
 
 from hive.container.dev_task_workspace import DevTaskWorkspaceLayout, DevTaskWorkspaceManager
+from hive.recipes import BUILTIN_RECIPE_REGISTRY
 
 BackendTaskState = Literal["queued", "running", "completed", "failed", "cancelled"]
 ArtifactKind = Literal["patch", "changed_files", "command_log", "test_summary", "summary"]
@@ -36,6 +37,8 @@ class DevTaskSpec:
     target_paths: list[str]
     prompt: str
     acceptance_criteria: list[str]
+    recipe_id: str | None = None
+    execution_profile_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -277,6 +280,13 @@ class CodexAdapter:
             )
         )
 
+        preview_artifact = _build_recipe_preview_artifact(
+            task_spec=context.spec,
+            artifact_root=context.layout.artifacts,
+        )
+        if preview_artifact is not None:
+            artifacts.append(preview_artifact)
+
         artifacts.append(
             BackendArtifact(
                 task_id=context.spec.task_id,
@@ -389,9 +399,12 @@ class FakeDevTaskAdapter:
         if spec is None:
             return []
 
-        task_root = Path("/sandbox/tasks") / spec.task_id / "artifacts"
+        if spec.workspace_path:
+            task_root = Path(spec.workspace_path).resolve().parent / "artifacts"
+        else:
+            task_root = Path("/sandbox/tasks") / spec.task_id / "artifacts"
         changed_files = ", ".join(spec.target_paths) if spec.target_paths else "(none)"
-        return [
+        artifacts = [
             BackendArtifact(
                 task_id=spec.task_id,
                 kind="summary",
@@ -407,3 +420,37 @@ class FakeDevTaskAdapter:
                 metadata={"target_paths": list(spec.target_paths)},
             ),
         ]
+        preview_artifact = _build_recipe_preview_artifact(task_spec=spec, artifact_root=task_root)
+        if preview_artifact is not None:
+            artifacts.append(preview_artifact)
+        return artifacts
+
+
+def _build_recipe_preview_artifact(
+    *,
+    task_spec: DevTaskSpec,
+    artifact_root: Path,
+) -> BackendArtifact | None:
+    if not task_spec.recipe_id:
+        return None
+
+    preview = BUILTIN_RECIPE_REGISTRY.build_preview_artifact(
+        task_spec.recipe_id,
+        objective=task_spec.prompt,
+        target_paths=task_spec.target_paths,
+        acceptance_criteria=task_spec.acceptance_criteria,
+    )
+    preview_path = artifact_root / preview.relative_path
+    preview_path.parent.mkdir(parents=True, exist_ok=True)
+    preview_path.write_text(preview.content, encoding="utf-8")
+    return BackendArtifact(
+        task_id=task_spec.task_id,
+        kind="summary",
+        path=str(preview_path),
+        summary=preview.summary,
+        metadata={
+            "recipe_id": task_spec.recipe_id,
+            "execution_profile_id": task_spec.execution_profile_id,
+            "preview": True,
+        },
+    )

@@ -21,6 +21,8 @@ def _task_spec(task_id: str = "task_1", workspace_path: str | None = None) -> De
         task_type="modify_skill",
         network_mode="disabled",
         workspace_path=workspace_path,
+        recipe_id=None,
+        execution_profile_id=None,
         target_paths=["server/skills/demo"],
         prompt="Update the skill.",
         acceptance_criteria=["Tests pass"],
@@ -38,6 +40,31 @@ def test_prepare_creates_workspace_layout(tmp_path: Path) -> None:
     assert layout.logs.exists()
     assert layout.scratch.exists()
     assert layout.meta_file.exists()
+
+
+def test_prepare_persists_recipe_metadata(tmp_path: Path) -> None:
+    manager = DevTaskWorkspaceManager(tasks_root=tmp_path)
+    layout = manager.prepare(
+        DevTaskSpec(
+            task_id="task_1",
+            project_id="proj_1",
+            requested_by="pm_user",
+            requested_via_agent_id="keeper:proj_1",
+            backend="codex",
+            task_type="analysis",
+            network_mode="disabled",
+            workspace_path=None,
+            recipe_id="recipe.tabular_analysis",
+            execution_profile_id="profile.tabular_transform",
+            target_paths=["workspace/input.csv"],
+            prompt="Analyze the workbook.",
+            acceptance_criteria=["Preview is readable"],
+        )
+    )
+
+    meta_text = layout.meta_file.read_text(encoding="utf-8")
+    assert "\"recipe_id\": \"recipe.tabular_analysis\"" in meta_text
+    assert "\"execution_profile_id\": \"profile.tabular_transform\"" in meta_text
 
 
 def test_ensure_paths_within_repo_rejects_escape(tmp_path: Path) -> None:
