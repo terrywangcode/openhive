@@ -1,5 +1,14 @@
 """Stable extension manifest models."""
 
+from hive.extensions.catalog import (
+    CatalogMergeResult,
+    ExtensionCatalogRecord,
+    InstalledExtensionRecord,
+    InstallState,
+    LocalExtensionCatalogService,
+    MarketplaceSourceRecord,
+    MarketplaceSourceType,
+)
 from hive.extensions.loader import (
     ExtensionLoader,
     ExtensionLoadFailure,
@@ -27,15 +36,22 @@ __all__ = [
     "AgentArchetype",
     "BlueprintManifest",
     "BundleManifest",
+    "CatalogMergeResult",
     "ExtensionLoadFailure",
     "ExtensionLoadReport",
     "ExtensionLoader",
+    "ExtensionCatalogRecord",
     "ExtensionManifest",
     "ExtensionRuntime",
     "ExtensionSource",
     "ExtensionType",
+    "InstallState",
+    "InstalledExtensionRecord",
     "InteractionMode",
+    "LocalExtensionCatalogService",
     "LoadedExtension",
+    "MarketplaceSourceRecord",
+    "MarketplaceSourceType",
     "PluginManifest",
     "SkillPackManifest",
     "TrustModel",
