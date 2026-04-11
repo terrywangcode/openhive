@@ -1,98 +1,218 @@
-"use client";
+import type { CurrentUser } from "@/types/api";
+import type { ComponentType, SVGProps } from "react";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useAuth } from "@/lib/auth-context";
+export type DashboardIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
-export function Navbar() {
-  const { user, isLoading, logout } = useAuth();
-  const pathname = usePathname();
+export type DashboardNavItem = {
+  href: string;
+  label: string;
+  description: string;
+  adminOnly?: boolean;
+  icon: DashboardIcon;
+  match: (pathname: string) => boolean;
+};
 
-  if (pathname === "/login") return null;
+export type DashboardNavSection = {
+  id: string;
+  label: string;
+  items: DashboardNavItem[];
+};
 
-  const navLinkClass = (href: string) => {
-    const isActive = pathname === href || pathname.startsWith(`${href}/`);
-    return `inline-flex h-16 items-center border-b-2 text-sm font-medium transition-colors ${
-      isActive
-        ? "border-slate-900 text-slate-900"
-        : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-900"
-    }`;
-  };
+export type DashboardRouteContext = {
+  label: string;
+  subtitle: string;
+};
 
+function FolderIcon(props: SVGProps<SVGSVGElement>) {
   return (
-    <nav className="bg-white border-b border-gray-200 shrink-0">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between h-16">
-          <div className="flex items-center gap-8">
-            <Link
-              href="/projects"
-              className="text-xl font-bold text-gray-900 hover:text-gray-700"
-            >
-              OpenHive
-            </Link>
-            <div className="hidden sm:flex sm:gap-6">
-              <Link
-                href="/projects"
-                className={navLinkClass("/projects")}
-              >
-                Projects
-              </Link>
-              <Link
-                href="/extensions"
-                className={navLinkClass("/extensions")}
-              >
-                Extensions
-              </Link>
-              <Link
-                href="/audit"
-                className={navLinkClass("/audit")}
-              >
-                Audit Log
-              </Link>
-              <Link
-                href="/usage"
-                className={navLinkClass("/usage")}
-              >
-                Usage
-              </Link>
-              {user?.role === "admin" && (
-                <Link
-                  href="/admin"
-                  className={navLinkClass("/admin")}
-                >
-                  Admin
-                </Link>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-4">
-            {isLoading ? (
-              <div className="h-4 w-24 bg-gray-200 rounded animate-pulse" />
-            ) : user ? (
-              <>
-                <Link
-                  href="/settings"
-                  className="text-sm text-gray-600 hover:text-gray-900"
-                >
-                  {user.username}
-                  {user.role === "admin" && (
-                    <span className="ml-1.5 text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded">
-                      admin
-                    </span>
-                  )}
-                </Link>
-                <button
-                  onClick={logout}
-                  className="text-sm text-gray-500 hover:text-gray-900"
-                >
-                  Logout
-                </button>
-              </>
-            ) : null}
-          </div>
-        </div>
-      </div>
-    </nav>
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M2.5 5.5a2 2 0 0 1 2-2H8l1.5 1.75h6a2 2 0 0 1 2 2v7.25a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2z" />
+    </svg>
   );
+}
+
+function PuzzleIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M7.25 3.25h2.5a1.75 1.75 0 1 1 3.5 0h2v3.25a1.75 1.75 0 1 0 0 3.5v3.25h-3a1.75 1.75 0 1 1-3.5 0h-1.5a1.75 1.75 0 1 1-3.5 0v-3h3.25a1.75 1.75 0 1 0 0-3.5H3.75v-3.5h3.5z" />
+    </svg>
+  );
+}
+
+function ChartIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M3.5 15.5h13" />
+      <path d="M6 13V9.5" />
+      <path d="M10 13V6.5" />
+      <path d="M14 13V4.5" />
+    </svg>
+  );
+}
+
+function AuditIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M5 3.5h10a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 15 16.5H5A1.5 1.5 0 0 1 3.5 15V5A1.5 1.5 0 0 1 5 3.5z" />
+      <path d="M6.5 7.25h7" />
+      <path d="M6.5 10h7" />
+      <path d="M6.5 12.75h4.5" />
+    </svg>
+  );
+}
+
+function SettingsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M10 3.5v2.25" />
+      <path d="M10 14.25v2.25" />
+      <path d="M3.5 10h2.25" />
+      <path d="M14.25 10h2.25" />
+      <path d="m5.4 5.4 1.6 1.6" />
+      <path d="m13 13 1.6 1.6" />
+      <path d="m14.6 5.4-1.6 1.6" />
+      <path d="M7 13 5.4 14.6" />
+      <circle cx="10" cy="10" r="3" />
+    </svg>
+  );
+}
+
+function ShieldIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M10 2.75 15.5 5v4.25c0 3.15-1.85 5.99-5.5 8-3.65-2.01-5.5-4.85-5.5-8V5z" />
+      <path d="m7.9 10 1.5 1.5L12.6 8.3" />
+    </svg>
+  );
+}
+
+const NAV_SECTIONS: DashboardNavSection[] = [
+  {
+    id: "workspace",
+    label: "Workspace",
+    items: [
+      {
+        href: "/projects",
+        label: "Projects",
+        description: "Projects, local chat, sessions, runs, and settings.",
+        icon: FolderIcon,
+        match: (pathname) => pathname === "/projects" || pathname.startsWith("/projects/"),
+      },
+      {
+        href: "/extensions",
+        label: "Extensions",
+        description: "Installed packages, catalog sources, and extension detail.",
+        icon: PuzzleIcon,
+        match: (pathname) => pathname === "/extensions" || pathname.startsWith("/extensions/"),
+      },
+    ],
+  },
+  {
+    id: "operations",
+    label: "Operations",
+    items: [
+      {
+        href: "/usage",
+        label: "Usage",
+        description: "Token accounting and usage summaries.",
+        icon: ChartIcon,
+        match: (pathname) => pathname === "/usage" || pathname.startsWith("/usage/"),
+      },
+      {
+        href: "/audit",
+        label: "Audit",
+        description: "Project and platform change history.",
+        icon: AuditIcon,
+        match: (pathname) => pathname === "/audit" || pathname.startsWith("/audit/"),
+      },
+    ],
+  },
+  {
+    id: "system",
+    label: "System",
+    items: [
+      {
+        href: "/settings",
+        label: "Settings",
+        description: "Account preferences and security.",
+        icon: SettingsIcon,
+        match: (pathname) => pathname === "/settings" || pathname.startsWith("/settings/"),
+      },
+      {
+        href: "/admin",
+        label: "Admin",
+        description: "Platform control and Queen monitor.",
+        icon: ShieldIcon,
+        adminOnly: true,
+        match: (pathname) => pathname === "/admin" || pathname.startsWith("/admin/"),
+      },
+    ],
+  },
+];
+
+export function getDashboardNavSections(user: CurrentUser | null): DashboardNavSection[] {
+  const isAdmin = user?.role === "admin";
+  return NAV_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => !item.adminOnly || isAdmin),
+  })).filter((section) => section.items.length > 0);
+}
+
+export function isAuthenticationRoute(pathname: string): boolean {
+  return pathname === "/login" || pathname === "/activate" || pathname.startsWith("/activate/");
+}
+
+export function getRouteContext(pathname: string): DashboardRouteContext {
+  if (pathname.startsWith("/projects/") && pathname.includes("/local-chat")) {
+    return {
+      label: "Local Chat",
+      subtitle: "Zero-dependency Keeper and Scout collaboration inside the dashboard.",
+    };
+  }
+  if (pathname.startsWith("/projects/")) {
+    return {
+      label: "Project Workspace",
+      subtitle: "Project agents, sessions, prompt review, runs, and setup flows.",
+    };
+  }
+  if (pathname.startsWith("/projects")) {
+    return {
+      label: "Projects",
+      subtitle: "Create, inspect, and operate project workspaces from one shared console.",
+    };
+  }
+  if (pathname.startsWith("/extensions")) {
+    return {
+      label: "Extensions",
+      subtitle: "Review catalog sources, installed packages, and capability expansion paths.",
+    };
+  }
+  if (pathname.startsWith("/usage")) {
+    return {
+      label: "Usage",
+      subtitle: "Track token usage and cost-adjacent operational signals.",
+    };
+  }
+  if (pathname.startsWith("/audit")) {
+    return {
+      label: "Audit",
+      subtitle: "Inspect project and platform history with one operational record view.",
+    };
+  }
+  if (pathname.startsWith("/settings")) {
+    return {
+      label: "Settings",
+      subtitle: "Manage account-level preferences and security defaults.",
+    };
+  }
+  if (pathname.startsWith("/admin")) {
+    return {
+      label: "Admin",
+      subtitle: "Operate platform-level users, admission, and Queen monitor workflows.",
+    };
+  }
+  return {
+    label: "Dashboard",
+    subtitle: "Authenticated management console for OpenHive platform operations.",
+  };
 }

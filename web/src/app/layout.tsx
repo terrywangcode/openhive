@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
+import { AppShell } from "@/components/ui/app-shell";
 import { Providers } from "@/lib/providers";
-import { Navbar } from "@/components/navbar";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -15,10 +15,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col bg-gray-50">
+      <body className="min-h-full bg-background text-foreground">
         <Providers>
-          <Navbar />
-          <main className="flex-1">{children}</main>
+          <AppShell>{children}</AppShell>
         </Providers>
       </body>
     </html>
