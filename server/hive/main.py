@@ -57,6 +57,7 @@ from hive.gateway.rate_limiter import (
     SlidingWindowLimiter,
 )
 from hive.gateway.scheduler import HiveScheduler
+from hive.gateway.telegram import TelegramIMAdapter
 from hive.pool.local import LocalAgentPool
 
 logger = structlog.get_logger("hive.main")
@@ -268,6 +269,12 @@ async def _lifespan(app: FastAPI):
         app_id=settings.feishu_app_id,
         app_secret=settings.feishu_app_secret,
     )
+    telegram_client = None
+    if settings.telegram_bot_token:
+        telegram_client = TelegramIMAdapter.from_credentials(
+            bot_token=settings.telegram_bot_token,
+            api_base_url=settings.telegram_api_base_url,
+        )
     auth = AuthChecker(session_factory, dashboard_base_url=settings.dashboard_base_url)
     gateway_bot = GatewayBot(
         pool=pool,
@@ -286,6 +293,7 @@ async def _lifespan(app: FastAPI):
         window_seconds=60,
     )
     app.state.api_limiter = api_limiter
+    app.state.bot_limiter = bot_limiter
 
     # Pluggable rate-limit backend for per-project/per-model token budgets
     app.state.rate_limit_backend = rate_limit_backend
@@ -308,6 +316,7 @@ async def _lifespan(app: FastAPI):
         gateway_bot=gateway_bot,
         auth=auth,
         feishu_client=feishu_client,
+        telegram_client=telegram_client,
         session_factory=session_factory,
         workspace=workspace,
         extension_marketplace_service=app.state.extension_marketplace_service,
@@ -470,6 +479,7 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     from hive.gateway.api import auth as auth_api
     from hive.gateway.dev_task_relay import DevTaskRelayService, DevTaskTokenService
     from hive.gateway.middleware import make_get_current_user, make_get_db_session
+    from hive.gateway.telegram import mount_telegram_webhook
 
     settings = get_settings()
     get_current_user_dep = make_get_current_user(settings.dashboard_session_secret)
@@ -517,6 +527,18 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.include_router(extensions.router)
     app.include_router(auth_api.router)
     app.include_router(internal.router)
+
+    mount_telegram_webhook(
+        app,
+        pool=deps["pool"],
+        gateway_bot=deps["gateway_bot"],
+        auth=deps["auth"],
+        telegram=deps.get("telegram_client"),
+        session_factory=deps["session_factory"],
+        workspace=deps["workspace"],
+        rate_limiter=app.state.bot_limiter,
+        secret_token=settings.telegram_webhook_secret,
+    )
 
     @app.get("/healthz", response_model=PlatformHealth)
     async def health(request: Request) -> PlatformHealth:

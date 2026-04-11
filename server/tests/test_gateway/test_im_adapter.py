@@ -8,6 +8,7 @@ import pytest
 
 from hive.channels import ChannelProvider, EndpointBinding, OutboundMessage, TrustModel
 from hive.gateway.feishu import FeishuIMAdapter, FeishuMessage
+from hive.gateway.telegram import TelegramIMAdapter
 
 
 @pytest.mark.asyncio
@@ -84,3 +85,52 @@ async def test_feishu_im_adapter_implements_channel_provider_contract() -> None:
     assert message.provider_app_id == "cli_test"
     client.send_text.assert_awaited_once_with("oc_1", "reply")
     assert result == {"provider": "feishu", "conversation_id": "oc_1"}
+
+
+@pytest.mark.asyncio
+async def test_telegram_im_adapter_implements_channel_provider_contract() -> None:
+    client = AsyncMock()
+    client.send_text.return_value = {"message_id": 42}
+    adapter = TelegramIMAdapter(client)
+
+    message = await adapter.parse_inbound(
+        {
+            "update_id": 1,
+            "message": {
+                "message_id": 7,
+                "text": "hello from telegram",
+                "chat": {"id": -100123, "type": "group", "title": "Ops"},
+                "from": {
+                    "id": 99,
+                    "username": "alice",
+                    "first_name": "Alice",
+                },
+            },
+        }
+    )
+    result = await adapter.send_message(
+        OutboundMessage(
+            provider="telegram",
+            conversation_id="-100123",
+            markdown="*reply*",
+        )
+    )
+    await adapter.bind_endpoint(
+        EndpointBinding(
+            agent_id="scout:proj_1:grp_1",
+            provider="telegram",
+            trust_model=TrustModel.GROUP_BOUND,
+            conversation_id="-100123",
+        )
+    )
+
+    assert isinstance(adapter, ChannelProvider)
+    assert message.provider == "telegram"
+    assert message.conversation_id == "-100123"
+    assert message.sender_id == "99"
+    client.send_text.assert_awaited_once_with("-100123", "*reply*", parse_mode="Markdown")
+    assert result == {
+        "provider": "telegram",
+        "conversation_id": "-100123",
+        "message_id": "42",
+    }

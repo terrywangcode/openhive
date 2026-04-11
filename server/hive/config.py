@@ -30,6 +30,11 @@ class HiveSettings(BaseSettings):
     feishu_verification_token: str = Field(default="", alias="FEISHU_VERIFICATION_TOKEN")
     feishu_encrypt_key: str = Field(default="", alias="FEISHU_ENCRYPT_KEY")
 
+    # Telegram
+    telegram_bot_token: str = Field(default="", alias="TELEGRAM_BOT_TOKEN")
+    telegram_webhook_secret: str = Field(default="", alias="TELEGRAM_WEBHOOK_SECRET")
+    telegram_api_base_url: str = Field(default="https://api.telegram.org", alias="TELEGRAM_API_BASE_URL")
+
     # Hive runtime
     hive_workspace: Path = Field(default=Path("/data/hive"), alias="HIVE_WORKSPACE")
     hive_max_active_agents: int = Field(default=20, alias="HIVE_MAX_ACTIVE_AGENTS")

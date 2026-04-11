@@ -31,6 +31,7 @@ SERVER_URL = os.environ.get("SERVER_URL", "http://localhost:8080")
 #   "
 TEST_ADMIN_TOKEN = os.environ.get("TEST_ADMIN_TOKEN", "")
 TEST_PM_TOKEN = os.environ.get("TEST_PM_TOKEN", "")
+TEST_TELEGRAM_WEBHOOK_SECRET = os.environ.get("TEST_TELEGRAM_WEBHOOK_SECRET", "")
 
 
 @pytest.fixture(scope="session")
@@ -141,6 +142,29 @@ def test_logout_clears_session(client: httpx.Client):
     resp = client.post("/api/auth/logout")
     assert resp.status_code == 200
     assert resp.json()["message"] == "Logged out successfully"
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_TELEGRAM_WEBHOOK_SECRET, reason="TEST_TELEGRAM_WEBHOOK_SECRET not set")
+def test_telegram_webhook_rejects_invalid_secret(client: httpx.Client):
+    resp = client.post(
+        "/webhook/telegram",
+        headers={"x-telegram-bot-api-secret-token": "wrong-secret"},
+        json={"update_id": 1},
+    )
+    assert resp.status_code == 403
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_TELEGRAM_WEBHOOK_SECRET, reason="TEST_TELEGRAM_WEBHOOK_SECRET not set")
+def test_telegram_webhook_accepts_ignored_update(client: httpx.Client):
+    resp = client.post(
+        "/webhook/telegram",
+        headers={"x-telegram-bot-api-secret-token": TEST_TELEGRAM_WEBHOOK_SECRET},
+        json={"update_id": 1},
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True}
 
 
 # ---------------------------------------------------------------------------
