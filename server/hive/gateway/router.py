@@ -53,6 +53,10 @@ _UNAUTHORIZED_MSG = (
     "If you have an invite code, please reply: invite code XXXX\n"
     "If not, please contact the platform administrator to get access."
 )
+_DIRECT_PROVIDER_UNSUPPORTED_MSG = (
+    "Direct Keeper and GatewayBot chats are currently supported only on Feishu. "
+    "This provider is supported only for registered group routing right now."
+)
 
 
 def _is_manual_session_reset(text: str) -> bool:
@@ -143,6 +147,11 @@ async def _route_private(
 ) -> None:
     msg = _normalize_inbound(msg)
     sender_name = msg.sender_name
+
+    if msg.provider != "feishu":
+        logger.info("router.private_provider_not_supported", provider=msg.provider, sender_id=msg.sender_id)
+        await feishu.reply(msg, _DIRECT_PROVIDER_UNSUPPORTED_MSG)
+        return
 
     # Step 0: Per-user rate check (private messages)
     if rate_limiter is not None and not rate_limiter.check_user(msg.sender_id):
@@ -250,7 +259,7 @@ async def _route_private(
                 project_id=project.id,
                 agent_id=config.agent_id,
                 agent_role="keeper",
-                source="feishu_private",
+                source=msg.conversation_source,
                 counterparty_id=msg.sender_id,
                 counterparty_name=sender_name,
                 group_id=None,
@@ -437,10 +446,16 @@ async def _route_group(
         return
 
     async with session_factory() as session:
-        if app_id:
+        if msg.provider == "feishu" and app_id:
             group = await queries.get_group_by_chat_and_app(session, msg.chat_id, app_id)
-        else:
+        elif msg.provider == "feishu":
             group = await queries.get_group_by_chat_id(session, msg.chat_id)
+        else:
+            group = await queries.get_group_by_chat_and_provider(
+                session,
+                chat_id=msg.chat_id,
+                provider=msg.provider,
+            )
 
     if group is None:
         # Unregistered group — silently ignore
@@ -519,7 +534,7 @@ async def _route_group(
             project_id=group.project_id,
             agent_id=config.agent_id,
             agent_role="scout",
-            source="feishu_group",
+            source=msg.conversation_source,
             counterparty_id=None,
             counterparty_name=group.name,
             group_id=group.id,

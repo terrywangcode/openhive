@@ -224,6 +224,28 @@ async def test_group_message_to_unregistered_group_is_ignored(deps):
 
 
 @pytest.mark.asyncio
+async def test_telegram_private_message_fails_closed_before_feishu_binding_lookup(deps):
+    deps["auth"].is_authorized = AsyncMock(return_value=True)
+    msg = InboundMessage(
+        provider="telegram",
+        conversation_kind=ConversationKind.DIRECT,
+        conversation_id="12345",
+        message_id="9",
+        sender_id="99",
+        sender_display_name="Alice",
+        text="hello",
+    )
+
+    with patch("hive.gateway.router.queries") as mock_queries:
+        mock_queries.list_project_pm_bindings_for_feishu_user = AsyncMock()
+        await route_message(msg, **deps)
+
+    deps["feishu"].reply.assert_awaited_once()
+    mock_queries.list_project_pm_bindings_for_feishu_user.assert_not_called()
+    deps["pool"].get_or_create.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_group_message_drops_when_binding_app_id_does_not_match(deps):
     with patch("hive.gateway.router.queries") as mock_queries:
         group = _group_row()
@@ -233,6 +255,53 @@ async def test_group_message_drops_when_binding_app_id_does_not_match(deps):
         await route_message(msg, app_id="app_actual", **deps)
 
     deps["pool"].get_or_create.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_telegram_group_routes_with_provider_specific_source(deps):
+    scout = MagicMock()
+    scout.run = AsyncMock(return_value="ok")
+    scout.tools = None
+    deps["pool"].get_or_create = AsyncMock(return_value=scout)
+
+    group = _group_row(chat_id="-100200")
+    group.im_platform = "telegram"
+    group.feishu_app_id = None
+    conversation = _conversation_row()
+
+    msg = InboundMessage(
+        provider="telegram",
+        conversation_kind=ConversationKind.GROUP,
+        conversation_id="-100200",
+        message_id="tg_1",
+        sender_id="99",
+        sender_display_name="Alice",
+        text="hello",
+    )
+
+    with (
+        patch("hive.gateway.router.queries") as mock_queries,
+        patch("hive.gateway.router.load_group_config", return_value={}),
+        patch("hive.gateway.router.load_project_config", return_value={}),
+        patch(
+            "hive.gateway.router.build_scout_config",
+            return_value=MagicMock(agent_id="scout:proj_test:grp_uuid_001"),
+        ),
+    ):
+        mock_queries.get_group_by_chat_and_provider = AsyncMock(return_value=group)
+        mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
+        mock_queries.choose_conversation_session = AsyncMock(return_value=conversation)
+        mock_queries.append_conversation_message = AsyncMock()
+        mock_queries.get_conversation_session = AsyncMock(return_value=conversation)
+        mock_queries.bind_trace_llm_usage_to_session = AsyncMock()
+        mock_queries.mark_inbox_done = AsyncMock()
+        mock_queries.mark_inbox_failed = AsyncMock()
+
+        await route_message(msg, **deps)
+        await _flush_background_tasks()
+
+    deps["feishu"].send_text.assert_awaited_once_with("-100200", "ok")
+    assert mock_queries.choose_conversation_session.await_args.kwargs["source"] == "telegram_group"
 
 
 # ---------------------------------------------------------------------------

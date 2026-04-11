@@ -36,7 +36,21 @@ def test_inbound_message_exposes_provider_neutral_and_gateway_compat_fields() ->
     assert message.is_private is True
     assert message.chat_id == "p2p_123"
     assert message.sender_name == "Alice"
+    assert message.conversation_source == "feishu_private"
     assert message.raw == {"event_id": "evt_1"}
+
+
+def test_inbound_message_builds_provider_specific_group_source() -> None:
+    message = InboundMessage(
+        provider="telegram",
+        conversation_kind=ConversationKind.GROUP,
+        conversation_id="-100123",
+        message_id="7",
+        sender_id="99",
+        text="hello",
+    )
+
+    assert message.conversation_source == "telegram_group"
 
 
 def test_inbound_message_coerces_legacy_gateway_message() -> None:

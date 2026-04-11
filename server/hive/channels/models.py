@@ -204,6 +204,14 @@ class InboundMessage(BaseModel):
         return self.sender_display_name or ""
 
     @property
+    def conversation_source(self) -> str:
+        """Provider-aware session source label used by transcript storage."""
+        if self.provider == "web_local":
+            return "web"
+        suffix = "private" if self.is_private else "group"
+        return f"{self.provider}_{suffix}"
+
+    @property
     def raw(self) -> Mapping[str, object]:
         """Compatibility shim for current debugging and audit helpers."""
         return self.raw_payload

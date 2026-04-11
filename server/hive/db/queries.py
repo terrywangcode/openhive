@@ -319,6 +319,21 @@ async def get_group_by_chat_id(session: AsyncSession, chat_id: str) -> Group | N
     return result.scalars().first()
 
 
+async def get_group_by_chat_and_provider(
+    session: AsyncSession,
+    *,
+    chat_id: str,
+    provider: str,
+) -> Group | None:
+    """Return the group registered for one provider-specific conversation id."""
+    stmt = select(Group).where(
+        Group.chat_id == chat_id,
+        Group.im_platform == provider,
+    )
+    result = await session.execute(stmt)
+    return result.scalars().first()
+
+
 async def list_channels(session: AsyncSession, project_id: str) -> list[ProjectChannel]:
     """Return all channels configured for a project."""
     stmt = select(ProjectChannel).where(ProjectChannel.project_id == project_id)
@@ -527,7 +542,7 @@ class SessionPolicy:
 
 def get_session_policy(source: str) -> SessionPolicy:
     """Return the rotation policy for a conversation source."""
-    if source == "feishu_group":
+    if source.endswith("_group"):
         return SessionPolicy(inactivity_timeout=timedelta(minutes=45), max_messages=80)
     if source == "web":
         return SessionPolicy(inactivity_timeout=timedelta(hours=4), max_messages=120)

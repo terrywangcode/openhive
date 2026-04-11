@@ -253,6 +253,14 @@ async def _handle_private(
     msg = _normalize_inbound(msg)
     provider_identity = ProviderIdentity.from_inbound(msg)
 
+    if msg.provider != "feishu":
+        logger.info("project_ws.private_provider_not_supported", provider=msg.provider, sender_id=msg.sender_id)
+        await feishu.send_text(
+            msg.chat_id,
+            "Direct Keeper pairing is currently supported only on Feishu.",
+        )
+        return
+
     if session_factory is not None:
         async with session_factory() as _s:
             project, pm_binding = await queries.get_project_pm_binding(_s, project_id)
@@ -384,7 +392,7 @@ async def _handle_private(
                 project_id=project_id,
                 agent_id=config.agent_id,
                 agent_role="keeper",
-                source="feishu_private",
+                source=msg.conversation_source,
                 counterparty_id=msg.sender_id,
                 counterparty_name=msg.sender_name,
                 group_id=None,
@@ -594,7 +602,7 @@ async def _handle_group(
             project_id=group.project_id,
             agent_id=config.agent_id,
             agent_role="scout",
-            source="feishu_group",
+            source=msg.conversation_source,
             counterparty_id=None,
             counterparty_name=group.name,
             group_id=group.id,

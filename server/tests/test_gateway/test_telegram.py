@@ -85,7 +85,7 @@ async def test_route_message_runs_scout_for_telegram_group(tmp_path: Path) -> No
     )
 
     with (
-        patch("hive.gateway.router.queries.get_group_by_chat_id", new=AsyncMock(return_value=group)),
+        patch("hive.gateway.router.queries.get_group_by_chat_and_provider", new=AsyncMock(return_value=group)),
         patch("hive.gateway.router.queries.insert_inbox_message", new=AsyncMock(return_value=MagicMock(id=1))),
         patch("hive.gateway.router.queries.choose_conversation_session", new=AsyncMock(return_value=conversation)),
         patch("hive.gateway.router.queries.append_conversation_message", new=AsyncMock()),

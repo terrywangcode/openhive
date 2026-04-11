@@ -549,3 +549,10 @@ def test_get_session_policy_for_feishu_group():
 
     assert policy.max_messages == 80
     assert policy.inactivity_timeout == timedelta(minutes=45)
+
+
+def test_get_session_policy_for_telegram_group():
+    policy = get_session_policy("telegram_group")
+
+    assert policy.max_messages == 80
+    assert policy.inactivity_timeout == timedelta(minutes=45)
