@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      try {
+        if (window.localStorage.getItem("openhive_v21_sidebar_collapsed") === "true") {
+          document.documentElement.classList.add("sidebar-collapsed");
+        }
+      } catch (error) {
+        void error;
+      }
+    </script>
+    <title>OpenHive Platform Concept v2.1 - Projects</title>
+  </head>
+  <body data-page="projects" class="platform-body">
+    <div class="page-shell">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <a class="brand" href="projects.html">
+            <div class="brand-mark">OH</div>
+            <div class="brand-copy">
+              <strong>OpenHive</strong>
+              <span>v2.1</span>
+            </div>
+          </a>
+          <button id="sidebar-toggle" class="sidebar-toggle sidebar-toggle-sidebar" type="button" aria-label="Collapse sidebar" aria-expanded="true">
+            <span class="sidebar-toggle-icon" aria-hidden="true">
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-left"></span>
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-right"></span>
+            </span>
+          </button>
+        </div>
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <div class="nav-group">
+            <div class="nav-section-label">Operate</div>
+            <a class="nav-link" data-nav="projects" href="projects.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-projects"></span><span>Projects</span></span>
+              <span class="nav-link-count">3</span>
+            </a>
+            <a class="nav-link" data-nav="usage" href="usage.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-usage"></span><span>Usage</span></span>
+            </a>
+            <a class="nav-link" data-nav="audit" href="audit.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-audit"></span><span>Audit</span></span>
+              <span class="nav-link-count">6</span>
+            </a>
+          </div>
+          <div class="nav-group">
+            <div class="nav-section-label">Manage</div>
+            <a class="nav-link" data-nav="settings" href="settings.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Settings</span></span>
+            </a>
+            <a class="nav-link" data-nav="admin" href="admin.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-admin"></span><span>Admin</span></span>
+            </a>
+          </div>
+        </nav>
+        <div class="sidebar-spacer"></div>
+        <div class="sidebar-note">
+          <strong>Aligned modules</strong>
+          <p>This prototype now mirrors the current dashboard module set: Projects, project workspace, Usage, Audit, Settings, and Admin.</p>
+        </div>
+      </aside>
+      <main class="content">
+        <div class="platform-appbar">
+          <div class="workspace-switchers">
+            <button class="workspace-chip is-active" type="button">Personal</button>
+            <span class="workspace-separator">/</span>
+            <button class="workspace-chip" type="button">OpenHive Platform</button>
+          </div>
+          <div class="platform-appnav">
+            <a class="platform-appnav-link is-active" href="projects.html">Dashboard</a>
+            <a class="platform-appnav-link" href="#">API Docs</a>
+            <div class="avatar-chip">TW</div>
+          </div>
+        </div>
+        <div class="platform-canvas">
+          <div class="topbar topbar-page">
+            <div class="topbar-copy">
+              <div class="topbar-breadcrumbs"><span>OpenHive Platform</span><span>/</span><span>Projects</span></div>
+            </div>
+          </div>
+
+          <section class="page-header page-header-platform">
+            <div class="page-header-copy">
+              <div class="kicker">Projects</div>
+              <h1 class="page-title">Projects</h1>
+              <p class="page-subtitle">Create project workspaces, monitor setup status, and open project-specific modules.</p>
+            </div>
+            <div class="page-actions page-actions-compact">
+              <button class="ghost-button" type="button" data-open-project-modal data-project-modal-mode="template">Templates</button>
+              <button class="primary-button" type="button" data-open-project-modal>New project</button>
+            </div>
+          </section>
+
+          <div id="projects-page-notice" class="notice-banner notice-success surface-stack" hidden></div>
+
+          <section class="surface surface-compact surface-stack platform-status-banner">
+            <div class="surface-header">
+              <div>
+                <span class="kicker">Platform status</span>
+                <strong class="surface-title">Healthy platform</strong>
+                <p class="surface-copy">DB healthy, Keeper and Scout runtimes online, and 3 project workspaces available.</p>
+              </div>
+              <span class="status-badge good"><span class="dot"></span>Healthy</span>
+            </div>
+          </section>
+
+          <section class="projects-home-layout projects-page-layout surface-stack">
+            <div>
+              <div id="projects-home-grid" class="project-home-grid"></div>
+            </div>
+            <div id="projects-setup-guide" class="side-panel side-panel-compact"></div>
+          </section>
+
+          <section id="project-create-modal" class="prototype-modal" hidden aria-hidden="true">
+            <div class="prototype-modal-backdrop" data-close-project-modal></div>
+            <div class="prototype-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="project-create-title">
+              <div class="surface surface-compact prototype-modal-card">
+                <div class="surface-header">
+                  <div>
+                    <span class="kicker">New project</span>
+                    <strong id="project-create-title" class="surface-title">Create Project</strong>
+                    <p class="surface-copy">Mock the real create-project flow with template, project_name, and optional keywords.</p>
+                  </div>
+                  <button class="icon-button" type="button" aria-label="Close" data-close-project-modal>X</button>
+                </div>
+
+                <div id="project-create-success" class="notice-banner notice-success" hidden></div>
+
+                <form id="project-create-form" class="mock-form-panel">
+                  <label class="field-shell field-shell-wide">
+                    <span class="mini-label">Template</span>
+                    <div class="select-shell select-shell-block">
+                      <select id="project-template">
+                        <option value="custom">Custom - start from scratch</option>
+                        <option value="release">Release monitoring</option>
+                        <option value="support">Customer success</option>
+                        <option value="vip">Executive operations</option>
+                      </select>
+                    </div>
+                  </label>
+                  <label class="field-shell field-shell-wide">
+                    <span class="mini-label">project_name</span>
+                    <input id="project-name-input" class="text-input" type="text" placeholder="e.g. Xiaomi Auto Sentiment Monitor" />
+                  </label>
+                  <label class="field-shell field-shell-wide">
+                    <span class="mini-label">Keywords</span>
+                    <input id="project-keywords-input" class="text-input" type="text" placeholder="e.g. brake failure, quality issue, recall" />
+                  </label>
+                  <div class="action-row modal-actions">
+                    <button class="ghost-button" type="button" data-close-project-modal>Cancel</button>
+                    <button class="primary-button" type="submit">Create Project</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

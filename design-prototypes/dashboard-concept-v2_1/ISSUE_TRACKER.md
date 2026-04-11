@@ -1,0 +1,54 @@
+# Dashboard UI/UX Refactor Issue Tracker
+
+This document records the GitHub tracking structure for the dashboard UI/UX
+refactor program.
+
+Use it together with:
+
+- `design-prototypes/dashboard-concept-v2_1/DESIGN_SYSTEM.md`
+- `design-prototypes/dashboard-concept-v2_1/PROTOTYPE_TO_PRODUCTION_MAPPING.md`
+- `design-prototypes/dashboard-concept-v2_1/IMPLEMENTATION_TASK_CHECKLIST.md`
+- `design-prototypes/dashboard-concept-v2_1/FOUNDATION_SUBTASK_BREAKDOWN.md`
+- `web/DASHBOARD_UI_HARNESS.md`
+
+## Milestone
+
+- `Dashboard UI/UX Refactor`
+  - `https://github.com/TerryWongCode/openhive/milestone/12`
+
+## Epic
+
+- `#219` Dashboard UI/UX Refactor: Unified Management Console System
+  - `https://github.com/TerryWongCode/openhive/issues/219`
+
+## Child Issues
+
+- `#220` Dashboard UI/UX Refactor: Tokens And Base Theme
+  - `https://github.com/TerryWongCode/openhive/issues/220`
+- `#221` Dashboard UI/UX Refactor: Authenticated Shell And Navigation
+  - `https://github.com/TerryWongCode/openhive/issues/221`
+- `#222` Dashboard UI/UX Refactor: Shared Dashboard UI Primitives
+  - `https://github.com/TerryWongCode/openhive/issues/222`
+- `#223` Dashboard UI/UX Refactor: Shared Data Table And List System
+  - `https://github.com/TerryWongCode/openhive/issues/223`
+- `#224` Dashboard UI/UX Refactor: Projects Page Migration
+  - `https://github.com/TerryWongCode/openhive/issues/224`
+- `#225` Dashboard UI/UX Refactor: Project Workspace Migration
+  - `https://github.com/TerryWongCode/openhive/issues/225`
+- `#226` Dashboard UI/UX Refactor: Usage And Audit Migration
+  - `https://github.com/TerryWongCode/openhive/issues/226`
+- `#227` Dashboard UI/UX Refactor: Settings And Admin Normalization
+  - `https://github.com/TerryWongCode/openhive/issues/227`
+
+## Usage Guidance
+
+- Treat `#219` as the parent tracking issue.
+- Link implementation PRs to the relevant child issue instead of only to the
+  epic.
+- Use the milestone to view aggregate progress for the dashboard rollout.
+- For engineering-claimable work slices under `#220` to `#223`, use
+  `design-prototypes/dashboard-concept-v2_1/FOUNDATION_SUBTASK_BREAKDOWN.md`.
+- Issues `#220` to `#223` now mirror those suggested PR slices in their GitHub
+  bodies, so engineers can claim work directly from GitHub as well.
+- If a new dashboard module or shared primitive becomes necessary, add a new
+  child issue under the same milestone and update this tracker.

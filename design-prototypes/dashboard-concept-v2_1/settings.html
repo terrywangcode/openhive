@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      try {
+        if (window.localStorage.getItem("openhive_v21_sidebar_collapsed") === "true") {
+          document.documentElement.classList.add("sidebar-collapsed");
+        }
+      } catch (error) {
+        void error;
+      }
+    </script>
+    <title>OpenHive Platform Concept v2.1 - Settings</title>
+  </head>
+  <body data-page="settings" class="platform-body">
+    <div class="page-shell">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <a class="brand" href="projects.html">
+            <div class="brand-mark">OH</div>
+            <div class="brand-copy">
+              <strong>OpenHive</strong>
+              <span>v2.1</span>
+            </div>
+          </a>
+          <button id="sidebar-toggle" class="sidebar-toggle sidebar-toggle-sidebar" type="button" aria-label="Collapse sidebar" aria-expanded="true">
+            <span class="sidebar-toggle-icon" aria-hidden="true">
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-left"></span>
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-right"></span>
+            </span>
+          </button>
+        </div>
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <div class="nav-group">
+            <div class="nav-section-label">Operate</div>
+            <a class="nav-link" data-nav="projects" href="projects.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-projects"></span><span>Projects</span></span>
+              <span class="nav-link-count">3</span>
+            </a>
+            <a class="nav-link" data-nav="usage" href="usage.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-usage"></span><span>Usage</span></span>
+            </a>
+            <a class="nav-link" data-nav="audit" href="audit.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-audit"></span><span>Audit</span></span>
+              <span class="nav-link-count">6</span>
+            </a>
+          </div>
+          <div class="nav-group">
+            <div class="nav-section-label">Manage</div>
+            <a class="nav-link" data-nav="settings" href="settings.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Settings</span></span>
+            </a>
+            <a class="nav-link" data-nav="admin" href="admin.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-admin"></span><span>Admin</span></span>
+            </a>
+          </div>
+        </nav>
+        <div class="sidebar-spacer"></div>
+        <div class="sidebar-note">
+          <strong>Aligned modules</strong>
+          <p>This prototype now mirrors the current dashboard module set: Projects, project workspace, Usage, Audit, Settings, and Admin.</p>
+        </div>
+      </aside>
+      <main class="content">
+        <div class="platform-appbar">
+          <div class="workspace-switchers">
+            <button class="workspace-chip is-active" type="button">Personal</button>
+            <span class="workspace-separator">/</span>
+            <button class="workspace-chip" type="button">OpenHive Platform</button>
+          </div>
+          <div class="platform-appnav">
+            <a class="platform-appnav-link is-active" href="projects.html">Dashboard</a>
+            <a class="platform-appnav-link" href="#">API Docs</a>
+            <div class="avatar-chip">TW</div>
+          </div>
+        </div>
+        <div class="platform-canvas settings-page-shell">
+          <div class="topbar topbar-page">
+            <div class="topbar-copy">
+              <div class="topbar-breadcrumbs"><span>OpenHive Platform</span><span>/</span><span>Settings</span></div>
+            </div>
+          </div>
+
+          <section class="page-header page-header-platform">
+            <div class="page-header-copy">
+              <div class="kicker">Settings</div>
+              <h1 class="page-title">Settings</h1>
+              <p class="page-subtitle">Account-level security settings for the currently signed-in dashboard user.</p>
+            </div>
+          </section>
+
+          <section class="settings-account-layout surface-stack">
+            <div id="settings-account-surface" class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Account</span>
+                  <strong class="surface-title">Signed in as <span id="settings-username">terry</span></strong>
+                  <p class="surface-copy">Password changes are account-level only in the current dashboard.</p>
+                </div>
+              </div>
+              <div id="settings-success" class="notice-banner notice-success" hidden></div>
+              <div id="settings-error" class="notice-banner notice-error" hidden></div>
+              <form id="settings-password-form" class="settings-form-grid">
+                <label class="field-shell field-shell-wide">
+                  <span class="mini-label">Current password</span>
+                  <input id="current-password" class="text-input" type="password" autocomplete="current-password" />
+                </label>
+                <label class="field-shell field-shell-wide">
+                  <span class="mini-label">New password</span>
+                  <input id="new-password" class="text-input" type="password" autocomplete="new-password" />
+                </label>
+                <label class="field-shell field-shell-wide">
+                  <span class="mini-label">Confirm new password</span>
+                  <input id="confirm-password" class="text-input" type="password" autocomplete="new-password" />
+                </label>
+                <div class="action-row">
+                  <button class="primary-button" type="submit">Change password</button>
+                </div>
+              </form>
+            </div>
+            <div id="settings-language-surface" class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Preferences</span>
+                  <strong class="surface-title">Language</strong>
+                  <p class="surface-copy">Choose the dashboard language for this browser.</p>
+                </div>
+              </div>
+              <div class="mock-form-panel">
+                <label class="field-shell field-shell-wide">
+                  <span class="mini-label">Display language</span>
+                  <div class="select-shell select-shell-block">
+                    <select id="settings-language-select"></select>
+                  </div>
+                </label>
+                <p id="settings-language-hint" class="surface-copy settings-inline-copy">On first visit we default to your browser language. After you choose one, we keep that preference here.</p>
+              </div>
+            </div>
+            <div id="settings-notes-surface" class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Notes</span>
+                  <strong class="surface-title">Current scope</strong>
+                </div>
+              </div>
+              <div class="queue-list queue-list-compact">
+                <div class="queue-item"><div class="priority-badge neutral">Account</div><div><strong class="list-title">No workspace-wide controls here</strong><p class="queue-copy">Organization defaults and project controls live elsewhere in the real dashboard.</p></div></div>
+                <div class="queue-item"><div class="priority-badge neutral">Auth</div><div><strong class="list-title">Cookie-based session</strong><p class="queue-copy">Account settings stay focused on user security, not platform configuration.</p></div></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      try {
+        if (window.localStorage.getItem("openhive_v21_sidebar_collapsed") === "true") {
+          document.documentElement.classList.add("sidebar-collapsed");
+        }
+      } catch (error) {
+        void error;
+      }
+    </script>
+    <title>OpenHive Platform Concept v2.1 - Usage</title>
+  </head>
+  <body data-page="usage" class="platform-body">
+    <div class="page-shell">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <a class="brand" href="projects.html">
+            <div class="brand-mark">OH</div>
+            <div class="brand-copy">
+              <strong>OpenHive</strong>
+              <span>v2.1</span>
+            </div>
+          </a>
+          <button id="sidebar-toggle" class="sidebar-toggle sidebar-toggle-sidebar" type="button" aria-label="Collapse sidebar" aria-expanded="true">
+            <span class="sidebar-toggle-icon" aria-hidden="true">
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-left"></span>
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-right"></span>
+            </span>
+          </button>
+        </div>
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <div class="nav-group">
+            <div class="nav-section-label">Operate</div>
+            <a class="nav-link" data-nav="projects" href="projects.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-projects"></span><span>Projects</span></span>
+              <span class="nav-link-count">3</span>
+            </a>
+            <a class="nav-link" data-nav="usage" href="usage.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-usage"></span><span>Usage</span></span>
+            </a>
+            <a class="nav-link" data-nav="audit" href="audit.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-audit"></span><span>Audit</span></span>
+              <span class="nav-link-count">6</span>
+            </a>
+          </div>
+          <div class="nav-group">
+            <div class="nav-section-label">Manage</div>
+            <a class="nav-link" data-nav="settings" href="settings.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Settings</span></span>
+            </a>
+            <a class="nav-link" data-nav="admin" href="admin.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-admin"></span><span>Admin</span></span>
+            </a>
+          </div>
+        </nav>
+        <div class="sidebar-spacer"></div>
+        <div class="sidebar-note">
+          <strong>Aligned modules</strong>
+          <p>This prototype now mirrors the current dashboard module set: Projects, project workspace, Usage, Audit, Settings, and Admin.</p>
+        </div>
+      </aside>
+      <main class="content">
+        <div class="platform-appbar">
+          <div class="workspace-switchers">
+            <button class="workspace-chip is-active" type="button">Personal</button>
+            <span class="workspace-separator">/</span>
+            <button class="workspace-chip" type="button">OpenHive Platform</button>
+          </div>
+          <div class="platform-appnav">
+            <a class="platform-appnav-link is-active" href="projects.html">Dashboard</a>
+            <a class="platform-appnav-link" href="#">API Docs</a>
+            <div class="avatar-chip">TW</div>
+          </div>
+        </div>
+        <div class="platform-canvas">
+          <div class="topbar topbar-page">
+            <div class="topbar-copy">
+              <div class="topbar-breadcrumbs"><span>OpenHive Platform</span><span>/</span><span>Usage</span></div>
+            </div>
+          </div>
+
+          <section class="page-header page-header-platform">
+            <div class="page-header-copy">
+              <div class="kicker">Usage</div>
+              <h1 class="page-title">Usage</h1>
+              <p class="page-subtitle">Cross-project token usage, model mix, and project-level breakdown across the current account.</p>
+            </div>
+            <div class="page-actions page-actions-compact">
+              <button class="ghost-button" type="button">7d</button>
+              <button class="ghost-button" type="button">14d</button>
+              <button class="primary-button" type="button">30d</button>
+            </div>
+          </section>
+
+          <section class="surface surface-compact surface-stack usage-overview-shell">
+            <div class="workspace-view-hero">
+              <div class="workspace-view-copy">
+                <span class="kicker">Usage overview</span>
+                <strong class="surface-title">Account scope</strong>
+                <p class="surface-copy">Daily usage by model, project breakdown, and token totals for the current account.</p>
+              </div>
+              <div class="workspace-view-actions">
+                <button class="ghost-button" type="button">Export CSV</button>
+              </div>
+            </div>
+            <div id="usage-summary-strip" class="mini-kpi-grid"></div>
+          </section>
+
+          <section id="usage-metric-cards" class="stats-grid stats-grid-overview surface-stack"></section>
+
+          <section class="module-grid module-grid-2 surface-stack">
+            <div class="surface surface-compact usage-table-shell">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Trend</span>
+                  <strong class="surface-title">Daily usage by model</strong>
+                </div>
+                <div class="results-meta">4 rows</div>
+              </div>
+              <div id="usage-trend-chart" class="chart-shell chart-card"></div>
+              <div id="usage-daily-table" class="surface-stack-tight"></div>
+            </div>
+            <div class="surface surface-compact usage-table-shell">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Usage</span>
+                  <strong class="surface-title">Project Breakdown</strong>
+                </div>
+                <div class="results-meta">3 projects</div>
+              </div>
+              <div id="usage-project-table"></div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

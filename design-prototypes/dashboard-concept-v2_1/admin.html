@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      try {
+        if (window.localStorage.getItem("openhive_v21_sidebar_collapsed") === "true") {
+          document.documentElement.classList.add("sidebar-collapsed");
+        }
+      } catch (error) {
+        void error;
+      }
+    </script>
+    <title>OpenHive Platform Concept v2.1 - Admin</title>
+  </head>
+  <body data-page="admin" class="platform-body">
+    <div class="page-shell">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <a class="brand" href="projects.html">
+            <div class="brand-mark">OH</div>
+            <div class="brand-copy">
+              <strong>OpenHive</strong>
+              <span>v2.1</span>
+            </div>
+          </a>
+          <button id="sidebar-toggle" class="sidebar-toggle sidebar-toggle-sidebar" type="button" aria-label="Collapse sidebar" aria-expanded="true">
+            <span class="sidebar-toggle-icon" aria-hidden="true">
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-left"></span>
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-right"></span>
+            </span>
+          </button>
+        </div>
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <div class="nav-group">
+            <div class="nav-section-label">Operate</div>
+            <a class="nav-link" data-nav="projects" href="projects.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-projects"></span><span>Projects</span></span>
+              <span class="nav-link-count">3</span>
+            </a>
+            <a class="nav-link" data-nav="usage" href="usage.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-usage"></span><span>Usage</span></span>
+            </a>
+            <a class="nav-link" data-nav="audit" href="audit.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-audit"></span><span>Audit</span></span>
+              <span class="nav-link-count">6</span>
+            </a>
+          </div>
+          <div class="nav-group">
+            <div class="nav-section-label">Manage</div>
+            <a class="nav-link" data-nav="settings" href="settings.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Settings</span></span>
+            </a>
+            <a class="nav-link" data-nav="admin" href="admin.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-admin"></span><span>Admin</span></span>
+            </a>
+          </div>
+        </nav>
+        <div class="sidebar-spacer"></div>
+        <div class="sidebar-note">
+          <strong>Aligned modules</strong>
+          <p>This prototype now mirrors the current dashboard module set: Projects, project workspace, Usage, Audit, Settings, and Admin.</p>
+        </div>
+      </aside>
+      <main class="content">
+        <div class="platform-appbar">
+          <div class="workspace-switchers">
+            <button class="workspace-chip is-active" type="button">Personal</button>
+            <span class="workspace-separator">/</span>
+            <button class="workspace-chip" type="button">OpenHive Platform</button>
+          </div>
+          <div class="platform-appnav">
+            <a class="platform-appnav-link is-active" href="projects.html">Dashboard</a>
+            <a class="platform-appnav-link" href="#">API Docs</a>
+            <div class="avatar-chip">TW</div>
+          </div>
+        </div>
+        <div class="platform-canvas">
+          <div class="topbar topbar-page">
+            <div class="topbar-copy">
+              <div class="topbar-breadcrumbs"><span>OpenHive Platform</span><span>/</span><span>Admin</span></div>
+            </div>
+            <div class="topbar-right">
+              <a class="ghost-button" href="audit.html">Open platform audit</a>
+            </div>
+          </div>
+
+          <section class="page-header page-header-platform">
+            <div class="page-header-copy">
+              <div class="kicker">Admin</div>
+              <h1 class="page-title">Admin</h1>
+              <p class="page-subtitle">Queen Monitor, Authorized Users, Invite Codes, pending activation, and Feishu binding overrides.</p>
+            </div>
+            <div class="page-actions page-actions-compact">
+              <a class="ghost-button" href="audit.html">Platform audit</a>
+              <button class="primary-button" type="button">Refresh</button>
+            </div>
+          </section>
+
+          <section class="surface surface-compact surface-stack admin-overview-shell">
+            <div class="workspace-view-hero">
+              <div class="workspace-view-copy">
+                <span class="kicker">Admin overview</span>
+                <strong class="surface-title">Platform controls</strong>
+                <p class="surface-copy">Queen monitoring, admission controls, and user activation remain together in one compact admin surface.</p>
+              </div>
+            </div>
+            <div id="admin-summary-cards" class="mini-kpi-grid"></div>
+          </section>
+
+          <section class="surface surface-compact surface-stack admin-hero-card">
+            <div class="surface-header">
+              <div>
+                <span class="kicker">Platform monitor</span>
+                <strong class="surface-title">Queen Monitor</strong>
+                <p class="surface-copy">Admins verify Queen heartbeat health, recent runs, and linked platform audit events from this page.</p>
+              </div>
+              <span class="status-badge good"><span class="dot"></span>Healthy</span>
+            </div>
+            <div id="admin-queen-cards" class="mini-kpi-grid"></div>
+          </section>
+
+          <section class="module-grid module-grid-2 surface-stack">
+            <div class="surface surface-compact admin-table-shell">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Recent heartbeat runs</span>
+                  <strong class="surface-title">Queen runs</strong>
+                </div>
+                <div class="results-meta">3 recent runs</div>
+              </div>
+              <div id="admin-runs-table"></div>
+            </div>
+            <div class="surface surface-compact admin-list-shell">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Invite Codes</span>
+                  <strong class="surface-title">GatewayBot admission</strong>
+                  <p class="surface-copy">Invite codes are platform admission commands and stay separate from Keeper pairing.</p>
+                </div>
+              </div>
+              <div id="admin-invite-codes" class="list-stack"></div>
+            </div>
+          </section>
+
+          <section class="surface surface-compact surface-stack admin-table-shell">
+            <div class="surface-header">
+              <div>
+                  <span class="kicker">Authorized Users</span>
+                  <strong class="surface-title">Activation and Feishu binding</strong>
+                  <p class="surface-copy">Admins can review pending activation, manual binding overrides, and invite provenance.</p>
+                </div>
+                <div class="results-meta">3 users</div>
+              </div>
+            <div id="admin-users-table"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

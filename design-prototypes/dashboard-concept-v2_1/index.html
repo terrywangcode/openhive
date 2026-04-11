@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="refresh" content="0; url=projects.html" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpenHive Platform Concept v2.1</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="platform-body redirect-body">
+    <div class="redirect-shell">
+      <div class="brand-mark">OH</div>
+      <strong id="redirect-title">Redirecting to Projects...</strong>
+      <p id="redirect-copy">The current dashboard root redirects to the projects workspace.</p>
+      <a id="redirect-link" class="primary-button" href="projects.html">Open Projects</a>
+    </div>
+    <script>
+      try {
+        const locale = window.localStorage.getItem("openhive_v21_language") === "zh" ? "zh" : "en";
+        if (locale === "zh") {
+          document.documentElement.lang = "zh-CN";
+          document.title = "OpenHive 平台概念 v2.1";
+          document.getElementById("redirect-title").textContent = "正在跳转到项目页...";
+          document.getElementById("redirect-copy").textContent = "当前后台根路径会自动跳转到项目工作区。";
+          document.getElementById("redirect-link").textContent = "打开项目页";
+        }
+      } catch (error) {
+        void error;
+      }
+      window.location.replace("projects.html");
+    </script>
+  </body>
+</html>

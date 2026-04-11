@@ -9,6 +9,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - Read the repo root `AGENTS.md`
 - Read `LESSONS.md` for frontend and E2E pitfalls
 - Follow this file for web-specific rules
+- If the task touches authenticated dashboard UI, also read:
+  - `web/DASHBOARD_UI_HARNESS.md`
+  - `design-prototypes/dashboard-concept-v2_1/DESIGN_SYSTEM.md`
+  - `design-prototypes/dashboard-concept-v2_1/PROTOTYPE_TO_PRODUCTION_MAPPING.md`
+  - `design-prototypes/dashboard-concept-v2_1/IMPLEMENTATION_TASK_CHECKLIST.md`
 
 ## Web Stack
 
@@ -28,6 +33,51 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - Avoid unchecked `as` assertions. If one is unavoidable against generated/shared API types, keep it local and explain why.
 - Preserve the existing dashboard visual language unless the task is explicitly a design overhaul.
 
+## Dashboard UI Harness
+
+Apply these rules for authenticated dashboard surfaces such as:
+
+- `web/src/app/projects/**`
+- `web/src/app/usage/**`
+- `web/src/app/audit/**`
+- `web/src/app/settings/**`
+- `web/src/app/admin/**`
+- `web/src/app/extensions/**`
+- shared dashboard components under `web/src/components/**`
+
+Core rule: dashboard UI work must extend one management-console system, not add
+page-specific visual dialects.
+
+- Prefer shared primitives over page-local utility clusters.
+- Reuse one shell, one page-header pattern, one surface system, and one
+  table/list rhythm across dashboard pages.
+- Keep typography compact and restrained; do not introduce marketing-style hero
+  treatments into authenticated pages.
+- Keep color mostly neutral; use semantic warning and danger states sparingly.
+- Put language preference in `Settings`; do not add a persistent app-bar
+  language toggle for authenticated dashboard pages.
+- Preserve the approved browser-language-first behavior: first visit can follow
+  browser locale, but an explicit user choice must persist.
+- Do not make a full table row clickable unless that is the real primary
+  interaction; prefer explicit links or buttons.
+- Tooltip behavior should appear for truncated content, not as decoration.
+- Responsive behavior should preserve the approved shell logic:
+  - compact sidebar rail at tablet widths
+  - stacked shell only at smaller widths
+
+## Preferred Implementation Path For Dashboard UI
+
+When adding or revising dashboard UI, prefer this order:
+
+1. shared tokens in `web/src/app/globals.css`
+2. shared shell/layout primitives
+3. shared UI primitives under `web/src/components/ui/`
+4. shared data-table/list primitives
+5. page migration or feature work
+
+Do not skip directly to page-local styling if the same pattern is expected to
+repeat elsewhere.
+
 ## Dev Commands
 
 Run from `web/`:
@@ -44,3 +94,10 @@ Run from `web/`:
 - Do not store auth tokens in `localStorage`; auth is cookie-based.
 - Do not introduce raw fetch logic in many components when the shared API helper can own error handling and typing.
 - Do not manually duplicate server-owned enums or response shapes in frontend code.
+- Do not introduce a second dashboard shell for a new module when the main shell
+  can be extended.
+- Do not add page-specific button, table, or badge styles if a shared primitive
+  should own that pattern.
+- Do not ship a new dashboard page with spacing, density, or interaction rules
+  that visibly diverge from `web/DASHBOARD_UI_HARNESS.md` without updating the
+  harness docs first.
