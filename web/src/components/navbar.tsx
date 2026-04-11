@@ -10,6 +10,15 @@ export function Navbar() {
 
   if (pathname === "/login") return null;
 
+  const navLinkClass = (href: string) => {
+    const isActive = pathname === href || pathname.startsWith(`${href}/`);
+    return `inline-flex h-16 items-center border-b-2 text-sm font-medium transition-colors ${
+      isActive
+        ? "border-slate-900 text-slate-900"
+        : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-900"
+    }`;
+  };
+
   return (
     <nav className="bg-white border-b border-gray-200 shrink-0">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -24,26 +33,32 @@ export function Navbar() {
             <div className="hidden sm:flex sm:gap-6">
               <Link
                 href="/projects"
-                className="text-sm font-medium text-gray-500 hover:text-gray-900 inline-flex items-center border-b-2 border-transparent hover:border-gray-300 h-16"
+                className={navLinkClass("/projects")}
               >
                 Projects
               </Link>
               <Link
+                href="/extensions"
+                className={navLinkClass("/extensions")}
+              >
+                Extensions
+              </Link>
+              <Link
                 href="/audit"
-                className="text-sm font-medium text-gray-500 hover:text-gray-900 inline-flex items-center border-b-2 border-transparent hover:border-gray-300 h-16"
+                className={navLinkClass("/audit")}
               >
                 Audit Log
               </Link>
               <Link
                 href="/usage"
-                className="text-sm font-medium text-gray-500 hover:text-gray-900 inline-flex items-center border-b-2 border-transparent hover:border-gray-300 h-16"
+                className={navLinkClass("/usage")}
               >
                 Usage
               </Link>
               {user?.role === "admin" && (
                 <Link
                   href="/admin"
-                  className="text-sm font-medium text-gray-500 hover:text-gray-900 inline-flex items-center border-b-2 border-transparent hover:border-gray-300 h-16"
+                  className={navLinkClass("/admin")}
                 >
                   Admin
                 </Link>

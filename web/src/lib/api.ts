@@ -67,6 +67,13 @@ import {
   setE2eAuthenticated,
   type E2eMocks,
 } from "@/lib/e2e-mocks";
+import {
+  createInstalledExtensionRecord,
+  filterExtensionCatalog,
+  parseBooleanQueryParam,
+  setInstalledExtensionEnabled,
+  upsertInstalledExtension,
+} from "@/lib/extensions-hub";
 
 // Use relative URL in browser (proxied by Next.js rewrites → :8080)
 // Can be overridden via NEXT_PUBLIC_API_URL for server-side or custom deployments
@@ -282,9 +289,22 @@ async function resolveE2eMock<T>(
   }
 
   if (path === "/api/extensions/catalog") {
+    const items = filterExtensionCatalog(
+      mocks.mockExtensionCatalog,
+      mocks.mockInstalledExtensions,
+      {
+        type: (url.searchParams.get("type") ?? undefined) as ExtensionCatalogRecord["extension_type"] | undefined,
+        sourceType: (url.searchParams.get("source_type") ?? undefined) as ExtensionCatalogRecord["source_type"] | undefined,
+        trustTier: (url.searchParams.get("trust_tier") ?? undefined) as ExtensionCatalogRecord["trust_tier"] | undefined,
+        installed: parseBooleanQueryParam(url.searchParams.get("installed")),
+        enabled: parseBooleanQueryParam(url.searchParams.get("enabled")),
+        q: url.searchParams.get("q") ?? undefined,
+        channelProvider: url.searchParams.get("channel_provider") ?? undefined,
+      },
+    );
     return {
-      items: mocks.mockExtensionCatalog,
-      total: mocks.mockExtensionCatalog.length,
+      items,
+      total: items.length,
     } as T;
   }
 
@@ -296,7 +316,17 @@ async function resolveE2eMock<T>(
     const body = options?.body && typeof options.body === "string"
       ? JSON.parse(options.body) as InstallExtensionRequest
       : null;
-    const installed = mocks.mockInstalledExtensions.find((item) => item.extension_id === body?.extension_id);
+    const installed = body
+      ? createInstalledExtensionRecord(
+        mocks.mockExtensionCatalog,
+        mocks.mockInstalledExtensions,
+        body,
+        mocks.mockUser.username,
+      )
+      : null;
+    if (installed) {
+      mocks.mockInstalledExtensions = upsertInstalledExtension(mocks.mockInstalledExtensions, installed);
+    }
     return {
       extension_id: body?.extension_id ?? installed?.extension_id ?? "plugin.alpha",
       version: body?.version ?? installed?.version ?? "1.0.0",
@@ -309,7 +339,14 @@ async function resolveE2eMock<T>(
     const body = options?.body && typeof options.body === "string"
       ? JSON.parse(options.body) as SetExtensionEnabledRequest
       : { enabled: true };
-    const installed = mocks.mockInstalledExtensions.find((item) => item.extension_id === extensionId);
+    const installed = setInstalledExtensionEnabled(
+      mocks.mockInstalledExtensions,
+      extensionId,
+      body.enabled,
+    );
+    if (installed) {
+      mocks.mockInstalledExtensions = upsertInstalledExtension(mocks.mockInstalledExtensions, installed);
+    }
     return {
       extension_id: extensionId,
       version: installed?.version ?? "1.0.0",

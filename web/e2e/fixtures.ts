@@ -208,6 +208,24 @@ export const mockInviteCodes: InviteCodeInfo[] = [
 
 export const mockExtensionCatalog: ExtensionCatalogRecord[] = [
   {
+    extension_id: "bundle.gamma",
+    extension_type: "bundle",
+    version: "2.3.0",
+    publisher: "openhive-private",
+    display_name: "Bundle Gamma",
+    description: "Private bundle for operator playbooks and rollout rehearsals.",
+    source_type: "private_registry",
+    source_id: "private",
+    trust_tier: "private_signed",
+    review_status: "approved",
+    runtime: "sandboxed_package",
+    supported_channel_providers: ["wechat"],
+    capabilities_provided: ["reports.generate"],
+    capabilities_required: ["workspace.read"],
+    install_ref: "/mock/extensions/private/bundle-gamma/extension.yaml",
+    docs_url: "/mock/extensions/private/bundle-gamma/README.md",
+  },
+  {
     extension_id: "plugin.alpha",
     extension_type: "plugin",
     version: "1.0.0",

@@ -1,0 +1,64 @@
+import { expect, test } from "@playwright/test";
+import { loginAs } from "./helpers";
+
+test.describe("Extension Hub", () => {
+  test("renders the merged extension catalog with dashboard-width layout", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/extensions");
+
+    const container = page.getByTestId("extensions-page-container");
+    await expect(container).toBeVisible({ timeout: 10000 });
+
+    const box = await container.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box?.width ?? 0).toBeGreaterThan(1100);
+
+    await expect(page.getByRole("heading", { name: "Extension Hub" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Plugin Alpha")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Plugin Beta")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Bundle Gamma")).toBeVisible({ timeout: 10000 });
+  });
+
+  test("filters the catalog by source, trust tier, and type", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/extensions");
+
+    await page.getByLabel("Source").selectOption("local_upload");
+    await expect(page.getByText("Plugin Beta")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Plugin Alpha")).not.toBeVisible();
+
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await page.getByLabel("Trust tier").selectOption("private_signed");
+    await expect(page.getByText("Bundle Gamma")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Plugin Beta")).not.toBeVisible();
+
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await page.getByLabel("Type").selectOption("bundle");
+    await expect(page.getByText("Bundle Gamma")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Plugin Alpha")).not.toBeVisible();
+  });
+
+  test("installs an extension from the hub and enables it from the detail page", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/extensions");
+
+    const pluginBetaCard = page.locator("article").filter({ hasText: "Plugin Beta" });
+    await expect(pluginBetaCard).toBeVisible({ timeout: 10000 });
+
+    await pluginBetaCard.getByRole("button", { name: "Install" }).click();
+    await expect(pluginBetaCard.getByText("Installed and disabled")).toBeVisible({ timeout: 10000 });
+
+    await pluginBetaCard.getByRole("link", { name: "View details" }).click();
+
+    await expect(page).toHaveURL(/\/extensions\/plugin\.beta/);
+    await expect(page.getByRole("heading", { name: "Plugin Beta" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Source" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Trust and review" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Install state" })).toBeVisible({ timeout: 10000 });
+
+    await page.getByRole("button", { name: "Enable" }).click();
+    await expect(
+      page.locator("span").filter({ hasText: "Installed and enabled" }).first(),
+    ).toBeVisible({ timeout: 10000 });
+  });
+});
