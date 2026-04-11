@@ -1,0 +1,32 @@
+extension:
+  extension_id: bundle.excel.analysis
+  extension_type: bundle
+  version: 0.9.0
+  publisher: openhive
+  display_name: Excel Analysis Bundle
+  description: End-to-end spreadsheet upload, analysis, labeling, and preview artifact flow.
+  runtime: builtin
+  abi_version: 1
+  trust_tier: first_party
+  capabilities_provided: []
+  capabilities_required:
+    - workspace.task.manage
+    - workspace.file.read
+    - workspace.file.write
+    - workspace.command.exec
+  recipe_ids:
+    - recipe.tabular_analysis
+  supported_channel_providers: []
+  default_enabled: false
+  required_secret_classes: []
+  network_mode_hint: none
+  dependencies:
+    - skill_pack.excel.analysis
+included_extensions:
+  - skill_pack.excel.analysis
+default_capability_bundle_ids:
+  - bundle.excel_analysis
+default_recipe_ids:
+  - recipe.tabular_analysis
+dashboard_presets:
+  - preset.excel-analysis

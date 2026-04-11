@@ -134,3 +134,15 @@ def test_capability_bundle_assignment_denies_when_suggested_extension_missing() 
 
     assert decision.effect == PolicyEffect.DENY
     assert decision.rule_id == "capability_bundle.assignment.missing_enabled_extension"
+
+
+def test_capability_bundle_assignment_allows_excel_analysis_when_bundle_extension_is_enabled() -> None:
+    bundle = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.resolve("bundle.excel_analysis")
+
+    decision = capability_bundle_assignment_decision(
+        bundle,
+        enabled_extension_ids={"bundle.excel.analysis"},
+    )
+
+    assert decision.effect == PolicyEffect.ALLOW
+    assert decision.allow is True

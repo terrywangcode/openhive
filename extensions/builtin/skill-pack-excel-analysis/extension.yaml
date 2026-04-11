@@ -1,0 +1,29 @@
+extension:
+  extension_id: skill_pack.excel.analysis
+  extension_type: skill_pack
+  version: 0.9.0
+  publisher: openhive
+  display_name: Excel Analysis Skills
+  description: Guided spreadsheet analysis and labeling workflows for governed preview tasks.
+  runtime: builtin
+  abi_version: 1
+  trust_tier: first_party
+  capabilities_provided: []
+  capabilities_required:
+    - workspace.task.manage
+    - workspace.file.read
+    - workspace.file.write
+    - workspace.command.exec
+  recipe_ids:
+    - recipe.tabular_analysis
+  supported_channel_providers: []
+  default_enabled: false
+  required_secret_classes: []
+  network_mode_hint: none
+  dependencies: []
+skill_names:
+  - excel-analysis
+  - tabular-labeling
+recommended_capability_bundles:
+  - bundle.excel_analysis
+evolution_allowed: false

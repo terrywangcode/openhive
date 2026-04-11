@@ -541,7 +541,137 @@ def test_get_dev_task_persists_preview_artifact_lineage_for_recipe_tasks(tmp_pat
     ]
     manifest_payload = layout.manifest_file.read_text(encoding="utf-8")
     assert "web-dashboard-preview.html" in manifest_payload
-    assert "\"lineage\"" in manifest_payload
+    assert '"lineage"' in manifest_payload
+
+
+def test_get_dev_task_persists_excel_analysis_preview_lineage(tmp_path: Path):
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    (workspace / "workspace").mkdir()
+    (workspace / "workspace" / "input.csv").write_text(
+        "account,segment,value\nA,retail,12\nB,enterprise,19\n",
+        encoding="utf-8",
+    )
+    task = _task_row(
+        status="running",
+        task_type="analysis",
+        recipe_id="recipe.tabular_analysis",
+        execution_profile_id="profile.tabular_transform",
+        workspace_path=str(workspace),
+        target_paths=["workspace/input.csv"],
+        prompt="Analyze the workbook, label each segment, and produce a preview artifact.",
+        acceptance_criteria=[
+            "Classify the uploaded rows into useful labels",
+            "Produce a readable analysis artifact",
+        ],
+    )
+    layout = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks").prepare(
+        MagicMock(
+            task_id="task_1",
+            project_id="proj_1",
+            requested_by="pm_user",
+            requested_via_agent_id="keeper:proj_1",
+            backend="codex",
+            task_type="analysis",
+            network_mode="disabled",
+            workspace_path=str(workspace),
+            recipe_id="recipe.tabular_analysis",
+            execution_profile_id="profile.tabular_transform",
+            target_paths=["workspace/input.csv"],
+            prompt="Analyze the workbook, label each segment, and produce a preview artifact.",
+            acceptance_criteria=[
+                "Classify the uploaded rows into useful labels",
+                "Produce a readable analysis artifact",
+            ],
+        )
+    )
+    completed_event = _event_row(id=3, event_type="awaiting_approval", payload={"status": "awaiting_approval"})
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock()
+    task_runtime.poll_task = AsyncMock(
+        return_value=BackendStatus(task_id="task_1", backend="codex", state="completed", summary="Done")
+    )
+    task_runtime.collect_artifacts = AsyncMock(
+        return_value=[
+            BackendArtifact(
+                task_id="task_1",
+                kind="summary",
+                path=str(layout.artifacts / "summary.txt"),
+                summary="Rows labeled and summarized.",
+                metadata={"backend": "codex", "state": "completed"},
+            )
+        ]
+    )
+
+    with (
+        patch("hive.container.sandbox_api._task_layout_for_task", return_value=layout),
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(return_value=completed_event)),
+        patch(
+            "hive.container.sandbox_api.list_effective_extension_assignments",
+            AsyncMock(
+                return_value=[
+                    ExtensionAssignmentRecord(
+                        project_id="proj_1",
+                        extension_id="bundle.excel.analysis",
+                        version="0.9.0",
+                        assignment_type="project",
+                        agent_id=None,
+                        enabled=True,
+                        assigned_by="admin",
+                        assigned_at=datetime(2026, 4, 2, 9, 30, 0),
+                    )
+                ]
+            ),
+        ),
+        patch(
+            "hive.container.sandbox_api.list_effective_capability_bundle_assignments",
+            AsyncMock(
+                return_value=[
+                    CapabilityBundleAssignmentRecord(
+                        project_id="proj_1",
+                        bundle_id="bundle.excel_analysis",
+                        assignment_type="project",
+                        agent_id=None,
+                        assigned_by="admin",
+                        assigned_at=datetime(2026, 4, 2, 9, 20, 0),
+                    )
+                ]
+            ),
+        ),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get("/dev-tasks/task_1", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    preview_artifact = next(
+        item for item in body["patch_manifest"]["artifacts"] if item["metadata"].get("preview") is True
+    )
+    assert preview_artifact["path"].endswith("tabular-analysis-preview.md")
+    assert preview_artifact["metadata"]["lineage"]["recipe"]["recipe_id"] == "recipe.tabular_analysis"
+    assert preview_artifact["metadata"]["lineage"]["extensions"] == [
+        {
+            "extension_id": "bundle.excel.analysis",
+            "version": "0.9.0",
+            "assignment_type": "project",
+            "agent_id": None,
+            "enabled": True,
+        }
+    ]
+    assert preview_artifact["metadata"]["lineage"]["capability_bundles"] == [
+        {
+            "bundle_id": "bundle.excel_analysis",
+            "assignment_type": "project",
+            "agent_id": None,
+        }
+    ]
+    preview_content = Path(preview_artifact["path"]).read_text(encoding="utf-8")
+    assert "workspace/input.csv" in preview_content
+    assert "readable analysis artifact" in preview_content
 
 
 def test_post_dev_task_handles_backend_start_failure_cleanly():
@@ -846,14 +976,14 @@ def test_stream_dev_task_runtime_events_emits_sse_chunks():
     task_runtime.read_artifact = AsyncMock(return_value=b"")
     task_runtime.list_runtime_events = AsyncMock(
         side_effect=[
-                [
-                    RuntimeEvent(
-                        sequence_no=10,
-                        event_kind="lifecycle",
-                        created_at=datetime(2026, 4, 2, 10, 0, 1),
-                        payload={"status": "running", "backend": "codex"},
-                    )
-                ],
+            [
+                RuntimeEvent(
+                    sequence_no=10,
+                    event_kind="lifecycle",
+                    created_at=datetime(2026, 4, 2, 10, 0, 1),
+                    payload={"status": "running", "backend": "codex"},
+                )
+            ],
             [
                 RuntimeEvent(
                     sequence_no=1001,

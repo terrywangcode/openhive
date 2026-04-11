@@ -14,6 +14,7 @@ from hive.extensions import (
     LocalExtensionCatalogService,
     MarketplaceSourceRecord,
     MarketplaceSourceType,
+    build_default_marketplace_sources,
 )
 
 
@@ -231,3 +232,18 @@ def test_list_installed_extensions_returns_sorted_records() -> None:
     )
 
     assert [item.extension_id for item in records] == ["plugin.alpha", "plugin.beta"]
+
+
+def test_repo_builtin_catalog_includes_excel_bundle_and_blueprint() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    workspace = repo_root / "projects"
+
+    result = LocalExtensionCatalogService().list_catalog_entries(build_default_marketplace_sources(workspace))
+
+    ids = {item.extension_id for item in result.items}
+    assert "skill_pack.excel.analysis" in ids
+    assert "bundle.excel.analysis" in ids
+    assert "blueprint.excel.analysis" in ids
+    bundle = next(item for item in result.items if item.extension_id == "bundle.excel.analysis")
+    assert bundle.source_id == "builtin"
+    assert bundle.docs_url is not None

@@ -67,14 +67,15 @@ def _build_app(
     if authenticated:
         app.dependency_overrides[get_current_user] = lambda: {"user_id": user_id, "role": user_role}
     else:
+
         async def _reject() -> dict:
             raise HTTPException(status_code=401, detail="Not authenticated")
 
         app.dependency_overrides[get_current_user] = _reject
 
     app.dependency_overrides[get_db_session] = _async_gen(session)
-    app.dependency_overrides[get_extension_marketplace_service] = (
-        lambda: marketplace_service or _FakeMarketplaceService()
+    app.dependency_overrides[get_extension_marketplace_service] = lambda: (
+        marketplace_service or _FakeMarketplaceService()
     )
     return app, session
 
@@ -111,15 +112,37 @@ def test_list_capability_bundles_returns_builtin_specs() -> None:
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["total"] >= 3
+    assert payload["total"] >= 4
+    assert any(item["bundle_id"] == "bundle.excel_analysis" for item in payload["items"])
     assert any(item["bundle_id"] == "bundle.trend_monitor" for item in payload["items"])
+
+
+def test_assign_excel_capability_bundle_requires_enabled_excel_extension() -> None:
+    app, session = _build_app(
+        marketplace_service=_FakeMarketplaceService([_installed_extension("bundle.excel.analysis", enabled=True)])
+    )
+    session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
+    session.execute.return_value = _scalar_result(None)
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/capabilities/bundles/assign",
+        json={
+            "project_id": "proj-001",
+            "bundle_id": "bundle.excel_analysis",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["bundle_id"] == "bundle.excel_analysis"
+    assert "workspace.task.manage" in payload["capability_ids"]
 
 
 def test_assign_capability_bundle_to_project() -> None:
     app, session = _build_app(
-        marketplace_service=_FakeMarketplaceService(
-            [_installed_extension("bundle.trend.monitor", enabled=True)]
-        )
+        marketplace_service=_FakeMarketplaceService([_installed_extension("bundle.trend.monitor", enabled=True)])
     )
     session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
     session.execute.return_value = _scalar_result(None)
@@ -147,9 +170,7 @@ def test_assign_capability_bundle_to_project() -> None:
 
 def test_assign_capability_bundle_to_agent() -> None:
     app, session = _build_app(
-        marketplace_service=_FakeMarketplaceService(
-            [_installed_extension("skill_pack.prompt.eval", enabled=True)]
-        )
+        marketplace_service=_FakeMarketplaceService([_installed_extension("skill_pack.prompt.eval", enabled=True)])
     )
 
     def _get(model, row_id):
@@ -182,10 +203,8 @@ def test_assign_capability_bundle_to_agent() -> None:
 
 def test_assign_capability_bundle_rejects_pm_without_project_access() -> None:
     app, session = _build_app(user_role="pm", user_id="ou_other")
-    session.get.side_effect = (
-        lambda model, row_id: _build_project(pm_user_id="ou_owner")
-        if row_id == "proj-001"
-        else None
+    session.get.side_effect = lambda model, row_id: (
+        _build_project(pm_user_id="ou_owner") if row_id == "proj-001" else None
     )
 
     client = TestClient(app)

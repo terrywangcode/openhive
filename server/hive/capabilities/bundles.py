@@ -84,6 +84,22 @@ class CapabilityBundleRegistry:
 
 BUILTIN_CAPABILITY_BUNDLES: tuple[CapabilityBundleSpec, ...] = (
     CapabilityBundleSpec(
+        bundle_id="bundle.excel_analysis",
+        display_name="Excel Analysis",
+        description=(
+            "Run governed spreadsheet analysis tasks that inspect tabular "
+            "inputs and produce preview artifacts."
+        ),
+        capability_ids=(
+            "core.data.query",
+            "workspace.command.exec",
+            "workspace.file.read",
+            "workspace.file.write",
+            "workspace.task.manage",
+        ),
+        suggested_extension_ids=("bundle.excel.analysis", "skill_pack.excel.analysis"),
+    ),
+    CapabilityBundleSpec(
         bundle_id="bundle.platform.operations",
         display_name="Platform Operations",
         description="Read platform health and take bounded remediation actions during operator sweeps.",
