@@ -207,7 +207,7 @@ class InboundMessage(BaseModel):
     def conversation_source(self) -> str:
         """Provider-aware session source label used by transcript storage."""
         if self.provider == "web_local":
-            return "web"
+            return "web_group" if self.conversation_kind == ConversationKind.GROUP else "web_direct"
         suffix = "private" if self.is_private else "group"
         return f"{self.provider}_{suffix}"
 

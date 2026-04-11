@@ -128,6 +128,8 @@ export default function ProjectSessionsPage() {
               <option value="">All sources</option>
               <option value="feishu_private">Feishu DM</option>
               <option value="feishu_group">Feishu Group</option>
+              <option value="web_direct">Local Chat DM</option>
+              <option value="web_group">Local Chat Room</option>
               <option value="web">Web</option>
             </select>
           </label>
@@ -207,11 +209,15 @@ function SessionSourceBadge({ source }: { source: string }) {
   const styles: Record<string, string> = {
     feishu_private: "bg-blue-100 text-blue-800",
     feishu_group: "bg-emerald-100 text-emerald-800",
+    web_direct: "bg-slate-200 text-slate-800",
+    web_group: "bg-stone-200 text-stone-800",
     web: "bg-slate-200 text-slate-800",
   };
   const labels: Record<string, string> = {
     feishu_private: "DM",
     feishu_group: "Group",
+    web_direct: "Local DM",
+    web_group: "Room",
     web: "Web",
   };
   return (

@@ -34,6 +34,7 @@ export default function SessionDetailPage() {
   }, [session]);
 
   const effectiveRunId = selectedRunId ?? runIds[0] ?? null;
+  const isWebDirectSession = session?.source === "web" || session?.source === "web_direct";
 
   const { data: run } = useQuery({
     queryKey: ["project-run", projectId, effectiveRunId],
@@ -49,7 +50,7 @@ export default function SessionDetailPage() {
       if (session.agent_role !== "keeper") {
         throw new Error("Only Keeper sessions can be continued from the dashboard.");
       }
-      if (session.source === "web") {
+      if (session.source === "web" || session.source === "web_direct") {
         return projectsApi.postSessionMessage(projectId, sessionId, { content_text: contentText });
       }
       return projectsApi.createKeeperSession(projectId, { content_text: contentText });
@@ -104,10 +105,10 @@ export default function SessionDetailPage() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold text-gray-900">
-                  {session.source === "web" ? "Continue this session" : "Fork into a web session"}
+                  {isWebDirectSession ? "Continue this session" : "Fork into a web session"}
                 </h2>
                 <p className="mt-1 text-sm text-gray-500">
-                  {session.source === "web"
+                  {isWebDirectSession
                     ? "Send another message to Keeper and keep the transcript in this session."
                     : "This transcript came from Feishu. Sending here will start a parallel dashboard-native Keeper chat."}
                 </p>
@@ -141,7 +142,7 @@ export default function SessionDetailPage() {
                 >
                   {sendMessage.isPending
                     ? "Sending…"
-                    : session.source === "web"
+                    : isWebDirectSession
                       ? "Send"
                       : "Start web chat"}
                 </button>

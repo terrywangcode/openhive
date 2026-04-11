@@ -556,3 +556,17 @@ def test_get_session_policy_for_telegram_group():
 
     assert policy.max_messages == 80
     assert policy.inactivity_timeout == timedelta(minutes=45)
+
+
+def test_get_session_policy_for_web_direct():
+    policy = get_session_policy("web_direct")
+
+    assert policy.max_messages == 120
+    assert policy.inactivity_timeout == timedelta(hours=4)
+
+
+def test_get_session_policy_for_web_group():
+    policy = get_session_policy("web_group")
+
+    assert policy.max_messages == 80
+    assert policy.inactivity_timeout == timedelta(minutes=45)

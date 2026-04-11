@@ -2,10 +2,10 @@
 
 This document defines the provider-neutral channel model for OpenHive.
 
-OpenHive is currently Feishu-first in implementation, but the platform should
-evolve toward a shared channel abstraction that supports multiple providers
-through adapters rather than by embedding provider-specific logic in the core
-runtime.
+OpenHive currently uses Feishu as the baseline messaging implementation, but
+the platform should evolve toward a shared channel abstraction that supports
+multiple providers through adapters rather than by embedding provider-specific
+logic in the core runtime.
 
 ## Related Docs
 
@@ -17,6 +17,7 @@ runtime.
 - `docs/onboarding-flow.md`
 - `docs/platform-identity-model.md`
 - `docs/EXTENSIONS.md`
+- `docs/WEB-CHANNEL.md`
 
 ## Goals
 
@@ -56,6 +57,7 @@ interaction system.
 Examples:
 
 - Feishu
+- Web / Local Chat
 - DingTalk
 - Telegram
 - Discord
@@ -222,6 +224,22 @@ Likely candidates:
 OpenHive should not require all providers to support every rich interaction
 feature before they can be integrated.
 
+## First-Party Web Channel
+
+OpenHive should also support a first-party web channel for local operation and
+public onboarding.
+
+That provider should:
+
+- behave like a real channel provider rather than a dashboard-only shortcut
+- support direct Keeper chat and group-style Scout collaboration
+- require no external IM credentials
+- make the zero-dependency public preview path concrete
+- split normalized transcript sources into `web_direct` and `web_group` while
+  treating legacy `web` rows as compatibility aliases during migration
+
+See `docs/WEB-CHANNEL.md` for the specific Local Chat design.
+
 ## Shared Feature Surface Vs Optional Enhancements
 
 The core channel contract should cover the shared feature surface:
@@ -266,7 +284,7 @@ Important distinctions:
 - Keeper pairing is not the same as account admission
 
 See `docs/platform-identity-model.md` for identity semantics and
-`docs/onboarding-flow.md` for the current Feishu-first user journey.
+`docs/onboarding-flow.md` for the current baseline Feishu user journey.
 
 ## Recommended Migration Strategy
 
@@ -326,11 +344,13 @@ details before they can operate the system.
 
 For the current `0.x` phase:
 
-- treat Feishu as the baseline provider
+- treat Feishu as the baseline external provider
 - define the provider-neutral contract now
+- define a first-party `web_local` provider for zero-dependency onboarding and
+  local evaluation
 - migrate Feishu to the contract before adding too much more provider-specific
   logic
-- add one additional provider as a proof of concept before `1.0`
+- add one additional external provider as a proof of concept before `1.0`
 
 ## Non-Goals
 

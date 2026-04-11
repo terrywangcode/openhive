@@ -53,6 +53,28 @@ def test_inbound_message_builds_provider_specific_group_source() -> None:
     assert message.conversation_source == "telegram_group"
 
 
+def test_inbound_message_uses_explicit_web_local_source_values() -> None:
+    direct_message = InboundMessage(
+        provider="web_local",
+        conversation_kind=ConversationKind.DIRECT,
+        conversation_id="webdm:1",
+        message_id="msg_direct",
+        sender_id="pm_1",
+        text="hello",
+    )
+    group_message = InboundMessage(
+        provider="web_local",
+        conversation_kind=ConversationKind.GROUP,
+        conversation_id="webgrp:1",
+        message_id="msg_group",
+        sender_id="user_1",
+        text="hello room",
+    )
+
+    assert direct_message.conversation_source == "web_direct"
+    assert group_message.conversation_source == "web_group"
+
+
 def test_inbound_message_coerces_legacy_gateway_message() -> None:
     legacy_message = FeishuMessage(
         message_id="om_legacy",

@@ -1269,7 +1269,7 @@
           "projects"
         ],
         "summary": "Post Project Session Message",
-        "description": "Append a dashboard-authored message to an existing Keeper web session.",
+        "description": "Append a dashboard-authored message to an existing Keeper web-direct session.",
         "operationId": "post_project_session_message_api_projects__project_id__sessions__session_id__messages_post",
         "parameters": [
           {
@@ -5626,7 +5626,9 @@
             "enum": [
               "feishu_private",
               "feishu_group",
-              "web"
+              "web",
+              "web_direct",
+              "web_group"
             ],
             "title": "Source"
           },
@@ -5752,7 +5754,9 @@
             "enum": [
               "feishu_private",
               "feishu_group",
-              "web"
+              "web",
+              "web_direct",
+              "web_group"
             ],
             "title": "Source"
           },

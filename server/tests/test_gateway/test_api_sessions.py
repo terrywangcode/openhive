@@ -271,6 +271,46 @@ def test_post_project_session_message_appends_to_existing_web_session():
     keeper.run.assert_awaited_once_with("Please continue", sender="pm_user", session_id="sess_1")
 
 
+def test_post_project_session_message_accepts_web_direct_session():
+    db = AsyncMock()
+    db.execute.return_value = _scalar_result([_project(pm_user_id="pm_user")])
+    pool = MagicMock()
+    keeper = MagicMock()
+    keeper.run = AsyncMock(return_value="follow-up reply")
+    pool.get_or_create = AsyncMock(return_value=keeper)
+
+    web_session = _session_row()
+    web_session.source = "web_direct"
+
+    assistant_message = _message_row()
+    assistant_message.id = "msg_2"
+    assistant_message.role = "assistant"
+    assistant_message.sender_id = None
+    assistant_message.sender_name = "Keeper"
+    assistant_message.content_text = "follow-up reply"
+    assistant_message.message_source_id = None
+
+    with (
+        patch("hive.gateway.api.projects.get_conversation_session", AsyncMock(return_value=web_session)),
+        patch("hive.gateway.api.projects.load_project_config", return_value={}),
+        patch("hive.gateway.api.projects.build_keeper_config", return_value=MagicMock(agent_id="keeper:proj1")),
+        patch("hive.gateway.api.projects.append_conversation_message", AsyncMock()),
+        patch(
+            "hive.gateway.api.projects.list_conversation_messages",
+            AsyncMock(return_value=[_message_row(), assistant_message]),
+        ),
+        patch("hive.gateway.api.projects.map_run_ids_for_trace_ids", AsyncMock(return_value={})),
+    ):
+        client = _client(db, {"user_id": "pm_user", "role": "pm"}, pool=pool)
+        resp = client.post(
+            "/api/projects/proj1/sessions/sess_1/messages",
+            json={"content_text": "Please continue"},
+        )
+
+    assert resp.status_code == 200
+    keeper.run.assert_awaited_once_with("Please continue", sender="pm_user", session_id="sess_1")
+
+
 def test_post_project_session_message_rejects_non_web_session():
     db = AsyncMock()
     db.execute.return_value = _scalar_result([_project(pm_user_id="pm_user")])
@@ -286,7 +326,7 @@ def test_post_project_session_message_rejects_non_web_session():
         )
 
     assert resp.status_code == 400
-    assert resp.json()["detail"] == "Only web sessions can be continued from the dashboard"
+    assert resp.json()["detail"] == "Only web direct sessions can be continued from the dashboard"
 
 
 def test_list_project_runs_returns_rows():

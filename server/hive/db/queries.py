@@ -544,7 +544,7 @@ def get_session_policy(source: str) -> SessionPolicy:
     """Return the rotation policy for a conversation source."""
     if source.endswith("_group"):
         return SessionPolicy(inactivity_timeout=timedelta(minutes=45), max_messages=80)
-    if source == "web":
+    if source in {"web", "web_direct"}:
         return SessionPolicy(inactivity_timeout=timedelta(hours=4), max_messages=120)
     return SessionPolicy(inactivity_timeout=timedelta(hours=4), max_messages=120)
 

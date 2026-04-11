@@ -1330,15 +1330,18 @@ async def post_project_session_message(
     pool=Depends(get_pool),
     workspace: Path = Depends(get_workspace),
 ):
-    """Append a dashboard-authored message to an existing Keeper web session."""
+    """Append a dashboard-authored message to an existing Keeper web-direct session."""
     await _get_project_for_user(project_id, current_user, session)
     conversation = await get_conversation_session(session, project_id=project_id, session_id=session_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail="Session not found")
     if conversation.agent_role != "keeper":
         raise HTTPException(status_code=400, detail="Only keeper sessions can be continued from the dashboard")
-    if conversation.source != "web":
-        raise HTTPException(status_code=400, detail="Only web sessions can be continued from the dashboard")
+    if conversation.source not in {"web", "web_direct"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Only web direct sessions can be continued from the dashboard",
+        )
     if conversation.status != "active":
         raise HTTPException(status_code=409, detail="This session is no longer active")
 
