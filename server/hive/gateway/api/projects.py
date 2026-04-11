@@ -7,6 +7,7 @@ All endpoints require authentication and enforce PM-level access control.
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -24,12 +25,16 @@ from packages.shared.api_types import (
     ConversationSessionDetail,
     ConversationSessionListItem,
     CreateChannelRequest,
+    CreateLocalChatRoomRequest,
     CreateProjectRequest,
     CreateScoutRequest,
     FeedbackRecord,
     KeeperPairingCodeInfo,
+    LocalChatRoomDetail,
+    LocalChatRoomSummary,
     MetricsData,
     MetricsDataPoint,
+    PostLocalChatRoomMessageRequest,
     PostSessionMessageRequest,
     ProjectDetail,
     ProjectSummary,
@@ -51,13 +56,15 @@ from packages.shared.api_types import (
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from hive.agent.config import build_keeper_config
+from hive.agent.config import build_keeper_config, build_scout_config
+from hive.agent.tools.scout_tools import send_message_fired
 from hive.channels.models import ConversationKind, InboundMessage
-from hive.config import load_project_config
+from hive.config import load_group_config, load_project_config
 from hive.db.models import (
     Agent,
     AgentChange,
     AgentMetric,
+    ConversationSession,
     FeedbackQueue,
     Group,
     Project,
@@ -158,6 +165,19 @@ class ProjectSkillPromotionInfo(BaseModel):
     evaluated_at: datetime
 
 
+class _BufferedLocalChatMessenger:
+    """Capture Local Chat room tool sends so they can be persisted in transcript order."""
+
+    def __init__(self, *, expected_group_id: str) -> None:
+        self.expected_group_id = expected_group_id
+        self.messages: list[str] = []
+
+    async def send_text(self, group_id: str, text: str) -> None:
+        if group_id != self.expected_group_id:
+            raise ValueError("send_message targeted the wrong Local Chat room.")
+        self.messages.append(text)
+
+
 def _extract_change_links(diff_content: str | None) -> tuple[str | None, str | None]:
     """Return related run_id / trace_id hints encoded in diff_content metadata."""
     if not diff_content:
@@ -177,6 +197,127 @@ def _extract_change_links(diff_content: str | None) -> tuple[str | None, str | N
 def _public_conversation_source(source: str) -> str:
     """Normalize legacy transcript source aliases for dashboard responses."""
     return "web_direct" if source == "web" else source
+
+
+def _utcnow_naive() -> datetime:
+    """Return a naive UTC timestamp matching the DB column conventions."""
+    return datetime.utcnow()
+
+
+async def _get_local_chat_room(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    room_id: str,
+) -> Group | None:
+    """Return one active web_local room by its stable room id."""
+    result = await session.execute(
+        select(Group).where(
+            Group.project_id == project_id,
+            Group.id == room_id,
+            Group.im_platform == "web_local",
+            Group.deleted_at.is_(None),
+        )
+    )
+    return result.scalars().first()
+
+
+async def _get_latest_local_chat_room_session(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    room_id: str,
+) -> ConversationSession | None:
+    """Return the newest transcript session for one Local Chat room."""
+    result = await session.execute(
+        select(ConversationSession)
+        .where(
+            ConversationSession.project_id == project_id,
+            ConversationSession.group_id == room_id,
+            ConversationSession.source == "web_group",
+        )
+        .order_by(ConversationSession.last_message_at.desc())
+        .limit(1)
+    )
+    return result.scalars().first()
+
+
+async def _build_local_chat_room_detail(
+    session: AsyncSession,
+    room: Group,
+    *,
+    conversation: ConversationSession | None = None,
+    scout_agent_id: str | None = None,
+) -> LocalChatRoomDetail:
+    """Return one Local Chat room with its latest transcript."""
+    if conversation is None:
+        conversation = await _get_latest_local_chat_room_session(
+            session,
+            project_id=room.project_id,
+            room_id=room.id,
+        )
+
+    resolved_agent_id = scout_agent_id
+    if resolved_agent_id is None:
+        agent_result = await session.execute(
+            select(Agent).where(
+                Agent.project_id == room.project_id,
+                Agent.role == "scout",
+                Agent.group_id == room.chat_id,
+                Agent.deleted_at.is_(None),
+            )
+        )
+        agent = agent_result.scalars().first()
+        resolved_agent_id = agent.id if agent is not None else f"scout:{room.project_id}:{room.id}"
+
+    created_at = room.created_at or _utcnow_naive()
+    if conversation is None:
+        return LocalChatRoomDetail(
+            room_id=room.id,
+            project_id=room.project_id,
+            room_name=room.name or "Local Chat Room",
+            scout_agent_id=resolved_agent_id,
+            transcript_session_id=None,
+            message_count=0,
+            last_trace_id=None,
+            last_message_at=None,
+            created_at=created_at,
+            messages=[],
+        )
+
+    session_detail = await _build_conversation_session_detail(session, conversation)
+    return LocalChatRoomDetail(
+        room_id=room.id,
+        project_id=room.project_id,
+        room_name=room.name or "Local Chat Room",
+        scout_agent_id=resolved_agent_id,
+        transcript_session_id=session_detail.session_id,
+        message_count=session_detail.message_count,
+        last_trace_id=session_detail.last_trace_id,
+        last_message_at=session_detail.last_message_at,
+        created_at=created_at,
+        messages=session_detail.messages,
+    )
+
+
+async def _build_local_chat_room_summary(
+    session: AsyncSession,
+    room: Group,
+) -> LocalChatRoomSummary:
+    """Return one Local Chat room summary without expanding the whole transcript body."""
+    detail = await _build_local_chat_room_detail(session, room)
+    return LocalChatRoomSummary(
+        room_id=detail.room_id,
+        project_id=detail.project_id,
+        room_name=detail.room_name,
+        scout_agent_id=detail.scout_agent_id,
+        source=detail.source,
+        transcript_session_id=detail.transcript_session_id,
+        message_count=detail.message_count,
+        last_trace_id=detail.last_trace_id,
+        last_message_at=detail.last_message_at,
+        created_at=detail.created_at,
+    )
 
 
 # Dependency injection placeholders (overridden by app.py via dependency_overrides)
@@ -1398,6 +1539,195 @@ async def post_project_session_message(
     return await _build_conversation_session_detail(session, conversation)
 
 
+@router.get("/{project_id}/local-chat/rooms", response_model=list[LocalChatRoomSummary])
+async def list_local_chat_rooms(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return Local Chat Scout rooms for one project."""
+    await _get_project_for_user(project_id, current_user, session)
+    result = await session.execute(
+        select(Group)
+        .where(
+            Group.project_id == project_id,
+            Group.im_platform == "web_local",
+            Group.deleted_at.is_(None),
+        )
+        .order_by(Group.created_at.desc())
+    )
+    rooms = result.scalars().all()
+    return [await _build_local_chat_room_summary(session, room) for room in rooms]
+
+
+@router.post("/{project_id}/local-chat/rooms", response_model=LocalChatRoomDetail, status_code=201)
+async def create_local_chat_room(
+    project_id: str,
+    request: CreateLocalChatRoomRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Create one Local Chat Scout room backed by the shared groups model."""
+    import yaml
+
+    await _get_project_for_user(project_id, current_user, session)
+
+    room_name = request.room_name.strip()
+    if not room_name:
+        raise HTTPException(status_code=400, detail="Room name cannot be empty")
+
+    room_id = uuid.uuid4().hex
+    room_chat_id = f"webgrp:{room_id}"
+    config_path = f"projects/{project_id}/groups/{room_chat_id}/config.yaml"
+    scout_agent_id = f"scout:{project_id}:{room_id}"
+
+    room = Group(
+        id=room_id,
+        project_id=project_id,
+        chat_id=room_chat_id,
+        channel_id=None,
+        name=room_name,
+        group_type="internal",
+        im_platform="web_local",
+        config_path=config_path,
+    )
+    session.add(room)
+    session.add(
+        Agent(
+            id=scout_agent_id,
+            project_id=project_id,
+            role="scout",
+            group_id=room_chat_id,
+            config_path=config_path,
+            status="active",
+        )
+    )
+    await session.commit()
+
+    group_dir = workspace / project_id / "groups" / room_chat_id
+    group_dir.mkdir(parents=True, exist_ok=True)
+    group_config = {
+        "group": {
+            "id": room_id,
+            "name": room_name,
+            "type": "local_room",
+            "provider": "web_local",
+        },
+        "scout": {
+            "role": request.role_description
+            or "You are a collaborative Scout helping the Local Chat room participants.",
+        },
+        "installed_skills": [],
+    }
+    (group_dir / "config.yaml").write_text(
+        yaml.dump(group_config, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    (group_dir / "MEMORY.md").write_text(
+        f"# {room_name}\n\n> Local Chat room created, no memories yet.\n",
+        encoding="utf-8",
+    )
+
+    logger.info("projects.local_chat_room_created", project_id=project_id, room_id=room_id, room_chat_id=room_chat_id)
+    return await _build_local_chat_room_detail(
+        session,
+        room,
+        scout_agent_id=scout_agent_id,
+    )
+
+
+@router.get("/{project_id}/local-chat/rooms/{room_id}", response_model=LocalChatRoomDetail)
+async def get_local_chat_room(
+    project_id: str,
+    room_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return one Local Chat Scout room with its latest transcript."""
+    await _get_project_for_user(project_id, current_user, session)
+    room = await _get_local_chat_room(session, project_id=project_id, room_id=room_id)
+    if room is None:
+        raise HTTPException(status_code=404, detail="Local Chat room not found")
+    return await _build_local_chat_room_detail(session, room)
+
+
+@router.post("/{project_id}/local-chat/rooms/{room_id}/messages", response_model=LocalChatRoomDetail)
+async def post_local_chat_room_message(
+    project_id: str,
+    room_id: str,
+    request: PostLocalChatRoomMessageRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    pool=Depends(get_pool),
+    workspace: Path = Depends(get_workspace),
+):
+    """Append one explicit-actor message to a Local Chat Scout room and run Scout."""
+    await _get_project_for_user(project_id, current_user, session)
+    room = await _get_local_chat_room(session, project_id=project_id, room_id=room_id)
+    if room is None:
+        raise HTTPException(status_code=404, detail="Local Chat room not found")
+
+    content_text = request.content_text.strip()
+    sender_id = request.sender_id.strip()
+    sender_name = request.sender_name.strip()
+    if not content_text:
+        raise HTTPException(status_code=400, detail="Message content cannot be empty")
+    if not sender_id or not sender_name:
+        raise HTTPException(status_code=400, detail="Local Chat room messages require sender_id and sender_name")
+
+    project_config = load_project_config(project_id, workspace=workspace)
+    group_config = load_group_config(project_id, room.chat_id, workspace=workspace)
+    config = build_scout_config(
+        project_id,
+        room.chat_id,
+        group_config,
+        group_uuid=room.id,
+        project_config=project_config,
+    )
+    scout = await pool.get_or_create(config)
+
+    conversation = await choose_conversation_session(
+        session,
+        project_id=project_id,
+        agent_id=config.agent_id,
+        agent_role="scout",
+        source="web_group",
+        counterparty_id=None,
+        counterparty_name=room.name,
+        group_id=room.id,
+        manual_reset=False,
+    )
+    await append_conversation_message(
+        session,
+        conversation=conversation,
+        project_id=project_id,
+        agent_id=config.agent_id,
+        trace_id=get_trace_id(),
+        role="user",
+        content_text=content_text,
+        sender_id=sender_id,
+        sender_name=sender_name,
+        message_source_id=None,
+    )
+    await _run_scout_local_room_turn(
+        session=session,
+        scout=scout,
+        room=room,
+        conversation=conversation,
+        project_id=project_id,
+        agent_id=config.agent_id,
+        content_text=content_text,
+        sender_name=sender_name,
+    )
+    return await _build_local_chat_room_detail(
+        session,
+        room,
+        conversation=conversation,
+        scout_agent_id=config.agent_id,
+    )
+
+
 async def _build_conversation_session_detail(
     session: AsyncSession,
     conversation,
@@ -1446,6 +1776,119 @@ async def _build_conversation_session_detail(
             for msg in messages
         ],
     )
+
+
+async def _run_scout_local_room_turn(
+    *,
+    session: AsyncSession,
+    scout,
+    room: Group,
+    conversation,
+    project_id: str,
+    agent_id: str,
+    content_text: str,
+    sender_name: str,
+) -> None:
+    """Execute one Local Chat Scout room turn and persist visible outbound messages."""
+    buffered_messenger = _BufferedLocalChatMessenger(expected_group_id=room.chat_id)
+    send_tool = None
+    previous_client = None
+    if scout.tools and "send_message" in scout.tools._tools:
+        send_tool = scout.tools._tools["send_message"]
+        previous_client = getattr(send_tool, "_feishu", None)
+        send_tool._feishu = buffered_messenger
+
+    send_flag_token = send_message_fired.set(False)
+    error_reply: str | None = None
+    reply = ""
+    try:
+        reply = await scout.run(content_text, sender=sender_name, session_id=conversation.id)
+    except Exception as exc:
+        logger.error(
+            "projects.local_chat_room_turn_failed",
+            project_id=project_id,
+            room_id=room.id,
+            session_id=conversation.id,
+            error=str(exc),
+        )
+        error_reply = (
+            "An error occurred while processing this Local Chat room message. "
+            "Please try again later."
+        )
+    finally:
+        send_message_fired.reset(send_flag_token)
+        if send_tool is not None:
+            send_tool._feishu = previous_client
+
+    await bind_trace_llm_usage_to_session(
+        session,
+        project_id=project_id,
+        trace_id=get_trace_id(),
+        session_id=conversation.id,
+    )
+
+    for buffered_text in buffered_messenger.messages:
+        await append_conversation_message(
+            session,
+            conversation=conversation,
+            project_id=project_id,
+            agent_id=agent_id,
+            trace_id=get_trace_id(),
+            role="assistant",
+            content_text=buffered_text,
+            sender_id=None,
+            sender_name="Scout",
+            message_source_id=None,
+        )
+
+    if error_reply is not None:
+        await append_conversation_message(
+            session,
+            conversation=conversation,
+            project_id=project_id,
+            agent_id=agent_id,
+            trace_id=get_trace_id(),
+            role="assistant",
+            content_text=error_reply,
+            sender_id=None,
+            sender_name="Scout",
+            message_source_id=None,
+        )
+        await session.commit()
+        return
+
+    if reply and not buffered_messenger.messages:
+        await append_conversation_message(
+            session,
+            conversation=conversation,
+            project_id=project_id,
+            agent_id=agent_id,
+            trace_id=get_trace_id(),
+            role="assistant",
+            content_text=reply,
+            sender_id=None,
+            sender_name="Scout",
+            message_source_id=None,
+        )
+    elif not reply and not buffered_messenger.messages:
+        fallback = (
+            "Sorry, I couldn't process that request. My capabilities include: answering questions, "
+            "querying data, and recording feedback. If needed, please contact the Keeper."
+        )
+        await append_conversation_message(
+            session,
+            conversation=conversation,
+            project_id=project_id,
+            agent_id=agent_id,
+            trace_id=get_trace_id(),
+            role="assistant",
+            content_text=fallback,
+            sender_id=None,
+            sender_name="Scout",
+            message_source_id=None,
+        )
+
+    await session.commit()
 
 
 async def _run_keeper_dashboard_turn(

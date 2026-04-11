@@ -225,6 +225,11 @@ export interface CreateInviteCodeRequest {
   expires_in_hours?: number;
 }
 
+export interface CreateLocalChatRoomRequest {
+  room_name: string;
+  role_description?: string | null;
+}
+
 export interface CreateProjectRequest {
   project_name: string;
   keywords?: string[];
@@ -498,6 +503,33 @@ export interface ListMarketplaceSourcesResponse {
   items?: MarketplaceSourceRecord[];
 }
 
+export interface LocalChatRoomDetail {
+  room_id: string;
+  project_id: string;
+  room_name: string;
+  scout_agent_id: string;
+  source?: "web_group";
+  transcript_session_id?: string | null;
+  message_count?: number;
+  last_trace_id?: string | null;
+  last_message_at?: string | null;
+  created_at: string;
+  messages?: ConversationMessageItem[];
+}
+
+export interface LocalChatRoomSummary {
+  room_id: string;
+  project_id: string;
+  room_name: string;
+  scout_agent_id: string;
+  source?: "web_group";
+  transcript_session_id?: string | null;
+  message_count?: number;
+  last_trace_id?: string | null;
+  last_message_at?: string | null;
+  created_at: string;
+}
+
 export interface LoginRequest {
   username: string;
   password: string;
@@ -532,6 +564,12 @@ export interface PlatformHealth {
   status: "ok" | "degraded";
   db: "healthy" | "unreachable";
   agents: AgentPoolHealth;
+}
+
+export interface PostLocalChatRoomMessageRequest {
+  sender_id: string;
+  sender_name: string;
+  content_text: string;
 }
 
 export interface PostSessionMessageRequest {

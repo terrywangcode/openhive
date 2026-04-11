@@ -476,6 +476,42 @@ class ConversationSessionDetail(ConversationSessionListItem):
     messages: list[ConversationMessageItem]
 
 
+class LocalChatRoomSummary(BaseModel):
+    """Summary row for one Local Chat Scout room."""
+
+    room_id: str
+    project_id: str
+    room_name: str
+    scout_agent_id: str
+    source: Literal["web_group"] = "web_group"
+    transcript_session_id: str | None = None
+    message_count: int = 0
+    last_trace_id: str | None = None
+    last_message_at: datetime | None = None
+    created_at: datetime
+
+
+class LocalChatRoomDetail(LocalChatRoomSummary):
+    """Full Local Chat Scout room transcript."""
+
+    messages: list[ConversationMessageItem] = Field(default_factory=list)
+
+
+class CreateLocalChatRoomRequest(BaseModel):
+    """Create one Local Chat Scout room."""
+
+    room_name: str = Field(min_length=1, max_length=128)
+    role_description: str | None = Field(default=None, min_length=1, max_length=4000)
+
+
+class PostLocalChatRoomMessageRequest(BaseModel):
+    """Post one explicit-actor message into a Local Chat Scout room."""
+
+    sender_id: str = Field(min_length=1, max_length=160)
+    sender_name: str = Field(min_length=1, max_length=160)
+    content_text: str = Field(min_length=1, max_length=20000)
+
+
 class PostSessionMessageRequest(BaseModel):
     """Post one user-authored message from the dashboard into a Keeper session."""
 

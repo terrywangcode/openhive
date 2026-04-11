@@ -22,6 +22,7 @@ import type {
   ChannelInfo,
   ConversationSessionDetail,
   ConversationSessionListItem,
+  CreateLocalChatRoomRequest,
   BindExistingAccountRequest,
   BindExistingAccountResponse,
   CreateChannelRequest,
@@ -39,9 +40,12 @@ import type {
   FeedbackRecord,
   InviteCodeInfo,
   KeeperPairingCodeInfo,
+  LocalChatRoomDetail,
+  LocalChatRoomSummary,
   LoginRequest,
   MetricsData,
   PlatformHealth,
+  PostLocalChatRoomMessageRequest,
   PostSessionMessageRequest,
   ProjectExtensionAssignment,
   ProjectDetail,
@@ -477,6 +481,34 @@ export const projectsApi = {
     data: PostSessionMessageRequest,
   ): Promise<ConversationSessionDetail> =>
     request(`/api/projects/${id}/sessions/${sessionId}/messages`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  createLocalChatRoom: (
+    id: string,
+    data: CreateLocalChatRoomRequest,
+  ): Promise<LocalChatRoomDetail> =>
+    request(`/api/projects/${id}/local-chat/rooms`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  listLocalChatRooms: (id: string): Promise<LocalChatRoomSummary[]> =>
+    request(`/api/projects/${id}/local-chat/rooms`),
+
+  getLocalChatRoom: (
+    id: string,
+    roomId: string,
+  ): Promise<LocalChatRoomDetail> =>
+    request(`/api/projects/${id}/local-chat/rooms/${roomId}`),
+
+  postLocalChatRoomMessage: (
+    id: string,
+    roomId: string,
+    data: PostLocalChatRoomMessageRequest,
+  ): Promise<LocalChatRoomDetail> =>
+    request(`/api/projects/${id}/local-chat/rooms/${roomId}/messages`, {
       method: "POST",
       body: JSON.stringify(data),
     }),
