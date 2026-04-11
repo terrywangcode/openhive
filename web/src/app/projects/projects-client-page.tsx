@@ -79,7 +79,7 @@ export default function ProjectsPage() {
             <h2 className="text-2xl font-semibold text-gray-900">Create your first project</h2>
             <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-gray-600">
               Your dashboard account is ready. Most teams start here: create a project,
-              connect its Feishu app settings, then pair with the project&apos;s Keeper bot.
+              open Local Chat, and run one Keeper plus Scout loop without any external IM credentials.
             </p>
           </div>
 
@@ -91,13 +91,13 @@ export default function ProjectsPage() {
             />
             <OnboardingStep
               step="2"
-              title="Configure Feishu access"
-              description="Add the project's Feishu App ID and App Secret so bots can receive messages."
+              title="Open Local Chat"
+              description="Send the first Keeper message in the dashboard and create a zero-dependency Scout room."
             />
             <OnboardingStep
               step="3"
-              title="Pair with Keeper"
-              description="Generate a one-time `pair ...` command and send it to the project-specific Keeper bot."
+              title="Add Feishu later"
+              description="Feishu remains optional until you want real external messaging beyond Local Chat."
             />
           </div>
 

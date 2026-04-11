@@ -123,6 +123,12 @@ export default function ProjectDetailPage() {
           </div>
           <div className="flex items-center gap-2">
             <Link
+              href={`/projects/${projectId}/local-chat`}
+              className="text-sm text-gray-500 hover:text-gray-700 border border-gray-300 rounded-md px-3 py-1.5 hover:bg-gray-50 transition-colors"
+            >
+              💬 Local Chat
+            </Link>
+            <Link
               href={`/projects/${projectId}/usage`}
               className="text-sm text-gray-500 hover:text-gray-700 border border-gray-300 rounded-md px-3 py-1.5 hover:bg-gray-50 transition-colors"
             >
@@ -163,7 +169,6 @@ export default function ProjectDetailPage() {
       <ProjectSetupChecklist
         projectId={projectId}
         hasChannels={hasChannels}
-        pairingReady={Boolean(pairingCode)}
       />
 
       {!hasChannels && (
@@ -173,9 +178,9 @@ export default function ProjectDetailPage() {
       <section id="keeper-pairing" className="rounded-lg border border-blue-200 bg-blue-50/70 p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold text-gray-900">Keeper Pairing</h2>
+            <h2 className="text-lg font-semibold text-gray-900">Keeper Pairing For Feishu</h2>
             <p className="mt-1 text-sm text-gray-600">
-              Generate a one-time command, then send it to the dedicated Keeper Feishu bot exactly as shown.
+              Local Chat already works without pairing. Use this optional step only when you want to talk to the dedicated Keeper Feishu bot.
             </p>
             <p className="mt-1 text-xs text-gray-500">
               This pairs your Feishu account with this project&apos;s Keeper bot. It is different from
@@ -349,7 +354,7 @@ function ChannelSetupBanner({ projectId }: { projectId: string }) {
   return (
     <div className="flex items-center justify-between gap-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
       <span>
-        <strong>Feishu bot access is not configured yet.</strong> Add the project&apos;s App ID and App Secret before Keeper and Scouts can receive Feishu messages.
+        <strong>Feishu bot access is not configured yet.</strong> That is fine for Local Chat. Add the App ID and App Secret later when you want real external Keeper and Scout traffic.
       </span>
       <Link
         href={`/projects/${projectId}/settings`}
@@ -368,16 +373,23 @@ function ProjectCreatedNotice({ projectId }: { projectId: string }) {
         <div>
           <h2 className="text-lg font-semibold text-emerald-900">Project created</h2>
           <p className="mt-1 text-sm text-emerald-800">
-            Next, complete the setup below so this project can receive Feishu traffic
-            and you can start talking to Keeper.
+            Start with Local Chat to run the first Keeper plus Scout loop in the dashboard. Feishu can wait until you need external messaging.
           </p>
         </div>
-        <Link
-          href={`/projects/${projectId}/settings`}
-          className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-800"
-        >
-          Configure Feishu Settings
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href={`/projects/${projectId}/local-chat`}
+            className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-800"
+          >
+            Open Local Chat
+          </Link>
+          <Link
+            href={`/projects/${projectId}/settings`}
+            className="rounded-md border border-emerald-300 bg-white px-4 py-2 text-sm font-medium text-emerald-900 transition-colors hover:bg-emerald-100"
+          >
+            Configure Feishu Later
+          </Link>
+        </div>
       </div>
     </section>
   );
@@ -386,11 +398,9 @@ function ProjectCreatedNotice({ projectId }: { projectId: string }) {
 function ProjectSetupChecklist({
   projectId,
   hasChannels,
-  pairingReady,
 }: {
   projectId: string;
   hasChannels: boolean;
-  pairingReady: boolean;
 }) {
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -398,42 +408,51 @@ function ProjectSetupChecklist({
         <div>
           <h2 className="text-lg font-semibold text-gray-900">Recommended setup order</h2>
           <p className="mt-1 text-sm text-gray-600">
-            Set up the project in this order: connect Feishu first, then channels,
-            then pair yourself with Keeper.
+            For public preview, start in Local Chat first. Use Feishu later as an optional baseline integration for real external messaging.
           </p>
         </div>
-        <Link
-          href={`/projects/${projectId}/settings`}
-          className="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
-        >
-          Open Settings
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href={`/projects/${projectId}/local-chat`}
+            className="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+          >
+            Open Local Chat
+          </Link>
+          <Link
+            href={`/projects/${projectId}/settings`}
+            className="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+          >
+            Open Settings
+          </Link>
+        </div>
       </div>
 
       <div className="mt-5 grid gap-4 md:grid-cols-3">
         <SetupStepCard
           step="1"
-          title="Configure Feishu settings"
-          description="Add the App ID and App Secret for this project's Feishu bot connection."
-          actionLabel="Open Feishu Settings"
-          href={`/projects/${projectId}/settings`}
-          tone={hasChannels ? "complete" : "active"}
+          title="Open Local Chat"
+          description="Send the first dashboard-native message to Keeper without any external IM credentials."
+          actionLabel="Open Local Chat"
+          href={`/projects/${projectId}/local-chat`}
+          tone="active"
         />
         <SetupStepCard
           step="2"
-          title="Connect at least one channel"
-          description="Register the groups or channels where Keeper and Scouts should receive traffic."
-          actionLabel="Manage Channels"
-          href={`/projects/${projectId}/settings`}
-          tone={hasChannels ? "complete" : "active"}
-          statusText={hasChannels ? "Channels connected" : "Required before Scout activity"}
+          title="Create a Scout room"
+          description="Use Local Chat room actors like Alice, Bob, or Operator to drive one Scout collaboration loop."
+          actionLabel="Open Local Chat"
+          href={`/projects/${projectId}/local-chat`}
+          tone="active"
+          statusText="No external account setup required"
         />
         <SetupStepCard
           step="3"
-          title="Pair with Keeper"
-          description="Generate a one-time `pair ...` command below and send it to the project-specific Keeper bot."
-          tone={pairingReady ? "complete" : (hasChannels ? "active" : "upcoming")}
-          statusText={pairingReady ? "Pairing command ready" : "Generate a pairing code below"}
+          title="Add Feishu only when needed"
+          description="Configure App ID, App Secret, and Keeper pairing later when you want production-style external messaging."
+          actionLabel="Open Feishu Settings"
+          href={`/projects/${projectId}/settings`}
+          tone={hasChannels ? "complete" : "upcoming"}
+          statusText={hasChannels ? "External channel configured" : "Optional for dashboard-only evaluation"}
         />
       </div>
     </section>

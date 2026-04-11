@@ -11,9 +11,9 @@ test.describe("Projects list", () => {
     await page.goto("/projects");
 
     await expect(page.getByRole("heading", { name: "Create your first project" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Most teams start here/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("Configure Feishu access")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("Pair with Keeper")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/run one Keeper plus Scout loop/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Open Local Chat" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Add Feishu later" })).toBeVisible({ timeout: 10000 });
   });
 
   test("renders project cards with names", async ({ page }) => {

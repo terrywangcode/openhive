@@ -46,6 +46,15 @@ That is not enough for public onboarding. A public user should be able to:
 
 without provisioning Feishu, Telegram, or any other external IM.
 
+## Public Preview Positioning
+
+For public preview:
+
+- present `Local Chat` as the recommended first-run evaluation path
+- describe Feishu as an optional baseline integration for real external traffic
+- avoid implying that Feishu is the product definition or a prerequisite for
+  trying Keeper and Scout together
+
 ## Provider Definition
 
 `web_local` is a first-party provider, not a dashboard-only shortcut.

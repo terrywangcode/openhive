@@ -84,6 +84,48 @@ import {
 // Can be overridden via NEXT_PUBLIC_API_URL for server-side or custom deployments
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
+function cloneMock<T>(value: T): T {
+  return structuredClone(value);
+}
+
+function buildSessionListItem(session: ConversationSessionDetail): ConversationSessionListItem {
+  return {
+    session_id: session.session_id,
+    project_id: session.project_id,
+    agent_id: session.agent_id,
+    agent_role: session.agent_role,
+    source: session.source,
+    counterparty_id: session.counterparty_id,
+    counterparty_name: session.counterparty_name,
+    group_id: session.group_id,
+    status: session.status,
+    message_count: session.message_count,
+    started_at: session.started_at,
+    last_message_at: session.last_message_at,
+    last_trace_id: session.last_trace_id,
+  };
+}
+
+function buildRoomSummary(room: LocalChatRoomDetail): LocalChatRoomSummary {
+  return {
+    room_id: room.room_id,
+    project_id: room.project_id,
+    room_name: room.room_name,
+    scout_agent_id: room.scout_agent_id,
+    source: room.source,
+    transcript_session_id: room.transcript_session_id,
+    message_count: room.message_count,
+    last_trace_id: room.last_trace_id,
+    last_message_at: room.last_message_at,
+    created_at: room.created_at,
+  };
+}
+
+function nextMockTimestamp(index: number): string {
+  const base = Date.parse("2025-06-01T12:00:00Z");
+  return new Date(base + index * 1000).toISOString();
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -214,6 +256,279 @@ async function resolveE2eMock<T>(
 
   if (path === `/api/projects/${mocks.mockProjectDetail.project_id}`) {
     return mocks.mockProjectDetail as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/sessions$/) && method === "GET") {
+    const projectId = path.split("/")[3] ?? "";
+    const source = url.searchParams.get("source");
+    const agentId = url.searchParams.get("agent_id");
+    const items = mocks.mockProjectSessions
+      .filter((session) => session.project_id === projectId)
+      .filter((session) => (source ? session.source === source : true))
+      .filter((session) => (agentId ? session.agent_id === agentId : true))
+      .sort((left, right) => Date.parse(right.last_message_at) - Date.parse(left.last_message_at))
+      .map(buildSessionListItem);
+    return cloneMock(items) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/sessions\/[^/]+$/) && method === "GET") {
+    const [, , , projectId, , sessionId] = path.split("/");
+    const session = mocks.mockProjectSessions.find(
+      (candidate) => candidate.project_id === projectId && candidate.session_id === sessionId,
+    );
+    if (!session) {
+      return reject(404, "Session not found");
+    }
+    return cloneMock(session) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/sessions\/[^/]+\/messages$/) && method === "POST") {
+    const [, , , projectId, , sessionId] = path.split("/");
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as PostSessionMessageRequest
+      : { content_text: "" };
+    const session = mocks.mockProjectSessions.find(
+      (candidate) => candidate.project_id === projectId && candidate.session_id === sessionId,
+    );
+    if (!session) {
+      return reject(404, "Session not found");
+    }
+    const turnNumber = Math.floor(session.messages.length / 2) + 1;
+    const userTimestamp = nextMockTimestamp(turnNumber * 2);
+    const assistantTimestamp = nextMockTimestamp(turnNumber * 2 + 1);
+    const runId = `${session.agent_role}-run-${String(turnNumber).padStart(3, "0")}`;
+    const traceId = `${session.agent_role}-trace-${String(turnNumber).padStart(3, "0")}`;
+    session.messages.push(
+      {
+        message_id: `${session.session_id}-msg-${String(turnNumber).padStart(3, "0")}-user`,
+        session_id: session.session_id,
+        project_id: session.project_id,
+        agent_id: session.agent_id,
+        run_id: runId,
+        trace_id: traceId,
+        role: "user",
+        sender_id: session.counterparty_id,
+        sender_name: session.counterparty_name ?? "Dashboard User",
+        content_text: body.content_text,
+        content_json: {},
+        message_source_id: null,
+        created_at: userTimestamp,
+      },
+      {
+        message_id: `${session.session_id}-msg-${String(turnNumber).padStart(3, "0")}-assistant`,
+        session_id: session.session_id,
+        project_id: session.project_id,
+        agent_id: session.agent_id,
+        run_id: runId,
+        trace_id: traceId,
+        role: "assistant",
+        sender_id: null,
+        sender_name: session.agent_role === "scout" ? "Scout" : "Keeper",
+        content_text: `Mock reply: ${body.content_text}`,
+        content_json: {},
+        message_source_id: null,
+        created_at: assistantTimestamp,
+      },
+    );
+    session.message_count = session.messages.length;
+    session.last_message_at = assistantTimestamp;
+    session.last_trace_id = traceId;
+    return cloneMock(session) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/keeper-sessions$/) && method === "POST") {
+    const projectId = path.split("/")[3] ?? "";
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as PostSessionMessageRequest
+      : { content_text: "" };
+    const sessionNumber = mocks.mockProjectSessions.filter(
+      (session) => session.project_id === projectId && session.source === "web_direct",
+    ).length + 1;
+    const sessionId = `sess-web-direct-${String(sessionNumber).padStart(3, "0")}`;
+    const runId = `run-keeper-local-${String(sessionNumber).padStart(3, "0")}`;
+    const traceId = `trace-keeper-local-${String(sessionNumber).padStart(3, "0")}`;
+    const userTimestamp = nextMockTimestamp(sessionNumber * 10);
+    const assistantTimestamp = nextMockTimestamp(sessionNumber * 10 + 1);
+    const session: ConversationSessionDetail = {
+      session_id: sessionId,
+      project_id: projectId,
+      agent_id: `keeper:${projectId}`,
+      agent_role: "keeper",
+      source: "web_direct",
+      counterparty_id: mocks.mockUser.username,
+      counterparty_name: mocks.mockUser.username,
+      group_id: null,
+      status: "active",
+      message_count: 2,
+      started_at: userTimestamp,
+      last_message_at: assistantTimestamp,
+      last_trace_id: traceId,
+      messages: [
+        {
+          message_id: `${sessionId}-msg-001-user`,
+          session_id: sessionId,
+          project_id: projectId,
+          agent_id: `keeper:${projectId}`,
+          run_id: runId,
+          trace_id: traceId,
+          role: "user",
+          sender_id: mocks.mockUser.username,
+          sender_name: mocks.mockUser.username,
+          content_text: body.content_text,
+          content_json: {},
+          message_source_id: null,
+          created_at: userTimestamp,
+        },
+        {
+          message_id: `${sessionId}-msg-001-assistant`,
+          session_id: sessionId,
+          project_id: projectId,
+          agent_id: `keeper:${projectId}`,
+          run_id: runId,
+          trace_id: traceId,
+          role: "assistant",
+          sender_id: null,
+          sender_name: "Keeper",
+          content_text: `Mock reply: ${body.content_text}`,
+          content_json: {},
+          message_source_id: null,
+          created_at: assistantTimestamp,
+        },
+      ],
+    };
+    mocks.mockProjectSessions.unshift(session);
+    return cloneMock(session) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/local-chat\/rooms$/) && method === "GET") {
+    const projectId = path.split("/")[3] ?? "";
+    const items = mocks.mockLocalChatRooms
+      .filter((room) => room.project_id === projectId)
+      .sort(
+        (left, right) =>
+          Date.parse(right.last_message_at ?? right.created_at) -
+          Date.parse(left.last_message_at ?? left.created_at),
+      )
+      .map(buildRoomSummary);
+    return cloneMock(items) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/local-chat\/rooms$/) && method === "POST") {
+    const projectId = path.split("/")[3] ?? "";
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as CreateLocalChatRoomRequest
+      : { room_name: "Local Room" };
+    const roomNumber = mocks.mockLocalChatRooms.filter((room) => room.project_id === projectId).length + 1;
+    const roomId = `room-local-${String(roomNumber).padStart(3, "0")}`;
+    const sessionId = `sess-web-group-${String(roomNumber + 1).padStart(3, "0")}`;
+    const createdAt = nextMockTimestamp(roomNumber * 20);
+    const room: LocalChatRoomDetail = {
+      room_id: roomId,
+      project_id: projectId,
+      room_name: body.room_name,
+      scout_agent_id: `scout:${projectId}:${roomId}`,
+      source: "web_group",
+      transcript_session_id: sessionId,
+      message_count: 0,
+      last_trace_id: null,
+      last_message_at: null,
+      created_at: createdAt,
+      messages: [],
+    };
+    const session: ConversationSessionDetail = {
+      session_id: sessionId,
+      project_id: projectId,
+      agent_id: `scout:${projectId}:${roomId}`,
+      agent_role: "scout",
+      source: "web_group",
+      counterparty_id: null,
+      counterparty_name: body.room_name,
+      group_id: roomId,
+      status: "active",
+      message_count: 0,
+      started_at: createdAt,
+      last_message_at: createdAt,
+      last_trace_id: null,
+      messages: [],
+    };
+    mocks.mockLocalChatRooms.unshift(room);
+    mocks.mockProjectSessions.unshift(session);
+    return cloneMock(room) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/local-chat\/rooms\/[^/]+$/) && method === "GET") {
+    const [, , , projectId, , , roomId] = path.split("/");
+    const room = mocks.mockLocalChatRooms.find(
+      (candidate) => candidate.project_id === projectId && candidate.room_id === roomId,
+    );
+    if (!room) {
+      return reject(404, "Local Chat room not found");
+    }
+    return cloneMock(room) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/local-chat\/rooms\/[^/]+\/messages$/) && method === "POST") {
+    const [, , , projectId, , , roomId] = path.split("/");
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as PostLocalChatRoomMessageRequest
+      : { sender_id: "", sender_name: "", content_text: "" };
+    const room = mocks.mockLocalChatRooms.find(
+      (candidate) => candidate.project_id === projectId && candidate.room_id === roomId,
+    );
+    if (!room) {
+      return reject(404, "Local Chat room not found");
+    }
+    const session = mocks.mockProjectSessions.find(
+      (candidate) => candidate.project_id === projectId && candidate.session_id === room.transcript_session_id,
+    );
+    if (!session) {
+      return reject(404, "Transcript session not found");
+    }
+    const turnNumber = Math.floor(session.messages.length / 2) + 1;
+    const userTimestamp = nextMockTimestamp(turnNumber * 30);
+    const assistantTimestamp = nextMockTimestamp(turnNumber * 30 + 1);
+    const runId = `run-scout-local-${String(turnNumber + 2).padStart(3, "0")}`;
+    const traceId = `trace-scout-local-${String(turnNumber + 2).padStart(3, "0")}`;
+    session.messages.push(
+      {
+        message_id: `${session.session_id}-msg-${String(turnNumber).padStart(3, "0")}-user`,
+        session_id: session.session_id,
+        project_id: projectId,
+        agent_id: session.agent_id,
+        run_id: runId,
+        trace_id: traceId,
+        role: "user",
+        sender_id: body.sender_id,
+        sender_name: body.sender_name,
+        content_text: body.content_text,
+        content_json: {},
+        message_source_id: null,
+        created_at: userTimestamp,
+      },
+      {
+        message_id: `${session.session_id}-msg-${String(turnNumber).padStart(3, "0")}-assistant`,
+        session_id: session.session_id,
+        project_id: projectId,
+        agent_id: session.agent_id,
+        run_id: runId,
+        trace_id: traceId,
+        role: "assistant",
+        sender_id: null,
+        sender_name: "Scout",
+        content_text: `Mock Scout reply for ${body.sender_name}: ${body.content_text}`,
+        content_json: {},
+        message_source_id: null,
+        created_at: assistantTimestamp,
+      },
+    );
+    session.message_count = session.messages.length;
+    session.last_message_at = assistantTimestamp;
+    session.last_trace_id = traceId;
+    room.messages = [...session.messages];
+    room.message_count = session.message_count;
+    room.last_message_at = assistantTimestamp;
+    room.last_trace_id = traceId;
+    return cloneMock(room) as T;
   }
 
   if (path.endsWith("/metrics")) {
