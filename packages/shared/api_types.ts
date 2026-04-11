@@ -570,6 +570,50 @@ export interface ProjectExtensionAssignment {
   assigned_by: string;
 }
 
+export interface ProjectSkillDraftInfo {
+  skill_name: string;
+  draft_path: string;
+  status: "draft";
+  updated_at: string;
+  evaluation_path?: string | null;
+  promotion_ready?: boolean;
+}
+
+export interface ProjectSkillDraftRequest {
+  skill_markdown: string;
+  script_content: string;
+}
+
+export interface ProjectSkillEvaluationInfo {
+  skill_name: string;
+  draft_path: string;
+  evaluation_path: string;
+  status: "ready" | "blocked";
+  risk_level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  promotion_ready: boolean;
+  evaluated_at: string;
+  version: string;
+  description: string;
+  findings?: ProjectSkillFindingInfo[];
+}
+
+export interface ProjectSkillFindingInfo {
+  dimension: string;
+  severity: string;
+  file_path: string;
+  line?: number | null;
+  detail: string;
+}
+
+export interface ProjectSkillPromotionInfo {
+  skill_name: string;
+  promoted_path: string;
+  status: "promoted";
+  risk_level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  promoted_at: string;
+  evaluated_at: string;
+}
+
 export interface ProjectSummary {
   project_id: string;
   project_name: string;

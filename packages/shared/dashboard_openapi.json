@@ -2097,6 +2097,172 @@
         }
       }
     },
+    "/api/projects/{project_id}/skills/drafts/{skill_name}": {
+      "put": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Upsert Project Skill Draft",
+        "description": "Create or replace one project-local skill draft inside the project workspace.",
+        "operationId": "upsert_project_skill_draft_api_projects__project_id__skills_drafts__skill_name__put",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "skill_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Skill Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectSkillDraftRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSkillDraftInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/skills/drafts/{skill_name}/evaluate": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Evaluate Project Skill Draft",
+        "description": "Evaluate one project-local skill draft and persist a promotion gate report.",
+        "operationId": "evaluate_project_skill_draft_api_projects__project_id__skills_drafts__skill_name__evaluate_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "skill_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Skill Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSkillEvaluationInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/skills/drafts/{skill_name}/promote": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Promote Project Skill Draft",
+        "description": "Promote one evaluated project-local skill draft into the promoted skill slot.",
+        "operationId": "promote_project_skill_draft_api_projects__project_id__skills_drafts__skill_name__promote_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "skill_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Skill Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSkillPromotionInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/skills/{skill_name}/security-scan": {
       "post": {
         "tags": [
@@ -7542,6 +7708,234 @@
         ],
         "title": "ProjectExtensionAssignment",
         "description": "One extension assignment to a project or agent target."
+      },
+      "ProjectSkillDraftInfo": {
+        "properties": {
+          "skill_name": {
+            "type": "string",
+            "title": "Skill Name"
+          },
+          "draft_path": {
+            "type": "string",
+            "title": "Draft Path"
+          },
+          "status": {
+            "type": "string",
+            "const": "draft",
+            "title": "Status"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "evaluation_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Path"
+          },
+          "promotion_ready": {
+            "type": "boolean",
+            "title": "Promotion Ready",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "skill_name",
+          "draft_path",
+          "status",
+          "updated_at"
+        ],
+        "title": "ProjectSkillDraftInfo",
+        "description": "Project-local skill draft metadata."
+      },
+      "ProjectSkillDraftRequest": {
+        "properties": {
+          "skill_markdown": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Skill Markdown"
+          },
+          "script_content": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Script Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "skill_markdown",
+          "script_content"
+        ],
+        "title": "ProjectSkillDraftRequest",
+        "description": "Create or replace one project-local skill draft."
+      },
+      "ProjectSkillEvaluationInfo": {
+        "properties": {
+          "skill_name": {
+            "type": "string",
+            "title": "Skill Name"
+          },
+          "draft_path": {
+            "type": "string",
+            "title": "Draft Path"
+          },
+          "evaluation_path": {
+            "type": "string",
+            "title": "Evaluation Path"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "blocked"
+            ],
+            "title": "Status"
+          },
+          "risk_level": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL"
+            ],
+            "title": "Risk Level"
+          },
+          "promotion_ready": {
+            "type": "boolean",
+            "title": "Promotion Ready"
+          },
+          "evaluated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Evaluated At"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectSkillFindingInfo"
+            },
+            "type": "array",
+            "title": "Findings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "skill_name",
+          "draft_path",
+          "evaluation_path",
+          "status",
+          "risk_level",
+          "promotion_ready",
+          "evaluated_at",
+          "version",
+          "description"
+        ],
+        "title": "ProjectSkillEvaluationInfo",
+        "description": "Result of evaluating one project-local skill draft."
+      },
+      "ProjectSkillFindingInfo": {
+        "properties": {
+          "dimension": {
+            "type": "string",
+            "title": "Dimension"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "file_path": {
+            "type": "string",
+            "title": "File Path"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dimension",
+          "severity",
+          "file_path",
+          "detail"
+        ],
+        "title": "ProjectSkillFindingInfo",
+        "description": "One security finding produced during draft evaluation."
+      },
+      "ProjectSkillPromotionInfo": {
+        "properties": {
+          "skill_name": {
+            "type": "string",
+            "title": "Skill Name"
+          },
+          "promoted_path": {
+            "type": "string",
+            "title": "Promoted Path"
+          },
+          "status": {
+            "type": "string",
+            "const": "promoted",
+            "title": "Status"
+          },
+          "risk_level": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL"
+            ],
+            "title": "Risk Level"
+          },
+          "promoted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Promoted At"
+          },
+          "evaluated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Evaluated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "skill_name",
+          "promoted_path",
+          "status",
+          "risk_level",
+          "promoted_at",
+          "evaluated_at"
+        ],
+        "title": "ProjectSkillPromotionInfo",
+        "description": "Result of promoting one project-local skill draft."
       },
       "ProjectSummary": {
         "properties": {

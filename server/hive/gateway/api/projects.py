@@ -48,6 +48,7 @@ from packages.shared.api_types import (
     UpdateChannelRequest,
     UpdateScoutRequest,
 )
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from hive.agent.config import build_keeper_config
@@ -85,6 +86,11 @@ from hive.db.queries import (
     list_traces,
     map_run_ids_for_trace_ids,
 )
+from hive.skills.evolution import (
+    ProjectSkillDraftNotFoundError,
+    ProjectSkillEvolutionService,
+    ProjectSkillPromotionConflictError,
+)
 from hive.tracing import get_trace_id
 
 if TYPE_CHECKING:
@@ -93,6 +99,62 @@ if TYPE_CHECKING:
 logger = structlog.get_logger("hive.gateway.api.projects")
 
 router = APIRouter(prefix="/api/projects", tags=["projects"], redirect_slashes=False)
+
+_PROJECT_SKILLS_AUDIT_AGENT_ID = "gateway:project-skills"
+
+
+class ProjectSkillDraftRequest(BaseModel):
+    """Create or replace one project-local skill draft."""
+
+    skill_markdown: str = Field(min_length=1)
+    script_content: str = Field(min_length=1)
+
+
+class ProjectSkillDraftInfo(BaseModel):
+    """Project-local skill draft metadata."""
+
+    skill_name: str
+    draft_path: str
+    status: Literal["draft"]
+    updated_at: datetime
+    evaluation_path: str | None = None
+    promotion_ready: bool = False
+
+
+class ProjectSkillFindingInfo(BaseModel):
+    """One security finding produced during draft evaluation."""
+
+    dimension: str
+    severity: str
+    file_path: str
+    line: int | None = None
+    detail: str
+
+
+class ProjectSkillEvaluationInfo(BaseModel):
+    """Result of evaluating one project-local skill draft."""
+
+    skill_name: str
+    draft_path: str
+    evaluation_path: str
+    status: Literal["ready", "blocked"]
+    risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    promotion_ready: bool
+    evaluated_at: datetime
+    version: str
+    description: str
+    findings: list[ProjectSkillFindingInfo] = Field(default_factory=list)
+
+
+class ProjectSkillPromotionInfo(BaseModel):
+    """Result of promoting one project-local skill draft."""
+
+    skill_name: str
+    promoted_path: str
+    status: Literal["promoted"]
+    risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    promoted_at: datetime
+    evaluated_at: datetime
 
 
 def _extract_change_links(diff_content: str | None) -> tuple[str | None, str | None]:
@@ -853,6 +915,45 @@ def _write_prompt_test_review_audit_event(
             triggered_by=actor_role,
             approved_by=actor_user_id or None,
             status=decision,
+        )
+    )
+
+
+def _write_project_skill_evolution_audit_event(
+    *,
+    session: AsyncSession,
+    current_user: dict,
+    project: Project,
+    skill_name: str,
+    action: Literal["evaluate", "promote"],
+    status: str,
+    payload: dict[str, object],
+    description: str,
+) -> None:
+    actor_role = current_user.get("role") or ("admin" if current_user.get("is_admin") else "pm")
+    actor_user_id = current_user.get("user_id", "")
+    session.add(
+        AgentChange(
+            project_id=project.id,
+            agent_id=_PROJECT_SKILLS_AUDIT_AGENT_ID,
+            change_type="skill_update",
+            description=description,
+            diff_content=json.dumps(
+                {
+                    **payload,
+                    "project_id": project.id,
+                    "project_name": project.name,
+                    "skill_name": skill_name,
+                    "action": action,
+                    "actor_role": actor_role,
+                    "actor_user_id": actor_user_id,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )[:2000],
+            triggered_by=actor_role,
+            approved_by=actor_user_id or None,
+            status=status,
         )
     )
 
@@ -2068,6 +2169,164 @@ async def get_trace_detail(
             )
             for s in spans
         ],
+    )
+
+
+# ============================================================================
+# Project-local skill evolution — /api/projects/{project_id}/skills/drafts/{skill_name}
+# ============================================================================
+
+
+@router.put("/{project_id}/skills/drafts/{skill_name}", response_model=ProjectSkillDraftInfo)
+async def upsert_project_skill_draft(
+    project_id: str,
+    skill_name: str,
+    request: ProjectSkillDraftRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Create or replace one project-local skill draft inside the project workspace."""
+    await _get_project_for_user(project_id, current_user, session)
+    service = ProjectSkillEvolutionService(workspace / project_id)
+    try:
+        draft = service.upsert_draft(
+            skill_name=skill_name,
+            skill_markdown=request.skill_markdown,
+            script_content=request.script_content,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return ProjectSkillDraftInfo(
+        skill_name=draft.skill_name,
+        draft_path=draft.draft_path,
+        status="draft",
+        updated_at=draft.updated_at,
+        evaluation_path=draft.evaluation_path,
+        promotion_ready=draft.promotion_ready,
+    )
+
+
+@router.post(
+    "/{project_id}/skills/drafts/{skill_name}/evaluate",
+    response_model=ProjectSkillEvaluationInfo,
+)
+async def evaluate_project_skill_draft(
+    project_id: str,
+    skill_name: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Evaluate one project-local skill draft and persist a promotion gate report."""
+    project = await _get_project_for_user(project_id, current_user, session)
+    service = ProjectSkillEvolutionService(workspace / project_id)
+    try:
+        evaluation = service.evaluate_draft(skill_name)
+    except ProjectSkillDraftNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    _write_project_skill_evolution_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        skill_name=skill_name,
+        action="evaluate",
+        status="approved" if evaluation.promotion_ready else "rejected",
+        payload={
+            "event_type": "project_skill_evaluation",
+            "skill_name": evaluation.skill_name,
+            "risk_level": evaluation.risk_level,
+            "promotion_ready": evaluation.promotion_ready,
+            "evaluation_path": evaluation.evaluation_path,
+            "draft_path": evaluation.draft_path,
+            "version": evaluation.metadata.version,
+        },
+        description=(
+            f"Evaluated project-local skill draft {skill_name!r} for project {project.id!r} "
+            f"with risk level {evaluation.risk_level!r}."
+        ),
+    )
+    await session.commit()
+
+    return ProjectSkillEvaluationInfo(
+        skill_name=evaluation.skill_name,
+        draft_path=evaluation.draft_path,
+        evaluation_path=evaluation.evaluation_path,
+        status="ready" if evaluation.promotion_ready else "blocked",
+        risk_level=evaluation.risk_level,
+        promotion_ready=evaluation.promotion_ready,
+        evaluated_at=evaluation.evaluated_at,
+        version=evaluation.metadata.version,
+        description=evaluation.metadata.description,
+        findings=[
+            ProjectSkillFindingInfo(
+                dimension=finding.dimension.value,
+                severity=finding.severity.value,
+                file_path=finding.file_path,
+                line=finding.line,
+                detail=finding.detail,
+            )
+            for finding in evaluation.findings
+        ],
+    )
+
+
+@router.post(
+    "/{project_id}/skills/drafts/{skill_name}/promote",
+    response_model=ProjectSkillPromotionInfo,
+)
+async def promote_project_skill_draft(
+    project_id: str,
+    skill_name: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Promote one evaluated project-local skill draft into the promoted skill slot."""
+    project = await _get_project_for_user(project_id, current_user, session)
+    service = ProjectSkillEvolutionService(workspace / project_id)
+    try:
+        promotion = service.promote_draft(skill_name)
+    except ProjectSkillDraftNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ProjectSkillPromotionConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    _write_project_skill_evolution_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        skill_name=skill_name,
+        action="promote",
+        status="applied",
+        payload={
+            "event_type": "project_skill_promotion",
+            "skill_name": promotion.skill_name,
+            "promoted_path": promotion.promoted_path,
+            "risk_level": promotion.risk_level,
+            "evaluated_at": promotion.evaluated_at.isoformat(),
+            "promoted_at": promotion.promoted_at.isoformat(),
+        },
+        description=(
+            f"Promoted project-local skill draft {skill_name!r} for project {project.id!r} "
+            f"after a passing evaluation."
+        ),
+    )
+    await session.commit()
+
+    return ProjectSkillPromotionInfo(
+        skill_name=promotion.skill_name,
+        promoted_path=promotion.promoted_path,
+        status="promoted",
+        risk_level=promotion.risk_level,
+        promoted_at=promotion.promoted_at,
+        evaluated_at=promotion.evaluated_at,
     )
 
 

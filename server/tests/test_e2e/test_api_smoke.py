@@ -13,6 +13,7 @@ Skipped by default in CI (no running server).
 from __future__ import annotations
 
 import os
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -206,6 +207,48 @@ def test_project_changes_404_for_nonexistent(admin_client: httpx.Client):
 def test_project_feedback_404_for_nonexistent(admin_client: httpx.Client):
     resp = admin_client.get("/api/projects/no-such-project/feedback")
     assert resp.status_code == 404
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_project_skill_draft_eval_and_promote_round_trip(admin_client: httpx.Client):
+    create_resp = admin_client.post(
+        "/api/projects",
+        json={
+            "project_name": f"Skill Smoke {uuid4().hex[:8]}",
+            "keywords": ["smoke"],
+            "template_name": None,
+        },
+    )
+    assert create_resp.status_code == 201
+    project_id = create_resp.json()["project_id"]
+
+    draft_resp = admin_client.put(
+        f"/api/projects/{project_id}/skills/drafts/smoke-skill",
+        json={
+            "skill_markdown": (
+                "---\n"
+                "name: smoke-skill\n"
+                "version: 1.0.0\n"
+                "description: Smoke skill\n"
+                "skill_type: handler\n"
+                "---\n"
+            ),
+            "script_content": 'print("ok")\n',
+        },
+    )
+    assert draft_resp.status_code == 200
+    assert draft_resp.json()["status"] == "draft"
+
+    evaluate_resp = admin_client.post(f"/api/projects/{project_id}/skills/drafts/smoke-skill/evaluate")
+    assert evaluate_resp.status_code == 200
+    evaluate_payload = evaluate_resp.json()
+    assert evaluate_payload["status"] == "ready"
+    assert evaluate_payload["promotion_ready"] is True
+
+    promote_resp = admin_client.post(f"/api/projects/{project_id}/skills/drafts/smoke-skill/promote")
+    assert promote_resp.status_code == 200
+    assert promote_resp.json()["status"] == "promoted"
 
 
 # ---------------------------------------------------------------------------

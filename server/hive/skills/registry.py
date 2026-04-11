@@ -146,6 +146,11 @@ class SkillRegistry:
                 result.append(name)
         return result
 
+    @classmethod
+    def parse_skill_file(cls, skill_md_path: Path) -> SkillMeta:
+        """Parse one SKILL.md file without scanning an entire root."""
+        return cls(skills_root=skill_md_path.parent)._parse_skill_md(skill_md_path)
+
     # ------------------------------------------------------------------
     # Internal
     # ------------------------------------------------------------------
