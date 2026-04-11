@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 from typing import Protocol
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from hive.extensions.catalog import (
     ImportedCatalogMetadata,
@@ -35,6 +35,22 @@ class SyncedCatalogEntry(BaseModel):
     readme: str | None = None
     relative_dir: str | None = Field(default=None, min_length=1, max_length=160)
     catalog_metadata: ImportedCatalogMetadata | None = None
+
+    @field_validator("relative_dir")
+    @classmethod
+    def _validate_relative_dir(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if "\\" in value:
+            raise ValueError("relative_dir must use forward slashes.")
+
+        path = PurePosixPath(value)
+        if path.is_absolute():
+            raise ValueError("relative_dir must be relative.")
+        raw_parts = value.split("/")
+        if any(part in {"", ".", ".."} for part in raw_parts):
+            raise ValueError("relative_dir must not contain empty, current, or parent path segments.")
+        return value
 
     @property
     def extension_id(self) -> str:

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from hive.extensions.catalog import MarketplaceSourceRecord, MarketplaceSourceType
 from hive.extensions.hub import LocalExtensionMarketplaceService
 from hive.extensions.state import InstalledExtensionStateStore, MarketplaceSourceStateStore
-from hive.extensions.sync import MarketplaceSourceImportPayload, SyncedCatalogEntry
+from hive.extensions.sync import MarketplaceSourceImportPayload, MarketplaceSourceSyncClientError, SyncedCatalogEntry
 from hive.gateway.api.extensions import (
     get_current_user,
     get_db_session,
@@ -190,6 +190,14 @@ class _FakeSyncClient:
         )
 
 
+class _RaisingSyncClient:
+    def __init__(self, message: str) -> None:
+        self._message = message
+
+    def fetch_catalog(self, source: MarketplaceSourceRecord) -> MarketplaceSourceImportPayload:
+        raise MarketplaceSourceSyncClientError(self._message)
+
+
 _SYNCED_AT = datetime(2026, 4, 11, 9, 15, 0)
 
 
@@ -314,6 +322,19 @@ def test_sync_marketplace_source_returns_404_for_unknown_source(tmp_path: Path) 
 
     assert response.status_code == 404
     assert "not configured" in response.json()["detail"]
+
+
+def test_sync_marketplace_source_returns_502_for_failed_import(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path)
+    service._sync_client = _RaisingSyncClient("upstream sync failed")
+
+    client = TestClient(app)
+    response = client.post("/api/extensions/sources/community/sync")
+
+    assert response.status_code == 502
+    assert "upstream sync failed" in response.json()["detail"]
+    session.add.assert_not_called()
+    session.commit.assert_not_awaited()
 
 
 def test_install_extension_and_list_installed_records(tmp_path: Path) -> None:

@@ -7,7 +7,7 @@ import re
 import shutil
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import yaml
 
@@ -369,16 +369,30 @@ class LocalExtensionMarketplaceService:
         import_payload: MarketplaceSourceImportPayload,
     ) -> None:
         temp_root = source.root_path.parent / f".{source.source_id}-sync-tmp"
+        backup_root = source.root_path.parent / f".{source.source_id}-sync-prev"
         if temp_root.exists():
             shutil.rmtree(temp_root)
+        if backup_root.exists():
+            shutil.rmtree(backup_root)
         temp_root.mkdir(parents=True, exist_ok=True)
 
-        for item in import_payload.items:
-            _write_synced_entry(temp_root, item)
+        try:
+            planned_entries = _plan_synced_entry_dirs(temp_root, import_payload.items)
+            for item, item_dir in planned_entries:
+                _write_synced_entry(item_dir, item)
 
-        if source.root_path.exists():
-            shutil.rmtree(source.root_path)
-        temp_root.replace(source.root_path)
+            if source.root_path.exists():
+                source.root_path.replace(backup_root)
+            temp_root.replace(source.root_path)
+        except Exception:
+            if temp_root.exists():
+                shutil.rmtree(temp_root)
+            if backup_root.exists() and not source.root_path.exists():
+                backup_root.replace(source.root_path)
+            raise
+        finally:
+            if backup_root.exists():
+                shutil.rmtree(backup_root)
 
 
 def build_default_marketplace_sources(
@@ -496,8 +510,53 @@ def _default_sync_relative_dir(entry: SyncedCatalogEntry) -> str:
     return f"{slug}-{entry.version}"
 
 
-def _write_synced_entry(root: Path, entry: SyncedCatalogEntry) -> None:
-    item_dir = root / (entry.relative_dir or _default_sync_relative_dir(entry))
+def _plan_synced_entry_dirs(
+    root: Path,
+    entries: tuple[SyncedCatalogEntry, ...],
+) -> tuple[tuple[SyncedCatalogEntry, Path], ...]:
+    root_resolved = root.resolve()
+    seen_targets: set[Path] = set()
+    planned_entries: list[tuple[SyncedCatalogEntry, Path]] = []
+
+    for entry in entries:
+        relative_dir = entry.relative_dir or _default_sync_relative_dir(entry)
+        target = _resolve_synced_entry_dir(root_resolved, entry, relative_dir)
+        if target in seen_targets:
+            raise ValueError(
+                "Synced catalog entry "
+                f"{entry.extension_id!r} would overwrite another import target at {relative_dir!r}."
+            )
+        seen_targets.add(target)
+        planned_entries.append((entry, target))
+
+    return tuple(planned_entries)
+
+
+def _resolve_synced_entry_dir(
+    root: Path,
+    entry: SyncedCatalogEntry,
+    relative_dir: str,
+) -> Path:
+    if "\\" in relative_dir:
+        raise ValueError(f"Synced catalog entry {entry.extension_id!r} must use forward slashes in relative_dir.")
+
+    relative_path = PurePosixPath(relative_dir)
+    if relative_path.is_absolute() or any(part in {"", ".", ".."} for part in relative_path.parts):
+        raise ValueError(
+            f"Synced catalog entry {entry.extension_id!r} has an invalid relative_dir {relative_dir!r}."
+        )
+
+    target = (root / Path(*relative_path.parts)).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError as exc:
+        raise ValueError(
+            f"Synced catalog entry {entry.extension_id!r} resolves outside the sync root: {relative_dir!r}."
+        ) from exc
+    return target
+
+
+def _write_synced_entry(item_dir: Path, entry: SyncedCatalogEntry) -> None:
     item_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = item_dir / entry.manifest_filename
     _write_synced_manifest(manifest_path, entry.manifest)

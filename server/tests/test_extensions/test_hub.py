@@ -6,10 +6,11 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+import pytest
 import yaml
 
 from hive.extensions.catalog import InstallState, MarketplaceSourceRecord, MarketplaceSourceType
-from hive.extensions.hub import LocalExtensionMarketplaceService
+from hive.extensions.hub import LocalExtensionMarketplaceService, MarketplaceSourceSyncError
 from hive.extensions.state import InstalledExtensionStateStore, MarketplaceSourceStateStore
 from hive.extensions.sync import MarketplaceSourceImportPayload, SyncedCatalogEntry
 
@@ -170,6 +171,44 @@ def test_sync_source_scans_local_source_without_remote_import(tmp_path: Path) ->
     assert result.imported_count == 0
     builtin_source = next(item for item in service.list_sources() if item.source_id == "builtin")
     assert builtin_source.last_sync_status == "scanned"
+
+
+def test_sync_source_rejects_escape_relative_dir_and_preserves_existing_catalog(tmp_path: Path) -> None:
+    service = _build_service(tmp_path, sync_entries=[_synced_entry(extension_id="plugin.safe")])
+    service.sync_source("community")
+    service._sync_client = _FakeSyncClient(
+        [_synced_entry(extension_id="plugin.escape").model_copy(update={"relative_dir": "../escape"})]
+    )
+
+    with pytest.raises(MarketplaceSourceSyncError, match="invalid relative_dir"):
+        service.sync_source("community")
+
+    entries = {item.extension_id for item in service.list_catalog_entries()}
+    assert entries == {"plugin.alpha", "plugin.safe"}
+    synced_source = next(item for item in service.list_sources() if item.source_id == "community")
+    assert synced_source.last_sync_status == "failed"
+    assert not (tmp_path / "escape").exists()
+    assert not (tmp_path / ".community-sync-tmp").exists()
+
+
+def test_sync_source_rejects_duplicate_import_targets_and_preserves_existing_catalog(tmp_path: Path) -> None:
+    service = _build_service(tmp_path, sync_entries=[_synced_entry(extension_id="plugin.safe")])
+    service.sync_source("community")
+    service._sync_client = _FakeSyncClient(
+        [
+            _synced_entry(extension_id="plugin.one").model_copy(update={"relative_dir": "shared-target"}),
+            _synced_entry(extension_id="plugin.two").model_copy(update={"relative_dir": "shared-target"}),
+        ]
+    )
+
+    with pytest.raises(MarketplaceSourceSyncError, match="overwrite another import target"):
+        service.sync_source("community")
+
+    entries = {item.extension_id for item in service.list_catalog_entries()}
+    assert entries == {"plugin.alpha", "plugin.safe"}
+    synced_source = next(item for item in service.list_sources() if item.source_id == "community")
+    assert synced_source.last_sync_status == "failed"
+    assert not (tmp_path / ".community-sync-tmp").exists()
 
 
 def test_remove_extension_marks_record_removed_and_disabled(tmp_path: Path) -> None:
