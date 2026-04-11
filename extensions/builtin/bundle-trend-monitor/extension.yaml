@@ -1,0 +1,32 @@
+extension:
+  extension_id: bundle.trend.monitor
+  extension_type: bundle
+  version: 0.9.0
+  publisher: openhive
+  display_name: Trend Monitor Bundle
+  description: End-to-end monitored-input summarization, alerting, and report generation flow.
+  runtime: builtin
+  abi_version: 1
+  trust_tier: first_party
+  capabilities_provided: []
+  capabilities_required:
+    - communication.message.send
+    - communication.pm.notify
+    - core.data.query
+    - feedback.queue.write
+    - project.scout.manage
+  recipe_ids: []
+  supported_channel_providers:
+    - feishu
+  default_enabled: false
+  required_secret_classes: []
+  network_mode_hint: none
+  dependencies:
+    - skill_pack.trend.monitor
+included_extensions:
+  - skill_pack.trend.monitor
+default_capability_bundle_ids:
+  - bundle.trend_monitor
+default_recipe_ids: []
+dashboard_presets:
+  - preset.trend-monitor

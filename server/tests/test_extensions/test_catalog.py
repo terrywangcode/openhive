@@ -234,7 +234,7 @@ def test_list_installed_extensions_returns_sorted_records() -> None:
     assert [item.extension_id for item in records] == ["plugin.alpha", "plugin.beta"]
 
 
-def test_repo_builtin_catalog_includes_excel_bundle_and_blueprint() -> None:
+def test_repo_builtin_catalog_includes_shipped_excel_and_trend_extensions() -> None:
     repo_root = Path(__file__).resolve().parents[3]
     workspace = repo_root / "projects"
 
@@ -244,6 +244,11 @@ def test_repo_builtin_catalog_includes_excel_bundle_and_blueprint() -> None:
     assert "skill_pack.excel.analysis" in ids
     assert "bundle.excel.analysis" in ids
     assert "blueprint.excel.analysis" in ids
-    bundle = next(item for item in result.items if item.extension_id == "bundle.excel.analysis")
-    assert bundle.source_id == "builtin"
-    assert bundle.docs_url is not None
+    assert "skill_pack.trend.monitor" in ids
+    assert "bundle.trend.monitor" in ids
+    assert "blueprint.trend.monitor" in ids
+
+    for extension_id in ("bundle.excel.analysis", "bundle.trend.monitor"):
+        bundle = next(item for item in result.items if item.extension_id == extension_id)
+        assert bundle.source_id == "builtin"
+        assert bundle.docs_url is not None
