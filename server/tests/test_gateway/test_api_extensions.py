@@ -271,6 +271,25 @@ def test_list_extension_catalog_supports_filters(tmp_path: Path) -> None:
     assert data["total"] == 1
     assert data["items"][0]["extension_id"] == "plugin.alpha"
     assert data["items"][0]["docs_url"].endswith("README.md")
+    assert data["items"][0]["supported_channel_providers"] == ["feishu"]
+
+
+def test_list_extension_catalog_filters_by_channel_provider(tmp_path: Path) -> None:
+    app, _service, _session = _build_app(tmp_path)
+
+    client = TestClient(app)
+    response = client.get("/api/extensions/catalog", params={"channel_provider": "feishu"})
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == 4
+    assert {item["extension_id"] for item in data["items"]} == {
+        "plugin.alpha",
+        "plugin.beta",
+        "plugin.remote",
+        "plugin.review",
+    }
+    assert all("feishu" in item["supported_channel_providers"] for item in data["items"])
 
 
 def test_list_marketplace_sources_returns_sync_metadata(tmp_path: Path) -> None:

@@ -163,6 +163,12 @@ describe("extensions hub helpers", () => {
         q: "community",
       }).map((item) => item.extension_id),
     ).toEqual(["plugin.beta"]);
+
+    expect(
+      filterExtensionCatalog(catalog, installed, {
+        channelProvider: "wechat",
+      }).map((item) => item.extension_id),
+    ).toEqual(["bundle.gamma"]);
   });
 
   it("creates and upserts installed records for newly installed catalog entries", () => {
