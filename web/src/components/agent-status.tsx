@@ -1,17 +1,26 @@
+import { StatusBadge } from "@/components/ui/status-badge";
+import { Surface } from "@/components/ui/surface";
 import type { AgentStatus } from "@/types/api";
-
-const STATUS_DOT: Record<AgentStatus["status"], string> = {
-  active: "bg-green-500",
-  idle: "bg-yellow-400",
-  error: "bg-red-500",
-  stopped: "bg-gray-400",
-};
 
 const STATUS_LABEL: Record<AgentStatus["status"], string> = {
   active: "Active",
   idle: "Idle",
   error: "Error",
   stopped: "Stopped",
+};
+
+const STATUS_TONE: Record<AgentStatus["status"], "success" | "warning" | "danger" | "neutral"> = {
+  active: "success",
+  idle: "warning",
+  error: "danger",
+  stopped: "neutral",
+};
+
+const STATUS_DOT: Record<AgentStatus["status"], string> = {
+  active: "bg-emerald-500",
+  idle: "bg-amber-500",
+  error: "bg-rose-500",
+  stopped: "bg-[var(--text-tertiary)]",
 };
 
 interface AgentStatusBadgeProps {
@@ -23,15 +32,13 @@ export function AgentStatusBadge({
   status,
   showLabel = true,
 }: AgentStatusBadgeProps) {
+  if (showLabel) {
+    return <StatusBadge label={STATUS_LABEL[status]} tone={STATUS_TONE[status]} />;
+  }
+
   return (
-    <span className="inline-flex items-center gap-1.5">
-      <span
-        className={`inline-block w-2 h-2 rounded-full ${STATUS_DOT[status]}`}
-        aria-hidden="true"
-      />
-      {showLabel && (
-        <span className="text-sm text-gray-600">{STATUS_LABEL[status]}</span>
-      )}
+    <span className="inline-flex items-center" aria-label={STATUS_LABEL[status]}>
+      <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${STATUS_DOT[status]}`} />
     </span>
   );
 }
@@ -41,27 +48,24 @@ interface AgentCardProps {
 }
 
 export function AgentCard({ agent }: AgentCardProps) {
-  const typeLabel =
-    agent.agent_type.charAt(0).toUpperCase() + agent.agent_type.slice(1);
+  const typeLabel = agent.agent_type.charAt(0).toUpperCase() + agent.agent_type.slice(1);
 
   return (
-    <div className="border rounded-lg p-4 bg-white">
-      <div className="flex justify-between items-start mb-2">
-        <div>
-          <div className="text-xs font-medium text-gray-500 uppercase tracking-wide">
+    <Surface as="article" padding="compact" className="h-full">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
             {typeLabel}
           </div>
-          <div className="font-mono text-sm text-gray-800 mt-0.5 truncate max-w-[180px]">
-            {agent.agent_id}
-          </div>
+          <div className="mt-1 truncate font-mono text-sm text-[var(--text-primary)]">{agent.agent_id}</div>
         </div>
         <AgentStatusBadge status={agent.status} />
       </div>
-      {agent.error_message && (
-        <div className="mt-2 text-xs text-red-600 bg-red-50 rounded px-2 py-1">
+      {agent.error_message ? (
+        <div role="alert" className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
           {agent.error_message}
         </div>
-      )}
-    </div>
+      ) : null}
+    </Surface>
   );
 }

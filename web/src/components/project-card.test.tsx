@@ -3,7 +3,6 @@ import { render, screen } from "@testing-library/react";
 import { ProjectCard } from "./project-card";
 import type { ProjectSummary } from "@/types/api";
 
-// next/link renders an <a> in jsdom
 const baseProject: ProjectSummary = {
   project_id: "proj-abc",
   project_name: "Xiaomi Auto",
@@ -52,29 +51,27 @@ describe("ProjectCard", () => {
     expect(link).toHaveAttribute("href", "/projects/proj-abc");
   });
 
-  it("renders paused project with yellow badge", () => {
+  it("renders paused project with warning tone", () => {
     const paused: ProjectSummary = { ...baseProject, status: "paused" };
     render(<ProjectCard project={paused} />);
-    const badge = screen.getByText("paused");
-    expect(badge.className).toContain("yellow");
+    const badge = screen.getByText("paused").closest("span[data-tone]");
+    expect(badge).toHaveAttribute("data-tone", "warning");
   });
 
-  it("renders archived project with gray badge", () => {
+  it("renders archived project with neutral tone", () => {
     const archived: ProjectSummary = { ...baseProject, status: "archived" };
     render(<ProjectCard project={archived} />);
-    const badge = screen.getByText("archived");
-    expect(badge.className).toContain("gray");
+    const badge = screen.getByText("archived").closest("span[data-tone]");
+    expect(badge).toHaveAttribute("data-tone", "neutral");
   });
 
   it("renders created date", () => {
     render(<ProjectCard project={baseProject} />);
-    // The date string includes "Created" prefix
     expect(screen.getByText(/Created/)).toBeInTheDocument();
   });
 
-  it("renders PM user id alongside created date", () => {
+  it("renders PM user id", () => {
     render(<ProjectCard project={baseProject} />);
-    // Footer shows "Created <date> · PM: user-1"
     expect(screen.getByText(/PM: user-1/)).toBeInTheDocument();
   });
 });

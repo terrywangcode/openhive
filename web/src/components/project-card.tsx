@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { AgentStatusBadge } from "@/components/agent-status";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { Surface } from "@/components/ui/surface";
 import type { ProjectSummary } from "@/types/api";
 
-const PROJECT_STATUS_COLORS: Record<ProjectSummary["status"], string> = {
-  active: "bg-green-100 text-green-800",
-  paused: "bg-yellow-100 text-yellow-800",
-  archived: "bg-gray-100 text-gray-600",
+const PROJECT_STATUS_TONE: Record<ProjectSummary["status"], "success" | "warning" | "neutral"> = {
+  active: "success",
+  paused: "warning",
+  archived: "neutral",
 };
 
 interface ProjectCardProps {
@@ -17,46 +19,41 @@ export function ProjectCard({ project }: ProjectCardProps) {
   const pendingFeedbackCount = project.pending_feedback_count ?? 0;
 
   return (
-    <Link href={`/projects/${project.project_id}`}>
-      <div className="bg-white border rounded-lg p-6 hover:shadow-md transition-shadow cursor-pointer h-full flex flex-col">
-        <div className="flex justify-between items-start mb-3">
-          <h2 className="text-lg font-semibold text-gray-900 truncate pr-2">
-            {project.project_name}
-          </h2>
-          <span
-            className={`shrink-0 px-2 py-0.5 rounded text-xs font-medium ${PROJECT_STATUS_COLORS[project.status]}`}
-          >
-            {project.status}
-          </span>
+    <Link href={`/projects/${project.project_id}`} className="block h-full">
+      <Surface as="article" className="flex h-full flex-col hover:border-[var(--border-strong)] hover:shadow-[var(--dashboard-shadow-raised)]">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="truncate pr-2 text-lg font-semibold text-[var(--text-primary)]">
+              {project.project_name}
+            </h2>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">PM: {project.pm_user_id}</p>
+          </div>
+          <StatusBadge label={project.status} tone={PROJECT_STATUS_TONE[project.status]} />
         </div>
 
-        <div className="flex items-center gap-2 mb-4">
-          <span className="text-xs text-gray-500">Keeper:</span>
+        <div className="mt-4 flex items-center gap-2">
+          <span className="text-xs font-medium uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Keeper</span>
           <AgentStatusBadge status={project.keeper_status} />
         </div>
 
-        <div className="grid grid-cols-3 gap-3 mt-auto">
-          <StatBox
-            label="Scouts"
-            value={project.scout_count}
-            color="text-blue-700"
-          />
+        <div className="mt-5 grid grid-cols-3 gap-3">
+          <StatBox label="Scouts" value={project.scout_count} tone="text-sky-700" />
           <StatBox
             label="Negative today"
             value={negativeCount}
-            color={negativeCount > 0 ? "text-red-600" : "text-gray-700"}
+            tone={negativeCount > 0 ? "text-rose-700" : "text-[var(--text-primary)]"}
           />
           <StatBox
             label="Pending feedback"
             value={pendingFeedbackCount}
-            color={pendingFeedbackCount > 0 ? "text-orange-600" : "text-gray-700"}
+            tone={pendingFeedbackCount > 0 ? "text-amber-700" : "text-[var(--text-primary)]"}
           />
         </div>
 
-        <div className="mt-4 text-xs text-gray-400">
-          Created {new Date(project.created_at).toLocaleDateString()} · PM: {project.pm_user_id}
+        <div className="mt-5 border-t border-[var(--border-subtle)] pt-4 text-xs text-[var(--text-tertiary)]">
+          Created {new Date(project.created_at).toLocaleDateString()}
         </div>
-      </div>
+      </Surface>
     </Link>
   );
 }
@@ -64,16 +61,16 @@ export function ProjectCard({ project }: ProjectCardProps) {
 function StatBox({
   label,
   value,
-  color,
+  tone,
 }: {
   label: string;
   value: number;
-  color: string;
+  tone: string;
 }) {
   return (
-    <div className="text-center">
-      <div className={`text-2xl font-bold ${color}`}>{value}</div>
-      <div className="text-xs text-gray-500 mt-0.5">{label}</div>
+    <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-3 text-center">
+      <div className={`text-2xl font-semibold ${tone}`}>{value}</div>
+      <div className="mt-1 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--text-tertiary)]">{label}</div>
     </div>
   );
 }

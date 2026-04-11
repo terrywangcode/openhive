@@ -33,6 +33,37 @@ import {
   mockUser,
 } from "./fixtures";
 
+const mockAccountTokenUsage = [
+  { date: "2026-04-10", model: "gpt-5.4-mini", input_tokens: 1200, output_tokens: 800 },
+  { date: "2026-04-10", model: "gpt-5.4", input_tokens: 2400, output_tokens: 1700 },
+  { date: "2026-04-09", model: "gpt-5.4-mini", input_tokens: 900, output_tokens: 650 },
+];
+
+const mockAccountProjectTokenUsage = [
+  {
+    scope_id: "proj-001",
+    model: "gpt-5.4",
+    input_tokens: 2400,
+    output_tokens: 1700,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    request_count: 12,
+    error_count: 0,
+    estimated_cost_usd: 2.14,
+  },
+  {
+    scope_id: "proj-002",
+    model: "gpt-5.4-mini",
+    input_tokens: 900,
+    output_tokens: 650,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    request_count: 6,
+    error_count: 0,
+    estimated_cost_usd: 0.68,
+  },
+];
+
 /**
  * Set up all API route intercepts on the page.
  * Call this before navigating to any page that makes API calls.
@@ -183,6 +214,16 @@ export async function mockApi(
 
     if (path === "/api/auth/logout" && method === "POST") {
       await fulfillJson({ message: "ok" });
+      return;
+    }
+
+    if (path === "/api/projects/account-token-usage" && method === "GET") {
+      await fulfillJson(mockAccountTokenUsage);
+      return;
+    }
+
+    if (path === "/api/projects/account-token-usage/projects" && method === "GET") {
+      await fulfillJson(mockAccountProjectTokenUsage);
       return;
     }
 

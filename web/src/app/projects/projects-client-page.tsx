@@ -5,6 +5,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { ApiError, platformApi, projectsApi, templatesApi } from "@/lib/api";
 import { ProjectCard } from "@/components/project-card";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { Modal } from "@/components/ui/modal";
+import { PageHeader } from "@/components/ui/page-header";
+import { SelectField } from "@/components/ui/select-field";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { Surface } from "@/components/ui/surface";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import type { PlatformHealth } from "@/types/api";
 
@@ -29,7 +36,7 @@ export default function ProjectsPage() {
     queryKey: ["platform-health"],
     queryFn: () => platformApi.health(),
     enabled: !e2eMocks,
-    refetchInterval: 60_000,  // refresh every 60 s
+    refetchInterval: 60_000,
   });
 
   const projects = e2eMocks ? e2eMocks.mockProjects : (projectsQuery.data ?? []);
@@ -39,45 +46,42 @@ export default function ProjectsPage() {
 
   if (isPending) {
     return (
-      <div className="flex items-center justify-center min-h-64">
-        <div className="text-gray-500">Loading projects…</div>
+      <div className="flex min-h-64 items-center justify-center">
+        <div className="text-[var(--text-secondary)]">Loading projects…</div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="flex items-center justify-center min-h-64">
-        <div className="text-red-600">Failed to load projects. Please try again.</div>
+      <div className="flex min-h-64 items-center justify-center">
+        <div className="text-[var(--danger-primary)]">Failed to load projects. Please try again.</div>
       </div>
     );
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      {health && <PlatformStatusWidget health={health} />}
+    <div className="space-y-6">
+      {health ? <PlatformStatusWidget health={health} /> : null}
 
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">Projects</h1>
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-gray-500">
-            {projects.length} project{projects.length !== 1 ? "s" : ""}
-          </span>
-          <button
-            onClick={() => setShowModal(true)}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md transition-colors"
-          >
-            + New Project
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        kicker="Workspace"
+        title="Projects"
+        subtitle="Create, inspect, and operate project workspaces from one shared console."
+        actions={(
+          <>
+            <Chip tone="neutral">{projects.length} project{projects.length !== 1 ? "s" : ""}</Chip>
+            <Button onClick={() => setShowModal(true)}>+ New Project</Button>
+          </>
+        )}
+      />
 
       {projects.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm sm:p-10">
-          <div className="mx-auto max-w-3xl text-center">
+        <Surface padding="spacious" className="text-center">
+          <div className="mx-auto max-w-3xl">
             <div className="mb-4 text-4xl">🐝</div>
-            <h2 className="text-2xl font-semibold text-gray-900">Create your first project</h2>
-            <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-gray-600">
+            <h2 className="text-2xl font-semibold text-[var(--text-primary)]">Create your first project</h2>
+            <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
               Your dashboard account is ready. Most teams start here: create a project,
               open Local Chat, and run one Keeper plus Scout loop without any external IM credentials.
             </p>
@@ -102,26 +106,21 @@ export default function ProjectsPage() {
           </div>
 
           <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <button
-              onClick={() => setShowModal(true)}
-              className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
-            >
-              + New Project
-            </button>
-            <p className="text-center text-xs text-gray-500">
+            <Button onClick={() => setShowModal(true)}>+ New Project</Button>
+            <p className="text-center text-xs text-[var(--text-tertiary)]">
               You will land on the new project&apos;s setup page right after creation.
             </p>
           </div>
-        </div>
+        </Surface>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
           {projects.map((project) => (
             <ProjectCard key={project.project_id} project={project} />
           ))}
         </div>
       )}
 
-      {showModal && <NewProjectModal onClose={() => setShowModal(false)} />}
+      <NewProjectModal open={showModal} onClose={() => setShowModal(false)} />
     </div>
   );
 }
@@ -136,15 +135,15 @@ function OnboardingStep({
   description: string;
 }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-left">
+    <Surface tone="muted" padding="compact" className="text-left shadow-none">
       <div className="flex items-center gap-3">
-        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-sm font-semibold text-white">
+        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--text-primary)] text-sm font-semibold text-white">
           {step}
         </div>
-        <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
+        <h3 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h3>
       </div>
-      <p className="mt-3 text-sm leading-6 text-gray-600">{description}</p>
-    </div>
+      <p className="mt-3 text-sm leading-6 text-[var(--text-secondary)]">{description}</p>
+    </Surface>
   );
 }
 
@@ -153,38 +152,20 @@ function PlatformStatusWidget({ health }: { health: PlatformHealth }) {
   const dbOk = health.db === "healthy";
 
   return (
-    <div
-      className={`mb-6 px-4 py-3 rounded-lg border flex items-center gap-6 text-sm ${
-        isOk
-          ? "bg-green-50 border-green-200 text-green-800"
-          : "bg-amber-50 border-amber-200 text-amber-800"
-      }`}
-    >
-      <span className="font-semibold">Platform Status</span>
-      <span
-        className={`flex items-center gap-1 ${isOk ? "text-green-700" : "text-amber-700"}`}
-      >
-        <span
-          className={`inline-block w-2 h-2 rounded-full ${isOk ? "bg-green-500" : "bg-amber-500"}`}
-        />
-        {isOk ? "Healthy" : "Degraded"}
+    <Surface tone="tint" padding="compact" className="flex flex-wrap items-center gap-4 sm:gap-6">
+      <span className="text-sm font-semibold text-[var(--text-primary)]">Platform Status</span>
+      <StatusBadge label={isOk ? "Healthy" : "Degraded"} tone={isOk ? "success" : "warning"} />
+      <span className="text-sm text-[var(--text-secondary)]">
+        DB: <span className={dbOk ? "text-emerald-700" : "text-rose-700"}>{health.db}</span>
       </span>
-      <span className="text-gray-500">
-        DB: <span className={dbOk ? "text-green-700" : "text-red-600"}>{health.db}</span>
+      <span className="text-sm text-[var(--text-secondary)]">
+        Active agents: <span className="font-medium text-[var(--text-primary)]">{health.agents.active}</span>
       </span>
-      <span className="text-gray-500">
-        Active agents:{" "}
-        <span className="font-medium text-gray-800">{health.agents.active}</span>
-      </span>
-    </div>
+    </Surface>
   );
 }
 
-// ============================================================================
-// New Project Modal
-// ============================================================================
-
-function NewProjectModal({ onClose }: { onClose: () => void }) {
+function NewProjectModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [projectName, setProjectName] = useState("");
@@ -197,114 +178,114 @@ function NewProjectModal({ onClose }: { onClose: () => void }) {
     queryFn: () => templatesApi.list(),
   });
 
+  function resetAndClose() {
+    setFormError("");
+    setProjectName("");
+    setKeywordsRaw("");
+    setTemplateName(null);
+    onClose();
+  }
+
   const create = useMutation({
     mutationFn: () =>
       projectsApi.create({
         project_name: projectName.trim(),
         keywords: keywordsRaw
           .split(",")
-          .map((k) => k.trim())
+          .map((keyword) => keyword.trim())
           .filter(Boolean),
         template_name: templateName,
       }),
     onSuccess: (project) => {
       void queryClient.invalidateQueries({ queryKey: ["projects"] });
-      onClose();
+      resetAndClose();
       router.push(`/projects/${project.project_id}?setup=created`);
     },
     onError: (err) => {
       setFormError(
-        err instanceof ApiError ? err.message : "Failed to create project. Please try again."
+        err instanceof ApiError ? err.message : "Failed to create project. Please try again.",
       );
     },
   });
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!projectName.trim()) return;
+  function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!projectName.trim()) {
+      return;
+    }
     setFormError("");
     create.mutate();
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6">
-        <h2 className="text-lg font-semibold text-gray-900 mb-4">New Project</h2>
+    <Modal
+      open={open}
+      title="New Project"
+      description="Create the workspace that Keeper, Scouts, runs, and audit history will belong to."
+      onClose={resetAndClose}
+      footer={(
+        <>
+          <Button variant="secondary" onClick={resetAndClose} disabled={create.isPending}>
+            Cancel
+          </Button>
+          <Button type="submit" form="create-project-form" disabled={create.isPending || !projectName.trim()}>
+            {create.isPending ? "Creating…" : "Create Project"}
+          </Button>
+        </>
+      )}
+    >
+      {formError ? (
+        <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+          {formError}
+        </div>
+      ) : null}
 
-        {formError && (
-          <div className="mb-4 px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">
-            {formError}
-          </div>
-        )}
+      <form id="create-project-form" onSubmit={handleSubmit} className="space-y-4">
+        <SelectField
+          id="project-template"
+          label="Template"
+          value={templateName ?? ""}
+          onChange={(event) => setTemplateName(event.target.value || null)}
+          options={[
+            { value: "", label: "Custom — start from scratch" },
+            ...templates.map((template) => ({
+              value: template.key,
+              label: `${template.name}${template.description ? ` — ${template.description}` : ""}`,
+            })),
+          ]}
+        />
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label htmlFor="project-template" className="block text-sm font-medium text-gray-700 mb-1">
-              Template
-            </label>
-            <select
-              id="project-template"
-              value={templateName ?? ""}
-              onChange={(e) => setTemplateName(e.target.value || null)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white"
-            >
-              <option value="">Custom — start from scratch</option>
-              {templates.map((t) => (
-                <option key={t.key} value={t.key}>
-                  {t.name}{t.description ? ` — ${t.description}` : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="project-name" className="block text-sm font-medium text-gray-700 mb-1">
-              Project Name <span className="text-red-500">*</span>
-            </label>
-            <input
-              id="project-name"
-              type="text"
-              value={projectName}
-              onChange={(e) => setProjectName(e.target.value)}
-              placeholder="e.g. Xiaomi Auto Sentiment Monitor"
-              required
-              autoFocus
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            />
-          </div>
-          <div>
-            <label htmlFor="project-keywords" className="block text-sm font-medium text-gray-700 mb-1">
-              Keywords
-              <span className="ml-1 text-xs text-gray-400">(comma-separated, optional)</span>
-            </label>
-            <input
-              id="project-keywords"
-              type="text"
-              value={keywordsRaw}
-              onChange={(e) => setKeywordsRaw(e.target.value)}
-              placeholder="e.g. brake failure, quality issue, recall"
-              className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            />
-          </div>
+        <label className="block">
+          <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">
+            Project Name <span className="text-rose-500">*</span>
+          </span>
+          <input
+            id="project-name"
+            type="text"
+            value={projectName}
+            onChange={(event) => setProjectName(event.target.value)}
+            placeholder="e.g. Xiaomi Auto Sentiment Monitor"
+            required
+            autoFocus
+            className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)]"
+          />
+        </label>
 
-          <div className="flex justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={create.isPending}
-              className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={create.isPending || !projectName.trim()}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-sm font-medium rounded-md transition-colors"
-            >
-              {create.isPending ? "Creating…" : "Create Project"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <label className="block">
+          <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">
+            Keywords
+            <span className="ml-1 text-xs text-[var(--text-tertiary)]">(comma-separated, optional)</span>
+          </span>
+          <input
+            id="project-keywords"
+            type="text"
+            value={keywordsRaw}
+            onChange={(event) => setKeywordsRaw(event.target.value)}
+            placeholder="e.g. brake failure, quality issue, recall"
+            className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)]"
+          />
+        </label>
+      </form>
+    </Modal>
   );
 }
