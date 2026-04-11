@@ -1,0 +1,31 @@
+extension:
+  extension_id: skill_pack.prompt.eval
+  extension_type: skill_pack
+  version: 0.9.0
+  publisher: openhive
+  display_name: Prompt Eval Skills
+  description: Guided prompt-evaluation workflow defaults for rubric design, regression checks, and reviewable scorecards.
+  runtime: builtin
+  abi_version: 1
+  trust_tier: first_party
+  capabilities_provided: []
+  capabilities_required:
+    - core.data.query
+    - governance.change.review
+    - workspace.command.exec
+    - workspace.file.read
+    - workspace.file.write
+    - workspace.task.manage
+  recipe_ids:
+    - recipe.prompt_eval
+  supported_channel_providers: []
+  default_enabled: false
+  required_secret_classes: []
+  network_mode_hint: none
+  dependencies: []
+skill_names:
+  - prompt-eval-rubric
+  - prompt-regression-review
+recommended_capability_bundles:
+  - bundle.prompt.eval
+evolution_allowed: false

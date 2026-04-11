@@ -146,3 +146,15 @@ def test_capability_bundle_assignment_allows_excel_analysis_when_bundle_extensio
 
     assert decision.effect == PolicyEffect.ALLOW
     assert decision.allow is True
+
+
+def test_capability_bundle_assignment_allows_prompt_eval_when_skill_pack_is_enabled() -> None:
+    bundle = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.resolve("bundle.prompt.eval")
+
+    decision = capability_bundle_assignment_decision(
+        bundle,
+        enabled_extension_ids={"skill_pack.prompt.eval"},
+    )
+
+    assert decision.effect == PolicyEffect.ALLOW
+    assert decision.allow is True

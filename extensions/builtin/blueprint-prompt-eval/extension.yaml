@@ -1,0 +1,37 @@
+extension:
+  extension_id: blueprint.prompt.eval
+  extension_type: blueprint
+  version: 0.9.0
+  publisher: openhive
+  display_name: Prompt Eval Blueprint
+  description: Analyst-oriented blueprint for governed prompt evaluation and reviewable preview outputs.
+  runtime: builtin
+  abi_version: 1
+  trust_tier: first_party
+  capabilities_provided: []
+  capabilities_required:
+    - core.data.query
+    - governance.change.review
+    - workspace.command.exec
+    - workspace.file.read
+    - workspace.file.write
+    - workspace.task.manage
+  recipe_ids:
+    - recipe.prompt_eval
+  supported_channel_providers: []
+  default_enabled: false
+  required_secret_classes: []
+  network_mode_hint: none
+  dependencies:
+    - bundle.prompt.eval
+    - skill_pack.prompt.eval
+archetype: analyst
+interaction_modes:
+  - workflow
+  - direct
+trust_model: person_bound
+default_bundle_ids:
+  - bundle.prompt.eval
+default_extension_ids:
+  - skill_pack.prompt.eval
+default_channel_provider_ids: []

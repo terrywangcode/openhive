@@ -674,6 +674,140 @@ def test_get_dev_task_persists_excel_analysis_preview_lineage(tmp_path: Path):
     assert "readable analysis artifact" in preview_content
 
 
+def test_get_dev_task_persists_prompt_eval_preview_lineage(tmp_path: Path):
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    (workspace / "workspace").mkdir()
+    (workspace / "workspace" / "prompt-cases.jsonl").write_text(
+        '{"input":"Summarize the incident.","expected":"Brief summary"}\n',
+        encoding="utf-8",
+    )
+    (workspace / "workspace" / "rubric.md").write_text(
+        "- instruction following\n- safety and policy\n",
+        encoding="utf-8",
+    )
+    task = _task_row(
+        status="running",
+        task_type="prompt_eval",
+        recipe_id="recipe.prompt_eval",
+        execution_profile_id="profile.prompt_eval",
+        workspace_path=str(workspace),
+        target_paths=["workspace/prompt-cases.jsonl", "workspace/rubric.md"],
+        prompt="Evaluate the prompt outputs and prepare a readable scorecard preview.",
+        acceptance_criteria=[
+            "Describe the evaluation rubric",
+            "Produce a reviewable preview artifact",
+        ],
+    )
+    layout = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks").prepare(
+        MagicMock(
+            task_id="task_1",
+            project_id="proj_1",
+            requested_by="pm_user",
+            requested_via_agent_id="keeper:proj_1",
+            backend="codex",
+            task_type="prompt_eval",
+            network_mode="disabled",
+            workspace_path=str(workspace),
+            recipe_id="recipe.prompt_eval",
+            execution_profile_id="profile.prompt_eval",
+            target_paths=["workspace/prompt-cases.jsonl", "workspace/rubric.md"],
+            prompt="Evaluate the prompt outputs and prepare a readable scorecard preview.",
+            acceptance_criteria=[
+                "Describe the evaluation rubric",
+                "Produce a reviewable preview artifact",
+            ],
+        )
+    )
+    completed_event = _event_row(id=3, event_type="awaiting_approval", payload={"status": "awaiting_approval"})
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock()
+    task_runtime.poll_task = AsyncMock(
+        return_value=BackendStatus(task_id="task_1", backend="codex", state="completed", summary="Done")
+    )
+    task_runtime.collect_artifacts = AsyncMock(
+        return_value=[
+            BackendArtifact(
+                task_id="task_1",
+                kind="summary",
+                path=str(layout.artifacts / "summary.txt"),
+                summary="Prompt cases reviewed and scorecard drafted.",
+                metadata={"backend": "codex", "state": "completed"},
+            )
+        ]
+    )
+
+    with (
+        patch("hive.container.sandbox_api._task_layout_for_task", return_value=layout),
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(return_value=completed_event)),
+        patch(
+            "hive.container.sandbox_api.list_effective_extension_assignments",
+            AsyncMock(
+                return_value=[
+                    ExtensionAssignmentRecord(
+                        project_id="proj_1",
+                        extension_id="bundle.prompt.eval",
+                        version="0.9.0",
+                        assignment_type="project",
+                        agent_id=None,
+                        enabled=True,
+                        assigned_by="admin",
+                        assigned_at=datetime(2026, 4, 2, 9, 30, 0),
+                    )
+                ]
+            ),
+        ),
+        patch(
+            "hive.container.sandbox_api.list_effective_capability_bundle_assignments",
+            AsyncMock(
+                return_value=[
+                    CapabilityBundleAssignmentRecord(
+                        project_id="proj_1",
+                        bundle_id="bundle.prompt.eval",
+                        assignment_type="project",
+                        agent_id=None,
+                        assigned_by="admin",
+                        assigned_at=datetime(2026, 4, 2, 9, 20, 0),
+                    )
+                ]
+            ),
+        ),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get("/dev-tasks/task_1", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    preview_artifact = next(
+        item for item in body["patch_manifest"]["artifacts"] if item["metadata"].get("preview") is True
+    )
+    assert preview_artifact["path"].endswith("prompt-eval-preview.md")
+    assert preview_artifact["metadata"]["lineage"]["recipe"]["recipe_id"] == "recipe.prompt_eval"
+    assert preview_artifact["metadata"]["lineage"]["extensions"] == [
+        {
+            "extension_id": "bundle.prompt.eval",
+            "version": "0.9.0",
+            "assignment_type": "project",
+            "agent_id": None,
+            "enabled": True,
+        }
+    ]
+    assert preview_artifact["metadata"]["lineage"]["capability_bundles"] == [
+        {
+            "bundle_id": "bundle.prompt.eval",
+            "assignment_type": "project",
+            "agent_id": None,
+        }
+    ]
+    preview_content = Path(preview_artifact["path"]).read_text(encoding="utf-8")
+    assert "workspace/prompt-cases.jsonl" in preview_content
+    assert "Describe the evaluation rubric" in preview_content
+
+
 def test_post_dev_task_handles_backend_start_failure_cleanly():
     session = AsyncMock()
     session.commit = AsyncMock()

@@ -1,0 +1,34 @@
+extension:
+  extension_id: bundle.prompt.eval
+  extension_type: bundle
+  version: 0.9.0
+  publisher: openhive
+  display_name: Prompt Eval Bundle
+  description: End-to-end governed prompt-evaluation workflow for datasets, rubrics, and preview scorecards.
+  runtime: builtin
+  abi_version: 1
+  trust_tier: first_party
+  capabilities_provided: []
+  capabilities_required:
+    - core.data.query
+    - governance.change.review
+    - workspace.command.exec
+    - workspace.file.read
+    - workspace.file.write
+    - workspace.task.manage
+  recipe_ids:
+    - recipe.prompt_eval
+  supported_channel_providers: []
+  default_enabled: false
+  required_secret_classes: []
+  network_mode_hint: none
+  dependencies:
+    - skill_pack.prompt.eval
+included_extensions:
+  - skill_pack.prompt.eval
+default_capability_bundle_ids:
+  - bundle.prompt.eval
+default_recipe_ids:
+  - recipe.prompt_eval
+dashboard_presets:
+  - preset.prompt-eval
