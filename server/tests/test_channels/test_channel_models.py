@@ -39,6 +39,26 @@ def test_inbound_message_exposes_provider_neutral_and_gateway_compat_fields() ->
     assert message.raw == {"event_id": "evt_1"}
 
 
+def test_inbound_message_coerces_legacy_gateway_message() -> None:
+    legacy_message = FeishuMessage(
+        message_id="om_legacy",
+        chat_id="p2p_legacy",
+        sender_id="ou_legacy",
+        sender_name="Legacy User",
+        text="hello",
+        is_private=True,
+        raw={"source": "legacy"},
+    )
+
+    message = InboundMessage.from_gateway_message(legacy_message)
+
+    assert message.provider == "feishu"
+    assert message.conversation_kind == ConversationKind.DIRECT
+    assert message.conversation_id == "p2p_legacy"
+    assert message.sender_display_name == "Legacy User"
+    assert message.raw_payload == {"source": "legacy"}
+
+
 def test_outbound_message_requires_renderable_content() -> None:
     with pytest.raises(ValidationError, match="content"):
         OutboundMessage(

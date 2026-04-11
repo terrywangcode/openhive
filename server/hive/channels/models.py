@@ -98,7 +98,7 @@ class InboundMessage(BaseModel):
     provider: str = Field(min_length=1, max_length=64)
     conversation_kind: ConversationKind
     conversation_id: str = Field(min_length=1, max_length=160)
-    message_id: str = Field(min_length=1, max_length=160)
+    message_id: str | None = Field(default=None, min_length=1, max_length=160)
     sender_id: str = Field(min_length=1, max_length=160)
     text: str = Field(min_length=1)
     provider_app_id: str | None = Field(default=None, min_length=1, max_length=160)
@@ -107,10 +107,63 @@ class InboundMessage(BaseModel):
     raw_payload_ref: str | None = Field(default=None, min_length=1, max_length=240)
     raw_payload: dict[str, object] = Field(default_factory=dict)
 
+    @classmethod
+    def from_gateway_message(
+        cls,
+        inbound: object,
+        *,
+        provider: str | None = None,
+        provider_app_id: str | None = None,
+    ) -> InboundMessage:
+        """Coerce legacy gateway message objects into the normalized shape."""
+        resolved_provider = (
+            _coerce_optional_str(provider) or _coerce_optional_str(getattr(inbound, "provider", None)) or "feishu"
+        )
+        resolved_app_id = _coerce_optional_str(provider_app_id) or _coerce_optional_str(
+            getattr(inbound, "provider_app_id", None)
+        )
+        if isinstance(inbound, InboundMessage):
+            if resolved_provider == inbound.provider and resolved_app_id == inbound.provider_app_id:
+                return inbound
+            return inbound.model_copy(
+                update={
+                    "provider": resolved_provider,
+                    "provider_app_id": resolved_app_id,
+                }
+            )
+
+        conversation_kind = getattr(inbound, "conversation_kind", None)
+        if isinstance(conversation_kind, str):
+            conversation_kind = ConversationKind(conversation_kind)
+        if not isinstance(conversation_kind, ConversationKind):
+            conversation_kind = (
+                ConversationKind.DIRECT if getattr(inbound, "is_private", False) else ConversationKind.GROUP
+            )
+
+        raw_payload = getattr(inbound, "raw_payload", None)
+        if not isinstance(raw_payload, dict):
+            raw_payload = getattr(inbound, "raw", None)
+        if not isinstance(raw_payload, dict):
+            raw_payload = {}
+
+        return cls(
+            provider=resolved_provider,
+            conversation_kind=conversation_kind,
+            conversation_id=_coerce_optional_str(getattr(inbound, "conversation_id", None))
+            or _coerce_optional_str(getattr(inbound, "chat_id", None)),
+            message_id=_coerce_optional_str(getattr(inbound, "message_id", None)),
+            sender_id=_coerce_optional_str(getattr(inbound, "sender_id", None))
+            or _coerce_optional_str(getattr(inbound, "sender_name", None)),
+            text=_coerce_optional_str(getattr(inbound, "text", None)),
+            provider_app_id=resolved_app_id,
+            sender_display_name=_coerce_optional_str(getattr(inbound, "sender_display_name", None))
+            or _coerce_optional_str(getattr(inbound, "sender_name", None)),
+            raw_payload=raw_payload,
+        )
+
     @field_validator(
         "provider",
         "conversation_id",
-        "message_id",
         "sender_id",
         "text",
         mode="before",
@@ -118,6 +171,11 @@ class InboundMessage(BaseModel):
     @classmethod
     def normalize_required_strings(cls, value: object) -> str:
         return _normalize_required_str(value)
+
+    @field_validator("message_id", mode="before")
+    @classmethod
+    def normalize_optional_message_id(cls, value: object) -> str | None:
+        return _normalize_optional_str(value)
 
     @field_validator(
         "provider_app_id",

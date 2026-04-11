@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from hive.channels import ConversationKind, InboundMessage
 from hive.gateway.feishu import FeishuMessage
 from hive.gateway.router import route_message
 
@@ -150,7 +151,10 @@ async def test_authorized_user_without_project_goes_to_gateway_bot(deps):
         msg = _private_msg()
         await route_message(msg, **deps)
 
-    deps["gateway_bot"].handle.assert_called_once_with(msg)
+    deps["gateway_bot"].handle.assert_called_once()
+    routed_msg = deps["gateway_bot"].handle.call_args.args[0]
+    assert isinstance(routed_msg, InboundMessage)
+    assert routed_msg.conversation_id == msg.chat_id
 
 
 @pytest.mark.asyncio
@@ -164,6 +168,26 @@ async def test_gateway_bot_route_adds_and_removes_typing_reaction(deps):
 
     deps["feishu"].add_reaction.assert_awaited_once_with(msg.message_id)
     deps["feishu"].remove_reaction.assert_awaited_once_with(msg.message_id, "reaction_1")
+
+
+@pytest.mark.asyncio
+async def test_route_message_accepts_normalized_inbound_message(deps):
+    deps["auth"].is_authorized = AsyncMock(return_value=True)
+    msg = InboundMessage(
+        provider="feishu",
+        conversation_kind=ConversationKind.DIRECT,
+        conversation_id="p2p_alice",
+        message_id="om_norm_1",
+        sender_id="ou_alice",
+        sender_display_name="Alice",
+        text="hello",
+    )
+
+    with patch("hive.gateway.router.queries") as mock_queries:
+        mock_queries.list_project_pm_bindings_for_feishu_user = AsyncMock(return_value=[])
+        await route_message(msg, **deps)
+
+    deps["gateway_bot"].handle.assert_called_once_with(msg)
 
 
 @pytest.mark.asyncio

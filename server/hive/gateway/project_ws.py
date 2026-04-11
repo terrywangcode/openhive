@@ -17,7 +17,7 @@ import structlog
 from sqlalchemy import select
 
 from hive.agent.tools.scout_tools import send_message_fired
-from hive.channels import EndpointBinding, ProviderIdentity
+from hive.channels import ConversationKind, EndpointBinding, InboundMessage, ProviderIdentity
 from hive.db import queries
 from hive.db.models import ProjectChannel
 from hive.gateway.feishu import FeishuIMAdapter
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
     import lark_oapi as lark
 
-    from hive.gateway.im_adapter import IMAdapter, InboundMessage
+    from hive.gateway.im_adapter import IMAdapter
     from hive.pool.base import AgentPool
 
 logger = structlog.get_logger("hive.gateway.project_ws")
@@ -59,6 +59,11 @@ def _extract_pairing_code(text: str) -> str | None:
         if upper.startswith(prefix):
             return normalized[len(prefix) :].strip().upper() or None
     return None
+
+
+def _normalize_inbound(msg: InboundMessage, *, provider_app_id: str | None = None) -> InboundMessage:
+    """Coerce project-WS inputs into one normalized provider-neutral message."""
+    return InboundMessage.from_gateway_message(msg, provider_app_id=provider_app_id)
 
 
 class ProjectWSManager:
@@ -105,7 +110,8 @@ class ProjectWSManager:
         async def on_message(msg: InboundMessage) -> None:
             structlog.contextvars.clear_contextvars()
             set_trace_id(generate_trace_id())
-            if msg.is_private:
+            normalized_msg = _normalize_inbound(msg, provider_app_id=app_id)
+            if normalized_msg.conversation_kind == ConversationKind.DIRECT:
                 if not is_keeper:
                     # Scout-only channel — private messages are not supported.
                     # Scout only handles group messages. To talk to Keeper, use
@@ -114,11 +120,11 @@ class ProjectWSManager:
                         "project_ws.private_ignored_non_keeper",
                         hint="Scout channels only handle group messages. Add the bot to a Feishu group to use Scout.",
                         channel_id=channel_id,
-                        sender_id=msg.sender_id,
+                        sender_id=normalized_msg.sender_id,
                     )
                     return
                 await _handle_private(
-                    msg=msg,
+                    msg=normalized_msg,
                     project_id=project_id,
                     pool=pool,
                     feishu=feishu,
@@ -127,7 +133,7 @@ class ProjectWSManager:
                 )
             else:
                 await _handle_group(
-                    msg=msg,
+                    msg=normalized_msg,
                     app_id=app_id,
                     pool=pool,
                     feishu=feishu,
@@ -244,6 +250,7 @@ async def _handle_private(
     from hive.db import queries
     from hive.errors import CredentialUnavailableError
 
+    msg = _normalize_inbound(msg)
     provider_identity = ProviderIdentity.from_inbound(msg)
 
     if session_factory is not None:
@@ -503,6 +510,7 @@ async def _handle_group(
     Deduplication: prevent duplicate handling when both global WS and project
     WS find the same group via fallback. Only the first handler proceeds.
     """
+    msg = _normalize_inbound(msg, provider_app_id=app_id or None)
     # Deduplication: skip if this message was recently processed
     # Use message_id if available, otherwise fall back to text hash
     now = time.monotonic()

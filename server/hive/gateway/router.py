@@ -21,7 +21,7 @@ import structlog
 
 from hive.agent.config import build_keeper_config, build_scout_config
 from hive.agent.tools.scout_tools import send_message_fired
-from hive.channels import EndpointBinding, ProviderIdentity
+from hive.channels import ConversationKind, EndpointBinding, InboundMessage, ProviderIdentity
 from hive.config import load_group_config, load_project_config
 from hive.db import queries
 from hive.errors import CredentialUnavailableError, NotFoundError
@@ -30,7 +30,7 @@ from hive.tracing import get_trace_id
 if TYPE_CHECKING:
     from hive.gateway.auth import AuthChecker
     from hive.gateway.bot import GatewayBot
-    from hive.gateway.im_adapter import IMAdapter, InboundMessage
+    from hive.gateway.im_adapter import IMAdapter
     from hive.gateway.rate_limiter import GatewayRateLimiter
     from hive.pool.base import AgentPool
 
@@ -58,6 +58,11 @@ _UNAUTHORIZED_MSG = (
 def _is_manual_session_reset(text: str) -> bool:
     """Return True when the message explicitly asks for a fresh session."""
     return text.strip() == "/new"
+
+
+def _normalize_inbound(msg: InboundMessage, *, provider_app_id: str | None = None) -> InboundMessage:
+    """Coerce gateway inputs into one normalized provider-neutral message."""
+    return InboundMessage.from_gateway_message(msg, provider_app_id=provider_app_id)
 
 
 async def _await_if_needed(result) -> object:
@@ -102,10 +107,28 @@ async def route_message(
     Group messages are routed to the registered Scout (if any), otherwise silently dropped.
     app_id identifies which IM app received the message, used for Scout routing.
     """
-    if msg.is_private:
-        await _route_private(msg, pool, gateway_bot, auth, feishu, session_factory, workspace, rate_limiter)
+    normalized_msg = _normalize_inbound(msg, provider_app_id=app_id or None)
+    if normalized_msg.conversation_kind == ConversationKind.DIRECT:
+        await _route_private(
+            normalized_msg,
+            pool,
+            gateway_bot,
+            auth,
+            feishu,
+            session_factory,
+            workspace,
+            rate_limiter,
+        )
     else:
-        await _route_group(msg, pool, feishu, session_factory, workspace, rate_limiter, app_id=app_id)
+        await _route_group(
+            normalized_msg,
+            pool,
+            feishu,
+            session_factory,
+            workspace,
+            rate_limiter,
+            app_id=app_id,
+        )
 
 
 async def _route_private(
@@ -118,6 +141,9 @@ async def _route_private(
     workspace,
     rate_limiter: GatewayRateLimiter | None = None,
 ) -> None:
+    msg = _normalize_inbound(msg)
+    sender_name = msg.sender_name
+
     # Step 0: Per-user rate check (private messages)
     if rate_limiter is not None and not rate_limiter.check_user(msg.sender_id):
         logger.warning("router.rate_limited_user", sender_id=msg.sender_id)
@@ -207,7 +233,7 @@ async def _route_private(
                     feishu_message_id=msg.message_id,
                     chat_id=msg.chat_id,
                     sender_id=msg.sender_id,
-                    sender_name=msg.sender_name,
+                    sender_name=sender_name,
                     text=msg.text,
                     is_private=True,
                     role="keeper",
@@ -226,7 +252,7 @@ async def _route_private(
                 agent_role="keeper",
                 source="feishu_private",
                 counterparty_id=msg.sender_id,
-                counterparty_name=msg.sender_name,
+                counterparty_name=sender_name,
                 group_id=None,
                 manual_reset=_is_manual_session_reset(msg.text),
             )
@@ -239,7 +265,7 @@ async def _route_private(
                 role="user",
                 content_text=msg.text,
                 sender_id=msg.sender_id,
-                sender_name=msg.sender_name,
+                sender_name=sender_name,
                 message_source_id=msg.message_id,
             )
             await _s.commit()
@@ -249,7 +275,7 @@ async def _route_private(
             async def _keeper_operation() -> None:
                 try:
                     logger.info("router.keeper_run_started", project_id=project.id)
-                    reply = await keeper.run(msg.text, sender=msg.sender_name, session_id=conversation_id)
+                    reply = await keeper.run(msg.text, sender=sender_name, session_id=conversation_id)
                     if conversation_id is not None:
                         async with session_factory() as _s:
                             await _await_if_needed(
@@ -390,6 +416,7 @@ async def _route_group(
     rate_limiter: GatewayRateLimiter | None = None,
     app_id: str = "",
 ) -> None:
+    msg = _normalize_inbound(msg, provider_app_id=app_id or None)
     # Deduplication: skip if this message was recently processed
     # Use message_id if available, otherwise fall back to text hash
     now = time.monotonic()
