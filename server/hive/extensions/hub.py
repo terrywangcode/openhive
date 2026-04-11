@@ -18,16 +18,17 @@ from hive.extensions.catalog import (
     LocalExtensionCatalogService,
     MarketplaceSourceRecord,
     MarketplaceSourceType,
+    imported_catalog_metadata_path,
 )
 from hive.extensions.models import ExtensionManifestModel, TrustTier, parse_extension_manifest
 from hive.extensions.policy import extension_enablement_decision, extension_installation_decision
 from hive.extensions.state import InstalledExtensionStateStore, MarketplaceSourceStateStore
 from hive.extensions.sync import (
+    DefaultMarketplaceSyncClient,
     MarketplaceSourceImportPayload,
     MarketplaceSourceSyncClient,
     MarketplaceSourceSyncClientError,
     MarketplaceSourceSyncResult,
-    RemoteManifestSnapshotSyncClient,
     SyncedCatalogEntry,
 )
 from hive.policy import PolicyDecision, PolicyEffect
@@ -99,7 +100,7 @@ class LocalExtensionMarketplaceService:
         self._install_store = install_store
         self._source_state_store = source_state_store
         self._catalog_service = catalog_service or LocalExtensionCatalogService()
-        self._sync_client = sync_client or RemoteManifestSnapshotSyncClient()
+        self._sync_client = sync_client or DefaultMarketplaceSyncClient()
 
     def list_catalog_entries(
         self,
@@ -455,6 +456,18 @@ def _write_synced_readme(readme_path: Path, readme: str | None) -> None:
     readme_path.write_text(readme, encoding="utf-8")
 
 
+def _write_synced_catalog_metadata(
+    manifest_path: Path,
+    entry: SyncedCatalogEntry,
+) -> None:
+    if entry.catalog_metadata is None:
+        return
+    imported_catalog_metadata_path(manifest_path).write_text(
+        entry.catalog_metadata.model_dump_json(indent=2),
+        encoding="utf-8",
+    )
+
+
 def _default_sync_relative_dir(entry: SyncedCatalogEntry) -> str:
     slug = re.sub(r"[^a-zA-Z0-9._-]+", "-", entry.extension_id).strip("-")
     return f"{slug}-{entry.version}"
@@ -463,5 +476,7 @@ def _default_sync_relative_dir(entry: SyncedCatalogEntry) -> str:
 def _write_synced_entry(root: Path, entry: SyncedCatalogEntry) -> None:
     item_dir = root / (entry.relative_dir or _default_sync_relative_dir(entry))
     item_dir.mkdir(parents=True, exist_ok=True)
-    _write_synced_manifest(item_dir / entry.manifest_filename, entry.manifest)
+    manifest_path = item_dir / entry.manifest_filename
+    _write_synced_manifest(manifest_path, entry.manifest)
+    _write_synced_catalog_metadata(manifest_path, entry)
     _write_synced_readme(item_dir / "README.md", entry.readme)

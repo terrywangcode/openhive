@@ -88,6 +88,15 @@ class MarketplaceSourceRecord(BaseModel):
     last_sync_status: str | None = None
 
 
+class ImportedCatalogMetadata(BaseModel):
+    """Optional remote-catalog metadata persisted beside a synced manifest."""
+
+    model_config = ConfigDict(frozen=True)
+
+    review_status: str | None = None
+    docs_url: str | None = None
+
+
 class CatalogMergeResult(BaseModel):
     """Catalog entries plus surfaced load failures."""
 
@@ -159,7 +168,7 @@ class LocalExtensionCatalogService:
         manifest_path: Path,
     ) -> ExtensionCatalogRecord:
         extension = manifest.extension if hasattr(manifest, "extension") else manifest
-        return ExtensionCatalogRecord(
+        record = ExtensionCatalogRecord(
             extension_id=extension.extension_id,
             extension_type=extension.extension_type.value,
             version=extension.version,
@@ -177,6 +186,10 @@ class LocalExtensionCatalogService:
             install_ref=str(manifest_path),
             docs_url=_docs_url_for_manifest(manifest_path),
         )
+        imported_metadata = load_imported_catalog_metadata(manifest_path)
+        if imported_metadata is None:
+            return record
+        return record.model_copy(update=imported_metadata.model_dump(exclude_none=True))
 
     @staticmethod
     def _select_preferred_record(
@@ -217,3 +230,25 @@ def _docs_url_for_manifest(manifest_path: Path) -> str | None:
         if candidate.exists():
             return str(candidate)
     return None
+
+
+def imported_catalog_metadata_path(manifest_path: Path) -> Path:
+    """Return the sidecar path used for synced remote-catalog metadata."""
+    return manifest_path.parent / ".catalog-metadata.json"
+
+
+def load_imported_catalog_metadata(manifest_path: Path) -> ImportedCatalogMetadata | None:
+    """Load optional remote catalog metadata persisted beside a manifest."""
+    metadata_path = imported_catalog_metadata_path(manifest_path)
+    if not metadata_path.exists():
+        return None
+
+    try:
+        payload = metadata_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise RuntimeError(f"Failed to read imported catalog metadata {metadata_path}: {exc}") from exc
+
+    try:
+        return ImportedCatalogMetadata.model_validate_json(payload)
+    except Exception as exc:
+        raise RuntimeError(f"Imported catalog metadata file {metadata_path} is not valid JSON.") from exc

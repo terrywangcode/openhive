@@ -3,6 +3,7 @@
 from hive.extensions.catalog import (
     CatalogMergeResult,
     ExtensionCatalogRecord,
+    ImportedCatalogMetadata,
     InstalledExtensionRecord,
     InstallState,
     LocalExtensionCatalogService,
@@ -48,6 +49,10 @@ from hive.extensions.state import (
     MarketplaceSourceStateStore,
 )
 from hive.extensions.sync import (
+    CommunityCatalogExtensionRecord,
+    CommunityCatalogListResponse,
+    CommunityMarketplaceSyncClient,
+    DefaultMarketplaceSyncClient,
     MarketplaceSourceImportPayload,
     MarketplaceSourceSyncClientError,
     MarketplaceSourceSyncResult,
@@ -71,6 +76,7 @@ __all__ = [
     "ExtensionSource",
     "ExtensionEnablementNotAllowedError",
     "ExtensionType",
+    "ImportedCatalogMetadata",
     "InstallState",
     "InstalledExtensionRecord",
     "InstalledExtensionNotFoundError",
@@ -89,6 +95,10 @@ __all__ = [
     "MarketplaceSourceSyncError",
     "MarketplaceSourceSyncResult",
     "PluginManifest",
+    "CommunityCatalogExtensionRecord",
+    "CommunityCatalogListResponse",
+    "CommunityMarketplaceSyncClient",
+    "DefaultMarketplaceSyncClient",
     "RemoteManifestSnapshotSyncClient",
     "SkillPackManifest",
     "SyncedCatalogEntry",

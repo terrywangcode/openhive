@@ -163,6 +163,46 @@ def test_catalog_service_surfaces_loader_failures(tmp_path: Path) -> None:
     assert result.failures[0].code == "manifest_validation_error"
 
 
+def test_catalog_service_applies_imported_remote_metadata_sidecar(tmp_path: Path) -> None:
+    source_root = tmp_path / "community"
+    manifest_path = _write_manifest(
+        source_root,
+        "plugin-community",
+        _extension_payload(
+            extension_type="plugin",
+            extension_id="plugin.community",
+            version="1.0.0",
+        ),
+    )
+    (manifest_path.parent / ".catalog-metadata.json").write_text(
+        json.dumps(
+            {
+                "review_status": "approved",
+                "docs_url": "https://marketplace.example/extensions/plugin.community",
+            },
+            ensure_ascii=True,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    result = LocalExtensionCatalogService().list_catalog_entries(
+        [
+            MarketplaceSourceRecord(
+                source_id="community",
+                source_type=MarketplaceSourceType.COMMUNITY_REGISTRY,
+                display_name="Community",
+                root_path=source_root,
+            )
+        ]
+    )
+
+    assert len(result.items) == 1
+    entry = result.items[0]
+    assert entry.review_status == "approved"
+    assert entry.docs_url == "https://marketplace.example/extensions/plugin.community"
+
+
 def test_list_installed_extensions_returns_sorted_records() -> None:
     service = LocalExtensionCatalogService()
     records = service.list_installed_extensions(
