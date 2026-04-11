@@ -209,7 +209,7 @@ def test_list_extension_catalog_supports_filters(tmp_path: Path) -> None:
 
 
 def test_install_extension_and_list_installed_records(tmp_path: Path) -> None:
-    app, _service, _session = _build_app(tmp_path)
+    app, _service, session = _build_app(tmp_path)
     client = TestClient(app)
 
     install_response = client.post(
@@ -230,15 +230,21 @@ def test_install_extension_and_list_installed_records(tmp_path: Path) -> None:
     assert items[0]["extension_id"] == "plugin.beta"
     assert items[0]["installed_from_source_id"] == "uploaded"
     assert items[0]["enabled"] is False
+    audit_row = session.add.call_args.args[0]
+    assert audit_row.change_type == "extension_install"
+    assert "plugin.beta" in audit_row.description
+    session.commit.assert_awaited_once()
 
 
 def test_enable_extension_updates_installed_state(tmp_path: Path) -> None:
-    app, _service, _session = _build_app(tmp_path)
+    app, _service, session = _build_app(tmp_path)
     client = TestClient(app)
     client.post(
         "/api/extensions/install",
         json={"source_id": "builtin", "extension_id": "plugin.alpha", "version": "1.0.0"},
     )
+    session.add.reset_mock()
+    session.commit.reset_mock()
 
     enable_response = client.post("/api/extensions/plugin.alpha/enable", json={"enabled": True})
 
@@ -253,6 +259,10 @@ def test_enable_extension_updates_installed_state(tmp_path: Path) -> None:
     installed_response = client.get("/api/extensions/installed")
     assert installed_response.status_code == 200
     assert installed_response.json()["items"][0]["enabled"] is True
+    audit_row = session.add.call_args.args[0]
+    assert audit_row.change_type == "extension_enable"
+    assert "Enabled extension" in audit_row.description
+    session.commit.assert_awaited_once()
 
 
 def test_enable_extension_returns_policy_failure_when_review_is_required(tmp_path: Path) -> None:

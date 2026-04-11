@@ -86,8 +86,8 @@ async def test_after_tool_call_writes_agent_changes_for_notify_pm_tools():
 
 
 @pytest.mark.asyncio
-async def test_after_tool_call_skips_audit_for_non_notify_tools():
-    """_after_tool_call does NOT write audit records for non-NOTIFY_PM tools."""
+async def test_after_tool_call_writes_capability_audit_for_capability_aware_tool():
+    """Non-notify tools with capability bindings should still emit usage audit rows."""
     scope = _scope()
     factory = _fake_session_factory()
 
@@ -102,11 +102,15 @@ async def test_after_tool_call_skips_audit_for_non_notify_tools():
 
         await registry._after_tool_call(call, result)
 
-    # Non-NOTIFY_PM tool: agent_metrics IS written (latency), agent_changes is NOT
-    tables_written = [c.args[0] for c in mock_db_instance.insert.call_args_list]
-    assert "agent_changes" not in tables_written, (
-        f"agent_changes must NOT be written for non-NOTIFY_PM tools, got: {tables_written}"
+    changes_call = next(
+        c for c in mock_db_instance.insert.call_args_list if c.args[0] == "agent_changes"
     )
+    assert changes_call.kwargs["change_type"] == "capability_usage"
+    assert "core.data.query" in changes_call.kwargs["description"]
+    payload = json.loads(changes_call.kwargs["diff_content"])
+    assert payload["audit_kind"] == "capability_usage"
+    assert payload["tool"] == "query_data"
+    assert payload["capability_ids"] == ["core.data.query"]
 
 
 @pytest.mark.asyncio

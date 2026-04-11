@@ -521,6 +521,7 @@ class ToolRegistry:
             return
 
         if call.name not in self._notify_pm_tools:
+            await self._record_capability_usage_audit(call, result)
             return
 
         content = str(result.get("content", ""))[:200]
@@ -555,6 +556,60 @@ class ToolRegistry:
                 )
             except Exception as exc:
                 logger.warning("tool.audit_write_failed", tool=call.name, error=str(exc))
+            return
+
+    async def _record_capability_usage_audit(self, call: ToolCall, result: dict) -> None:
+        if self._session_factory is None:
+            return
+
+        capability_specs = resolve_tool_capability_specs(call.name)
+        if not capability_specs:
+            return
+
+        status = "failed" if result.get("is_error", False) else "applied"
+        result_preview = str(result.get("content", ""))[:200]
+        capability_ids = [spec.id for spec in capability_specs]
+
+        try:
+            db = ScopedDB(self.scope, self._session_factory)
+            await db.insert(
+                "agent_changes",
+                agent_id=self.scope.agent_id,
+                change_type="capability_usage",
+                description=(
+                    f"Capability use via {call.name}: "
+                    f"{', '.join(capability_ids)}"
+                ),
+                triggered_by="keeper",
+                status=status,
+                diff_content=json.dumps(
+                    {
+                        "audit_kind": "capability_usage",
+                        "tool": call.name,
+                        "capability_ids": capability_ids,
+                        "capabilities": list(serialize_capability_specs(capability_specs)),
+                        "arguments": call.arguments,
+                        "result_preview": result_preview,
+                    },
+                    default=str,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                )[:2000],
+            )
+            logger.info(
+                "tool.capability_audit_written",
+                tool=call.name,
+                capability_ids=capability_ids,
+                project_id=self.scope.project_id,
+                status=status,
+            )
+        except Exception as exc:
+            logger.warning(
+                "tool.capability_audit_failed",
+                tool=call.name,
+                capability_ids=capability_ids,
+                error=str(exc),
+            )
 
     async def _maybe_suppress_notify_pm(self, call: ToolCall) -> ToolExecutionEnvelope | None:
         if call.name != _NOTIFY_PM_TOOL or self._session_factory is None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 
@@ -20,7 +21,7 @@ from packages.shared.api_types import (
 )
 from sqlalchemy import select
 
-from hive.db.models import Agent, ExtensionAssignment, Project
+from hive.db.models import Agent, AgentChange, ExtensionAssignment, Project
 from hive.extensions.catalog import InstallState
 from hive.extensions.hub import (
     CatalogEntryNotFoundError,
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/api/extensions", tags=["extensions"], redirect_slashes=False)
+_EXTENSIONS_AUDIT_AGENT_ID = "gateway:extensions"
 
 
 async def get_current_user() -> dict:
@@ -98,6 +100,7 @@ async def list_installed_extensions(
 async def install_extension(
     request: InstallExtensionRequest,
     current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
 ) -> InstallExtensionResponse:
     try:
@@ -110,6 +113,24 @@ async def install_extension(
     except CatalogEntryNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    await _write_extension_audit_event(
+        session=session,
+        current_user=current_user,
+        change_type="extension_install",
+        description=(
+            f"Installed extension {record.extension_id!r} version {record.version!r} "
+            f"from source {record.installed_from_source_id!r}."
+        ),
+        payload={
+            "event_type": "extension_install",
+            "extension_id": record.extension_id,
+            "version": record.version,
+            "source_id": record.installed_from_source_id,
+            "source_type": record.installed_from_source_type,
+            "enabled": record.enabled,
+        },
+    )
+
     return InstallExtensionResponse(
         extension_id=record.extension_id,
         version=record.version,
@@ -121,7 +142,8 @@ async def install_extension(
 async def set_extension_enabled(
     extension_id: str,
     request: SetExtensionEnabledRequest,
-    _current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
 ) -> SetExtensionEnabledResponse:
     try:
@@ -135,6 +157,23 @@ async def set_extension_enabled(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ExtensionEnablementNotAllowedError as exc:
         raise HTTPException(status_code=409, detail=exc.decision.model_dump(mode="json")) from exc
+
+    await _write_extension_audit_event(
+        session=session,
+        current_user=current_user,
+        change_type="extension_enable",
+        description=(
+            f"{'Enabled' if record.enabled else 'Disabled'} extension "
+            f"{record.extension_id!r} version {record.version!r}."
+        ),
+        payload={
+            "event_type": "extension_enable",
+            "extension_id": record.extension_id,
+            "version": record.version,
+            "enabled": record.enabled,
+            "install_state": record.install_state,
+        },
+    )
 
     return SetExtensionEnabledResponse(
         extension_id=record.extension_id,
@@ -253,3 +292,35 @@ def _serialize_assignment(assignment: ExtensionAssignment) -> ProjectExtensionAs
         assigned_at=assignment.assigned_at,
         assigned_by=assignment.assigned_by,
     )
+
+
+async def _write_extension_audit_event(
+    *,
+    session: AsyncSession,
+    current_user: dict,
+    change_type: str,
+    description: str,
+    payload: dict[str, object],
+) -> None:
+    session.add(
+        AgentChange(
+            project_id=None,
+            agent_id=_EXTENSIONS_AUDIT_AGENT_ID,
+            change_type=change_type,
+            description=description,
+            diff_content=_serialize_audit_payload(
+                {
+                    **payload,
+                    "actor_role": current_user["role"],
+                    "actor_user_id": current_user["user_id"],
+                }
+            ),
+            triggered_by=current_user["role"],
+            status="applied",
+        )
+    )
+    await session.commit()
+
+
+def _serialize_audit_payload(payload: dict[str, object]) -> str:
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True)[:2000]
