@@ -491,6 +491,7 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.dependency_overrides[admin.get_pool] = lambda: deps["pool"]
     app.dependency_overrides[admin.get_dashboard_base_url] = lambda: settings.dashboard_base_url
     app.dependency_overrides[extensions.get_current_user] = get_current_user_dep
+    app.dependency_overrides[extensions.get_db_session] = get_db_session_dep
     app.dependency_overrides[extensions.get_extension_marketplace_service] = (
         lambda: deps["extension_marketplace_service"]
     )

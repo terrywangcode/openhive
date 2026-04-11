@@ -78,6 +78,20 @@ def test_unauthenticated_returns_401(client: httpx.Client, path: str):
 
 
 @pytest.mark.integration
+def test_unauthenticated_extension_assign_returns_401(client: httpx.Client):
+    resp = client.post(
+        "/api/extensions/assign",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "plugin.alpha",
+            "version": "1.0.0",
+            "assignment_type": "project",
+        },
+    )
+    assert resp.status_code == 401
+
+
+@pytest.mark.integration
 def test_invalid_session_token_returns_401():
     bad_client = httpx.Client(
         base_url=SERVER_URL,

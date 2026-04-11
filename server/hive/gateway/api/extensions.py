@@ -2,20 +2,26 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from packages.shared.api_types import (
+    AssignExtensionRequest,
     ExtensionCatalogRecord,
     InstalledExtensionRecord,
     InstallExtensionRequest,
     InstallExtensionResponse,
     ListExtensionCatalogResponse,
     ListInstalledExtensionsResponse,
+    ProjectExtensionAssignment,
     SetExtensionEnabledRequest,
     SetExtensionEnabledResponse,
 )
+from sqlalchemy import select
 
+from hive.db.models import Agent, ExtensionAssignment, Project
+from hive.extensions.catalog import InstallState
 from hive.extensions.hub import (
     CatalogEntryNotFoundError,
     ExtensionCatalogQuery,
@@ -24,6 +30,9 @@ from hive.extensions.hub import (
     LocalExtensionMarketplaceService,
 )
 from hive.extensions.models import TrustTier
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/api/extensions", tags=["extensions"], redirect_slashes=False)
 
@@ -35,6 +44,11 @@ async def get_current_user() -> dict:
 
 def get_extension_marketplace_service() -> LocalExtensionMarketplaceService:
     """Get the local extension marketplace service."""
+    raise NotImplementedError("Must be overridden by main.py")
+
+
+async def get_db_session() -> AsyncSession:
+    """Get database session."""
     raise NotImplementedError("Must be overridden by main.py")
 
 
@@ -127,4 +141,115 @@ async def set_extension_enabled(
         version=record.version,
         install_state=record.install_state,
         enabled=record.enabled,
+    )
+
+
+@router.post("/assign", response_model=ProjectExtensionAssignment)
+async def assign_extension(
+    request: AssignExtensionRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+) -> ProjectExtensionAssignment:
+    await _get_project_for_user(request.project_id, current_user, session)
+    if request.assignment_type == "agent":
+        assert request.agent_id is not None
+        await _get_agent_for_project(
+            agent_id=request.agent_id,
+            project_id=request.project_id,
+            session=session,
+        )
+
+    installed = next(
+        (item for item in service.list_installed_extensions() if item.extension_id == request.extension_id),
+        None,
+    )
+    if installed is None or installed.install_state != InstallState.INSTALLED:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Extension {request.extension_id!r} must be installed before assignment.",
+        )
+    if installed.version != request.version:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Installed extension {request.extension_id!r} is at version "
+                f"{installed.version!r}, not {request.version!r}."
+            ),
+        )
+    if not installed.enabled:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Extension {request.extension_id!r} must be enabled before assignment.",
+        )
+
+    target_agent_id = request.agent_id or ""
+    result = await session.execute(
+        select(ExtensionAssignment).where(
+            ExtensionAssignment.project_id == request.project_id,
+            ExtensionAssignment.extension_id == request.extension_id,
+            ExtensionAssignment.assignment_type == request.assignment_type,
+            ExtensionAssignment.agent_id == target_agent_id,
+        )
+    )
+    assignment = result.scalars().first()
+    assigned_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+
+    if assignment is None:
+        assignment = ExtensionAssignment(
+            project_id=request.project_id,
+            extension_id=request.extension_id,
+            version=request.version,
+            assignment_type=request.assignment_type,
+            agent_id=target_agent_id,
+            enabled=True,
+            assigned_by=current_user["user_id"],
+            assigned_at=assigned_at,
+        )
+        session.add(assignment)
+    else:
+        assignment.version = request.version
+        assignment.enabled = True
+        assignment.assigned_by = current_user["user_id"]
+        assignment.assigned_at = assigned_at
+
+    await session.commit()
+    return _serialize_assignment(assignment)
+
+
+async def _get_project_for_user(
+    project_id: str,
+    current_user: dict,
+    session: AsyncSession,
+) -> Project:
+    project = await session.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if current_user["role"] != "admin" and project.pm_user_id != current_user["user_id"]:
+        raise HTTPException(status_code=403, detail="Access denied")
+    return project
+
+
+async def _get_agent_for_project(
+    *,
+    agent_id: str,
+    project_id: str,
+    session: AsyncSession,
+) -> Agent:
+    agent = await session.get(Agent, agent_id)
+    if agent is None or agent.project_id != project_id:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    return agent
+
+
+def _serialize_assignment(assignment: ExtensionAssignment) -> ProjectExtensionAssignment:
+    return ProjectExtensionAssignment(
+        project_id=assignment.project_id,
+        extension_id=assignment.extension_id,
+        version=assignment.version,
+        assignment_type=assignment.assignment_type,
+        agent_id=assignment.agent_id or None,
+        enabled=assignment.enabled,
+        assigned_at=assignment.assigned_at,
+        assigned_by=assignment.assigned_by,
     )

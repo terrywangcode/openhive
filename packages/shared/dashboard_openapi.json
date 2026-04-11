@@ -2932,6 +2932,47 @@
         }
       }
     },
+    "/api/extensions/assign": {
+      "post": {
+        "tags": [
+          "extensions"
+        ],
+        "summary": "Assign Extension",
+        "operationId": "assign_extension_api_extensions_assign_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignExtensionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectExtensionAssignment"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/login": {
       "post": {
         "tags": [
@@ -4659,6 +4700,52 @@
         "title": "AgentStatus",
         "description": "Status of a single agent (Keeper/Scout/Forager)."
       },
+      "AssignExtensionRequest": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Project Id"
+          },
+          "extension_id": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Extension Id"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Version"
+          },
+          "assignment_type": {
+            "$ref": "#/components/schemas/ExtensionAssignmentType"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "extension_id",
+          "version",
+          "assignment_type"
+        ],
+        "title": "AssignExtensionRequest",
+        "description": "Request to assign an installed extension to a project or agent."
+      },
       "AuthorizedUser": {
         "properties": {
           "username": {
@@ -6327,6 +6414,14 @@
         ],
         "title": "DevTaskTokenIssueRequest"
       },
+      "ExtensionAssignmentType": {
+        "type": "string",
+        "enum": [
+          "project",
+          "agent",
+          "blueprint_default"
+        ]
+      },
       "ExtensionCatalogRecord": {
         "properties": {
           "extension_id": {
@@ -6984,6 +7079,61 @@
         ],
         "title": "ProjectDetail",
         "description": "Full project details for detail page."
+      },
+      "ProjectExtensionAssignment": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "extension_id": {
+            "type": "string",
+            "title": "Extension Id"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "assignment_type": {
+            "$ref": "#/components/schemas/ExtensionAssignmentType"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "assigned_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Assigned At"
+          },
+          "assigned_by": {
+            "type": "string",
+            "title": "Assigned By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "extension_id",
+          "version",
+          "assignment_type",
+          "assigned_at",
+          "assigned_by"
+        ],
+        "title": "ProjectExtensionAssignment",
+        "description": "One extension assignment to a project or agent target."
       },
       "ProjectSummary": {
         "properties": {

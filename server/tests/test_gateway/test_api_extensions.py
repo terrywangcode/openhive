@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
 
 import yaml
 from fastapi import FastAPI, HTTPException
@@ -14,6 +15,7 @@ from hive.extensions.hub import LocalExtensionMarketplaceService
 from hive.extensions.state import InstalledExtensionStateStore
 from hive.gateway.api.extensions import (
     get_current_user,
+    get_db_session,
     get_extension_marketplace_service,
     router,
 )
@@ -123,25 +125,63 @@ def _build_service(tmp_path: Path) -> LocalExtensionMarketplaceService:
     )
 
 
-def _build_app(tmp_path: Path, *, authenticated: bool = True) -> tuple[FastAPI, LocalExtensionMarketplaceService]:
+def _scalar_result(item):
+    result = MagicMock()
+    scalars = MagicMock()
+    scalars.first.return_value = item
+    result.scalars.return_value = scalars
+    return result
+
+
+def _async_gen(session):
+    async def dep():
+        yield session
+
+    return dep
+
+
+def _build_project(*, pm_user_id: str = "ou_admin"):
+    project = MagicMock()
+    project.id = "proj-001"
+    project.pm_user_id = pm_user_id
+    return project
+
+
+def _build_agent(*, project_id: str = "proj-001", agent_id: str = "keeper:proj-001"):
+    agent = MagicMock()
+    agent.id = agent_id
+    agent.project_id = project_id
+    return agent
+
+
+def _build_app(
+    tmp_path: Path,
+    *,
+    authenticated: bool = True,
+    user_role: str = "admin",
+    user_id: str = "ou_admin",
+) -> tuple[FastAPI, LocalExtensionMarketplaceService, AsyncMock]:
     service = _build_service(tmp_path)
     app = FastAPI()
     app.include_router(router)
+    session = AsyncMock()
+    session.add = MagicMock()
 
     if authenticated:
-        app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
+        app.dependency_overrides[get_current_user] = lambda: {"user_id": user_id, "role": user_role}
     else:
         async def _reject() -> dict:
             raise HTTPException(status_code=401, detail="Not authenticated")
 
         app.dependency_overrides[get_current_user] = _reject
 
+    app.dependency_overrides[get_db_session] = _async_gen(session)
     app.dependency_overrides[get_extension_marketplace_service] = lambda: service
-    return app, service
+    return app, service, session
 
 
 def test_extension_catalog_requires_authentication(tmp_path: Path) -> None:
-    app, _service = _build_app(tmp_path, authenticated=False)
+    app, _service, _session = _build_app(tmp_path, authenticated=False)
 
     client = TestClient(app)
     response = client.get("/api/extensions/catalog")
@@ -150,7 +190,7 @@ def test_extension_catalog_requires_authentication(tmp_path: Path) -> None:
 
 
 def test_list_extension_catalog_supports_filters(tmp_path: Path) -> None:
-    app, service = _build_app(tmp_path)
+    app, service, _session = _build_app(tmp_path)
     service.install_extension(
         source_id="builtin",
         extension_id="plugin.alpha",
@@ -169,7 +209,7 @@ def test_list_extension_catalog_supports_filters(tmp_path: Path) -> None:
 
 
 def test_install_extension_and_list_installed_records(tmp_path: Path) -> None:
-    app, _service = _build_app(tmp_path)
+    app, _service, _session = _build_app(tmp_path)
     client = TestClient(app)
 
     install_response = client.post(
@@ -193,7 +233,7 @@ def test_install_extension_and_list_installed_records(tmp_path: Path) -> None:
 
 
 def test_enable_extension_updates_installed_state(tmp_path: Path) -> None:
-    app, _service = _build_app(tmp_path)
+    app, _service, _session = _build_app(tmp_path)
     client = TestClient(app)
     client.post(
         "/api/extensions/install",
@@ -216,7 +256,7 @@ def test_enable_extension_updates_installed_state(tmp_path: Path) -> None:
 
 
 def test_enable_extension_returns_policy_failure_when_review_is_required(tmp_path: Path) -> None:
-    app, _service = _build_app(tmp_path)
+    app, _service, _session = _build_app(tmp_path)
     client = TestClient(app)
     client.post(
         "/api/extensions/install",
@@ -228,3 +268,132 @@ def test_enable_extension_returns_policy_failure_when_review_is_required(tmp_pat
     assert enable_response.status_code == 409
     assert enable_response.json()["detail"]["effect"] == "require_approval"
     assert "plugin.review" in enable_response.json()["detail"]["reason"]
+
+
+def test_assign_extension_to_project(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="plugin.alpha", enabled=True)
+    session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
+    session.execute.return_value = _scalar_result(None)
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/assign",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "plugin.alpha",
+            "version": "1.0.0",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["project_id"] == "proj-001"
+    assert payload["extension_id"] == "plugin.alpha"
+    assert payload["assignment_type"] == "project"
+    assert payload["agent_id"] is None
+    assert payload["enabled"] is True
+    session.add.assert_called_once()
+    session.commit.assert_awaited_once()
+
+
+def test_assign_extension_to_agent(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="plugin.alpha", enabled=True)
+
+    def _get(model, row_id):
+        if row_id == "proj-001":
+            return _build_project()
+        if row_id == "keeper:proj-001":
+            return _build_agent()
+        return None
+
+    session.get.side_effect = _get
+    session.execute.return_value = _scalar_result(None)
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/assign",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "plugin.alpha",
+            "version": "1.0.0",
+            "assignment_type": "agent",
+            "agent_id": "keeper:proj-001",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["assignment_type"] == "agent"
+    assert payload["agent_id"] == "keeper:proj-001"
+    assert payload["assigned_by"] == "ou_admin"
+
+
+def test_assign_extension_rejects_pm_without_project_access(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path, user_role="pm", user_id="ou_other")
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="plugin.alpha", enabled=True)
+
+    def _get(model, row_id):
+        if row_id == "proj-001":
+            return _build_project(pm_user_id="ou_owner")
+        return None
+
+    session.get.side_effect = _get
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/assign",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "plugin.alpha",
+            "version": "1.0.0",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_assign_extension_requires_enabled_extension(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+    session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/assign",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "plugin.alpha",
+            "version": "1.0.0",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 409
+    assert "enabled" in response.json()["detail"]

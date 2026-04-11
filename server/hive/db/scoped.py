@@ -24,6 +24,7 @@ from hive.db.models import (
     AgentRunEvent,
     DevTask,
     DevTaskEvent,
+    ExtensionAssignment,
     FeedbackQueue,
     Group,
     InviteCode,
@@ -56,6 +57,7 @@ _TABLE_MAP: dict[str, Any] = {
     "agent_checkpoints": AgentCheckpoint,
     "dev_tasks": DevTask,
     "dev_task_events": DevTaskEvent,
+    "extension_assignments": ExtensionAssignment,
     "llm_usage": LlmUsage,
     "memory_chunks": MemoryChunk,
     "platform_authorized_users": PlatformAuthorizedUser,
@@ -78,6 +80,7 @@ _PROJECT_SCOPED = {
     "tool_artifacts",
     "llm_usage",
     "memory_chunks",
+    "extension_assignments",
 }
 
 # Tables that are additionally scoped by group_id (Scout-level isolation)

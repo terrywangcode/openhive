@@ -309,6 +309,32 @@ class InviteCode(Base):
     created_at = Column(DateTime, server_default=func.now())
 
 
+class ExtensionAssignment(Base):
+    __tablename__ = "extension_assignments"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    extension_id = Column(String(120), nullable=False)
+    version = Column(String(64), nullable=False)
+    assignment_type = Column(String(32), nullable=False)
+    agent_id = Column(String(128), nullable=False, default="")
+    enabled = Column(Boolean, nullable=False, default=True)
+    assigned_by = Column(String(128), nullable=False)
+    assigned_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id",
+            "extension_id",
+            "assignment_type",
+            "agent_id",
+            name="uq_extension_assignments_target",
+        ),
+        Index("idx_extension_assignments_project_assigned", "project_id", "assigned_at"),
+        Index("idx_extension_assignments_agent_assigned", "agent_id", "assigned_at"),
+    )
+
+
 class KeeperPairingCode(Base):
     __tablename__ = "keeper_pairing_codes"
 

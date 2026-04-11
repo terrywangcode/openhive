@@ -92,6 +92,14 @@ export interface AgentStatus {
   error_message?: string | null;
 }
 
+export interface AssignExtensionRequest {
+  project_id: string;
+  extension_id: string;
+  version: string;
+  assignment_type: ExtensionAssignmentType;
+  agent_id?: string | null;
+}
+
 export interface AuthorizedUser {
   username: string;
   name?: string | null;
@@ -369,6 +377,8 @@ export interface DevTaskTokenIssueRequest {
   expires_in_seconds?: number;
 }
 
+export type ExtensionAssignmentType = "project" | "agent" | "blueprint_default";
+
 export interface ExtensionCatalogRecord {
   extension_id: string;
   extension_type: ExtensionKind;
@@ -499,6 +509,17 @@ export interface ProjectDetail {
   agents: AgentStatus[];
   scouts: ScoutInfo[];
   recent_changes: ChangeRecord[];
+}
+
+export interface ProjectExtensionAssignment {
+  project_id: string;
+  extension_id: string;
+  version: string;
+  assignment_type: ExtensionAssignmentType;
+  agent_id?: string | null;
+  enabled?: boolean;
+  assigned_at: string;
+  assigned_by: string;
 }
 
 export interface ProjectSummary {

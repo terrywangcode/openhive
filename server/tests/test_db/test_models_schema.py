@@ -125,6 +125,25 @@ def test_project_pm_binding_model_has_project_scoped_feishu_binding():
         )
 
 
+def test_extension_assignment_model_has_required_fields():
+    """extension_assignments must persist project and agent assignment targets."""
+    from hive.db.models import ExtensionAssignment
+
+    for name in [
+        "project_id",
+        "extension_id",
+        "version",
+        "assignment_type",
+        "agent_id",
+        "enabled",
+        "assigned_by",
+        "assigned_at",
+    ]:
+        assert _col(ExtensionAssignment, name) is not None, (
+            f"ExtensionAssignment is missing required field {name!r}."
+        )
+
+
 def test_dev_task_model_has_required_mvp_fields():
     """dev_tasks must carry the control-plane state needed for issue #105."""
     from hive.db.models import DevTask

@@ -8,7 +8,7 @@ manual mirror.
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # ============================================================================
 # Project Types
@@ -607,6 +607,7 @@ type ExtensionTrustTier = Literal[
 type ExtensionRuntime = Literal["builtin", "sandboxed_package", "remote_plugin"]
 
 type ExtensionKind = Literal["plugin", "skill_pack", "bundle", "blueprint"]
+type ExtensionAssignmentType = Literal["project", "agent", "blueprint_default"]
 
 
 class ExtensionCatalogRecord(BaseModel):
@@ -687,6 +688,37 @@ class SetExtensionEnabledResponse(BaseModel):
     version: str
     install_state: ExtensionInstallState
     enabled: bool
+
+
+class ProjectExtensionAssignment(BaseModel):
+    """One extension assignment to a project or agent target."""
+
+    project_id: str
+    extension_id: str
+    version: str
+    assignment_type: ExtensionAssignmentType
+    agent_id: str | None = None
+    enabled: bool = True
+    assigned_at: datetime
+    assigned_by: str
+
+
+class AssignExtensionRequest(BaseModel):
+    """Request to assign an installed extension to a project or agent."""
+
+    project_id: str = Field(min_length=1, max_length=64)
+    extension_id: str = Field(min_length=3, max_length=120)
+    version: str = Field(min_length=1, max_length=64)
+    assignment_type: ExtensionAssignmentType
+    agent_id: str | None = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_target_shape(self) -> "AssignExtensionRequest":
+        if self.assignment_type == "agent" and not self.agent_id:
+            raise ValueError("agent_id is required for agent assignments.")
+        if self.assignment_type != "agent" and self.agent_id is not None:
+            raise ValueError("agent_id must be omitted unless assignment_type is 'agent'.")
+        return self
 
 
 # ============================================================================

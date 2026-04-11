@@ -12,6 +12,7 @@ import type {
   AddUserResponse,
   ActivateAccountRequest,
   ActivateAccountResponse,
+  AssignExtensionRequest,
   ActivationStatusResponse,
   AgentRunDetail,
   AgentRunListItem,
@@ -41,6 +42,7 @@ import type {
   MetricsData,
   PlatformHealth,
   PostSessionMessageRequest,
+  ProjectExtensionAssignment,
   ProjectDetail,
   PromptTestRecord,
   ResetPasswordRequest,
@@ -316,6 +318,22 @@ async function resolveE2eMock<T>(
     } as T;
   }
 
+  if (path === "/api/extensions/assign" && method === "POST") {
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as AssignExtensionRequest
+      : null;
+    return {
+      project_id: body?.project_id ?? "proj-001",
+      extension_id: body?.extension_id ?? "plugin.alpha",
+      version: body?.version ?? "1.0.0",
+      assignment_type: body?.assignment_type ?? "project",
+      agent_id: body?.agent_id ?? null,
+      enabled: true,
+      assigned_at: "2025-06-01T08:30:00Z",
+      assigned_by: mocks.mockUser.username,
+    } as T;
+  }
+
   return reject(404, `Unhandled mock path: ${path}`);
 }
 
@@ -494,6 +512,12 @@ export const extensionsApi = {
     data: SetExtensionEnabledRequest,
   ): Promise<SetExtensionEnabledResponse> =>
     request(`/api/extensions/${encodeURIComponent(extensionId)}/enable`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  assign: (data: AssignExtensionRequest): Promise<ProjectExtensionAssignment> =>
+    request("/api/extensions/assign", {
       method: "POST",
       body: JSON.stringify(data),
     }),
