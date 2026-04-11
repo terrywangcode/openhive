@@ -1,28 +1,167 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-  --font-geist-sans: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --font-geist-mono: "SFMono-Regular", "SF Mono", Consolas, "Liberation Mono", Menlo, monospace;
+  /* Dashboard foundation tokens */
+  --surface-app: #f7f7f4;
+  --surface-panel: #ffffff;
+  --surface-panel-muted: #fafaf8;
+  --surface-panel-tint: #f0f1ee;
+  --border-subtle: #e6e7e3;
+  --border-strong: #d7d9d3;
+  --text-primary: #202320;
+  --text-secondary: #5f665f;
+  --text-tertiary: #8a9088;
+  --accent-primary: #202320;
+  --accent-soft: #eef0eb;
+  --warning-primary: #9f6a1f;
+  --warning-soft: #f7efe3;
+  --danger-primary: #a33a2c;
+  --danger-soft: #fbecea;
+
+  --font-dashboard-sans: Soehne, "IBM Plex Sans", "Segoe UI", sans-serif;
+  --font-dashboard-mono: "SFMono-Regular", "IBM Plex Mono", Menlo, monospace;
+
+  --space-1: 4px;
+  --space-2: 6px;
+  --space-3: 8px;
+  --space-4: 10px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-7: 20px;
+  --space-8: 24px;
+
+  --dashboard-radius-sm: 10px;
+  --dashboard-radius-md: 12px;
+  --dashboard-radius-lg: 16px;
+  --dashboard-radius-xl: 20px;
+
+  --dashboard-shadow-soft: 0 1px 2px rgb(24 28 24 / 0.05), 0 10px 24px rgb(24 28 24 / 0.04);
+  --dashboard-shadow-raised: 0 2px 6px rgb(24 28 24 / 0.06), 0 18px 42px rgb(24 28 24 / 0.08);
+
+  --motion-fast: 140ms;
+  --motion-base: 180ms;
+
+  /* Backwards-compatible app tokens */
+  --background: var(--surface-app);
+  --foreground: var(--text-primary);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-panel: var(--surface-panel);
+  --color-panel-muted: var(--surface-panel-muted);
+  --color-panel-tint: var(--surface-panel-tint);
+  --color-line: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+  --color-text: var(--text-primary);
+  --color-text-soft: var(--text-secondary);
+  --color-text-faint: var(--text-tertiary);
+  --color-accent: var(--accent-primary);
+  --color-accent-soft: var(--accent-soft);
+  --color-warn: var(--warning-primary);
+  --color-warn-soft: var(--warning-soft);
+  --color-danger: var(--danger-primary);
+  --color-danger-soft: var(--danger-soft);
+
+  --font-sans: var(--font-dashboard-sans);
+  --font-mono: var(--font-dashboard-mono);
+
+  --radius-sm: var(--dashboard-radius-sm);
+  --radius-md: var(--dashboard-radius-md);
+  --radius-lg: var(--dashboard-radius-lg);
+  --radius-xl: var(--dashboard-radius-xl);
+
+  --shadow-soft: var(--dashboard-shadow-soft);
+  --shadow-raised: var(--dashboard-shadow-raised);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  background: var(--surface-app);
+  color: var(--text-primary);
+  font-family: var(--font-dashboard-sans);
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-geist-sans);
+  min-height: 100%;
+  background:
+    radial-gradient(circle at top, rgb(255 255 255 / 0.7), transparent 44%),
+    var(--surface-app);
+  color: var(--text-primary);
+  font-family: var(--font-dashboard-sans);
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+*::selection {
+  background: color-mix(in srgb, var(--accent-soft) 80%, white 20%);
+  color: var(--text-primary);
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+a,
+input,
+textarea,
+select {
+  transition:
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease,
+    transform var(--motion-fast) ease;
+}
+
+a {
+  color: inherit;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+}
+
+p,
+label,
+li,
+dd,
+dt,
+small {
+  color: inherit;
+}
+
+input,
+textarea,
+select {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--dashboard-radius-md);
+  background: var(--surface-panel);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65);
+}
+
+button {
+  border-radius: var(--dashboard-radius-md);
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(32 35 32 / 0.12);
 }
