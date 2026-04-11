@@ -103,6 +103,13 @@ async def test_fake_adapter_collect_generates_recipe_preview_artifact(tmp_path: 
     preview_artifact = next(item for item in artifacts if item.metadata.get("preview") is True)
     assert preview_artifact.path.endswith("tabular-analysis-preview.md")
     assert preview_artifact.metadata["recipe_id"] == "recipe.tabular_analysis"
+    assert preview_artifact.metadata["lineage"]["task"]["task_id"] == "task_1"
+    assert preview_artifact.metadata["lineage"]["recipe"]["capability_ids"] == [
+        "workspace.task.manage",
+        "workspace.file.read",
+        "workspace.file.write",
+        "workspace.command.exec",
+    ]
 
 
 def test_status_and_artifact_models_have_expected_shape():

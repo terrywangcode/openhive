@@ -25,10 +25,14 @@ from hive.container.dev_task_backends import BackendArtifact, BackendStatus, Dev
 from hive.container.dev_task_runtime import SandboxTaskRuntime
 from hive.container.dev_task_workspace import DevTaskWorkspaceManager
 from hive.db.queries import (
+    CapabilityBundleAssignmentRecord,
+    ExtensionAssignmentRecord,
     create_dev_task,
     create_dev_task_event,
     get_dev_task,
     list_dev_task_events,
+    list_effective_capability_bundle_assignments,
+    list_effective_extension_assignments,
 )
 from hive.recipes import BUILTIN_RECIPE_REGISTRY, ResolvedRecipeSelection
 from hive.sandbox.api import get_command_service
@@ -388,6 +392,100 @@ def _artifact_payload(artifacts: list[BackendArtifact]) -> list[dict[str, object
     ]
 
 
+def _build_recipe_preview_artifact(task: object, *, artifact_root: Path) -> BackendArtifact | None:
+    recipe_id = getattr(task, "recipe_id", None)
+    if not recipe_id:
+        return None
+    recipe_spec = BUILTIN_RECIPE_REGISTRY.get(str(recipe_id))
+    if recipe_spec is None:
+        return None
+
+    preview = BUILTIN_RECIPE_REGISTRY.build_preview_artifact(
+        str(recipe_id),
+        objective=str(getattr(task, "prompt", "")),
+        target_paths=[str(item) for item in list(getattr(task, "target_paths", []) or [])],
+        acceptance_criteria=[
+            str(item) for item in list(getattr(task, "acceptance_criteria", []) or [])
+        ],
+    )
+    preview_path = artifact_root / preview.relative_path
+    preview_path.parent.mkdir(parents=True, exist_ok=True)
+    preview_path.write_text(preview.content, encoding="utf-8")
+    return BackendArtifact(
+        task_id=str(task.id),
+        kind="summary",
+        path=str(preview_path),
+        summary=preview.summary,
+        metadata={
+            "recipe_id": str(recipe_id),
+            "execution_profile_id": (
+                str(task.execution_profile_id) if getattr(task, "execution_profile_id", None) else None
+            ),
+            "preview": True,
+        },
+    )
+
+
+def _build_artifact_lineage(
+    task: object,
+    *,
+    extension_assignments: list[ExtensionAssignmentRecord],
+    capability_bundle_assignments: list[CapabilityBundleAssignmentRecord],
+) -> dict[str, object]:
+    recipe_id = getattr(task, "recipe_id", None)
+    recipe_spec = BUILTIN_RECIPE_REGISTRY.get(str(recipe_id)) if recipe_id else None
+    capability_ids = list(recipe_spec.required_capability_ids) if recipe_spec is not None else []
+    return {
+        "task": {
+            "task_id": str(task.id),
+            "project_id": str(task.project_id),
+            "task_type": str(task.task_type),
+            "requested_via_agent_id": str(task.requested_via_agent_id),
+        },
+        "recipe": {
+            "recipe_id": str(recipe_id) if recipe_id else None,
+            "execution_profile_id": (
+                str(task.execution_profile_id) if getattr(task, "execution_profile_id", None) else None
+            ),
+            "capability_ids": capability_ids,
+        },
+        "extensions": [
+            {
+                "extension_id": item.extension_id,
+                "version": item.version,
+                "assignment_type": item.assignment_type,
+                "agent_id": item.agent_id,
+                "enabled": item.enabled,
+            }
+            for item in extension_assignments
+        ],
+        "capability_bundles": [
+            {
+                "bundle_id": item.bundle_id,
+                "assignment_type": item.assignment_type,
+                "agent_id": item.agent_id,
+            }
+            for item in capability_bundle_assignments
+        ],
+    }
+
+
+def _with_artifact_lineage(
+    artifact: BackendArtifact,
+    *,
+    lineage: dict[str, object],
+) -> BackendArtifact:
+    metadata = dict(artifact.metadata)
+    metadata["lineage"] = lineage
+    return BackendArtifact(
+        task_id=artifact.task_id,
+        kind=artifact.kind,
+        path=artifact.path,
+        summary=artifact.summary,
+        metadata=metadata,
+    )
+
+
 def _apply_runtime_status(task: object, runtime_status: BackendStatus) -> None:
     task.status = runtime_status.state
     if runtime_status.state == "running" and task.started_at is None:
@@ -473,10 +571,40 @@ def _build_event_payload(
 async def _persist_runtime_artifacts(
     task: object,
     task_runtime: SandboxTaskRuntime,
+    session: AsyncSession,
 ) -> None:
     artifacts = await task_runtime.collect_artifacts(str(task.id))
+    layout = _task_layout_for_task(task)
+    preview_artifact = next((item for item in artifacts if item.metadata.get("preview") is True), None)
+    if preview_artifact is None:
+        synthesized_preview = _build_recipe_preview_artifact(task, artifact_root=layout.artifacts)
+        if synthesized_preview is not None:
+            artifacts = [*artifacts, synthesized_preview]
+
     if not artifacts:
         return
+
+    extension_assignments = await list_effective_extension_assignments(
+        session,
+        project_id=str(task.project_id),
+        agent_id=str(task.requested_via_agent_id),
+    )
+    capability_bundle_assignments = await list_effective_capability_bundle_assignments(
+        session,
+        project_id=str(task.project_id),
+        agent_id=str(task.requested_via_agent_id),
+    )
+    lineage = _build_artifact_lineage(
+        task,
+        extension_assignments=extension_assignments,
+        capability_bundle_assignments=capability_bundle_assignments,
+    )
+    artifacts = [_with_artifact_lineage(item, lineage=lineage) for item in artifacts]
+    try:
+        DevTaskWorkspaceManager().write_manifest(layout, artifacts)
+    except OSError:
+        # Keep task-level lineage available even if this environment does not expose sandbox storage.
+        pass
 
     summary_artifact = next((item for item in artifacts if item.kind == "summary"), None)
     patch_artifact = next((item for item in artifacts if item.kind == "patch"), None)
@@ -510,12 +638,13 @@ async def _finalize_runtime_status(
     task: object,
     runtime_status: BackendStatus,
     task_runtime: SandboxTaskRuntime,
+    session: AsyncSession,
 ) -> str:
     _apply_runtime_status(task, runtime_status)
     if runtime_status.state not in {"completed", "failed", "cancelled", "stale"}:
         return runtime_status.state
 
-    await _persist_runtime_artifacts(task, task_runtime)
+    await _persist_runtime_artifacts(task, task_runtime, session)
     if runtime_status.state == "completed" and _task_patch_path(task):
         task.status = "awaiting_approval"
         return "awaiting_approval"
@@ -533,7 +662,7 @@ async def _sync_task_status(
     if task.status in {"queued", "running"}:
         runtime_status = await task_runtime.poll_task(str(task.id))
     if runtime_status is not None and runtime_status.state != task.status:
-        event_type = await _finalize_runtime_status(task, runtime_status, task_runtime)
+        event_type = await _finalize_runtime_status(task, runtime_status, task_runtime, session)
         latest_event = await create_dev_task_event(
             session,
             task_id=str(task.id),
@@ -694,7 +823,7 @@ async def post_dev_task(
 
     event_type = runtime_status.state
     if runtime_status.state != "queued":
-        event_type = await _finalize_runtime_status(task, runtime_status, task_runtime)
+        event_type = await _finalize_runtime_status(task, runtime_status, task_runtime, session)
         event = await create_dev_task_event(
             session,
             task_id=task.id,
@@ -767,6 +896,13 @@ async def read_dev_task_artifact(
     task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
+    if task.status in {"queued", "running"}:
+        await _sync_task_status(
+            task=task,
+            project_scope=project_scope,
+            session=session,
+            task_runtime=task_runtime,
+        )
     artifacts = await task_runtime.list_artifacts(task_id)
     artifact = next((item for item in artifacts if item.artifact_id == artifact_id), None)
     if artifact is None:

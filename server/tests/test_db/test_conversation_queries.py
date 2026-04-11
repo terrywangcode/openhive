@@ -9,6 +9,8 @@ import pytest
 
 from hive.db.queries import (
     AgentRunWithUsage,
+    CapabilityBundleAssignmentRecord,
+    ExtensionAssignmentRecord,
     SessionPolicy,
     append_conversation_message,
     choose_conversation_session,
@@ -21,6 +23,8 @@ from hive.db.queries import (
     list_agent_runs,
     list_conversation_messages,
     list_conversation_sessions,
+    list_effective_capability_bundle_assignments,
+    list_effective_extension_assignments,
     list_tool_artifacts,
     map_run_ids_for_trace_ids,
     upsert_agent_session_summary,
@@ -119,6 +123,30 @@ def _memory_entry_row(**overrides):
     row.content_hash = overrides.get("content_hash", "deadbeef")
     row.extra = overrides.get("extra", {"message_count": 8})
     row.created_at = overrides.get("created_at", datetime(2026, 4, 1, 8, 12, 0))
+    return row
+
+
+def _extension_assignment_row(**overrides):
+    row = MagicMock()
+    row.project_id = overrides.get("project_id", "proj_1")
+    row.extension_id = overrides.get("extension_id", "bundle.trend.monitor")
+    row.version = overrides.get("version", "1.2.3")
+    row.assignment_type = overrides.get("assignment_type", "project")
+    row.agent_id = overrides.get("agent_id", "")
+    row.enabled = overrides.get("enabled", True)
+    row.assigned_by = overrides.get("assigned_by", "admin")
+    row.assigned_at = overrides.get("assigned_at", datetime(2026, 4, 1, 8, 13, 0))
+    return row
+
+
+def _capability_bundle_assignment_row(**overrides):
+    row = MagicMock()
+    row.project_id = overrides.get("project_id", "proj_1")
+    row.bundle_id = overrides.get("bundle_id", "bundle.trend_monitor")
+    row.assignment_type = overrides.get("assignment_type", "project")
+    row.agent_id = overrides.get("agent_id", "")
+    row.assigned_by = overrides.get("assigned_by", "admin")
+    row.assigned_at = overrides.get("assigned_at", datetime(2026, 4, 1, 8, 14, 0))
     return row
 
 
@@ -436,6 +464,56 @@ async def test_get_tool_artifact_returns_full_content():
     assert artifact is not None
     assert artifact.id == "artifact_1"
     assert artifact.full_content == '{"rows": [1, 2, 3]}'
+
+
+@pytest.mark.asyncio
+async def test_list_effective_extension_assignments_returns_typed_rows():
+    db = _make_session()
+    row = _extension_assignment_row(agent_id="")
+    db.execute.return_value = _scalar_result([row])
+
+    assignments = await list_effective_extension_assignments(
+        db,
+        project_id="proj_1",
+        agent_id="keeper:proj_1",
+    )
+
+    assert assignments == [
+        ExtensionAssignmentRecord(
+            project_id="proj_1",
+            extension_id="bundle.trend.monitor",
+            version="1.2.3",
+            assignment_type="project",
+            agent_id=None,
+            enabled=True,
+            assigned_by="admin",
+            assigned_at=datetime(2026, 4, 1, 8, 13, 0),
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_list_effective_capability_bundle_assignments_returns_typed_rows():
+    db = _make_session()
+    row = _capability_bundle_assignment_row(agent_id="")
+    db.execute.return_value = _scalar_result([row])
+
+    assignments = await list_effective_capability_bundle_assignments(
+        db,
+        project_id="proj_1",
+        agent_id="keeper:proj_1",
+    )
+
+    assert assignments == [
+        CapabilityBundleAssignmentRecord(
+            project_id="proj_1",
+            bundle_id="bundle.trend_monitor",
+            assignment_type="project",
+            agent_id=None,
+            assigned_by="admin",
+            assigned_at=datetime(2026, 4, 1, 8, 14, 0),
+        )
+    ]
 
 
 @pytest.mark.asyncio

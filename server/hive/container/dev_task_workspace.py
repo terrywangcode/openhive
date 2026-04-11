@@ -180,6 +180,7 @@ class DevTaskWorkspaceManager:
             }
             for item in artifacts
         ]
+        layout.manifest_file.parent.mkdir(parents=True, exist_ok=True)
         layout.manifest_file.write_text(
             json.dumps(payload, ensure_ascii=True, indent=2),
             encoding="utf-8",

@@ -9,7 +9,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi.testclient import TestClient
 
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus
+from hive.container.dev_task_workspace import DevTaskWorkspaceManager
 from hive.container.sandbox_api import create_app
+from hive.db.queries import CapabilityBundleAssignmentRecord, ExtensionAssignmentRecord
 from hive.sandbox.types import ArtifactRef, RuntimeEvent
 
 
@@ -399,6 +401,147 @@ def test_get_dev_task_returns_recipe_metadata():
     body = resp.json()
     assert body["recipe_id"] == "recipe.web_dashboard_builder"
     assert body["execution_profile_id"] == "profile.web_preview_build"
+
+
+def test_get_dev_task_persists_preview_artifact_lineage_for_recipe_tasks(tmp_path: Path):
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    task = _task_row(
+        status="running",
+        task_type="build_site",
+        recipe_id="recipe.web_dashboard_builder",
+        execution_profile_id="profile.web_preview_build",
+        workspace_path=str(workspace),
+        target_paths=["web/src/app/page.tsx"],
+        prompt="Build a governed dashboard preview.",
+        acceptance_criteria=["Include summary cards", "Document assumptions"],
+    )
+    layout = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks").prepare(
+        MagicMock(
+            task_id="task_1",
+            project_id="proj_1",
+            requested_by="pm_user",
+            requested_via_agent_id="keeper:proj_1",
+            backend="codex",
+            task_type="build_site",
+            network_mode="disabled",
+            workspace_path=str(workspace),
+            recipe_id="recipe.web_dashboard_builder",
+            execution_profile_id="profile.web_preview_build",
+            target_paths=["web/src/app/page.tsx"],
+            prompt="Build a governed dashboard preview.",
+            acceptance_criteria=["Include summary cards", "Document assumptions"],
+        )
+    )
+    completed_event = _event_row(id=3, event_type="awaiting_approval", payload={"status": "awaiting_approval"})
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock()
+    task_runtime.poll_task = AsyncMock(
+        return_value=BackendStatus(task_id="task_1", backend="codex", state="completed", summary="Done")
+    )
+    task_runtime.collect_artifacts = AsyncMock(
+        return_value=[
+            BackendArtifact(
+                task_id="task_1",
+                kind="summary",
+                path=str(layout.artifacts / "summary.txt"),
+                summary="Done",
+                metadata={"backend": "codex", "state": "completed"},
+            ),
+            BackendArtifact(
+                task_id="task_1",
+                kind="changed_files",
+                path=str(layout.artifacts / "changed-files.txt"),
+                summary="Changed files collected from git diff.",
+                metadata={"files": ["web/src/app/page.tsx"]},
+            ),
+            BackendArtifact(
+                task_id="task_1",
+                kind="patch",
+                path=str(layout.artifacts / "changes.patch"),
+                summary="Patch metadata collected from git diff.",
+                metadata={"bytes": 42},
+            ),
+        ]
+    )
+
+    with (
+        patch("hive.container.sandbox_api._task_layout_for_task", return_value=layout),
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(return_value=completed_event)),
+        patch(
+            "hive.container.sandbox_api.list_effective_extension_assignments",
+            AsyncMock(
+                return_value=[
+                    ExtensionAssignmentRecord(
+                        project_id="proj_1",
+                        extension_id="bundle.trend.monitor",
+                        version="1.2.3",
+                        assignment_type="project",
+                        agent_id=None,
+                        enabled=True,
+                        assigned_by="admin",
+                        assigned_at=datetime(2026, 4, 2, 9, 30, 0),
+                    )
+                ]
+            ),
+        ),
+        patch(
+            "hive.container.sandbox_api.list_effective_capability_bundle_assignments",
+            AsyncMock(
+                return_value=[
+                    CapabilityBundleAssignmentRecord(
+                        project_id="proj_1",
+                        bundle_id="bundle.trend_monitor",
+                        assignment_type="project",
+                        agent_id=None,
+                        assigned_by="admin",
+                        assigned_at=datetime(2026, 4, 2, 9, 20, 0),
+                    )
+                ]
+            ),
+        ),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get("/dev-tasks/task_1", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["patch_manifest"]["artifact_count"] == 4
+    preview_artifact = next(
+        item for item in body["patch_manifest"]["artifacts"] if item["metadata"].get("preview") is True
+    )
+    assert preview_artifact["path"].endswith("web-dashboard-preview.html")
+    assert preview_artifact["metadata"]["lineage"]["task"]["task_id"] == "task_1"
+    assert preview_artifact["metadata"]["lineage"]["recipe"]["recipe_id"] == "recipe.web_dashboard_builder"
+    assert preview_artifact["metadata"]["lineage"]["recipe"]["capability_ids"] == [
+        "workspace.task.manage",
+        "workspace.file.read",
+        "workspace.file.write",
+        "workspace.command.exec",
+    ]
+    assert preview_artifact["metadata"]["lineage"]["extensions"] == [
+        {
+            "extension_id": "bundle.trend.monitor",
+            "version": "1.2.3",
+            "assignment_type": "project",
+            "agent_id": None,
+            "enabled": True,
+        }
+    ]
+    assert preview_artifact["metadata"]["lineage"]["capability_bundles"] == [
+        {
+            "bundle_id": "bundle.trend_monitor",
+            "assignment_type": "project",
+            "agent_id": None,
+        }
+    ]
+    manifest_payload = layout.manifest_file.read_text(encoding="utf-8")
+    assert "web-dashboard-preview.html" in manifest_payload
+    assert "\"lineage\"" in manifest_payload
 
 
 def test_post_dev_task_handles_backend_start_failure_cleanly():

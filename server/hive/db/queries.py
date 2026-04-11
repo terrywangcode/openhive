@@ -6,13 +6,14 @@ without belonging to any particular agent's scope.
 
 from __future__ import annotations
 
+import inspect
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import structlog
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,11 +23,13 @@ from hive.db.models import (
     AgentRun,
     AgentRunEvent,
     AgentSessionSummary,
+    CapabilityBundleAssignment,
     ConversationMessage,
     ConversationSession,
     DevTask,
     DevTaskEvent,
     ExecutionSpan,
+    ExtensionAssignment,
     Group,
     InviteCode,
     KeeperPairingCode,
@@ -978,6 +981,32 @@ class ToolArtifactRecord:
     full_content: str | None = None
 
 
+@dataclass(frozen=True)
+class ExtensionAssignmentRecord:
+    """One effective extension assignment row used by higher-level lineage code."""
+
+    project_id: str
+    extension_id: str
+    version: str
+    assignment_type: str
+    agent_id: str | None
+    enabled: bool
+    assigned_by: str
+    assigned_at: datetime
+
+
+@dataclass(frozen=True)
+class CapabilityBundleAssignmentRecord:
+    """One effective capability bundle assignment used by higher-level lineage code."""
+
+    project_id: str
+    bundle_id: str
+    assignment_type: str
+    agent_id: str | None
+    assigned_by: str
+    assigned_at: datetime
+
+
 @dataclass
 class AgentMemoryEntryRecord:
     """Structured durable-memory fact promoted from runtime activity."""
@@ -1034,6 +1063,32 @@ def _to_agent_memory_entry_record(row: AgentMemoryEntry) -> AgentMemoryEntryReco
     )
 
 
+def _to_extension_assignment_record(row: ExtensionAssignment) -> ExtensionAssignmentRecord:
+    return ExtensionAssignmentRecord(
+        project_id=row.project_id,
+        extension_id=row.extension_id,
+        version=row.version,
+        assignment_type=row.assignment_type,
+        agent_id=row.agent_id or None,
+        enabled=bool(row.enabled),
+        assigned_by=row.assigned_by,
+        assigned_at=row.assigned_at,
+    )
+
+
+def _to_capability_bundle_assignment_record(
+    row: CapabilityBundleAssignment,
+) -> CapabilityBundleAssignmentRecord:
+    return CapabilityBundleAssignmentRecord(
+        project_id=row.project_id,
+        bundle_id=row.bundle_id,
+        assignment_type=row.assignment_type,
+        agent_id=row.agent_id or None,
+        assigned_by=row.assigned_by,
+        assigned_at=row.assigned_at,
+    )
+
+
 async def list_tool_artifacts(
     session: AsyncSession,
     *,
@@ -1078,6 +1133,89 @@ async def get_tool_artifact(
     if row is None:
         return None
     return _to_tool_artifact_record(row, include_content=True)
+
+
+async def list_effective_extension_assignments(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    agent_id: str | None = None,
+) -> list[ExtensionAssignmentRecord]:
+    """Return active project/agent extension assignments that apply to one task."""
+    filters = [
+        ExtensionAssignment.project_id == project_id,
+        ExtensionAssignment.enabled.is_(True),
+    ]
+    if agent_id:
+        filters.append(
+            or_(
+                ExtensionAssignment.assignment_type == "project",
+                (
+                    (ExtensionAssignment.assignment_type == "agent")
+                    & (ExtensionAssignment.agent_id == agent_id)
+                ),
+            )
+        )
+    else:
+        filters.append(ExtensionAssignment.assignment_type == "project")
+
+    stmt = (
+        select(ExtensionAssignment)
+        .where(*filters)
+        .order_by(
+            ExtensionAssignment.assignment_type.asc(),
+            ExtensionAssignment.assigned_at.asc(),
+            ExtensionAssignment.extension_id.asc(),
+        )
+    )
+    result = await session.execute(stmt)
+    scalars = result.scalars()
+    if inspect.isawaitable(scalars):
+        scalars = await scalars
+    rows = scalars.all()
+    if inspect.isawaitable(rows):
+        rows = await rows
+    return [_to_extension_assignment_record(row) for row in rows]
+
+
+async def list_effective_capability_bundle_assignments(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    agent_id: str | None = None,
+) -> list[CapabilityBundleAssignmentRecord]:
+    """Return project/agent capability bundle assignments that apply to one task."""
+    filters = [CapabilityBundleAssignment.project_id == project_id]
+    if agent_id:
+        filters.append(
+            or_(
+                CapabilityBundleAssignment.assignment_type == "project",
+                (
+                    (CapabilityBundleAssignment.assignment_type == "agent")
+                    & (CapabilityBundleAssignment.agent_id == agent_id)
+                ),
+            )
+        )
+    else:
+        filters.append(CapabilityBundleAssignment.assignment_type == "project")
+
+    stmt = (
+        select(CapabilityBundleAssignment)
+        .where(*filters)
+        .order_by(
+            CapabilityBundleAssignment.assignment_type.asc(),
+            CapabilityBundleAssignment.assigned_at.asc(),
+            CapabilityBundleAssignment.bundle_id.asc(),
+        )
+    )
+    result = await session.execute(stmt)
+    scalars = result.scalars()
+    if inspect.isawaitable(scalars):
+        scalars = await scalars
+    rows = scalars.all()
+    if inspect.isawaitable(rows):
+        rows = await rows
+    return [_to_capability_bundle_assignment_record(row) for row in rows]
 
 
 async def list_agent_memory_entries(

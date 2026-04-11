@@ -433,6 +433,9 @@ def _build_recipe_preview_artifact(
 ) -> BackendArtifact | None:
     if not task_spec.recipe_id:
         return None
+    recipe_spec = BUILTIN_RECIPE_REGISTRY.get(task_spec.recipe_id)
+    if recipe_spec is None:
+        return None
 
     preview = BUILTIN_RECIPE_REGISTRY.build_preview_artifact(
         task_spec.recipe_id,
@@ -452,5 +455,20 @@ def _build_recipe_preview_artifact(
             "recipe_id": task_spec.recipe_id,
             "execution_profile_id": task_spec.execution_profile_id,
             "preview": True,
+            "lineage": {
+                "task": {
+                    "task_id": task_spec.task_id,
+                    "project_id": task_spec.project_id,
+                    "task_type": task_spec.task_type,
+                    "requested_via_agent_id": task_spec.requested_via_agent_id,
+                },
+                "recipe": {
+                    "recipe_id": task_spec.recipe_id,
+                    "execution_profile_id": task_spec.execution_profile_id,
+                    "capability_ids": list(recipe_spec.required_capability_ids),
+                },
+                "extensions": [],
+                "capability_bundles": [],
+            },
         },
     )
