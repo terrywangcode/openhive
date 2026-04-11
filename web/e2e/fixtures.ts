@@ -14,6 +14,7 @@ import type {
   FeedbackRecord,
   InstalledExtensionRecord,
   InviteCodeInfo,
+  MarketplaceSourceRecord,
   MetricsData,
   ProjectDetail,
   ProjectSummary,
@@ -277,6 +278,42 @@ export const mockInstalledExtensions: InstalledExtensionRecord[] = [
     error: null,
   },
 ] satisfies InstalledExtensionRecord[];
+
+export const mockMarketplaceSources: MarketplaceSourceRecord[] = [
+  {
+    source_id: "builtin",
+    source_type: "built_in",
+    display_name: "Built-in Extensions",
+    base_url: null,
+    enabled: true,
+    priority: 10,
+    requires_auth: false,
+    last_sync_at: "2025-06-01T08:15:00Z",
+    last_sync_status: "synced",
+  },
+  {
+    source_id: "private",
+    source_type: "private_registry",
+    display_name: "Private Registry",
+    base_url: "https://registry.example.test",
+    enabled: true,
+    priority: 40,
+    requires_auth: true,
+    last_sync_at: "2025-06-01T08:20:00Z",
+    last_sync_status: "sync_failed",
+  },
+  {
+    source_id: "uploaded",
+    source_type: "local_upload",
+    display_name: "Uploaded Packages",
+    base_url: null,
+    enabled: true,
+    priority: 90,
+    requires_auth: false,
+    last_sync_at: null,
+    last_sync_status: null,
+  },
+] satisfies MarketplaceSourceRecord[];
 
 export const mockQueenStatus: QueenMonitorStatus = {
   agent_id: "queen:__platform__",

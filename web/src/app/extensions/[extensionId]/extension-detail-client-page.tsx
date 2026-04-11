@@ -7,16 +7,20 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   DetailFactGrid,
   ExtensionActionError,
+  ExtensionReviewBadge,
   ExtensionSection,
   ExtensionSourceBadge,
   ExtensionStatusBadge,
   ExtensionTrustBadge,
   ExtensionTypeBadge,
+  SourceObservabilityList,
 } from "@/components/extension-hub";
 import { ApiError, extensionsApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import {
+  describeReviewStatus,
+  findMarketplaceSource,
   findExtensionHubEntry,
   formatExtensionLabel,
 } from "@/lib/extensions-hub";
@@ -50,10 +54,19 @@ export default function ExtensionDetailClientPage() {
     queryFn: () => extensionsApi.listInstalled(),
     enabled: canQuery,
   });
+  const sourcesQuery = useQuery({
+    queryKey: ["extensions", "sources"],
+    queryFn: () => extensionsApi.listSources(),
+    enabled: canQuery,
+  });
 
   const entry = useMemo(
     () => findExtensionHubEntry(catalogQuery.data?.items ?? [], installedQuery.data?.items ?? [], extensionId),
     [catalogQuery.data?.items, installedQuery.data?.items, extensionId],
+  );
+  const sourceRecord = useMemo(
+    () => findMarketplaceSource(sourcesQuery.data?.items ?? [], entry?.catalog.source_id ?? ""),
+    [entry?.catalog.source_id, sourcesQuery.data?.items],
   );
 
   const installMutation = useMutation({
@@ -98,7 +111,7 @@ export default function ExtensionDetailClientPage() {
     );
   }
 
-  if (catalogQuery.isPending || installedQuery.isPending) {
+  if (catalogQuery.isPending || installedQuery.isPending || sourcesQuery.isPending) {
     return (
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <div className="rounded-3xl border border-slate-200 bg-white px-6 py-10 text-sm text-slate-500 shadow-sm">
@@ -108,7 +121,7 @@ export default function ExtensionDetailClientPage() {
     );
   }
 
-  const loadError = catalogQuery.error ?? installedQuery.error;
+  const loadError = catalogQuery.error ?? installedQuery.error ?? sourcesQuery.error;
   if (loadError || !entry) {
     return (
       <div className="mx-auto max-w-7xl space-y-4 px-4 py-8 sm:px-6 lg:px-8">
@@ -143,6 +156,7 @@ export default function ExtensionDetailClientPage() {
               <ExtensionTypeBadge value={entry.catalog.extension_type} />
               <ExtensionSourceBadge value={entry.catalog.source_type} />
               <ExtensionTrustBadge value={entry.catalog.trust_tier} />
+              <ExtensionReviewBadge value={entry.catalog.review_status} />
             </div>
             <h1 className="mt-4 text-3xl font-semibold tracking-tight text-slate-900">
               {entry.catalog.display_name}
@@ -236,7 +250,7 @@ export default function ExtensionDetailClientPage() {
           <DetailFactGrid
             facts={[
               { label: "Trust tier", value: formatExtensionLabel(entry.catalog.trust_tier) },
-              { label: "Review status", value: formatExtensionLabel(entry.catalog.review_status) },
+              { label: "Review status", value: describeReviewStatus(entry.catalog.review_status) },
               {
                 label: "Operational stance",
                 value: entry.catalog.trust_tier === "first_party"
@@ -251,6 +265,49 @@ export default function ExtensionDetailClientPage() {
               },
             ]}
           />
+        </ExtensionSection>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-2">
+        <ExtensionSection
+          title="Source observability"
+          description="Source sync state stays visible on the detail page so rollout questions can be answered without leaving the hub."
+        >
+          <SourceObservabilityList
+            sources={sourceRecord ? [sourceRecord] : []}
+            emptyText="No source observability record is available for this extension yet."
+          />
+        </ExtensionSection>
+
+        <ExtensionSection
+          title="Governance context"
+          description="Use this snapshot to judge rollout readiness, review posture, and operator follow-up."
+        >
+          <DetailFactGrid
+            facts={[
+              { label: "Review status", value: describeReviewStatus(entry.catalog.review_status) },
+              {
+                label: "Required capabilities",
+                value: String((entry.catalog.capabilities_required ?? []).length),
+              },
+              {
+                label: "Published channels",
+                value: String((entry.catalog.supported_channel_providers ?? []).length),
+              },
+              {
+                label: "Audit next step",
+                value: "Audit log tracks install and enable events",
+              },
+            ]}
+          />
+          <div className="mt-4">
+            <Link
+              href="/audit"
+              className="inline-flex rounded-full border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50"
+            >
+              Open audit log
+            </Link>
+          </div>
         </ExtensionSection>
       </div>
 

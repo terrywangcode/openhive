@@ -2,6 +2,7 @@ import type {
   ExtensionCatalogRecord,
   InstalledExtensionRecord,
   InstallExtensionRequest,
+  MarketplaceSourceRecord,
   MarketplaceSourceType,
 } from "@/types/api";
 
@@ -18,6 +19,21 @@ export type ExtensionCatalogFilters = {
   enabled?: boolean;
   q?: string;
   channelProvider?: string;
+};
+
+export type GovernanceSummary = {
+  total: number;
+  installed: number;
+  enabled: number;
+  reviewReady: number;
+  needsReview: number;
+};
+
+export type MarketplaceSourceSummary = {
+  total: number;
+  healthy: number;
+  warning: number;
+  requiresAuth: number;
 };
 
 export const EXTENSION_TYPE_OPTIONS: ExtensionCatalogRecord["extension_type"][] = [
@@ -81,6 +97,13 @@ export function findExtensionHubEntry(
     catalog: entry,
     installed: buildInstalledIndex(installed).get(extensionId) ?? null,
   };
+}
+
+export function findMarketplaceSource(
+  sources: MarketplaceSourceRecord[],
+  sourceId: string,
+): MarketplaceSourceRecord | null {
+  return sources.find((item) => item.source_id === sourceId) ?? null;
 }
 
 export function filterExtensionCatalog(
@@ -184,6 +207,19 @@ export function formatExtensionLabel(value: string): string {
     .join(" ");
 }
 
+export function describeReviewStatus(reviewStatus: string): string {
+  if (reviewStatus === "first_party") {
+    return "First-party reviewed";
+  }
+  if (reviewStatus === "approved") {
+    return "Approved for rollout";
+  }
+  if (reviewStatus === "verified") {
+    return "Verified";
+  }
+  return formatExtensionLabel(reviewStatus);
+}
+
 export function describeInstallStatus(entry: ExtensionHubEntry): string {
   if (!entry.installed) {
     return "Available to install";
@@ -192,6 +228,81 @@ export function describeInstallStatus(entry: ExtensionHubEntry): string {
     return "Installed and enabled";
   }
   return "Installed and disabled";
+}
+
+export function summarizeExtensionGovernance(entries: ExtensionHubEntry[]): GovernanceSummary {
+  return entries.reduce<GovernanceSummary>(
+    (summary, entry) => {
+      summary.total += 1;
+      if (entry.installed) {
+        summary.installed += 1;
+      }
+      if (entry.installed?.enabled) {
+        summary.enabled += 1;
+      }
+      if (
+        entry.catalog.review_status === "first_party" ||
+        entry.catalog.review_status === "approved" ||
+        entry.catalog.review_status === "verified"
+      ) {
+        summary.reviewReady += 1;
+      } else {
+        summary.needsReview += 1;
+      }
+      return summary;
+    },
+    {
+      total: 0,
+      installed: 0,
+      enabled: 0,
+      reviewReady: 0,
+      needsReview: 0,
+    },
+  );
+}
+
+export function describeMarketplaceSourceSyncStatus(source: MarketplaceSourceRecord): string {
+  if (!source.last_sync_status) {
+    return source.source_type === "local_upload" ? "Local packages update on upload" : "No sync recorded yet";
+  }
+
+  const normalized = source.last_sync_status.toLowerCase();
+  if (
+    normalized.includes("success") ||
+    normalized.includes("synced") ||
+    normalized.includes("ready") ||
+    normalized.includes("ok")
+  ) {
+    return "Synced successfully";
+  }
+  if (normalized.includes("fail") || normalized.includes("error")) {
+    return "Sync needs attention";
+  }
+  return formatExtensionLabel(source.last_sync_status);
+}
+
+export function summarizeMarketplaceSources(sources: MarketplaceSourceRecord[]): MarketplaceSourceSummary {
+  return sources.reduce<MarketplaceSourceSummary>(
+    (summary, source) => {
+      const status = describeMarketplaceSourceSyncStatus(source);
+      summary.total += 1;
+      if (source.requires_auth) {
+        summary.requiresAuth += 1;
+      }
+      if (status === "Sync needs attention") {
+        summary.warning += 1;
+      } else if (status === "Synced successfully" || source.source_type === "local_upload") {
+        summary.healthy += 1;
+      }
+      return summary;
+    },
+    {
+      total: 0,
+      healthy: 0,
+      warning: 0,
+      requiresAuth: 0,
+    },
+  );
 }
 
 export function parseBooleanQueryParam(value: string | null): boolean | undefined {

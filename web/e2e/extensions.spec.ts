@@ -17,6 +17,13 @@ test.describe("Extension Hub", () => {
     await expect(page.getByText("Plugin Alpha")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Plugin Beta")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Bundle Gamma")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Configured sources" })).toBeVisible({ timeout: 10000 });
+    const sourcesSection = page.locator("section").filter({
+      has: page.getByRole("heading", { name: "Configured sources" }),
+    });
+    await expect(sourcesSection.getByText("Private Registry", { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Sync needs attention")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Governance context" })).toBeVisible({ timeout: 10000 });
   });
 
   test("filters the catalog by source, trust tier, and type", async ({ page }) => {
@@ -52,9 +59,13 @@ test.describe("Extension Hub", () => {
 
     await expect(page).toHaveURL(/\/extensions\/plugin\.beta/);
     await expect(page.getByRole("heading", { name: "Plugin Beta" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "Source" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Source", exact: true })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Trust and review" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Source observability" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Governance context" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Install state" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Local packages update on upload")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("link", { name: "Open audit log" })).toBeVisible({ timeout: 10000 });
 
     await page.getByRole("button", { name: "Enable" }).click();
     await expect(

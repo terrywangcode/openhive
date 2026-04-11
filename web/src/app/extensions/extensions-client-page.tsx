@@ -7,9 +7,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ExtensionActionError,
   ExtensionCatalogCard,
+  ExtensionReviewBadge,
+  ExtensionSection,
   ExtensionSourceBadge,
   ExtensionTrustBadge,
   ExtensionTypeBadge,
+  SourceObservabilityList,
 } from "@/components/extension-hub";
 import { ApiError, extensionsApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -20,6 +23,8 @@ import {
   EXTENSION_TRUST_OPTIONS,
   EXTENSION_TYPE_OPTIONS,
   formatExtensionLabel,
+  summarizeExtensionGovernance,
+  summarizeMarketplaceSources,
 } from "@/lib/extensions-hub";
 import type { ExtensionCatalogRecord } from "@/types/api";
 
@@ -63,9 +68,20 @@ export default function ExtensionsClientPage() {
     enabled: canQuery,
   });
 
+  const sourcesQuery = useQuery({
+    queryKey: ["extensions", "sources"],
+    queryFn: () => extensionsApi.listSources(),
+    enabled: canQuery,
+  });
+
   const entries = useMemo(
     () => buildExtensionHubEntries(catalogQuery.data?.items ?? [], installedQuery.data?.items ?? []),
     [catalogQuery.data?.items, installedQuery.data?.items],
+  );
+  const governance = useMemo(() => summarizeExtensionGovernance(entries), [entries]);
+  const sourceSummary = useMemo(
+    () => summarizeMarketplaceSources(sourcesQuery.data?.items ?? []),
+    [sourcesQuery.data?.items],
   );
 
   const installMutation = useMutation({
@@ -112,8 +128,8 @@ export default function ExtensionsClientPage() {
     );
   }
 
-  const isPending = catalogQuery.isPending || installedQuery.isPending;
-  const loadError = catalogQuery.error ?? installedQuery.error;
+  const isPending = catalogQuery.isPending || installedQuery.isPending || sourcesQuery.isPending;
+  const loadError = catalogQuery.error ?? installedQuery.error ?? sourcesQuery.error;
   const installedCount = entries.filter((entry) => entry.installed).length;
   const enabledCount = entries.filter((entry) => entry.installed?.enabled).length;
 
@@ -138,10 +154,11 @@ export default function ExtensionsClientPage() {
             </p>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <SummaryCard label="Catalog entries" value={String(catalogQuery.data?.total ?? 0)} />
             <SummaryCard label="Installed here" value={String(installedCount)} accent="amber" />
             <SummaryCard label="Enabled now" value={String(enabledCount)} accent="emerald" />
+            <SummaryCard label="Source warnings" value={String(sourceSummary.warning)} accent="rose" />
           </div>
         </div>
       </section>
@@ -272,28 +289,48 @@ export default function ExtensionsClientPage() {
         </section>
       )}
 
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm shadow-slate-200/70">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">Trust model at a glance</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Trust and source stay visible in every card so operators do not have to guess where
-              a package came from or how tightly it is reviewed.
-            </p>
+      <div className="grid gap-6 xl:grid-cols-[1.3fr_0.9fr]">
+        <ExtensionSection
+          title="Configured sources"
+          description="Source health stays next to catalog browsing so operators can see which feeds are current and which need follow-up."
+        >
+          <SourceObservabilityList
+            sources={sourcesQuery.data?.items ?? []}
+            emptyText="No marketplace sources are configured for this instance yet."
+          />
+        </ExtensionSection>
+
+        <ExtensionSection
+          title="Governance context"
+          description="Trust, review, and install posture stay visible so rollout decisions can happen without leaving the hub."
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SummaryCard label="Review-ready" value={String(governance.reviewReady)} accent="emerald" compact />
+            <SummaryCard label="Needs review" value={String(governance.needsReview)} accent="amber" compact />
+            <SummaryCard label="Healthy sources" value={String(sourceSummary.healthy)} compact />
+            <SummaryCard label="Auth-bound sources" value={String(sourceSummary.requiresAuth)} compact />
           </div>
-          <Link
-            href="/extensions/plugin.alpha"
-            className="inline-flex rounded-full border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50"
-          >
-            Open sample detail
-          </Link>
-        </div>
-        <div className="mt-5 flex flex-wrap gap-3">
-          <ExtensionTypeBadge value="bundle" />
-          <ExtensionSourceBadge value="local_upload" />
-          <ExtensionTrustBadge value="verified_public" />
-        </div>
-      </section>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <ExtensionTypeBadge value="bundle" />
+            <ExtensionSourceBadge value="local_upload" />
+            <ExtensionTrustBadge value="verified_public" />
+            <ExtensionReviewBadge value="approved" />
+          </div>
+          <p className="mt-4 text-sm leading-6 text-slate-600">
+            Install and enable actions stay paired with trust tier, review status, and source
+            visibility so the hub can double as an operator governance surface instead of only a
+            package list.
+          </p>
+          <div className="mt-4">
+            <Link
+              href="/audit"
+              className="inline-flex rounded-full border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50"
+            >
+              Open audit log
+            </Link>
+          </div>
+        </ExtensionSection>
+      </div>
     </div>
   );
 }
@@ -302,21 +339,25 @@ function SummaryCard({
   label,
   value,
   accent = "slate",
+  compact = false,
 }: {
   label: string;
   value: string;
-  accent?: "slate" | "amber" | "emerald";
+  accent?: "slate" | "amber" | "emerald" | "rose";
+  compact?: boolean;
 }) {
   const accentClass = accent === "amber"
     ? "border-amber-200 bg-amber-50 text-amber-900"
     : accent === "emerald"
       ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+      : accent === "rose"
+        ? "border-rose-200 bg-rose-50 text-rose-900"
       : "border-slate-200 bg-white/80 text-slate-900";
 
   return (
-    <div className={`min-w-[11rem] rounded-3xl border px-4 py-4 ${accentClass}`}>
+    <div className={`${compact ? "" : "min-w-[11rem]"} rounded-3xl border px-4 py-4 ${accentClass}`}>
       <div className="text-[11px] font-semibold uppercase tracking-[0.16em] opacity-75">{label}</div>
-      <div className="mt-2 text-2xl font-semibold">{value}</div>
+      <div className={`mt-2 font-semibold ${compact ? "text-xl" : "text-2xl"}`}>{value}</div>
     </div>
   );
 }

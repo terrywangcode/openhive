@@ -11,6 +11,7 @@ import type {
   FeedbackRecord,
   InstalledExtensionRecord,
   InviteCodeInfo,
+  MarketplaceSourceRecord,
   MetricsData,
   ProjectDetail,
   ProjectSummary,
@@ -32,6 +33,7 @@ export type E2eMocks = {
   mockInviteCodes: InviteCodeInfo[];
   mockExtensionCatalog: ExtensionCatalogRecord[];
   mockInstalledExtensions: InstalledExtensionRecord[];
+  mockMarketplaceSources: MarketplaceSourceRecord[];
   mockQueenStatus: QueenMonitorStatus;
   mockQueenRuns: AgentRunListItem[];
   mockQueenRunDetail: AgentRunDetail;
@@ -299,6 +301,41 @@ const STATIC_E2E_MOCKS: E2eMocks = {
       installed_by: "admin",
       local_runtime_ref: "/mock/extensions/builtin/plugin-alpha/extension.yaml",
       error: null,
+    },
+  ],
+  mockMarketplaceSources: [
+    {
+      source_id: "builtin",
+      source_type: "built_in",
+      display_name: "Built-in Extensions",
+      base_url: null,
+      enabled: true,
+      priority: 10,
+      requires_auth: false,
+      last_sync_at: "2025-06-01T08:15:00Z",
+      last_sync_status: "synced",
+    },
+    {
+      source_id: "private",
+      source_type: "private_registry",
+      display_name: "Private Registry",
+      base_url: "https://registry.example.test",
+      enabled: true,
+      priority: 40,
+      requires_auth: true,
+      last_sync_at: "2025-06-01T08:20:00Z",
+      last_sync_status: "sync_failed",
+    },
+    {
+      source_id: "uploaded",
+      source_type: "local_upload",
+      display_name: "Uploaded Packages",
+      base_url: null,
+      enabled: true,
+      priority: 90,
+      requires_auth: false,
+      last_sync_at: null,
+      last_sync_status: null,
     },
   ],
   mockQueenStatus: {

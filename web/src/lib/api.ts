@@ -33,6 +33,7 @@ import type {
   InstallExtensionResponse,
   ListExtensionCatalogResponse,
   ListInstalledExtensionsResponse,
+  ListMarketplaceSourcesResponse,
   UpdateScoutRequest,
   CurrentUser,
   FeedbackRecord,
@@ -312,6 +313,10 @@ async function resolveE2eMock<T>(
     return { items: mocks.mockInstalledExtensions } as T;
   }
 
+  if (path === "/api/extensions/sources") {
+    return { items: mocks.mockMarketplaceSources } as T;
+  }
+
   if (path === "/api/extensions/install" && method === "POST") {
     const body = options?.body && typeof options.body === "string"
       ? JSON.parse(options.body) as InstallExtensionRequest
@@ -537,6 +542,9 @@ export const extensionsApi = {
 
   listInstalled: (): Promise<ListInstalledExtensionsResponse> =>
     request("/api/extensions/installed"),
+
+  listSources: (): Promise<ListMarketplaceSourcesResponse> =>
+    request("/api/extensions/sources"),
 
   install: (data: InstallExtensionRequest): Promise<InstallExtensionResponse> =>
     request("/api/extensions/install", {

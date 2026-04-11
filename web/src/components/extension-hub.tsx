@@ -4,10 +4,13 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { ApiError } from "@/lib/api";
 import {
+  describeMarketplaceSourceSyncStatus,
+  describeReviewStatus,
   describeInstallStatus,
   formatExtensionLabel,
   type ExtensionHubEntry,
 } from "@/lib/extensions-hub";
+import type { MarketplaceSourceRecord } from "@/types/api";
 
 type ExtensionActionButtonsProps = {
   entry: ExtensionHubEntry;
@@ -26,6 +29,8 @@ export function ExtensionCatalogCard({
   onInstall,
   onToggleEnabled,
 }: ExtensionActionButtonsProps) {
+  const requiredCapabilityCount = (entry.catalog.capabilities_required ?? []).length;
+
   return (
     <article className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-200/70 transition-shadow hover:shadow-md">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -34,6 +39,7 @@ export function ExtensionCatalogCard({
             <ExtensionTypeBadge value={entry.catalog.extension_type} />
             <ExtensionSourceBadge value={entry.catalog.source_type} />
             <ExtensionTrustBadge value={entry.catalog.trust_tier} />
+            <ExtensionReviewBadge value={entry.catalog.review_status} />
           </div>
           <div>
             <h2 className="text-xl font-semibold text-slate-900">{entry.catalog.display_name}</h2>
@@ -56,6 +62,22 @@ export function ExtensionCatalogCard({
         />
         <CompactFact label="Runtime" value={formatExtensionLabel(entry.catalog.runtime)} />
       </dl>
+
+      <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+              Governance context
+            </div>
+            <div className="mt-2 text-sm text-slate-700">
+              Review status: <span className="font-medium text-slate-900">{describeReviewStatus(entry.catalog.review_status)}</span>
+            </div>
+          </div>
+          <div className="text-sm text-slate-600">
+            {requiredCapabilityCount} required capabilit{requiredCapabilityCount === 1 ? "y" : "ies"}
+          </div>
+        </div>
+      </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <Link
@@ -148,6 +170,35 @@ export function ExtensionTrustBadge({ value }: { value: string }) {
   );
 }
 
+export function ExtensionReviewBadge({ value }: { value: string }) {
+  const tone = value === "first_party"
+    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+    : value === "approved" || value === "verified"
+      ? "border-blue-200 bg-blue-50 text-blue-800"
+      : "border-amber-200 bg-amber-50 text-amber-900";
+
+  return (
+    <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] ${tone}`}>
+      {describeReviewStatus(value)}
+    </span>
+  );
+}
+
+export function SourceSyncBadge({ source }: { source: MarketplaceSourceRecord }) {
+  const status = describeMarketplaceSourceSyncStatus(source);
+  const tone = status === "Synced successfully"
+    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+    : status === "Sync needs attention"
+      ? "border-amber-200 bg-amber-50 text-amber-900"
+      : "border-slate-200 bg-slate-100 text-slate-700";
+
+  return (
+    <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${tone}`}>
+      {status}
+    </span>
+  );
+}
+
 export function ExtensionSection({
   title,
   description,
@@ -186,6 +237,46 @@ export function DetailFactGrid({
         </div>
       ))}
     </dl>
+  );
+}
+
+export function SourceObservabilityList({
+  sources,
+  emptyText,
+}: {
+  sources: MarketplaceSourceRecord[];
+  emptyText: string;
+}) {
+  if (sources.length === 0) {
+    return <p className="text-sm text-slate-600">{emptyText}</p>;
+  }
+
+  return (
+    <div className="space-y-3">
+      {sources.map((source) => (
+        <div
+          key={source.source_id}
+          className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4"
+        >
+          <div>
+            <div className="text-sm font-semibold text-slate-900">{source.display_name}</div>
+            <div className="mt-1 font-mono text-xs text-slate-500">{source.source_id}</div>
+            <div className="mt-2 text-sm text-slate-600">
+              {source.base_url ?? "Local or built-in source"}
+            </div>
+          </div>
+          <div className="space-y-2 text-right">
+            <SourceSyncBadge source={source} />
+            <div className="text-xs text-slate-500">
+              {source.last_sync_at ? `Last sync ${source.last_sync_at}` : "No sync timestamp yet"}
+            </div>
+            <div className="text-xs text-slate-500">
+              {source.requires_auth ? "Requires auth" : "No auth required"}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
