@@ -92,6 +92,19 @@ def test_unauthenticated_extension_assign_returns_401(client: httpx.Client):
 
 
 @pytest.mark.integration
+def test_unauthenticated_capability_bundle_assign_returns_401(client: httpx.Client):
+    resp = client.post(
+        "/api/capabilities/bundles/assign",
+        json={
+            "project_id": "proj-001",
+            "bundle_id": "bundle.trend_monitor",
+            "assignment_type": "project",
+        },
+    )
+    assert resp.status_code == 401
+
+
+@pytest.mark.integration
 def test_invalid_session_token_returns_401():
     bad_client = httpx.Client(
         base_url=SERVER_URL,

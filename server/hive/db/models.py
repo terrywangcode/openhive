@@ -335,6 +335,38 @@ class ExtensionAssignment(Base):
     )
 
 
+class CapabilityBundleAssignment(Base):
+    __tablename__ = "capability_bundle_assignments"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    bundle_id = Column(String(120), nullable=False)
+    assignment_type = Column(String(32), nullable=False)
+    agent_id = Column(String(128), nullable=False, default="")
+    assigned_by = Column(String(128), nullable=False)
+    assigned_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id",
+            "bundle_id",
+            "assignment_type",
+            "agent_id",
+            name="uq_capability_bundle_assignments_target",
+        ),
+        Index(
+            "idx_capability_bundle_assignments_project_assigned",
+            "project_id",
+            "assigned_at",
+        ),
+        Index(
+            "idx_capability_bundle_assignments_agent_assigned",
+            "agent_id",
+            "assigned_at",
+        ),
+    )
+
+
 class KeeperPairingCode(Base):
     __tablename__ = "keeper_pairing_codes"
 

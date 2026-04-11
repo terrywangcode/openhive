@@ -22,6 +22,7 @@ from hive.db.models import (
     AgentMetric,
     AgentRun,
     AgentRunEvent,
+    CapabilityBundleAssignment,
     DevTask,
     DevTaskEvent,
     ExtensionAssignment,
@@ -57,6 +58,7 @@ _TABLE_MAP: dict[str, Any] = {
     "agent_checkpoints": AgentCheckpoint,
     "dev_tasks": DevTask,
     "dev_task_events": DevTaskEvent,
+    "capability_bundle_assignments": CapabilityBundleAssignment,
     "extension_assignments": ExtensionAssignment,
     "llm_usage": LlmUsage,
     "memory_chunks": MemoryChunk,
@@ -80,6 +82,7 @@ _PROJECT_SCOPED = {
     "tool_artifacts",
     "llm_usage",
     "memory_chunks",
+    "capability_bundle_assignments",
     "extension_assignments",
 }
 

@@ -464,7 +464,7 @@ def _start_feishu_ws(
 def _mount_routes(app: FastAPI, **deps) -> None:
     """Register all route handlers on the existing FastAPI instance."""
     from hive.config import get_settings
-    from hive.gateway.api import admin, extensions, internal, projects
+    from hive.gateway.api import admin, capabilities, extensions, internal, projects
     from hive.gateway.api import auth as auth_api
     from hive.gateway.dev_task_relay import DevTaskRelayService, DevTaskTokenService
     from hive.gateway.middleware import make_get_current_user, make_get_db_session
@@ -490,6 +490,8 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.dependency_overrides[admin.get_db_session] = get_db_session_dep
     app.dependency_overrides[admin.get_pool] = lambda: deps["pool"]
     app.dependency_overrides[admin.get_dashboard_base_url] = lambda: settings.dashboard_base_url
+    app.dependency_overrides[capabilities.get_current_user] = get_current_user_dep
+    app.dependency_overrides[capabilities.get_db_session] = get_db_session_dep
     app.dependency_overrides[extensions.get_current_user] = get_current_user_dep
     app.dependency_overrides[extensions.get_db_session] = get_db_session_dep
     app.dependency_overrides[extensions.get_extension_marketplace_service] = (
@@ -506,6 +508,7 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.include_router(projects.templates_router)
     app.include_router(projects.router)
     app.include_router(admin.router)
+    app.include_router(capabilities.router)
     app.include_router(extensions.router)
     app.include_router(auth_api.router)
     app.include_router(internal.router)

@@ -92,6 +92,13 @@ export interface AgentStatus {
   error_message?: string | null;
 }
 
+export interface AssignCapabilityBundleRequest {
+  project_id: string;
+  bundle_id: string;
+  assignment_type: CapabilityBundleAssignmentType;
+  agent_id?: string | null;
+}
+
 export interface AssignExtensionRequest {
   project_id: string;
   extension_id: string;
@@ -120,6 +127,16 @@ export interface BindExistingAccountRequest {
 export interface BindExistingAccountResponse {
   message: string;
   username: string;
+}
+
+export type CapabilityBundleAssignmentType = "project" | "agent";
+
+export interface CapabilityBundleRecord {
+  bundle_id: string;
+  display_name: string;
+  description: string;
+  capability_ids?: string[];
+  suggested_extension_ids?: string[];
 }
 
 export interface ChangePasswordRequest {
@@ -463,6 +480,11 @@ export interface KeeperPairingCodeInfo {
   status: "active" | "used" | "expired";
 }
 
+export interface ListCapabilityBundlesResponse {
+  items?: CapabilityBundleRecord[];
+  total?: number;
+}
+
 export interface ListExtensionCatalogResponse {
   items?: ExtensionCatalogRecord[];
   total?: number;
@@ -498,6 +520,16 @@ export interface PlatformHealth {
 
 export interface PostSessionMessageRequest {
   content_text: string;
+}
+
+export interface ProjectCapabilityBundleAssignment {
+  project_id: string;
+  bundle_id: string;
+  assignment_type: CapabilityBundleAssignmentType;
+  agent_id?: string | null;
+  capability_ids?: string[];
+  assigned_at: string;
+  assigned_by: string;
 }
 
 export interface ProjectDetail {

@@ -144,6 +144,23 @@ def test_extension_assignment_model_has_required_fields():
         )
 
 
+def test_capability_bundle_assignment_model_has_required_fields():
+    """capability_bundle_assignments must persist project and agent targets."""
+    from hive.db.models import CapabilityBundleAssignment
+
+    for name in [
+        "project_id",
+        "bundle_id",
+        "assignment_type",
+        "agent_id",
+        "assigned_by",
+        "assigned_at",
+    ]:
+        assert _col(CapabilityBundleAssignment, name) is not None, (
+            f"CapabilityBundleAssignment is missing required field {name!r}."
+        )
+
+
 def test_dev_task_model_has_required_mvp_fields():
     """dev_tasks must carry the control-plane state needed for issue #105."""
     from hive.db.models import DevTask

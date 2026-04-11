@@ -2661,6 +2661,68 @@
         }
       }
     },
+    "/api/capabilities/bundles": {
+      "get": {
+        "tags": [
+          "capabilities"
+        ],
+        "summary": "List Capability Bundles",
+        "operationId": "list_capability_bundles_api_capabilities_bundles_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListCapabilityBundlesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/capabilities/bundles/assign": {
+      "post": {
+        "tags": [
+          "capabilities"
+        ],
+        "summary": "Assign Capability Bundle",
+        "operationId": "assign_capability_bundle_api_capabilities_bundles_assign_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignCapabilityBundleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectCapabilityBundleAssignment"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/extensions/catalog": {
       "get": {
         "tags": [
@@ -4700,6 +4762,45 @@
         "title": "AgentStatus",
         "description": "Status of a single agent (Keeper/Scout/Forager)."
       },
+      "AssignCapabilityBundleRequest": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Project Id"
+          },
+          "bundle_id": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Bundle Id"
+          },
+          "assignment_type": {
+            "$ref": "#/components/schemas/CapabilityBundleAssignmentType"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "bundle_id",
+          "assignment_type"
+        ],
+        "title": "AssignCapabilityBundleRequest",
+        "description": "Request to assign one named capability bundle."
+      },
       "AssignExtensionRequest": {
         "properties": {
           "project_id": {
@@ -4876,6 +4977,51 @@
         ],
         "title": "BindExistingAccountResponse",
         "description": "Result of successfully binding a pending admission to an existing account."
+      },
+      "CapabilityBundleAssignmentType": {
+        "type": "string",
+        "enum": [
+          "project",
+          "agent"
+        ]
+      },
+      "CapabilityBundleRecord": {
+        "properties": {
+          "bundle_id": {
+            "type": "string",
+            "title": "Bundle Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "capability_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Capability Ids"
+          },
+          "suggested_extension_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Suggested Extension Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bundle_id",
+          "display_name",
+          "description"
+        ],
+        "title": "CapabilityBundleRecord",
+        "description": "One named capability bundle exposed to operators."
       },
       "ChangePasswordRequest": {
         "properties": {
@@ -6862,6 +7008,25 @@
         "title": "KeeperPairingCodeInfo",
         "description": "One-time code used to bind a PM's Feishu account to a project Keeper bot."
       },
+      "ListCapabilityBundlesResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CapabilityBundleRecord"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ListCapabilityBundlesResponse",
+        "description": "Capability bundle listing for future dashboard assignment flows."
+      },
       "ListExtensionCatalogResponse": {
         "properties": {
           "items": {
@@ -7015,6 +7180,58 @@
         ],
         "title": "PostSessionMessageRequest",
         "description": "Post one user-authored message from the dashboard into a Keeper session."
+      },
+      "ProjectCapabilityBundleAssignment": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "bundle_id": {
+            "type": "string",
+            "title": "Bundle Id"
+          },
+          "assignment_type": {
+            "$ref": "#/components/schemas/CapabilityBundleAssignmentType"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "capability_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Capability Ids"
+          },
+          "assigned_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Assigned At"
+          },
+          "assigned_by": {
+            "type": "string",
+            "title": "Assigned By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "bundle_id",
+          "assignment_type",
+          "assigned_at",
+          "assigned_by"
+        ],
+        "title": "ProjectCapabilityBundleAssignment",
+        "description": "One capability bundle assignment to a project or agent target."
       },
       "ProjectDetail": {
         "properties": {

@@ -583,6 +583,59 @@ class ToolArtifactDetail(ToolArtifactListItem):
 
 
 # ============================================================================
+# Capability Bundle Types
+# ============================================================================
+
+type CapabilityBundleAssignmentType = Literal["project", "agent"]
+
+
+class CapabilityBundleRecord(BaseModel):
+    """One named capability bundle exposed to operators."""
+
+    bundle_id: str
+    display_name: str
+    description: str
+    capability_ids: list[str] = Field(default_factory=list)
+    suggested_extension_ids: list[str] = Field(default_factory=list)
+
+
+class ListCapabilityBundlesResponse(BaseModel):
+    """Capability bundle listing for future dashboard assignment flows."""
+
+    items: list[CapabilityBundleRecord] = Field(default_factory=list)
+    total: int = 0
+
+
+class ProjectCapabilityBundleAssignment(BaseModel):
+    """One capability bundle assignment to a project or agent target."""
+
+    project_id: str
+    bundle_id: str
+    assignment_type: CapabilityBundleAssignmentType
+    agent_id: str | None = None
+    capability_ids: list[str] = Field(default_factory=list)
+    assigned_at: datetime
+    assigned_by: str
+
+
+class AssignCapabilityBundleRequest(BaseModel):
+    """Request to assign one named capability bundle."""
+
+    project_id: str = Field(min_length=1, max_length=64)
+    bundle_id: str = Field(min_length=3, max_length=120)
+    assignment_type: CapabilityBundleAssignmentType
+    agent_id: str | None = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_target_shape(self) -> "AssignCapabilityBundleRequest":
+        if self.assignment_type == "agent" and not self.agent_id:
+            raise ValueError("agent_id is required for agent assignments.")
+        if self.assignment_type != "agent" and self.agent_id is not None:
+            raise ValueError("agent_id must be omitted unless assignment_type is 'agent'.")
+        return self
+
+
+# ============================================================================
 # Extension Hub Types
 # ============================================================================
 

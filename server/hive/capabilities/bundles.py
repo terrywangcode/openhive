@@ -1,0 +1,127 @@
+"""Named capability bundle registry for operator-facing assignments."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from hive.capabilities.registry import BUILTIN_CAPABILITY_REGISTRY, CapabilityRegistry
+
+
+def _unique_tuple(value: object) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        items = (value,)
+    else:
+        items = tuple(str(item).strip() for item in value)
+
+    filtered = tuple(item for item in items if item)
+    if len(filtered) != len(set(filtered)):
+        raise ValueError("duplicate entries are not allowed.")
+    return filtered
+
+
+class CapabilityBundleSpec(BaseModel):
+    """Stable metadata for one named capability bundle."""
+
+    model_config = ConfigDict(frozen=True)
+
+    bundle_id: str = Field(
+        min_length=3,
+        max_length=120,
+        pattern=r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$",
+    )
+    display_name: str = Field(min_length=1, max_length=120)
+    description: str = Field(min_length=1, max_length=500)
+    capability_ids: tuple[str, ...] = Field(default_factory=tuple, min_length=1)
+    suggested_extension_ids: tuple[str, ...] = Field(default_factory=tuple)
+
+    @field_validator("capability_ids", "suggested_extension_ids", mode="before")
+    @classmethod
+    def _validate_unique_entries(cls, value: object) -> tuple[str, ...]:
+        return _unique_tuple(value)
+
+
+class CapabilityBundleRegistry:
+    """In-memory registry for named capability bundles."""
+
+    def __init__(
+        self,
+        specs: Iterable[CapabilityBundleSpec] | None = None,
+        *,
+        capability_registry: CapabilityRegistry = BUILTIN_CAPABILITY_REGISTRY,
+    ) -> None:
+        self._capability_registry = capability_registry
+        self._specs: dict[str, CapabilityBundleSpec] = {}
+        for spec in specs or ():
+            self.register(spec)
+
+    def register(self, spec: CapabilityBundleSpec) -> CapabilityBundleSpec:
+        self._capability_registry.resolve_many(spec.capability_ids)
+        existing = self._specs.get(spec.bundle_id)
+        if existing is not None and existing != spec:
+            raise ValueError(f"Capability bundle {spec.bundle_id!r} is already registered.")
+        self._specs[spec.bundle_id] = spec
+        return spec
+
+    def get(self, bundle_id: str) -> CapabilityBundleSpec | None:
+        return self._specs.get(bundle_id)
+
+    def resolve(self, bundle_id: str) -> CapabilityBundleSpec:
+        spec = self.get(bundle_id)
+        if spec is None:
+            raise KeyError(f"Unknown capability bundle: {bundle_id}")
+        return spec
+
+    def list(self) -> tuple[CapabilityBundleSpec, ...]:
+        return tuple(sorted(self._specs.values(), key=lambda item: item.bundle_id))
+
+    def ids(self) -> tuple[str, ...]:
+        return tuple(spec.bundle_id for spec in self.list())
+
+
+BUILTIN_CAPABILITY_BUNDLES: tuple[CapabilityBundleSpec, ...] = (
+    CapabilityBundleSpec(
+        bundle_id="bundle.platform.operations",
+        display_name="Platform Operations",
+        description="Read platform health and take bounded remediation actions during operator sweeps.",
+        capability_ids=(
+            "communication.pm.notify",
+            "platform.agent.restart",
+            "platform.health.read",
+            "platform.metrics.read",
+        ),
+        suggested_extension_ids=("bundle.trend.monitor",),
+    ),
+    CapabilityBundleSpec(
+        bundle_id="bundle.prompt.eval",
+        display_name="Prompt Eval",
+        description="Run governed prompt-eval workflows that read and patch workspace state under review.",
+        capability_ids=(
+            "core.data.query",
+            "governance.change.review",
+            "workspace.command.exec",
+            "workspace.file.read",
+            "workspace.file.write",
+            "workspace.task.manage",
+        ),
+        suggested_extension_ids=("bundle.prompt.eval", "skill_pack.prompt.eval"),
+    ),
+    CapabilityBundleSpec(
+        bundle_id="bundle.trend_monitor",
+        display_name="Trend Monitor",
+        description="Monitor scoped signals, notify PMs, and manage scouts for trend-driven projects.",
+        capability_ids=(
+            "communication.message.send",
+            "communication.pm.notify",
+            "core.data.query",
+            "feedback.queue.write",
+            "project.scout.manage",
+        ),
+        suggested_extension_ids=("bundle.trend.monitor", "skill_pack.trend.monitor"),
+    ),
+)
+
+BUILTIN_CAPABILITY_BUNDLE_REGISTRY = CapabilityBundleRegistry(BUILTIN_CAPABILITY_BUNDLES)

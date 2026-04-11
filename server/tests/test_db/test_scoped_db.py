@@ -72,6 +72,16 @@ def test_extension_assignments_are_project_scoped():
     assert result["project_id"] == "xiaomi"
 
 
+def test_capability_bundle_assignments_are_project_scoped():
+    """Capability bundle assignments must stay inside the owning project scope."""
+    db = _db("xiaomi")
+    result = db._apply_scope(
+        "capability_bundle_assignments",
+        {"bundle_id": "bundle.trend_monitor"},
+    )
+    assert result["project_id"] == "xiaomi"
+
+
 def test_resolve_model_unknown_table_raises():
     db = _db("test")
     with pytest.raises(ValueError, match="Unknown table"):
