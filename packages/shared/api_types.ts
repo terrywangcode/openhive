@@ -187,7 +187,7 @@ export interface ConversationSessionDetail {
   project_id: string;
   agent_id: string;
   agent_role: "keeper" | "scout" | "queen" | "forager" | string;
-  source: "feishu_private" | "feishu_group" | "web" | "web_direct" | "web_group";
+  source: "feishu_private" | "feishu_group" | "web_direct" | "web_group";
   counterparty_id?: string | null;
   counterparty_name?: string | null;
   group_id?: string | null;
@@ -204,7 +204,7 @@ export interface ConversationSessionListItem {
   project_id: string;
   agent_id: string;
   agent_role: "keeper" | "scout" | "queen" | "forager" | string;
-  source: "feishu_private" | "feishu_group" | "web" | "web_direct" | "web_group";
+  source: "feishu_private" | "feishu_group" | "web_direct" | "web_group";
   counterparty_id?: string | null;
   counterparty_name?: string | null;
   group_id?: string | null;

@@ -52,6 +52,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from hive.agent.config import build_keeper_config
+from hive.channels.models import ConversationKind, InboundMessage
 from hive.config import load_project_config
 from hive.db.models import (
     Agent,
@@ -171,6 +172,11 @@ def _extract_change_links(diff_content: str | None) -> tuple[str | None, str | N
         elif line.startswith("trace_id="):
             trace_id = line.removeprefix("trace_id=").strip() or None
     return run_id, trace_id
+
+
+def _public_conversation_source(source: str) -> str:
+    """Normalize legacy transcript source aliases for dashboard responses."""
+    return "web_direct" if source == "web" else source
 
 
 # Dependency injection placeholders (overridden by app.py via dependency_overrides)
@@ -1016,7 +1022,7 @@ async def list_project_sessions(
             project_id=row.project_id,
             agent_id=row.agent_id,
             agent_role=row.agent_role,
-            source=row.source,
+            source=_public_conversation_source(row.source),
             counterparty_id=row.counterparty_id,
             counterparty_name=row.counterparty_name,
             group_id=row.group_id,
@@ -1268,12 +1274,21 @@ async def create_keeper_web_session(
     pool=Depends(get_pool),
     workspace: Path = Depends(get_workspace),
 ):
-    """Start a fresh dashboard-native Keeper session and send the first message."""
+    """Start a fresh web-local direct Keeper session and send the first message."""
     await _get_project_for_user(project_id, current_user, session)
 
     content_text = request.content_text.strip()
     if not content_text:
         raise HTTPException(status_code=400, detail="Message content cannot be empty")
+
+    inbound = InboundMessage(
+        provider="web_local",
+        conversation_kind=ConversationKind.DIRECT,
+        conversation_id=f"webdm:{project_id}:{current_user['user_id']}",
+        sender_id=current_user["user_id"],
+        sender_display_name=current_user["user_id"],
+        text=content_text,
+    )
 
     project_config = load_project_config(project_id, workspace=workspace)
     config = build_keeper_config(project_id, project_config)
@@ -1284,9 +1299,9 @@ async def create_keeper_web_session(
         project_id=project_id,
         agent_id=config.agent_id,
         agent_role="keeper",
-        source="web",
-        counterparty_id=current_user["user_id"],
-        counterparty_name=current_user["user_id"],
+        source=inbound.conversation_source,
+        counterparty_id=inbound.sender_id,
+        counterparty_name=inbound.sender_display_name or inbound.sender_id,
         group_id=None,
         manual_reset=True,
     )
@@ -1297,9 +1312,9 @@ async def create_keeper_web_session(
         agent_id=config.agent_id,
         trace_id=get_trace_id(),
         role="user",
-        content_text=content_text,
-        sender_id=current_user["user_id"],
-        sender_name=current_user["user_id"],
+        content_text=inbound.text,
+        sender_id=inbound.sender_id,
+        sender_name=inbound.sender_display_name or inbound.sender_id,
         message_source_id=None,
     )
     reply = await _run_keeper_dashboard_turn(
@@ -1308,8 +1323,8 @@ async def create_keeper_web_session(
         conversation=conversation,
         project_id=project_id,
         agent_id=config.agent_id,
-        content_text=content_text,
-        sender_name=current_user["user_id"],
+        content_text=inbound.text,
+        sender_name=inbound.sender_display_name or inbound.sender_id,
     )
     logger.info(
         "projects.create_keeper_web_session",
@@ -1403,7 +1418,7 @@ async def _build_conversation_session_detail(
         project_id=conversation.project_id,
         agent_id=conversation.agent_id,
         agent_role=conversation.agent_role,
-        source=conversation.source,
+        source=_public_conversation_source(conversation.source),
         counterparty_id=conversation.counterparty_id,
         counterparty_name=conversation.counterparty_name,
         group_id=conversation.group_id,

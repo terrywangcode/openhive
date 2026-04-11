@@ -1216,7 +1216,7 @@
           "projects"
         ],
         "summary": "Create Keeper Web Session",
-        "description": "Start a fresh dashboard-native Keeper session and send the first message.",
+        "description": "Start a fresh web-local direct Keeper session and send the first message.",
         "operationId": "create_keeper_web_session_api_projects__project_id__keeper_sessions_post",
         "parameters": [
           {
@@ -5626,7 +5626,6 @@
             "enum": [
               "feishu_private",
               "feishu_group",
-              "web",
               "web_direct",
               "web_group"
             ],
@@ -5754,7 +5753,6 @@
             "enum": [
               "feishu_private",
               "feishu_group",
-              "web",
               "web_direct",
               "web_group"
             ],

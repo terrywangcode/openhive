@@ -35,22 +35,22 @@ def _project(project_id: str = "proj1", pm_user_id: str = "pm_user"):
     return p
 
 
-def _session_row():
+def _session_row(**overrides):
     row = MagicMock()
-    row.id = "sess_1"
-    row.project_id = "proj1"
-    row.agent_id = "keeper:proj1"
-    row.agent_role = "keeper"
-    row.source = "feishu_private"
-    row.counterparty_id = "pm_user"
-    row.counterparty_name = "PM"
-    row.group_id = None
-    row.status = "active"
-    row.message_count = 2
-    row.started_at = datetime(2026, 4, 1, 8, 0, 0)
-    row.last_message_at = datetime(2026, 4, 1, 8, 5, 0)
-    row.last_trace_id = "trace_1"
-    row.created_at = datetime(2026, 4, 1, 8, 0, 0)
+    row.id = overrides.get("id", "sess_1")
+    row.project_id = overrides.get("project_id", "proj1")
+    row.agent_id = overrides.get("agent_id", "keeper:proj1")
+    row.agent_role = overrides.get("agent_role", "keeper")
+    row.source = overrides.get("source", "feishu_private")
+    row.counterparty_id = overrides.get("counterparty_id", "pm_user")
+    row.counterparty_name = overrides.get("counterparty_name", "PM")
+    row.group_id = overrides.get("group_id")
+    row.status = overrides.get("status", "active")
+    row.message_count = overrides.get("message_count", 2)
+    row.started_at = overrides.get("started_at", datetime(2026, 4, 1, 8, 0, 0))
+    row.last_message_at = overrides.get("last_message_at", datetime(2026, 4, 1, 8, 5, 0))
+    row.last_trace_id = overrides.get("last_trace_id", "trace_1")
+    row.created_at = overrides.get("created_at", datetime(2026, 4, 1, 8, 0, 0))
     return row
 
 
@@ -136,8 +136,9 @@ def _client(session: AsyncMock, current_user: dict, pool: object | None = None) 
 def test_list_project_sessions_returns_session_rows():
     db = AsyncMock()
     db.execute.return_value = _scalar_result([_project()])
+    web_session = _session_row(source="web")
 
-    with patch("hive.gateway.api.projects.list_conversation_sessions", AsyncMock(return_value=[_session_row()])):
+    with patch("hive.gateway.api.projects.list_conversation_sessions", AsyncMock(return_value=[web_session])):
         client = _client(db, {"user_id": "pm_user", "role": "pm"})
         resp = client.get("/api/projects/proj1/sessions")
 
@@ -146,14 +147,16 @@ def test_list_project_sessions_returns_session_rows():
     assert len(body) == 1
     assert body[0]["session_id"] == "sess_1"
     assert body[0]["agent_id"] == "keeper:proj1"
+    assert body[0]["source"] == "web_direct"
 
 
 def test_get_project_session_detail_returns_messages():
     db = AsyncMock()
     db.execute.return_value = _scalar_result([_project()])
+    web_session = _session_row(source="web")
 
     with (
-        patch("hive.gateway.api.projects.get_conversation_session", AsyncMock(return_value=_session_row())),
+        patch("hive.gateway.api.projects.get_conversation_session", AsyncMock(return_value=web_session)),
         patch("hive.gateway.api.projects.list_conversation_messages", AsyncMock(return_value=[_message_row()])),
         patch("hive.gateway.api.projects.map_run_ids_for_trace_ids", AsyncMock(return_value={"trace_1": "run_1"})),
     ):
@@ -163,6 +166,7 @@ def test_get_project_session_detail_returns_messages():
     assert resp.status_code == 200
     body = resp.json()
     assert body["session_id"] == "sess_1"
+    assert body["source"] == "web_direct"
     assert len(body["messages"]) == 1
     assert body["messages"][0]["message_id"] == "msg_1"
     assert body["messages"][0]["content_text"] == "hello"
@@ -202,10 +206,12 @@ def test_create_keeper_web_session_returns_transcript_detail():
     assistant_message.content_text = "keeper reply"
     assistant_message.message_source_id = None
 
+    choose_session = AsyncMock(return_value=web_session)
+
     with (
         patch("hive.gateway.api.projects.load_project_config", return_value={}),
         patch("hive.gateway.api.projects.build_keeper_config", return_value=MagicMock(agent_id="keeper:proj1")),
-        patch("hive.gateway.api.projects.choose_conversation_session", AsyncMock(return_value=web_session)),
+        patch("hive.gateway.api.projects.choose_conversation_session", choose_session),
         patch("hive.gateway.api.projects.append_conversation_message", AsyncMock()),
         patch(
             "hive.gateway.api.projects.list_conversation_messages",
@@ -221,9 +227,10 @@ def test_create_keeper_web_session_returns_transcript_detail():
 
     assert resp.status_code == 201
     body = resp.json()
-    assert body["source"] == "web"
+    assert body["source"] == "web_direct"
     assert body["session_id"] == "sess_1"
     assert body["messages"][-1]["content_text"] == "keeper reply"
+    assert choose_session.await_args.kwargs["source"] == "web_direct"
     pool.get_or_create.assert_awaited_once()
     keeper.run.assert_awaited_once_with("Need an update", sender="pm_user", session_id="sess_1")
 
@@ -308,6 +315,7 @@ def test_post_project_session_message_accepts_web_direct_session():
         )
 
     assert resp.status_code == 200
+    assert resp.json()["source"] == "web_direct"
     keeper.run.assert_awaited_once_with("Please continue", sender="pm_user", session_id="sess_1")
 
 

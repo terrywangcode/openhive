@@ -441,7 +441,7 @@ class ConversationSessionListItem(BaseModel):
     project_id: str
     agent_id: str
     agent_role: Literal["keeper", "scout", "queen", "forager"] | str
-    source: Literal["feishu_private", "feishu_group", "web", "web_direct", "web_group"]
+    source: Literal["feishu_private", "feishu_group", "web_direct", "web_group"]
     counterparty_id: str | None = None
     counterparty_name: str | None = None
     group_id: str | None = None

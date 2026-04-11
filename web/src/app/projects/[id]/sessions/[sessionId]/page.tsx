@@ -34,7 +34,7 @@ export default function SessionDetailPage() {
   }, [session]);
 
   const effectiveRunId = selectedRunId ?? runIds[0] ?? null;
-  const isWebDirectSession = session?.source === "web" || session?.source === "web_direct";
+  const isWebDirectSession = session?.source === "web_direct";
 
   const { data: run } = useQuery({
     queryKey: ["project-run", projectId, effectiveRunId],
@@ -50,7 +50,7 @@ export default function SessionDetailPage() {
       if (session.agent_role !== "keeper") {
         throw new Error("Only Keeper sessions can be continued from the dashboard.");
       }
-      if (session.source === "web" || session.source === "web_direct") {
+      if (session.source === "web_direct") {
         return projectsApi.postSessionMessage(projectId, sessionId, { content_text: contentText });
       }
       return projectsApi.createKeeperSession(projectId, { content_text: contentText });
