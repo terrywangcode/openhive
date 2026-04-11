@@ -193,7 +193,12 @@ class LocalExtensionMarketplaceService:
         if decision.effect in {PolicyEffect.DENY, PolicyEffect.REQUIRE_APPROVAL}:
             raise ExtensionInstallationNotAllowedError(decision)
         existing = self._install_store.get_record(extension_id)
-        if existing is not None and existing.version == version and existing.installed_from_source_id == source_id:
+        if (
+            existing is not None
+            and existing.version == version
+            and existing.installed_from_source_id == source_id
+            and existing.install_state == InstallState.INSTALLED
+        ):
             return existing
 
         record = InstalledExtensionRecord(
@@ -209,6 +214,24 @@ class LocalExtensionMarketplaceService:
             error=None,
         )
         return self._install_store.save_record(record)
+
+    def remove_extension(
+        self,
+        *,
+        extension_id: str,
+    ) -> InstalledExtensionRecord:
+        record = self._install_store.get_record(extension_id)
+        if record is None:
+            raise InstalledExtensionNotFoundError(f"Installed extension {extension_id!r} was not found.")
+
+        removed = record.model_copy(
+            update={
+                "install_state": InstallState.REMOVED,
+                "enabled": False,
+                "error": None,
+            }
+        )
+        return self._install_store.save_record(removed)
 
     def set_enabled(
         self,

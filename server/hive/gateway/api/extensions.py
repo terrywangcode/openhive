@@ -215,6 +215,9 @@ async def set_extension_enabled(
     except ExtensionEnablementNotAllowedError as exc:
         raise HTTPException(status_code=409, detail=exc.decision.model_dump(mode="json")) from exc
 
+    if not record.enabled:
+        await _disable_extension_assignments(session=session, extension_id=extension_id)
+
     await _write_extension_audit_event(
         session=session,
         current_user=current_user,
@@ -229,6 +232,46 @@ async def set_extension_enabled(
             "version": record.version,
             "enabled": record.enabled,
             "install_state": record.install_state,
+        },
+    )
+
+    return SetExtensionEnabledResponse(
+        extension_id=record.extension_id,
+        version=record.version,
+        install_state=record.install_state,
+        enabled=record.enabled,
+    )
+
+
+@router.delete("/{extension_id}", response_model=SetExtensionEnabledResponse)
+async def remove_extension(
+    extension_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+) -> SetExtensionEnabledResponse:
+    try:
+        record = service.remove_extension(extension_id=extension_id)
+    except InstalledExtensionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    disabled_count = await _disable_extension_assignments(session=session, extension_id=extension_id)
+
+    await _write_extension_audit_event(
+        session=session,
+        current_user=current_user,
+        change_type="extension_remove",
+        description=(
+            f"Removed extension {record.extension_id!r} version {record.version!r} "
+            f"and disabled {disabled_count} assignment(s)."
+        ),
+        payload={
+            "event_type": "extension_remove",
+            "extension_id": record.extension_id,
+            "version": record.version,
+            "enabled": record.enabled,
+            "install_state": record.install_state,
+            "disabled_assignments": disabled_count,
         },
     )
 
@@ -353,6 +396,23 @@ def _serialize_assignment(assignment: ExtensionAssignment) -> ProjectExtensionAs
         assigned_at=assignment.assigned_at,
         assigned_by=assignment.assigned_by,
     )
+
+
+async def _disable_extension_assignments(
+    *,
+    session: AsyncSession,
+    extension_id: str,
+) -> int:
+    result = await session.execute(
+        select(ExtensionAssignment).where(
+            ExtensionAssignment.extension_id == extension_id,
+            ExtensionAssignment.enabled.is_(True),
+        )
+    )
+    assignments = list(result.scalars().all())
+    for assignment in assignments:
+        assignment.enabled = False
+    return len(assignments)
 
 
 async def _write_extension_audit_event(

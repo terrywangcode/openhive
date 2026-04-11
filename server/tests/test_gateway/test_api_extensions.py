@@ -152,6 +152,7 @@ def _scalar_result(item):
     result = MagicMock()
     scalars = MagicMock()
     scalars.first.return_value = item
+    scalars.all.return_value = [item] if item is not None else []
     result.scalars.return_value = scalars
     return result
 
@@ -388,6 +389,32 @@ def test_enable_extension_updates_installed_state(tmp_path: Path) -> None:
     session.commit.assert_awaited_once()
 
 
+def test_disable_extension_disables_existing_assignments(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path)
+    client = TestClient(app)
+    client.post(
+        "/api/extensions/install",
+        json={"source_id": "builtin", "extension_id": "plugin.alpha", "version": "1.0.0"},
+    )
+    client.post("/api/extensions/plugin.alpha/enable", json={"enabled": True})
+
+    assignment = MagicMock()
+    assignment.enabled = True
+    session.execute = AsyncMock(return_value=_scalar_result(assignment))
+    session.add.reset_mock()
+    session.commit.reset_mock()
+
+    disable_response = client.post("/api/extensions/plugin.alpha/enable", json={"enabled": False})
+
+    assert disable_response.status_code == 200
+    assert disable_response.json()["enabled"] is False
+    assert assignment.enabled is False
+    audit_row = session.add.call_args.args[0]
+    assert audit_row.change_type == "extension_enable"
+    assert "Disabled extension" in audit_row.description
+    session.commit.assert_awaited_once()
+
+
 def test_enable_extension_returns_policy_failure_when_review_is_required(tmp_path: Path) -> None:
     app, _service, _session = _build_app(tmp_path)
     client = TestClient(app)
@@ -401,6 +428,36 @@ def test_enable_extension_returns_policy_failure_when_review_is_required(tmp_pat
     assert enable_response.status_code == 409
     assert enable_response.json()["detail"]["effect"] == "require_approval"
     assert "plugin.review" in enable_response.json()["detail"]["reason"]
+
+
+def test_remove_extension_marks_record_removed_and_disables_assignments(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="plugin.alpha", enabled=True)
+
+    assignment = MagicMock()
+    assignment.enabled = True
+    session.execute = AsyncMock(return_value=_scalar_result(assignment))
+
+    client = TestClient(app)
+    response = client.delete("/api/extensions/plugin.alpha")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "extension_id": "plugin.alpha",
+        "version": "1.0.0",
+        "install_state": "removed",
+        "enabled": False,
+    }
+    assert assignment.enabled is False
+    audit_row = session.add.call_args.args[0]
+    assert audit_row.change_type == "extension_remove"
+    assert "plugin.alpha" in audit_row.description
 
 
 def test_assign_extension_to_project(tmp_path: Path) -> None:
@@ -474,6 +531,60 @@ def test_assign_extension_to_agent(tmp_path: Path) -> None:
     assert payload["assignment_type"] == "agent"
     assert payload["agent_id"] == "keeper:proj-001"
     assert payload["assigned_by"] == "ou_admin"
+
+
+def test_assign_extension_reassigns_existing_target_with_new_version(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+    builtin_root = next(source.root_path for source in service.list_sources() if source.source_id == "builtin")
+    _write_manifest(
+        builtin_root,
+        "plugin-alpha",
+        _plugin_payload(extension_id="plugin.alpha", version="2.0.0", display_name="Plugin Alpha"),
+    )
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="2.0.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="plugin.alpha", enabled=True)
+    session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
+
+    assignment = MagicMock()
+    assignment.project_id = "proj-001"
+    assignment.extension_id = "plugin.alpha"
+    assignment.version = "1.0.0"
+    assignment.assignment_type = "project"
+    assignment.agent_id = ""
+    assignment.enabled = False
+    assignment.assigned_by = "ou_old"
+    assignment.assigned_at = datetime(2026, 4, 11, 8, 0, 0)
+    session.execute.return_value = _scalar_result(assignment)
+    session.add.reset_mock()
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/assign",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "plugin.alpha",
+            "version": "2.0.0",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["version"] == "2.0.0"
+    assert payload["enabled"] is True
+    assert payload["assigned_by"] == "ou_admin"
+    session.add.assert_not_called()
 
 
 def test_assign_extension_rejects_pm_without_project_access(tmp_path: Path) -> None:

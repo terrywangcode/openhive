@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from hive.extensions.catalog import MarketplaceSourceRecord, MarketplaceSourceType
+from hive.extensions.catalog import InstallState, MarketplaceSourceRecord, MarketplaceSourceType
 from hive.extensions.hub import LocalExtensionMarketplaceService
 from hive.extensions.state import InstalledExtensionStateStore, MarketplaceSourceStateStore
 from hive.extensions.sync import MarketplaceSourceImportPayload, SyncedCatalogEntry
@@ -170,3 +170,68 @@ def test_sync_source_scans_local_source_without_remote_import(tmp_path: Path) ->
     assert result.imported_count == 0
     builtin_source = next(item for item in service.list_sources() if item.source_id == "builtin")
     assert builtin_source.last_sync_status == "scanned"
+
+
+def test_remove_extension_marks_record_removed_and_disabled(tmp_path: Path) -> None:
+    service = _build_service(tmp_path)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="plugin.alpha", enabled=True)
+
+    removed = service.remove_extension(extension_id="plugin.alpha")
+
+    assert removed.install_state == InstallState.REMOVED
+    assert removed.enabled is False
+    stored = service.list_installed_extensions()[0]
+    assert stored.install_state == InstallState.REMOVED
+
+
+def test_install_extension_can_reinstall_removed_record(tmp_path: Path) -> None:
+    service = _build_service(tmp_path)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+    service.remove_extension(extension_id="plugin.alpha")
+
+    reinstalled = service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+
+    assert reinstalled.install_state == InstallState.INSTALLED
+    assert reinstalled.enabled is False
+
+
+def test_install_extension_can_upgrade_to_new_version(tmp_path: Path) -> None:
+    service = _build_service(tmp_path)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+    builtin_root = next(source.root_path for source in service.list_sources() if source.source_id == "builtin")
+    _write_manifest(
+        builtin_root,
+        "plugin-alpha",
+        _plugin_payload(extension_id="plugin.alpha", version="2.0.0", display_name="Plugin Alpha"),
+    )
+    upgraded = service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="2.0.0",
+        installed_by="ou_admin",
+    )
+
+    assert upgraded.version == "2.0.0"
+    assert upgraded.install_state == InstallState.INSTALLED
+    assert service.list_installed_extensions()[0].version == "2.0.0"

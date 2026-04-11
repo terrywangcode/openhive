@@ -3057,6 +3057,48 @@
         }
       }
     },
+    "/api/extensions/{extension_id}": {
+      "delete": {
+        "tags": [
+          "extensions"
+        ],
+        "summary": "Remove Extension",
+        "operationId": "remove_extension_api_extensions__extension_id__delete",
+        "parameters": [
+          {
+            "name": "extension_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Extension Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetExtensionEnabledResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/extensions/assign": {
       "post": {
         "tags": [
