@@ -16,6 +16,8 @@ from sqlalchemy import select
 
 from hive.capabilities import BUILTIN_CAPABILITY_BUNDLE_REGISTRY
 from hive.db.models import Agent, CapabilityBundleAssignment, Project
+from hive.extensions.hub import LocalExtensionMarketplaceService
+from hive.extensions.policy import capability_bundle_assignment_decision
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +32,11 @@ async def get_current_user() -> dict:
 
 async def get_db_session() -> AsyncSession:
     """Get database session."""
+    raise NotImplementedError("Must be overridden by main.py")
+
+
+def get_extension_marketplace_service() -> LocalExtensionMarketplaceService:
+    """Get the local extension marketplace service for bundle policy checks."""
     raise NotImplementedError("Must be overridden by main.py")
 
 
@@ -55,6 +62,7 @@ async def assign_capability_bundle(
     request: AssignCapabilityBundleRequest,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
+    marketplace_service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
 ) -> ProjectCapabilityBundleAssignment:
     await _get_project_for_user(request.project_id, current_user, session)
     if request.assignment_type == "agent":
@@ -68,6 +76,17 @@ async def assign_capability_bundle(
     bundle = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.get(request.bundle_id)
     if bundle is None:
         raise HTTPException(status_code=404, detail="Capability bundle not found")
+    enabled_extension_ids = {
+        item.extension_id
+        for item in marketplace_service.list_installed_extensions()
+        if item.enabled
+    }
+    decision = capability_bundle_assignment_decision(
+        bundle,
+        enabled_extension_ids=enabled_extension_ids,
+    )
+    if not decision.allow:
+        raise HTTPException(status_code=409, detail=decision.model_dump(mode="json"))
 
     target_agent_id = request.agent_id or ""
     result = await session.execute(

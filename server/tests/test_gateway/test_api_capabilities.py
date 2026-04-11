@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock
 
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from hive.extensions.catalog import InstalledExtensionRecord, InstallState, MarketplaceSourceType
 from hive.gateway.api.capabilities import (
     get_current_user,
     get_db_session,
+    get_extension_marketplace_service,
     router,
 )
 
@@ -41,11 +44,20 @@ def _build_agent(*, project_id: str = "proj-001", agent_id: str = "keeper:proj-0
     return agent
 
 
+class _FakeMarketplaceService:
+    def __init__(self, installed_extensions: list[InstalledExtensionRecord] | None = None) -> None:
+        self._installed_extensions = tuple(installed_extensions or [])
+
+    def list_installed_extensions(self) -> tuple[InstalledExtensionRecord, ...]:
+        return self._installed_extensions
+
+
 def _build_app(
     *,
     authenticated: bool = True,
     user_role: str = "admin",
     user_id: str = "ou_admin",
+    marketplace_service: _FakeMarketplaceService | None = None,
 ) -> tuple[FastAPI, AsyncMock]:
     app = FastAPI()
     app.include_router(router)
@@ -61,7 +73,25 @@ def _build_app(
         app.dependency_overrides[get_current_user] = _reject
 
     app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_extension_marketplace_service] = (
+        lambda: marketplace_service or _FakeMarketplaceService()
+    )
     return app, session
+
+
+def _installed_extension(extension_id: str, *, enabled: bool = True) -> InstalledExtensionRecord:
+    return InstalledExtensionRecord(
+        extension_id=extension_id,
+        version="1.0.0",
+        installed_from_source_id="builtin",
+        installed_from_source_type=MarketplaceSourceType.BUILT_IN,
+        install_state=InstallState.INSTALLED,
+        enabled=enabled,
+        installed_at=datetime(2026, 4, 11, 10, 0, 0),
+        installed_by="ou_admin",
+        local_runtime_ref=None,
+        error=None,
+    )
 
 
 def test_list_capability_bundles_requires_authentication() -> None:
@@ -86,7 +116,11 @@ def test_list_capability_bundles_returns_builtin_specs() -> None:
 
 
 def test_assign_capability_bundle_to_project() -> None:
-    app, session = _build_app()
+    app, session = _build_app(
+        marketplace_service=_FakeMarketplaceService(
+            [_installed_extension("bundle.trend.monitor", enabled=True)]
+        )
+    )
     session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
     session.execute.return_value = _scalar_result(None)
 
@@ -112,7 +146,11 @@ def test_assign_capability_bundle_to_project() -> None:
 
 
 def test_assign_capability_bundle_to_agent() -> None:
-    app, session = _build_app()
+    app, session = _build_app(
+        marketplace_service=_FakeMarketplaceService(
+            [_installed_extension("skill_pack.prompt.eval", enabled=True)]
+        )
+    )
 
     def _get(model, row_id):
         if row_id == "proj-001":
@@ -178,3 +216,24 @@ def test_assign_capability_bundle_rejects_unknown_bundle() -> None:
     )
 
     assert response.status_code == 404
+
+
+def test_assign_capability_bundle_requires_enabled_suggested_extension() -> None:
+    app, session = _build_app(marketplace_service=_FakeMarketplaceService([]))
+    session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/capabilities/bundles/assign",
+        json={
+            "project_id": "proj-001",
+            "bundle_id": "bundle.trend_monitor",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["effect"] == "deny"
+    assert detail["rule_id"] == "capability_bundle.assignment.missing_enabled_extension"
+    assert "bundle.trend.monitor" in detail["reason"]

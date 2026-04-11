@@ -47,6 +47,8 @@ def _plugin_payload(
     version: str = "1.0.0",
     trust_tier: str = "verified_public",
     display_name: str | None = None,
+    runtime: str = "builtin",
+    capabilities_required: list[str] | None = None,
 ) -> dict[str, object]:
     return {
         "extension": {
@@ -56,11 +58,11 @@ def _plugin_payload(
             "publisher": "openhive",
             "display_name": display_name or extension_id,
             "description": "Marketplace API test manifest.",
-            "runtime": "builtin",
+            "runtime": runtime,
             "abi_version": 1,
             "trust_tier": trust_tier,
             "capabilities_provided": [],
-            "capabilities_required": [],
+            "capabilities_required": capabilities_required or [],
             "recipe_ids": [],
             "supported_channel_providers": ["feishu"],
             "default_enabled": False,
@@ -95,6 +97,15 @@ def _build_service(tmp_path: Path) -> LocalExtensionMarketplaceService:
         uploaded_root,
         "plugin-beta",
         _plugin_payload(extension_id="plugin.beta", display_name="Plugin Beta"),
+    )
+    _write_manifest(
+        builtin_root,
+        "plugin-remote",
+        _plugin_payload(
+            extension_id="plugin.remote",
+            display_name="Remote Plugin",
+            runtime="remote_plugin",
+        ),
     )
 
     return LocalExtensionMarketplaceService(
@@ -234,6 +245,22 @@ def test_install_extension_and_list_installed_records(tmp_path: Path) -> None:
     assert audit_row.change_type == "extension_install"
     assert "plugin.beta" in audit_row.description
     session.commit.assert_awaited_once()
+
+
+def test_install_extension_returns_structured_policy_failure_for_remote_runtime(tmp_path: Path) -> None:
+    app, _service, _session = _build_app(tmp_path)
+    client = TestClient(app)
+
+    install_response = client.post(
+        "/api/extensions/install",
+        json={"source_id": "builtin", "extension_id": "plugin.remote", "version": "1.0.0"},
+    )
+
+    assert install_response.status_code == 409
+    detail = install_response.json()["detail"]
+    assert detail["effect"] == "deny"
+    assert detail["rule_id"] == "extension.install.runtime_unsupported"
+    assert "plugin.remote" in detail["reason"]
 
 
 def test_enable_extension_updates_installed_state(tmp_path: Path) -> None:
@@ -406,4 +433,29 @@ def test_assign_extension_requires_enabled_extension(tmp_path: Path) -> None:
     )
 
     assert response.status_code == 409
-    assert "enabled" in response.json()["detail"]
+    detail = response.json()["detail"]
+    assert detail["effect"] == "deny"
+    assert detail["rule_id"] == "extension.assignment.not_enabled"
+    assert "enabled" in detail["reason"]
+
+
+def test_assign_extension_requires_installed_extension_with_structured_policy_reason(tmp_path: Path) -> None:
+    app, _service, session = _build_app(tmp_path)
+    session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/assign",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "plugin.alpha",
+            "version": "1.0.0",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["effect"] == "deny"
+    assert detail["rule_id"] == "extension.assignment.install_state"
+    assert "installed" in detail["reason"]

@@ -22,15 +22,17 @@ from packages.shared.api_types import (
 from sqlalchemy import select
 
 from hive.db.models import Agent, AgentChange, ExtensionAssignment, Project
-from hive.extensions.catalog import InstallState
 from hive.extensions.hub import (
     CatalogEntryNotFoundError,
     ExtensionCatalogQuery,
     ExtensionEnablementNotAllowedError,
+    ExtensionInstallationNotAllowedError,
     InstalledExtensionNotFoundError,
     LocalExtensionMarketplaceService,
 )
 from hive.extensions.models import TrustTier
+from hive.extensions.policy import extension_assignment_decision
+from hive.policy import PolicyDecision
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -112,6 +114,8 @@ async def install_extension(
         )
     except CatalogEntryNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ExtensionInstallationNotAllowedError as exc:
+        raise HTTPException(status_code=409, detail=exc.decision.model_dump(mode="json")) from exc
 
     await _write_extension_audit_event(
         session=session,
@@ -203,24 +207,29 @@ async def assign_extension(
         (item for item in service.list_installed_extensions() if item.extension_id == request.extension_id),
         None,
     )
-    if installed is None or installed.install_state != InstallState.INSTALLED:
+    if installed is None:
         raise HTTPException(
             status_code=409,
-            detail=f"Extension {request.extension_id!r} must be installed before assignment.",
+            detail=PolicyDecision.deny(
+                reason=(
+                    f"Extension {request.extension_id!r} must be installed before "
+                    f"{request.assignment_type} assignment."
+                ),
+                rule_id="extension.assignment.install_state",
+            ).model_dump(mode="json"),
         )
-    if installed.version != request.version:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                f"Installed extension {request.extension_id!r} is at version "
-                f"{installed.version!r}, not {request.version!r}."
-            ),
-        )
-    if not installed.enabled:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Extension {request.extension_id!r} must be enabled before assignment.",
-        )
+    try:
+        manifest = service.get_installed_manifest(request.extension_id)
+    except (CatalogEntryNotFoundError, InstalledExtensionNotFoundError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    decision = extension_assignment_decision(
+        manifest,
+        record=installed,
+        requested_version=request.version,
+        assignment_type=request.assignment_type,
+    )
+    if not decision.allow:
+        raise HTTPException(status_code=409, detail=decision.model_dump(mode="json"))
 
     target_agent_id = request.agent_id or ""
     result = await session.execute(

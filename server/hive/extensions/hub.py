@@ -18,7 +18,7 @@ from hive.extensions.catalog import (
     MarketplaceSourceType,
 )
 from hive.extensions.models import ExtensionManifestModel, TrustTier, parse_extension_manifest
-from hive.extensions.policy import extension_enablement_decision
+from hive.extensions.policy import extension_enablement_decision, extension_installation_decision
 from hive.extensions.state import InstalledExtensionStateStore
 from hive.policy import PolicyDecision, PolicyEffect
 
@@ -33,6 +33,14 @@ class CatalogEntryNotFoundError(ExtensionMarketplaceError):
 
 class InstalledExtensionNotFoundError(ExtensionMarketplaceError):
     """Raised when a local install record does not exist."""
+
+
+class ExtensionInstallationNotAllowedError(ExtensionMarketplaceError):
+    """Raised when policy blocks an extension installation request."""
+
+    def __init__(self, decision: PolicyDecision) -> None:
+        super().__init__(decision.reason)
+        self.decision = decision
 
 
 class ExtensionEnablementNotAllowedError(ExtensionMarketplaceError):
@@ -105,6 +113,13 @@ class LocalExtensionMarketplaceService:
             source_id=source_id,
             version=version,
         )
+        manifest = self._load_manifest_for_catalog_entry(catalog_entry)
+        decision = extension_installation_decision(
+            manifest,
+            source_type=catalog_entry.source_type,
+        )
+        if decision.effect in {PolicyEffect.DENY, PolicyEffect.REQUIRE_APPROVAL}:
+            raise ExtensionInstallationNotAllowedError(decision)
         existing = self._install_store.get_record(extension_id)
         if existing is not None and existing.version == version and existing.installed_from_source_id == source_id:
             return existing
@@ -195,6 +210,30 @@ class LocalExtensionMarketplaceService:
         raise CatalogEntryNotFoundError(
             f"Manifest for installed extension {record.extension_id!r} is no longer available."
         )
+
+    def get_installed_manifest(self, extension_id: str) -> ExtensionManifestModel:
+        """Return the typed manifest for one installed extension."""
+        record = self._install_store.get_record(extension_id)
+        if record is None:
+            raise InstalledExtensionNotFoundError(
+                f"Installed extension {extension_id!r} was not found."
+            )
+        return self._load_manifest_for_record(record)
+
+    @staticmethod
+    def _load_manifest_for_catalog_entry(
+        entry: ExtensionCatalogRecord,
+    ) -> ExtensionManifestModel:
+        if entry.install_ref is None:
+            raise CatalogEntryNotFoundError(
+                f"Catalog entry {entry.extension_id!r} does not expose an installable manifest path."
+            )
+        manifest_path = Path(entry.install_ref)
+        if not manifest_path.exists():
+            raise CatalogEntryNotFoundError(
+                f"Catalog entry {entry.extension_id!r} no longer has a readable manifest."
+            )
+        return _load_manifest_from_path(manifest_path)
 
     @staticmethod
     def _matches_query(
