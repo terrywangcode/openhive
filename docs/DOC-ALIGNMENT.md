@@ -5,9 +5,9 @@ This document records the current alignment rules between:
 - public, tracked product/platform docs under `docs/`
 - historical design and planning material under `internal-docs/`
 
-It exists because OpenHive is transitioning from a private, Feishu-first MVP
-into a broader extension-driven platform, while some older design documents
-still use earlier naming and milestone conventions.
+It exists because OpenHive is transitioning from a private, channel-specific
+prototype into a broader extension-driven platform preview, while some older
+design documents still use earlier naming and milestone conventions.
 
 This file is the tracked reference that future docs should follow.
 
@@ -31,9 +31,10 @@ was defined.
 Those documents are still useful, but they may use:
 
 - legacy stage labels such as `v1.x`, `v2.x`, `v3.x`
-- Feishu-first wording that reflects the current baseline rather than the
+- provider-specific wording that reflects the current baseline rather than the
   future target architecture
-- MVP-era assumptions about Keeper, Scout, Dashboard, and containerization
+- early-prototype assumptions about Keeper, Scout, Dashboard, and
+  containerization
 
 Without an explicit alignment note, those older terms are easy to misread as
 today's public platform commitments.
@@ -73,7 +74,7 @@ The older internal planning docs often used stage labels like this:
 
 | Legacy label | Historical meaning | How to interpret it now |
 | --- | --- | --- |
-| `v1.x` | single-machine / MVP-era evolution | maps to early preview-era platform work, before stable GA |
+| `v1.x` | single-machine / early-prototype evolution | maps to early preview-era platform work, before stable GA |
 | `v2.x` | containerization era | maps to post-preview container/runtime scaling work |
 | `v3.x` | platform/ecosystem era | maps to later extension/marketplace ecosystem growth |
 
@@ -99,10 +100,10 @@ The platform direction is:
 - channel/provider support becomes more general
 - Keeper and Scout remain useful archetypes on top of that model
 
-## Feishu-First Interpretation Rule
+## Feishu Baseline Interpretation Rule
 
-Many current onboarding, identity, routing, and security docs are Feishu-first
-because Feishu is the current implementation baseline.
+Many current onboarding, identity, routing, and security docs are
+Feishu-specific because Feishu is the current implementation baseline.
 
 Read those docs as:
 
@@ -149,8 +150,9 @@ New docs should use the broader platform model:
 When writing or updating docs:
 
 - do not use old internal version labels as public release numbers
-- explicitly call something "Feishu-first" if it only describes the current
-  implementation baseline
+- do not use `Feishu-first` as the public product positioning
+- explicitly call something "Feishu baseline" or "current Feishu path" when it
+  only describes the current implementation baseline
 - explicitly call something "historical" or "legacy stage label" if it comes
   from an older internal plan
 - use `extension` terminology instead of only `skill marketplace` terminology

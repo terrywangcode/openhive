@@ -5,7 +5,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "OpenHive Dashboard",
-  description: "Feishu-first agent operations dashboard for OpenHive",
+  description: "Agent operations dashboard for the OpenHive platform preview",
 };
 
 export default function RootLayout({

@@ -6,7 +6,7 @@ activation-first rollout completed in PRs #137 and #141.
 
 Alignment note (2026-04-09):
 
-- the current identity examples are Feishu-first because that is the current
+- the current identity examples are Feishu-specific because that is the current
   implementation baseline
 - the model is intended to generalize to future external providers under the
   provider-neutral channel direction in `docs/ROADMAP.md`

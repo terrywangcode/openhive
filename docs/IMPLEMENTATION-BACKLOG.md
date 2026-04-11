@@ -38,7 +38,7 @@ This backlog follows the current preview path:
 
 - Milestone A: `0.3.x` runtime and execution base
 - Milestone B: `0.5.x - 0.6.x` capabilities, extensions, and local marketplace
-- Milestone C: `0.7.x - 0.8.x` channels, governance, and community marketplace
+- Milestone C: `0.7.x - 0.8.x` channels, governance, first-party local chat, and community marketplace
 - Milestone D: `0.9.0-preview` integration and preview-readiness
 - Milestone E: `1.0.0` GA hardening and stabilization
 
@@ -385,21 +385,43 @@ Acceptance:
 
 - current Feishu behavior still works through the new shared channel interface
 
-### Epic 5.3 - Add Second Provider Proof Of Concept
+### Epic 5.3 - Add First-Party Web Channel And Local Chat
 
 Goal:
 
-- prove that the channel abstraction is real, not theoretical
+- make the provider-neutral channel model usable without external IM setup
+
+Deliverables:
+
+- `web_local` provider definition and routing rules
+- direct Keeper web chat as a normalized channel path
+- group-style Scout local rooms for dashboard-native collaboration
+- migration of legacy `web` session sources into explicit direct/group values
+
+Acceptance:
+
+- a new user can complete one Keeper + Scout interaction loop without external
+  IM credentials
+- web-local transcripts, runs, and traces remain visible through existing
+  inspection views
+
+### Epic 5.4 - Add Second External Provider Proof Of Concept
+
+Goal:
+
+- prove that the channel abstraction is real across more than one external
+  provider
 
 Candidate providers:
 
-- DingTalk
 - Telegram
+- DingTalk
 - Discord
 
 Acceptance:
 
-- one provider besides Feishu can complete at least one end-to-end agent path
+- one external provider besides Feishu can complete at least one end-to-end
+  agent path
 
 ## Workstream 6 - Identity, Binding, And Trust
 
@@ -572,7 +594,8 @@ When work is parallelized, use these tracks:
 - Track D:
   - channel abstraction
   - Feishu migration
-  - second provider proof of concept
+  - first-party local chat
+  - second external provider proof of concept
 - Track E:
   - official bundles
   - demo blueprints

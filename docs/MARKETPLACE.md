@@ -333,7 +333,7 @@ This can be implemented as:
 The main point is to keep the runtime product and the public marketplace from
 becoming one tightly coupled codebase.
 
-## MVP-To-Preview Recommendation
+## Base-To-Preview Recommendation
 
 For the current `0.x` phase:
 

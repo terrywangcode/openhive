@@ -15,7 +15,7 @@ Related docs:
 
 OpenHive is still moving from:
 
-- a private, Feishu-first MVP
+- a private, channel-specific prototype
 - into a public, extension-driven, multi-channel Agent platform
 
 During this phase, the project is still shaping:

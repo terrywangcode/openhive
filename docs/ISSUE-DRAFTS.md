@@ -31,14 +31,14 @@ Use this file when maintainers want to:
 - `0.3.x Runtime Base`
 - `0.5.x Extension Base`
 - `0.7.x Channel Base`
-- `0.8.x Marketplace And Governance MVP`
+- `0.8.x Marketplace And Governance Base`
 - `0.9.x External Preview`
 - `1.0.0 GA Hardening`
 
 ### Separate Repo: `openhive-marketplace`
 
 - `0.1 Catalog Contract`
-- `0.2 Marketplace Service MVP`
+- `0.2 Marketplace Service Base`
 - `0.3 Review And Publisher Flow`
 
 ## Recommended Labels
@@ -774,7 +774,7 @@ Blocks:
 - OH-19
 - OH-29
 
-### OH-19 - Add second provider proof of concept
+### OH-19 - Add second external provider proof of concept
 
 - Repo: `openhive`
 - Milestone: `0.7.x Channel Base`
@@ -785,17 +785,17 @@ Blocks:
 
 Summary:
 
-Add one provider beyond Feishu to validate the shared channel model.
+Add one external provider beyond Feishu to validate the shared channel model.
 
 Candidate:
 
-- DingTalk
 - Telegram
+- DingTalk
 - Discord
 
 Acceptance criteria:
 
-- at least one end-to-end agent path works for the second provider
+- at least one end-to-end agent path works for the second external provider
 
 Depends on:
 
@@ -839,7 +839,7 @@ Blocks:
 ### OH-21 - Add artifact lineage for preview flows
 
 - Repo: `openhive`
-- Milestone: `0.8.x Marketplace And Governance MVP`
+- Milestone: `0.8.x Marketplace And Governance Base`
 - Labels:
   - `area:audit`
   - `type:feature`
@@ -867,7 +867,7 @@ Blocks:
 ### OH-22 - Add review gate for high-risk publish actions
 
 - Repo: `openhive`
-- Milestone: `0.8.x Marketplace And Governance MVP`
+- Milestone: `0.8.x Marketplace And Governance Base`
 - Labels:
   - `area:policy`
   - `area:audit`
@@ -893,7 +893,7 @@ Blocks:
 ### OH-23 - Add local marketplace source sync/import jobs
 
 - Repo: `openhive`
-- Milestone: `0.8.x Marketplace And Governance MVP`
+- Milestone: `0.8.x Marketplace And Governance Base`
 - Labels:
   - `area:marketplace-local`
   - `type:feature`
@@ -920,7 +920,7 @@ Blocks:
 ### OH-24 - Add community marketplace sync contract support
 
 - Repo: `openhive`
-- Milestone: `0.8.x Marketplace And Governance MVP`
+- Milestone: `0.8.x Marketplace And Governance Base`
 - Labels:
   - `area:marketplace-local`
   - `type:api`
@@ -1157,6 +1157,125 @@ Depends on:
 
 - OH-19
 - OH-14
+- OH-40
+
+### OH-36 - Reposition public docs and milestones around platform preview
+
+- Repo: `openhive`
+- Milestone: `0.9.x External Preview`
+- Labels:
+  - `area:dashboard`
+  - `area:channels`
+  - `type:docs`
+  - `P0`
+
+Summary:
+
+Align public-facing docs, release copy, and milestone names with OpenHive's
+platform-preview positioning.
+
+Acceptance criteria:
+
+- public docs no longer use `Feishu-first` as product positioning
+- public docs no longer describe the overall release stage as `MVP`
+- Feishu is described as the current baseline integration where relevant
+
+### OH-37 - Define Web Channel and Local Chat as a first-party provider
+
+- Repo: `openhive`
+- Milestone: `0.7.x Channel Base`
+- Labels:
+  - `area:channels`
+  - `type:docs`
+  - `type:api`
+  - `P0`
+
+Summary:
+
+Define the first-party `web_local` provider and the Local Chat product surface
+for zero-dependency onboarding.
+
+Acceptance criteria:
+
+- channel docs define `web_local` as a first-party provider
+- the design covers direct Keeper chat and group-style Scout collaboration
+- required API, routing, and session-source changes are decision-complete
+
+Blocks:
+
+- OH-38
+- OH-39
+- OH-40
+
+### OH-38 - Add `web_local` direct Keeper chat and migrate web session sources
+
+- Repo: `openhive`
+- Milestone: `0.7.x Channel Base`
+- Labels:
+  - `area:channels`
+  - `area:dashboard`
+  - `type:feature`
+  - `P0`
+
+Acceptance criteria:
+
+- dashboard-originated Keeper chat runs through the normalized channel model
+- legacy `web` session sources migrate to explicit direct-chat source values
+- web-local direct transcripts still link cleanly to runs and traces
+
+Depends on:
+
+- OH-16
+- OH-17
+- OH-18
+- OH-37
+
+### OH-39 - Add `web_local` Scout rooms and local group routing
+
+- Repo: `openhive`
+- Milestone: `0.7.x Channel Base`
+- Labels:
+  - `area:channels`
+  - `area:dashboard`
+  - `type:feature`
+  - `P1`
+
+Acceptance criteria:
+
+- Local Chat supports group-style rooms for Scout collaboration
+- room messages support explicit sender identity without external IM accounts
+- Scout replies and follow-up tool messages persist in the same local-room
+  transcript flow
+
+Depends on:
+
+- OH-18
+- OH-29
+- OH-37
+
+### OH-40 - Make Local Chat the zero-dependency public onboarding path
+
+- Repo: `openhive`
+- Milestone: `0.9.x External Preview`
+- Labels:
+  - `area:dashboard`
+  - `area:channels`
+  - `type:ui`
+  - `type:docs`
+  - `P1`
+
+Acceptance criteria:
+
+- a public-preview user can complete one Keeper + Scout loop without external
+  IM credentials
+- docs and UI clearly present Local Chat as the zero-dependency evaluation path
+- release guidance explains that Feishu is optional baseline integration rather
+  than the product definition
+
+Depends on:
+
+- OH-38
+- OH-39
 
 ## Project `openhive-marketplace` Issue Drafts
 
@@ -1190,7 +1309,7 @@ Blocks:
 ### OM-02 - Build minimal catalog listing API
 
 - Repo: `openhive-marketplace`
-- Milestone: `0.2 Marketplace Service MVP`
+- Milestone: `0.2 Marketplace Service Base`
 - Labels:
   - `area:marketplace-community`
   - `type:api`
@@ -1216,7 +1335,7 @@ Blocks:
 ### OM-03 - Add trust and review metadata publication
 
 - Repo: `openhive-marketplace`
-- Milestone: `0.2 Marketplace Service MVP`
+- Milestone: `0.2 Marketplace Service Base`
 - Labels:
   - `area:marketplace-community`
   - `type:feature`
@@ -1255,7 +1374,7 @@ Depends on:
 ### OM-05 - Add extension detail docs and install reference publication
 
 - Repo: `openhive-marketplace`
-- Milestone: `0.2 Marketplace Service MVP`
+- Milestone: `0.2 Marketplace Service Base`
 - Labels:
   - `area:marketplace-community`
   - `type:feature`
@@ -1283,6 +1402,11 @@ If maintainers want the best first execution batch, open these first:
 - OM-01
 
 These establish the contracts that most of the platform work depends on.
+
+When the public-repositioning and Local Chat work starts, add:
+
+- OH-36
+- OH-37
 
 ## Suggested Second Batch
 

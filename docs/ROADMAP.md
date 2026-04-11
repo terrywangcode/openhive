@@ -1,7 +1,7 @@
 # OpenHive Roadmap
 
 This document defines the public roadmap for OpenHive as it evolves from a
-private MVP repository into a stable open-source control plane for governed
+private repository and earlier prototype baseline into a stable open-source control plane for governed
 agent systems.
 
 The roadmap intentionally uses `0.x` versions first. OpenHive is still in a
@@ -18,7 +18,7 @@ Related docs:
 - `docs/CHANNELS.md` for the provider-neutral channel model
 - `docs/IMPLEMENTATION-BACKLOG.md` for issue-ready execution slices
 - `docs/ISSUE-DRAFTS.md` for copy-ready issue drafts
-- `docs/DOC-ALIGNMENT.md` for how to read older MVP-era documents
+- `docs/DOC-ALIGNMENT.md` for how to read older early-prototype documents
 - `docs/ARCHITECTURE.md` for the current architecture invariants
 
 ## Roadmap Principles
@@ -111,14 +111,14 @@ Expected outcomes:
   trust models
 - direct, group, and scheduled interaction models are no longer Feishu-bound
 
-### `0.8.x` - Marketplace And Governance MVP
+### `0.8.x` - Marketplace And Governance Base
 
 Focus:
 
 - add a community marketplace index prototype
 - add local marketplace sync/install flows
-- add artifact lineage and audit MVP
-- add controlled evolution draft/eval/promote MVP
+- add the first artifact lineage and audit slice
+- add the first controlled evolution draft/eval/promote slice
 
 Expected outcomes:
 
@@ -196,7 +196,7 @@ Target milestone:
 Goals:
 
 - ship a minimal community marketplace registry/index flow
-- ship artifact lineage and audit MVP
+- ship the first artifact lineage and audit slice
 - ship draft/eval/promote for controlled skill evolution
 - ship docs and demo blueprints
 - run cross-module hardening and permission review

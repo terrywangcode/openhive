@@ -14,15 +14,16 @@ plugins, bundles, and policies instead of hard-coded vertical logic. OpenHive
 is designed around secure execution, approval boundaries, auditability, trusted
 extensions, and fleet-style operations for many agents.
 
-The current repository still ships a Feishu-first preview with a packaged
-sentiment-monitoring example, but that example is only one workload on top of a
-general platform. The intended platform direction is broader, including:
+The current repository ships a self-hosted platform preview with a packaged
+sentiment-monitoring example and a baseline Feishu integration, but that
+example is only one workload on top of a general platform. The intended
+platform direction is broader, including:
 
 - **Secure Internal Agents** — coding, research, docs, and internal ops
 - **Research And Monitoring Workflows** — recurring analysis, alerts, and reports
 - **Agent Fleets For Customer And Operations** — many related agents under one control plane
 
-The current `v0.1` target is a **Feishu-first self-hosted preview**: one repo, one database, one dashboard, and a source-based local setup that gets you from clone to login to your first project without extra infrastructure.
+The current `v0.1` target is a **self-hosted platform preview**: one repo, one database, one dashboard, and a source-based local setup that gets you from clone to login to your first project without extra infrastructure. Feishu is the current baseline messaging integration, not the product's defining scope.
 
 ---
 

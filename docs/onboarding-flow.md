@@ -6,7 +6,7 @@ gaps observed in the existing user journey.
 
 Alignment note (2026-04-09):
 
-- this document describes the current Feishu-first onboarding baseline
+- this document describes the current baseline Feishu onboarding path
 - it should not be read as a claim that OpenHive will remain single-provider
 - the long-term provider-neutral direction is defined in `docs/ROADMAP.md`
 
@@ -53,7 +53,7 @@ In short:
 
 The current `main` branch supports both:
 
-- a Feishu-first path via `GatewayBot`
+- a baseline Feishu path via `GatewayBot`
 - a web-first path via username/password `Dashboard` login
 
 Technically, both paths work. Product-wise, they do not yet form a clean
@@ -102,7 +102,7 @@ From a user's perspective, the following points are unclear:
 
 The product currently mixes two possible "main flows":
 
-- Feishu-first onboarding via `GatewayBot`
+- the current Feishu onboarding path via `GatewayBot`
 - Dashboard-first onboarding via Admin-created accounts
 
 Both are present, but neither is clearly defined as the recommended path.
@@ -366,7 +366,7 @@ Long-term, the clean model is:
 - `ProjectPmBinding`
   - which Feishu account is paired to which project's Keeper
 
-### MVP-compatible simplification
+### Preview-compatible simplification
 
 Without a full identity rewrite, OpenHive can still improve the current flow by
 adding activation state to the existing authorized-user model.
@@ -459,17 +459,17 @@ GatewayBot help should explicitly distinguish:
 
 ---
 
-## MVP Rollout Plan
+## First Rollout Plan
 
-The MVP should improve continuity without a large identity-system rewrite.
+The first rollout should improve continuity without a large identity-system rewrite.
 
-### MVP goals
+### First-rollout goals
 
 - remove the largest product confusion
 - preserve existing capabilities where possible
 - establish Dashboard as the recommended primary onboarding path
 
-### MVP scope
+### First-rollout scope
 
 #### Backend
 
@@ -493,7 +493,7 @@ The MVP should improve continuity without a large identity-system rewrite.
 - stop presenting bot-based project creation as the recommended path
 - route users from Feishu admission into Dashboard activation
 
-### MVP user journey
+### First-rollout user journey
 
 1. User gets invite code
 2. User sends invite code to GatewayBot
@@ -512,7 +512,7 @@ This journey is much more coherent than the current mixed model.
 
 ## Full Rollout Plan
 
-Once MVP is stable, OpenHive can expand to a cleaner long-term identity and
+Once the first rollout is stable, OpenHive can expand to a cleaner long-term identity and
 onboarding system.
 
 ### Full-version goals
