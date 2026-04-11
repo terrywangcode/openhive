@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -42,6 +42,54 @@ def _make_client(
     client.provider = AsyncMock()
     client._fallback_provider = AsyncMock() if fallback_model else None
     return client
+
+
+def test_llm_client_passes_full_config_into_provider_factory() -> None:
+    cfg = LLMConfig(model="custom-primary", provider="qwen")
+    primary_provider = MagicMock()
+
+    with patch("hive.agent.llm.create_provider", return_value=primary_provider) as create_provider_mock:
+        client = LLMClient(cfg, api_key="sk-test")
+
+    assert client.provider is primary_provider
+    create_provider_mock.assert_called_once_with(cfg, api_key="sk-test")
+
+
+def test_llm_client_builds_fallback_provider_with_explicit_provider() -> None:
+    cfg = LLMConfig(model="custom-primary", provider="qwen", fallback_model="custom-fallback")
+    primary_provider = MagicMock()
+    fallback_provider = MagicMock()
+
+    with patch(
+        "hive.agent.llm.create_provider",
+        side_effect=[primary_provider, fallback_provider],
+    ) as create_provider_mock:
+        client = LLMClient(cfg, api_key="sk-test")
+
+    assert client.provider is primary_provider
+    assert client._fallback_provider is fallback_provider
+    assert create_provider_mock.call_count == 2
+    assert create_provider_mock.call_args_list[0].args[0] is cfg
+
+    fallback_cfg = create_provider_mock.call_args_list[1].args[0]
+    assert isinstance(fallback_cfg, LLMConfig)
+    assert fallback_cfg.model == "custom-fallback"
+    assert fallback_cfg.provider == "qwen"
+
+
+def test_llm_client_fallback_preserves_provider_autodetect_when_unset() -> None:
+    cfg = LLMConfig(model="qwen3-max", fallback_model="deepseek-chat")
+
+    with patch(
+        "hive.agent.llm.create_provider",
+        side_effect=[MagicMock(), MagicMock()],
+    ) as create_provider_mock:
+        LLMClient(cfg, api_key="sk-test")
+
+    fallback_cfg = create_provider_mock.call_args_list[1].args[0]
+    assert isinstance(fallback_cfg, LLMConfig)
+    assert fallback_cfg.model == "deepseek-chat"
+    assert fallback_cfg.provider is None
 
 
 # ---------------------------------------------------------------------------

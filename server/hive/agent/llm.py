@@ -60,9 +60,15 @@ class LLMClient:
     ):
         self.config = config
         self._api_key = api_key
-        self.provider: LLMProvider = create_provider(config.model, api_key=api_key)
+        self.provider: LLMProvider = create_provider(config, api_key=api_key)
         self._fallback_provider: LLMProvider | None = (
-            create_provider(config.fallback_model, api_key=api_key)
+            create_provider(
+                LLMConfig(
+                    model=config.fallback_model,
+                    provider=config.provider,
+                ),
+                api_key=api_key,
+            )
             if config.fallback_model
             else None
         )
