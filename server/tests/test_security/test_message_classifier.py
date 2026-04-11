@@ -32,7 +32,7 @@ def test_api_key_pattern_is_s3():
     for secret in (
         "sk-proj-abcdefgh1234567890",
         "sk-ant-api03-xxxxxxxxxxxxxxxx",
-        "AKIAIOSFODNN7EXAMPLE",          # AWS access key
+        "AKIAIOSFODNN7EXAMPLE",  # AWS access key
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyMSJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV",  # JWT (3 parts)
     ):
         level, sanitized = clf.classify(f"请用这个密钥连接: {secret}")
@@ -96,9 +96,7 @@ def test_s3_takes_precedence_over_s2():
     from hive.security.message_classifier import MessageClassifier
 
     clf = MessageClassifier()
-    level, _ = clf.classify(
-        "联系 alice@example.com，密钥是 sk-proj-abc123456789"
-    )
+    level, _ = clf.classify("联系 alice@example.com，密钥是 sk-proj-abc123456789")
     assert level == "S3"
 
 
@@ -132,6 +130,8 @@ async def test_route_group_drops_s3_message():
     mock_group.project_id = "proj_sec"
     mock_group.chat_id = "oc_sec"
     mock_group.id = "grp_sec"
+    mock_group.feishu_app_id = "app_001"
+    mock_group.im_platform = "feishu"
 
     get_or_create_calls = 0
     mock_pool = MagicMock()
@@ -161,9 +161,13 @@ async def test_route_group_drops_s3_message():
 
     with (
         patch("hive.gateway.router.queries.get_group_by_chat_and_app", new=_fake_get_group_by_chat_and_app),
-        patch("hive.gateway.router.load_group_config", return_value={
-            "scout": {"role": "test"}, "installed_skills": [],
-        }),
+        patch(
+            "hive.gateway.router.load_group_config",
+            return_value={
+                "scout": {"role": "test"},
+                "installed_skills": [],
+            },
+        ),
         patch("hive.gateway.router.build_scout_config", return_value=MagicMock()),
     ):
         await _route_group(
@@ -193,6 +197,8 @@ async def test_route_group_sanitizes_s2_message():
     mock_group.project_id = "proj_s2"
     mock_group.chat_id = "oc_s2"
     mock_group.id = "grp_s2"
+    mock_group.feishu_app_id = "app_001"
+    mock_group.im_platform = "feishu"
 
     mock_scout = MagicMock()
     mock_scout.tools = None
@@ -255,9 +261,13 @@ async def test_route_group_sanitizes_s2_message():
         patch("hive.gateway.router.queries.mark_inbox_failed", new=_fake_mark_inbox_failed),
         patch("hive.gateway.router.queries.choose_conversation_session", new=_fake_choose_conversation_session),
         patch("hive.gateway.router.queries.append_conversation_message", new=_fake_append_conversation_message),
-        patch("hive.gateway.router.load_group_config", return_value={
-            "scout": {"role": "test"}, "installed_skills": [],
-        }),
+        patch(
+            "hive.gateway.router.load_group_config",
+            return_value={
+                "scout": {"role": "test"},
+                "installed_skills": [],
+            },
+        ),
         patch("hive.gateway.router.build_scout_config", return_value=MagicMock()),
     ):
         await _route_group(
@@ -271,10 +281,9 @@ async def test_route_group_sanitizes_s2_message():
 
     # Give asyncio tasks a chance to run
     import asyncio
+
     await asyncio.sleep(0)
 
     if captured_text:
         assert get_or_create_calls == 1
-        assert "alice@example.com" not in captured_text[0], (
-            "PII must be redacted before reaching Scout"
-        )
+        assert "alice@example.com" not in captured_text[0], "PII must be redacted before reaching Scout"

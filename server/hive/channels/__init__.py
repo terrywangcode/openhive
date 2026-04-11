@@ -6,6 +6,7 @@ from hive.channels.models import (
     EndpointBinding,
     InboundMessage,
     OutboundMessage,
+    ProviderIdentity,
     TrustModel,
 )
 
@@ -15,5 +16,6 @@ __all__ = [
     "EndpointBinding",
     "InboundMessage",
     "OutboundMessage",
+    "ProviderIdentity",
     "TrustModel",
 ]

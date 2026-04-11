@@ -21,6 +21,7 @@ import structlog
 
 from hive.agent.config import build_keeper_config, build_scout_config
 from hive.agent.tools.scout_tools import send_message_fired
+from hive.channels import EndpointBinding, ProviderIdentity
 from hive.config import load_group_config, load_project_config
 from hive.db import queries
 from hive.errors import CredentialUnavailableError, NotFoundError
@@ -102,9 +103,7 @@ async def route_message(
     app_id identifies which IM app received the message, used for Scout routing.
     """
     if msg.is_private:
-        await _route_private(
-            msg, pool, gateway_bot, auth, feishu, session_factory, workspace, rate_limiter
-        )
+        await _route_private(msg, pool, gateway_bot, auth, feishu, session_factory, workspace, rate_limiter)
     else:
         await _route_group(msg, pool, feishu, session_factory, workspace, rate_limiter, app_id=app_id)
 
@@ -140,19 +139,35 @@ async def _route_private(
         return
 
     # Step 2: Check project binding
+    provider_identity = ProviderIdentity.from_inbound(msg)
     async with session_factory() as session:
-        bound_projects = await queries.list_projects_for_pm_feishu_user(
+        bound_routes = await queries.list_project_pm_bindings_for_feishu_user(
             session,
-            feishu_user_id=msg.sender_id,
+            feishu_user_id=provider_identity.actor_id,
         )
 
-    project = bound_projects[0] if len(bound_projects) == 1 else None
+    matched_projects = [
+        project
+        for project, pm_binding in bound_routes
+        if EndpointBinding.for_keeper(
+            project_id=project.id,
+            actor_id=pm_binding.feishu_user_id,
+            provider=provider_identity.provider,
+            provider_app_id=provider_identity.provider_app_id,
+        ).matches_inbound(
+            msg,
+            provider=provider_identity.provider,
+            provider_app_id=provider_identity.provider_app_id,
+        )
+    ]
 
-    if len(bound_projects) > 1:
+    project = matched_projects[0] if len(matched_projects) == 1 else None
+
+    if len(matched_projects) > 1:
         logger.info(
             "router.private_multi_project_binding",
             sender_id=msg.sender_id,
-            project_ids=[project.id for project in bound_projects],
+            project_ids=[project.id for project in matched_projects],
         )
         await feishu.send_text(
             msg.chat_id,
@@ -237,12 +252,14 @@ async def _route_private(
                     reply = await keeper.run(msg.text, sender=msg.sender_name, session_id=conversation_id)
                     if conversation_id is not None:
                         async with session_factory() as _s:
-                            await _await_if_needed(queries.bind_trace_llm_usage_to_session(
-                                _s,
-                                project_id=project.id,
-                                trace_id=get_trace_id(),
-                                session_id=conversation_id,
-                            ))
+                            await _await_if_needed(
+                                queries.bind_trace_llm_usage_to_session(
+                                    _s,
+                                    project_id=project.id,
+                                    trace_id=get_trace_id(),
+                                    session_id=conversation_id,
+                                )
+                            )
                     logger.info(
                         "router.keeper_run_finished",
                         project_id=project.id,
@@ -273,8 +290,7 @@ async def _route_private(
                                     await _s.commit()
                     else:
                         fallback = (
-                            "I processed your request but couldn't generate a response. "
-                            "Please rephrase or try again."
+                            "I processed your request but couldn't generate a response. Please rephrase or try again."
                         )
                         await feishu.send_text(
                             msg.chat_id,
@@ -312,20 +328,19 @@ async def _route_private(
                     )
                     if conversation_id is not None:
                         async with session_factory() as _s:
-                            await _await_if_needed(queries.bind_trace_llm_usage_to_session(
-                                _s,
-                                project_id=project.id,
-                                trace_id=get_trace_id(),
-                                session_id=conversation_id,
-                            ))
+                            await _await_if_needed(
+                                queries.bind_trace_llm_usage_to_session(
+                                    _s,
+                                    project_id=project.id,
+                                    trace_id=get_trace_id(),
+                                    session_id=conversation_id,
+                                )
+                            )
                     if inbox_id is not None:
                         async with session_factory() as _s:
                             await queries.mark_inbox_failed(_s, inbox_id, f"{type(exc).__name__}: {exc}")
                     try:
-                        error_text = (
-                            f"Keeper encountered an error: {type(exc).__name__}. "
-                            "Please check the server logs."
-                        )
+                        error_text = f"Keeper encountered an error: {type(exc).__name__}. Please check the server logs."
                         await feishu.send_text(
                             msg.chat_id,
                             error_text,
@@ -381,7 +396,7 @@ async def _route_group(
     msg_key = f"{getattr(msg, 'message_id', '')}:{msg.chat_id}:{msg.text[:50] if msg.text else ''}"
     if msg_key in _RECENTLY_PROCESSED:
         if now - _RECENTLY_PROCESSED[msg_key] < _PROCESSED_TTL_SECONDS:
-            logger.debug("router.duplicate_skipped", message_id=getattr(msg, 'message_id', ''), chat_id=msg.chat_id)
+            logger.debug("router.duplicate_skipped", message_id=getattr(msg, "message_id", ""), chat_id=msg.chat_id)
             return
     _RECENTLY_PROCESSED[msg_key] = now
     # Clean up old entries
@@ -404,8 +419,29 @@ async def _route_group(
         # Unregistered group — silently ignore
         return
 
+    binding = EndpointBinding.for_scout_group(
+        project_id=group.project_id,
+        group_binding_id=getattr(group, "id", msg.chat_id),
+        conversation_id=group.chat_id,
+        provider=getattr(group, "im_platform", None) or getattr(msg, "provider", None) or "feishu",
+        provider_app_id=getattr(group, "feishu_app_id", None),
+    )
+    if not binding.matches_inbound(
+        msg,
+        provider_app_id=app_id or getattr(msg, "provider_app_id", None),
+    ):
+        logger.warning(
+            "router.group_binding_mismatch",
+            group_id=group.id,
+            chat_id=group.chat_id,
+            app_id=app_id or getattr(msg, "provider_app_id", None),
+            binding_app_id=binding.provider_app_id,
+        )
+        return
+
     # S1/S2/S3 sensitivity gate — classify before entering LLM context
     from hive.security.message_classifier import MessageClassifier
+
     _sensitivity, _text_for_scout = MessageClassifier().classify(msg.text)
     if _sensitivity == "S3":
         logger.warning(
@@ -492,12 +528,14 @@ async def _route_group(
                 reply = await scout.run(_text_for_scout, sender=msg.sender_name, session_id=conversation_id)
                 if conversation_id is not None:
                     async with session_factory() as _s:
-                        await _await_if_needed(queries.bind_trace_llm_usage_to_session(
-                            _s,
-                            project_id=group.project_id,
-                            trace_id=get_trace_id(),
-                            session_id=conversation_id,
-                        ))
+                        await _await_if_needed(
+                            queries.bind_trace_llm_usage_to_session(
+                                _s,
+                                project_id=group.project_id,
+                                trace_id=get_trace_id(),
+                                session_id=conversation_id,
+                            )
+                        )
                 if reply:
                     if send_message_fired.get():
                         logger.info("router.scout_reply_suppressed_after_tool_send", group_id=group.id)
@@ -560,12 +598,14 @@ async def _route_group(
                 logger.error("router.scout_error", group_id=group.id, error=str(exc), exc_info=True)
                 if conversation_id is not None:
                     async with session_factory() as _s:
-                        await _await_if_needed(queries.bind_trace_llm_usage_to_session(
-                            _s,
-                            project_id=group.project_id,
-                            trace_id=get_trace_id(),
-                            session_id=conversation_id,
-                        ))
+                        await _await_if_needed(
+                            queries.bind_trace_llm_usage_to_session(
+                                _s,
+                                project_id=group.project_id,
+                                trace_id=get_trace_id(),
+                                session_id=conversation_id,
+                            )
+                        )
                 if scout_inbox_id is not None:
                     async with session_factory() as _s:
                         await queries.mark_inbox_failed(_s, scout_inbox_id, f"{type(exc).__name__}: {exc}")

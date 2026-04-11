@@ -13,9 +13,11 @@ from hive.channels import (
     EndpointBinding,
     InboundMessage,
     OutboundMessage,
+    ProviderIdentity,
     TrustModel,
 )
 from hive.gateway import im_adapter
+from hive.gateway.feishu import FeishuMessage
 
 
 def test_inbound_message_exposes_provider_neutral_and_gateway_compat_fields() -> None:
@@ -46,16 +48,81 @@ def test_outbound_message_requires_renderable_content() -> None:
 
 
 def test_endpoint_binding_validates_provider_neutral_scope() -> None:
-    binding = EndpointBinding(
-        agent_id="scout:proj:grp",
+    binding = EndpointBinding.for_scout_group(
+        project_id="proj",
+        group_binding_id="grp",
         provider="feishu",
-        trust_model=TrustModel.GROUP_BOUND,
         provider_app_id="cli_123",
         conversation_id="oc_123",
     )
 
     assert binding.trust_model == TrustModel.GROUP_BOUND
     assert binding.conversation_id == "oc_123"
+
+
+def test_person_bound_binding_requires_actor_id() -> None:
+    with pytest.raises(ValidationError, match="actor_id"):
+        EndpointBinding(
+            agent_id="keeper:proj",
+            provider="feishu",
+            trust_model=TrustModel.PERSON_BOUND,
+        )
+
+
+def test_person_bound_binding_matches_private_inbound_identity() -> None:
+    message = InboundMessage(
+        provider="feishu",
+        conversation_kind=ConversationKind.DIRECT,
+        conversation_id="p2p_123",
+        message_id="om_123",
+        sender_id="ou_pm_123",
+        text="hello",
+    )
+    binding = EndpointBinding.for_keeper(
+        project_id="proj_123",
+        actor_id="ou_pm_123",
+        provider="feishu",
+    )
+
+    assert binding.matches_inbound(message) is True
+
+
+def test_group_bound_binding_rejects_wrong_provider_app() -> None:
+    message = InboundMessage(
+        provider="feishu",
+        conversation_kind=ConversationKind.GROUP,
+        conversation_id="oc_123",
+        message_id="om_123",
+        sender_id="ou_123",
+        provider_app_id="cli_wrong",
+        text="hello",
+    )
+    binding = EndpointBinding.for_scout_group(
+        project_id="proj",
+        group_binding_id="grp",
+        provider="feishu",
+        provider_app_id="cli_expected",
+        conversation_id="oc_123",
+    )
+
+    assert binding.matches_inbound(message) is False
+
+
+def test_provider_identity_can_be_built_from_legacy_feishu_message() -> None:
+    legacy_message = FeishuMessage(
+        message_id="om_123",
+        chat_id="p2p_123",
+        sender_id="ou_legacy",
+        sender_name="Alice",
+        text="hello",
+        is_private=True,
+        raw={},
+    )
+
+    identity = ProviderIdentity.from_inbound(legacy_message)
+
+    assert identity.provider == "feishu"
+    assert identity.actor_id == "ou_legacy"
 
 
 def test_channel_provider_protocol_is_runtime_checkable() -> None:

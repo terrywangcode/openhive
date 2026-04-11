@@ -70,14 +70,22 @@ def _project_row(pm_user_id: str = "ou_alice") -> MagicMock:
     return p
 
 
-def _group_row() -> MagicMock:
+def _group_row(chat_id: str = "oc_group_001") -> MagicMock:
     """Minimal group DB row for routing tests."""
     g = MagicMock()
     g.id = "grp_uuid_001"
-    g.chat_id = "oc_group_001"
+    g.chat_id = chat_id
     g.project_id = "proj_test"
     g.channel_id = "ch_001"
+    g.feishu_app_id = None
+    g.im_platform = "feishu"
     return g
+
+
+def _project_binding_row(feishu_user_id: str = "ou_alice") -> MagicMock:
+    binding = MagicMock()
+    binding.feishu_user_id = feishu_user_id
+    return binding
 
 
 def _conversation_row() -> MagicMock:
@@ -138,7 +146,7 @@ async def test_authorized_user_without_project_goes_to_gateway_bot(deps):
     deps["auth"].is_authorized = AsyncMock(return_value=True)
 
     with patch("hive.gateway.router.queries") as mock_queries:
-        mock_queries.list_projects_for_pm_feishu_user = AsyncMock(return_value=[])
+        mock_queries.list_project_pm_bindings_for_feishu_user = AsyncMock(return_value=[])
         msg = _private_msg()
         await route_message(msg, **deps)
 
@@ -150,7 +158,7 @@ async def test_gateway_bot_route_adds_and_removes_typing_reaction(deps):
     deps["auth"].is_authorized = AsyncMock(return_value=True)
 
     with patch("hive.gateway.router.queries") as mock_queries:
-        mock_queries.list_projects_for_pm_feishu_user = AsyncMock(return_value=[])
+        mock_queries.list_project_pm_bindings_for_feishu_user = AsyncMock(return_value=[])
         msg = _private_msg()
         await route_message(msg, **deps)
 
@@ -168,7 +176,12 @@ async def test_authorized_user_with_multiple_projects_must_use_dedicated_keeper_
     proj_b.id = "proj_b"
 
     with patch("hive.gateway.router.queries") as mock_queries:
-        mock_queries.list_projects_for_pm_feishu_user = AsyncMock(return_value=[proj_a, proj_b])
+        mock_queries.list_project_pm_bindings_for_feishu_user = AsyncMock(
+            return_value=[
+                (proj_a, _project_binding_row()),
+                (proj_b, _project_binding_row()),
+            ]
+        )
         msg = _private_msg()
         await route_message(msg, **deps)
 
@@ -186,9 +199,22 @@ async def test_group_message_to_unregistered_group_is_ignored(deps):
     deps["pool"].get_or_create.assert_not_called()
 
 
+@pytest.mark.asyncio
+async def test_group_message_drops_when_binding_app_id_does_not_match(deps):
+    with patch("hive.gateway.router.queries") as mock_queries:
+        group = _group_row()
+        group.feishu_app_id = "app_expected"
+        mock_queries.get_group_by_chat_and_app = AsyncMock(return_value=group)
+        msg = _group_msg()
+        await route_message(msg, app_id="app_actual", **deps)
+
+    deps["pool"].get_or_create.assert_not_called()
+
+
 # ---------------------------------------------------------------------------
 # Regression: Keeper must reply even when agent.run() returns empty string
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_keeper_sends_fallback_when_reply_is_empty(deps):
@@ -199,10 +225,14 @@ async def test_keeper_sends_fallback_when_reply_is_empty(deps):
     deps["pool"].get_or_create = AsyncMock(return_value=agent_mock)
     deps["auth"].is_authorized = AsyncMock(return_value=True)
 
-    with patch("hive.gateway.router.queries") as mock_queries, \
-         patch("hive.gateway.router.load_project_config", return_value={}), \
-         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()):
-        mock_queries.list_projects_for_pm_feishu_user = AsyncMock(return_value=[_project_row()])
+    with (
+        patch("hive.gateway.router.queries") as mock_queries,
+        patch("hive.gateway.router.load_project_config", return_value={}),
+        patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
+    ):
+        mock_queries.list_project_pm_bindings_for_feishu_user = AsyncMock(
+            return_value=[(_project_row(), _project_binding_row())]
+        )
         mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
         mock_queries.mark_inbox_done = AsyncMock()
         mock_queries.mark_inbox_failed = AsyncMock()
@@ -225,10 +255,14 @@ async def test_keeper_sends_reply_when_agent_returns_text(deps):
     deps["pool"].get_or_create = AsyncMock(return_value=agent_mock)
     deps["auth"].is_authorized = AsyncMock(return_value=True)
 
-    with patch("hive.gateway.router.queries") as mock_queries, \
-         patch("hive.gateway.router.load_project_config", return_value={}), \
-         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()):
-        mock_queries.list_projects_for_pm_feishu_user = AsyncMock(return_value=[_project_row()])
+    with (
+        patch("hive.gateway.router.queries") as mock_queries,
+        patch("hive.gateway.router.load_project_config", return_value={}),
+        patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
+    ):
+        mock_queries.list_project_pm_bindings_for_feishu_user = AsyncMock(
+            return_value=[(_project_row(), _project_binding_row())]
+        )
         mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
         mock_queries.mark_inbox_done = AsyncMock()
         mock_queries.mark_inbox_failed = AsyncMock()
@@ -247,6 +281,7 @@ async def test_keeper_sends_reply_when_agent_returns_text(deps):
 # ---------------------------------------------------------------------------
 # Regression: Scout must not send duplicate message when send_message was used
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_scout_no_fallback_when_send_message_tool_fired(deps):
@@ -269,9 +304,11 @@ async def test_scout_no_fallback_when_send_message_tool_fired(deps):
     agent_mock.tools = tools_mock
     deps["pool"].get_or_create = AsyncMock(return_value=agent_mock)
 
-    with patch("hive.gateway.router.queries") as mock_queries, \
-         patch("hive.gateway.router.load_group_config", return_value={}), \
-         patch("hive.gateway.router.build_scout_config", return_value=MagicMock()):
+    with (
+        patch("hive.gateway.router.queries") as mock_queries,
+        patch("hive.gateway.router.load_group_config", return_value={}),
+        patch("hive.gateway.router.build_scout_config", return_value=MagicMock()),
+    ):
         mock_queries.get_group_by_chat_id = AsyncMock(return_value=_group_row())
         mock_queries.get_group_by_chat_and_app = AsyncMock(return_value=_group_row())
         mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
@@ -314,11 +351,13 @@ async def test_scout_sends_fallback_when_no_reply_and_no_tool(deps):
         raw={},
     )
 
-    with patch("hive.gateway.router.queries") as mock_queries, \
-         patch("hive.gateway.router.load_group_config", return_value={}), \
-         patch("hive.gateway.router.build_scout_config", return_value=MagicMock()):
-        mock_queries.get_group_by_chat_id = AsyncMock(return_value=_group_row())
-        mock_queries.get_group_by_chat_and_app = AsyncMock(return_value=_group_row())
+    with (
+        patch("hive.gateway.router.queries") as mock_queries,
+        patch("hive.gateway.router.load_group_config", return_value={}),
+        patch("hive.gateway.router.build_scout_config", return_value=MagicMock()),
+    ):
+        mock_queries.get_group_by_chat_id = AsyncMock(return_value=_group_row(chat_id="oc_group_002"))
+        mock_queries.get_group_by_chat_and_app = AsyncMock(return_value=_group_row(chat_id="oc_group_002"))
         mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
         mock_queries.mark_inbox_done = AsyncMock()
         mock_queries.mark_inbox_failed = AsyncMock()
@@ -351,11 +390,13 @@ async def test_scout_suppresses_final_reply_when_send_message_tool_already_sent(
     agent_mock.tools = tools_mock
     deps["pool"].get_or_create = AsyncMock(return_value=agent_mock)
 
-    with patch("hive.gateway.router.queries") as mock_queries, \
-         patch("hive.gateway.router.load_group_config", return_value={}), \
-         patch("hive.gateway.router.build_scout_config", return_value=MagicMock()):
-        mock_queries.get_group_by_chat_id = AsyncMock(return_value=_group_row())
-        mock_queries.get_group_by_chat_and_app = AsyncMock(return_value=_group_row())
+    with (
+        patch("hive.gateway.router.queries") as mock_queries,
+        patch("hive.gateway.router.load_group_config", return_value={}),
+        patch("hive.gateway.router.build_scout_config", return_value=MagicMock()),
+    ):
+        mock_queries.get_group_by_chat_id = AsyncMock(return_value=_group_row(chat_id="oc_group_003"))
+        mock_queries.get_group_by_chat_and_app = AsyncMock(return_value=_group_row(chat_id="oc_group_003"))
         mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
         mock_queries.mark_inbox_done = AsyncMock()
         mock_queries.mark_inbox_failed = AsyncMock()

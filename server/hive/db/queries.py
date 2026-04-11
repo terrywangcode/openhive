@@ -76,9 +76,7 @@ async def _get_project_account_scope_id(
     project_id: str,
 ) -> str | None:
     """Return the owning PM/account id for one project, if the project has one."""
-    result = await session.execute(
-        select(Project.pm_user_id).where(Project.id == project_id)
-    )
+    result = await session.execute(select(Project.pm_user_id).where(Project.id == project_id))
     account_id = result.scalar_one_or_none()
     if account_id is None:
         return None
@@ -101,9 +99,7 @@ def estimate_usage_cost_usd(
     return input_cost + output_cost
 
 
-async def get_project_by_pm_user(
-    session: AsyncSession, user_id: str
-) -> Project | None:
+async def get_project_by_pm_user(session: AsyncSession, user_id: str) -> Project | None:
     """Return the active project bound to a PM.
 
     Checks two paths:
@@ -125,9 +121,7 @@ async def get_project_by_pm_user(
 
     # Indirect match via platform user's feishu_user_id → username → project
     user_result = await session.execute(
-        select(PlatformAuthorizedUser.username).where(
-            PlatformAuthorizedUser.feishu_user_id == user_id
-        )
+        select(PlatformAuthorizedUser.username).where(PlatformAuthorizedUser.feishu_user_id == user_id)
     )
     username = user_result.scalar_one_or_none()
     if not username:
@@ -141,13 +135,9 @@ async def get_project_by_pm_user(
     return result2.scalars().first()
 
 
-async def get_authorized_user(
-    session: AsyncSession, feishu_user_id: str
-) -> PlatformAuthorizedUser | None:
+async def get_authorized_user(session: AsyncSession, feishu_user_id: str) -> PlatformAuthorizedUser | None:
     """Return the platform-authorized user record by Feishu user ID, or None."""
-    stmt = select(PlatformAuthorizedUser).where(
-        PlatformAuthorizedUser.feishu_user_id == feishu_user_id
-    )
+    stmt = select(PlatformAuthorizedUser).where(PlatformAuthorizedUser.feishu_user_id == feishu_user_id)
     result = await session.execute(stmt)
     return result.scalars().first()
 
@@ -181,11 +171,7 @@ async def get_project_pm_binding(
     if project is None or not project.pm_user_id:
         return project, None
 
-    binding_result = await session.execute(
-        select(ProjectPmBinding).where(
-            ProjectPmBinding.project_id == project_id
-        )
-    )
+    binding_result = await session.execute(select(ProjectPmBinding).where(ProjectPmBinding.project_id == project_id))
     binding = binding_result.scalars().first()
     if binding is None:
         binding = ProjectPmBinding(project_id=project_id, username=project.pm_user_id)
@@ -207,9 +193,7 @@ async def get_project_pm_feishu_user_id(
     return normalized or None
 
 
-async def get_invite_code(
-    session: AsyncSession, code: str
-) -> InviteCode | None:
+async def get_invite_code(session: AsyncSession, code: str) -> InviteCode | None:
     """Return the invite code record, or None."""
     stmt = select(InviteCode).where(InviteCode.code == code)
     result = await session.execute(stmt)
@@ -244,8 +228,21 @@ async def list_projects_for_pm_feishu_user(
     feishu_user_id: str,
 ) -> list[Project]:
     """Return active projects bound to a Feishu user via project-scoped Keeper pairing."""
+    bindings = await list_project_pm_bindings_for_feishu_user(
+        session,
+        feishu_user_id=feishu_user_id,
+    )
+    return [project for project, _binding in bindings]
+
+
+async def list_project_pm_bindings_for_feishu_user(
+    session: AsyncSession,
+    *,
+    feishu_user_id: str,
+) -> list[tuple[Project, ProjectPmBinding]]:
+    """Return active projects together with their explicit PM binding rows."""
     stmt = (
-        select(Project)
+        select(Project, ProjectPmBinding)
         .join(ProjectPmBinding, ProjectPmBinding.project_id == Project.id)
         .where(
             ProjectPmBinding.feishu_user_id == feishu_user_id,
@@ -254,7 +251,7 @@ async def list_projects_for_pm_feishu_user(
         .order_by(Project.created_at.desc())
     )
     result = await session.execute(stmt)
-    return list(result.scalars().all())
+    return [(project, binding) for project, binding in result.all()]
 
 
 async def get_keeper_pairing_code(
@@ -272,9 +269,7 @@ async def get_keeper_pairing_code(
     return result.scalars().first()
 
 
-async def get_group_by_chat_and_app(
-    session: AsyncSession, chat_id: str, app_id: str
-) -> Group | None:
+async def get_group_by_chat_and_app(session: AsyncSession, chat_id: str, app_id: str) -> Group | None:
     """Return the group registered for (chat_id, feishu_app_id), or None.
 
     This is the primary routing query: given the chat_id of an incoming Feishu
@@ -313,9 +308,7 @@ async def get_group_by_chat_and_app(
     return fallback
 
 
-async def get_group_by_chat_id(
-    session: AsyncSession, chat_id: str
-) -> Group | None:
+async def get_group_by_chat_id(session: AsyncSession, chat_id: str) -> Group | None:
     """Return the group registered with a given Feishu chat_id, or None.
 
     Used by the global Feishu bot (platform-level) where a single app_id serves
@@ -326,18 +319,14 @@ async def get_group_by_chat_id(
     return result.scalars().first()
 
 
-async def list_channels(
-    session: AsyncSession, project_id: str
-) -> list[ProjectChannel]:
+async def list_channels(session: AsyncSession, project_id: str) -> list[ProjectChannel]:
     """Return all channels configured for a project."""
     stmt = select(ProjectChannel).where(ProjectChannel.project_id == project_id)
     result = await session.execute(stmt)
     return list(result.scalars().all())
 
 
-async def get_channel(
-    session: AsyncSession, channel_id: str
-) -> ProjectChannel | None:
+async def get_channel(session: AsyncSession, channel_id: str) -> ProjectChannel | None:
     """Return a single channel by its PK, or None."""
     stmt = select(ProjectChannel).where(ProjectChannel.id == channel_id)
     result = await session.execute(stmt)
@@ -806,12 +795,7 @@ async def list_agent_runs(
     limit: int = 50,
 ) -> list[AgentRunWithUsage]:
     """Return ordered agent runs for one project."""
-    stmt = (
-        select(AgentRun)
-        .where(AgentRun.project_id == project_id)
-        .order_by(AgentRun.started_at.desc())
-        .limit(limit)
-    )
+    stmt = select(AgentRun).where(AgentRun.project_id == project_id).order_by(AgentRun.started_at.desc()).limit(limit)
     if agent_id:
         stmt = stmt.where(AgentRun.agent_id == agent_id)
     if status:
@@ -912,11 +896,12 @@ async def get_run_spans(
 # Token usage queries
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class TokenUsageDayRow:
     """Aggregated token consumption for one model on one calendar day (UTC)."""
 
-    date: str        # ISO date string, e.g. "2026-05-26"
+    date: str  # ISO date string, e.g. "2026-05-26"
     model: str
     input_tokens: int
     output_tokens: int
@@ -1150,10 +1135,7 @@ async def list_effective_extension_assignments(
         filters.append(
             or_(
                 ExtensionAssignment.assignment_type == "project",
-                (
-                    (ExtensionAssignment.assignment_type == "agent")
-                    & (ExtensionAssignment.agent_id == agent_id)
-                ),
+                ((ExtensionAssignment.assignment_type == "agent") & (ExtensionAssignment.agent_id == agent_id)),
             )
         )
     else:
@@ -1458,9 +1440,7 @@ async def bind_trace_llm_usage_to_session(
         )
 
     await session.execute(
-        update(LlmUsage)
-        .where(LlmUsage.id.in_([row.id for row in rows]))
-        .values(session_id=session_id)
+        update(LlmUsage).where(LlmUsage.id.in_([row.id for row in rows])).values(session_id=session_id)
     )
     await session.commit()
     return len(rows)
@@ -1720,9 +1700,7 @@ async def mark_inbox_done(session: AsyncSession, inbox_id: int) -> None:
     await session.commit()
 
 
-async def mark_inbox_failed(
-    session: AsyncSession, inbox_id: int, error_message: str
-) -> None:
+async def mark_inbox_failed(session: AsyncSession, inbox_id: int, error_message: str) -> None:
     """Mark an inbox row as failed and store the error message."""
     from sqlalchemy import update
 
@@ -1739,9 +1717,7 @@ async def mark_inbox_failed(
     await session.commit()
 
 
-async def get_pending_inbox_messages(
-    session: AsyncSession, max_age_hours: int = 24
-) -> list[MessageInbox]:
+async def get_pending_inbox_messages(session: AsyncSession, max_age_hours: int = 24) -> list[MessageInbox]:
     """Return all pending inbox rows created within the last max_age_hours, oldest first."""
     since = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=max_age_hours)
     stmt = (
@@ -1770,9 +1746,7 @@ class TraceListRow:
     created_at: datetime
 
 
-async def list_traces(
-    session: AsyncSession, project_id: str, days: int = 7, limit: int = 50
-) -> list[TraceListRow]:
+async def list_traces(session: AsyncSession, project_id: str, days: int = 7, limit: int = 50) -> list[TraceListRow]:
     """Return root spans (parent_span_id IS NULL) for a project, newest first."""
     since = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=days)
     stmt = (
@@ -1799,9 +1773,7 @@ async def list_traces(
     ]
 
 
-async def get_trace_spans(
-    session: AsyncSession, project_id: str, trace_id: str
-) -> list[ExecutionSpan]:
+async def get_trace_spans(session: AsyncSession, project_id: str, trace_id: str) -> list[ExecutionSpan]:
     """Return all spans for a given trace_id, scoped to project, ordered by start_time."""
     stmt = (
         select(ExecutionSpan)

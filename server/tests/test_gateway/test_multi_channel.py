@@ -26,6 +26,7 @@ warnings.filterwarnings(
 # lark_oapi is required for project_ws and router tests — skip if not installed
 try:
     import lark_oapi  # noqa: F401
+
     _HAS_LARK = True
 except ImportError:
     _HAS_LARK = False
@@ -174,6 +175,8 @@ async def test_route_group_dispatches_to_scout_when_app_id_matches():
     mock_group.chat_id = "oc_tgt"
     mock_group.id = "grp_1"
     mock_group.name = "Target Group"
+    mock_group.feishu_app_id = "app_001"
+    mock_group.im_platform = "feishu"
 
     get_or_create_calls = 0
     mock_pool = MagicMock()
@@ -234,9 +237,13 @@ async def test_route_group_dispatches_to_scout_when_app_id_matches():
         patch("hive.gateway.router.queries.append_conversation_message", new=_fake_append_conversation_message),
         patch("hive.gateway.router.queries.mark_inbox_done", new=_fake_mark_inbox_done),
         patch("hive.gateway.router.queries.mark_inbox_failed", new=_fake_mark_inbox_failed),
-        patch("hive.gateway.router.load_group_config", return_value={
-            "scout": {"role": "assistant"}, "installed_skills": [],
-        }),
+        patch(
+            "hive.gateway.router.load_group_config",
+            return_value={
+                "scout": {"role": "assistant"},
+                "installed_skills": [],
+            },
+        ),
         patch("hive.gateway.router.build_scout_config", return_value=MagicMock()),
     ):
         await _route_group(
@@ -345,9 +352,7 @@ def test_project_ws_manager_stop_channel_removes_client():
 
     mock_pool = MagicMock()
     loop = asyncio.new_event_loop()
-    manager = ProjectWSManager(
-        pool=mock_pool, session_factory=MagicMock(), workspace=Path("/tmp"), loop=loop
-    )
+    manager = ProjectWSManager(pool=mock_pool, session_factory=MagicMock(), workspace=Path("/tmp"), loop=loop)
     manager._clients["ch_del"] = MagicMock()
 
     manager.stop_channel("ch_del")

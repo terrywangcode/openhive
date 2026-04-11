@@ -11,9 +11,11 @@ from hive.gateway.auth import AuthChecker
 
 def _session_factory(session_mock):
     """Return a factory that yields the given session mock as an async context manager."""
+
     @asynccontextmanager
     async def factory():
         yield session_mock
+
     return factory
 
 
@@ -41,6 +43,19 @@ async def test_is_not_authorized_unknown_user():
         result = await auth.is_authorized("ou_unknown")
 
     assert result is False
+
+
+@pytest.mark.asyncio
+async def test_is_authorized_via_project_pm_binding():
+    session = MagicMock()
+    auth = AuthChecker(_session_factory(session))
+
+    with patch("hive.gateway.auth.queries") as q:
+        q.get_authorized_user = AsyncMock(return_value=None)
+        q.has_project_pm_binding = AsyncMock(return_value=True)
+        result = await auth.is_authorized("ou_project_pm")
+
+    assert result is True
 
 
 @pytest.mark.asyncio

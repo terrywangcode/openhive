@@ -17,6 +17,7 @@ import structlog
 from sqlalchemy import select
 
 from hive.agent.tools.scout_tools import send_message_fired
+from hive.channels import EndpointBinding, ProviderIdentity
 from hive.db import queries
 from hive.db.models import ProjectChannel
 from hive.gateway.feishu import FeishuIMAdapter
@@ -56,7 +57,7 @@ def _extract_pairing_code(text: str) -> str | None:
     upper = normalized.upper()
     for prefix in ("PAIR ", "BIND "):
         if upper.startswith(prefix):
-            return normalized[len(prefix):].strip().upper() or None
+            return normalized[len(prefix) :].strip().upper() or None
     return None
 
 
@@ -243,6 +244,8 @@ async def _handle_private(
     from hive.db import queries
     from hive.errors import CredentialUnavailableError
 
+    provider_identity = ProviderIdentity.from_inbound(msg)
+
     if session_factory is not None:
         async with session_factory() as _s:
             project, pm_binding = await queries.get_project_pm_binding(_s, project_id)
@@ -254,8 +257,17 @@ async def _handle_private(
                 )
                 return
 
+            keeper_binding = None
             if pm_binding.feishu_user_id:
-                if pm_binding.feishu_user_id != msg.sender_id:
+                keeper_binding = EndpointBinding.for_keeper(
+                    project_id=project_id,
+                    actor_id=pm_binding.feishu_user_id,
+                    provider=provider_identity.provider,
+                    provider_app_id=provider_identity.provider_app_id,
+                )
+
+            if keeper_binding is not None:
+                if not keeper_binding.matches_identity(provider_identity):
                     await feishu.send_text(
                         msg.chat_id,
                         "This Keeper bot is bound to a different PM account. "
@@ -265,7 +277,7 @@ async def _handle_private(
                         "project_ws.private_sender_rejected",
                         project_id=project_id,
                         sender_id=msg.sender_id,
-                        expected_feishu_user_id=pm_binding.feishu_user_id,
+                        expected_feishu_user_id=keeper_binding.actor_id,
                     )
                     return
             else:
@@ -307,8 +319,8 @@ async def _handle_private(
                     )
                     return
 
-                pm_binding.feishu_user_id = msg.sender_id
-                code_row.used_by_feishu_user_id = msg.sender_id
+                pm_binding.feishu_user_id = provider_identity.actor_id
+                code_row.used_by_feishu_user_id = provider_identity.actor_id
                 code_row.used_at = datetime.now().replace(tzinfo=None)
                 await _s.commit()
                 await feishu.send_text(
@@ -320,7 +332,7 @@ async def _handle_private(
                     "project_ws.private_paired",
                     project_id=project_id,
                     username=pm_binding.username,
-                    feishu_user_id=msg.sender_id,
+                    feishu_user_id=provider_identity.actor_id,
                 )
                 return
 
@@ -497,7 +509,7 @@ async def _handle_group(
     msg_key = f"{getattr(msg, 'message_id', '')}:{msg.chat_id}:{msg.text[:50] if msg.text else ''}"
     if msg_key in _RECENTLY_PROCESSED:
         if now - _RECENTLY_PROCESSED[msg_key] < _PROCESSED_TTL_SECONDS:
-            logger.debug("project_ws.duplicate_skipped", message_id=getattr(msg, 'message_id', ''), chat_id=msg.chat_id)
+            logger.debug("project_ws.duplicate_skipped", message_id=getattr(msg, "message_id", ""), chat_id=msg.chat_id)
             return
     _RECENTLY_PROCESSED[msg_key] = now
     # Clean up old entries
@@ -523,6 +535,7 @@ async def _handle_group(
 
     # S1/S2/S3 sensitivity gate — classify before entering LLM context
     from hive.security.message_classifier import MessageClassifier
+
     _sensitivity, _text_for_scout = MessageClassifier().classify(msg.text)
     if _sensitivity == "S3":
         logger.warning(
@@ -670,9 +683,7 @@ async def _handle_group(
                 async with session_factory() as _s:
                     await queries.mark_inbox_done(_s, scout_inbox_id)
         except Exception as exc:
-            logger.error(
-                "project_ws.scout_error", chat_id=msg.chat_id, error=str(exc), exc_info=True
-            )
+            logger.error("project_ws.scout_error", chat_id=msg.chat_id, error=str(exc), exc_info=True)
             if conversation_id is not None:
                 async with session_factory() as _s:
                     await queries.bind_trace_llm_usage_to_session(
@@ -686,8 +697,7 @@ async def _handle_group(
                     await queries.mark_inbox_failed(_s, scout_inbox_id, f"{type(exc).__name__}: {exc}")
             # Send error message to user
             error_msg = (
-                "An error occurred while processing your request. "
-                "Please try again later or contact the administrator."
+                "An error occurred while processing your request. Please try again later or contact the administrator."
             )
             try:
                 await feishu.send_text(msg.chat_id, error_msg)

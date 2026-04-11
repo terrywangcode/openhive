@@ -5,7 +5,29 @@ from __future__ import annotations
 from collections.abc import Mapping
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+def _normalize_required_str(value: object) -> str:
+    if not isinstance(value, str):
+        raise TypeError("Expected a string.")
+    normalized = value.strip()
+    if not normalized:
+        raise ValueError("Value must not be empty.")
+    return normalized
+
+
+def _normalize_optional_str(value: object) -> str | None:
+    if value is None:
+        return None
+    return _normalize_required_str(value)
+
+
+def _coerce_optional_str(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip()
+    return normalized or None
 
 
 class ConversationKind(StrEnum):
@@ -26,6 +48,48 @@ class TrustModel(StrEnum):
     SCHEDULE_BOUND = "schedule_bound"
 
 
+class ProviderIdentity(BaseModel):
+    """One provider-scoped identity independent from project-level bindings."""
+
+    model_config = ConfigDict(frozen=True)
+
+    provider: str = Field(min_length=1, max_length=64)
+    actor_id: str = Field(min_length=1, max_length=160)
+    provider_app_id: str | None = Field(default=None, min_length=1, max_length=160)
+
+    @field_validator("provider", "actor_id", mode="before")
+    @classmethod
+    def normalize_required_strings(cls, value: object) -> str:
+        return _normalize_required_str(value)
+
+    @field_validator("provider_app_id", mode="before")
+    @classmethod
+    def normalize_optional_strings(cls, value: object) -> str | None:
+        return _normalize_optional_str(value)
+
+    @classmethod
+    def from_inbound(
+        cls,
+        inbound: object,
+        *,
+        provider: str | None = None,
+        provider_app_id: str | None = None,
+    ) -> ProviderIdentity:
+        """Build identity from a normalized inbound message or legacy Feishu payload."""
+        inferred_provider = (
+            _coerce_optional_str(provider) or _coerce_optional_str(getattr(inbound, "provider", None)) or "feishu"
+        )
+        inferred_actor_id = getattr(inbound, "sender_id", None)
+        inferred_app_id = _coerce_optional_str(provider_app_id) or _coerce_optional_str(
+            getattr(inbound, "provider_app_id", None)
+        )
+        return cls(
+            provider=inferred_provider,
+            actor_id=inferred_actor_id,
+            provider_app_id=inferred_app_id,
+        )
+
+
 class InboundMessage(BaseModel):
     """Normalized inbound message passed to routing and agent selection."""
 
@@ -42,6 +106,29 @@ class InboundMessage(BaseModel):
     sender_display_name: str | None = Field(default=None, min_length=1, max_length=160)
     raw_payload_ref: str | None = Field(default=None, min_length=1, max_length=240)
     raw_payload: dict[str, object] = Field(default_factory=dict)
+
+    @field_validator(
+        "provider",
+        "conversation_id",
+        "message_id",
+        "sender_id",
+        "text",
+        mode="before",
+    )
+    @classmethod
+    def normalize_required_strings(cls, value: object) -> str:
+        return _normalize_required_str(value)
+
+    @field_validator(
+        "provider_app_id",
+        "thread_id",
+        "sender_display_name",
+        "raw_payload_ref",
+        mode="before",
+    )
+    @classmethod
+    def normalize_optional_strings(cls, value: object) -> str | None:
+        return _normalize_optional_str(value)
 
     @property
     def is_private(self) -> bool:
@@ -77,6 +164,16 @@ class OutboundMessage(BaseModel):
     attachment_artifact_ids: tuple[str, ...] = Field(default_factory=tuple)
     action_payload: dict[str, object] = Field(default_factory=dict)
 
+    @field_validator("provider", "conversation_id", mode="before")
+    @classmethod
+    def normalize_required_strings(cls, value: object) -> str:
+        return _normalize_required_str(value)
+
+    @field_validator("thread_id", "text", "markdown", mode="before")
+    @classmethod
+    def normalize_optional_strings(cls, value: object) -> str | None:
+        return _normalize_optional_str(value)
+
     @model_validator(mode="after")
     def validate_content(self) -> OutboundMessage:
         if self.text or self.markdown or self.attachment_artifact_ids or self.action_payload:
@@ -95,3 +192,116 @@ class EndpointBinding(BaseModel):
     provider_app_id: str | None = Field(default=None, min_length=1, max_length=160)
     conversation_id: str | None = Field(default=None, min_length=1, max_length=160)
     actor_id: str | None = Field(default=None, min_length=1, max_length=160)
+
+    @field_validator("agent_id", "provider", mode="before")
+    @classmethod
+    def normalize_required_strings(cls, value: object) -> str:
+        return _normalize_required_str(value)
+
+    @field_validator("provider_app_id", "conversation_id", "actor_id", mode="before")
+    @classmethod
+    def normalize_optional_strings(cls, value: object) -> str | None:
+        return _normalize_optional_str(value)
+
+    @model_validator(mode="after")
+    def validate_scope(self) -> EndpointBinding:
+        if self.trust_model == TrustModel.PERSON_BOUND and self.actor_id is None:
+            raise ValueError("person_bound bindings require actor_id.")
+        if self.trust_model == TrustModel.GROUP_BOUND and self.conversation_id is None:
+            raise ValueError("group_bound bindings require conversation_id.")
+        return self
+
+    @classmethod
+    def for_keeper(
+        cls,
+        *,
+        project_id: str,
+        actor_id: str,
+        provider: str = "feishu",
+        provider_app_id: str | None = None,
+    ) -> EndpointBinding:
+        """Return the explicit direct-message binding for one Keeper."""
+        return cls(
+            agent_id=f"keeper:{project_id}",
+            provider=provider,
+            trust_model=TrustModel.PERSON_BOUND,
+            provider_app_id=provider_app_id,
+            actor_id=actor_id,
+        )
+
+    @classmethod
+    def for_scout_group(
+        cls,
+        *,
+        project_id: str,
+        group_binding_id: str,
+        conversation_id: str,
+        provider: str = "feishu",
+        provider_app_id: str | None = None,
+    ) -> EndpointBinding:
+        """Return the explicit group binding for one Scout."""
+        return cls(
+            agent_id=f"scout:{project_id}:{group_binding_id}",
+            provider=provider,
+            trust_model=TrustModel.GROUP_BOUND,
+            provider_app_id=provider_app_id,
+            conversation_id=conversation_id,
+        )
+
+    def matches_identity(self, identity: ProviderIdentity) -> bool:
+        """Return True when this binding accepts the given provider identity."""
+        if self.provider != identity.provider:
+            return False
+        if self.provider_app_id and identity.provider_app_id:
+            if self.provider_app_id != identity.provider_app_id:
+                return False
+
+        if self.trust_model == TrustModel.PERSON_BOUND:
+            return self.actor_id == identity.actor_id
+        return True
+
+    def matches_inbound(
+        self,
+        inbound: object,
+        *,
+        provider: str | None = None,
+        provider_app_id: str | None = None,
+    ) -> bool:
+        """Return True when this binding accepts the inbound message shape."""
+        inferred_provider = (
+            _coerce_optional_str(provider) or _coerce_optional_str(getattr(inbound, "provider", None)) or "feishu"
+        )
+        if self.provider != inferred_provider:
+            return False
+
+        inbound_app_id = _coerce_optional_str(provider_app_id) or _coerce_optional_str(
+            getattr(inbound, "provider_app_id", None)
+        )
+        if self.provider_app_id and inbound_app_id:
+            if self.provider_app_id != inbound_app_id:
+                return False
+
+        conversation_kind = getattr(inbound, "conversation_kind", None)
+        if conversation_kind is None:
+            conversation_kind = (
+                ConversationKind.DIRECT if getattr(inbound, "is_private", False) else ConversationKind.GROUP
+            )
+        conversation_id = getattr(inbound, "conversation_id", None) or getattr(inbound, "chat_id", None)
+
+        if self.trust_model == TrustModel.PERSON_BOUND:
+            if conversation_kind != ConversationKind.DIRECT:
+                return False
+            return self.matches_identity(
+                ProviderIdentity.from_inbound(
+                    inbound,
+                    provider=inferred_provider,
+                    provider_app_id=inbound_app_id,
+                )
+            )
+
+        if self.trust_model == TrustModel.GROUP_BOUND:
+            if conversation_kind == ConversationKind.DIRECT:
+                return False
+            return self.conversation_id == conversation_id
+
+        return True

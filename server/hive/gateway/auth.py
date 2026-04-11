@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 import structlog
 from sqlalchemy import select
 
+from hive.channels import ProviderIdentity
 from hive.db import queries
 from hive.db.models import PlatformAuthorizedUser
 
@@ -39,7 +40,7 @@ class AuthChecker:
 
     def __init__(self, session_factory, *, dashboard_base_url: str = "http://localhost:3000"):
         """Args:
-            session_factory: Callable that returns a new ``AsyncSession`` context manager.
+        session_factory: Callable that returns a new ``AsyncSession`` context manager.
         """
         self._session_factory = session_factory
         self._dashboard_base_url = dashboard_base_url.rstrip("/")
@@ -51,14 +52,15 @@ class AuthChecker:
         1. Listed in platform_authorized_users (by feishu_user_id binding).
         2. Bound as PM of any active project (by username from the user record).
         """
+        provider_identity = ProviderIdentity(provider="feishu", actor_id=feishu_user_id)
         async with self._session_factory() as session:
             # Look up user by Feishu ID binding
-            user = await queries.get_authorized_user(session, feishu_user_id)
+            user = await queries.get_authorized_user(session, provider_identity.actor_id)
             if user:
                 return True
 
             # Also allow users who are bound to at least one project-scoped Keeper.
-            return await queries.has_project_pm_binding(session, feishu_user_id)
+            return await queries.has_project_pm_binding(session, provider_identity.actor_id)
 
     async def redeem_invite_code(self, feishu_user_id: str, code: str) -> InviteRedemptionResult | None:
         """Validate and consume an invite code, binding the Feishu user.
@@ -86,9 +88,7 @@ class AuthChecker:
 
             # Check if user already exists
             existing = await session.execute(
-                select(PlatformAuthorizedUser).where(
-                    PlatformAuthorizedUser.feishu_user_id == feishu_user_id
-                )
+                select(PlatformAuthorizedUser).where(PlatformAuthorizedUser.feishu_user_id == feishu_user_id)
             )
             user = existing.scalars().first()
             if user:

@@ -104,9 +104,7 @@ async def test_router_keeper_sends_user_message_on_credential_error():
     from hive.gateway.feishu import FeishuMessage
 
     mock_pool = MagicMock()
-    mock_pool.get_or_create = AsyncMock(
-        side_effect=CredentialUnavailableError("Missing QWEN_API_KEY")
-    )
+    mock_pool.get_or_create = AsyncMock(side_effect=CredentialUnavailableError("Missing QWEN_API_KEY"))
     mock_feishu = AsyncMock()
 
     @asynccontextmanager
@@ -114,8 +112,11 @@ async def test_router_keeper_sends_user_message_on_credential_error():
         yield AsyncMock()
 
     from hive.db.models import Project
+
     mock_project = MagicMock(spec=Project)
     mock_project.id = "proj_fc"
+    mock_binding = MagicMock()
+    mock_binding.feishu_user_id = "ou_pm1"
 
     msg = MagicMock(spec=FeishuMessage)
     msg.chat_id = "p2p_chat"
@@ -126,7 +127,10 @@ async def test_router_keeper_sends_user_message_on_credential_error():
     msg.is_private = True
 
     with (
-        patch("hive.gateway.router.queries.list_projects_for_pm_feishu_user", AsyncMock(return_value=[mock_project])),
+        patch(
+            "hive.gateway.router.queries.list_project_pm_bindings_for_feishu_user",
+            AsyncMock(return_value=[(mock_project, mock_binding)]),
+        ),
         patch("hive.gateway.router.load_project_config", return_value={}),
         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
     ):
