@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 
+from hive.channels import ChannelProvider, EndpointBinding, OutboundMessage, TrustModel
 from hive.gateway.feishu import FeishuIMAdapter, FeishuMessage
 
 
@@ -30,9 +31,56 @@ async def test_feishu_im_adapter_delegates_message_operations() -> None:
     reaction_id = await adapter.add_reaction("om_1")
     await adapter.remove_reaction("om_1", "reaction_1")
 
-    client.reply.assert_awaited_once_with(message, "hi")
-    client.send_text.assert_awaited_once_with("oc_1", "reply")
+    client.reply.assert_not_called()
+    client.send_text.assert_has_awaits([call(message.chat_id, "hi"), call("oc_1", "reply")])
     client.send_card_message.assert_awaited_once_with("oc_1", {"type": "card"})
     client.add_reaction.assert_awaited_once_with("om_1", "Typing")
     client.remove_reaction.assert_awaited_once_with("om_1", "reaction_1")
     assert reaction_id == "reaction_1"
+
+
+@pytest.mark.asyncio
+async def test_feishu_im_adapter_implements_channel_provider_contract() -> None:
+    client = AsyncMock()
+    adapter = FeishuIMAdapter(client)
+
+    message = await adapter.parse_inbound(
+        {
+            "header": {"app_id": "cli_test"},
+            "event": {
+                "message": {
+                    "message_id": "om_1",
+                    "chat_id": "p2p_1",
+                    "chat_type": "p2p",
+                    "content": '{"text":"hello"}',
+                    "message_type": "text",
+                },
+                "sender": {
+                    "sender_id": {"user_id": "ou_1"},
+                    "sender": {"name": "Alice"},
+                },
+            },
+        }
+    )
+    result = await adapter.send_message(
+        OutboundMessage(
+            provider="feishu",
+            conversation_id="oc_1",
+            text="reply",
+        )
+    )
+    await adapter.bind_endpoint(
+        EndpointBinding(
+            agent_id="keeper:proj_1",
+            provider="feishu",
+            trust_model=TrustModel.PERSON_BOUND,
+            actor_id="ou_1",
+        )
+    )
+
+    assert isinstance(adapter, ChannelProvider)
+    assert message.provider == "feishu"
+    assert message.is_private is True
+    assert message.provider_app_id == "cli_test"
+    client.send_text.assert_awaited_once_with("oc_1", "reply")
+    assert result == {"provider": "feishu", "conversation_id": "oc_1"}

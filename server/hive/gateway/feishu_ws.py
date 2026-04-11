@@ -9,7 +9,6 @@ main asyncio event loop via ``run_coroutine_threadsafe``.
 from __future__ import annotations
 
 import asyncio
-import json
 import threading
 import time
 from collections.abc import Awaitable, Callable
@@ -22,9 +21,17 @@ from lark_oapi.event.callback.model.p2_card_action_trigger import (
     P2CardActionTriggerResponse,
 )
 
-from hive.gateway.feishu import FeishuMessage
+from hive.channels import InboundMessage
+from hive.gateway.feishu import (
+    _extract_text_from_post as _extract_text_from_post_impl,
+)
+from hive.gateway.feishu import (
+    parse_feishu_inbound_payload,
+)
 
 logger = structlog.get_logger("hive.gateway.feishu_ws")
+
+_extract_text_from_post = _extract_text_from_post_impl
 
 
 class _NoopCancelable:
@@ -48,7 +55,7 @@ _SEEN_TTL = 600.0  # seconds
 _SEEN_LOCK = threading.Lock()
 
 
-def _is_duplicate(msg: FeishuMessage) -> bool:
+def _is_duplicate(msg: InboundMessage) -> bool:
     """Return True if this message was already seen within the TTL window.
 
     Uses ``message_id`` when available; falls back to a content-based key
@@ -85,6 +92,7 @@ def schedule_on_loop(
         return None
     return asyncio.run_coroutine_threadsafe(coro, loop)
 
+
 # Lock protects patching ws_client_module.loop — must be held from the
 # moment we replace the module-level loop until _connect() finishes
 # scheduling all internal tasks on that loop.
@@ -111,55 +119,8 @@ def _detach_expiring_cache_cron(client: lark.ws.Client | None) -> None:
     cache._cron = _NoopCancelable()
 
 
-def _extract_text_from_post(content: dict) -> str:
-    """Extract plain text from a Feishu ``post`` (rich text) message.
-
-    Feishu rich-text content comes in two flavours:
-
-    Locale-wrapped (most common)::
-
-        {"zh_cn": {"title": "...", "content": [[{tag, text}, ...]]}}
-
-    Flat::
-
-        {"title": "...", "content": [[{tag, text}, ...]]}
-
-    We walk every paragraph and concatenate the ``text`` of each element
-    that carries a ``text`` field (tag=text, a, at, etc.), separating
-    paragraphs with newlines.
-    """
-    # Unwrap locale envelope if present
-    paragraphs: list = []
-    if "content" in content:
-        paragraphs = content["content"]
-    else:
-        # Try first locale key
-        for value in content.values():
-            if isinstance(value, dict) and "content" in value:
-                paragraphs = value["content"]
-                break
-
-    parts: list[str] = []
-    for para in paragraphs:
-        if not isinstance(para, list):
-            continue
-        line_parts: list[str] = []
-        for elem in para:
-            if isinstance(elem, dict) and "text" in elem:
-                line_parts.append(elem["text"])
-        if line_parts:
-            parts.append("".join(line_parts))
-    return "\n".join(parts)
-
-
-def parse_sdk_event(event: P2ImMessageReceiveV1) -> FeishuMessage | None:
-    """Convert an SDK ``P2ImMessageReceiveV1`` into our ``FeishuMessage``.
-
-    Returns ``None`` for events that don't carry a usable text message.
-
-    Supports both ``text`` and ``post`` (rich text) message types.
-    Other types (image, file, etc.) are logged and dropped.
-    """
+def _sdk_event_to_raw_payload(event: P2ImMessageReceiveV1) -> dict[str, object] | None:
+    """Convert the SDK object into the raw mapping consumed by the provider adapter."""
     data = event.event
     if data is None:
         return None
@@ -169,66 +130,65 @@ def parse_sdk_event(event: P2ImMessageReceiveV1) -> FeishuMessage | None:
     if message is None or sender is None:
         return None
 
-    msg_type = message.message_type or "text"
-
-    # Parse content JSON — Feishu sends content as a JSON string
-    try:
-        content = json.loads(message.content or "{}")
-    except (json.JSONDecodeError, AttributeError):
-        logger.warning(
-            "feishu_ws.content_parse_failed",
-            message_id=message.message_id,
-            msg_type=msg_type,
-        )
-        return None
-
-    if msg_type == "text":
-        text = content.get("text", "").strip()
-    elif msg_type == "post":
-        text = _extract_text_from_post(content).strip()
-    else:
-        logger.debug(
-            "feishu_ws.unsupported_msg_type",
-            msg_type=msg_type,
-            message_id=message.message_id,
-        )
-        return None
-
-    if not text:
-        logger.debug(
-            "feishu_ws.empty_text_dropped",
-            msg_type=msg_type,
-            message_id=message.message_id,
-        )
-        return None
-
-    chat_type = message.chat_type or ""
-    is_private = chat_type == "p2p"
-
     sender_id_obj = sender.sender_id
-    sender_id = ""
+    sender_id_payload: dict[str, object] = {}
     if sender_id_obj is not None:
-        for attr_name in ("user_id", "open_id", "union_id"):
-            value = getattr(sender_id_obj, attr_name, "") or ""
-            if value:
-                sender_id = value
-                break
+        sender_id_payload = {
+            "user_id": getattr(sender_id_obj, "user_id", None),
+            "open_id": getattr(sender_id_obj, "open_id", None),
+            "union_id": getattr(sender_id_obj, "union_id", None),
+        }
 
-    return FeishuMessage(
-        message_id=message.message_id or "",
-        chat_id=message.chat_id or "",
-        sender_id=sender_id,
-        sender_name=sender_id,
-        text=text,
-        is_private=is_private,
-        raw={},
-    )
+    sender_payload: dict[str, object] = {
+        "sender_id": sender_id_payload,
+    }
+    sender_name = getattr(sender, "name", None)
+    if isinstance(sender_name, str) and sender_name.strip():
+        sender_payload["sender"] = {"name": sender_name}
+
+    return {
+        "event": {
+            "message": {
+                "message_id": message.message_id,
+                "chat_id": message.chat_id,
+                "chat_type": message.chat_type,
+                "content": message.content,
+                "message_type": message.message_type,
+            },
+            "sender": sender_payload,
+        }
+    }
+
+
+def parse_sdk_event(event: P2ImMessageReceiveV1) -> InboundMessage | None:
+    """Convert an SDK ``P2ImMessageReceiveV1`` into our ``FeishuMessage``.
+
+    Returns ``None`` for events that don't carry a usable text message.
+
+    Supports both ``text`` and ``post`` (rich text) message types.
+    Other types (image, file, etc.) are logged and dropped.
+    """
+    raw_payload = _sdk_event_to_raw_payload(event)
+    if raw_payload is None:
+        return None
+    try:
+        return parse_feishu_inbound_payload(raw_payload)
+    except ValueError as exc:
+        payload_event = raw_payload.get("event", {})
+        message_payload = payload_event.get("message", {}) if isinstance(payload_event, dict) else {}
+        logger.debug(
+            "feishu_ws.parse_dropped",
+            error=str(exc),
+            message_id=message_payload.get("message_id"),
+            msg_type=message_payload.get("message_type"),
+        )
+        return None
 
 
 def build_event_handler(
     encrypt_key: str,
     verification_token: str,
-    on_message: Callable[[FeishuMessage], Awaitable[None]],
+    on_message: Callable[[InboundMessage], Awaitable[None]],
     on_card_action: Callable[[dict, str], Awaitable[None]],
     loop: asyncio.AbstractEventLoop,
 ) -> lark.EventDispatcherHandler:
@@ -396,9 +356,7 @@ def start_ws_client(
                 for task in pending:
                     task.cancel()
                 if pending:
-                    thread_loop.run_until_complete(
-                        asyncio.gather(*pending, return_exceptions=True)
-                    )
+                    thread_loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
         finally:
             _detach_expiring_cache_cron(client)
             asyncio.set_event_loop(None)
