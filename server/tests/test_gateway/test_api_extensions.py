@@ -456,7 +456,7 @@ def test_disable_extension_disables_existing_assignments(tmp_path: Path) -> None
 
 
 def test_enable_extension_returns_policy_failure_when_review_is_required(tmp_path: Path) -> None:
-    app, _service, _session = _build_app(tmp_path)
+    app, _service, session = _build_app(tmp_path)
     client = TestClient(app)
     client.post(
         "/api/extensions/install",
@@ -468,6 +468,37 @@ def test_enable_extension_returns_policy_failure_when_review_is_required(tmp_pat
     assert enable_response.status_code == 409
     assert enable_response.json()["detail"]["effect"] == "require_approval"
     assert "plugin.review" in enable_response.json()["detail"]["reason"]
+    audit_row = session.add.call_args.args[0]
+    assert audit_row.change_type == "extension_policy_gate"
+    assert audit_row.status == "pending_review"
+    assert "enable" in audit_row.description
+
+
+def test_install_extension_audits_policy_gate_for_review_required_upload(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path)
+    uploaded_root = next(source.root_path for source in service.list_sources() if source.source_id == "uploaded")
+    _write_manifest(
+        uploaded_root,
+        "plugin-risky",
+        _plugin_payload(
+            extension_id="plugin.risky",
+            display_name="Risky Upload",
+            trust_tier="experimental",
+        ),
+    )
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/install",
+        json={"source_id": "uploaded", "extension_id": "plugin.risky", "version": "1.0.0"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["effect"] == "require_approval"
+    audit_row = session.add.call_args.args[0]
+    assert audit_row.change_type == "extension_policy_gate"
+    assert audit_row.status == "pending_review"
+    assert "install" in audit_row.description
 
 
 def test_remove_extension_marks_record_removed_and_disables_assignments(tmp_path: Path) -> None:

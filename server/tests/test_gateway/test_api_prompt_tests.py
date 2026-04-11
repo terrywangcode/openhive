@@ -112,12 +112,17 @@ async def test_approve_prompt_test_sets_approved(tmp_path):
     session.get = AsyncMock(side_effect=lambda model, pk: project if pk == "proj1" else pt)
     session.commit = AsyncMock()
     session.refresh = AsyncMock()
+    session.add = MagicMock()
 
     user = {"user_id": "ou_pm1", "is_admin": False}
     client = _build_app(user, session)
     resp = client.post("/api/projects/proj1/prompt-tests/test-uuid-1/approve")
     assert resp.status_code == 200
     assert pt.status == "approved"
+    audit_row = session.add.call_args.args[0]
+    assert audit_row.change_type == "prompt_test_review"
+    assert audit_row.status == "approved"
+    assert "explicit review" in audit_row.description
 
 
 @pytest.mark.asyncio
@@ -133,6 +138,26 @@ async def test_approve_prompt_test_404_when_missing(tmp_path):
     assert resp.status_code == 404
 
 
+@pytest.mark.asyncio
+async def test_approve_prompt_test_requires_pending_status(tmp_path):
+    """POST /approve returns 409 when the test is no longer pending."""
+    project = _make_project()
+    pt = _make_prompt_test(status="approved")
+    session = AsyncMock()
+    session.get = AsyncMock(side_effect=lambda model, pk: project if pk == "proj1" else pt)
+    session.commit = AsyncMock()
+    session.refresh = AsyncMock()
+    session.add = MagicMock()
+
+    user = {"user_id": "ou_pm1", "is_admin": False}
+    client = _build_app(user, session)
+    resp = client.post("/api/projects/proj1/prompt-tests/test-uuid-1/approve")
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Prompt test is not awaiting review"
+    session.add.assert_not_called()
+    session.commit.assert_not_awaited()
+
+
 # ---------------------------------------------------------------------------
 # POST /api/projects/{id}/prompt-tests/{test_id}/reject
 # ---------------------------------------------------------------------------
@@ -146,9 +171,13 @@ async def test_reject_prompt_test_sets_rejected(tmp_path):
     session.get = AsyncMock(side_effect=lambda model, pk: project if pk == "proj1" else pt)
     session.commit = AsyncMock()
     session.refresh = AsyncMock()
+    session.add = MagicMock()
 
     user = {"user_id": "ou_pm1", "is_admin": False}
     client = _build_app(user, session)
     resp = client.post("/api/projects/proj1/prompt-tests/test-uuid-1/reject")
     assert resp.status_code == 200
     assert pt.status == "rejected"
+    audit_row = session.add.call_args.args[0]
+    assert audit_row.change_type == "prompt_test_review"
+    assert audit_row.status == "rejected"

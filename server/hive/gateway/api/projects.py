@@ -6,6 +6,7 @@ All endpoints require authentication and enforce PM-level access control.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -734,8 +735,17 @@ async def approve_prompt_test(
     row = await session.get(PromptTestResult, test_id)
     if not row or row.project_id != project_id:
         raise HTTPException(status_code=404, detail="Prompt test not found")
+    if row.status != "pending":
+        raise HTTPException(status_code=409, detail="Prompt test is not awaiting review")
 
     row.status = "approved"
+    _write_prompt_test_review_audit_event(
+        session=session,
+        current_user=current_user,
+        row=row,
+        project=project,
+        decision="approved",
+    )
     await session.commit()
     await session.refresh(row)
 
@@ -773,8 +783,17 @@ async def reject_prompt_test(
     row = await session.get(PromptTestResult, test_id)
     if not row or row.project_id != project_id:
         raise HTTPException(status_code=404, detail="Prompt test not found")
+    if row.status != "pending":
+        raise HTTPException(status_code=409, detail="Prompt test is not awaiting review")
 
     row.status = "rejected"
+    _write_prompt_test_review_audit_event(
+        session=session,
+        current_user=current_user,
+        row=row,
+        project=project,
+        decision="rejected",
+    )
     await session.commit()
     await session.refresh(row)
 
@@ -792,6 +811,49 @@ async def reject_prompt_test(
         total_count=row.total_count,
         status=row.status,
         created_at=row.created_at,
+    )
+
+
+def _write_prompt_test_review_audit_event(
+    *,
+    session: AsyncSession,
+    current_user: dict,
+    row: PromptTestResult,
+    project: Project,
+    decision: Literal["approved", "rejected"],
+) -> None:
+    actor_role = current_user.get("role") or ("admin" if current_user.get("is_admin") else "pm")
+    actor_user_id = current_user.get("user_id", "")
+    session.add(
+        AgentChange(
+            project_id=project.id,
+            agent_id="gateway:prompt-tests",
+            change_type="prompt_test_review",
+            description=(
+                f"{decision.capitalize()} prompt test {row.id!r} for project {project.id!r} "
+                f"after explicit review."
+            ),
+            diff_content=json.dumps(
+                {
+                    "event_type": "prompt_test_review",
+                    "project_id": project.id,
+                    "project_name": project.name,
+                    "test_id": row.id,
+                    "forager_id": row.forager_id,
+                    "decision": decision,
+                    "previous_status": "pending",
+                    "diff_count": row.diff_count,
+                    "total_count": row.total_count,
+                    "actor_role": actor_role,
+                    "actor_user_id": actor_user_id,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )[:2000],
+            triggered_by=actor_role,
+            approved_by=actor_user_id or None,
+            status=decision,
+        )
     )
 
 

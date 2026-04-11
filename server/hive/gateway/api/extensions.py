@@ -37,7 +37,7 @@ from hive.extensions.hub import (
 )
 from hive.extensions.models import TrustTier
 from hive.extensions.policy import extension_assignment_decision
-from hive.policy import PolicyDecision
+from hive.policy import PolicyDecision, PolicyEffect
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -168,6 +168,17 @@ async def install_extension(
     except CatalogEntryNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ExtensionInstallationNotAllowedError as exc:
+        await _write_extension_policy_gate_event(
+            session=session,
+            current_user=current_user,
+            action="install",
+            decision=exc.decision,
+            payload={
+                "extension_id": request.extension_id,
+                "version": request.version,
+                "source_id": request.source_id,
+            },
+        )
         raise HTTPException(status_code=409, detail=exc.decision.model_dump(mode="json")) from exc
 
     await _write_extension_audit_event(
@@ -213,6 +224,16 @@ async def set_extension_enabled(
     except CatalogEntryNotFoundError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ExtensionEnablementNotAllowedError as exc:
+        await _write_extension_policy_gate_event(
+            session=session,
+            current_user=current_user,
+            action="enable",
+            decision=exc.decision,
+            payload={
+                "extension_id": extension_id,
+                "enabled": request.enabled,
+            },
+        )
         raise HTTPException(status_code=409, detail=exc.decision.model_dump(mode="json")) from exc
 
     if not record.enabled:
@@ -304,14 +325,28 @@ async def assign_extension(
         None,
     )
     if installed is None:
+        decision = PolicyDecision.deny(
+            reason=(
+                f"Extension {request.extension_id!r} must be installed before {request.assignment_type} assignment."
+            ),
+            rule_id="extension.assignment.install_state",
+        )
+        await _write_extension_policy_gate_event(
+            session=session,
+            current_user=current_user,
+            action="assign",
+            decision=decision,
+            payload={
+                "extension_id": request.extension_id,
+                "version": request.version,
+                "assignment_type": request.assignment_type,
+                "project_id": request.project_id,
+                "agent_id": request.agent_id,
+            },
+        )
         raise HTTPException(
             status_code=409,
-            detail=PolicyDecision.deny(
-                reason=(
-                    f"Extension {request.extension_id!r} must be installed before {request.assignment_type} assignment."
-                ),
-                rule_id="extension.assignment.install_state",
-            ).model_dump(mode="json"),
+            detail=decision.model_dump(mode="json"),
         )
     try:
         manifest = service.get_installed_manifest(request.extension_id)
@@ -324,6 +359,19 @@ async def assign_extension(
         assignment_type=request.assignment_type,
     )
     if not decision.allow:
+        await _write_extension_policy_gate_event(
+            session=session,
+            current_user=current_user,
+            action="assign",
+            decision=decision,
+            payload={
+                "extension_id": request.extension_id,
+                "version": request.version,
+                "assignment_type": request.assignment_type,
+                "project_id": request.project_id,
+                "agent_id": request.agent_id,
+            },
+        )
         raise HTTPException(status_code=409, detail=decision.model_dump(mode="json"))
 
     target_agent_id = request.agent_id or ""
@@ -422,6 +470,7 @@ async def _write_extension_audit_event(
     change_type: str,
     description: str,
     payload: dict[str, object],
+    status: str = "applied",
 ) -> None:
     session.add(
         AgentChange(
@@ -437,10 +486,39 @@ async def _write_extension_audit_event(
                 }
             ),
             triggered_by=current_user["role"],
-            status="applied",
+            status=status,
         )
     )
     await session.commit()
+
+
+async def _write_extension_policy_gate_event(
+    *,
+    session: AsyncSession,
+    current_user: dict,
+    action: str,
+    decision: PolicyDecision,
+    payload: dict[str, object],
+) -> None:
+    audit_status = "pending_review" if decision.effect == PolicyEffect.REQUIRE_APPROVAL else "rejected"
+    await _write_extension_audit_event(
+        session=session,
+        current_user=current_user,
+        change_type="extension_policy_gate",
+        description=(
+            f"Blocked extension {action} action with policy effect {decision.effect.value!r} "
+            f"under rule {decision.rule_id!r}."
+        ),
+        payload={
+            "event_type": "extension_policy_gate",
+            "action": action,
+            "effect": decision.effect.value,
+            "reason": decision.reason,
+            "rule_id": decision.rule_id,
+            **payload,
+        },
+        status=audit_status,
+    )
 
 
 def _serialize_audit_payload(payload: dict[str, object]) -> str:
