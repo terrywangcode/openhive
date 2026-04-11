@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import shutil
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,7 +21,15 @@ from hive.extensions.catalog import (
 )
 from hive.extensions.models import ExtensionManifestModel, TrustTier, parse_extension_manifest
 from hive.extensions.policy import extension_enablement_decision, extension_installation_decision
-from hive.extensions.state import InstalledExtensionStateStore
+from hive.extensions.state import InstalledExtensionStateStore, MarketplaceSourceStateStore
+from hive.extensions.sync import (
+    MarketplaceSourceImportPayload,
+    MarketplaceSourceSyncClient,
+    MarketplaceSourceSyncClientError,
+    MarketplaceSourceSyncResult,
+    RemoteManifestSnapshotSyncClient,
+    SyncedCatalogEntry,
+)
 from hive.policy import PolicyDecision, PolicyEffect
 
 
@@ -51,6 +61,14 @@ class ExtensionEnablementNotAllowedError(ExtensionMarketplaceError):
         self.decision = decision
 
 
+class MarketplaceSourceNotFoundError(ExtensionMarketplaceError):
+    """Raised when a marketplace source id is unknown."""
+
+
+class MarketplaceSourceSyncError(ExtensionMarketplaceError):
+    """Raised when a marketplace source sync/import operation fails."""
+
+
 @dataclass(frozen=True)
 class ExtensionCatalogQuery:
     """Optional filters for the merged catalog listing."""
@@ -72,19 +90,23 @@ class LocalExtensionMarketplaceService:
         *,
         sources: list[MarketplaceSourceRecord],
         install_store: InstalledExtensionStateStore,
+        source_state_store: MarketplaceSourceStateStore,
         catalog_service: LocalExtensionCatalogService | None = None,
+        sync_client: MarketplaceSourceSyncClient | None = None,
     ) -> None:
-        self._sources = tuple(sorted(sources, key=lambda item: (item.priority, item.source_id)))
-        self._source_lookup = {source.source_id: source for source in self._sources}
+        self._configured_sources = tuple(sorted(sources, key=lambda item: (item.priority, item.source_id)))
+        self._source_lookup = {source.source_id: source for source in self._configured_sources}
         self._install_store = install_store
+        self._source_state_store = source_state_store
         self._catalog_service = catalog_service or LocalExtensionCatalogService()
+        self._sync_client = sync_client or RemoteManifestSnapshotSyncClient()
 
     def list_catalog_entries(
         self,
         query: ExtensionCatalogQuery | None = None,
     ) -> tuple[ExtensionCatalogRecord, ...]:
         effective_query = query or ExtensionCatalogQuery()
-        merged = self._catalog_service.list_catalog_entries(list(self._sources))
+        merged = self._catalog_service.list_catalog_entries(list(self.list_sources()))
         installed_lookup = {
             record.extension_id: record
             for record in self.list_installed_extensions()
@@ -99,6 +121,55 @@ class LocalExtensionMarketplaceService:
 
     def list_installed_extensions(self) -> tuple[InstalledExtensionRecord, ...]:
         return self._install_store.list_records()
+
+    def list_sources(self) -> tuple[MarketplaceSourceRecord, ...]:
+        """Return configured sources merged with persisted sync status."""
+        return self._source_state_store.list_records(list(self._configured_sources))
+
+    def sync_source(self, source_id: str) -> MarketplaceSourceSyncResult:
+        """Sync one source into the local marketplace catalog roots."""
+        source = self._require_source(source_id)
+        synced_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+        status = "scanned"
+        imported_count = 0
+
+        try:
+            if source.base_url:
+                import_payload = self._sync_client.fetch_catalog(source)
+                self._replace_source_contents(source, import_payload)
+                imported_count = len(import_payload.items)
+                synced_at = import_payload.fetched_at
+                status = "synced"
+            scan_report = self._catalog_service.list_catalog_entries([source])
+            if scan_report.failures:
+                status = f"{status}_with_errors"
+        except MarketplaceSourceSyncClientError as exc:
+            self._source_state_store.save_sync_state(
+                source_id=source.source_id,
+                synced_at=synced_at,
+                status="failed",
+            )
+            raise MarketplaceSourceSyncError(str(exc)) from exc
+        except Exception as exc:
+            self._source_state_store.save_sync_state(
+                source_id=source.source_id,
+                synced_at=synced_at,
+                status="failed",
+            )
+            raise MarketplaceSourceSyncError(f"Failed to sync marketplace source {source.source_id!r}: {exc}") from exc
+
+        self._source_state_store.save_sync_state(
+            source_id=source.source_id,
+            synced_at=synced_at,
+            status=status,
+        )
+        return MarketplaceSourceSyncResult(
+            source_id=source.source_id,
+            accepted=True,
+            status=status,
+            imported_count=imported_count,
+            synced_at=synced_at,
+        )
 
     def install_extension(
         self,
@@ -146,9 +217,7 @@ class LocalExtensionMarketplaceService:
     ) -> tuple[InstalledExtensionRecord, PolicyDecision | None]:
         record = self._install_store.get_record(extension_id)
         if record is None:
-            raise InstalledExtensionNotFoundError(
-                f"Installed extension {extension_id!r} was not found."
-            )
+            raise InstalledExtensionNotFoundError(f"Installed extension {extension_id!r} was not found.")
 
         if not enabled:
             updated = record.model_copy(update={"enabled": False})
@@ -170,11 +239,7 @@ class LocalExtensionMarketplaceService:
         version: str,
     ) -> ExtensionCatalogRecord:
         for item in self.list_catalog_entries():
-            if (
-                item.extension_id == extension_id
-                and item.source_id == source_id
-                and item.version == version
-            ):
+            if item.extension_id == extension_id and item.source_id == source_id and item.version == version:
                 return item
         raise CatalogEntryNotFoundError(
             f"Catalog entry {extension_id!r} from source {source_id!r} at version {version!r} was not found."
@@ -215,9 +280,7 @@ class LocalExtensionMarketplaceService:
         """Return the typed manifest for one installed extension."""
         record = self._install_store.get_record(extension_id)
         if record is None:
-            raise InstalledExtensionNotFoundError(
-                f"Installed extension {extension_id!r} was not found."
-            )
+            raise InstalledExtensionNotFoundError(f"Installed extension {extension_id!r} was not found.")
         return self._load_manifest_for_record(record)
 
     @staticmethod
@@ -230,9 +293,7 @@ class LocalExtensionMarketplaceService:
             )
         manifest_path = Path(entry.install_ref)
         if not manifest_path.exists():
-            raise CatalogEntryNotFoundError(
-                f"Catalog entry {entry.extension_id!r} no longer has a readable manifest."
-            )
+            raise CatalogEntryNotFoundError(f"Catalog entry {entry.extension_id!r} no longer has a readable manifest.")
         return _load_manifest_from_path(manifest_path)
 
     @staticmethod
@@ -272,10 +333,48 @@ class LocalExtensionMarketplaceService:
                     return False
         return True
 
+    def _require_source(self, source_id: str) -> MarketplaceSourceRecord:
+        source = next((item for item in self.list_sources() if item.source_id == source_id), None)
+        if source is None:
+            raise MarketplaceSourceNotFoundError(f"Marketplace source {source_id!r} is not configured.")
+        return source
 
-def build_default_marketplace_sources(workspace: Path) -> list[MarketplaceSourceRecord]:
+    def _replace_source_contents(
+        self,
+        source: MarketplaceSourceRecord,
+        import_payload: MarketplaceSourceImportPayload,
+    ) -> None:
+        temp_root = source.root_path.parent / f".{source.source_id}-sync-tmp"
+        if temp_root.exists():
+            shutil.rmtree(temp_root)
+        temp_root.mkdir(parents=True, exist_ok=True)
+
+        for item in import_payload.items:
+            _write_synced_entry(temp_root, item)
+
+        if source.root_path.exists():
+            shutil.rmtree(source.root_path)
+        temp_root.replace(source.root_path)
+
+
+def build_default_marketplace_sources(
+    workspace: Path,
+    *,
+    community_registry_base_url: str | None = None,
+    private_registry_base_url: str | None = None,
+) -> list[MarketplaceSourceRecord]:
     """Return the preview-era local marketplace source layout for one workspace."""
     root = workspace.parent / "extensions"
+    community_base_url = (
+        community_registry_base_url
+        if isinstance(community_registry_base_url, str) and community_registry_base_url.strip()
+        else None
+    )
+    private_base_url = (
+        private_registry_base_url
+        if isinstance(private_registry_base_url, str) and private_registry_base_url.strip()
+        else None
+    )
     return [
         MarketplaceSourceRecord(
             source_id="builtin",
@@ -285,10 +384,19 @@ def build_default_marketplace_sources(workspace: Path) -> list[MarketplaceSource
             priority=10,
         ),
         MarketplaceSourceRecord(
+            source_id="community",
+            source_type=MarketplaceSourceType.COMMUNITY_REGISTRY,
+            display_name="Community",
+            root_path=root / "community",
+            base_url=community_base_url,
+            priority=30,
+        ),
+        MarketplaceSourceRecord(
             source_id="private",
             source_type=MarketplaceSourceType.PRIVATE_REGISTRY,
             display_name="Private",
             root_path=root / "private",
+            base_url=private_base_url,
             priority=40,
         ),
         MarketplaceSourceRecord(
@@ -301,13 +409,24 @@ def build_default_marketplace_sources(workspace: Path) -> list[MarketplaceSource
     ]
 
 
-def build_local_extension_marketplace_service(workspace: Path) -> LocalExtensionMarketplaceService:
+def build_local_extension_marketplace_service(
+    workspace: Path,
+    *,
+    community_registry_base_url: str | None = None,
+    private_registry_base_url: str | None = None,
+) -> LocalExtensionMarketplaceService:
     """Construct the default local marketplace service for one workspace root."""
     root = workspace.parent / "extensions"
     install_store = InstalledExtensionStateStore(root / "installed.json")
+    source_state_store = MarketplaceSourceStateStore(root / "sources.json")
     return LocalExtensionMarketplaceService(
-        sources=build_default_marketplace_sources(workspace),
+        sources=build_default_marketplace_sources(
+            workspace,
+            community_registry_base_url=community_registry_base_url,
+            private_registry_base_url=private_registry_base_url,
+        ),
         install_store=install_store,
+        source_state_store=source_state_store,
     )
 
 
@@ -320,3 +439,29 @@ def _load_manifest_from_path(manifest_path: Path) -> ExtensionManifestModel:
     if not isinstance(payload, dict):
         raise RuntimeError(f"Manifest {manifest_path} must parse to an object.")
     return parse_extension_manifest(payload)
+
+
+def _write_synced_manifest(manifest_path: Path, manifest: ExtensionManifestModel) -> None:
+    payload = manifest.model_dump(mode="json")
+    if manifest_path.suffix == ".json":
+        manifest_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+        return
+    manifest_path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
+
+
+def _write_synced_readme(readme_path: Path, readme: str | None) -> None:
+    if readme is None:
+        return
+    readme_path.write_text(readme, encoding="utf-8")
+
+
+def _default_sync_relative_dir(entry: SyncedCatalogEntry) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9._-]+", "-", entry.extension_id).strip("-")
+    return f"{slug}-{entry.version}"
+
+
+def _write_synced_entry(root: Path, entry: SyncedCatalogEntry) -> None:
+    item_dir = root / (entry.relative_dir or _default_sync_relative_dir(entry))
+    item_dir.mkdir(parents=True, exist_ok=True)
+    _write_synced_manifest(item_dir / entry.manifest_filename, entry.manifest)
+    _write_synced_readme(item_dir / "README.md", entry.readme)

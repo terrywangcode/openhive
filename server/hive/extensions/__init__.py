@@ -15,6 +15,8 @@ from hive.extensions.hub import (
     ExtensionEnablementNotAllowedError,
     InstalledExtensionNotFoundError,
     LocalExtensionMarketplaceService,
+    MarketplaceSourceNotFoundError,
+    MarketplaceSourceSyncError,
     build_default_marketplace_sources,
     build_local_extension_marketplace_service,
 )
@@ -40,7 +42,18 @@ from hive.extensions.models import (
     parse_extension_manifest,
 )
 from hive.extensions.policy import extension_enablement_decision
-from hive.extensions.state import InstalledExtensionStateStore
+from hive.extensions.state import (
+    InstalledExtensionStateStore,
+    MarketplaceSourceStateRecord,
+    MarketplaceSourceStateStore,
+)
+from hive.extensions.sync import (
+    MarketplaceSourceImportPayload,
+    MarketplaceSourceSyncClientError,
+    MarketplaceSourceSyncResult,
+    RemoteManifestSnapshotSyncClient,
+    SyncedCatalogEntry,
+)
 
 __all__ = [
     "AgentArchetype",
@@ -67,9 +80,18 @@ __all__ = [
     "LocalExtensionMarketplaceService",
     "LoadedExtension",
     "MarketplaceSourceRecord",
+    "MarketplaceSourceStateRecord",
+    "MarketplaceSourceStateStore",
     "MarketplaceSourceType",
+    "MarketplaceSourceImportPayload",
+    "MarketplaceSourceNotFoundError",
+    "MarketplaceSourceSyncClientError",
+    "MarketplaceSourceSyncError",
+    "MarketplaceSourceSyncResult",
     "PluginManifest",
+    "RemoteManifestSnapshotSyncClient",
     "SkillPackManifest",
+    "SyncedCatalogEntry",
     "TrustModel",
     "TrustTier",
     "build_default_marketplace_sources",

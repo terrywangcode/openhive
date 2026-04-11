@@ -34,6 +34,14 @@ class HiveSettings(BaseSettings):
     hive_workspace: Path = Field(default=Path("/data/hive"), alias="HIVE_WORKSPACE")
     hive_max_active_agents: int = Field(default=20, alias="HIVE_MAX_ACTIVE_AGENTS")
     hive_agent_idle_timeout: int = Field(default=900, alias="HIVE_AGENT_IDLE_TIMEOUT")
+    hive_community_marketplace_url: str | None = Field(
+        default=None,
+        alias="HIVE_COMMUNITY_MARKETPLACE_URL",
+    )
+    hive_private_marketplace_url: str | None = Field(
+        default=None,
+        alias="HIVE_PRIVATE_MARKETPLACE_URL",
+    )
 
     # Bootstrap admin (created on first boot if not exists)
     hive_admin_username: str = Field(default="admin", alias="HIVE_ADMIN_USERNAME")

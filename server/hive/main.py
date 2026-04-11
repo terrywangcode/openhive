@@ -128,19 +128,19 @@ async def _bootstrap_admin(
 
     async with session_factory() as session:
         result = await session.execute(
-            select(PlatformAuthorizedUser).where(
-                PlatformAuthorizedUser.username == username
-            )
+            select(PlatformAuthorizedUser).where(PlatformAuthorizedUser.username == username)
         )
         if result.scalars().first():
             return
-        session.add(PlatformAuthorizedUser(
-            username=username,
-            password_hash=hash_password(password),
-            role="admin",
-            status="active",
-            feishu_user_id=feishu_user_id or None,
-        ))
+        session.add(
+            PlatformAuthorizedUser(
+                username=username,
+                password_hash=hash_password(password),
+                role="admin",
+                status="active",
+                feishu_user_id=feishu_user_id or None,
+            )
+        )
         await session.commit()
         logger.info("main.admin_bootstrapped", username=username)
 
@@ -166,6 +166,7 @@ async def _recover_pending_messages(
     logger.info("main.recovery_start", pending_count=len(rows))
 
     for row in rows:
+
         async def _replay(r=row) -> None:
             try:
                 if r.role == "keeper":
@@ -230,9 +231,7 @@ async def _lifespan(app: FastAPI):
         await asyncio.to_thread(run_pending_migrations, settings.database_url)
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-        session_factory = async_sessionmaker(
-            engine, class_=AsyncSession, expire_on_commit=False
-        )
+        session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
         await _bootstrap_admin(
             session_factory,
             username=settings.hive_admin_username,
@@ -243,8 +242,7 @@ async def _lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("main.db_unavailable", error=str(exc))
         startup_error_message = (
-            "Database startup failed. Check PostgreSQL availability and migration logs, "
-            "then restart the server."
+            "Database startup failed. Check PostgreSQL availability and migration logs, then restart the server."
         )
         # Provide a stub factory that raises clearly on use
         from contextlib import asynccontextmanager as _acm
@@ -297,7 +295,11 @@ async def _lifespan(app: FastAPI):
     app.state.engine = engine
     app.state.credential_proxy = credential_proxy
     app.state.session_secret = settings.dashboard_session_secret
-    app.state.extension_marketplace_service = build_local_extension_marketplace_service(workspace)
+    app.state.extension_marketplace_service = build_local_extension_marketplace_service(
+        workspace,
+        community_registry_base_url=settings.hive_community_marketplace_url,
+        private_registry_base_url=settings.hive_private_marketplace_url,
+    )
 
     # Attach routes to the already-created app instance
     _mount_routes(
@@ -492,14 +494,14 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.dependency_overrides[admin.get_dashboard_base_url] = lambda: settings.dashboard_base_url
     app.dependency_overrides[capabilities.get_current_user] = get_current_user_dep
     app.dependency_overrides[capabilities.get_db_session] = get_db_session_dep
-    app.dependency_overrides[capabilities.get_extension_marketplace_service] = (
-        lambda: deps["extension_marketplace_service"]
-    )
+    app.dependency_overrides[capabilities.get_extension_marketplace_service] = lambda: deps[
+        "extension_marketplace_service"
+    ]
     app.dependency_overrides[extensions.get_current_user] = get_current_user_dep
     app.dependency_overrides[extensions.get_db_session] = get_db_session_dep
-    app.dependency_overrides[extensions.get_extension_marketplace_service] = (
-        lambda: deps["extension_marketplace_service"]
-    )
+    app.dependency_overrides[extensions.get_extension_marketplace_service] = lambda: deps[
+        "extension_marketplace_service"
+    ]
     app.dependency_overrides[auth_api.get_current_user] = get_current_user_dep
     app.dependency_overrides[auth_api.get_db_session] = get_db_session_dep
     app.dependency_overrides[auth_api.get_dashboard_secret] = lambda: settings.dashboard_session_secret
@@ -555,4 +557,5 @@ app.add_middleware(TraceMiddleware)
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run("hive.main:app", host="0.0.0.0", port=8080, reload=True)

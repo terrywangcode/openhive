@@ -494,9 +494,25 @@ export interface ListInstalledExtensionsResponse {
   items?: InstalledExtensionRecord[];
 }
 
+export interface ListMarketplaceSourcesResponse {
+  items?: MarketplaceSourceRecord[];
+}
+
 export interface LoginRequest {
   username: string;
   password: string;
+}
+
+export interface MarketplaceSourceRecord {
+  source_id: string;
+  source_type: MarketplaceSourceType;
+  display_name: string;
+  base_url?: string | null;
+  enabled?: boolean;
+  priority?: number;
+  requires_auth?: boolean;
+  last_sync_at?: string | null;
+  last_sync_status?: string | null;
 }
 
 export type MarketplaceSourceType = "built_in" | "community_registry" | "private_registry" | "local_upload";
@@ -663,6 +679,14 @@ export interface SpanDetail {
   start_time: string;
   duration_ms: number;
   attributes?: Record<string, unknown>;
+}
+
+export interface SyncMarketplaceSourceResponse {
+  source_id: string;
+  accepted: boolean;
+  status: string;
+  imported_count?: number;
+  synced_at?: string | null;
 }
 
 export interface TemplateInfo {

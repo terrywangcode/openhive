@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -12,7 +13,8 @@ from fastapi.testclient import TestClient
 
 from hive.extensions.catalog import MarketplaceSourceRecord, MarketplaceSourceType
 from hive.extensions.hub import LocalExtensionMarketplaceService
-from hive.extensions.state import InstalledExtensionStateStore
+from hive.extensions.state import InstalledExtensionStateStore, MarketplaceSourceStateStore
+from hive.extensions.sync import MarketplaceSourceImportPayload, SyncedCatalogEntry
 from hive.gateway.api.extensions import (
     get_current_user,
     get_db_session,
@@ -75,6 +77,7 @@ def _plugin_payload(
 
 def _build_service(tmp_path: Path) -> LocalExtensionMarketplaceService:
     builtin_root = tmp_path / "builtin"
+    community_root = tmp_path / "community"
     private_root = tmp_path / "private"
     uploaded_root = tmp_path / "uploaded"
 
@@ -118,6 +121,14 @@ def _build_service(tmp_path: Path) -> LocalExtensionMarketplaceService:
                 priority=10,
             ),
             MarketplaceSourceRecord(
+                source_id="community",
+                source_type=MarketplaceSourceType.COMMUNITY_REGISTRY,
+                display_name="Community",
+                root_path=community_root,
+                base_url="https://marketplace.example",
+                priority=30,
+            ),
+            MarketplaceSourceRecord(
                 source_id="private",
                 source_type=MarketplaceSourceType.PRIVATE_REGISTRY,
                 display_name="Private",
@@ -133,6 +144,7 @@ def _build_service(tmp_path: Path) -> LocalExtensionMarketplaceService:
             ),
         ],
         install_store=InstalledExtensionStateStore(tmp_path / "installed.json"),
+        source_state_store=MarketplaceSourceStateStore(tmp_path / "sources.json"),
     )
 
 
@@ -165,14 +177,46 @@ def _build_agent(*, project_id: str = "proj-001", agent_id: str = "keeper:proj-0
     return agent
 
 
+class _FakeSyncClient:
+    def __init__(self, entries: list[SyncedCatalogEntry] | None = None) -> None:
+        self._entries = tuple(entries or [])
+
+    def fetch_catalog(self, source: MarketplaceSourceRecord) -> MarketplaceSourceImportPayload:
+        assert source.source_id == "community"
+        return MarketplaceSourceImportPayload(
+            items=self._entries,
+            fetched_at=_SYNCED_AT,
+        )
+
+
+_SYNCED_AT = datetime(2026, 4, 11, 9, 15, 0)
+
+
+def _community_synced_entry() -> SyncedCatalogEntry:
+    return SyncedCatalogEntry.model_validate(
+        {
+            "manifest": _plugin_payload(
+                extension_id="plugin.community",
+                display_name="Community Plugin",
+            ),
+            "manifest_filename": "extension.json",
+            "readme": "# Community\n",
+            "relative_dir": "plugin-community",
+        }
+    )
+
+
 def _build_app(
     tmp_path: Path,
     *,
     authenticated: bool = True,
     user_role: str = "admin",
     user_id: str = "ou_admin",
+    sync_entries: list[SyncedCatalogEntry] | None = None,
 ) -> tuple[FastAPI, LocalExtensionMarketplaceService, AsyncMock]:
     service = _build_service(tmp_path)
+    if sync_entries is not None:
+        service._sync_client = _FakeSyncClient(sync_entries)
     app = FastAPI()
     app.include_router(router)
     session = AsyncMock()
@@ -181,6 +225,7 @@ def _build_app(
     if authenticated:
         app.dependency_overrides[get_current_user] = lambda: {"user_id": user_id, "role": user_role}
     else:
+
         async def _reject() -> dict:
             raise HTTPException(status_code=401, detail="Not authenticated")
 
@@ -217,6 +262,57 @@ def test_list_extension_catalog_supports_filters(tmp_path: Path) -> None:
     assert data["total"] == 1
     assert data["items"][0]["extension_id"] == "plugin.alpha"
     assert data["items"][0]["docs_url"].endswith("README.md")
+
+
+def test_list_marketplace_sources_returns_sync_metadata(tmp_path: Path) -> None:
+    app, service, _session = _build_app(tmp_path)
+    service.sync_source("builtin")
+
+    client = TestClient(app)
+    response = client.get("/api/extensions/sources")
+
+    assert response.status_code == 200
+    items = {item["source_id"]: item for item in response.json()["items"]}
+    assert set(items) == {"builtin", "community", "private", "uploaded"}
+    assert items["builtin"]["source_type"] == "built_in"
+    assert items["builtin"]["last_sync_status"] == "scanned"
+    assert items["community"]["base_url"] == "https://marketplace.example"
+
+
+def test_sync_marketplace_source_imports_remote_catalog(tmp_path: Path) -> None:
+    app, _service, session = _build_app(tmp_path, sync_entries=[_community_synced_entry()])
+
+    client = TestClient(app)
+    response = client.post("/api/extensions/sources/community/sync")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "source_id": "community",
+        "accepted": True,
+        "status": "synced",
+        "imported_count": 1,
+        "synced_at": "2026-04-11T09:15:00",
+    }
+
+    catalog_response = client.get("/api/extensions/catalog")
+    assert catalog_response.status_code == 200
+    items = {item["extension_id"]: item for item in catalog_response.json()["items"]}
+    assert items["plugin.community"]["source_id"] == "community"
+    assert items["plugin.community"]["source_type"] == "community_registry"
+    audit_row = session.add.call_args.args[0]
+    assert audit_row.change_type == "extension_source_sync"
+    assert "community" in audit_row.description
+    session.commit.assert_awaited_once()
+
+
+def test_sync_marketplace_source_returns_404_for_unknown_source(tmp_path: Path) -> None:
+    app, _service, _session = _build_app(tmp_path)
+
+    client = TestClient(app)
+    response = client.post("/api/extensions/sources/unknown/sync")
+
+    assert response.status_code == 404
+    assert "not configured" in response.json()["detail"]
 
 
 def test_install_extension_and_list_installed_records(tmp_path: Path) -> None:

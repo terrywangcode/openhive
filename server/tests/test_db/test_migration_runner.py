@@ -72,3 +72,21 @@ def test_repo_migrations_form_a_resolvable_revision_chain() -> None:
     head = script_directory.get_revision(head_revision)
 
     assert head is not None
+
+
+def test_repo_migration_revision_ids_fit_postgres_alembic_version_column() -> None:
+    server_dir = Path(__file__).resolve().parents[2]
+    config = Config(str(server_dir / "alembic.ini"))
+    config.set_main_option(
+        "script_location",
+        str(server_dir / "hive" / "db" / "migrations"),
+    )
+
+    script_directory = ScriptDirectory.from_config(config)
+    too_long = [
+        revision.revision
+        for revision in script_directory.walk_revisions()
+        if revision.revision is not None and len(revision.revision) > 32
+    ]
+
+    assert too_long == []

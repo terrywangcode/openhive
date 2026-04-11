@@ -1,6 +1,6 @@
 """Add capability bundle assignment persistence.
 
-Revision ID: 0028_capability_bundle_assignments
+Revision ID: 0028_capability_bundles
 Revises: 0027_extension_assignments
 Create Date: 2026-04-11
 """
@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.engine.reflection import Inspector
 
-revision = "0028_capability_bundle_assignments"
+revision = "0028_capability_bundles"
 down_revision = "0027_extension_assignments"
 branch_labels = None
 depends_on = None

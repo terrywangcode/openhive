@@ -102,8 +102,8 @@ class ScoutInfo(BaseModel):
     group_type: Literal["internal", "client"]
     status: Literal["active", "idle", "error"]
     installed_skills: list[str]
-    channel_id: str | None = None       # which ProjectChannel this Scout uses
-    role_description: str | None = None # from config.yaml, for pre-filling the edit form
+    channel_id: str | None = None  # which ProjectChannel this Scout uses
+    role_description: str | None = None  # from config.yaml, for pre-filling the edit form
     created_at: datetime
 
 
@@ -334,7 +334,7 @@ class TemplateInfo(BaseModel):
 class TokenUsageDayRow(BaseModel):
     """Aggregated token consumption for one model on one calendar day."""
 
-    date: str          # ISO date string, e.g. "2026-05-26"
+    date: str  # ISO date string, e.g. "2026-05-26"
     model: str
     input_tokens: int
     output_tokens: int
@@ -407,11 +407,11 @@ class TestChannelResponse(BaseModel):
 class CreateScoutRequest(BaseModel):
     """Request to create a Scout binding from the Dashboard."""
 
-    chat_id: str = Field(min_length=1)             # Feishu group chat_id (oc_xxxxxxxx)
+    chat_id: str = Field(min_length=1)  # Feishu group chat_id (oc_xxxxxxxx)
     group_name: str = Field(min_length=1, max_length=128)
     group_type: Literal["internal", "client"] = "internal"
     role_description: str = Field(min_length=1)
-    channel_id: str                                 # which ProjectChannel serves this Scout
+    channel_id: str  # which ProjectChannel serves this Scout
 
 
 class UpdateScoutRequest(BaseModel):
@@ -699,6 +699,20 @@ class InstalledExtensionRecord(BaseModel):
     error: str | None = None
 
 
+class MarketplaceSourceRecord(BaseModel):
+    """One configured marketplace source exposed to dashboard operators."""
+
+    source_id: str
+    source_type: MarketplaceSourceType
+    display_name: str
+    base_url: str | None = None
+    enabled: bool = True
+    priority: int = 100
+    requires_auth: bool = False
+    last_sync_at: datetime | None = None
+    last_sync_status: str | None = None
+
+
 class ListExtensionCatalogResponse(BaseModel):
     """Merged extension catalog response for the dashboard Extension Hub."""
 
@@ -710,6 +724,12 @@ class ListInstalledExtensionsResponse(BaseModel):
     """Local install-state response for the Extension Hub."""
 
     items: list[InstalledExtensionRecord] = Field(default_factory=list)
+
+
+class ListMarketplaceSourcesResponse(BaseModel):
+    """Configured marketplace sources and their latest sync state."""
+
+    items: list[MarketplaceSourceRecord] = Field(default_factory=list)
 
 
 class InstallExtensionRequest(BaseModel):
@@ -726,6 +746,16 @@ class InstallExtensionResponse(BaseModel):
     extension_id: str
     version: str
     install_state: ExtensionInstallState
+
+
+class SyncMarketplaceSourceResponse(BaseModel):
+    """Result of syncing one marketplace source into local storage."""
+
+    source_id: str
+    accepted: bool
+    status: str
+    imported_count: int = 0
+    synced_at: datetime | None = None
 
 
 class SetExtensionEnabledRequest(BaseModel):
@@ -843,10 +873,7 @@ class DevTaskArtifactReadyEventInfo(BaseModel):
 
 
 type DevTaskRuntimeEventInfo = Annotated[
-    DevTaskLifecycleEventInfo
-    | DevTaskStdoutEventInfo
-    | DevTaskStderrEventInfo
-    | DevTaskArtifactReadyEventInfo,
+    DevTaskLifecycleEventInfo | DevTaskStdoutEventInfo | DevTaskStderrEventInfo | DevTaskArtifactReadyEventInfo,
     Field(discriminator="event_kind"),
 ]
 

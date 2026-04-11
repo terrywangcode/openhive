@@ -2901,6 +2901,69 @@
         }
       }
     },
+    "/api/extensions/sources": {
+      "get": {
+        "tags": [
+          "extensions"
+        ],
+        "summary": "List Marketplace Sources",
+        "operationId": "list_marketplace_sources_api_extensions_sources_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListMarketplaceSourcesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/extensions/sources/{source_id}/sync": {
+      "post": {
+        "tags": [
+          "extensions"
+        ],
+        "summary": "Sync Marketplace Source",
+        "operationId": "sync_marketplace_source_api_extensions_sources__source_id__sync_post",
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Source Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncMarketplaceSourceResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/extensions/install": {
       "post": {
         "tags": [
@@ -7060,6 +7123,20 @@
         "title": "ListInstalledExtensionsResponse",
         "description": "Local install-state response for the Extension Hub."
       },
+      "ListMarketplaceSourcesResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceSourceRecord"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "title": "ListMarketplaceSourcesResponse",
+        "description": "Configured marketplace sources and their latest sync state."
+      },
       "LoginRequest": {
         "properties": {
           "username": {
@@ -7078,6 +7155,78 @@
         ],
         "title": "LoginRequest",
         "description": "Request to log in with username and password."
+      },
+      "MarketplaceSourceRecord": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "source_type": {
+            "$ref": "#/components/schemas/MarketplaceSourceType"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "priority": {
+            "type": "integer",
+            "title": "Priority",
+            "default": 100
+          },
+          "requires_auth": {
+            "type": "boolean",
+            "title": "Requires Auth",
+            "default": false
+          },
+          "last_sync_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync At"
+          },
+          "last_sync_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "source_type",
+          "display_name"
+        ],
+        "title": "MarketplaceSourceRecord",
+        "description": "One configured marketplace source exposed to dashboard operators."
       },
       "MarketplaceSourceType": {
         "type": "string",
@@ -7997,6 +8146,47 @@
         ],
         "title": "SpanDetail",
         "description": "One span within a trace."
+      },
+      "SyncMarketplaceSourceResponse": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "accepted": {
+            "type": "boolean",
+            "title": "Accepted"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "imported_count": {
+            "type": "integer",
+            "title": "Imported Count",
+            "default": 0
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "accepted",
+          "status"
+        ],
+        "title": "SyncMarketplaceSourceResponse",
+        "description": "Result of syncing one marketplace source into local storage."
       },
       "TemplateInfo": {
         "properties": {

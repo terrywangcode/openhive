@@ -51,6 +51,7 @@ def admin_client() -> httpx.Client:
 # Health
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.integration
 def test_healthz(client: httpx.Client):
     resp = client.get("/healthz")
@@ -62,16 +63,21 @@ def test_healthz(client: httpx.Client):
 # Auth — unauthenticated access
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.integration
-@pytest.mark.parametrize("path", [
-    "/api/projects",
-    "/api/projects/nonexistent",
-    "/api/extensions/catalog",
-    "/api/extensions/installed",
-    "/api/admin/users",
-    "/api/admin/invite-codes",
-    "/api/auth/me",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/projects",
+        "/api/projects/nonexistent",
+        "/api/extensions/catalog",
+        "/api/extensions/installed",
+        "/api/extensions/sources",
+        "/api/admin/users",
+        "/api/admin/invite-codes",
+        "/api/auth/me",
+    ],
+)
 def test_unauthenticated_returns_401(client: httpx.Client, path: str):
     resp = client.get(path)
     assert resp.status_code == 401, f"{path} should return 401, got {resp.status_code}"
@@ -119,6 +125,7 @@ def test_invalid_session_token_returns_401():
 # Auth — authenticated
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.integration
 @pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
 def test_auth_me_returns_admin_user(admin_client: httpx.Client):
@@ -139,6 +146,7 @@ def test_logout_clears_session(client: httpx.Client):
 # ---------------------------------------------------------------------------
 # Projects — admin authenticated
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.integration
 @pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
@@ -180,6 +188,7 @@ def test_project_feedback_404_for_nonexistent(admin_client: httpx.Client):
 # Admin
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.integration
 @pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
 def test_admin_users_returns_list(admin_client: httpx.Client):
@@ -219,6 +228,16 @@ def test_extensions_installed_returns_object(admin_client: httpx.Client):
 
 @pytest.mark.integration
 @pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_extensions_sources_returns_object(admin_client: httpx.Client):
+    resp = admin_client.get("/api/extensions/sources")
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert isinstance(payload, dict)
+    assert isinstance(payload["items"], list)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
 def test_pm_cannot_access_admin_users(client: httpx.Client):
     """Non-admin token must get 403 on admin endpoints."""
     pm_client = httpx.Client(
@@ -234,6 +253,7 @@ def test_pm_cannot_access_admin_users(client: httpx.Client):
 # ---------------------------------------------------------------------------
 # Response schema validation (spot check)
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.integration
 @pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")

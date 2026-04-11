@@ -15,9 +15,12 @@ from packages.shared.api_types import (
     InstallExtensionResponse,
     ListExtensionCatalogResponse,
     ListInstalledExtensionsResponse,
+    ListMarketplaceSourcesResponse,
+    MarketplaceSourceRecord,
     ProjectExtensionAssignment,
     SetExtensionEnabledRequest,
     SetExtensionEnabledResponse,
+    SyncMarketplaceSourceResponse,
 )
 from sqlalchemy import select
 
@@ -29,6 +32,8 @@ from hive.extensions.hub import (
     ExtensionInstallationNotAllowedError,
     InstalledExtensionNotFoundError,
     LocalExtensionMarketplaceService,
+    MarketplaceSourceNotFoundError,
+    MarketplaceSourceSyncError,
 )
 from hive.extensions.models import TrustTier
 from hive.extensions.policy import extension_assignment_decision
@@ -96,6 +101,54 @@ async def list_installed_extensions(
         for item in service.list_installed_extensions()
     ]
     return ListInstalledExtensionsResponse(items=items)
+
+
+@router.get("/sources", response_model=ListMarketplaceSourcesResponse)
+async def list_marketplace_sources(
+    _current_user: dict = Depends(get_current_user),
+    service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+) -> ListMarketplaceSourcesResponse:
+    items = [
+        MarketplaceSourceRecord.model_validate(
+            item.model_dump(
+                mode="json",
+                exclude={"root_path"},
+            )
+        )
+        for item in service.list_sources()
+    ]
+    return ListMarketplaceSourcesResponse(items=items)
+
+
+@router.post("/sources/{source_id}/sync", response_model=SyncMarketplaceSourceResponse)
+async def sync_marketplace_source(
+    source_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+) -> SyncMarketplaceSourceResponse:
+    try:
+        result = service.sync_source(source_id)
+    except MarketplaceSourceNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except MarketplaceSourceSyncError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    await _write_extension_audit_event(
+        session=session,
+        current_user=current_user,
+        change_type="extension_source_sync",
+        description=(f"Synced marketplace source {result.source_id!r} with status {result.status!r}."),
+        payload={
+            "event_type": "extension_source_sync",
+            "source_id": result.source_id,
+            "accepted": result.accepted,
+            "status": result.status,
+            "imported_count": result.imported_count,
+            "synced_at": result.synced_at.isoformat() if result.synced_at is not None else None,
+        },
+    )
+    return SyncMarketplaceSourceResponse.model_validate(result.model_dump(mode="json"))
 
 
 @router.post("/install", response_model=InstallExtensionResponse)
@@ -212,8 +265,7 @@ async def assign_extension(
             status_code=409,
             detail=PolicyDecision.deny(
                 reason=(
-                    f"Extension {request.extension_id!r} must be installed before "
-                    f"{request.assignment_type} assignment."
+                    f"Extension {request.extension_id!r} must be installed before {request.assignment_type} assignment."
                 ),
                 rule_id="extension.assignment.install_state",
             ).model_dump(mode="json"),
