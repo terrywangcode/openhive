@@ -1,6 +1,6 @@
 # Getting Started with OpenHive
 
-This guide follows the supported `v0.1` path:
+This guide follows the supported preview path:
 
 - PostgreSQL via `docker compose`
 - backend from source with `uv`
@@ -141,7 +141,7 @@ After login:
 2. Create PM user accounts as needed
 3. Optionally generate invite codes for Feishu-side onboarding
 
-No manual session-token generation is required for the supported `v0.1` flow.
+No manual session-token generation is required for the supported preview flow.
 
 ---
 

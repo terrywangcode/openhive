@@ -14,8 +14,8 @@ The goal is simple:
 Use these branch types consistently:
 
 - `main` — active development for the next minor or major version
-- `release/v0.1` — maintenance branch for all `v0.1.x` patches
-- `hotfix/v0.1.x-<short-name>` — short-lived bug-fix branch cut from `release/v0.1`
+- `release/0.9-preview` — maintenance branch for all shipped `0.9.x` preview patches
+- `hotfix/0.9.1-preview-<short-name>` — short-lived bug-fix branch cut from `release/0.9-preview`
 
 For OpenHive, `main` is expected to carry larger runtime, sandbox, memory, and
 platform changes that are not safe to push into a shipped patch release.
@@ -26,45 +26,45 @@ Treat the released line and the active development line separately.
 
 - Fix released-user bugs on the release branch first
 - Then forward-port the fix to `main`
-- Do not merge `main` back into `release/v0.1`
+- Do not merge `main` back into `release/0.9-preview`
 
 This matters especially in OpenHive because `main` can contain unfinished
 architecture work that should not leak into a patch release.
 
-## Recommended flow after shipping `v0.1.0`
+## Recommended flow after shipping `0.9.0-preview`
 
 ### 1. Tag the release
 
 ```bash
 git checkout main
 git pull --ff-only
-git tag v0.1.0
+git tag 0.9.0-preview
 git push origin main
-git push origin v0.1.0
+git push origin 0.9.0-preview
 ```
 
 ### 2. Create the maintenance branch
 
 ```bash
-git checkout -b release/v0.1
-git push origin release/v0.1
+git checkout -b release/0.9-preview
+git push origin release/0.9-preview
 ```
 
 After this point:
 
-- `main` continues toward `v0.2+`
-- `release/v0.1` receives only patch-safe fixes
+- `main` continues toward `1.0+`
+- `release/0.9-preview` receives only patch-safe fixes
 
 ## Patch release workflow
 
-When a `v0.1` bug is reported:
+When a shipped `0.9.x` preview bug is reported:
 
 ### 1. Start from the maintenance branch
 
 ```bash
-git checkout release/v0.1
+git checkout release/0.9-preview
 git pull --ff-only
-git checkout -b hotfix/v0.1.1-fix-<short-name>
+git checkout -b hotfix/0.9.1-preview-fix-<short-name>
 ```
 
 ### 2. Make the smallest safe fix
@@ -86,16 +86,16 @@ Avoid bundling:
 ### 3. Merge back into the maintenance branch
 
 ```bash
-git checkout release/v0.1
-git merge --no-ff hotfix/v0.1.1-fix-<short-name>
-git push origin release/v0.1
+git checkout release/0.9-preview
+git merge --no-ff hotfix/0.9.1-preview-fix-<short-name>
+git push origin release/0.9-preview
 ```
 
 ### 4. Tag the patch release
 
 ```bash
-git tag v0.1.1
-git push origin v0.1.1
+git tag 0.9.1-preview
+git push origin 0.9.1-preview
 ```
 
 ## Forward-port to `main`
@@ -123,23 +123,23 @@ The `-x` flag records the source commit in the message so later audits are easy.
 
 Sometimes a bug is discovered and fixed on `main` first.
 
-Only backport that fix to `release/v0.1` if all of the following are true:
+Only backport that fix to `release/0.9-preview` if all of the following are true:
 
-- the bug affects shipped `v0.1` users
+- the bug affects shipped `0.9.x` preview users
 - the fix does not depend on unreleased architecture
 - the fix can land without bringing in risky behavior changes
 
 If those conditions hold, use:
 
 ```bash
-git checkout release/v0.1
+git checkout release/0.9-preview
 git pull --ff-only
 git cherry-pick -x <main-fix-commit-sha>
 ```
 
 If the `main` fix depends on broader unreleased work, do not force it into the
 release branch. Instead, implement a smaller release-safe fix directly on
-`release/v0.1`.
+`release/0.9-preview`.
 
 ## Decision rule for every bug
 
@@ -150,11 +150,11 @@ Ask two questions:
 
 Use this matrix:
 
-- **Yes / Yes** — fix `release/v0.1` first, then forward-port to `main`
+- **Yes / Yes** — fix `release/0.9-preview` first, then forward-port to `main`
 - **No / n/a** — fix only `main`
-- **Yes / No** — create a smaller release-safe fix on `release/v0.1`, keep the broader solution on `main`
+- **Yes / No** — create a smaller release-safe fix on `release/0.9-preview`, keep the broader solution on `main`
 
-## What is allowed on `release/v0.1`
+## What is allowed on `release/0.9-preview`
 
 Allowed:
 
@@ -171,27 +171,28 @@ Not allowed unless there is a release-blocking reason:
 - sandbox/runtime architecture work
 - container-orchestration or multi-IM expansion work
 
-For OpenHive `v0.1`, this means issues in the active runtime and sandbox tracks
-stay on `main` unless they directly block a `v0.1.x` patch.
+For OpenHive's current preview line, this means issues in the active runtime
+and sandbox tracks stay on `main` unless they directly block a `0.9.x`
+preview patch.
 
 ## PR and issue hygiene
 
 For every patch fix:
 
-- note whether it targets `v0.1.x`, `main`, or both
+- note whether it targets the `0.9.x` preview line, `main`, or both
 - link the bug report or issue
 - state whether the change still needs a forward-port or backport
 - include the regression test when practical
 
 Useful conventions:
 
-- PR title: `hotfix(v0.1): fix dashboard login redirect`
-- Branch: `hotfix/v0.1.1-fix-login-redirect`
-- Follow-up PR: `forward-port: login redirect fix from release/v0.1`
+- PR title: `hotfix: fix preview dashboard login redirect`
+- Branch: `hotfix/0.9.1-preview-fix-login-redirect`
+- Follow-up PR: `forward-port: login redirect fix from release/0.9-preview`
 
 ## Release checklist for patch versions
 
-Before tagging `v0.1.x`:
+Before tagging a `0.9.x` preview patch:
 
 - relevant regression tests pass
 - `cd web && npm test` passes if the fix touches dashboard code
@@ -203,7 +204,7 @@ Before tagging `v0.1.x`:
 
 Avoid these:
 
-- merging `main` into `release/v0.1`
+- merging `main` into `release/0.9-preview`
 - letting hotfix branches accumulate unrelated cleanup
 - delaying the forward-port until the context is forgotten
 - backporting a large `main` refactor just to get one small fix
@@ -212,18 +213,18 @@ Avoid these:
 
 ```bash
 # release branch hotfix
-git checkout release/v0.1
+git checkout release/0.9-preview
 git pull --ff-only
-git checkout -b hotfix/v0.1.2-fix-build-docs
+git checkout -b hotfix/0.9.2-preview-fix-build-docs
 
 # edit, test, commit
-git commit -m "Fix v0.1 docs and dashboard build workflow"
+git commit -m "Fix preview docs and dashboard build workflow"
 
-git checkout release/v0.1
-git merge --no-ff hotfix/v0.1.2-fix-build-docs
-git tag v0.1.2
-git push origin release/v0.1
-git push origin v0.1.2
+git checkout release/0.9-preview
+git merge --no-ff hotfix/0.9.2-preview-fix-build-docs
+git tag 0.9.2-preview
+git push origin release/0.9-preview
+git push origin 0.9.2-preview
 
 # forward-port to main
 git checkout main

@@ -23,7 +23,11 @@ platform direction is broader, including:
 - **Research And Monitoring Workflows** — recurring analysis, alerts, and reports
 - **Agent Fleets For Customer And Operations** — many related agents under one control plane
 
-The current `v0.1` target is a **self-hosted platform preview**: one repo, one database, one dashboard, and a source-based local setup that gets you from clone to login to your first project without extra infrastructure. Feishu is the current baseline messaging integration, not the product's defining scope.
+The current `0.9.x External Preview` target is a **self-hosted platform
+preview**: one repo, one database, one dashboard, and a source-based local
+setup that gets you from clone to login to your first project without extra
+infrastructure. Feishu is the current baseline messaging integration, not the
+product's defining scope.
 
 ---
 
@@ -115,14 +119,14 @@ Hive (platform gateway)
 
 ---
 
-## v0.1 Preview Scope
+## Preview Scope
 
 - **Supported path** — local source-based setup (`docker compose` for PostgreSQL, `uv` for backend, `npm` for dashboard)
 - **Core operator workflow** — log in to the Dashboard, create a project, inspect sessions/runs/traces, manage channels and Scouts
 - **Optional integration** — Feishu bot messaging and channel wiring when app credentials are provided
 - **Explicitly deferred** — sandbox control plane, provider-neutral runtime backends, multi-IM expansion, and v2 container orchestration work
 
-See **[`docs/v0.1-release-checklist.md`](docs/v0.1-release-checklist.md)** for the release gate and the intentionally deferred backlog.
+See **[`docs/preview-release-checklist.md`](docs/preview-release-checklist.md)** for the release gate and the intentionally deferred backlog.
 
 ---
 

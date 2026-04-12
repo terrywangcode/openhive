@@ -1,7 +1,7 @@
 # OpenHive Hotfix SOP
 
 This SOP covers the common case where you are already developing on a feature
-branch and a shipped `v0.1.x` bug must be fixed immediately.
+branch and a shipped `0.9.x` preview bug must be fixed immediately.
 
 Use this together with:
 
@@ -17,12 +17,12 @@ git branch --show-current
 # feat/some-feature
 ```
 
-Then a bug is reported in the shipped `v0.1.x` release.
+Then a bug is reported in the shipped `0.9.x` preview release.
 
 The rule is:
 
 - do not fix it on your in-progress feature branch
-- do not merge `release/v0.1` back into `main`
+- do not merge `release/0.9-preview` back into `main`
 - fix it on the release line first
 - forward-port the fix back to `main`
 
@@ -46,21 +46,21 @@ Do not clean up or move your current work unless you actually need to.
 git fetch origin
 ```
 
-### 3. Create a dedicated hotfix worktree from `origin/release/v0.1`
+### 3. Create a dedicated hotfix worktree from `origin/release/0.9-preview`
 
 ```bash
-git worktree add ../openhive-hotfix-v0.1.1 -b hotfix/v0.1.1-login-timeout origin/release/v0.1
+git worktree add ../openhive-hotfix-0.9.1-preview -b hotfix/0.9.1-preview-login-timeout origin/release/0.9-preview
 ```
 
 Adjust both of these for the real fix:
 
-- directory name: `../openhive-hotfix-v0.1.1`
-- branch name: `hotfix/v0.1.1-login-timeout`
+- directory name: `../openhive-hotfix-0.9.1-preview`
+- branch name: `hotfix/0.9.1-preview-login-timeout`
 
 ### 4. Move into the hotfix worktree
 
 ```bash
-cd ../openhive-hotfix-v0.1.1
+cd ../openhive-hotfix-0.9.1-preview
 git status
 git branch --show-current
 ```
@@ -68,7 +68,7 @@ git branch --show-current
 Expected branch:
 
 ```bash
-hotfix/v0.1.1-login-timeout
+hotfix/0.9.1-preview-login-timeout
 ```
 
 ### 5. Reproduce the bug and make the smallest safe fix
@@ -101,26 +101,26 @@ Use the smallest validation set that matches the changed area.
 
 ```bash
 git add .
-git commit -m "hotfix: fix v0.1 login timeout"
+git commit -m "hotfix: fix preview login timeout"
 ```
 
 ### 7. Push the hotfix branch
 
 ```bash
-git push -u origin hotfix/v0.1.1-login-timeout
+git push -u origin hotfix/0.9.1-preview-login-timeout
 ```
 
-### 8. Open a PR to `release/v0.1`
+### 8. Open a PR to `release/0.9-preview`
 
 Use:
 
-- source branch: `hotfix/v0.1.1-login-timeout`
-- target branch: `release/v0.1`
+- source branch: `hotfix/0.9.1-preview-login-timeout`
+- target branch: `release/0.9-preview`
 
 Suggested PR title:
 
 ```text
-hotfix: fix v0.1 login timeout
+hotfix: fix preview login timeout
 ```
 
 In the PR notes, make it obvious that the fix still needs a forward-port to
@@ -131,13 +131,13 @@ In the PR notes, make it obvious that the fix still needs a forward-port to
 Once the PR is merged:
 
 ```bash
-git checkout release/v0.1
-git pull origin release/v0.1
-git tag -a v0.1.1 -m "Release v0.1.1"
-git push origin v0.1.1
+git checkout release/0.9-preview
+git pull origin release/0.9-preview
+git tag -a 0.9.1-preview -m "Release 0.9.1-preview"
+git push origin 0.9.1-preview
 ```
 
-Then publish the GitHub release for `v0.1.1`.
+Then publish the GitHub release for `0.9.1-preview`.
 
 ### 10. Forward-port the fix to `main`
 
@@ -170,14 +170,14 @@ git push origin main
 If you want a normal review flow instead:
 
 ```bash
-git checkout -b fix/forward-port-v0.1.1-login-timeout
-git push -u origin fix/forward-port-v0.1.1-login-timeout
+git checkout -b fix/forward-port-0.9.1-preview-login-timeout
+git push -u origin fix/forward-port-0.9.1-preview-login-timeout
 ```
 
 Suggested PR title:
 
 ```text
-fix: forward-port v0.1.1 login timeout hotfix
+fix: forward-port 0.9.1-preview login timeout hotfix
 ```
 
 ### 12. Return to your original development branch
@@ -200,22 +200,22 @@ If your current branch has uncommitted work, stash it first:
 
 ```bash
 git status
-git stash push -u -m "wip before v0.1 hotfix"
+git stash push -u -m "wip before preview hotfix"
 ```
 
 Then run:
 
 ```bash
 git fetch origin
-git checkout -b hotfix/v0.1.1-login-timeout origin/release/v0.1
+git checkout -b hotfix/0.9.1-preview-login-timeout origin/release/0.9-preview
 ```
 
 Fix, test, commit, and push:
 
 ```bash
 git add .
-git commit -m "hotfix: fix v0.1 login timeout"
-git push -u origin hotfix/v0.1.1-login-timeout
+git commit -m "hotfix: fix preview login timeout"
+git push -u origin hotfix/0.9.1-preview-login-timeout
 ```
 
 After the release work is done, return to your original branch:
@@ -257,18 +257,18 @@ way that matches current `main` architecture.
 ```bash
 # 1) cut hotfix from release line
 git fetch origin
-git checkout -b hotfix/v0.1.1-xxx origin/release/v0.1
+git checkout -b hotfix/0.9.1-preview-xxx origin/release/0.9-preview
 
 # 2) fix, validate, commit, push
 git add .
-git commit -m "hotfix: fix v0.1 xxx"
-git push -u origin hotfix/v0.1.1-xxx
+git commit -m "hotfix: fix preview xxx"
+git push -u origin hotfix/0.9.1-preview-xxx
 
 # 3) after merge, tag the patch release
-git checkout release/v0.1
-git pull origin release/v0.1
-git tag -a v0.1.1 -m "Release v0.1.1"
-git push origin v0.1.1
+git checkout release/0.9-preview
+git pull origin release/0.9-preview
+git tag -a 0.9.1-preview -m "Release 0.9.1-preview"
+git push origin 0.9.1-preview
 
 # 4) forward-port the fix to main
 git checkout main

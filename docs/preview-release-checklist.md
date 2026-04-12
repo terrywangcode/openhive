@@ -1,10 +1,12 @@
-# OpenHive v0.1 Release Checklist
+# OpenHive Preview Release Checklist
 
-This document defines the intended `v0.1` release shape for OpenHive.
+This document defines the intended `0.9.0-preview` release shape for OpenHive.
 
 ## Release positioning
 
-`v0.1` is a **public OSS platform preview** for a **self-hosted** OpenHive deployment. Feishu is the current baseline messaging integration, not the public product positioning.
+`0.9.0-preview` is a **public OSS platform preview** for a **self-hosted**
+OpenHive deployment. Feishu is the current baseline messaging integration, not
+the public product positioning.
 
 The release goal is:
 
@@ -14,7 +16,7 @@ The release goal is:
 - log in with the bootstrapped admin account
 - create and inspect a project without extra infrastructure
 
-## In scope for v0.1
+## In scope for preview
 
 - FastAPI backend with the current `HiveAgent` runtime
 - dashboard login with username/password session cookies
@@ -23,9 +25,10 @@ The release goal is:
 - optional Feishu channel/scout setup after the core dashboard flow works
 - backup script, health check, and source-based local setup docs
 
-## Explicitly out of scope for v0.1
+## Explicitly out of scope for preview
 
-These remain valid backlog items, but they are not release blockers for `v0.1`:
+These remain valid backlog items, but they are not release blockers for
+`0.9.0-preview`:
 
 - sandbox runtime and execution architecture: `#100-104`, `#115-126`
 - prompt/memory/runtime-policy expansion: `#70`, `#72-79`, `#82`, `#85`, `#96-99`
@@ -34,7 +37,7 @@ These remain valid backlog items, but they are not release blockers for `v0.1`:
 
 ## Release gates
 
-Before cutting `v0.1`, verify all of the following:
+Before cutting `0.9.0-preview`, verify all of the following:
 
 - `make test`
 - `cd web && npm test`

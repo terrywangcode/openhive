@@ -2,7 +2,7 @@
 
 This package contains the Next.js dashboard for OpenHive.
 
-## What it covers in v0.1
+## What it covers in preview
 
 - username/password dashboard login
 - project list and project creation

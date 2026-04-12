@@ -15,7 +15,7 @@ Do not develop directly on `main`.
 Use these rules instead:
 
 - `main` stays as the integration branch for the next release
-- `release/v0.1` is only for shipped `v0.1.x` maintenance
+- `release/0.9-preview` is only for shipped `0.9.x` preview maintenance
 - everyday work happens on short-lived topic branches
 
 ### Branch source
@@ -29,9 +29,9 @@ Start from `main` when the work is:
 - tests
 - engineering or CI work
 
-Start from `release/v0.1` when the work is:
+Start from `release/0.9-preview` when the work is:
 
-- a shipped `v0.1.x` bug fix
+- a shipped `0.9.x` preview bug fix
 - a patch-only doc/build fix for released users
 
 ### Branch naming
@@ -62,11 +62,11 @@ From `main`:
 - `chore/openapi-ts-generation`
 - `docs/feishu-setup`
 
-From `release/v0.1`:
+From `release/0.9-preview`:
 
-- `hotfix/v0.1.1-playwright-config`
-- `hotfix/v0.1.1-login-timeout`
-- `hotfix/v0.1.2-project-create`
+- `hotfix/0.9.1-preview-playwright-config`
+- `hotfix/0.9.1-preview-login-timeout`
+- `hotfix/0.9.2-preview-project-create`
 
 ## PR titles
 
@@ -90,14 +90,14 @@ Recommended PR title types:
 
 - `feat: add prompt review comparison page`
 - `fix: handle empty project usage response`
-- `hotfix: fix v0.1 Playwright webServer config`
+- `hotfix: fix preview Playwright webServer config`
 - `chore: add OpenAPI-based TypeScript generation`
 - `docs: add release maintenance workflow`
 
 For release-branch PRs, make the scope obvious:
 
-- `hotfix: fix v0.1 dashboard login flow`
-- `hotfix: fix v0.1 Ruff and Playwright CI failures`
+- `hotfix: fix preview dashboard login flow`
+- `hotfix: fix preview Ruff and Playwright CI failures`
 
 ## PR description checklist
 
@@ -117,7 +117,7 @@ Why the change is needed.
 - ...
 
 ## Notes
-- release/v0.1 only
+- release/0.9-preview only
 - needs-forward-port
 ```
 
@@ -155,7 +155,7 @@ Good split example:
 
 Good single-commit example:
 
-- `hotfix: fix v0.1 CI lint and Playwright config`
+- `hotfix: fix preview CI lint and Playwright config`
 
 Avoid mixing unrelated cleanup into the same branch or commit.
 
