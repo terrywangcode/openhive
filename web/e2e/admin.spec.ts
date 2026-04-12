@@ -107,7 +107,7 @@ test.describe("Admin page", () => {
     await auditLink.click();
 
     await expect(page).toHaveURL(/\/audit\?scope=platform&agent=queen%3A__platform__/);
-    await expect(page.getByRole("button", { name: "Platform events" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("tab", { name: "Platform events" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByText(/platform-level Queen events and remediation history/i)).toBeVisible({
       timeout: 10000,
     });
