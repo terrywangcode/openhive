@@ -15,30 +15,51 @@ Use it together with:
 
 - `Dashboard UI/UX Refactor`
   - `https://github.com/TerryWongCode/openhive/milestone/12`
+  - Status: completed for the original tracked issue set (`#219`-`#227`)
 
 ## Epic
 
 - `#219` Dashboard UI/UX Refactor: Unified Management Console System
   - `https://github.com/TerryWongCode/openhive/issues/219`
+  - Status: `CLOSED`
 
 ## Child Issues
 
 - `#220` Dashboard UI/UX Refactor: Tokens And Base Theme
   - `https://github.com/TerryWongCode/openhive/issues/220`
+  - Status: `CLOSED`
 - `#221` Dashboard UI/UX Refactor: Authenticated Shell And Navigation
   - `https://github.com/TerryWongCode/openhive/issues/221`
+  - Status: `CLOSED`
 - `#222` Dashboard UI/UX Refactor: Shared Dashboard UI Primitives
   - `https://github.com/TerryWongCode/openhive/issues/222`
+  - Status: `CLOSED`
 - `#223` Dashboard UI/UX Refactor: Shared Data Table And List System
   - `https://github.com/TerryWongCode/openhive/issues/223`
+  - Status: `CLOSED`
 - `#224` Dashboard UI/UX Refactor: Projects Page Migration
   - `https://github.com/TerryWongCode/openhive/issues/224`
+  - Status: `CLOSED`
 - `#225` Dashboard UI/UX Refactor: Project Workspace Migration
   - `https://github.com/TerryWongCode/openhive/issues/225`
+  - Status: `CLOSED`
 - `#226` Dashboard UI/UX Refactor: Usage And Audit Migration
   - `https://github.com/TerryWongCode/openhive/issues/226`
+  - Status: `CLOSED`
 - `#227` Dashboard UI/UX Refactor: Settings And Admin Normalization
   - `https://github.com/TerryWongCode/openhive/issues/227`
+  - Status: `CLOSED`
+
+## Current State
+
+The original dashboard UI/UX refactor tracking set has already been completed
+and closed on GitHub.
+
+Use this tracker now as:
+
+- a historical record of the completed refactor program
+- a reference point for future dashboard follow-up work
+- a place to add new dashboard issues only if a new rollout phase starts
 
 ## Usage Guidance
 
