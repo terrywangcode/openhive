@@ -80,6 +80,7 @@ class Project(Base):
     id = Column(String(64), primary_key=True)
     name = Column(String(128), nullable=False)
     status = Column(String(20), nullable=False, default="active")
+    # Canonical project owner field: platform username, not a Feishu user ID.
     pm_user_id = Column(String(128), nullable=True)
     config_path = Column(Text, nullable=False)
     created_at = Column(DateTime, server_default=func.now())

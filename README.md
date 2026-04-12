@@ -423,6 +423,9 @@ schedules:
     prompt: "Check pipeline results."
 ```
 
+`pm_user_id` is the PM's platform username. The Feishu account used for Keeper
+pairing is stored separately in `project_pm_bindings.feishu_user_id`.
+
 ---
 
 ## Make Targets

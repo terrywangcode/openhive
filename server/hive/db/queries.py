@@ -102,14 +102,17 @@ def estimate_usage_cost_usd(
 async def get_project_by_pm_user(session: AsyncSession, user_id: str) -> Project | None:
     """Return the active project bound to a PM.
 
-    Checks two paths:
-    1. Direct match: ``Project.pm_user_id == user_id`` (projects created via Feishu
-       where pm_user_id stores the Feishu user ID directly).
-    2. Indirect match via ``platform_authorized_users``: look up the platform user
-       whose ``feishu_user_id`` matches, then find their project by username
-       (projects created via the web Dashboard where pm_user_id is the username).
+    Canonical meaning:
+    - ``Project.pm_user_id`` stores the PM's platform username.
+
+    Compatibility path:
+    1. Direct match: ``Project.pm_user_id == user_id`` keeps older Feishu-created
+       rows working when they still store the Feishu user ID directly.
+    2. Indirect match via ``platform_authorized_users`` is the current path:
+       resolve ``feishu_user_id -> username`` and then look up the project by
+       ``Project.pm_user_id == username``.
     """
-    # Direct match (legacy Feishu-created projects)
+    # Direct match for legacy rows that still store a Feishu user ID in pm_user_id.
     stmt = select(Project).where(
         Project.pm_user_id == user_id,
         Project.status == "active",
@@ -119,7 +122,7 @@ async def get_project_by_pm_user(session: AsyncSession, user_id: str) -> Project
     if project:
         return project
 
-    # Indirect match via platform user's feishu_user_id → username → project
+    # Current canonical path: Feishu user_id -> platform username -> project owner row.
     user_result = await session.execute(
         select(PlatformAuthorizedUser.username).where(PlatformAuthorizedUser.feishu_user_id == user_id)
     )
@@ -164,7 +167,11 @@ async def get_project_pm_binding(
     session: AsyncSession,
     project_id: str,
 ) -> tuple[Project | None, ProjectPmBinding | None]:
-    """Return the project row and its project-scoped PM binding, if any."""
+    """Return the project row and its project-scoped PM binding, if any.
+
+    ``projects.pm_user_id`` is the owner's platform username. The matching
+    Feishu account, once paired, lives in ``project_pm_bindings.feishu_user_id``.
+    """
     stmt = select(Project).where(Project.id == project_id, Project.status == "active")
     result = await session.execute(stmt)
     project = result.scalars().first()

@@ -42,7 +42,7 @@ async def create_project(
     Args:
         project_name: Human-readable project name (used to generate project_id).
         keywords: Primary keywords for content filtering.
-        pm_user_id: Feishu user ID of the PM who owns the project.
+        pm_user_id: Platform username of the PM who owns the project.
         session: Active async DB session.
         workspace: Root directory for project files (e.g. ``projects/``).
         template_name: Optional template key (e.g. ``"sentiment-monitoring"``).
@@ -94,6 +94,8 @@ async def create_project(
             "name": project_name,
             "status": "active",
         },
+        # Canonical owner field: platform username. Feishu identity is resolved
+        # separately through project_pm_bindings during Keeper pairing.
         "pm_user_id": pm_user_id,
         "keeper_identity": {"name": "Keeper", "vibe": "professional, concise, data-driven"},
         "llm": build_default_project_ai_settings().model_dump(exclude_none=True),

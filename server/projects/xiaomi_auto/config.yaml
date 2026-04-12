@@ -3,7 +3,7 @@ project:
   name: 小米汽车舆情监测
   status: active
 
-pm_feishu_user_id: "ou_placeholder"
+pm_user_id: "pm_placeholder"
 
 keeper_identity:
   name: 小蜂
