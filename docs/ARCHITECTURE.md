@@ -48,8 +48,8 @@ contracts defined in `packages/shared/`.
 
 ### Backend
 
-- `server/hive/agent/` — unified runtime, provider abstraction, prompt assembly,
-  memory, and tools
+- `server/hive/agent/` — unified runtime, provider abstraction, managed
+  conversation-model settings, prompt assembly, memory, and tools
 - `server/hive/gateway/` — long-running control plane, routing, auth, webhook
   handling, schedulers, and dashboard API
 - `server/hive/pool/` — agent lifecycle implementations behind `AgentPool`
@@ -90,6 +90,18 @@ contracts defined in `packages/shared/`.
   through scoped application services.
 - When backend API models change, the generated artifacts in `packages/shared/`
   must be regenerated in the same change.
+
+## Model Configuration Rules
+
+- `MODEL_REGISTRY` is capability metadata for provider routing and context
+  limits. It is not a live pricing table.
+- `LLMConfig.provider` can force explicit provider selection; when set, routing
+  does not depend on model autodetection alone.
+- Managed AI settings under `server/hive/agent/ai_settings.py` govern agent
+  conversation models for Keeper, Scout, and Queen.
+- Task or skill models remain separate from agent conversation settings. Keep
+  those choices in skill config or `business_config`, not in the managed agent
+  settings hierarchy.
 
 ## Architecture Review Checklist
 

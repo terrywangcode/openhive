@@ -14,6 +14,7 @@ openhive/
 │   │   ├── agent/                # Unified agent runtime
 │   │   │   ├── runtime.py        # HiveAgent — single agent loop
 │   │   │   ├── config.py         # AgentConfig + factory functions
+│   │   │   ├── ai_settings.py    # Managed agent conversation-model resolution
 │   │   │   ├── memory.py         # Layered memory with LLM compaction
 │   │   │   ├── context.py        # Context window manager
 │   │   │   ├── llm.py            # LLMClient

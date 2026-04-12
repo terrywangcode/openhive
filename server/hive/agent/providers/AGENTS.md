@@ -10,10 +10,13 @@ Multi-LLM provider adapter layer. Two provider classes cover 95% of models.
 - `__init__.py` — PROVIDER_REGISTRY + MODEL_REGISTRY + create_provider() factory
 
 ## Design Docs
-See `internal-docs/agent-loop-design.md` Chapter 2.
+See `internal-docs/agent-loop-design.md` Chapter 2 for provider abstractions and
+`internal-docs/llm-configuration-management.md` for managed AI-settings
+resolution.
 
 ## Red Lines
 - All providers MUST return the unified `LLMResponse` format. Never handle provider differences at call sites.
-- `MODEL_REGISTRY` is static config. Adding a model = adding one dict entry, no code changes.
-- Providers never hold API keys. Keys come from `create_provider(model, credential_proxy)`.
+- `MODEL_REGISTRY` is static capability metadata. It carries provider/context/base_url hints, not live pricing.
+- `create_provider()` must accept either a model string or an `LLMConfig`; explicit `LLMConfig.provider` wins over registry autodetection.
+- Providers never hold API keys. Keys come from the runtime/factory layer rather than being hardcoded in provider instances.
 - `count_tokens()` is an estimate. Use ~3 chars/token for mixed CJK/English text.
