@@ -148,6 +148,10 @@ Primary issues in `TerryWongCode/openhive-marketplace`:
 - `#3` - Trust and review metadata publication
 - `#5` - Install reference publication on extension detail pages
 
+Bootstrap reference:
+
+- `docs/community-marketplace-bootstrap.md`
+
 Execution focus:
 
 - make the local Extension Hub consume the separate marketplace project

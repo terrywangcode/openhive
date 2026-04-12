@@ -118,6 +118,26 @@ Possible sources:
 The local marketplace should never assume that the public community service is
 the only source of extensions.
 
+## Current Bootstrap Decision
+
+For the current preview track, the separate community marketplace should be
+bootstrapped as its own repository:
+
+- `TerryWongCode/openhive-marketplace`
+
+That repository is the planned home for:
+
+- the public community catalog contract
+- public listing and publisher metadata
+- trust and review publication
+- install-reference publication
+
+The main `openhive` repository remains responsible for the local Extension Hub,
+source sync/import, install/enable flows, and assignment policy.
+
+See `docs/community-marketplace-bootstrap.md` for the explicit bootstrap plan
+and the first contract slice expected by the local sync implementation.
+
 ## Product Model
 
 ### What Users See In The Dashboard
@@ -325,13 +345,13 @@ The marketplace architecture should evolve toward:
 - `openhive-extension-sdk` - manifest and packaging SDK
 - `openhive-official-extensions` - official extension collection
 
-This can be implemented as:
+Current bootstrap choice:
 
-- separate repositories
-- or a mono-organization with clearly separated subprojects
+- separate repositories with a documented contract boundary
 
-The main point is to keep the runtime product and the public marketplace from
-becoming one tightly coupled codebase.
+Future organization layout may still group these under one owner or org, but
+the runtime product and the public marketplace should remain separate projects
+with separate release cadence and issue tracking.
 
 ## Base-To-Preview Recommendation
 
@@ -341,6 +361,7 @@ For the current `0.x` phase:
 - define the external catalog contract early
 - keep the first community marketplace implementation minimal
 - do not block local install flows on a polished public marketplace product
+- keep the `openhive-marketplace` bootstrap small and contract-first
 
 This lets OpenHive ship a strong preview while keeping the long-term ecosystem
 path open.
@@ -349,6 +370,7 @@ path open.
 
 - `docs/EXTENSIONS.md`
 - `docs/MARKETPLACE-API.md`
+- `docs/community-marketplace-bootstrap.md`
 - `docs/IMPLEMENTATION-BACKLOG.md`
 - `docs/ISSUE-DRAFTS.md`
 - `docs/ROADMAP.md`

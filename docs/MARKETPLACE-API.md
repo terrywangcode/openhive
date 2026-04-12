@@ -14,6 +14,7 @@ codebase or one deployment.
 ## Related Docs
 
 - `docs/MARKETPLACE.md`
+- `docs/community-marketplace-bootstrap.md`
 - `docs/EXTENSIONS.md`
 - `docs/ROADMAP.md`
 - `docs/VERSIONING.md`
@@ -294,6 +295,9 @@ class SyncMarketplaceSourceResponse(BaseModel):
 The community marketplace should expose a stable catalog contract that local
 instances can consume.
 
+For the preview bootstrap decision and repo split, see
+`docs/community-marketplace-bootstrap.md`.
+
 Recommended path prefix:
 
 - `/api/catalog/*`
@@ -329,6 +333,14 @@ class CommunityCatalogExtensionRecord(BaseModel):
     homepage_url: str | None = None
 ```
 
+Bootstrap note:
+
+- this listing contract is the first required contract for
+  `openhive-marketplace`
+- the current local sync client already consumes this record shape from
+  `server/hive/extensions/sync.py`
+- `install_ref` should point to a fetchable manifest path or URL
+
 ### 4.2 Get Extension Version Detail
 
 `GET /api/catalog/extensions/{extension_id}/versions/{version}`
@@ -357,6 +369,12 @@ Supported patterns may include:
 
 The community contract only needs a stable install reference field that the
 local marketplace knows how to resolve.
+
+For the first bootstrap slice, `install_ref` should resolve directly to one of:
+
+- `extension.json`
+- `extension.yaml`
+- `extension.yml`
 
 ## 5. Review And Trust State Model
 
@@ -463,6 +481,7 @@ For `0.9.0-preview`, the minimum useful slice is:
 - one community catalog contract implementation, even if minimal
 - dashboard Extension Hub wired to local API
 - install/enable/assign path working
+- explicit repo ownership split between `openhive` and `openhive-marketplace`
 
 Do not block preview on:
 
