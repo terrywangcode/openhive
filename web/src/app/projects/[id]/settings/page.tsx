@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
+import { Surface } from "@/components/ui/surface";
 import { ApiError, channelsApi, projectsApi, scoutsApi } from "@/lib/api";
 import type { ChannelInfo, CreateScoutRequest, ScoutInfo, UpdateScoutRequest } from "@/types/api";
 
@@ -11,21 +13,29 @@ export default function ProjectSettingsPage() {
   const params = useParams();
   const projectId = params.id as string;
 
-  const { data: channels, isPending } = useQuery({
+  const { data: channels, isPending: channelsPending, error: channelsError } = useQuery({
     queryKey: ["project-channels", projectId],
     queryFn: () => channelsApi.list(projectId),
   });
 
-  const { data: project } = useQuery({
+  const { data: project, isPending: projectPending, error: projectError } = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => projectsApi.get(projectId),
     enabled: !!channels,
   });
 
-  if (isPending) {
+  if (channelsPending || projectPending) {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8">
-        <div className="text-gray-500 text-sm">Loading…</div>
+      <div className="flex min-h-64 items-center justify-center">
+        <div className="text-[var(--text-secondary)]">Loading settings...</div>
+      </div>
+    );
+  }
+
+  if (channelsError || projectError || !project) {
+    return (
+      <div className="flex min-h-64 items-center justify-center">
+        <div className="text-[var(--danger-primary)]">Failed to load project settings.</div>
       </div>
     );
   }
@@ -33,12 +43,16 @@ export default function ProjectSettingsPage() {
   const scouts = project?.scouts ?? [];
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8 space-y-8">
+    <ProjectWorkspaceShell
+      project={project}
+      title={project.project_name}
+      subtitle="Configure Feishu channels, Keeper handoff, and Scout bindings from one shared project settings workspace."
+    >
       <div>
-        <Link href={`/projects/${projectId}`} className="text-sm text-gray-500 hover:text-gray-700">
-          ← Back to Project
-        </Link>
-        <h1 className="text-2xl font-bold text-gray-900 mt-2">Project Settings</h1>
+        <h2 className="text-lg font-semibold text-[var(--text-primary)]">Project Settings</h2>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          Keep Feishu setup, Keeper handoff, and Scout bindings aligned with the shared workspace controls.
+        </p>
       </div>
 
       <ProjectSetupStatus
@@ -47,9 +61,11 @@ export default function ProjectSettingsPage() {
         scouts={scouts}
       />
 
-      <ChannelsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />
-      <ScoutsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />
-    </div>
+      <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
+        <ChannelsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />
+        <ScoutsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />
+      </div>
+    </ProjectWorkspaceShell>
   );
 }
 
@@ -69,17 +85,17 @@ function ProjectSetupStatus({
     : `/projects/${projectId}`;
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-slate-50 p-6">
+    <Surface tone="tint" className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-base font-semibold text-gray-900">Setup progress</h2>
-          <p className="mt-1 text-sm text-gray-600">
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Setup progress</h2>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
             Finish channel setup here, then return to the project page to pair with Keeper.
           </p>
         </div>
         <Link
           href={nextStepHref}
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-800"
+          className="inline-flex items-center rounded-[0.95rem] bg-[var(--text-primary)] px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
         >
           {hasKeeperChannel ? "Return to Keeper Pairing" : "Return to Project Overview"}
         </Link>
@@ -117,11 +133,11 @@ function ProjectSetupStatus({
         />
       </div>
 
-      <p className="mt-4 text-xs text-gray-500">
+      <p className="text-xs text-[var(--text-secondary)]">
         Scouts are optional. The critical handoff after Settings is pairing your PM account with the
         project-specific Keeper bot.
       </p>
-    </section>
+    </Surface>
   );
 }
 
@@ -184,30 +200,30 @@ function ChannelsSection({
   }
 
   return (
-    <section className="bg-white border border-gray-200 rounded-lg p-6">
-      <div className="flex items-center justify-between mb-1">
-        <h2 className="text-base font-semibold text-gray-900">Feishu Channels</h2>
-        <span className="text-xs text-gray-400">{channels.length} configured</span>
+    <Surface className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold text-[var(--text-primary)]">Feishu Channels</h2>
+        <span className="text-xs text-[var(--text-tertiary)]">{channels.length} configured</span>
       </div>
-      <p className="text-sm text-gray-500 mb-3">
+      <p className="text-sm text-[var(--text-secondary)]">
         Each channel is a Feishu App (app_id + app_secret).
         Designate one as the <strong>Keeper channel</strong> — the PM adds that bot as a contact and sends private messages to talk to Keeper.
         Other channels are Scout-only and only handle group messages.
       </p>
-      <p className="text-xs text-gray-500 mb-3">
+      <p className="text-xs text-[var(--text-secondary)]">
         These are project-level bots. They are separate from the platform GatewayBot used for
         invite-code admission and onboarding guidance.
       </p>
 
       {channels.length > 0 && !hasKeeper && (
-        <div className="mb-3 px-3 py-2 bg-amber-50 border border-amber-200 rounded text-sm text-amber-700">
+        <div className="rounded-[1rem] border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
           ⚠️ No Keeper channel configured. PM cannot message Keeper until one channel is designated.
           Click <strong>Set as Keeper</strong> on the channel you want the PM to use.
         </div>
       )}
 
       {channels.length > 0 && (
-        <div className="mb-4 divide-y border rounded-md">
+        <div className="divide-y rounded-[1rem] border border-[var(--border-subtle)]">
           {channels.map((ch) => (
             <ChannelRow
               key={ch.channel_id}
@@ -234,7 +250,7 @@ function ChannelsSection({
           + Add channel
         </button>
       )}
-    </section>
+    </Surface>
   );
 }
 
@@ -516,17 +532,17 @@ function ScoutsSection({
   const channelLabel = new Map(channels.map((ch) => [ch.channel_id, ch.label ?? ch.feishu_app_id]));
 
   return (
-    <section className="bg-white border border-gray-200 rounded-lg p-6">
-      <div className="flex items-center justify-between mb-1">
-        <h2 className="text-base font-semibold text-gray-900">Scouts</h2>
-        <span className="text-xs text-gray-400">{scouts.length} bound</span>
+    <Surface className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold text-[var(--text-primary)]">Scouts</h2>
+        <span className="text-xs text-[var(--text-tertiary)]">{scouts.length} bound</span>
       </div>
-      <p className="text-sm text-gray-500 mb-4">
+      <p className="text-sm text-[var(--text-secondary)]">
         Each Scout monitors one Feishu group. Select which channel (bot) the Scout uses.
       </p>
 
       {scouts.length > 0 && (
-        <div className="mb-4 divide-y border rounded-md">
+        <div className="divide-y rounded-[1rem] border border-[var(--border-subtle)]">
           {scouts.map((scout) => (
             <ScoutRow
               key={scout.agent_id}
@@ -555,7 +571,7 @@ function ScoutsSection({
           + Add Scout
         </button>
       )}
-    </section>
+    </Surface>
   );
 }
 

@@ -36,6 +36,11 @@ interface ChangeDiffProps {
 export function ChangeDiff({ change }: ChangeDiffProps) {
   const [expanded, setExpanded] = useState(false);
   const hasDiff = !!change.diff_content;
+  const triggeredByLabel = (
+    change.agent_id === "queen:__platform__"
+      ? "Queen"
+      : TRIGGERED_BY_LABELS[change.triggered_by]
+  );
   const queenRunHref = (
     change.agent_id === "queen:__platform__" && change.related_run_id
       ? `/admin?queenRun=${encodeURIComponent(change.related_run_id)}`
@@ -66,7 +71,7 @@ export function ChangeDiff({ change }: ChangeDiffProps) {
               </span>
             </div>
             <div className="text-xs text-gray-400 mt-0.5">
-              {TRIGGERED_BY_LABELS[change.triggered_by]} ·{" "}
+              {triggeredByLabel} ·{" "}
               {new Date(change.created_at).toLocaleString()}
               {change.project_id ? <> · project {change.project_id}</> : <> · platform scope</>}
               {change.agent_id && <> · {change.agent_id}</>}

@@ -1,10 +1,26 @@
 "use client";
 
-import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useParams } from "next/navigation";
+import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
+import { ActionLink } from "@/components/ui/action-link";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { EmptyState } from "@/components/ui/empty-state";
+import { SelectField } from "@/components/ui/select-field";
+import { Surface } from "@/components/ui/surface";
+import { TableToolbar } from "@/components/ui/table-toolbar";
 import { projectsApi } from "@/lib/api";
+import type { AgentRunListItem } from "@/types/api";
+
+const RUN_STATUS_OPTIONS = [
+  { value: "", label: "All statuses" },
+  { value: "completed", label: "Completed" },
+  { value: "failed", label: "Failed" },
+  { value: "running", label: "Running" },
+] as const;
 
 export default function ProjectRunsPage() {
   const params = useParams();
@@ -12,12 +28,12 @@ export default function ProjectRunsPage() {
   const [agentId, setAgentId] = useState("");
   const [status, setStatus] = useState("");
 
-  const { data: project, isPending: projectPending } = useQuery({
+  const { data: project, isPending: projectPending, error: projectError } = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => projectsApi.get(projectId),
   });
 
-  const { data: runs, isPending, error } = useQuery({
+  const { data: runs, isPending: runsPending, error: runsError } = useQuery({
     queryKey: ["project-runs", projectId, agentId, status],
     queryFn: () =>
       projectsApi.listRuns(projectId, {
@@ -27,143 +43,213 @@ export default function ProjectRunsPage() {
       }),
   });
 
-  if (projectPending || isPending) {
+  const runColumns = useMemo<DataTableColumn<AgentRunListItem>[]>(
+    () => [
+      {
+        key: "run",
+        header: "Run",
+        width: "w-[26%] min-w-[14rem]",
+        renderCell: (run) => (
+          <DataCellText
+            primary={run.run_id}
+            secondary={run.trace_id ? `trace ${run.trace_id}` : "No trace"}
+            primaryMono
+            secondaryMono
+            primaryTruncate
+            secondaryTruncate
+          />
+        ),
+      },
+      {
+        key: "agent",
+        header: "Agent",
+        width: "w-[18%] min-w-[11rem]",
+        renderCell: (run) => (
+          <DataCellText
+            primary={run.agent_id}
+            secondary={formatRole(run.role)}
+            primaryTruncate
+            secondaryTruncate
+            secondaryMono={false}
+          />
+        ),
+      },
+      {
+        key: "status",
+        header: "Status",
+        width: "w-[14%] min-w-[9rem]",
+        renderCell: (run) => <RunStatusChip status={run.status} />,
+      },
+      {
+        key: "source",
+        header: "Source",
+        width: "w-[16%] min-w-[10rem]",
+        renderCell: (run) => (
+          <DataCellText primary={formatInvocationSource(run.invocation_source)} secondary={run.sender_name ?? "Unknown sender"} />
+        ),
+      },
+      {
+        key: "tokens",
+        header: "Tokens",
+        width: "w-[16%] min-w-[10rem]",
+        renderCell: (run) => (
+          <DataCellText
+            primary={formatNumber(run.total_input_tokens + run.total_output_tokens)}
+            secondary={`${run.llm_calls} LLM / ${run.tool_calls} tool`}
+            align="right"
+          />
+        ),
+      },
+      {
+        key: "open",
+        header: "Open",
+        width: "w-[10%] min-w-[8rem]",
+        renderCell: (run) => <ActionLink href={`/projects/${projectId}/runs/${run.run_id}`}>Open run</ActionLink>,
+      },
+    ],
+    [projectId],
+  );
+
+  if (projectPending || runsPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-gray-500">Loading runs…</div>
+        <div className="text-[var(--text-secondary)]">Loading runs...</div>
       </div>
     );
   }
 
-  if (error || !project) {
+  if (projectError || runsError || !project) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-red-600">Failed to load runs.</div>
+        <div className="text-[var(--danger-primary)]">Failed to load runs.</div>
       </div>
     );
   }
 
-  const agentOptions = project.agents.map((agent) => ({
-    id: agent.agent_id,
-    label: `${agent.agent_type} · ${agent.agent_id}`,
-  }));
+  const agentOptions = [
+    { value: "", label: "All agents" },
+    ...project.agents.map((agent) => ({
+      value: agent.agent_id,
+      label: `${formatRole(agent.agent_type)} · ${agent.agent_id}`,
+    })),
+  ];
+  const totalRuns = runs?.length ?? 0;
+  const completedRuns = runs?.filter((run) => run.status === "completed").length ?? 0;
+  const runningRuns = runs?.filter((run) => run.status === "running").length ?? 0;
+  const totalTokens = runs?.reduce((sum, run) => sum + run.total_input_tokens + run.total_output_tokens, 0) ?? 0;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-      <div>
-        <Link
-          href={`/projects/${projectId}`}
-          className="mb-2 inline-block text-sm text-gray-500 hover:text-gray-700"
-        >
-          ← Project
-        </Link>
-        <h1 className="text-2xl font-bold text-gray-900">Runs</h1>
-        <p className="mt-1 text-sm text-gray-500">
-          Runtime executions for {project.project_name}, with prompt, tool, and trace visibility.
-        </p>
-      </div>
-
-      <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-        <div className="grid gap-3 md:grid-cols-2">
-          <label className="space-y-1">
-            <span className="text-xs font-medium uppercase tracking-wide text-gray-500">Agent</span>
-            <select
-              value={agentId}
-              onChange={(event) => setAgentId(event.target.value)}
-              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none ring-0 focus:border-gray-500"
-            >
-              <option value="">All agents</option>
-              {agentOptions.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="space-y-1">
-            <span className="text-xs font-medium uppercase tracking-wide text-gray-500">Status</span>
-            <select
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none ring-0 focus:border-gray-500"
-            >
-              <option value="">All statuses</option>
-              <option value="completed">Completed</option>
-              <option value="failed">Failed</option>
-              <option value="running">Running</option>
-            </select>
-          </label>
-        </div>
+    <ProjectWorkspaceShell
+      project={project}
+      title={project.project_name}
+      subtitle="Inspect agent execution history with one consistent run table, token roll-up, and direct links into trace details."
+    >
+      <section className="grid gap-4 md:grid-cols-4">
+        <MetricCard label="Runs" value={String(totalRuns)} helper="Current filtered window" />
+        <MetricCard label="Completed" value={String(completedRuns)} helper="Finished successfully" />
+        <MetricCard label="Running" value={String(runningRuns)} helper="Still in progress" />
+        <MetricCard label="Total tokens" value={formatNumber(totalTokens)} helper="Input plus output" />
       </section>
 
-      {!runs || runs.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-12 text-center">
-          <div className="text-4xl">🔎</div>
-          <p className="mt-3 font-medium text-gray-700">No runs found</p>
-          <p className="mt-1 text-sm text-gray-400">
-            Agent runs will appear here after Keeper or Scout activity.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {runs.map((run) => (
-            <Link
-              key={run.run_id}
-              href={`/projects/${projectId}/runs/${run.run_id}`}
-              className="block rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition-colors hover:border-gray-300 hover:bg-gray-50"
+      <Surface className="space-y-5">
+        <TableToolbar
+          leading={(
+            <div>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Run history</h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                Narrow by agent or status, then open a run to inspect prompt, tool, and trace details.
+              </p>
+            </div>
+          )}
+          trailing={(
+            <>
+              <Chip tone="neutral">{totalRuns} run{totalRuns === 1 ? "" : "s"}</Chip>
+              <Chip tone={runningRuns > 0 ? "warning" : "success"}>{runningRuns} running</Chip>
+            </>
+          )}
+        >
+          <SelectField
+            label="Agent"
+            value={agentId}
+            onChange={(event) => setAgentId(event.target.value)}
+            options={agentOptions}
+          />
+          <SelectField
+            label="Status"
+            value={status}
+            onChange={(event) => setStatus(event.target.value)}
+            options={RUN_STATUS_OPTIONS.map((option) => ({ ...option }))}
+          />
+          <div className="flex items-end">
+            <Button
+              variant="secondary"
+              disabled={agentId.length === 0 && status.length === 0}
+              onClick={() => {
+                setAgentId("");
+                setStatus("");
+              }}
             >
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <RunStatusBadge status={run.status} />
-                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-700">
-                      {run.role}
-                    </span>
-                    <span className="font-medium text-gray-900">{run.agent_id}</span>
-                  </div>
-                  <div className="text-sm text-gray-600">
-                    {run.invocation_source} · {run.sender_name ?? "Unknown sender"}
-                  </div>
-                  <div className="font-mono text-[11px] text-gray-400">
-                    run {run.run_id}
-                  </div>
-                </div>
+              Clear filters
+            </Button>
+          </div>
+        </TableToolbar>
 
-                <div className="min-w-52 space-y-2 text-right">
-                  <div className="text-sm font-medium text-gray-900">
-                    {run.total_input_tokens + run.total_output_tokens} total tokens
-                  </div>
-                  <div className="text-xs text-gray-500">
-                    {run.llm_calls} LLM call{run.llm_calls === 1 ? "" : "s"} · {run.tool_calls} tool call{run.tool_calls === 1 ? "" : "s"}
-                  </div>
-                  <div className="text-xs text-gray-500">
-                    Started {new Date(run.started_at).toLocaleString()}
-                  </div>
-                  {run.trace_id && (
-                    <div className="font-mono text-[11px] text-gray-400">
-                      trace {run.trace_id}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </Link>
-          ))}
-        </div>
-      )}
-    </div>
+        {!runs || runs.length === 0 ? (
+          <EmptyState
+            title="No runs found"
+            description="Agent runs will appear here after Keeper or Scout activity creates execution history for this workspace."
+          />
+        ) : (
+          <DataTable
+            ariaLabel="Project runs"
+            columns={runColumns}
+            rows={runs}
+            getRowKey={(run) => run.run_id}
+          />
+        )}
+      </Surface>
+    </ProjectWorkspaceShell>
   );
 }
 
-function RunStatusBadge({ status }: { status: string }) {
-  const styles: Record<string, string> = {
-    completed: "bg-emerald-100 text-emerald-800",
-    failed: "bg-red-100 text-red-700",
-    running: "bg-amber-100 text-amber-800",
-  };
+function RunStatusChip({ status }: { status: string }) {
+  const tone = status === "completed"
+    ? "success"
+    : status === "failed"
+      ? "danger"
+      : status === "running"
+        ? "warning"
+        : "neutral";
+
+  return <Chip tone={tone}>{status}</Chip>;
+}
+
+function MetricCard({
+  label,
+  value,
+  helper,
+}: {
+  label: string;
+  value: string;
+  helper: string;
+}) {
   return (
-    <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${styles[status] ?? "bg-gray-100 text-gray-700"}`}>
-      {status}
-    </span>
+    <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{label}</p>
+      <div className="text-2xl font-semibold text-[var(--text-primary)]">{value}</div>
+      <p className="text-xs text-[var(--text-secondary)]">{helper}</p>
+    </Surface>
   );
+}
+
+function formatRole(role: string) {
+  return role.charAt(0).toUpperCase() + role.slice(1);
+}
+
+function formatInvocationSource(source: string) {
+  return source.replaceAll("_", " ");
+}
+
+function formatNumber(value: number) {
+  return new Intl.NumberFormat("en-US").format(value);
 }

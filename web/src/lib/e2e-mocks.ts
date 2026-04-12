@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type {
   AgentRunDetail,
+  AgentRunListItem,
   AuthorizedUser,
   ChannelInfo,
   ChangeRecord,
@@ -16,10 +17,12 @@ import type {
   MarketplaceSourceRecord,
   MetricsData,
   ProjectDetail,
+  PromptTestRecord,
   ProjectSummary,
   QueenMonitorStatus,
   TemplateInfo,
-  AgentRunListItem,
+  TokenUsageDayRow,
+  TokenUsageScopeRow,
 } from "@/types/api";
 
 export type E2eMocks = {
@@ -33,6 +36,11 @@ export type E2eMocks = {
   mockChannels: ChannelInfo[];
   mockProjectSessions: ConversationSessionDetail[];
   mockLocalChatRooms: LocalChatRoomDetail[];
+  mockProjectRuns: AgentRunListItem[];
+  mockPromptTests: PromptTestRecord[];
+  mockTokenUsage: TokenUsageDayRow[];
+  mockAgentTokenUsage: TokenUsageScopeRow[];
+  mockSessionTokenUsage: TokenUsageScopeRow[];
   mockAdminUsers: AuthorizedUser[];
   mockInviteCodes: InviteCodeInfo[];
   mockExtensionCatalog: ExtensionCatalogRecord[];
@@ -410,6 +418,136 @@ const STATIC_E2E_MOCKS: E2eMocks = {
           created_at: "2025-06-01T10:51:05Z",
         },
       ],
+    },
+  ],
+  mockProjectRuns: [
+    {
+      run_id: "run-keeper-local-001",
+      trace_id: "trace-keeper-local-001",
+      project_id: "proj-001",
+      agent_id: "keeper:proj-001",
+      role: "keeper",
+      invocation_source: "web_direct",
+      sender_name: "Admin User",
+      status: "completed",
+      llm_calls: 2,
+      tool_calls: 1,
+      total_input_tokens: 1240,
+      total_output_tokens: 620,
+      duration_ms: 4200,
+      started_at: "2025-06-01T10:40:00Z",
+      finished_at: "2025-06-01T10:40:08Z",
+    },
+    {
+      run_id: "run-scout-local-002",
+      trace_id: "trace-scout-local-002",
+      project_id: "proj-001",
+      agent_id: "scout:proj-001:launch-feedback",
+      role: "scout",
+      invocation_source: "web_group",
+      sender_name: "Bob",
+      status: "running",
+      llm_calls: 1,
+      tool_calls: 2,
+      total_input_tokens: 860,
+      total_output_tokens: 410,
+      duration_ms: null,
+      started_at: "2025-06-01T10:51:00Z",
+      finished_at: null,
+    },
+  ],
+  mockPromptTests: [
+    {
+      test_id: "prompt-test-001",
+      project_id: "proj-001",
+      forager_id: "forager:proj-001",
+      run_at: "2025-06-01T09:30:00Z",
+      production_prompt: "Summarize the latest customer feedback with severity and owner.",
+      shadow_prompt: "Summarize the latest customer feedback, include severity, owner, and next recommended action.",
+      input_sample: [
+        { group: "Launch Feedback", text: "Invite step still feels slow for new evaluators." },
+        { group: "Customer Group A", text: "Local Chat is enough for early evaluation." },
+      ],
+      production_output: [
+        "Severity: medium. Owner: PM. Invite step feels slow.",
+        "Severity: low. Owner: PM. Local Chat helps evaluation.",
+      ],
+      shadow_output: [
+        "Severity: medium. Owner: PM. Invite step feels slow. Next action: review invite onboarding copy.",
+        "Severity: low. Owner: PM. Local Chat helps evaluation. Next action: keep zero-dependency onboarding visible.",
+      ],
+      diff_count: 2,
+      total_count: 2,
+      status: "pending",
+      created_at: "2025-06-01T09:31:00Z",
+    },
+    {
+      test_id: "prompt-test-002",
+      project_id: "proj-001",
+      forager_id: "forager:proj-001",
+      run_at: "2025-05-31T16:10:00Z",
+      production_prompt: "Classify new feedback by severity.",
+      shadow_prompt: "Classify new feedback by severity and suggest an owner.",
+      input_sample: [{ group: "Customer Group A", text: "App keeps crashing on startup." }],
+      production_output: ["Severity: high."],
+      shadow_output: ["Severity: high. Owner: Engineering."],
+      diff_count: 1,
+      total_count: 1,
+      status: "approved",
+      created_at: "2025-05-31T16:11:00Z",
+    },
+  ],
+  mockTokenUsage: [
+    { date: "2025-06-01", model: "gpt-5.4", input_tokens: 1200, output_tokens: 620 },
+    { date: "2025-05-31", model: "gpt-5.4", input_tokens: 980, output_tokens: 540 },
+    { date: "2025-05-31", model: "gpt-5.4-mini", input_tokens: 410, output_tokens: 220 },
+  ],
+  mockAgentTokenUsage: [
+    {
+      scope_id: "keeper:proj-001",
+      model: "gpt-5.4",
+      input_tokens: 2180,
+      output_tokens: 1160,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      request_count: 12,
+      error_count: 0,
+      estimated_cost_usd: 1.82,
+    },
+    {
+      scope_id: "scout:proj-001:launch-feedback",
+      model: "gpt-5.4-mini",
+      input_tokens: 410,
+      output_tokens: 220,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      request_count: 4,
+      error_count: 0,
+      estimated_cost_usd: 0.24,
+    },
+  ],
+  mockSessionTokenUsage: [
+    {
+      scope_id: "sess-web-direct-001",
+      model: "gpt-5.4",
+      input_tokens: 1240,
+      output_tokens: 620,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      request_count: 6,
+      error_count: 0,
+      estimated_cost_usd: 0.96,
+    },
+    {
+      scope_id: "sess-web-group-001",
+      model: "gpt-5.4-mini",
+      input_tokens: 410,
+      output_tokens: 220,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      request_count: 4,
+      error_count: 0,
+      estimated_cost_usd: 0.24,
     },
   ],
   mockAdminUsers: [

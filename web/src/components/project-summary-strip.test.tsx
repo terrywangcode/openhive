@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { ProjectSummaryStrip } from "./project-summary-strip";
+import type { ProjectDetail } from "@/types/api";
+
+const project: ProjectDetail = {
+  project_id: "proj-001",
+  project_name: "Xiaomi Auto",
+  status: "active",
+  pm_user_id: "admin",
+  created_at: "2025-01-01T00:00:00Z",
+  agents: [
+    {
+      agent_id: "keeper:proj-001",
+      agent_type: "keeper",
+      status: "active",
+      last_active: "2025-06-01T10:00:00Z",
+      error_message: null,
+    },
+  ],
+  scouts: [],
+  recent_changes: [],
+};
+
+describe("ProjectSummaryStrip", () => {
+  it("renders the shared project metrics", () => {
+    render(<ProjectSummaryStrip project={project} />);
+
+    expect(screen.getByText("Workspace")).toBeInTheDocument();
+    expect(screen.getByText("PM admin")).toBeInTheDocument();
+    expect(screen.getByText("Scouts")).toBeInTheDocument();
+    expect(screen.getByText("Recent changes")).toBeInTheDocument();
+    expect(screen.getByText("proj-001")).toBeInTheDocument();
+  });
+});

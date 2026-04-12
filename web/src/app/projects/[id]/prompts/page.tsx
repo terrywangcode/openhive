@@ -2,9 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { PromptReviewPanel } from "@/components/prompt-review-panel";
+import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
+import { Chip } from "@/components/ui/chip";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Surface } from "@/components/ui/surface";
 import { projectsApi } from "@/lib/api";
 
 export default function PromptTestsPage() {
@@ -13,7 +16,12 @@ export default function PromptTestsPage() {
   const queryClient = useQueryClient();
   const [manualSelectedTestId, setManualSelectedTestId] = useState<string | null>(null);
 
-  const { data: tests, isPending, error } = useQuery({
+  const { data: project, isPending: projectPending, error: projectError } = useQuery({
+    queryKey: ["project", projectId],
+    queryFn: () => projectsApi.get(projectId),
+  });
+
+  const { data: tests, isPending: testsPending, error: testsError } = useQuery({
     queryKey: ["prompt-tests", projectId],
     queryFn: () => projectsApi.listPromptTests(projectId),
   });
@@ -32,68 +40,67 @@ export default function PromptTestsPage() {
     () => tests?.find((test) => test.status === "pending")?.test_id ?? tests?.[0]?.test_id ?? null,
     [tests],
   );
-  const selectedTestId =
-    tests?.some((test) => test.test_id === manualSelectedTestId)
-      ? manualSelectedTestId
-      : preferredSelection;
+  const selectedTestId = tests?.some((test) => test.test_id === manualSelectedTestId)
+    ? manualSelectedTestId
+    : preferredSelection;
 
-  if (isPending) {
+  if (projectPending || testsPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-gray-500">Loading prompt tests...</div>
+        <div className="text-[var(--text-secondary)]">Loading prompt review...</div>
       </div>
     );
   }
 
-  if (error) {
+  if (projectError || testsError || !project) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-red-600">Failed to load prompt tests.</div>
+        <div className="text-[var(--danger-primary)]">Failed to load prompt tests.</div>
       </div>
     );
   }
+
+  const pendingCount = tests?.filter((test) => test.status === "pending").length ?? 0;
+  const approvedCount = tests?.filter((test) => test.status === "approved").length ?? 0;
+  const rejectedCount = tests?.filter((test) => test.status === "rejected").length ?? 0;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-      <div>
-        <Link
-          href={`/projects/${projectId}`}
-          className="mb-3 inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-sm text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-        >
-          <span aria-hidden="true">←</span>
-          <span>Project</span>
-        </Link>
-        <div className="max-w-3xl">
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Prompt review workspace</h1>
-          <p className="mt-2 text-sm leading-6 text-slate-500">
-            Compare production and candidate prompts, inspect sample-by-sample output deltas, and
-            record a clear approval decision from one place.
-          </p>
-        </div>
-      </div>
-
-      {!tests || tests.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-slate-300 bg-white px-8 py-16 text-center shadow-sm">
-          <div className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">
-            Prompt Testing
+    <ProjectWorkspaceShell
+      project={project}
+      title={project.project_name}
+      subtitle="Review shadow prompts, sample deltas, and approval decisions from one shared prompt workspace."
+    >
+      <Surface className="space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-3xl">
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Prompt review workspace</h2>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              Compare production and candidate prompts, inspect sample-level output deltas, and record a clear approval decision without leaving the project workspace.
+            </p>
           </div>
-          <div className="mt-4 text-4xl">Review queue is empty</div>
-          <p className="mx-auto mt-4 max-w-2xl text-sm leading-6 text-slate-500">
-            Add a <code className="rounded bg-slate-100 px-1.5 py-0.5">shadow_prompt</code> entry
-            to a pipeline step. The next run will create a side-by-side review item here so PMs can
-            approve or reject with evidence.
-          </p>
+          <div className="flex flex-wrap gap-2">
+            <Chip tone="warning">{pendingCount} pending</Chip>
+            <Chip tone="success">{approvedCount} approved</Chip>
+            <Chip tone="danger">{rejectedCount} rejected</Chip>
+          </div>
         </div>
-      ) : (
-        <PromptReviewPanel
-          tests={tests}
-          selectedTestId={selectedTestId}
-          onSelectTest={setManualSelectedTestId}
-          onApprove={(testId) => approveMutation.mutate(testId)}
-          onReject={(testId) => rejectMutation.mutate(testId)}
-          busy={approveMutation.isPending || rejectMutation.isPending}
-        />
-      )}
-    </div>
+
+        {!tests || tests.length === 0 ? (
+          <EmptyState
+            title="Review queue is empty"
+            description="Add a shadow prompt to a pipeline step. The next run will create a side-by-side review item here so PMs can approve or reject with evidence."
+          />
+        ) : (
+          <PromptReviewPanel
+            tests={tests}
+            selectedTestId={selectedTestId}
+            onSelectTest={setManualSelectedTestId}
+            onApprove={(testId) => approveMutation.mutate(testId)}
+            onReject={(testId) => rejectMutation.mutate(testId)}
+            busy={approveMutation.isPending || rejectMutation.isPending}
+          />
+        )}
+      </Surface>
+    </ProjectWorkspaceShell>
   );
 }

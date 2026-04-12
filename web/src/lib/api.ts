@@ -439,6 +439,18 @@ async function resolveE2eMock<T>(
     return cloneMock(session) as T;
   }
 
+  if (path.match(/^\/api\/projects\/[^/]+\/runs$/) && method === "GET") {
+    const projectId = path.split("/")[3] ?? "";
+    const agentId = url.searchParams.get("agent_id");
+    const status = url.searchParams.get("status");
+    const items = mocks.mockProjectRuns
+      .filter((run) => run.project_id === projectId)
+      .filter((run) => (agentId ? run.agent_id === agentId : true))
+      .filter((run) => (status ? run.status === status : true))
+      .sort((left, right) => Date.parse(right.started_at) - Date.parse(left.started_at));
+    return cloneMock(items) as T;
+  }
+
   if (path.match(/^\/api\/projects\/[^/]+\/local-chat\/rooms$/) && method === "GET") {
     const projectId = path.split("/")[3] ?? "";
     const items = mocks.mockLocalChatRooms
@@ -591,15 +603,50 @@ async function resolveE2eMock<T>(
   }
 
   if (path.endsWith("/prompt-tests")) {
-    return [] as T;
+    const projectId = path.split("/")[3] ?? "";
+    return cloneMock(
+      mocks.mockPromptTests.filter((test) => test.project_id === projectId),
+    ) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/prompt-tests\/[^/]+\/approve$/) && method === "POST") {
+    const [, , , projectId, , testId] = path.split("/");
+    const test = mocks.mockPromptTests.find(
+      (candidate) => candidate.project_id === projectId && candidate.test_id === testId,
+    );
+    if (!test) {
+      return reject(404, "Prompt test not found");
+    }
+    test.status = "approved";
+    return cloneMock(test) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/prompt-tests\/[^/]+\/reject$/) && method === "POST") {
+    const [, , , projectId, , testId] = path.split("/");
+    const test = mocks.mockPromptTests.find(
+      (candidate) => candidate.project_id === projectId && candidate.test_id === testId,
+    );
+    if (!test) {
+      return reject(404, "Prompt test not found");
+    }
+    test.status = "rejected";
+    return cloneMock(test) as T;
   }
 
   if (path.endsWith("/traces")) {
     return [] as T;
   }
 
-  if (path.includes("/token-usage")) {
-    return [] as T;
+  if (path.match(/^\/api\/projects\/[^/]+\/token-usage$/)) {
+    return cloneMock(mocks.mockTokenUsage) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/token-usage\/agents$/)) {
+    return cloneMock(mocks.mockAgentTokenUsage) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/token-usage\/sessions$/)) {
+    return cloneMock(mocks.mockSessionTokenUsage) as T;
   }
 
   if (path === "/api/admin/users") {

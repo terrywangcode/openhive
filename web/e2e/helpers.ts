@@ -24,7 +24,12 @@ import {
   mockLocalChatRooms,
   mockMetrics,
   mockProjectDetail,
+  mockProjectAgentTokenUsage,
+  mockProjectRuns,
   mockProjectSessions,
+  mockProjectSessionTokenUsage,
+  mockProjectTokenUsage,
+  mockPromptTests,
   mockProjects,
   mockQueenRunDetail,
   mockQueenRuns,
@@ -86,6 +91,11 @@ export async function mockApi(
     mockFeedback,
     mockProjectSessions,
     mockLocalChatRooms,
+    mockProjectRuns,
+    mockPromptTests,
+    mockTokenUsage: mockProjectTokenUsage,
+    mockAgentTokenUsage: mockProjectAgentTokenUsage,
+    mockSessionTokenUsage: mockProjectSessionTokenUsage,
     mockAdminUsers,
     mockInviteCodes,
     mockExtensionCatalog,
@@ -267,7 +277,65 @@ export async function mockApi(
       return;
     }
 
-    if (path.endsWith("/prompt-tests") || path.endsWith("/traces") || path.includes("/token-usage")) {
+    if (path.match(/^\/api\/projects\/[^/]+\/runs$/) && method === "GET") {
+      const projectId = path.split("/")[3] ?? "";
+      const agentId = url.searchParams.get("agent_id");
+      const status = url.searchParams.get("status");
+      await fulfillJson(
+        mockPayload.mockProjectRuns
+          .filter((run) => run.project_id === projectId)
+          .filter((run) => (agentId ? run.agent_id === agentId : true))
+          .filter((run) => (status ? run.status === status : true)),
+      );
+      return;
+    }
+
+    if (path.endsWith("/prompt-tests") && method === "GET") {
+      const projectId = path.split("/")[3] ?? "";
+      await fulfillJson(mockPayload.mockPromptTests.filter((test) => test.project_id === projectId));
+      return;
+    }
+
+    if (path.match(/^\/api\/projects\/[^/]+\/prompt-tests\/[^/]+\/approve$/) && method === "POST") {
+      const [, , , projectId, , testId] = path.split("/");
+      const test = mockPayload.mockPromptTests.find((candidate) => candidate.project_id === projectId && candidate.test_id === testId);
+      if (!test) {
+        await fulfillJson({ detail: "Prompt test not found" }, 404);
+        return;
+      }
+      test.status = "approved";
+      await fulfillJson(test);
+      return;
+    }
+
+    if (path.match(/^\/api\/projects\/[^/]+\/prompt-tests\/[^/]+\/reject$/) && method === "POST") {
+      const [, , , projectId, , testId] = path.split("/");
+      const test = mockPayload.mockPromptTests.find((candidate) => candidate.project_id === projectId && candidate.test_id === testId);
+      if (!test) {
+        await fulfillJson({ detail: "Prompt test not found" }, 404);
+        return;
+      }
+      test.status = "rejected";
+      await fulfillJson(test);
+      return;
+    }
+
+    if (path.match(/^\/api\/projects\/[^/]+\/token-usage$/) && method === "GET") {
+      await fulfillJson(mockPayload.mockTokenUsage);
+      return;
+    }
+
+    if (path.match(/^\/api\/projects\/[^/]+\/token-usage\/agents$/) && method === "GET") {
+      await fulfillJson(mockPayload.mockAgentTokenUsage);
+      return;
+    }
+
+    if (path.match(/^\/api\/projects\/[^/]+\/token-usage\/sessions$/) && method === "GET") {
+      await fulfillJson(mockPayload.mockSessionTokenUsage);
+      return;
+    }
+
+    if (path.endsWith("/traces")) {
       await fulfillJson([]);
       return;
     }
