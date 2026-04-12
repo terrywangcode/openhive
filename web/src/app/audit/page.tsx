@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { adminApi, ApiError, projectsApi } from "@/lib/api";
@@ -89,7 +88,7 @@ export default function AuditPage() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [page, setPage] = useState(1);
-  const [expandedChangeId, setExpandedChangeId] = useState<string | null>(null);
+  const [selectedChangeId, setSelectedChangeId] = useState<string | null>(null);
 
   const offset = (page - 1) * PAGE_SIZE;
 
@@ -142,6 +141,8 @@ export default function AuditPage() {
   });
 
   const changes = changesQuery.data ?? [];
+  const selectedChange = changes.find((change) => change.change_id === selectedChangeId) ?? changes[0] ?? null;
+  const activeChangeId = selectedChange?.change_id ?? null;
   const paginationTotal = changes.length < PAGE_SIZE ? offset + changes.length : offset + PAGE_SIZE + 1;
 
   const projectOptions = useMemo<SelectOption[]>(() => [
@@ -173,123 +174,126 @@ export default function AuditPage() {
     { value: QUEEN_AGENT_ID, label: "Queen" },
   ], []);
 
-  const emptyDescription = useMemo(() => {
-    if (platformMode) {
-      return "Select filters to review platform-level events such as Queen anomaly detection and Keeper restarts.";
-    }
-    return "Select a project to view its audit log.";
-  }, [platformMode]);
+  const tableColumns = useMemo<DataTableColumn<ChangeRecord>[]>(
+    () => [
+      {
+        key: "event",
+        header: "Event",
+        width: "w-[36%] min-w-[18rem]",
+        renderCell: (change) => (
+          <div className="min-w-0 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Chip tone={change.project_id == null ? "accent" : "neutral"}>
+                {CHANGE_TYPE_LABELS[change.change_type]}
+              </Chip>
+              <StatusBadge label={change.status} tone={STATUS_TONES[change.status]} />
+            </div>
+            <DataCellText
+              primary={change.description || "No description"}
+              secondary={change.project_id ? `Project ${change.project_id}` : "Platform scope"}
+              primaryTruncate
+              secondaryTruncate
+            />
+          </div>
+        ),
+      },
+      {
+        key: "actor",
+        header: "Actor",
+        width: "w-[18%] min-w-[11rem]",
+        renderCell: (change) => (
+          <DataCellText
+            primary={getActorLabel(change)}
+            secondary={change.agent_id}
+            secondaryTruncate
+            secondaryMono
+          />
+        ),
+      },
+      {
+        key: "timeline",
+        header: "Timeline",
+        width: "w-[20%] min-w-[12rem]",
+        renderCell: (change) => (
+          <DataCellText
+            primary={formatDateTime(change.created_at)}
+            secondary={change.applied_at ? `Applied ${formatDateTime(change.applied_at)}` : "Awaiting apply timestamp"}
+          />
+        ),
+      },
+      {
+        key: "trace",
+        header: "Run / Trace",
+        width: "w-[18%] min-w-[12rem]",
+        renderCell: (change) => (
+          <DataCellText
+            primary={change.related_run_id ?? "No linked run"}
+            secondary={change.related_trace_id ?? "No trace attached"}
+            primaryTruncate
+            secondaryTruncate
+            primaryMono
+            secondaryMono
+          />
+        ),
+      },
+      {
+        key: "actions",
+        header: "Actions",
+        width: "w-[8%] min-w-[8rem]",
+        renderCell: (change) => (
+          <div className="flex justify-end" onClick={(event) => event.stopPropagation()}>
+            {getQueenRunHref(change) ? (
+              <ActionLink href={getQueenRunHref(change) ?? "/admin"} variant="subtle" className="whitespace-nowrap">
+                Open Queen run detail
+              </ActionLink>
+            ) : (
+              <span className="text-xs text-[var(--text-tertiary)]">Select row</span>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
 
-  const toggleExpanded = (changeId: string) => {
-    setExpandedChangeId((current) => current === changeId ? null : changeId);
-  };
+  const emptyDescription = platformMode
+    ? "Select filters to review platform-level events such as Queen anomaly detection and Keeper restarts."
+    : "Select a project to view its audit log.";
 
   const handleScopeChange = (nextScope: AuditScope) => {
-    setExpandedChangeId(null);
+    setSelectedChangeId(null);
     setScope(nextScope);
     setPage(1);
     if (nextScope === "platform") {
       setProjectId("");
       setTriggeredBy("");
       setAgentId((current) => current || QUEEN_AGENT_ID);
-    } else {
-      setAgentId("");
+      return;
     }
+    setAgentId("");
   };
 
-  const handleFilterChange = () => {
-    setExpandedChangeId(null);
+  const resetPageAndSelection = () => {
+    setSelectedChangeId(null);
     setPage(1);
   };
 
-  const tableColumns: DataTableColumn<ChangeRecord>[] = [
-    {
-      key: "event",
-      header: "Event",
-      width: "w-[34%] min-w-[18rem]",
-      renderCell: (change) => (
-        <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <Chip tone={change.project_id == null ? "accent" : "neutral"}>{CHANGE_TYPE_LABELS[change.change_type]}</Chip>
-            <StatusBadge label={change.status} tone={STATUS_TONES[change.status]} />
-          </div>
-          <DataCellText
-            primary={change.description || "No description"}
-            secondary={change.project_id ? `Project ${change.project_id}` : "Platform scope"}
-            primaryTruncate
-            secondaryTruncate
-          />
-        </div>
-      ),
-    },
-    {
-      key: "actor",
-      header: "Actor",
-      width: "w-[18%] min-w-[11rem]",
-      renderCell: (change) => (
-        <DataCellText
-          primary={TRIGGERED_BY_LABELS[change.triggered_by]}
-          secondary={change.agent_id}
-          secondaryTruncate
-          secondaryMono
-        />
-      ),
-    },
-    {
-      key: "timeline",
-      header: "Timeline",
-      width: "w-[18%] min-w-[12rem]",
-      renderCell: (change) => (
-        <DataCellText
-          primary={formatDateTime(change.created_at)}
-          secondary={change.applied_at ? `Applied ${formatDateTime(change.applied_at)}` : "Awaiting apply timestamp"}
-        />
-      ),
-    },
-    {
-      key: "trace",
-      header: "Run / Trace",
-      width: "w-[20%] min-w-[12rem]",
-      renderCell: (change) => (
-        <DataCellText
-          primary={change.related_run_id ?? "No linked run"}
-          secondary={change.related_trace_id ?? "No trace attached"}
-          primaryTruncate
-          secondaryTruncate
-          primaryMono
-          secondaryMono
-        />
-      ),
-    },
-    {
-      key: "actions",
-      header: "Actions",
-      align: "right",
-      width: "w-[10%] min-w-[11rem]",
-      renderCell: (change) => (
-        <div className="flex flex-col items-end gap-2" onClick={(event) => event.stopPropagation()}>
-          {getQueenRunHref(change) ? (
-            <ActionLink href={getQueenRunHref(change) ?? "/admin"} variant="subtle" className="whitespace-nowrap">
-              Open Queen run detail
-            </ActionLink>
-          ) : null}
-          {change.diff_content ? (
-            <Button
-              size="sm"
-              variant={expandedChangeId === change.change_id ? "secondary" : "ghost"}
-              onClick={() => toggleExpanded(change.change_id)}
-            >
-              {expandedChangeId === change.change_id ? "Hide diff" : "Show diff"}
-            </Button>
-          ) : null}
-        </div>
-      ),
-    },
-  ];
+  const clearFilters = () => {
+    setProjectId("");
+    setChangeType("");
+    setAgentId(platformMode ? QUEEN_AGENT_ID : "");
+    setTriggeredBy("");
+    setDateFrom("");
+    setDateTo("");
+    setSelectedChangeId(null);
+    setPage(1);
+  };
 
+  const hasActiveFilters = Boolean(projectId || changeType || agentId || triggeredBy || dateFrom || dateTo);
   const resultSummary = platformMode
-    ? "Showing platform-level Queen events and remediation history."
-    : "Showing project-scoped changes and reviewable diffs.";
+    ? "Showing platform-level Queen events and remediation history. Select a row to inspect its exact payload and linked run."
+    : "Showing project-scoped changes and reviewable diffs. Select a row to inspect the change details."
+  ;
 
   return (
     <div data-testid="audit-page-container" className="space-y-6">
@@ -304,15 +308,22 @@ export default function AuditPage() {
         <TableToolbar
           leading={(
             <div>
-              <p className="text-sm font-medium text-[var(--text-primary)]">Filter audit records</p>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Filter audit records</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
                 Narrow by scope, actor, date, and change type without switching surfaces.
               </p>
             </div>
           )}
-          trailing={canQuery && !changesQuery.isPending && !changesQuery.error ? (
-            <Chip tone="neutral">{changes.length} row{changes.length === 1 ? "" : "s"} on this page</Chip>
-          ) : undefined}
+          trailing={(
+            <>
+              {canQuery && !changesQuery.isPending && !changesQuery.error ? (
+                <Chip tone="neutral">{changes.length} row{changes.length === 1 ? "" : "s"} on this page</Chip>
+              ) : null}
+              <Button variant="secondary" disabled={!hasActiveFilters} onClick={clearFilters}>
+                Clear filters
+              </Button>
+            </>
+          )}
         >
           {!platformMode ? (
             <SelectField
@@ -321,7 +332,7 @@ export default function AuditPage() {
               value={projectId}
               onChange={(event) => {
                 setProjectId(event.target.value);
-                handleFilterChange();
+                resetPageAndSelection();
               }}
             />
           ) : null}
@@ -331,7 +342,7 @@ export default function AuditPage() {
             value={changeType}
             onChange={(event) => {
               setChangeType(event.target.value);
-              handleFilterChange();
+              resetPageAndSelection();
             }}
           />
           {platformMode ? (
@@ -341,7 +352,7 @@ export default function AuditPage() {
               value={agentId}
               onChange={(event) => {
                 setAgentId(event.target.value);
-                handleFilterChange();
+                resetPageAndSelection();
               }}
             />
           ) : null}
@@ -352,7 +363,7 @@ export default function AuditPage() {
               value={triggeredBy}
               onChange={(event) => {
                 setTriggeredBy(event.target.value);
-                handleFilterChange();
+                resetPageAndSelection();
               }}
             />
           ) : null}
@@ -361,7 +372,7 @@ export default function AuditPage() {
             value={dateFrom}
             onChange={(value) => {
               setDateFrom(value);
-              handleFilterChange();
+              resetPageAndSelection();
             }}
           />
           <DateFilterField
@@ -369,59 +380,72 @@ export default function AuditPage() {
             value={dateTo}
             onChange={(value) => {
               setDateTo(value);
-              handleFilterChange();
+              resetPageAndSelection();
             }}
           />
         </TableToolbar>
-
-        {!canQuery ? (
-          <EmptyState
-            title={platformMode ? "Choose platform filters" : "Start with a project"}
-            description={emptyDescription}
-          />
-        ) : changesQuery.isPending ? (
-          <div className="py-12 text-center text-sm text-[var(--text-secondary)]">Loading changes...</div>
-        ) : changesQuery.error ? (
-          <EmptyState
-            title="Failed to load audit log"
-            description={changesQuery.error instanceof ApiError && changesQuery.error.status === 403
-              ? "Access denied. Admin access is required for platform events."
-              : "The audit service could not load records for the selected filters."}
-            tone="danger"
-          />
-        ) : changes.length === 0 ? (
-          <EmptyState
-            title="No matching changes"
-            description="No changes found for the selected filters. Try widening the date range or clearing one of the filters."
-          />
-        ) : (
-          <>
-            <p className="text-sm text-[var(--text-secondary)]">{resultSummary}</p>
-            <DataTable
-              ariaLabel="Audit records"
-              columns={tableColumns}
-              rows={changes}
-              getRowKey={(change) => change.change_id}
-              isRowActive={(change) => expandedChangeId === change.change_id}
-              renderExpandedContent={(change) => (
-                expandedChangeId === change.change_id && change.diff_content
-                  ? <AuditDiffPanel change={change} />
-                  : null
-              )}
-            />
-            <TablePagination
-              page={page}
-              pageSize={PAGE_SIZE}
-              total={paginationTotal}
-              itemLabel="changes"
-              onPageChange={(nextPage) => {
-                setExpandedChangeId(null);
-                setPage(nextPage);
-              }}
-            />
-          </>
-        )}
       </Surface>
+
+      {!canQuery ? (
+        <EmptyState
+          title={platformMode ? "Choose platform filters" : "Start with a project"}
+          description={emptyDescription}
+        />
+      ) : changesQuery.isPending ? (
+        <Surface>
+          <div className="py-12 text-center text-sm text-[var(--text-secondary)]">Loading changes...</div>
+        </Surface>
+      ) : changesQuery.error ? (
+        <EmptyState
+          title="Failed to load audit log"
+          description={changesQuery.error instanceof ApiError && changesQuery.error.status === 403
+            ? "Access denied. Admin access is required for platform events."
+            : "The audit service could not load records for the selected filters."}
+          tone="danger"
+        />
+      ) : changes.length === 0 ? (
+        <EmptyState
+          title="No matching changes"
+          description="No changes found for the selected filters. Try widening the date range or clearing one of the filters."
+        />
+      ) : (
+        <section className="space-y-4">
+          <p className="text-sm text-[var(--text-secondary)]">{resultSummary}</p>
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(20rem,0.8fr)]">
+            <Surface className="space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold text-[var(--text-primary)]">Audit records</h2>
+                  <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                    Dense operational rows with a normalized active selection state.
+                  </p>
+                </div>
+                <Chip tone="neutral">Inspector ready</Chip>
+              </div>
+              <DataTable
+                ariaLabel="Audit records"
+                columns={tableColumns}
+                rows={changes}
+                getRowKey={(change) => change.change_id}
+                onRowClick={(change) => setSelectedChangeId(change.change_id)}
+                isRowActive={(change) => activeChangeId === change.change_id}
+              />
+              <TablePagination
+                page={page}
+                pageSize={PAGE_SIZE}
+                total={paginationTotal}
+                itemLabel="changes"
+                onPageChange={(nextPage) => {
+                  setSelectedChangeId(null);
+                  setPage(nextPage);
+                }}
+              />
+            </Surface>
+
+            <AuditInspectorPanel change={selectedChange} />
+          </div>
+        </section>
+      )}
     </div>
   );
 }
@@ -448,34 +472,110 @@ function DateFilterField({
   );
 }
 
-function AuditDiffPanel({ change }: { change: ChangeRecord }) {
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+function AuditInspectorPanel({ change }: { change: ChangeRecord | null }) {
+  if (!change) {
+    return (
+      <Surface className="space-y-4">
         <div>
-          <p className="text-sm font-semibold text-[var(--text-primary)]">Change diff</p>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Review the exact payload that changed before jumping into related run detail.
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Inspector</h2>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Select a row to inspect its metadata, linked run, and exact diff payload.
           </p>
         </div>
-        {getQueenRunHref(change) ? (
-          <Link
-            href={getQueenRunHref(change) ?? "/admin"}
-            className="text-sm font-medium text-[var(--text-primary)] underline-offset-4 hover:underline"
-          >
-            Open Queen run detail
-          </Link>
-        ) : null}
+        <EmptyState
+          title="No row selected"
+          description="Choose an audit record from the table to inspect its details here."
+        />
+      </Surface>
+    );
+  }
+
+  return (
+    <Surface className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Inspector</h2>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Selected change details, normalized onto one compact review surface.
+          </p>
+        </div>
+        <StatusBadge label={change.status} tone={STATUS_TONES[change.status]} />
       </div>
-      <pre className="overflow-x-auto rounded-[1.25rem] bg-[var(--text-primary)] p-4 text-xs leading-6 text-white">
-        {change.diff_content?.split("\n").map((line, index) => (
-          <span key={`${change.change_id}-${index}`} className={`block ${diffLineTone(line)}`}>
-            {line || " "}
-          </span>
-        ))}
-      </pre>
+
+      <div className="flex flex-wrap gap-2">
+        <Chip tone={change.project_id == null ? "accent" : "neutral"}>{CHANGE_TYPE_LABELS[change.change_type]}</Chip>
+        <Chip tone="neutral">{getActorLabel(change)}</Chip>
+        <Chip tone="neutral">{change.project_id ? `Project ${change.project_id}` : "Platform scope"}</Chip>
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-base font-semibold text-[var(--text-primary)]">{change.description || "No description"}</h3>
+        <p className="text-sm text-[var(--text-secondary)]">
+          Created {formatDateTime(change.created_at)}
+          {change.applied_at ? ` · Applied ${formatDateTime(change.applied_at)}` : " · Awaiting apply timestamp"}
+        </p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <InspectorField label="Agent" value={change.agent_id} mono />
+        <InspectorField label="Change ID" value={change.change_id} mono />
+        <InspectorField label="Run ID" value={change.related_run_id ?? "No linked run"} mono />
+        <InspectorField label="Trace ID" value={change.related_trace_id ?? "No trace attached"} mono />
+      </div>
+
+      {getQueenRunHref(change) ? (
+        <ActionLink href={getQueenRunHref(change) ?? "/admin"} variant="accent">
+          Open Queen run detail
+        </ActionLink>
+      ) : null}
+
+      <div className="space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Diff payload</h3>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Review the exact payload that changed before jumping into the related trace.
+          </p>
+        </div>
+        {change.diff_content ? (
+          <pre className="overflow-x-auto rounded-[1.25rem] bg-[var(--text-primary)] p-4 text-xs leading-6 text-white">
+            {change.diff_content.split("\n").map((line, index) => (
+              <span key={`${change.change_id}-${index}`} className={`block ${diffLineTone(line)}`}>
+                {line || " "}
+              </span>
+            ))}
+          </pre>
+        ) : (
+          <EmptyState
+            title="No diff payload"
+            description="This change does not include a diff blob, but the metadata above still captures when and why it happened."
+          />
+        )}
+      </div>
+    </Surface>
+  );
+}
+
+function InspectorField({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  return (
+    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{label}</p>
+      <p className={`mt-2 text-sm text-[var(--text-primary)] ${mono ? "font-mono text-xs" : "font-medium"}`}>
+        {value}
+      </p>
     </div>
   );
+}
+
+function getActorLabel(change: ChangeRecord) {
+  return change.agent_id === QUEEN_AGENT_ID ? "Queen" : TRIGGERED_BY_LABELS[change.triggered_by];
 }
 
 function diffLineTone(line: string) {

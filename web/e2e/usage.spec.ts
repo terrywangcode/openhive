@@ -10,6 +10,7 @@ test.describe("Usage overview", () => {
     await expect(page.getByText("Cross-project token usage for projects you can access.")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Input Tokens")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Total Tokens")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Daily token trend" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Daily Usage by Model" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Project Breakdown" })).toBeVisible({ timeout: 10000 });
 

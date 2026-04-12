@@ -30,6 +30,8 @@ test.describe("Audit log page", () => {
       timeout: 10000,
     });
     await expect(page.getByText(/Queen restarted Keeper/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Inspector" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Selected change details/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("link", { name: "Open Queen run detail" }).first()).toBeVisible({ timeout: 10000 });
   });
 
