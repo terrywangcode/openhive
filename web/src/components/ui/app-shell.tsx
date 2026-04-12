@@ -8,6 +8,12 @@ import {
   isAuthenticationRoute,
 } from "@/components/navbar";
 import { useAuth } from "@/lib/auth-context";
+import {
+  DASHBOARD_LANGUAGE_CHANGED_EVENT,
+  applyDashboardLanguageToDocument,
+  readDashboardLanguagePreference,
+  resolveDashboardLanguage,
+} from "@/lib/dashboard-language";
 import { PageCanvas } from "./page-canvas";
 import { PlatformAppbar } from "./platform-appbar";
 import { SidebarNav } from "./sidebar-nav";
@@ -44,6 +50,27 @@ export function AppShell({ children }: { children: ReactNode }) {
       // Ignore storage access failures so navigation remains functional.
     }
   }, [hasLoadedPreference, isCollapsed]);
+
+  useEffect(() => {
+    const syncLanguagePreference = () => {
+      try {
+        const preference = readDashboardLanguagePreference(window.localStorage);
+        const resolved = resolveDashboardLanguage(preference, window.navigator.languages);
+        applyDashboardLanguageToDocument(document.documentElement, resolved);
+      } catch {
+        // Ignore browser storage and document access failures so shell rendering stays resilient.
+      }
+    };
+
+    syncLanguagePreference();
+    window.addEventListener("storage", syncLanguagePreference);
+    window.addEventListener(DASHBOARD_LANGUAGE_CHANGED_EVENT, syncLanguagePreference as EventListener);
+
+    return () => {
+      window.removeEventListener("storage", syncLanguagePreference);
+      window.removeEventListener(DASHBOARD_LANGUAGE_CHANGED_EVENT, syncLanguagePreference as EventListener);
+    };
+  }, []);
 
   const navSections = useMemo(() => getDashboardNavSections(user), [user]);
   const routeContext = useMemo(() => getRouteContext(pathname), [pathname]);

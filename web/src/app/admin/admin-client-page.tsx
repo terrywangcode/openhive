@@ -1,11 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { adminApi, ApiError } from "@/lib/api";
 import { RunDetailPanel } from "@/components/run-detail";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { EmptyState } from "@/components/ui/empty-state";
+import { MetricCard } from "@/components/ui/metric-card";
+import { Modal } from "@/components/ui/modal";
+import { PageHeader } from "@/components/ui/page-header";
+import { SelectField } from "@/components/ui/select-field";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { Surface } from "@/components/ui/surface";
+import { TableToolbar } from "@/components/ui/table-toolbar";
+import { Tabs, type TabOption } from "@/components/ui/tabs";
+import { TextField } from "@/components/ui/text-field";
+import { Tooltip } from "@/components/ui/tooltip";
+import { adminApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import type {
@@ -19,13 +32,12 @@ import type {
 } from "@/types/api";
 
 const EMPTY_RUNS: AgentRunListItem[] = [];
+type ActivationMode = NonNullable<AddUserRequest["activation_mode"]>;
 
-function getSearchParam(param: string): string | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  return new URLSearchParams(window.location.search).get(param);
-}
+const ACTIVATION_MODE_TABS: readonly TabOption<ActivationMode>[] = [
+  { value: "pending_activation", label: "Require activation" },
+  { value: "active", label: "Set password now" },
+];
 
 export default function AdminPage() {
   const { user, isLoading } = useAuth();
@@ -39,22 +51,31 @@ export default function AdminPage() {
     if (!effectiveLoading && (!effectiveUser || effectiveUser.role !== "admin")) {
       router.replace("/projects");
     }
-  }, [effectiveUser, effectiveLoading, router]);
+  }, [effectiveLoading, effectiveUser, router]);
 
   if (effectiveLoading || !effectiveUser || effectiveUser.role !== "admin") {
     return (
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        <div className="text-gray-500 text-sm">Loading...</div>
+      <div className="flex min-h-64 items-center justify-center">
+        <div className="text-[var(--text-secondary)]">Loading...</div>
       </div>
     );
   }
 
   return (
-    <div
-      data-testid="admin-page-container"
-      className="mx-auto max-w-7xl space-y-10 px-4 py-8 sm:px-6 lg:px-8"
-    >
-      <h1 className="text-2xl font-bold text-gray-900">Admin</h1>
+    <div data-testid="admin-page-container" className="space-y-6">
+      <PageHeader
+        kicker="Platform control"
+        title="Admin"
+        subtitle="Manage Queen monitoring, authorized users, and GatewayBot admission from one normalized dashboard surface."
+        actions={<Chip tone="accent">Admin only</Chip>}
+      />
+
+      <Surface tone="tint" padding="compact" className="flex flex-wrap items-center gap-3 sm:gap-4">
+        <Chip tone="neutral">Operator: {effectiveUser.username}</Chip>
+        <Chip tone="neutral">Role: {effectiveUser.role}</Chip>
+        <Chip tone="neutral">GatewayBot admission and account activation stay centralized here.</Chip>
+      </Surface>
+
       <QueenMonitorSection />
       <UsersSection />
       <InviteCodesSection />
@@ -62,40 +83,1033 @@ export default function AdminPage() {
   );
 }
 
+function QueenMonitorSection() {
+  const searchParams = useSearchParams();
+  const e2eMocks = useE2eMocks();
+  const queenRunParam = searchParams.get("queenRun");
+  const [showRuns, setShowRuns] = useState(false);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!queenRunParam) {
+      return;
+    }
+    setShowRuns(true);
+    setSelectedRunId(queenRunParam);
+  }, [queenRunParam]);
+
+  const statusQuery = useQuery({
+    queryKey: ["admin", "queen", "status"],
+    queryFn: () => adminApi.getQueenStatus(),
+    enabled: !e2eMocks,
+  });
+  const runsQuery = useQuery({
+    queryKey: ["admin", "queen", "runs"],
+    queryFn: () => adminApi.listQueenRuns(12),
+    enabled: !e2eMocks,
+  });
+
+  const status = e2eMocks ? e2eMocks.mockQueenStatus : statusQuery.data;
+  const runs = e2eMocks ? e2eMocks.mockQueenRuns : (runsQuery.data ?? EMPTY_RUNS);
+  const resolvedSelectedRunId = selectedRunId ?? (showRuns ? runs[0]?.run_id ?? null : null);
+
+  const runDetailQuery = useQuery({
+    queryKey: ["admin", "queen", "run-detail", resolvedSelectedRunId],
+    queryFn: () => adminApi.getQueenRun(resolvedSelectedRunId as string),
+    enabled: !!resolvedSelectedRunId && !e2eMocks,
+  });
+
+  const selectedRun: AgentRunDetail | null = e2eMocks
+    ? (resolvedSelectedRunId ? e2eMocks.mockQueenRunDetail : null)
+    : (runDetailQuery.data ?? null);
+
+  const timeline = buildHeartbeatTimeline(runs);
+  const failedRuns = runs.filter((run) => run.status === "failed").length;
+  const nonCompletedRuns = runs.filter((run) => run.status !== "completed").length;
+  const recentWindowSize = Math.min(12, runs.length || 12);
+  const failedOfLastTwelve = status?.failed_runs_last_12 ?? 0;
+  const consecutiveHealthyRuns = status?.consecutive_healthy_runs ?? 0;
+  const lastNonHealthyAt = status?.last_non_healthy_at ?? null;
+  const lastFailedAt = status?.last_failed_at ?? null;
+  const lastDelayedByMinutes = status?.last_delayed_by_minutes ?? null;
+  const missedRunsLast24h = status?.missed_runs_last_24h ?? 0;
+
+  const runColumns = useMemo<DataTableColumn<AgentRunListItem>[]>(() => [
+    {
+      key: "started",
+      header: "Started",
+      width: "w-[24%] min-w-[11rem]",
+      renderCell: (run) => <DataCellText primary={formatTimestamp(run.started_at)} secondary={run.run_id} secondaryMono />,
+    },
+    {
+      key: "status",
+      header: "Status",
+      width: "w-[16%] min-w-[8rem]",
+      renderCell: (run) => <StatusBadge label={run.status} tone={runStatusTone(run.status)} />,
+    },
+    {
+      key: "duration",
+      header: "Duration",
+      width: "w-[14%] min-w-[7rem]",
+      renderCell: (run) => <DataCellText primary={formatDuration(run.duration_ms)} />,
+    },
+    {
+      key: "usage",
+      header: "Usage",
+      width: "w-[20%] min-w-[10rem]",
+      renderCell: (run) => <DataCellText primary={`${run.llm_calls} LLM`} secondary={`${run.tool_calls} tool`} />,
+    },
+    {
+      key: "trace",
+      header: "Trace",
+      width: "w-[26%] min-w-[12rem]",
+      renderCell: (run) => <DataCellText primary={run.trace_id ?? "--"} primaryMono primaryTruncate />,
+    },
+  ], []);
+
+  return (
+    <section className="space-y-6">
+      <Surface className="space-y-6">
+        <TableToolbar
+          leading={(
+            <div>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Queen Monitor</h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                This panel answers whether Queen is still running her hourly platform heartbeat and whether the latest sweep detected or acted on any anomalies.
+              </p>
+            </div>
+          )}
+          trailing={(
+            <>
+              {status ? <QueenStatusBadge status={status.current_status} /> : null}
+              <Button variant="secondary" onClick={() => setShowRuns((current) => !current)}>
+                {showRuns ? "Hide recent runs" : "Show recent runs"}
+              </Button>
+              <a
+                href="/audit?scope=platform&agent=queen%3A__platform__"
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              >
+                <span>Open platform audit</span>
+              </a>
+            </>
+          )}
+        />
+
+        {!status ? (
+          statusQuery.isPending ? (
+            <div className="py-12 text-center text-sm text-[var(--text-secondary)]">Loading Queen status...</div>
+          ) : (
+            <EmptyState
+              title="Failed to load Queen Monitor"
+              description={statusQuery.error instanceof ApiError ? statusQuery.error.message : "Failed to load Queen monitor status."}
+              tone="danger"
+            />
+          )
+        ) : (
+          <>
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <MetricCard label="Last heartbeat" value={formatTimestamp(status.last_heartbeat_at)} helper="Latest observed Queen heartbeat." />
+              <MetricCard label="Next scheduled run" value={formatTimestamp(status.next_scheduled_run_at)} helper="Planned scheduler invocation." />
+              <MetricCard label="Last duration" value={formatDuration(status.last_duration_ms)} helper="Elapsed time for the latest run." />
+              <MetricCard label="Latest trace" value={status.latest_trace_id ?? "--"} helper="Most recent Queen trace id." mono />
+              <MetricCard label="Active agents loaded" value={String(status.active_agent_count)} helper="Agents currently resident in the pool." />
+              <MetricCard label="Silent agents now" value={String(status.silent_agent_count)} helper="Agents currently flagged as silent." tone={status.silent_agent_count > 0 ? "warning" : "default"} />
+              <MetricCard label="Silent Keepers now" value={String(status.silent_keeper_count)} helper="Keepers currently flagged as silent." tone={status.silent_keeper_count > 0 ? "warning" : "default"} />
+              <MetricCard label="Restart actions this window" value={String(status.restart_actions_in_latest_window)} helper="Remediations performed in the latest sweep." tone={status.restart_actions_in_latest_window > 0 ? "accent" : "default"} />
+            </div>
+
+            <Surface tone="muted" className="space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-[var(--text-primary)]">Heartbeat SLA</h3>
+                  <p className="mt-1 text-sm text-[var(--text-secondary)]">{describeQueenSla(status)}</p>
+                </div>
+                <Chip tone="neutral">Pool residency: {status.loaded_in_pool ? "loaded" : "not loaded"}</Chip>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-3">
+                <AdminStatCard label="Last success" value={formatRelativeMinutes(status.last_success_at)} tone="success" />
+                <AdminStatCard label="Latest anomaly window" value={`${status.anomalies_in_latest_window} event(s)`} tone={status.anomalies_in_latest_window > 0 ? "warning" : "neutral"} />
+                <AdminStatCard label="Next run" value={formatRelativeMinutes(status.next_scheduled_run_at)} tone={status.current_status === "delayed" ? "danger" : "info"} />
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-3">
+                <AdminStatCard label="Failed of last 12" value={`${failedOfLastTwelve} / ${recentWindowSize}`} tone={failedOfLastTwelve > 0 ? "danger" : "neutral"} />
+                <AdminStatCard label="Consecutive healthy" value={`${consecutiveHealthyRuns} run(s)`} tone={consecutiveHealthyRuns >= 3 ? "success" : "warning"} />
+                <AdminStatCard label="Last non-healthy" value={lastNonHealthyAt ? formatRelativeMinutes(lastNonHealthyAt) : "none"} tone={lastNonHealthyAt ? "warning" : "success"} />
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2">
+                <AdminStatCard label="Last delayed by" value={lastDelayedByMinutes != null ? `${lastDelayedByMinutes} minute(s)` : "not delayed"} tone={lastDelayedByMinutes && lastDelayedByMinutes > 0 ? "danger" : "success"} />
+                <AdminStatCard label="Last failed at" value={lastFailedAt ? formatRelativeMinutes(lastFailedAt) : "none"} tone={lastFailedAt ? "danger" : "success"} />
+              </div>
+
+              <div className="grid gap-3">
+                <AdminStatCard label="Missed runs in 24h" value={`${missedRunsLast24h}`} tone={missedRunsLast24h > 0 ? "warning" : "success"} />
+              </div>
+
+              {status.latest_error_message ? (
+                <Notice tone="danger">{status.latest_error_message}</Notice>
+              ) : null}
+            </Surface>
+
+            <Surface tone="muted" className="space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-[var(--text-primary)]">Recent heartbeat outcomes</h3>
+                  <p className="mt-1 text-sm text-[var(--text-secondary)]">A compact view of the latest scheduled Queen runs.</p>
+                </div>
+                <Chip tone="neutral">{runs.length > 0 ? `${runs.length} recorded run(s)` : "No recent runs"}</Chip>
+              </div>
+
+              {runs.length > 0 ? (
+                <>
+                  <div className="grid grid-cols-6 gap-2 md:grid-cols-12 xl:grid-cols-24">
+                    {timeline.map((slot) => (
+                      <div key={slot.key} className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2 py-2">
+                        <div className={`h-1.5 rounded-full ${heartbeatTone(slot.status)}`} />
+                        <div className="mt-2 text-[11px] font-semibold text-[var(--text-primary)]">{slot.label}</div>
+                        <div className="mt-1 text-[10px] text-[var(--text-secondary)]">
+                          {slot.status === "missing" ? "no run" : slot.status}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--text-secondary)]">
+                    <span className="font-medium text-[var(--text-primary)]">24h heartbeat view</span>
+                    <span>failed: <strong className="text-rose-700">{failedRuns}</strong></span>
+                    <span>non-completed: <strong className="text-amber-700">{nonCompletedRuns}</strong></span>
+                    <span>completed: <strong className="text-emerald-700">{runs.length - nonCompletedRuns}</strong></span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {runs.map((run) => (
+                      <div key={run.run_id} className="min-w-[112px] rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2">
+                        <div className={`h-1.5 rounded-full ${heartbeatTone(run.status)}`} />
+                        <div className="mt-2 text-xs font-semibold text-[var(--text-primary)]">
+                          {new Date(run.started_at).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </div>
+                        <div className={`mt-1 text-[11px] ${heartbeatTextTone(run.status)}`}>{run.status}</div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <EmptyState title="No heartbeat outcomes recorded yet" description="Recent Queen run outcomes will appear here as the scheduler records them." />
+              )}
+            </Surface>
+          </>
+        )}
+      </Surface>
+
+      {showRuns ? (
+        <Surface className="space-y-5">
+          <div>
+            <h3 className="text-lg font-semibold text-[var(--text-primary)]">Recent Queen heartbeat runs</h3>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">Select a run to open the shared detail panel.</p>
+          </div>
+          {runsQuery.isPending && !e2eMocks ? (
+            <div className="py-8 text-sm text-[var(--text-secondary)]">Loading recent Queen runs...</div>
+          ) : runs.length === 0 ? (
+            <EmptyState title="No Queen runs recorded yet" description="Queen run history will appear here once the monitor completes its first heartbeat." />
+          ) : (
+            <DataTable
+              ariaLabel="Recent Queen heartbeat runs"
+              columns={runColumns}
+              rows={runs}
+              getRowKey={(run) => run.run_id}
+              onRowClick={(run) => setSelectedRunId(run.run_id)}
+              isRowActive={(run) => run.run_id === resolvedSelectedRunId}
+            />
+          )}
+        </Surface>
+      ) : null}
+
+      {showRuns && resolvedSelectedRunId ? (
+        <RunDetailPanel
+          run={selectedRun}
+          selectedRunId={resolvedSelectedRunId}
+          onSelectRun={setSelectedRunId}
+          runIds={runs.map((run) => run.run_id)}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function UsersSection() {
+  const queryClient = useQueryClient();
+  const e2eMocks = useE2eMocks();
+  const [formData, setFormData] = useState<AddUserRequest & { activation_mode: ActivationMode }>({
+    username: "",
+    password: "",
+    role: "pm",
+    activation_mode: "pending_activation",
+  });
+  const [formError, setFormError] = useState<string | null>(null);
+  const [activationNotice, setActivationNotice] = useState<{
+    user: AuthorizedUser;
+    activation_url: string | null;
+    context: "created" | "reissued";
+  } | null>(null);
+  const [copiedActivationUsername, setCopiedActivationUsername] = useState<string | null>(null);
+  const [activationCopyError, setActivationCopyError] = useState(false);
+  const [resetTarget, setResetTarget] = useState<AuthorizedUser | null>(null);
+  const [bindingTarget, setBindingTarget] = useState<AuthorizedUser | null>(null);
+
+  const usersQuery = useQuery({
+    queryKey: ["admin", "users"],
+    queryFn: () => adminApi.listUsers(),
+    enabled: !e2eMocks,
+  });
+  const users = e2eMocks ? e2eMocks.mockAdminUsers : (usersQuery.data ?? []);
+  const isPending = e2eMocks ? false : usersQuery.isPending;
+  const error = e2eMocks ? null : usersQuery.error;
+  const visibleActivationNotice = activationNotice ?? (
+    e2eMocks
+      ? (() => {
+          const pendingUser = users.find((user) => user.status === "pending_activation");
+          if (!pendingUser) {
+            return null;
+          }
+          return {
+            user: pendingUser,
+            activation_url: "http://127.0.0.1:3000/activate?token=mock-admin-activation",
+            context: "reissued" as const,
+          };
+        })()
+      : null
+  );
+
+  const addUser = useMutation({
+    mutationFn: (data: AddUserRequest) => adminApi.addUser(data),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      setActivationNotice({
+        user: result.user,
+        activation_url: result.activation_url ?? null,
+        context: "created",
+      });
+      setFormData({
+        username: "",
+        password: "",
+        role: "pm",
+        activation_mode: "pending_activation",
+      });
+      setCopiedActivationUsername(null);
+      setActivationCopyError(false);
+      setFormError(null);
+    },
+    onError: (result) => {
+      setActivationNotice(null);
+      setCopiedActivationUsername(null);
+      setActivationCopyError(false);
+      setFormError(result instanceof ApiError ? result.message : "Failed to add user");
+    },
+  });
+
+  const reissueActivation = useMutation({
+    mutationFn: (username: string) => adminApi.reissueActivation(username),
+    onSuccess: async (result: ReissueActivationResponse) => {
+      await queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      setActivationNotice({
+        user: result.user,
+        activation_url: result.activation_url ?? null,
+        context: "reissued",
+      });
+      setCopiedActivationUsername(null);
+      setActivationCopyError(false);
+      setFormError(null);
+    },
+    onError: (result) => {
+      setFormError(result instanceof ApiError ? result.message : "Failed to reissue activation");
+    },
+  });
+
+  const userColumns: DataTableColumn<AuthorizedUser>[] = [
+    {
+      key: "username",
+      header: "Username",
+      width: "w-[16%] min-w-[8rem]",
+      renderCell: (user) => <DataCellText primary={user.username} primaryMono />,
+    },
+    {
+      key: "role",
+      header: "Role",
+      width: "w-[12%] min-w-[7rem]",
+      renderCell: (user) => <RoleBadge role={user.role} />,
+    },
+    {
+      key: "status",
+      header: "Status",
+      width: "w-[16%] min-w-[8rem]",
+      renderCell: (user) => <UserStatusBadge status={user.status ?? "active"} />,
+    },
+    {
+      key: "activation",
+      header: "Activation",
+      width: "w-[18%] min-w-[11rem]",
+      renderCell: (user) => user.status === "pending_activation" && user.activation_expires_at
+        ? <DataCellText primary="Expires" secondary={formatTimestamp(user.activation_expires_at)} secondaryMono />
+        : <DataCellText primary="--" />,
+    },
+    {
+      key: "identity",
+      header: "Feishu / Invited by",
+      width: "w-[18%] min-w-[12rem]",
+      renderCell: (user) => (
+        <DataCellText
+          primary={user.feishu_user_id ?? "--"}
+          secondary={user.invited_by ?? "--"}
+          primaryMono
+          secondaryMono
+          primaryTruncate
+          secondaryTruncate
+        />
+      ),
+    },
+    {
+      key: "added",
+      header: "Added",
+      width: "w-[10%] min-w-[7rem]",
+      renderCell: (user) => <DataCellText primary={formatDateOnly(user.created_at)} />,
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      width: "w-[10%] min-w-[14rem]",
+      renderCell: (user) => (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="ghost" size="sm" onClick={() => setBindingTarget(user)}>
+            {user.feishu_user_id ? "Edit Feishu ID" : "Bind Feishu ID"}
+          </Button>
+          {user.status === "pending_activation" ? <FeishuBindingTooltip /> : null}
+          <Button variant="ghost" size="sm" onClick={() => setResetTarget(user)}>
+            Reset Password
+          </Button>
+          {user.status === "pending_activation" ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={reissueActivation.isPending}
+              onClick={() => reissueActivation.mutate(user.username)}
+            >
+              {reissueActivation.isPending ? "Reissuing..." : "Reissue Activation"}
+            </Button>
+          ) : null}
+        </div>
+      ),
+    },
+  ];
+
+  const copyActivationLink = async () => {
+    if (!visibleActivationNotice?.activation_url) {
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(visibleActivationNotice.activation_url);
+      setCopiedActivationUsername(visibleActivationNotice.user.username);
+      setActivationCopyError(false);
+    } catch {
+      setCopiedActivationUsername(null);
+      setActivationCopyError(true);
+    }
+  };
+
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!formData.username.trim()) {
+      return;
+    }
+    if (formData.activation_mode === "active" && !formData.password?.trim()) {
+      return;
+    }
+
+    addUser.mutate({
+      ...formData,
+      username: formData.username.trim(),
+      password: formData.password?.trim() || undefined,
+      role: "pm",
+    });
+  };
+
+  return (
+    <section className="space-y-6">
+      <Surface className="space-y-5">
+        <TableToolbar
+          leading={(
+            <div>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Authorized Users</h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                New PM users should usually start as pending activation so they finish account setup in the Dashboard with the same flow used after GatewayBot invite admission.
+              </p>
+            </div>
+          )}
+          trailing={users.length > 0 ? <Chip tone="neutral">{users.length} user{users.length === 1 ? "" : "s"}</Chip> : undefined}
+        />
+
+        <Surface tone="tint" className="space-y-5">
+          <div>
+            <h3 className="text-base font-semibold text-[var(--text-primary)]">Create authorized user</h3>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              Keep first-time setup aligned with Dashboard activation unless you intentionally need an immediate password.
+            </p>
+          </div>
+
+          <Tabs
+            value={formData.activation_mode}
+            options={ACTIVATION_MODE_TABS}
+            onChange={(value) => setFormData((current) => ({ ...current, activation_mode: value, password: value === "active" ? current.password : "" }))}
+            ariaLabel="User activation mode"
+          />
+
+          <form onSubmit={handleSubmit} className="grid gap-4 lg:grid-cols-[1fr_1fr_auto]">
+            <TextField
+              label="Username"
+              value={formData.username}
+              onChange={(event) => setFormData((current) => ({ ...current, username: event.target.value }))}
+              placeholder="viewer"
+              autoComplete="off"
+              required
+            />
+            {formData.activation_mode === "active" ? (
+              <TextField
+                label="Temporary password"
+                type="password"
+                value={formData.password ?? ""}
+                onChange={(event) => setFormData((current) => ({ ...current, password: event.target.value }))}
+                placeholder="At least 8 characters"
+                required
+              />
+            ) : (
+              <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3 text-sm text-[var(--text-secondary)]">
+                <p className="font-medium text-[var(--text-primary)]">Recommended flow</p>
+                <p className="mt-2">
+                  Pending activation keeps first-time setup consistent with the GatewayBot invite flow and sends the user through the Dashboard activation page.
+                </p>
+              </div>
+            )}
+            <div className="flex items-end">
+              <Button type="submit" disabled={addUser.isPending} className="w-full lg:w-auto">
+                {addUser.isPending ? "Adding..." : "Add User"}
+              </Button>
+            </div>
+          </form>
+        </Surface>
+
+        {formError ? <Notice tone="danger">{formError}</Notice> : null}
+
+        {visibleActivationNotice ? (
+          <Surface tone="tint" className="space-y-4">
+            <div>
+              <p className="text-sm font-medium text-[var(--text-primary)]">
+                User `{visibleActivationNotice.user.username}` {visibleActivationNotice.context === "created" ? "created" : "updated"} as {visibleActivationNotice.user.status === "pending_activation" ? "pending activation" : "active"}.
+              </p>
+              {visibleActivationNotice.activation_url ? (
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  Share this activation link with the user so they can finish setup in the Dashboard.
+                </p>
+              ) : (
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  This account can sign in immediately with the password you set.
+                </p>
+              )}
+            </div>
+
+            {visibleActivationNotice.activation_url ? (
+              <>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button type="button" variant="secondary" onClick={() => void copyActivationLink()}>
+                    {copiedActivationUsername === visibleActivationNotice.user.username ? "Copied" : "Copy Link"}
+                  </Button>
+                  <span className="text-xs text-[var(--text-secondary)]">
+                    Send this link to the user so they can complete account setup.
+                  </span>
+                </div>
+                <p className="break-all rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3 font-mono text-xs text-[var(--text-primary)]">
+                  {visibleActivationNotice.activation_url}
+                </p>
+                {activationCopyError ? <Notice tone="danger">Failed to copy. Please copy the activation link manually.</Notice> : null}
+              </>
+            ) : null}
+          </Surface>
+        ) : null}
+
+        <Surface className="space-y-5">
+          <p className="text-sm text-[var(--text-secondary)]">
+            Pending users can receive a fresh activation link from the Admin page if the original one expires or gets lost.
+          </p>
+
+          {isPending ? (
+            <div className="py-8 text-sm text-[var(--text-secondary)]">Loading users...</div>
+          ) : error ? (
+            <EmptyState title="Failed to load users" description="Admin access is required to review authorized users." tone="danger" />
+          ) : users.length === 0 ? (
+            <EmptyState title="No authorized users" description="Create the first PM or admin account from the normalized management controls above." />
+          ) : (
+            <DataTable
+              ariaLabel="Authorized users"
+              columns={userColumns}
+              rows={users}
+              getRowKey={(user) => user.username}
+            />
+          )}
+        </Surface>
+      </Surface>
+
+      {bindingTarget ? <FeishuBindingModal user={bindingTarget} onClose={() => setBindingTarget(null)} /> : null}
+      {resetTarget ? <ResetPasswordModal user={resetTarget} onClose={() => setResetTarget(null)} /> : null}
+    </section>
+  );
+}
+
+function InviteCodesSection() {
+  const queryClient = useQueryClient();
+  const e2eMocks = useE2eMocks();
+  const [expiresHours, setExpiresHours] = useState("72");
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [createdCode, setCreatedCode] = useState<InviteCodeInfo | null>(null);
+  const [copiedCommandCode, setCopiedCommandCode] = useState<string | null>(null);
+  const [copyErrorCode, setCopyErrorCode] = useState<string | null>(null);
+
+  const codesQuery = useQuery({
+    queryKey: ["admin", "invite-codes"],
+    queryFn: () => adminApi.listInviteCodes(),
+    enabled: !e2eMocks,
+  });
+  const codes = e2eMocks ? e2eMocks.mockInviteCodes : (codesQuery.data ?? []);
+  const isPending = e2eMocks ? false : codesQuery.isPending;
+  const error = e2eMocks ? null : codesQuery.error;
+
+  const createCode = useMutation({
+    mutationFn: () => adminApi.createInviteCode({ expires_in_hours: Number(expiresHours) }),
+    onSuccess: (code) => {
+      void queryClient.invalidateQueries({ queryKey: ["admin", "invite-codes"] });
+      setCreatedCode(code);
+      setCopiedCommandCode(null);
+      setCopyErrorCode(null);
+      setCreateError(null);
+    },
+    onError: (result) => {
+      setCreatedCode(null);
+      setCopiedCommandCode(null);
+      setCopyErrorCode(null);
+      setCreateError(result instanceof ApiError ? result.message : "Failed to create invite code");
+    },
+  });
+
+  const inviteColumns = useMemo<DataTableColumn<InviteCodeInfo>[]>(() => [
+    {
+      key: "code",
+      header: "Code",
+      width: "w-[20%] min-w-[9rem]",
+      renderCell: (code) => <DataCellText primary={code.code} primaryMono />,
+    },
+    {
+      key: "status",
+      header: "Status",
+      width: "w-[14%] min-w-[7rem]",
+      renderCell: (code) => <InviteStatusBadge status={code.status} />,
+    },
+    {
+      key: "expires",
+      header: "Expires",
+      width: "w-[26%] min-w-[12rem]",
+      renderCell: (code) => <DataCellText primary={formatTimestamp(code.expires_at)} />,
+    },
+    {
+      key: "usedBy",
+      header: "Used by",
+      width: "w-[20%] min-w-[9rem]",
+      renderCell: (code) => <DataCellText primary={code.used_by ?? "--"} primaryMono />,
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      width: "w-[20%] min-w-[12rem]",
+      renderCell: (code) => code.status === "active" ? (
+        <div className="space-y-2 text-right">
+          <Button type="button" variant="secondary" size="sm" onClick={() => void copyInviteCommand(code.code, setCopiedCommandCode, setCopyErrorCode)}>
+            {copiedCommandCode === code.code ? "Copied" : "Copy Command"}
+          </Button>
+          <div className="text-[11px] text-[var(--text-secondary)]">Share with the user to send to GatewayBot.</div>
+          {copyErrorCode === code.code ? <div className="text-[11px] text-rose-700">Failed to copy. Please copy the full command manually.</div> : null}
+        </div>
+      ) : (
+        <DataCellText primary="--" />
+      ),
+    },
+  ], [copiedCommandCode, copyErrorCode]);
+
+  return (
+    <section>
+      <Surface className="space-y-5">
+        <TableToolbar
+          leading={(
+            <div>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Invite Codes</h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                Invite codes are for platform admission through GatewayBot. Generate a code, then send the full command to the user so they can paste it into a private chat with GatewayBot. They are not the same as project Keeper pairing codes.
+              </p>
+            </div>
+          )}
+          trailing={codes.length > 0 ? <Chip tone="neutral">{codes.length} code{codes.length === 1 ? "" : "s"}</Chip> : undefined}
+        />
+
+        <Surface tone="tint" className="grid gap-4 md:grid-cols-[18rem_auto] md:items-end">
+          <SelectField
+            label="Invite code expiry"
+            value={expiresHours}
+            onChange={(event) => setExpiresHours(event.target.value)}
+            options={[
+              { value: "24", label: "24 hours" },
+              { value: "72", label: "72 hours" },
+              { value: "168", label: "7 days" },
+            ]}
+          />
+          <div className="flex justify-start md:justify-end">
+            <Button type="button" onClick={() => createCode.mutate()} disabled={createCode.isPending}>
+              {createCode.isPending ? "Generating..." : "Generate Code"}
+            </Button>
+          </div>
+        </Surface>
+
+        {createError ? <Notice tone="danger">{createError}</Notice> : null}
+
+        {createdCode ? (
+          <Surface tone="tint" className="space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Send This Exact Message</p>
+                <div className="mt-2 rounded-[1rem] bg-[var(--text-primary)] px-4 py-3 font-mono text-lg font-semibold text-white">
+                  {`invite code ${createdCode.code}`}
+                </div>
+                <p className="mt-3 text-sm text-[var(--text-secondary)]">
+                  Send it to the user and ask them to paste it into a private chat with GatewayBot in Feishu exactly as shown.
+                </p>
+                <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+                  After GatewayBot verifies the invite code, the user receives an activation link to finish Dashboard account setup.
+                </p>
+                <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+                  Do not send this to Keeper. Invite codes are for GatewayBot platform admission, not project pairing.
+                </p>
+              </div>
+              <Button type="button" variant="secondary" onClick={() => void copyInviteCommand(createdCode.code, setCopiedCommandCode, setCopyErrorCode)}>
+                {copiedCommandCode === createdCode.code ? "Copied" : "Copy Command"}
+              </Button>
+            </div>
+            <div className="text-sm text-[var(--text-secondary)]">
+              {copiedCommandCode === createdCode.code ? "Invite command copied." : null}
+              {copyErrorCode === createdCode.code ? "Failed to copy. Please copy the full command manually." : null}
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Raw One-Time Code</p>
+              <p className="mt-2 font-mono text-lg font-semibold tracking-[0.18em] text-[var(--text-primary)]">{createdCode.code}</p>
+              <p className="mt-2 text-sm text-[var(--text-secondary)]">Expires at {formatTimestamp(createdCode.expires_at)}</p>
+            </div>
+          </Surface>
+        ) : null}
+
+        {isPending ? (
+          <div className="py-8 text-sm text-[var(--text-secondary)]">Loading codes...</div>
+        ) : error ? (
+          <EmptyState title="Failed to load invite codes" description="Invite code status could not be loaded." tone="danger" />
+        ) : codes.length === 0 ? (
+          <EmptyState title="No invite codes yet" description="Generate the first GatewayBot admission code from the controls above." />
+        ) : (
+          <DataTable ariaLabel="Invite codes" columns={inviteColumns} rows={codes} getRowKey={(code) => code.code} />
+        )}
+      </Surface>
+    </section>
+  );
+}
+
+function RoleBadge({ role }: { role: "pm" | "admin" }) {
+  return <Chip tone={role === "admin" ? "accent" : "neutral"}>{role.toUpperCase()}</Chip>;
+}
+
+function QueenStatusBadge({ status }: { status: QueenMonitorStatus["current_status"] }) {
+  return <StatusBadge label={status.replace("_", " ")} tone={queenStatusTone(status)} />;
+}
+
+function UserStatusBadge({ status }: { status: "pending_activation" | "active" | "disabled" }) {
+  return <StatusBadge label={USER_STATUS_LABELS[status]} tone={USER_STATUS_TONES[status]} />;
+}
+
+function InviteStatusBadge({ status }: { status: "active" | "used" | "expired" }) {
+  return <StatusBadge label={status} tone={INVITE_STATUS_TONES[status]} />;
+}
+
 function FeishuBindingTooltip() {
   return (
-    <div className="group relative inline-flex items-center">
+    <Tooltip content="Use Feishu binding only as an admin override. Normal onboarding should go through Dashboard activation and existing-account binding first.">
       <button
         type="button"
         aria-label="Feishu binding guidance"
-        className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-gray-300 text-[11px] font-semibold text-gray-500 transition-colors hover:border-blue-300 hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+        className="inline-flex h-9 w-9 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-sm font-semibold text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
       >
         i
       </button>
-      <div className="pointer-events-none absolute right-0 top-7 z-10 w-64 rounded-lg border border-slate-200 bg-slate-900 px-3 py-2 text-[11px] leading-5 text-slate-50 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
-        Use Feishu binding only as an admin override. Normal onboarding should go through
-        Dashboard activation and existing-account binding first.
+    </Tooltip>
+  );
+}
+
+function FeishuBindingModal({
+  user,
+  onClose,
+}: {
+  user: AuthorizedUser;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [feishuUserId, setFeishuUserId] = useState(user.feishu_user_id ?? "");
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState(false);
+
+  const updateBinding = useMutation({
+    mutationFn: async () => {
+      return adminApi.updateFeishuBinding(user.username, {
+        feishu_user_id: feishuUserId.trim() || null,
+      });
+    },
+    onSuccess: async () => {
+      setSuccess(true);
+      setError("");
+      await queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+    },
+    onError: (result) => {
+      setError(result instanceof ApiError ? result.message : "Failed to update Feishu binding");
+    },
+  });
+
+  return (
+    <Modal
+      open
+      title="Bind Feishu User"
+      description={`Update the Feishu user ID for ${user.username}.`}
+      onClose={onClose}
+      footer={(
+        <>
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="button" onClick={() => updateBinding.mutate()} disabled={updateBinding.isPending}>
+            {updateBinding.isPending ? "Saving..." : "Save Binding"}
+          </Button>
+        </>
+      )}
+    >
+      <div className="space-y-4">
+        <Notice tone="warning">Use this only as an admin override when the normal activation flow cannot complete the binding.</Notice>
+        {success ? <Notice tone="success">Feishu binding updated.</Notice> : null}
+        {error ? <Notice tone="danger">{error}</Notice> : null}
+        <TextField
+          label="Feishu user id"
+          value={feishuUserId}
+          onChange={(event) => setFeishuUserId(event.target.value)}
+          placeholder="ou_xxxxxxxxxxxxx"
+          autoFocus
+          mono
+        />
+        <p className="text-xs text-[var(--text-secondary)]">
+          Leave empty to clear the binding. Manual binding changes the external Feishu identity linked to this platform account, but it does not replace the normal activation flow.
+        </p>
+      </div>
+    </Modal>
+  );
+}
+
+function ResetPasswordModal({
+  user,
+  onClose,
+}: {
+  user: AuthorizedUser;
+  onClose: () => void;
+}) {
+  const [newPassword, setNewPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState(false);
+
+  const reset = useMutation({
+    mutationFn: async () => {
+      return adminApi.resetPassword(user.username, { new_password: newPassword });
+    },
+    onSuccess: () => setSuccess(true),
+    onError: (result) => {
+      setError(result instanceof ApiError ? result.message : "Failed to reset password");
+    },
+  });
+
+  const handleSubmit = () => {
+    setError("");
+    if (newPassword.length < 8) {
+      setError("Password must be at least 8 characters");
+      return;
+    }
+    if (newPassword !== confirm) {
+      setError("Passwords do not match");
+      return;
+    }
+    reset.mutate();
+  };
+
+  return (
+    <Modal
+      open
+      title="Reset Password"
+      description={`Set a new password for ${user.username}.`}
+      onClose={onClose}
+      footer={success ? <Button type="button" variant="secondary" onClick={onClose}>Close</Button> : (
+        <>
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="button" onClick={handleSubmit} disabled={reset.isPending}>
+            {reset.isPending ? "Resetting..." : "Reset Password"}
+          </Button>
+        </>
+      )}
+    >
+      <div className="space-y-4">
+        {success ? (
+          <Notice tone="success">Password reset successfully. Share the new password with the user through your secure channel.</Notice>
+        ) : (
+          <>
+            {error ? <Notice tone="danger">{error}</Notice> : null}
+            <TextField
+              label="New password"
+              type="password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              placeholder="New password (min 8 chars)"
+              autoFocus
+            />
+            <TextField
+              label="Confirm new password"
+              type="password"
+              value={confirm}
+              onChange={(event) => setConfirm(event.target.value)}
+              placeholder="Confirm new password"
+            />
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function AdminStatCard({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string;
+  tone: "success" | "warning" | "danger" | "info" | "neutral";
+}) {
+  return (
+    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
+      <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{label}</div>
+      <div className="mt-2 flex items-center gap-2">
+        <span className={`h-2 w-2 rounded-full ${STAT_DOT_TONES[tone]}`} />
+        <span className="text-sm font-semibold text-[var(--text-primary)]">{value}</span>
       </div>
     </div>
   );
 }
 
+function Notice({
+  children,
+  tone,
+}: {
+  children: string;
+  tone: "success" | "warning" | "danger";
+}) {
+  const classes = {
+    success: "border-emerald-200 bg-emerald-50 text-emerald-900",
+    warning: "border-amber-200 bg-amber-50 text-amber-900",
+    danger: "border-rose-200 bg-rose-50 text-rose-800",
+  };
+
+  return <div className={`rounded-[1rem] border px-4 py-3 text-sm ${classes[tone]}`}>{children}</div>;
+}
+
+const USER_STATUS_LABELS = {
+  pending_activation: "Pending activation",
+  active: "Active",
+  disabled: "Disabled",
+} as const;
+
+const USER_STATUS_TONES = {
+  pending_activation: "warning",
+  active: "success",
+  disabled: "neutral",
+} as const;
+
+const INVITE_STATUS_TONES = {
+  active: "success",
+  used: "neutral",
+  expired: "danger",
+} as const;
+
+const STAT_DOT_TONES = {
+  success: "bg-emerald-500",
+  warning: "bg-amber-500",
+  danger: "bg-rose-500",
+  info: "bg-sky-500",
+  neutral: "bg-slate-400",
+} as const;
+
+function queenStatusTone(status: QueenMonitorStatus["current_status"]) {
+  const tones: Record<QueenMonitorStatus["current_status"], "success" | "info" | "warning" | "danger" | "neutral"> = {
+    healthy: "success",
+    running: "info",
+    delayed: "warning",
+    failed: "danger",
+    never_run: "neutral",
+  };
+  return tones[status];
+}
+
+function runStatusTone(status: AgentRunListItem["status"]) {
+  const tones: Record<AgentRunListItem["status"], "success" | "warning" | "danger"> = {
+    completed: "success",
+    running: "warning",
+    failed: "danger",
+  };
+  return tones[status];
+}
+
 function formatTimestamp(value: string | null | undefined): string {
-  if (!value) return "--";
+  if (!value) {
+    return "--";
+  }
   return new Date(value).toLocaleString();
 }
 
+function formatDateOnly(value: string): string {
+  return new Date(value).toLocaleDateString();
+}
+
 function formatDuration(durationMs: number | null | undefined): string {
-  if (durationMs == null) return "--";
-  if (durationMs < 1000) return `${durationMs} ms`;
+  if (durationMs == null) {
+    return "--";
+  }
+  if (durationMs < 1000) {
+    return `${durationMs} ms`;
+  }
   return `${(durationMs / 1000).toFixed(1)} s`;
 }
 
 function formatRelativeMinutes(targetAt: string | null | undefined): string {
-  if (!targetAt) return "--";
+  if (!targetAt) {
+    return "--";
+  }
   const deltaMs = new Date(targetAt).getTime() - Date.now();
   const deltaMinutes = Math.round(Math.abs(deltaMs) / 60000);
-  if (deltaMinutes === 0) return "now";
+  if (deltaMinutes === 0) {
+    return "now";
+  }
   return deltaMs >= 0 ? `in ${deltaMinutes}m` : `${deltaMinutes}m ago`;
 }
 
@@ -115,15 +1129,26 @@ function describeQueenSla(status: QueenMonitorStatus): string {
   return "No heartbeat has completed yet.";
 }
 
-function heartbeatTone(status: AgentRunListItem["status"]): string {
-  if (status === "completed") return "bg-emerald-400";
-  if (status === "failed") return "bg-red-400";
+function heartbeatTone(status: AgentRunListItem["status"] | "missing"): string {
+  if (status === "completed") {
+    return "bg-emerald-400";
+  }
+  if (status === "failed") {
+    return "bg-rose-400";
+  }
+  if (status === "missing") {
+    return "bg-slate-200";
+  }
   return "bg-amber-400";
 }
 
 function heartbeatTextTone(status: AgentRunListItem["status"]): string {
-  if (status === "completed") return "text-emerald-700";
-  if (status === "failed") return "text-red-700";
+  if (status === "completed") {
+    return "text-emerald-700";
+  }
+  if (status === "failed") {
+    return "text-rose-700";
+  }
   return "text-amber-700";
 }
 
@@ -151,1141 +1176,17 @@ function buildHeartbeatTimeline(runs: AgentRunListItem[]) {
   });
 }
 
-function QueenStatusBadge({ status }: { status: QueenMonitorStatus["current_status"] }) {
-  const styles: Record<QueenMonitorStatus["current_status"], string> = {
-    healthy: "bg-emerald-100 text-emerald-800",
-    running: "bg-blue-100 text-blue-800",
-    delayed: "bg-amber-100 text-amber-800",
-    failed: "bg-red-100 text-red-800",
-    never_run: "bg-slate-200 text-slate-700",
-  };
-
-  return (
-    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${styles[status]}`}>
-      {status.replace("_", " ")}
-    </span>
-  );
-}
-
-function QueenMonitorSection() {
-  const e2eMocks = useE2eMocks();
-  const [showRuns, setShowRuns] = useState<boolean>(() => getSearchParam("queenRun") !== null);
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(() => getSearchParam("queenRun"));
-
-  const statusQuery = useQuery({
-    queryKey: ["admin", "queen", "status"],
-    queryFn: () => adminApi.getQueenStatus(),
-    enabled: !e2eMocks,
-  });
-  const runsQuery = useQuery({
-    queryKey: ["admin", "queen", "runs"],
-    queryFn: () => adminApi.listQueenRuns(12),
-    enabled: !e2eMocks,
-  });
-
-  const status = e2eMocks ? e2eMocks.mockQueenStatus : statusQuery.data;
-  const runs = e2eMocks ? e2eMocks.mockQueenRuns : (runsQuery.data ?? EMPTY_RUNS);
-  const resolvedSelectedRunId = selectedRunId ?? (showRuns ? runs[0]?.run_id ?? null : null);
-  const runDetailQuery = useQuery({
-    queryKey: ["admin", "queen", "run-detail", resolvedSelectedRunId],
-    queryFn: () => adminApi.getQueenRun(resolvedSelectedRunId as string),
-    enabled: !!resolvedSelectedRunId && !e2eMocks,
-  });
-  const selectedRun: AgentRunDetail | null = e2eMocks
-    ? (resolvedSelectedRunId ? e2eMocks.mockQueenRunDetail : null)
-    : (runDetailQuery.data ?? null);
-  const timeline = buildHeartbeatTimeline(runs);
-  const failedRuns = runs.filter((run) => run.status === "failed").length;
-  const nonCompletedRuns = runs.filter((run) => run.status !== "completed").length;
-  const recentWindowSize = Math.min(12, runs.length || 12);
-  const failedOfLastTwelve = status?.failed_runs_last_12 ?? 0;
-  const consecutiveHealthyRuns = status?.consecutive_healthy_runs ?? 0;
-  const lastNonHealthyAt = status?.last_non_healthy_at ?? null;
-  const lastFailedAt = status?.last_failed_at ?? null;
-  const lastDelayedByMinutes = status?.last_delayed_by_minutes ?? null;
-  const missedRunsLast24h = status?.missed_runs_last_24h ?? 0;
-
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-[linear-gradient(135deg,#f8fafc_0%,#eef6ff_45%,#fff7ed_100%)] p-6 shadow-sm">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-2">
-          <div className="inline-flex rounded-full border border-slate-300 bg-white/80 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-600">
-            Platform Monitor
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-xl font-semibold text-slate-900">Queen Monitor</h2>
-            {status && <QueenStatusBadge status={status.current_status} />}
-          </div>
-          <p className="max-w-3xl text-sm leading-6 text-slate-600">
-            This panel answers whether Queen is still running her hourly platform heartbeat and
-            whether the latest sweep detected or acted on any anomalies.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setShowRuns((current) => !current)}
-            className="inline-flex rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
-          >
-            {showRuns ? "Hide recent runs" : "Show recent runs"}
-          </button>
-          <Link
-            href="/audit?scope=platform&agent=queen%3A__platform__"
-            className="inline-flex rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 transition-colors hover:bg-amber-100"
-          >
-            Open platform audit
-          </Link>
-        </div>
-      </div>
-
-      {!status ? (
-        statusQuery.isPending ? (
-          <div className="mt-6 text-sm text-slate-500">Loading Queen status...</div>
-        ) : (
-          <div className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {statusQuery.error instanceof ApiError
-              ? statusQuery.error.message
-              : "Failed to load Queen monitor status."}
-          </div>
-        )
-      ) : (
-        <>
-          <div className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <MetricCard label="Last heartbeat" value={formatTimestamp(status.last_heartbeat_at)} />
-            <MetricCard label="Next scheduled run" value={formatTimestamp(status.next_scheduled_run_at)} />
-            <MetricCard label="Last duration" value={formatDuration(status.last_duration_ms)} />
-            <MetricCard label="Latest trace" value={status.latest_trace_id ?? "--"} mono />
-            <MetricCard label="Active agents loaded" value={String(status.active_agent_count)} />
-            <MetricCard label="Silent agents now" value={String(status.silent_agent_count)} />
-            <MetricCard label="Silent Keepers now" value={String(status.silent_keeper_count)} />
-            <MetricCard label="Restart actions this window" value={String(status.restart_actions_in_latest_window)} />
-          </div>
-
-          <div className="mt-5 rounded-xl border border-slate-200 bg-white/85 p-4">
-            <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-              <div>
-                <div className="text-sm font-medium text-slate-900">Heartbeat SLA</div>
-                <div className="mt-1 text-sm text-slate-600">
-                  {describeQueenSla(status)}
-                </div>
-              </div>
-              <div className="text-sm text-slate-500">
-                Pool residency: {status.loaded_in_pool ? "loaded" : "not loaded"}
-              </div>
-            </div>
-            <div className="mt-4 grid gap-3 md:grid-cols-3">
-              <SlaPill
-                label="Last success"
-                value={formatRelativeMinutes(status.last_success_at)}
-                tone="emerald"
-              />
-              <SlaPill
-                label="Latest anomaly window"
-                value={`${status.anomalies_in_latest_window} event(s)`}
-                tone={status.anomalies_in_latest_window > 0 ? "amber" : "slate"}
-              />
-              <SlaPill
-                label="Next run"
-                value={formatRelativeMinutes(status.next_scheduled_run_at)}
-                tone={status.current_status === "delayed" ? "red" : "blue"}
-              />
-            </div>
-            <div className="mt-3 grid gap-3 md:grid-cols-3">
-              <SlaPill
-                label="Failed of last 12"
-                value={`${failedOfLastTwelve} / ${recentWindowSize}`}
-                tone={failedOfLastTwelve > 0 ? "red" : "slate"}
-              />
-              <SlaPill
-                label="Consecutive healthy"
-                value={`${consecutiveHealthyRuns} run(s)`}
-                tone={consecutiveHealthyRuns >= 3 ? "emerald" : "amber"}
-              />
-              <SlaPill
-                label="Last non-healthy"
-                value={lastNonHealthyAt ? formatRelativeMinutes(lastNonHealthyAt) : "none"}
-                tone={lastNonHealthyAt ? "amber" : "emerald"}
-              />
-            </div>
-            <div className="mt-3 grid gap-3 md:grid-cols-2">
-              <SlaPill
-                label="Last delayed by"
-                value={lastDelayedByMinutes != null ? `${lastDelayedByMinutes} minute(s)` : "not delayed"}
-                tone={lastDelayedByMinutes && lastDelayedByMinutes > 0 ? "red" : "emerald"}
-              />
-              <SlaPill
-                label="Last failed at"
-                value={lastFailedAt ? formatRelativeMinutes(lastFailedAt) : "none"}
-                tone={lastFailedAt ? "red" : "emerald"}
-              />
-            </div>
-            <div className="mt-3 grid gap-3 md:grid-cols-1">
-              <SlaPill
-                label="Missed runs in 24h"
-                value={`${missedRunsLast24h}`}
-                tone={missedRunsLast24h > 0 ? "amber" : "emerald"}
-              />
-            </div>
-            {status.latest_error_message && (
-              <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                {status.latest_error_message}
-              </div>
-            )}
-          </div>
-
-          <div className="mt-5 rounded-xl border border-slate-200 bg-white/90 p-4">
-            <div className="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
-              <div>
-                <div className="text-sm font-medium text-slate-900">Recent heartbeat outcomes</div>
-                <div className="mt-1 text-sm text-slate-600">
-                  A compact view of the latest scheduled Queen runs.
-                </div>
-              </div>
-              <div className="text-sm text-slate-500">
-                {runs.length > 0 ? `${runs.length} recorded run(s)` : "No recent runs"}
-              </div>
-            </div>
-            {runs.length > 0 ? (
-              <div className="mt-4">
-                <div className="grid grid-cols-6 gap-2 md:grid-cols-12 xl:grid-cols-24">
-                  {timeline.map((slot) => (
-                    <div
-                      key={slot.key}
-                      className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-2"
-                      title={`${slot.label} · ${slot.status}${slot.count ? ` · ${slot.count} run(s)` : ""}`}
-                    >
-                      <div
-                        className={`h-1.5 rounded-full ${
-                          slot.status === "completed"
-                            ? "bg-emerald-400"
-                            : slot.status === "failed"
-                              ? "bg-red-400"
-                              : slot.status === "missing"
-                                ? "bg-slate-200"
-                                : "bg-amber-400"
-                        }`}
-                      />
-                      <div className="mt-2 text-[11px] font-semibold text-slate-700">{slot.label}</div>
-                      <div className="mt-1 text-[10px] text-slate-500">
-                        {slot.status === "missing" ? "no run" : slot.status}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-slate-600">
-                  <span className="font-medium text-slate-700">24h heartbeat view</span>
-                  <span>failed: <strong className="text-red-700">{failedRuns}</strong></span>
-                  <span>non-completed: <strong className="text-amber-700">{nonCompletedRuns}</strong></span>
-                  <span>completed: <strong className="text-emerald-700">{runs.length - nonCompletedRuns}</strong></span>
-                </div>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {runs.map((run) => (
-                    <div key={run.run_id} className="min-w-[112px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-                      <div className={`h-1.5 rounded-full ${heartbeatTone(run.status)}`} />
-                      <div className="mt-2 text-xs font-semibold text-slate-700">
-                        {new Date(run.started_at).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </div>
-                      <div className={`mt-1 text-[11px] ${heartbeatTextTone(run.status)}`}>{run.status}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="mt-4 text-sm text-slate-500">No heartbeat outcomes recorded yet.</div>
-            )}
-          </div>
-        </>
-      )}
-
-      {showRuns && (
-        <div className="mt-6 rounded-xl border border-slate-200 bg-white">
-          <div className="border-b border-slate-200 px-4 py-3">
-            <h3 className="text-sm font-semibold text-slate-900">Recent Queen heartbeat runs</h3>
-          </div>
-          {runsQuery.isPending && !e2eMocks ? (
-            <div className="px-4 py-4 text-sm text-slate-500">Loading recent Queen runs...</div>
-          ) : runs.length === 0 ? (
-            <div className="px-4 py-4 text-sm text-slate-500">No Queen runs recorded yet.</div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-slate-50 text-slate-600">
-                  <tr>
-                    <th className="px-4 py-3 text-left font-medium">Started</th>
-                    <th className="px-4 py-3 text-left font-medium">Status</th>
-                    <th className="px-4 py-3 text-left font-medium">Duration</th>
-                    <th className="px-4 py-3 text-left font-medium">LLM</th>
-                    <th className="px-4 py-3 text-left font-medium">Tools</th>
-                    <th className="px-4 py-3 text-left font-medium">Trace</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {runs.map((run) => (
-                    <QueenRunRow key={run.run_id} run={run} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {showRuns && resolvedSelectedRunId && (
-        <div className="mt-6">
-          <RunDetailPanel
-            run={selectedRun}
-            selectedRunId={resolvedSelectedRunId}
-            onSelectRun={setSelectedRunId}
-            runIds={runs.map((run) => run.run_id)}
-          />
-        </div>
-      )}
-    </section>
-  );
-}
-
-function MetricCard(
-  { label, value, mono = false }: { label: string; value: string; mono?: boolean },
+async function copyInviteCommand(
+  code: string,
+  setCopiedCommandCode: (code: string | null) => void,
+  setCopyErrorCode: (code: string | null) => void,
 ) {
-  return (
-    <div className="rounded-xl border border-white/70 bg-white/80 p-4 shadow-sm shadow-slate-200/50">
-      <div className="text-xs uppercase tracking-wide text-slate-500">{label}</div>
-      <div className={`mt-2 text-base font-semibold text-slate-900 ${mono ? "font-mono text-sm" : ""}`}>
-        {value}
-      </div>
-    </div>
-  );
-}
-
-function SlaPill(
-  { label, value, tone }: { label: string; value: string; tone: "emerald" | "amber" | "red" | "blue" | "slate" },
-) {
-  const toneClasses = {
-    emerald: "border-emerald-200 bg-emerald-50 text-emerald-900",
-    amber: "border-amber-200 bg-amber-50 text-amber-900",
-    red: "border-red-200 bg-red-50 text-red-900",
-    blue: "border-blue-200 bg-blue-50 text-blue-900",
-    slate: "border-slate-200 bg-slate-50 text-slate-900",
-  };
-
-  return (
-    <div className={`rounded-xl border px-3 py-3 ${toneClasses[tone]}`}>
-      <div className="text-[11px] uppercase tracking-wide opacity-70">{label}</div>
-      <div className="mt-1 text-sm font-semibold">{value}</div>
-    </div>
-  );
-}
-
-function QueenRunRow({ run }: { run: AgentRunListItem }) {
-  return (
-    <tr>
-      <td className="px-4 py-3 text-slate-700">{formatTimestamp(run.started_at)}</td>
-      <td className="px-4 py-3">
-        <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-          {run.status}
-        </span>
-      </td>
-      <td className="px-4 py-3 text-slate-700">{formatDuration(run.duration_ms)}</td>
-      <td className="px-4 py-3 text-slate-700">{run.llm_calls}</td>
-      <td className="px-4 py-3 text-slate-700">{run.tool_calls}</td>
-      <td className="px-4 py-3 font-mono text-xs text-slate-600">{run.trace_id ?? "--"}</td>
-    </tr>
-  );
-}
-
-// ============================================================================
-// Users Section
-// ============================================================================
-
-function UsersSection() {
-  const queryClient = useQueryClient();
-  const e2eMocks = useE2eMocks();
-  const [formData, setFormData] = useState<AddUserRequest>({
-    username: "",
-    password: "",
-    role: "pm",
-    activation_mode: "pending_activation",
-  });
-  const [formError, setFormError] = useState<string | null>(null);
-  const [activationNotice, setActivationNotice] = useState<{
-    user: AuthorizedUser;
-    activation_url: string | null;
-    context: "created" | "reissued";
-  } | null>(null);
-  const [copiedActivationUsername, setCopiedActivationUsername] = useState<string | null>(null);
-  const [activationCopyError, setActivationCopyError] = useState(false);
-  const [resetTarget, setResetTarget] = useState<AuthorizedUser | null>(null);
-  const [bindingTarget, setBindingTarget] = useState<AuthorizedUser | null>(null);
-
-  const usersQuery = useQuery({
-    queryKey: ["admin", "users"],
-    queryFn: () => adminApi.listUsers(),
-    enabled: !e2eMocks,
-  });
-  const users = e2eMocks ? e2eMocks.mockAdminUsers : (usersQuery.data ?? []);
-  const isPending = e2eMocks ? false : usersQuery.isPending;
-  const error = e2eMocks ? null : usersQuery.error;
-
-  const addUser = useMutation({
-    mutationFn: (data: AddUserRequest) => adminApi.addUser(data),
-    onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
-      setActivationNotice({
-        user: result.user,
-        activation_url: result.activation_url ?? null,
-        context: "created",
-      });
-      setFormData({
-        username: "",
-        password: "",
-        role: "pm",
-        activation_mode: "pending_activation",
-      });
-      setCopiedActivationUsername(null);
-      setActivationCopyError(false);
-      setFormError(null);
-    },
-    onError: (err) => {
-      setActivationNotice(null);
-      setCopiedActivationUsername(null);
-      setActivationCopyError(false);
-      setFormError(err instanceof ApiError ? err.message : "Failed to add user");
-    },
-  });
-
-  const reissueActivation = useMutation({
-    mutationFn: (username: string) => adminApi.reissueActivation(username),
-    onSuccess: async (result: ReissueActivationResponse) => {
-      await queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
-      setActivationNotice({
-        user: result.user,
-        activation_url: result.activation_url ?? null,
-        context: "reissued",
-      });
-      setCopiedActivationUsername(null);
-      setActivationCopyError(false);
-      setFormError(null);
-    },
-    onError: (err) => {
-      setFormError(err instanceof ApiError ? err.message : "Failed to reissue activation");
-    },
-  });
-
-  const copyActivationLink = async () => {
-    if (!activationNotice?.activation_url) return;
-    try {
-      await navigator.clipboard.writeText(activationNotice.activation_url);
-      setCopiedActivationUsername(activationNotice.user.username);
-      setActivationCopyError(false);
-    } catch {
-      setCopiedActivationUsername(null);
-      setActivationCopyError(true);
-    }
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.username.trim()) return;
-    if (formData.activation_mode === "active" && !formData.password?.trim()) return;
-    addUser.mutate({
-      ...formData,
-      username: formData.username.trim(),
-      password: formData.password?.trim() || undefined,
-      role: "pm",
-    });
-  };
-
-  return (
-    <section>
-      <h2 className="text-lg font-semibold text-gray-900 mb-4">Authorized Users</h2>
-      <p className="mb-4 text-sm text-gray-500">
-        New PM users should usually start as pending activation so they finish account setup in the
-        Dashboard with the same flow used after GatewayBot invite admission.
-      </p>
-
-      {/* Add user form */}
-      <form
-        onSubmit={handleSubmit}
-        className="mb-6 space-y-4 rounded-lg border bg-gray-50 p-4"
-      >
-        <div className="flex flex-col gap-3 md:flex-row">
-          <input
-            type="text"
-            placeholder="Username"
-            value={formData.username}
-            onChange={(e) =>
-              setFormData((prev) => ({ ...prev, username: e.target.value }))
-            }
-            className="flex-1 rounded border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-          {formData.activation_mode === "active" && (
-            <input
-              type="password"
-              placeholder="Temporary Password"
-              value={formData.password ?? ""}
-              onChange={(e) =>
-                setFormData((prev) => ({ ...prev, password: e.target.value }))
-              }
-              className="flex-1 rounded border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          )}
-          <button
-            type="submit"
-            disabled={addUser.isPending}
-            className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 disabled:opacity-60 transition-colors"
-          >
-            {addUser.isPending ? "Adding..." : "Add User"}
-          </button>
-        </div>
-
-        <div className="flex flex-col gap-2 text-sm text-gray-700">
-          <label className="inline-flex items-center gap-2">
-            <input
-              type="radio"
-              name="activation-mode"
-              checked={formData.activation_mode === "pending_activation"}
-              onChange={() =>
-                setFormData((prev) => ({
-                  ...prev,
-                  activation_mode: "pending_activation",
-                  password: "",
-                }))
-              }
-            />
-            <span>Require dashboard activation (recommended)</span>
-          </label>
-          <label className="inline-flex items-center gap-2">
-            <input
-              type="radio"
-              name="activation-mode"
-              checked={formData.activation_mode === "active"}
-              onChange={() =>
-                setFormData((prev) => ({ ...prev, activation_mode: "active" }))
-              }
-            />
-            <span>Set an immediate password now</span>
-          </label>
-        </div>
-
-        <p className="text-xs text-gray-500">
-          Pending activation keeps first-time setup consistent with the GatewayBot invite flow and
-          sends the user through the Dashboard activation page.
-        </p>
-      </form>
-
-      {formError && (
-        <div className="mb-4 px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">
-          {formError}
-        </div>
-      )}
-
-      {activationNotice && (
-        <div className="mb-4 rounded border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          <p className="font-medium">
-            User `{activationNotice.user.username}`{" "}
-            {activationNotice.context === "created" ? "created" : "updated"} as{" "}
-            {activationNotice.user.status === "pending_activation" ? "pending activation" : "active"}.
-          </p>
-          {activationNotice.activation_url ? (
-            <>
-              <p className="mt-1">
-                Share this activation link with the user so they can finish setup in the Dashboard.
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => void copyActivationLink()}
-                  className={`inline-flex rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
-                    copiedActivationUsername === activationNotice.user.username
-                      ? "border-emerald-300 bg-white text-emerald-700"
-                      : "border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100"
-                  }`}
-                >
-                  {copiedActivationUsername === activationNotice.user.username ? "Copied" : "Copy Link"}
-                </button>
-                <span className="text-xs text-emerald-800">
-                  Send this link to the user so they can complete account setup.
-                </span>
-              </div>
-              <p className="mt-2 break-all font-mono text-xs text-emerald-800">
-                {activationNotice.activation_url}
-              </p>
-              {activationCopyError && (
-                <p className="mt-2 text-xs text-red-700">
-                  Failed to copy. Please copy the activation link manually.
-                </p>
-              )}
-            </>
-          ) : (
-            <p className="mt-1">
-              This account can sign in immediately with the password you set.
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* Users table */}
-      {isPending ? (
-        <div className="text-gray-500 text-sm">Loading users...</div>
-      ) : error ? (
-        <div className="text-red-600 text-sm">
-          Failed to load users. Admin access required.
-        </div>
-      ) : users.length === 0 ? (
-        <div className="text-gray-500 text-sm">No authorized users.</div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm bg-white border rounded-lg overflow-hidden">
-            <thead className="bg-gray-50 border-b">
-              <tr>
-                <th className="text-left px-4 py-3 font-medium text-gray-700">Username</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-700">Role</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-700">Status</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-700">Activation</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-700">Feishu ID</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-700">Invited by</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-700">Added</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-700">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {users.map((user) => (
-                <tr key={user.username} className="hover:bg-gray-50">
-                  <td className="px-4 py-3 font-mono text-xs">{user.username}</td>
-                  <td className="px-4 py-3">
-                    <RoleBadge role={user.role} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <UserStatusBadge status={user.status ?? "active"} />
-                  </td>
-                  <td className="px-4 py-3 text-xs text-gray-600">
-                    {user.status === "pending_activation" && user.activation_expires_at ? (
-                      <>
-                        <div>Expires</div>
-                        <div className="font-mono text-[11px] text-gray-500">
-                          {new Date(user.activation_expires_at).toLocaleString()}
-                        </div>
-                      </>
-                    ) : (
-                      <span className="text-gray-400">--</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs text-gray-600">
-                    {user.feishu_user_id ?? <span className="text-gray-400">--</span>}
-                  </td>
-                  <td className="px-4 py-3 text-gray-600 font-mono text-xs">
-                    {user.invited_by ?? <span className="text-gray-400">--</span>}
-                  </td>
-                  <td className="px-4 py-3 text-gray-500">
-                    {new Date(user.created_at).toLocaleDateString()}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        onClick={() => setBindingTarget(user)}
-                        className="text-xs text-blue-600 hover:text-blue-800 hover:underline"
-                      >
-                        {user.feishu_user_id ? "Edit Feishu ID" : "Bind Feishu ID"}
-                      </button>
-                      <FeishuBindingTooltip />
-                      <button
-                        onClick={() => setResetTarget(user)}
-                        className="text-xs text-amber-600 hover:text-amber-800 hover:underline"
-                      >
-                        Reset Password
-                      </button>
-                      {user.status === "pending_activation" && (
-                        <button
-                          onClick={() => reissueActivation.mutate(user.username)}
-                          disabled={reissueActivation.isPending}
-                          className="text-xs text-emerald-700 hover:text-emerald-900 hover:underline disabled:opacity-50"
-                        >
-                          {reissueActivation.isPending ? "Reissuing..." : "Reissue Activation"}
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {bindingTarget && (
-            <FeishuBindingModal
-              user={bindingTarget}
-              onClose={() => setBindingTarget(null)}
-            />
-          )}
-
-          {resetTarget && (
-            <ResetPasswordModal
-              user={resetTarget}
-              onClose={() => setResetTarget(null)}
-            />
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function UserStatusBadge({ status }: { status: "pending_activation" | "active" | "disabled" }) {
-  const styles: Record<string, string> = {
-    pending_activation: "bg-amber-100 text-amber-800",
-    active: "bg-emerald-100 text-emerald-800",
-    disabled: "bg-slate-200 text-slate-700",
-  };
-  const labels: Record<string, string> = {
-    pending_activation: "Pending activation",
-    active: "Active",
-    disabled: "Disabled",
-  };
-  return (
-    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${styles[status] ?? styles.active}`}>
-      {labels[status] ?? status}
-    </span>
-  );
-}
-
-// ============================================================================
-// Invite Codes Section
-// ============================================================================
-
-function InviteCodesSection() {
-  const queryClient = useQueryClient();
-  const e2eMocks = useE2eMocks();
-  const [expiresHours, setExpiresHours] = useState(72);
-  const [createError, setCreateError] = useState<string | null>(null);
-  const [createdCode, setCreatedCode] = useState<InviteCodeInfo | null>(null);
-  const [copiedCommandCode, setCopiedCommandCode] = useState<string | null>(null);
-  const [copyErrorCode, setCopyErrorCode] = useState<string | null>(null);
-
-  const codesQuery = useQuery({
-    queryKey: ["admin", "invite-codes"],
-    queryFn: () => adminApi.listInviteCodes(),
-    enabled: !e2eMocks,
-  });
-  const codes = e2eMocks ? e2eMocks.mockInviteCodes : (codesQuery.data ?? []);
-  const isPending = e2eMocks ? false : codesQuery.isPending;
-  const error = e2eMocks ? null : codesQuery.error;
-
-  const createCode = useMutation({
-    mutationFn: () => adminApi.createInviteCode({ expires_in_hours: expiresHours }),
-    onSuccess: (code) => {
-      void queryClient.invalidateQueries({ queryKey: ["admin", "invite-codes"] });
-      setCreatedCode(code);
-      setCopiedCommandCode(null);
-      setCopyErrorCode(null);
-      setCreateError(null);
-    },
-    onError: (err) => {
-      setCreatedCode(null);
-      setCopiedCommandCode(null);
-      setCopyErrorCode(null);
-      setCreateError(
-        err instanceof ApiError ? err.message : "Failed to create invite code",
-      );
-    },
-  });
-
-  const copyInviteCommand = async (code: string) => {
-    const inviteCommand = `invite code ${code}`;
-    try {
-      await navigator.clipboard.writeText(inviteCommand);
-      setCopiedCommandCode(code);
-      setCopyErrorCode(null);
-    } catch {
-      setCopiedCommandCode(null);
-      setCopyErrorCode(code);
-    }
-  };
-
-  return (
-    <section>
-      <h2 className="text-lg font-semibold text-gray-900 mb-4">Invite Codes</h2>
-      <p className="mb-4 text-sm text-gray-500">
-        Invite codes are for platform admission through GatewayBot. Generate a code, then send the
-        full command to the user so they can paste it into a private chat with GatewayBot. They
-        are not the same as project Keeper pairing codes.
-      </p>
-
-      {/* Generate form */}
-      <div className="flex gap-3 mb-6 p-4 bg-gray-50 rounded-lg border">
-        <select
-          value={expiresHours}
-          onChange={(e) => setExpiresHours(Number(e.target.value))}
-          className="border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        >
-          <option value={24}>24 hours</option>
-          <option value={72}>72 hours</option>
-          <option value={168}>7 days</option>
-        </select>
-        <button
-          onClick={() => createCode.mutate()}
-          disabled={createCode.isPending}
-          className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 disabled:opacity-60 transition-colors"
-        >
-          {createCode.isPending ? "Generating..." : "Generate Code"}
-        </button>
-      </div>
-
-      {createError && (
-        <div className="mb-4 px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">
-          {createError}
-        </div>
-      )}
-
-      {createdCode && (
-        <div className="mb-6 rounded-md border border-blue-200 bg-blue-50/70 p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="text-xs uppercase tracking-wide text-gray-500">Send This Exact Message</div>
-              <div className="mt-1 rounded-md bg-gray-900 px-3 py-2 font-mono text-xl font-semibold text-white">
-                {`invite code ${createdCode.code}`}
-              </div>
-              <div className="mt-2 text-sm text-gray-600">
-                Send it to the user and ask them to paste it into a private chat with GatewayBot in
-                Feishu exactly as shown.
-              </div>
-              <div className="mt-1 text-xs text-gray-500">
-                After GatewayBot verifies the invite code, the user receives an activation link to
-                finish Dashboard account setup.
-              </div>
-              <div className="mt-1 text-xs text-gray-500">
-                Do not send this to Keeper. Invite codes are for GatewayBot platform admission, not
-                project pairing.
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => void copyInviteCommand(createdCode.code)}
-              className={`inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
-                copiedCommandCode === createdCode.code
-                  ? "border-emerald-300 bg-emerald-50 text-emerald-700"
-                  : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
-              }`}
-            >
-              {copiedCommandCode === createdCode.code ? "Copied" : "Copy Command"}
-            </button>
-          </div>
-          <div className="mt-3 text-sm text-gray-600">
-            {copiedCommandCode === createdCode.code && "Invite command copied."}
-            {copyErrorCode === createdCode.code && "Failed to copy. Please copy the full command manually."}
-          </div>
-          <div className="mt-3 text-xs uppercase tracking-wide text-gray-500">Raw One-Time Code</div>
-          <div className="mt-1 font-mono text-lg font-semibold tracking-widest text-gray-900">
-            {createdCode.code}
-          </div>
-          <div className="mt-2 text-sm text-gray-600">
-            Expires at {new Date(createdCode.expires_at).toLocaleString()}
-          </div>
-        </div>
-      )}
-
-      {/* Codes table */}
-      {isPending ? (
-        <div className="text-gray-500 text-sm">Loading codes...</div>
-      ) : error ? (
-        <div className="text-red-600 text-sm">Failed to load invite codes.</div>
-      ) : codes.length === 0 ? (
-        <div className="text-gray-500 text-sm">No invite codes yet.</div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm bg-white border rounded-lg overflow-hidden">
-            <thead className="bg-gray-50 border-b">
-              <tr>
-                <th className="text-left px-4 py-3 font-medium text-gray-700">Code</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-700">Status</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-700">Expires</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-700">Used by</th>
-                <th className="text-left px-4 py-3 font-medium text-gray-700">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {codes.map((code) => (
-                <tr key={code.code} className="hover:bg-gray-50">
-                  <td className="px-4 py-3 font-mono font-bold tracking-wider">
-                    {code.code}
-                  </td>
-                  <td className="px-4 py-3">
-                    <InviteStatusBadge status={code.status} />
-                  </td>
-                  <td className="px-4 py-3 text-gray-600">
-                    {new Date(code.expires_at).toLocaleString()}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs text-gray-600">
-                    {code.used_by ?? <span className="text-gray-400">--</span>}
-                  </td>
-                  <td className="px-4 py-3">
-                    {code.status === "active" ? (
-                      <div className="space-y-1">
-                        <button
-                          type="button"
-                          onClick={() => void copyInviteCommand(code.code)}
-                          className={`inline-flex rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
-                            copiedCommandCode === code.code
-                              ? "border-emerald-300 bg-emerald-50 text-emerald-700"
-                              : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
-                          }`}
-                        >
-                          {copiedCommandCode === code.code ? "Copied" : "Copy Command"}
-                        </button>
-                        <div className="text-[11px] text-gray-500">
-                          Share with the user to send to GatewayBot.
-                        </div>
-                        {copyErrorCode === code.code && (
-                          <div className="text-[11px] text-red-600">
-                            Failed to copy. Please copy the full command manually.
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <span className="text-gray-400 text-xs">--</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  );
-}
-
-// ============================================================================
-// Small components
-// ============================================================================
-
-function RoleBadge({ role }: { role: "pm" | "admin" }) {
-  return (
-    <span
-      className={`px-2 py-0.5 rounded text-xs font-medium ${
-        role === "admin"
-          ? "bg-purple-100 text-purple-800"
-          : "bg-blue-100 text-blue-800"
-      }`}
-    >
-      {role.toUpperCase()}
-    </span>
-  );
-}
-
-function InviteStatusBadge({ status }: { status: "active" | "used" | "expired" }) {
-  const colors = {
-    active: "bg-green-100 text-green-800",
-    used: "bg-gray-100 text-gray-600",
-    expired: "bg-red-100 text-red-700",
-  };
-  return (
-    <span className={`px-2 py-0.5 rounded text-xs font-medium ${colors[status]}`}>
-      {status}
-    </span>
-  );
-}
-
-function FeishuBindingModal({
-  user,
-  onClose,
-}: {
-  user: AuthorizedUser;
-  onClose: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const [feishuUserId, setFeishuUserId] = useState(user.feishu_user_id ?? "");
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
-
-  const updateBinding = useMutation({
-    mutationFn: () =>
-      adminApi.updateFeishuBinding(user.username, {
-        feishu_user_id: feishuUserId.trim() || null,
-      }),
-    onSuccess: async () => {
-      setSuccess(true);
-      setError("");
-      await queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
-    },
-    onError: (err) => {
-      setError(err instanceof ApiError ? err.message : "Failed to update Feishu binding");
-    },
-  });
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    updateBinding.mutate();
+  try {
+    await navigator.clipboard.writeText(`invite code ${code}`);
+    setCopiedCommandCode(code);
+    setCopyErrorCode(null);
+  } catch {
+    setCopiedCommandCode(null);
+    setCopyErrorCode(code);
   }
-
-  return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6">
-        <h2 className="text-base font-semibold text-gray-900 mb-1">Bind Feishu User</h2>
-        <p className="text-sm text-gray-500 mb-4">
-          Update the Feishu user ID for{" "}
-          <span className="font-mono font-medium">{user.username}</span>.
-        </p>
-        <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          Use this only as an admin override when the normal activation flow cannot complete the
-          binding. Preferred default: let the user finish activation and use the existing-account
-          option when appropriate.
-        </div>
-
-        {success && (
-          <div className="mb-4 px-3 py-2 bg-green-50 text-green-700 text-sm rounded border border-green-200">
-            Feishu binding updated.
-          </div>
-        )}
-        {error && (
-          <div className="mb-4 px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <input
-            type="text"
-            placeholder="ou_xxxxxxxxxxxxx"
-            value={feishuUserId}
-            onChange={(e) => setFeishuUserId(e.target.value)}
-            autoFocus
-            className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-          <p className="text-xs text-gray-500">
-            Leave empty to clear the binding. Manual binding changes the external Feishu identity
-            linked to this platform account, but it does not replace the normal activation flow.
-          </p>
-          <div className="flex gap-3 pt-1">
-            <button
-              type="submit"
-              disabled={updateBinding.isPending}
-              className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-sm font-medium py-2 rounded-md transition-colors"
-            >
-              {updateBinding.isPending ? "Saving..." : "Save Binding"}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-sm text-gray-600 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
-// Reset Password Modal
-// ============================================================================
-
-function ResetPasswordModal({
-  user,
-  onClose,
-}: {
-  user: AuthorizedUser;
-  onClose: () => void;
-}) {
-  const [newPassword, setNewPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
-
-  const reset = useMutation({
-    mutationFn: () =>
-      adminApi.resetPassword(user.username, { new_password: newPassword }),
-    onSuccess: () => setSuccess(true),
-    onError: (err) => {
-      setError(err instanceof ApiError ? err.message : "Failed to reset password");
-    },
-  });
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    if (newPassword.length < 8) {
-      setError("Password must be at least 8 characters");
-      return;
-    }
-    if (newPassword !== confirm) {
-      setError("Passwords do not match");
-      return;
-    }
-    reset.mutate();
-  }
-
-  return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-sm p-6">
-        <h2 className="text-base font-semibold text-gray-900 mb-1">Reset Password</h2>
-        <p className="text-sm text-gray-500 mb-4">
-          Set a new password for{" "}
-          <span className="font-mono font-medium">{user.username}</span>
-        </p>
-
-        {success ? (
-          <div className="mb-4 px-3 py-2 bg-green-50 text-green-700 text-sm rounded border border-green-200">
-            Password reset successfully. Share the new password with the user through your secure channel.
-          </div>
-        ) : (
-          <>
-            {error && (
-              <div className="mb-4 px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">
-                {error}
-              </div>
-            )}
-            <form onSubmit={handleSubmit} className="space-y-3">
-              <input
-                type="password"
-                placeholder="New password (min 8 chars)"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                required
-                autoFocus
-                className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-              <input
-                type="password"
-                placeholder="Confirm new password"
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-                required
-                className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-              <div className="flex gap-3 pt-1">
-                <button
-                  type="submit"
-                  disabled={reset.isPending}
-                  className="flex-1 bg-amber-600 hover:bg-amber-700 disabled:bg-amber-400 text-white text-sm font-medium py-2 rounded-md transition-colors"
-                >
-                  {reset.isPending ? "Resetting..." : "Reset Password"}
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-4 py-2 text-sm text-gray-600 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          </>
-        )}
-
-        {success && (
-          <button
-            onClick={onClose}
-            className="w-full mt-3 px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
-          >
-            Close
-          </button>
-        )}
-      </div>
-    </div>
-  );
 }

@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyDashboardLanguageToDocument,
+  readDashboardLanguagePreference,
+  resolveDashboardLanguage,
+  writeDashboardLanguagePreference,
+} from "@/lib/dashboard-language";
+
+describe("dashboard language helpers", () => {
+  it("resolves an explicit language without consulting the browser", () => {
+    expect(resolveDashboardLanguage("zh-CN", ["en-US"]))
+      .toEqual({ preference: "zh-CN", effective: "zh-CN", source: "explicit" });
+  });
+
+  it("uses the first supported browser language when the preference is system", () => {
+    expect(resolveDashboardLanguage("system", ["fr-FR", "zh-Hans-CN", "en-US"]))
+      .toEqual({ preference: "system", effective: "zh-CN", source: "browser" });
+  });
+
+  it("falls back to English when the browser list is unsupported", () => {
+    expect(resolveDashboardLanguage("system", ["fr-FR", "de-DE"]))
+      .toEqual({ preference: "system", effective: "en", source: "fallback" });
+  });
+
+  it("reads and writes the stored preference", () => {
+    const storage = new Map<string, string>();
+    const storageApi = {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storage.set(key, value);
+      },
+      removeItem: (key: string) => {
+        storage.delete(key);
+      },
+    };
+
+    expect(readDashboardLanguagePreference(storageApi)).toBe("system");
+
+    writeDashboardLanguagePreference(storageApi, "zh-CN");
+    expect(readDashboardLanguagePreference(storageApi)).toBe("zh-CN");
+
+    writeDashboardLanguagePreference(storageApi, "system");
+    expect(readDashboardLanguagePreference(storageApi)).toBe("system");
+  });
+
+  it("applies the resolved language to the html element", () => {
+    const root = document.documentElement;
+
+    applyDashboardLanguageToDocument(root, {
+      preference: "system",
+      effective: "zh-CN",
+      source: "browser",
+    });
+
+    expect(root.lang).toBe("zh-CN");
+    expect(root.dataset.dashboardLanguage).toBe("zh-CN");
+    expect(root.dataset.dashboardLanguageSource).toBe("browser");
+  });
+});
