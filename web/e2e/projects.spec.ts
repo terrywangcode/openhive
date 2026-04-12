@@ -16,19 +16,35 @@ test.describe("Projects list", () => {
     await expect(page.getByRole("heading", { name: "Add Feishu later" })).toBeVisible({ timeout: 10000 });
   });
 
-  test("renders project cards with names", async ({ page }) => {
+  test("renders project rows with explicit actions", async ({ page }) => {
     await loginAs(page);
     await page.goto("/projects");
-    await expect(page.getByText("Loading projects…")).not.toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("Loading projects...")).not.toBeVisible({ timeout: 15000 });
 
-    await expect(page.getByRole("heading", { name: "Xiaomi Auto" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "Test Project" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Xiaomi Auto")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Test Project")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("link", { name: "Open workspace" }).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("link", { name: "Local Chat" }).first()).toBeVisible({ timeout: 10000 });
   });
 
-  test("project cards show status info", async ({ page }) => {
+  test("supports search and status filters", async ({ page }) => {
     await loginAs(page);
     await page.goto("/projects");
-    await expect(page.getByText("Loading projects…")).not.toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("Loading projects...")).not.toBeVisible({ timeout: 15000 });
+
+    await page.getByLabel("Search").fill("Test");
+    await expect(page.getByText("Test Project")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Xiaomi Auto")).not.toBeVisible({ timeout: 10000 });
+
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await page.getByLabel("Status").selectOption("active");
+    await expect(page.getByText("2 projects")).toBeVisible({ timeout: 10000 });
+  });
+
+  test("project rows show status info", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/projects");
+    await expect(page.getByText("Loading projects...")).not.toBeVisible({ timeout: 15000 });
 
     await expect(page.getByText("2 projects")).toBeVisible({ timeout: 10000 });
   });
@@ -36,7 +52,7 @@ test.describe("Projects list", () => {
   test("create project button is visible", async ({ page }) => {
     await loginAs(page);
     await page.goto("/projects");
-    await expect(page.getByText("Loading projects…")).not.toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("Loading projects...")).not.toBeVisible({ timeout: 15000 });
 
     await expect(page.getByRole("button", { name: /New Project/i })).toBeVisible({ timeout: 10000 });
   });
@@ -44,7 +60,7 @@ test.describe("Projects list", () => {
   test("redirects into the project setup flow after creating a project", async ({ page }) => {
     await loginAs(page);
     await page.goto("/projects");
-    await expect(page.getByText("Loading projects…")).not.toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("Loading projects...")).not.toBeVisible({ timeout: 15000 });
 
     await page.getByRole("button", { name: /New Project/i }).click();
     await page.getByLabel("Project Name").fill("Xiaomi Auto");
