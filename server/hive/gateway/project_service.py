@@ -53,6 +53,7 @@ async def create_project(
     Returns:
         The generated project_id string.
     """
+    from hive.agent.ai_settings import build_default_project_ai_settings
     from hive.db.models import Agent as AgentModel
     from hive.db.models import Project as ProjectModel
     from hive.gateway.template_service import apply_template, get_template
@@ -95,6 +96,7 @@ async def create_project(
         },
         "pm_user_id": pm_user_id,
         "keeper_identity": {"name": "Keeper", "vibe": "professional, concise, data-driven"},
+        "llm": build_default_project_ai_settings().model_dump(exclude_none=True),
         "business_config": {
             "keywords": {"primary": keywords},
         },
@@ -166,10 +168,32 @@ async def activate_keeper(
     workspace: Path,
 ) -> None:
     """Register the Keeper agent in the pool so it is ready to handle messages."""
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+    from hive.agent.ai_settings import llm_config_from_effective_settings, resolve_keeper_ai_settings
     from hive.agent.config import build_keeper_config
-    from hive.config import load_project_config
+    from hive.config import get_settings, load_project_config
 
     project_config = load_project_config(project_id, workspace=workspace)
-    config = build_keeper_config(project_id, project_config)
+    settings = get_settings()
+    engine = create_async_engine(settings.database_url, echo=False)
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    try:
+        async with session_factory() as session:
+            keeper_ai = await resolve_keeper_ai_settings(
+                session,
+                project_id=project_id,
+                project_config=project_config,
+            )
+    finally:
+        await engine.dispose()
+
+    config = build_keeper_config(
+        project_id,
+        project_config,
+        llm=llm_config_from_effective_settings(keeper_ai),
+        profile_name=keeper_ai.effective_profile,
+        llm_source=keeper_ai.effective_source,
+    )
     await pool.get_or_create(config)
     logger.info("project_service.keeper_activated", project_id=project_id)

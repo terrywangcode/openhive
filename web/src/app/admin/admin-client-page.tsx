@@ -18,15 +18,18 @@ import { TableToolbar } from "@/components/ui/table-toolbar";
 import { Tabs, type TabOption } from "@/components/ui/tabs";
 import { TextField } from "@/components/ui/text-field";
 import { Tooltip } from "@/components/ui/tooltip";
+import { buildOverrideOptions, buildProfileOptions, summarizeProfile } from "@/lib/ai-settings";
 import { adminApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import type {
+  AIModelCatalogEntry,
   AddUserRequest,
   AgentRunDetail,
   AgentRunListItem,
   AuthorizedUser,
   InviteCodeInfo,
+  PlatformAISettings_Output,
   QueenMonitorStatus,
   ReissueActivationResponse,
 } from "@/types/api";
@@ -77,6 +80,7 @@ export default function AdminPage() {
       </Surface>
 
       <QueenMonitorSection />
+      <PlatformAiSettingsSection />
       <UsersSection />
       <InviteCodesSection />
     </div>
@@ -87,16 +91,8 @@ function QueenMonitorSection() {
   const searchParams = useSearchParams();
   const e2eMocks = useE2eMocks();
   const queenRunParam = searchParams.get("queenRun");
-  const [showRuns, setShowRuns] = useState(false);
+  const [manualShowRuns, setManualShowRuns] = useState(false);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!queenRunParam) {
-      return;
-    }
-    setShowRuns(true);
-    setSelectedRunId(queenRunParam);
-  }, [queenRunParam]);
 
   const statusQuery = useQuery({
     queryKey: ["admin", "queen", "status"],
@@ -111,7 +107,8 @@ function QueenMonitorSection() {
 
   const status = e2eMocks ? e2eMocks.mockQueenStatus : statusQuery.data;
   const runs = e2eMocks ? e2eMocks.mockQueenRuns : (runsQuery.data ?? EMPTY_RUNS);
-  const resolvedSelectedRunId = selectedRunId ?? (showRuns ? runs[0]?.run_id ?? null : null);
+  const showRuns = manualShowRuns || !!queenRunParam;
+  const resolvedSelectedRunId = selectedRunId ?? queenRunParam ?? (showRuns ? runs[0]?.run_id ?? null : null);
 
   const runDetailQuery = useQuery({
     queryKey: ["admin", "queen", "run-detail", resolvedSelectedRunId],
@@ -182,7 +179,7 @@ function QueenMonitorSection() {
           trailing={(
             <>
               {status ? <QueenStatusBadge status={status.current_status} /> : null}
-              <Button variant="secondary" onClick={() => setShowRuns((current) => !current)}>
+              <Button variant="secondary" onClick={() => setManualShowRuns((current) => !current)}>
                 {showRuns ? "Hide recent runs" : "Show recent runs"}
               </Button>
               <a
@@ -335,6 +332,239 @@ function QueenMonitorSection() {
           runIds={runs.map((run) => run.run_id)}
         />
       ) : null}
+    </section>
+  );
+}
+
+function PlatformAiSettingsSection() {
+  const e2eMocks = useE2eMocks();
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState<PlatformAISettings_Output | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+
+  const settingsQuery = useQuery({
+    queryKey: ["admin", "ai-settings"],
+    queryFn: () => adminApi.getAiSettings(),
+    enabled: !e2eMocks,
+  });
+  const modelsQuery = useQuery({
+    queryKey: ["admin", "ai-models"],
+    queryFn: () => adminApi.getAiModels(),
+    enabled: !e2eMocks,
+  });
+
+  const settings = e2eMocks ? e2eMocks.mockPlatformAiSettings : settingsQuery.data;
+  const models = e2eMocks ? e2eMocks.mockAiModels : (modelsQuery.data ?? []);
+  const form = draft ?? settings ?? null;
+
+  const saveMutation = useMutation({
+    mutationFn: (data: PlatformAISettings_Output) => adminApi.updateAiSettings(data),
+    onSuccess: async (data) => {
+      setDraft(data);
+      setSaveNotice("Platform AI settings saved.");
+      await queryClient.invalidateQueries({ queryKey: ["admin", "ai-settings"] });
+    },
+  });
+
+  const profileMap = form?.profiles ?? {};
+  const profileOptions = buildProfileOptions(profileMap);
+  const roleOverrideOptions = buildOverrideOptions(profileMap, "Use platform default");
+  const modelOptions = buildModelOptions(models);
+
+  const updateRoleDefault = (role: keyof NonNullable<PlatformAISettings_Output["role_defaults"]>, value: string) => {
+    setDraft((current) => {
+      const base = current ?? form;
+      if (!base) {
+        return current;
+      }
+      return {
+        ...base,
+        role_defaults: {
+          ...(base.role_defaults ?? {}),
+          [role]: value ? { profile: value } : null,
+        },
+      };
+    });
+  };
+
+  const updateProfile = (
+    profileName: string,
+    field: keyof NonNullable<PlatformAISettings_Output["profiles"]>[string],
+    value: string | number | null,
+  ) => {
+    setDraft((current) => {
+      const base = current ?? form;
+      if (!base?.profiles?.[profileName]) {
+        return current;
+      }
+      return {
+        ...base,
+        profiles: {
+          ...base.profiles,
+          [profileName]: {
+            ...base.profiles[profileName],
+            [field]: value,
+          },
+        },
+      };
+    });
+  };
+
+  const handleSave = () => {
+    if (!form) {
+      return;
+    }
+    setSaveNotice(null);
+    saveMutation.mutate(form);
+  };
+
+  return (
+    <section className="space-y-6">
+      <Surface className="space-y-6">
+        <TableToolbar
+          leading={(
+            <div>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Platform AI Settings</h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                Manage the shared AI profile catalog and the platform-level defaults that project workspaces inherit from.
+              </p>
+            </div>
+          )}
+          trailing={(
+            <div className="flex flex-wrap items-center gap-2">
+              <Chip tone="neutral">Profiles: {Object.keys(profileMap).length}</Chip>
+              <Chip tone="neutral">Models approved: {models.length}</Chip>
+              <Button
+                variant="secondary"
+                onClick={handleSave}
+                disabled={!form || saveMutation.isPending}
+              >
+                {saveMutation.isPending ? "Saving..." : "Save AI Settings"}
+              </Button>
+            </div>
+          )}
+        />
+
+        {!form ? (
+          settingsQuery.isPending || modelsQuery.isPending ? (
+            <div className="py-12 text-center text-sm text-[var(--text-secondary)]">Loading platform AI settings...</div>
+          ) : (
+            <EmptyState
+              title="Failed to load platform AI settings"
+              description={settingsQuery.error instanceof ApiError ? settingsQuery.error.message : "Check the admin AI settings API."}
+              tone="danger"
+            />
+          )
+        ) : (
+          <>
+            {saveNotice ? <Notice tone="success">{saveNotice}</Notice> : null}
+            {saveMutation.error instanceof ApiError ? <Notice tone="danger">{saveMutation.error.message}</Notice> : null}
+
+            <div className="grid gap-4 md:grid-cols-[1.2fr_0.8fr]">
+              <Surface tone="muted" className="space-y-4">
+                <h3 className="text-base font-semibold text-[var(--text-primary)]">Inheritance defaults</h3>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <SelectField
+                    label="Platform default profile"
+                    options={profileOptions}
+                    value={form.default_profile}
+                    onChange={(event) =>
+                      setDraft((current) => {
+                        const base = current ?? form;
+                        return base ? { ...base, default_profile: event.target.value } : current;
+                      })
+                    }
+                    helperText="Used when no role, project, group, or agent override wins."
+                  />
+                  <SelectField
+                    label="Keeper role default"
+                    options={roleOverrideOptions}
+                    value={form.role_defaults?.keeper?.profile ?? ""}
+                    onChange={(event) => updateRoleDefault("keeper", event.target.value)}
+                    helperText="Applied before project-level Keeper overrides."
+                  />
+                  <SelectField
+                    label="Scout role default"
+                    options={roleOverrideOptions}
+                    value={form.role_defaults?.scout?.profile ?? ""}
+                    onChange={(event) => updateRoleDefault("scout", event.target.value)}
+                    helperText="Applied before project-level Scout overrides."
+                  />
+                  <SelectField
+                    label="Queen role default"
+                    options={roleOverrideOptions}
+                    value={form.role_defaults?.queen?.profile ?? ""}
+                    onChange={(event) => updateRoleDefault("queen", event.target.value)}
+                    helperText="Reserved for the platform monitor agent."
+                  />
+                </div>
+              </Surface>
+
+              <Surface tone="muted" className="space-y-4">
+                <h3 className="text-base font-semibold text-[var(--text-primary)]">Catalog status</h3>
+                <div className="space-y-3">
+                  {Object.entries(profileMap).map(([profileName, profile]) => (
+                    <div key={profileName} className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <div className="text-sm font-semibold text-[var(--text-primary)]">{profileName}</div>
+                          <div className="mt-1 text-xs text-[var(--text-tertiary)]">{summarizeProfile(profileName, profile)}</div>
+                        </div>
+                        <Chip tone={form.default_profile === profileName ? "accent" : "neutral"}>
+                          {form.default_profile === profileName ? "Default" : profile.model}
+                        </Chip>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Surface>
+            </div>
+
+            <Surface tone="muted" className="space-y-4">
+              <h3 className="text-base font-semibold text-[var(--text-primary)]">Profile bindings</h3>
+              <p className="text-sm text-[var(--text-secondary)]">
+                Each named profile maps to one approved model and its runtime envelope. PMs reference these names instead of raw model ids.
+              </p>
+              <div className="grid gap-4 xl:grid-cols-3">
+                {Object.entries(profileMap).map(([profileName, profile]) => (
+                  <div key={profileName} className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
+                    <div className="mb-4 flex items-center justify-between gap-2">
+                      <div className="text-sm font-semibold text-[var(--text-primary)]">{profileName}</div>
+                      <Chip tone="neutral">{profile.provider ?? "auto"}</Chip>
+                    </div>
+                    <div className="space-y-3">
+                      <SelectField
+                        label="Backing model"
+                        options={modelOptions}
+                        value={profile.model}
+                        onChange={(event) => updateProfile(profileName, "model", event.target.value)}
+                      />
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <TextField
+                          label="Max tokens"
+                          type="number"
+                          min={1}
+                          value={String(profile.max_tokens)}
+                          onChange={(event) => updateProfile(profileName, "max_tokens", Number(event.target.value))}
+                        />
+                        <TextField
+                          label="Temperature"
+                          type="number"
+                          min={0}
+                          max={2}
+                          step="0.1"
+                          value={String(profile.temperature)}
+                          onChange={(event) => updateProfile(profileName, "temperature", Number(event.target.value))}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Surface>
+          </>
+        )}
+      </Surface>
     </section>
   );
 }
@@ -1016,6 +1246,13 @@ function AdminStatCard({
       </div>
     </div>
   );
+}
+
+function buildModelOptions(models: AIModelCatalogEntry[]) {
+  return models.map((model) => ({
+    value: model.model_id,
+    label: `${model.model_id} - ${model.provider}`,
+  }));
 }
 
 function Notice({

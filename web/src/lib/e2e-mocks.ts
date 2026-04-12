@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type {
+  AIModelCatalogEntry,
   AgentRunDetail,
   AgentRunListItem,
   AuthorizedUser,
@@ -9,6 +10,7 @@ import type {
   ChangeRecord,
   ConversationSessionDetail,
   CurrentUser,
+  EffectiveAgentAISettings,
   ExtensionCatalogRecord,
   FeedbackRecord,
   InstalledExtensionRecord,
@@ -16,7 +18,9 @@ import type {
   LocalChatRoomDetail,
   MarketplaceSourceRecord,
   MetricsData,
+  PlatformAISettings_Output,
   ProjectDetail,
+  ProjectAISettingsResponse,
   PromptTestRecord,
   ProjectSummary,
   QueenMonitorStatus,
@@ -43,6 +47,10 @@ export type E2eMocks = {
   mockSessionTokenUsage: TokenUsageScopeRow[];
   mockAdminUsers: AuthorizedUser[];
   mockInviteCodes: InviteCodeInfo[];
+  mockAiModels: AIModelCatalogEntry[];
+  mockPlatformAiSettings: PlatformAISettings_Output;
+  mockProjectAiSettings: ProjectAISettingsResponse;
+  mockEffectiveAgentAiSettings: EffectiveAgentAISettings[];
   mockExtensionCatalog: ExtensionCatalogRecord[];
   mockInstalledExtensions: InstalledExtensionRecord[];
   mockMarketplaceSources: MarketplaceSourceRecord[];
@@ -580,6 +588,138 @@ const STATIC_E2E_MOCKS: E2eMocks = {
       used_at: null,
       expires_at: "2025-06-01T00:00:00Z",
       status: "active",
+    },
+  ],
+  mockAiModels: [
+    {
+      model_id: "claude-sonnet-4-6",
+      provider: "anthropic",
+      context_window: 200000,
+      max_output: 16384,
+      base_url: null,
+    },
+    {
+      model_id: "qwen-plus",
+      provider: "qwen",
+      context_window: 131072,
+      max_output: 8192,
+      base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    },
+    {
+      model_id: "qwen3-max",
+      provider: "qwen",
+      context_window: 131072,
+      max_output: 8192,
+      base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    },
+  ],
+  mockPlatformAiSettings: {
+    default_profile: "balanced",
+    role_defaults: {
+      keeper: { profile: "premium" },
+      scout: { profile: "economy" },
+    },
+    profiles: {
+      economy: {
+        model: "qwen-plus",
+        provider: "qwen",
+        max_tokens: 4096,
+        temperature: 0.2,
+      },
+      balanced: {
+        model: "qwen3-max",
+        provider: "qwen",
+        max_tokens: 4096,
+        temperature: 0.3,
+      },
+      premium: {
+        model: "claude-sonnet-4-6",
+        provider: "anthropic",
+        max_tokens: 8192,
+        temperature: 0.2,
+      },
+    },
+    updated_at: "2025-06-01T09:00:00Z",
+    updated_by: "admin",
+  },
+  mockProjectAiSettings: {
+    project_id: "proj-001",
+    settings: {
+      default_profile: "balanced",
+      allowed_profiles: ["economy", "balanced", "premium"],
+      role_overrides: {
+        keeper: { profile: "premium" },
+        scout: { profile: "economy" },
+      },
+    },
+    available_profiles: {
+      economy: {
+        model: "qwen-plus",
+        provider: "qwen",
+        max_tokens: 4096,
+        temperature: 0.2,
+      },
+      balanced: {
+        model: "qwen3-max",
+        provider: "qwen",
+        max_tokens: 4096,
+        temperature: 0.3,
+      },
+      premium: {
+        model: "claude-sonnet-4-6",
+        provider: "anthropic",
+        max_tokens: 8192,
+        temperature: 0.2,
+      },
+    },
+    platform_default_profile: "balanced",
+    platform_role_defaults: {
+      keeper: { profile: "premium" },
+      scout: { profile: "economy" },
+    },
+  },
+  mockEffectiveAgentAiSettings: [
+    {
+      agent_id: "keeper:proj-001",
+      project_id: "proj-001",
+      role: "keeper",
+      group_id: null,
+      effective_profile: "premium",
+      effective_source: "project_role_override",
+      llm_config: {
+        model: "claude-sonnet-4-6",
+        provider: "anthropic",
+        fallback_model: null,
+        max_tokens: 8192,
+        temperature: 0.2,
+      },
+      source_chain: [
+        { layer: "platform_default", profile: "balanced", selected: false },
+        { layer: "platform_role_default", profile: "premium", selected: false },
+        { layer: "project_default", profile: "balanced", selected: false },
+        { layer: "project_role_override", profile: "premium", selected: true },
+      ],
+    },
+    {
+      agent_id: "scout:proj-001:grp1",
+      project_id: "proj-001",
+      role: "scout",
+      group_id: "oc_grp1",
+      effective_profile: "economy",
+      effective_source: "project_role_override",
+      llm_config: {
+        model: "qwen-plus",
+        provider: "qwen",
+        fallback_model: null,
+        max_tokens: 4096,
+        temperature: 0.2,
+      },
+      source_chain: [
+        { layer: "platform_default", profile: "balanced", selected: false },
+        { layer: "platform_role_default", profile: "economy", selected: false },
+        { layer: "project_default", profile: "balanced", selected: false },
+        { layer: "project_role_override", profile: "economy", selected: true },
+      ],
     },
   ],
   mockExtensionCatalog: [

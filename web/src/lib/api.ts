@@ -8,6 +8,12 @@
  */
 
 import type {
+  AIModelCatalogEntry,
+  EffectiveAgentAISettings,
+  PlatformAISettings_Input,
+  PlatformAISettings_Output,
+  ProjectAISettings_Input,
+  ProjectAISettingsResponse,
   AddUserRequest,
   AddUserResponse,
   ActivateAccountRequest,
@@ -295,6 +301,33 @@ async function resolveE2eMock<T>(
 
   if (path === `/api/projects/${mocks.mockProjectDetail.project_id}`) {
     return mocks.mockProjectDetail as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/ai-settings$/)) {
+    if (method === "GET") {
+      return cloneMock(mocks.mockProjectAiSettings) as T;
+    }
+
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as ProjectAISettings_Input
+      : mocks.mockProjectAiSettings.settings;
+    mocks.mockProjectAiSettings = {
+      ...mocks.mockProjectAiSettings,
+      settings: {
+        ...mocks.mockProjectAiSettings.settings,
+        ...body,
+      },
+    };
+    return cloneMock(mocks.mockProjectAiSettings) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/agents\/[^/]+\/ai-settings\/effective$/) && method === "GET") {
+    const agentId = decodeURIComponent(path.split("/")[5] ?? "");
+    const resolved = mocks.mockEffectiveAgentAiSettings.find((candidate) => candidate.agent_id === agentId);
+    if (!resolved) {
+      return reject(404, "Agent not found");
+    }
+    return cloneMock(resolved) as T;
   }
 
   if (path.match(/^\/api\/projects\/[^/]+\/sessions$/) && method === "GET") {
@@ -670,6 +703,25 @@ async function resolveE2eMock<T>(
     return (method === "GET" ? mocks.mockInviteCodes : mocks.mockInviteCodes[0]) as T;
   }
 
+  if (path === "/api/admin/ai/models") {
+    return cloneMock(mocks.mockAiModels) as T;
+  }
+
+  if (path === "/api/admin/ai/settings") {
+    if (method === "GET") {
+      return cloneMock(mocks.mockPlatformAiSettings) as T;
+    }
+
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as PlatformAISettings_Input
+      : mocks.mockPlatformAiSettings;
+    mocks.mockPlatformAiSettings = {
+      ...mocks.mockPlatformAiSettings,
+      ...body,
+    };
+    return cloneMock(mocks.mockPlatformAiSettings) as T;
+  }
+
   if (path === "/api/admin/platform/queen/status") {
     return mocks.mockQueenStatus as T;
   }
@@ -800,6 +852,21 @@ export const projectsApi = {
 
   get: (id: string): Promise<ProjectDetail> =>
     request(`/api/projects/${id}`),
+
+  getAiSettings: (id: string): Promise<ProjectAISettingsResponse> =>
+    request(`/api/projects/${id}/ai-settings`),
+
+  updateAiSettings: (id: string, data: ProjectAISettings_Input): Promise<ProjectAISettingsResponse> =>
+    request(`/api/projects/${id}/ai-settings`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+
+  getEffectiveAgentAiSettings: (
+    id: string,
+    agentId: string,
+  ): Promise<EffectiveAgentAISettings> =>
+    request(`/api/projects/${id}/agents/${encodeURIComponent(agentId)}/ai-settings/effective`),
 
   getMetrics: (id: string, metricName = "negative_count", days = 7): Promise<MetricsData> =>
     request(`/api/projects/${id}/metrics?metric_name=${metricName}&days=${days}`),
@@ -1070,6 +1137,18 @@ export const scoutsApi = {
 // ============================================================================
 
 export const adminApi = {
+  getAiModels: (): Promise<AIModelCatalogEntry[]> =>
+    request("/api/admin/ai/models"),
+
+  getAiSettings: (): Promise<PlatformAISettings_Output> =>
+    request("/api/admin/ai/settings"),
+
+  updateAiSettings: (data: PlatformAISettings_Input): Promise<PlatformAISettings_Output> =>
+    request("/api/admin/ai/settings", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+
   listUsers: (): Promise<AuthorizedUser[]> =>
     request("/api/admin/users"),
 

@@ -76,6 +76,7 @@ class AgentConfig:
     skills: list[str] = field(default_factory=list)  # Installed skills (Scout)
     rate_limits: RateLimitConfig | None = None  # Per-project rate limits
     profile_name: str | None = None
+    llm_source: str | None = None
     max_turns: int = 20
     delegation: DelegationConfig = field(default_factory=DelegationConfig)
 
@@ -123,7 +124,14 @@ def _build_rate_limits(project_config: dict) -> RateLimitConfig | None:
     )
 
 
-def build_keeper_config(project_id: str, project_config: dict) -> AgentConfig:
+def build_keeper_config(
+    project_id: str,
+    project_config: dict,
+    *,
+    llm: LLMConfig | None = None,
+    profile_name: str | None = None,
+    llm_source: str | None = None,
+) -> AgentConfig:
     """Build Keeper AgentConfig from a project's config.yaml dict."""
     identity = project_config.get("keeper_identity", {})
     return AgentConfig(
@@ -137,7 +145,7 @@ def build_keeper_config(project_id: str, project_config: dict) -> AgentConfig:
             compact_enabled=True,
             compact_threshold=0.75,
         ),
-        llm=LLMConfig(),
+        llm=llm or LLMConfig(),
         tools=[
             "start_dev_task",
             "get_dev_task_status",
@@ -154,7 +162,8 @@ def build_keeper_config(project_id: str, project_config: dict) -> AgentConfig:
             "recall_memory",
         ],
         rate_limits=_build_rate_limits(project_config),
-        profile_name="keeper_default",
+        profile_name=profile_name or "keeper_default",
+        llm_source=llm_source,
     )
 
 
@@ -162,7 +171,12 @@ QUEEN_AGENT_ID = "queen:__platform__"
 QUEEN_PROJECT_ID = "__platform__"
 
 
-def build_queen_config() -> AgentConfig:
+def build_queen_config(
+    *,
+    llm: LLMConfig | None = None,
+    profile_name: str | None = None,
+    llm_source: str | None = None,
+) -> AgentConfig:
     """Build AgentConfig for the platform-level Queen agent.
 
     Queen operates with scope project_id=__platform__ and uses cross-project
@@ -190,9 +204,10 @@ def build_queen_config() -> AgentConfig:
             max_tokens=2000,
             compact_enabled=False,
         ),
-        llm=LLMConfig(),
+        llm=llm or LLMConfig(),
         tools=["check_platform_health", "aggregate_metrics", "restart_keeper"],
-        profile_name="queen_default",
+        profile_name=profile_name or "queen_default",
+        llm_source=llm_source,
     )
 
 
@@ -203,6 +218,9 @@ def build_scout_config(
     *,
     group_uuid: str | None = None,
     project_config: dict | None = None,
+    llm: LLMConfig | None = None,
+    profile_name: str | None = None,
+    llm_source: str | None = None,
 ) -> AgentConfig:
     """Build Scout AgentConfig from a group's config.yaml dict.
 
@@ -236,9 +254,10 @@ def build_scout_config(
             max_tokens=500,
             compact_enabled=False,
         ),
-        llm=LLMConfig(),
+        llm=llm or LLMConfig(),
         tools=["run_skill", "send_message", "write_feedback", "recall_memory"],
         skills=installed_skills,
         rate_limits=_build_rate_limits(project_config or {}),
-        profile_name="scout_default",
+        profile_name=profile_name or "scout_default",
+        llm_source=llm_source,
     )

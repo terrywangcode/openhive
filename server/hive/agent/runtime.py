@@ -189,6 +189,8 @@ class HiveAgent:
             input_preview=input_msg[:80],
             sender=sender,
             model=self.config.llm.model,
+            profile_name=self.config.profile_name,
+            llm_source=self.config.llm_source,
             tool_count=len(self.config.tools),
         )
 

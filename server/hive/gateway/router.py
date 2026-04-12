@@ -19,6 +19,11 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from hive.agent.ai_settings import (
+    llm_config_from_effective_settings,
+    resolve_keeper_ai_settings,
+    resolve_scout_ai_settings,
+)
 from hive.agent.config import build_keeper_config, build_scout_config
 from hive.agent.tools.scout_tools import send_message_fired
 from hive.channels import ConversationKind, EndpointBinding, InboundMessage, ProviderIdentity
@@ -220,7 +225,19 @@ async def _route_private(
             text_preview=msg.text[:60],
         )
         project_config = load_project_config(project.id, workspace=workspace)
-        config = build_keeper_config(project.id, project_config)
+        async with session_factory() as _s:
+            keeper_ai = await resolve_keeper_ai_settings(
+                _s,
+                project_id=project.id,
+                project_config=project_config,
+            )
+        config = build_keeper_config(
+            project.id,
+            project_config,
+            llm=llm_config_from_effective_settings(keeper_ai),
+            profile_name=keeper_ai.effective_profile,
+            llm_source=keeper_ai.effective_source,
+        )
         try:
             keeper = await pool.get_or_create(config)
         except CredentialUnavailableError as exc:
@@ -498,12 +515,24 @@ async def _route_group(
         project_config = load_project_config(group.project_id, workspace=workspace)
     except NotFoundError:
         project_config = {}
+    async with session_factory() as _s:
+        scout_ai = await resolve_scout_ai_settings(
+            _s,
+            project_id=group.project_id,
+            group_id=group.chat_id,
+            group_config=group_config,
+            group_uuid=group.id,
+            project_config=project_config,
+        )
     config = build_scout_config(
         group.project_id,
         group.chat_id,
         group_config,
         group_uuid=group.id,
         project_config=project_config,
+        llm=llm_config_from_effective_settings(scout_ai),
+        profile_name=scout_ai.effective_profile,
+        llm_source=scout_ai.effective_source,
     )
     scout = await pool.get_or_create(config)
 

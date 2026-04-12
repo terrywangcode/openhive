@@ -732,6 +732,152 @@
         }
       }
     },
+    "/api/projects/{project_id}/ai-settings": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get Project Ai Settings",
+        "description": "Return the canonical project AI settings plus platform profile options.",
+        "operationId": "get_project_ai_settings_api_projects__project_id__ai_settings_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectAISettingsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Update Project Ai Settings",
+        "description": "Persist the project's canonical AI settings block into config.yaml.",
+        "operationId": "update_project_ai_settings_api_projects__project_id__ai_settings_put",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectAISettings-Input"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectAISettingsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/agents/{agent_id}/ai-settings/effective": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get Effective Agent Ai Settings",
+        "description": "Return the fully resolved AI settings for one Keeper or Scout agent.",
+        "operationId": "get_effective_agent_ai_settings_api_projects__project_id__agents__agent_id__ai_settings_effective_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectiveAgentAISettings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/sessions": {
       "get": {
         "tags": [
@@ -2509,6 +2655,94 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ai/models": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Ai Models",
+        "description": "Return the approved model catalog exposed to admin-managed AI profiles.",
+        "operationId": "list_ai_models_api_admin_ai_models_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AIModelCatalogEntry"
+                  },
+                  "type": "array",
+                  "title": "Response List Ai Models Api Admin Ai Models Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/ai/settings": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Ai Settings",
+        "description": "Return the effective platform AI settings.",
+        "operationId": "get_ai_settings_api_admin_ai_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformAISettings-Output"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Update Ai Settings",
+        "description": "Persist platform AI profiles and inheritance defaults.",
+        "operationId": "update_ai_settings_api_admin_ai_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformAISettings-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformAISettings-Output"
+                }
               }
             }
           },
@@ -4727,6 +4961,208 @@
   },
   "components": {
     "schemas": {
+      "AIModelCatalogEntry": {
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "title": "Model Id"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "context_window": {
+            "type": "integer",
+            "title": "Context Window"
+          },
+          "max_output": {
+            "type": "integer",
+            "title": "Max Output"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_id",
+          "provider",
+          "context_window",
+          "max_output"
+        ],
+        "title": "AIModelCatalogEntry",
+        "description": "One model option exposed to the admin UI."
+      },
+      "AIProfileDefinition": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "fallback_model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Model"
+          },
+          "max_tokens": {
+            "type": "integer",
+            "maximum": 128000.0,
+            "minimum": 1.0,
+            "title": "Max Tokens",
+            "default": 4096
+          },
+          "temperature": {
+            "type": "number",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Temperature",
+            "default": 0.3
+          }
+        },
+        "type": "object",
+        "required": [
+          "model"
+        ],
+        "title": "AIProfileDefinition",
+        "description": "One admin-managed AI profile that resolves to a concrete LLMConfig."
+      },
+      "AIProfileReference": {
+        "properties": {
+          "profile": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Profile"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profile"
+        ],
+        "title": "AIProfileReference",
+        "description": "A settings-layer reference to one named admin-managed AI profile."
+      },
+      "AIRoleProfileMap": {
+        "properties": {
+          "queen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AIProfileReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "keeper": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AIProfileReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AIProfileReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "worker": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AIProfileReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forager": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AIProfileReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "AIRoleProfileMap",
+        "description": "Role-targeted profile references across platform and project scopes."
+      },
+      "AISettingsSourceEntry": {
+        "properties": {
+          "layer": {
+            "type": "string",
+            "enum": [
+              "task_explicit_model",
+              "agent_override",
+              "group_scout_override",
+              "project_role_override",
+              "project_default",
+              "platform_role_default",
+              "platform_default"
+            ],
+            "title": "Layer"
+          },
+          "profile": {
+            "type": "string",
+            "title": "Profile"
+          },
+          "selected": {
+            "type": "boolean",
+            "title": "Selected",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "layer",
+          "profile"
+        ],
+        "title": "AISettingsSourceEntry",
+        "description": "One inheritance layer considered while resolving the effective profile."
+      },
       "ActivateAccountRequest": {
         "properties": {
           "token": {
@@ -7074,6 +7510,78 @@
         ],
         "title": "DevTaskTokenIssueRequest"
       },
+      "EffectiveAgentAISettings": {
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "title": "Agent Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "queen",
+              "keeper",
+              "scout",
+              "worker",
+              "forager"
+            ],
+            "title": "Role"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "effective_profile": {
+            "type": "string",
+            "title": "Effective Profile"
+          },
+          "effective_source": {
+            "type": "string",
+            "enum": [
+              "task_explicit_model",
+              "agent_override",
+              "group_scout_override",
+              "project_role_override",
+              "project_default",
+              "platform_role_default",
+              "platform_default"
+            ],
+            "title": "Effective Source"
+          },
+          "llm_config": {
+            "$ref": "#/components/schemas/ResolvedLLMConfig"
+          },
+          "source_chain": {
+            "items": {
+              "$ref": "#/components/schemas/AISettingsSourceEntry"
+            },
+            "type": "array",
+            "title": "Source Chain"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agent_id",
+          "project_id",
+          "role",
+          "effective_profile",
+          "effective_source",
+          "llm_config"
+        ],
+        "title": "EffectiveAgentAISettings",
+        "description": "Resolved AI settings for one agent, including the winning source layer."
+      },
       "ExtensionAssignmentType": {
         "type": "string",
         "enum": [
@@ -7901,6 +8409,104 @@
         "title": "MetricsDataPoint",
         "description": "Single data point in time series."
       },
+      "PlatformAISettings-Input": {
+        "properties": {
+          "default_profile": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Default Profile"
+          },
+          "role_defaults": {
+            "$ref": "#/components/schemas/AIRoleProfileMap"
+          },
+          "profiles": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AIProfileDefinition"
+            },
+            "type": "object",
+            "title": "Profiles"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "default_profile"
+        ],
+        "title": "PlatformAISettings",
+        "description": "Admin-managed platform AI settings and profile catalog."
+      },
+      "PlatformAISettings-Output": {
+        "properties": {
+          "default_profile": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Default Profile"
+          },
+          "role_defaults": {
+            "$ref": "#/components/schemas/AIRoleProfileMap"
+          },
+          "profiles": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AIProfileDefinition"
+            },
+            "type": "object",
+            "title": "Profiles"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "default_profile"
+        ],
+        "title": "PlatformAISettings",
+        "description": "Admin-managed platform AI settings and profile catalog."
+      },
       "PlatformHealth": {
         "properties": {
           "status": {
@@ -7977,6 +8583,91 @@
         ],
         "title": "PostSessionMessageRequest",
         "description": "Post one user-authored message from the dashboard into a Keeper session."
+      },
+      "ProjectAISettings-Input": {
+        "properties": {
+          "default_profile": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Default Profile"
+          },
+          "allowed_profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Profiles"
+          },
+          "role_overrides": {
+            "$ref": "#/components/schemas/AIRoleProfileMap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "default_profile"
+        ],
+        "title": "ProjectAISettings",
+        "description": "Project-managed AI profile selection and role overrides."
+      },
+      "ProjectAISettings-Output": {
+        "properties": {
+          "default_profile": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Default Profile"
+          },
+          "allowed_profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Profiles"
+          },
+          "role_overrides": {
+            "$ref": "#/components/schemas/AIRoleProfileMap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "default_profile"
+        ],
+        "title": "ProjectAISettings",
+        "description": "Project-managed AI profile selection and role overrides."
+      },
+      "ProjectAISettingsResponse": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ProjectAISettings-Output"
+          },
+          "available_profiles": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AIProfileDefinition"
+            },
+            "type": "object",
+            "title": "Available Profiles"
+          },
+          "platform_default_profile": {
+            "type": "string",
+            "title": "Platform Default Profile"
+          },
+          "platform_role_defaults": {
+            "$ref": "#/components/schemas/AIRoleProfileMap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "settings",
+          "platform_default_profile"
+        ],
+        "title": "ProjectAISettingsResponse",
+        "description": "Project AI settings plus the platform profiles available to PMs."
       },
       "ProjectCapabilityBundleAssignment": {
         "properties": {
@@ -8850,6 +9541,52 @@
         ],
         "title": "ResetPasswordRequest",
         "description": "Admin request to reset another user's password (no current password required)."
+      },
+      "ResolvedLLMConfig": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "fallback_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Model"
+          },
+          "max_tokens": {
+            "type": "integer",
+            "title": "Max Tokens"
+          },
+          "temperature": {
+            "type": "number",
+            "title": "Temperature"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "max_tokens",
+          "temperature"
+        ],
+        "title": "ResolvedLLMConfig",
+        "description": "Serializable view of the effective runtime LLMConfig."
       },
       "ScoutInfo": {
         "properties": {

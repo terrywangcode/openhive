@@ -21,6 +21,10 @@ test.describe("Admin page", () => {
     await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
 
     await expect(page.getByRole("heading", { name: "Queen Monitor" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Platform AI Settings" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/shared AI profile catalog/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Profiles: 3/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/premium maps to claude-sonnet-4-6/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/Heartbeat SLA/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/Recent heartbeat outcomes/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/24h heartbeat view/i)).toBeVisible({ timeout: 10000 });

@@ -1,13 +1,24 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
+import { buildOverrideOptions, buildProfileOptions, formatAiSourceLabel, summarizeProfile } from "@/lib/ai-settings";
 import { ApiError, channelsApi, projectsApi, scoutsApi } from "@/lib/api";
-import type { ChannelInfo, CreateScoutRequest, ScoutInfo, UpdateScoutRequest } from "@/types/api";
+import type {
+  ChannelInfo,
+  CreateScoutRequest,
+  EffectiveAgentAISettings,
+  ProjectAISettingsResponse,
+  ScoutInfo,
+  UpdateScoutRequest,
+} from "@/types/api";
 
 export default function ProjectSettingsPage() {
   const params = useParams();
@@ -60,6 +71,8 @@ export default function ProjectSettingsPage() {
         channels={channels ?? []}
         scouts={scouts}
       />
+
+      <ProjectAiSettingsSection projectId={projectId} scouts={scouts} />
 
       <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
         <ChannelsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />
@@ -173,6 +186,245 @@ function SetupStatusCard({
       </div>
       <p className="mt-3 text-sm leading-6 text-current/90">{description}</p>
     </div>
+  );
+}
+
+function ProjectAiSettingsSection({
+  projectId,
+  scouts,
+}: {
+  projectId: string;
+  scouts: ScoutInfo[];
+}) {
+  const queryClient = useQueryClient();
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [draft, setDraft] = useState<ProjectAISettingsResponse["settings"] | null>(null);
+
+  const settingsQuery = useQuery({
+    queryKey: ["project-ai-settings", projectId],
+    queryFn: () => projectsApi.getAiSettings(projectId),
+  });
+
+  const effectiveQueries = useQueries({
+    queries: [
+      {
+        queryKey: ["project-ai-effective", projectId, `keeper:${projectId}`],
+        queryFn: () => projectsApi.getEffectiveAgentAiSettings(projectId, `keeper:${projectId}`),
+        enabled: !!settingsQuery.data,
+      },
+      ...scouts.map((scout) => ({
+        queryKey: ["project-ai-effective", projectId, scout.agent_id],
+        queryFn: () => projectsApi.getEffectiveAgentAiSettings(projectId, scout.agent_id),
+        enabled: !!settingsQuery.data,
+      })),
+    ],
+  });
+
+  const settings = settingsQuery.data;
+  const form = draft ?? settings?.settings ?? null;
+
+  const saveMutation = useMutation({
+    mutationFn: (payload: ProjectAISettingsResponse["settings"]) => projectsApi.updateAiSettings(projectId, payload),
+    onSuccess: async (data) => {
+      setDraft(data.settings);
+      setSaveNotice("Project AI settings saved.");
+      await queryClient.invalidateQueries({ queryKey: ["project-ai-settings", projectId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["project-ai-effective", projectId, `keeper:${projectId}`] }),
+        ...scouts.map((scout) => queryClient.invalidateQueries({ queryKey: ["project-ai-effective", projectId, scout.agent_id] })),
+      ]);
+    },
+  });
+
+  if (!settings || !form) {
+    return (
+      <Surface className="space-y-3">
+        <h2 className="text-lg font-semibold text-[var(--text-primary)]">Project AI Settings</h2>
+        <div className="text-sm text-[var(--text-secondary)]">Loading AI settings...</div>
+      </Surface>
+    );
+  }
+
+  const profileOptions = buildProfileOptions(settings.available_profiles ?? {});
+  const roleOverrideOptions = buildOverrideOptions(settings.available_profiles ?? {}, "Inherit project default");
+  const effectiveItems = effectiveQueries
+    .map((query) => query.data)
+    .filter((item): item is EffectiveAgentAISettings => !!item);
+
+  const toggleAllowedProfile = (profileName: string) => {
+    setDraft((current) => {
+      const base = current ?? form;
+      if (!base) {
+        return current;
+      }
+      const hasProfile = base.allowed_profiles?.includes(profileName) ?? false;
+      const nextAllowed = hasProfile
+        ? (base.allowed_profiles ?? []).filter((name) => name !== profileName)
+        : [...(base.allowed_profiles ?? []), profileName];
+      const normalizedAllowed = nextAllowed.length > 0 ? nextAllowed : [base.default_profile];
+      const nextDefault = normalizedAllowed.includes(base.default_profile)
+        ? base.default_profile
+        : normalizedAllowed[0] ?? profileName;
+      return {
+        ...base,
+        default_profile: nextDefault,
+        allowed_profiles: normalizedAllowed,
+      };
+    });
+  };
+
+  const updateRoleOverride = (role: "keeper" | "scout", value: string) => {
+    setDraft((current) => {
+      const base = current ?? form;
+      if (!base) {
+        return current;
+      }
+      return {
+        ...base,
+        role_overrides: {
+          ...(base.role_overrides ?? {}),
+          [role]: value ? { profile: value } : null,
+        },
+      };
+    });
+  };
+
+  return (
+    <Surface className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Project AI Settings</h2>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Choose which platform-approved AI profiles this workspace can use, then explain the effective model source for Keeper and each Scout.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Chip tone="neutral">Allowed profiles: {form.allowed_profiles?.length ?? 0}</Chip>
+          <Button variant="secondary" onClick={() => saveMutation.mutate(form)} disabled={saveMutation.isPending}>
+            {saveMutation.isPending ? "Saving..." : "Save AI Settings"}
+          </Button>
+        </div>
+      </div>
+
+      {saveNotice ? (
+        <div className="rounded-[1rem] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          {saveNotice}
+        </div>
+      ) : null}
+      {saveMutation.error instanceof ApiError ? (
+        <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          {saveMutation.error.message}
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
+        <Surface tone="muted" className="space-y-4">
+          <h3 className="text-base font-semibold text-[var(--text-primary)]">Workspace defaults</h3>
+          <div className="grid gap-4 md:grid-cols-2">
+            <SelectField
+              label="Project default profile"
+              options={profileOptions.filter((option) => form.allowed_profiles?.includes(option.value))}
+              value={form.default_profile}
+              onChange={(event) =>
+                setDraft((current) => {
+                  const base = current ?? form;
+                  return base ? { ...base, default_profile: event.target.value } : current;
+                })
+              }
+              helperText="Used when a role override or group override does not win."
+            />
+            <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
+              <div className="text-sm font-semibold text-[var(--text-primary)]">Platform baseline</div>
+              <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+                Platform default: <span className="font-medium text-[var(--text-primary)]">{settings.platform_default_profile}</span>
+              </p>
+            </div>
+            <SelectField
+              label="Keeper override"
+              options={roleOverrideOptions.filter((option) => !option.value || form.allowed_profiles?.includes(option.value))}
+              value={form.role_overrides?.keeper?.profile ?? ""}
+              onChange={(event) => updateRoleOverride("keeper", event.target.value)}
+              helperText="Use when Keepers need a more capable profile than Scouts."
+            />
+            <SelectField
+              label="Scout override"
+              options={roleOverrideOptions.filter((option) => !option.value || form.allowed_profiles?.includes(option.value))}
+              value={form.role_overrides?.scout?.profile ?? ""}
+              onChange={(event) => updateRoleOverride("scout", event.target.value)}
+              helperText="Group-level Scout YAML can still override this for one chat."
+            />
+          </div>
+        </Surface>
+
+        <Surface tone="muted" className="space-y-4">
+          <h3 className="text-base font-semibold text-[var(--text-primary)]">Allowed profiles</h3>
+          <p className="text-sm text-[var(--text-secondary)]">
+            PMs keep raw model ids hidden here. The workspace only chooses which approved profile names remain available.
+          </p>
+          <div className="grid gap-3">
+            {Object.entries(settings.available_profiles ?? {}).map(([profileName, profile]) => {
+              const checked = form.allowed_profiles?.includes(profileName) ?? false;
+              return (
+                <label
+                  key={profileName}
+                  className="flex items-start gap-3 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3"
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleAllowedProfile(profileName)}
+                    className="mt-1 h-4 w-4 rounded border-[var(--border-strong)]"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-[var(--text-primary)]">{profileName}</div>
+                    <div className="mt-1 text-xs text-[var(--text-tertiary)]">{summarizeProfile(profileName, profile)}</div>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        </Surface>
+      </div>
+
+      <Surface tone="muted" className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-base font-semibold text-[var(--text-primary)]">Effective runtime settings</h3>
+          <Chip tone="neutral">Source chain visible for audit and debugging</Chip>
+        </div>
+        <div className="grid gap-4 xl:grid-cols-2">
+          {effectiveItems.map((item) => (
+            <div key={item.agent_id} className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-[var(--text-primary)]">{item.role === "keeper" ? "Keeper" : item.agent_id}</div>
+                  <div className="mt-1 text-xs text-[var(--text-tertiary)]">
+                    Effective profile <span className="font-medium text-[var(--text-primary)]">{item.effective_profile}</span>
+                  </div>
+                </div>
+                <Chip tone="accent">{formatAiSourceLabel(item.effective_source)}</Chip>
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div className="rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Model</div>
+                  <div className="mt-1 text-sm font-medium text-[var(--text-primary)]">{item.llm_config.model}</div>
+                </div>
+                <div className="rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Provider</div>
+                  <div className="mt-1 text-sm font-medium text-[var(--text-primary)]">{item.llm_config.provider ?? "auto"}</div>
+                </div>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {item.source_chain?.map((entry) => (
+                  <Chip key={`${item.agent_id}-${entry.layer}`} tone={entry.selected ? "accent" : "neutral"}>
+                    {formatAiSourceLabel(entry.layer)}: {entry.profile}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Surface>
+    </Surface>
   );
 }
 

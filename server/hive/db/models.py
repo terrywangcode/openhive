@@ -238,6 +238,41 @@ class AgentChange(Base):
 
 
 # ---------------------------------------------------------------------------
+# platform_ai_config — admin-managed AI profiles and defaults
+# ---------------------------------------------------------------------------
+
+class PlatformAIConfig(Base):
+    __tablename__ = "platform_ai_config"
+
+    id = Column(String(32), primary_key=True)  # singleton row: "default"
+    default_profile = Column(String(64), nullable=False)
+    role_defaults = Column(JSONB, nullable=False, default=dict)
+    profiles = Column(JSONB, nullable=False, default=dict)
+    updated_by = Column(String(128), nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+# ---------------------------------------------------------------------------
+# agent_ai_overrides — future per-agent AI profile overrides
+# ---------------------------------------------------------------------------
+
+class AgentAIOverride(Base):
+    __tablename__ = "agent_ai_overrides"
+
+    agent_id = Column(String(128), ForeignKey("agents.id"), primary_key=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    profile = Column(String(64), nullable=False)
+    updated_by = Column(String(128), nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("idx_agent_ai_overrides_project", "project_id", "updated_at"),
+    )
+
+
+# ---------------------------------------------------------------------------
 # agent_checkpoints — crash recovery state (last N conversation turns)
 # ---------------------------------------------------------------------------
 

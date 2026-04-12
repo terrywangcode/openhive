@@ -18,10 +18,12 @@ from packages.shared.api_types import (
     AgentRunDetail,
     AgentRunEventItem,
     AgentRunListItem,
+    AIModelCatalogEntry,
     AuthorizedUser,
     ChangeRecord,
     CreateInviteCodeRequest,
     InviteCodeInfo,
+    PlatformAISettings,
     QueenMonitorStatus,
     ReissueActivationResponse,
     ResetPasswordRequest,
@@ -30,9 +32,11 @@ from packages.shared.api_types import (
 )
 from sqlalchemy import select
 
+from hive.agent.ai_settings import get_platform_ai_settings, list_ai_model_catalog, upsert_platform_ai_settings
 from hive.agent.config import QUEEN_AGENT_ID, QUEEN_PROJECT_ID
 from hive.db.models import AgentChange, AgentRun, InviteCode, PlatformAuthorizedUser
 from hive.db.queries import get_agent_run, get_run_spans, get_trace_spans, list_agent_run_events, list_agent_runs
+from hive.errors import ConfigError
 from hive.gateway.api.projects import _extract_change_links
 from hive.gateway.password import hash_password
 
@@ -83,6 +87,60 @@ def require_admin(current_user: dict = Depends(get_current_user)):
     if current_user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     return current_user
+
+
+@router.get("/ai/models", response_model=list[AIModelCatalogEntry])
+async def list_ai_models(
+    _admin: dict = Depends(require_admin),
+):
+    """Return the approved model catalog exposed to admin-managed AI profiles."""
+    return list_ai_model_catalog()
+
+
+@router.get("/ai/settings", response_model=PlatformAISettings)
+async def get_ai_settings(
+    _admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return the effective platform AI settings."""
+    return await get_platform_ai_settings(session)
+
+
+@router.put("/ai/settings", response_model=PlatformAISettings)
+async def update_ai_settings(
+    request: PlatformAISettings,
+    admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Persist platform AI profiles and inheritance defaults."""
+    try:
+        row = await upsert_platform_ai_settings(
+            session,
+            request,
+            updated_by=admin["user_id"],
+        )
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    session.add(
+        AgentChange(
+            project_id=None,
+            agent_id="gateway:admin-ai-settings",
+            change_type="config_update",
+            description="Updated platform AI settings",
+            diff_content=(
+                f"scope=platform_ai_settings\n"
+                f"default_profile={request.default_profile}\n"
+                f"updated_by={admin['user_id']}"
+            ),
+            triggered_by="system",
+            approved_by=admin["user_id"],
+            status="applied",
+        )
+    )
+    await session.commit()
+    await session.refresh(row)
+    return await get_platform_ai_settings(session)
 
 
 def _serialize_change(change) -> ChangeRecord:

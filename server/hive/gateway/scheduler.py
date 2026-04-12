@@ -18,6 +18,7 @@ import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
+from hive.agent.ai_settings import llm_config_from_effective_settings, resolve_keeper_ai_settings
 from hive.agent.config import AgentConfig, build_keeper_config
 from hive.config import load_project_config
 from hive.db import queries
@@ -190,7 +191,19 @@ class HiveScheduler:
                 await self._forager_manager.trigger(project_id)
 
             config = load_project_config(project_id, workspace=self._workspace)
-            keeper_config = build_keeper_config(project_id, config)
+            async with self._session_factory() as session:
+                keeper_ai = await resolve_keeper_ai_settings(
+                    session,
+                    project_id=project_id,
+                    project_config=config,
+                )
+            keeper_config = build_keeper_config(
+                project_id,
+                config,
+                llm=llm_config_from_effective_settings(keeper_ai),
+                profile_name=keeper_ai.effective_profile,
+                llm_source=keeper_ai.effective_source,
+            )
             keeper = await self._pool.get_or_create(keeper_config)
             prompt = self._resolve_prompt(project_id, task_config)
             await keeper.run(prompt, sender="Scheduler")

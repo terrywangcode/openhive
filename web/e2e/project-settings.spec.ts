@@ -17,6 +17,11 @@ test.describe("Project settings page", () => {
     await page.goto("/projects/proj-001/settings");
 
     await expect(page.getByRole("heading", { name: "Setup progress" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Project AI Settings" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/platform-approved AI profiles/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Effective runtime settings/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Project role override: premium")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Project role override: economy")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/Finish channel setup here, then return to the project page to pair with Keeper/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("1. Feishu channel")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("2. Keeper channel")).toBeVisible({ timeout: 10000 });

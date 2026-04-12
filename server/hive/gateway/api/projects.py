@@ -28,6 +28,7 @@ from packages.shared.api_types import (
     CreateLocalChatRoomRequest,
     CreateProjectRequest,
     CreateScoutRequest,
+    EffectiveAgentAISettings,
     FeedbackRecord,
     KeeperPairingCodeInfo,
     LocalChatRoomDetail,
@@ -36,6 +37,8 @@ from packages.shared.api_types import (
     MetricsDataPoint,
     PostLocalChatRoomMessageRequest,
     PostSessionMessageRequest,
+    ProjectAISettings,
+    ProjectAISettingsResponse,
     ProjectDetail,
     ProjectSummary,
     PromptTestRecord,
@@ -56,6 +59,19 @@ from packages.shared.api_types import (
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
+from hive.agent.ai_settings import (
+    apply_project_ai_settings_to_config,
+    build_project_ai_settings_response,
+    get_agent_ai_override_profile,
+    get_group_scout_profile,
+    get_platform_ai_settings,
+    llm_config_from_effective_settings,
+    project_ai_settings_from_config,
+    resolve_effective_agent_ai_settings,
+    resolve_keeper_ai_settings,
+    resolve_scout_ai_settings,
+    validate_project_ai_settings,
+)
 from hive.agent.config import build_keeper_config, build_scout_config
 from hive.agent.tools.scout_tools import send_message_fired
 from hive.channels.models import ConversationKind, InboundMessage
@@ -94,6 +110,7 @@ from hive.db.queries import (
     list_traces,
     map_run_ids_for_trace_ids,
 )
+from hive.errors import ConfigError
 from hive.skills.evolution import (
     ProjectSkillDraftNotFoundError,
     ProjectSkillEvolutionService,
@@ -1139,6 +1156,163 @@ async def _get_channel_for_project(
     return channel
 
 
+async def _get_agent_for_project(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    agent_id: str,
+) -> Agent:
+    result = await session.execute(
+        select(Agent).where(
+            Agent.project_id == project_id,
+            Agent.id == agent_id,
+            Agent.deleted_at.is_(None),
+        )
+    )
+    agent = result.scalars().first()
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    return agent
+
+
+async def _resolve_project_agent_ai_settings(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    agent: Agent,
+    workspace: Path,
+) -> EffectiveAgentAISettings:
+    platform_settings = await get_platform_ai_settings(session)
+    project_config = load_project_config(project_id, workspace=workspace)
+    project_settings = project_ai_settings_from_config(
+        project_config,
+        platform_settings=platform_settings,
+    )
+
+    group_id: str | None = None
+    group_profile: str | None = None
+    if agent.role == "scout" and agent.group_id:
+        group_config = load_group_config(project_id, agent.group_id, workspace=workspace)
+        group_id = agent.group_id
+        group_profile = get_group_scout_profile(
+            group_config,
+            platform_settings=platform_settings,
+            project_settings=project_settings,
+        )
+
+    agent_override_profile = await get_agent_ai_override_profile(session, agent.id)
+    return resolve_effective_agent_ai_settings(
+        project_id=project_id,
+        agent_id=agent.id,
+        role=agent.role,
+        platform_settings=platform_settings,
+        project_settings=project_settings,
+        group_id=group_id,
+        group_profile=group_profile,
+        agent_override_profile=agent_override_profile,
+    )
+
+
+@router.get("/{project_id}/ai-settings", response_model=ProjectAISettingsResponse)
+async def get_project_ai_settings(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Return the canonical project AI settings plus platform profile options."""
+    await _get_project_for_user(project_id, current_user, session)
+
+    try:
+        project_config = load_project_config(project_id, workspace=workspace)
+        platform_settings = await get_platform_ai_settings(session)
+        return build_project_ai_settings_response(
+            project_id,
+            project_config,
+            platform_settings=platform_settings,
+        )
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/{project_id}/ai-settings", response_model=ProjectAISettingsResponse)
+async def update_project_ai_settings(
+    project_id: str,
+    request: ProjectAISettings,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Persist the project's canonical AI settings block into config.yaml."""
+    import yaml
+
+    await _get_project_for_user(project_id, current_user, session)
+
+    try:
+        platform_settings = await get_platform_ai_settings(session)
+        validated_settings = validate_project_ai_settings(request, platform_settings)
+        project_config = load_project_config(project_id, workspace=workspace)
+        updated_config = apply_project_ai_settings_to_config(project_config, validated_settings)
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    config_path = workspace / project_id / "config.yaml"
+    config_path.write_text(
+        yaml.dump(updated_config, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+
+    session.add(
+        AgentChange(
+            project_id=project_id,
+            agent_id="gateway:project-ai-settings",
+            change_type="config_update",
+            description="Updated project AI settings",
+            diff_content=(
+                f"scope=project_ai_settings\n"
+                f"default_profile={validated_settings.default_profile}\n"
+                f"updated_by={current_user['user_id']}"
+            ),
+            triggered_by="pm",
+            approved_by=current_user["user_id"],
+            status="applied",
+        )
+    )
+    await session.commit()
+
+    return build_project_ai_settings_response(
+        project_id,
+        updated_config,
+        platform_settings=platform_settings,
+    )
+
+
+@router.get(
+    "/{project_id}/agents/{agent_id}/ai-settings/effective",
+    response_model=EffectiveAgentAISettings,
+)
+async def get_effective_agent_ai_settings(
+    project_id: str,
+    agent_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Return the fully resolved AI settings for one Keeper or Scout agent."""
+    await _get_project_for_user(project_id, current_user, session)
+
+    try:
+        agent = await _get_agent_for_project(session, project_id=project_id, agent_id=agent_id)
+        return await _resolve_project_agent_ai_settings(
+            session,
+            project_id=project_id,
+            agent=agent,
+            workspace=workspace,
+        )
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/{project_id}/sessions", response_model=list[ConversationSessionListItem])
 async def list_project_sessions(
     project_id: str,
@@ -1432,7 +1606,18 @@ async def create_keeper_web_session(
     )
 
     project_config = load_project_config(project_id, workspace=workspace)
-    config = build_keeper_config(project_id, project_config)
+    keeper_ai = await resolve_keeper_ai_settings(
+        session,
+        project_id=project_id,
+        project_config=project_config,
+    )
+    config = build_keeper_config(
+        project_id,
+        project_config,
+        llm=llm_config_from_effective_settings(keeper_ai),
+        profile_name=keeper_ai.effective_profile,
+        llm_source=keeper_ai.effective_source,
+    )
     keeper = await pool.get_or_create(config)
 
     conversation = await choose_conversation_session(
@@ -1506,7 +1691,18 @@ async def post_project_session_message(
         raise HTTPException(status_code=400, detail="Message content cannot be empty")
 
     project_config = load_project_config(project_id, workspace=workspace)
-    config = build_keeper_config(project_id, project_config)
+    keeper_ai = await resolve_keeper_ai_settings(
+        session,
+        project_id=project_id,
+        project_config=project_config,
+    )
+    config = build_keeper_config(
+        project_id,
+        project_config,
+        llm=llm_config_from_effective_settings(keeper_ai),
+        profile_name=keeper_ai.effective_profile,
+        llm_source=keeper_ai.effective_source,
+    )
     keeper = await pool.get_or_create(config)
 
     await append_conversation_message(
@@ -1617,6 +1813,7 @@ async def create_local_chat_room(
         "scout": {
             "role": request.role_description
             or "You are a collaborative Scout helping the Local Chat room participants.",
+            "llm": {},
         },
         "installed_skills": [],
     }
@@ -1678,12 +1875,23 @@ async def post_local_chat_room_message(
 
     project_config = load_project_config(project_id, workspace=workspace)
     group_config = load_group_config(project_id, room.chat_id, workspace=workspace)
+    scout_ai = await resolve_scout_ai_settings(
+        session,
+        project_id=project_id,
+        group_id=room.chat_id,
+        group_config=group_config,
+        group_uuid=room.id,
+        project_config=project_config,
+    )
     config = build_scout_config(
         project_id,
         room.chat_id,
         group_config,
         group_uuid=room.id,
         project_config=project_config,
+        llm=llm_config_from_effective_settings(scout_ai),
+        profile_name=scout_ai.effective_profile,
+        llm_source=scout_ai.effective_source,
     )
     scout = await pool.get_or_create(config)
 
@@ -2354,7 +2562,7 @@ async def create_scout(
 
     group_config = {
         "group": {"id": request.chat_id, "name": request.group_name, "type": request.group_type},
-        "scout": {"role": request.role_description},
+        "scout": {"role": request.role_description, "llm": {}},
         "installed_skills": [],
     }
     (group_dir / "config.yaml").write_text(

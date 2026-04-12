@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -61,9 +62,10 @@ def schema_to_ts(schema: dict[str, Any]) -> str:
 
 
 def render_schema(name: str, schema: dict[str, Any]) -> list[str]:
+    ts_schema_name = to_ts_identifier(name)
     if schema.get("type") == "object" and "properties" in schema:
-        return render_interface(name, schema)
-    return [f"export type {name} = {render_type(schema)};"]
+        return render_interface(ts_schema_name, schema)
+    return [f"export type {ts_schema_name} = {render_type(schema)};"]
 
 
 def render_interface(name: str, schema: dict[str, Any]) -> list[str]:
@@ -84,7 +86,7 @@ def render_type(schema: dict[str, Any]) -> str:
         return "unknown"
     ref = schema.get("$ref")
     if ref:
-        return ref.rsplit("/", 1)[-1]
+        return to_ts_identifier(ref.rsplit("/", 1)[-1])
 
     const_value = schema.get("const")
     if const_value is not None:
@@ -146,6 +148,15 @@ def add_nullable(rendered: str, schema: dict[str, Any]) -> str:
     if schema.get("nullable"):
         return f"{rendered} | null"
     return rendered
+
+
+def to_ts_identifier(name: str) -> str:
+    sanitized = re.sub(r"[^A-Za-z0-9_$]", "_", name)
+    if not sanitized:
+        return "_"
+    if sanitized[0].isdigit():
+        return f"_{sanitized}"
+    return sanitized
 
 
 def main() -> None:

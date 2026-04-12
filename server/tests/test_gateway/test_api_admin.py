@@ -150,6 +150,94 @@ def test_add_user_rejects_non_admin():
     assert resp.status_code == 403
 
 
+def test_list_ai_models_returns_catalog():
+    app, _session = _build_app(role="admin")
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/ai/models")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert any(item["model_id"] == "qwen3-max" for item in data)
+    assert any(item["provider"] == "anthropic" for item in data)
+
+
+def test_get_ai_settings_returns_defaults_when_db_row_missing():
+    app, session = _build_app(role="admin")
+    session.get = AsyncMock(return_value=None)
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/ai/settings")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["default_profile"] == "balanced"
+    assert data["profiles"]["premium"]["model"] == "claude-sonnet-4-6"
+
+
+def test_update_ai_settings_persists_singleton_row():
+    app, session = _build_app(role="admin")
+    saved_row = MagicMock()
+    saved_row.default_profile = "premium"
+    saved_row.role_defaults = {
+        "keeper": {"profile": "premium"},
+        "scout": {"profile": "economy"},
+    }
+    saved_row.profiles = {
+        "economy": {
+            "model": "qwen-plus",
+            "max_tokens": 4096,
+            "temperature": 0.2,
+        },
+        "premium": {
+            "model": "claude-sonnet-4-6",
+            "max_tokens": 8192,
+            "temperature": 0.2,
+        },
+    }
+    saved_row.updated_at = datetime(2026, 4, 12, 10, 0, 0)
+    saved_row.updated_by = "ou_admin"
+    session.get = AsyncMock(side_effect=[None, saved_row])
+    session.flush = AsyncMock()
+    session.commit = AsyncMock()
+    session.add = MagicMock()
+
+    async def _refresh(_obj):
+        return None
+
+    session.refresh = _refresh
+
+    client = TestClient(app)
+    resp = client.put(
+        "/api/admin/ai/settings",
+        json={
+            "default_profile": "premium",
+            "role_defaults": {
+                "keeper": {"profile": "premium"},
+                "scout": {"profile": "economy"},
+            },
+            "profiles": {
+                "economy": {
+                    "model": "qwen-plus",
+                    "max_tokens": 4096,
+                    "temperature": 0.2,
+                },
+                "premium": {
+                    "model": "claude-sonnet-4-6",
+                    "max_tokens": 8192,
+                    "temperature": 0.2,
+                },
+            },
+        },
+    )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["default_profile"] == "premium"
+    assert data["role_defaults"]["keeper"]["profile"] == "premium"
+    assert session.commit.await_count == 1
+
+
 # ---------------------------------------------------------------------------
 # list_users
 # ---------------------------------------------------------------------------

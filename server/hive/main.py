@@ -36,6 +36,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from hive.agent.ai_settings import (
+    llm_config_from_effective_settings,
+    resolve_keeper_ai_settings,
+    resolve_queen_ai_settings,
+    resolve_scout_ai_settings,
+)
 from hive.agent.config import build_keeper_config, build_queen_config, build_scout_config
 from hive.config import get_settings, load_group_config, load_project_config
 from hive.db import queries
@@ -172,7 +178,19 @@ async def _recover_pending_messages(
             try:
                 if r.role == "keeper":
                     project_config = load_project_config(r.project_id, workspace=workspace)
-                    config = build_keeper_config(r.project_id, project_config)
+                    async with session_factory() as _s:
+                        resolved_ai = await resolve_keeper_ai_settings(
+                            _s,
+                            project_id=r.project_id,
+                            project_config=project_config,
+                        )
+                    config = build_keeper_config(
+                        r.project_id,
+                        project_config,
+                        llm=llm_config_from_effective_settings(resolved_ai),
+                        profile_name=resolved_ai.effective_profile,
+                        llm_source=resolved_ai.effective_source,
+                    )
                     agent = await pool.get_or_create(config)
                     reply = await agent.run(r.text, sender=r.sender_name or "")
                     if reply:
@@ -183,12 +201,24 @@ async def _recover_pending_messages(
                         project_config = load_project_config(r.project_id, workspace=workspace)
                     except NotFoundError:
                         project_config = {}
+                    async with session_factory() as _s:
+                        resolved_ai = await resolve_scout_ai_settings(
+                            _s,
+                            project_id=r.project_id,
+                            group_id=r.chat_id,
+                            group_config=group_config,
+                            group_uuid=r.group_id or "",
+                            project_config=project_config,
+                        )
                     config = build_scout_config(
                         r.project_id,
                         r.chat_id,
                         group_config,
                         group_uuid=r.group_id or "",
                         project_config=project_config,
+                        llm=llm_config_from_effective_settings(resolved_ai),
+                        profile_name=resolved_ai.effective_profile,
+                        llm_source=resolved_ai.effective_source,
                     )
                     agent = await pool.get_or_create(config)
                     reply = await agent.run(r.text, sender=r.sender_name or "")
@@ -389,7 +419,15 @@ async def _lifespan(app: FastAPI):
     await pool.start_idle_cleanup()
     try:
         await scheduler.start()
-        scheduler.register_queen_heartbeat(build_queen_config())
+        async with session_factory() as session:
+            queen_ai = await resolve_queen_ai_settings(session)
+        scheduler.register_queen_heartbeat(
+            build_queen_config(
+                llm=llm_config_from_effective_settings(queen_ai),
+                profile_name=queen_ai.effective_profile,
+                llm_source=queen_ai.effective_source,
+            )
+        )
     except Exception as exc:
         logger.warning("main.scheduler_start_failed", error=str(exc))
 

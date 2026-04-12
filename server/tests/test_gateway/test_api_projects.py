@@ -797,6 +797,146 @@ def test_create_keeper_pairing_code_returns_active_code():
     assert body["status"] == "active"
 
 
+def test_get_project_ai_settings_returns_platform_profiles(tmp_path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    project_dir.mkdir()
+    (project_dir / "config.yaml").write_text(
+        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    session.get = AsyncMock(return_value=None)
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/ai-settings")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["settings"]["default_profile"] == "balanced"
+    assert "premium" in data["available_profiles"]
+
+
+def test_update_project_ai_settings_writes_canonical_llm_block(tmp_path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    project_dir.mkdir()
+    (project_dir / "config.yaml").write_text(
+        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    session.get = AsyncMock(return_value=None)
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        client = TestClient(app)
+        resp = client.put(
+            "/api/projects/proj1/ai-settings",
+            json={
+                "default_profile": "premium",
+                "allowed_profiles": ["economy", "premium"],
+                "role_overrides": {"keeper": {"profile": "premium"}},
+            },
+        )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["settings"]["default_profile"] == "premium"
+    saved = yaml.safe_load((project_dir / "config.yaml").read_text(encoding="utf-8"))
+    assert saved["llm"]["default_profile"] == "premium"
+    assert saved["llm"]["role_overrides"]["keeper"]["profile"] == "premium"
+
+
+def test_get_effective_agent_ai_settings_returns_group_override_source(tmp_path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    group_dir = project_dir / "groups" / "oc_group_1"
+    group_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "project": {"id": "proj1", "name": "Project 1"},
+                "llm": {
+                    "default_profile": "balanced",
+                    "allowed_profiles": ["economy", "balanced", "premium"],
+                    "role_overrides": {"scout": {"profile": "economy"}},
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    (group_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "group": {"id": "oc_group_1", "name": "Group 1", "type": "client"},
+                "scout": {
+                    "role": "assistant",
+                    "llm": {"profile": "premium"},
+                },
+                "installed_skills": [],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    agent = _make_agent(id="scout:proj1:uuid_group_1", role="scout", project_id="proj1")
+    agent.group_id = "oc_group_1"
+
+    session = AsyncMock()
+    session.execute.return_value = _scalar_result([agent])
+    session.get = AsyncMock(side_effect=[None, None])
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/agents/scout%3Aproj1%3Auuid_group_1/ai-settings/effective")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["effective_profile"] == "premium"
+    assert data["effective_source"] == "group_scout_override"
+    assert data["llm_config"]["model"] == "claude-sonnet-4-6"
+
+
 # ---------------------------------------------------------------------------
 # Mock helpers
 # ---------------------------------------------------------------------------

@@ -1,6 +1,11 @@
 """Tests for AgentConfig factory functions."""
 
 
+from hive.agent.ai_settings import (
+    build_default_platform_ai_settings,
+    llm_config_from_effective_settings,
+    resolve_effective_agent_ai_settings,
+)
 from hive.agent.config import build_keeper_config, build_scout_config
 
 _SAMPLE_PROJECT_CONFIG = {
@@ -84,3 +89,24 @@ def test_keeper_tools_list_non_empty():
 def test_scout_tools_list():
     cfg = build_scout_config("test_proj", "oc_group_001", _SAMPLE_GROUP_CONFIG)
     assert set(cfg.tools) == {"run_skill", "send_message", "write_feedback", "recall_memory"}
+
+
+def test_build_keeper_config_accepts_resolved_ai_settings():
+    resolved = resolve_effective_agent_ai_settings(
+        project_id="test_proj",
+        agent_id="keeper:test_proj",
+        role="keeper",
+        platform_settings=build_default_platform_ai_settings(),
+    )
+
+    cfg = build_keeper_config(
+        "test_proj",
+        _SAMPLE_PROJECT_CONFIG,
+        llm=llm_config_from_effective_settings(resolved),
+        profile_name=resolved.effective_profile,
+        llm_source=resolved.effective_source,
+    )
+
+    assert cfg.profile_name == "balanced"
+    assert cfg.llm_source == "project_default"
+    assert cfg.llm.model == "qwen3-max"

@@ -196,6 +196,156 @@ class PromptTestRecord(BaseModel):
 # ============================================================================
 
 
+class AIProfileDefinition(BaseModel):
+    """One admin-managed AI profile that resolves to a concrete LLMConfig."""
+
+    model: str = Field(min_length=1, max_length=128)
+    provider: str | None = Field(default=None, min_length=1, max_length=32)
+    fallback_model: str | None = Field(default=None, min_length=1, max_length=128)
+    max_tokens: int = Field(default=4096, ge=1, le=128000)
+    temperature: float = Field(default=0.3, ge=0.0, le=2.0)
+
+
+class AIProfileReference(BaseModel):
+    """A settings-layer reference to one named admin-managed AI profile."""
+
+    profile: str = Field(min_length=1, max_length=64)
+
+
+class AIRoleProfileMap(BaseModel):
+    """Role-targeted profile references across platform and project scopes."""
+
+    queen: AIProfileReference | None = None
+    keeper: AIProfileReference | None = None
+    scout: AIProfileReference | None = None
+    worker: AIProfileReference | None = None
+    forager: AIProfileReference | None = None
+
+    def get_for_role(self, role: str) -> AIProfileReference | None:
+        if role == "queen":
+            return self.queen
+        if role == "keeper":
+            return self.keeper
+        if role == "scout":
+            return self.scout
+        if role == "worker":
+            return self.worker
+        if role == "forager":
+            return self.forager
+        return None
+
+
+class PlatformAISettings(BaseModel):
+    """Admin-managed platform AI settings and profile catalog."""
+
+    default_profile: str = Field(min_length=1, max_length=64)
+    role_defaults: AIRoleProfileMap = Field(default_factory=AIRoleProfileMap)
+    profiles: dict[str, AIProfileDefinition] = Field(default_factory=dict)
+    updated_at: datetime | None = None
+    updated_by: str | None = None
+
+    @model_validator(mode="after")
+    def validate_profile_references(self) -> "PlatformAISettings":
+        if not self.profiles:
+            raise ValueError("At least one AI profile is required")
+        if self.default_profile not in self.profiles:
+            raise ValueError("default_profile must reference a defined platform profile")
+        for role_name in ("queen", "keeper", "scout", "worker", "forager"):
+            ref = self.role_defaults.get_for_role(role_name)
+            if ref is not None and ref.profile not in self.profiles:
+                raise ValueError(f"role default for {role_name} must reference a defined platform profile")
+        return self
+
+
+class ProjectAISettings(BaseModel):
+    """Project-managed AI profile selection and role overrides."""
+
+    default_profile: str = Field(min_length=1, max_length=64)
+    allowed_profiles: list[str] = Field(default_factory=list)
+    role_overrides: AIRoleProfileMap = Field(default_factory=AIRoleProfileMap)
+
+    @model_validator(mode="after")
+    def validate_project_profile_references(self) -> "ProjectAISettings":
+        if not self.allowed_profiles:
+            raise ValueError("allowed_profiles must contain at least one profile")
+        if len(set(self.allowed_profiles)) != len(self.allowed_profiles):
+            raise ValueError("allowed_profiles must not contain duplicates")
+        if self.default_profile not in self.allowed_profiles:
+            raise ValueError("default_profile must appear in allowed_profiles")
+        for role_name in ("queen", "keeper", "scout", "worker", "forager"):
+            ref = self.role_overrides.get_for_role(role_name)
+            if ref is not None and ref.profile not in self.allowed_profiles:
+                raise ValueError(f"role override for {role_name} must reference an allowed profile")
+        return self
+
+
+class AIModelCatalogEntry(BaseModel):
+    """One model option exposed to the admin UI."""
+
+    model_id: str
+    provider: str
+    context_window: int
+    max_output: int
+    base_url: str | None = None
+
+
+class ProjectAISettingsResponse(BaseModel):
+    """Project AI settings plus the platform profiles available to PMs."""
+
+    project_id: str
+    settings: ProjectAISettings
+    available_profiles: dict[str, AIProfileDefinition] = Field(default_factory=dict)
+    platform_default_profile: str
+    platform_role_defaults: AIRoleProfileMap = Field(default_factory=AIRoleProfileMap)
+
+
+class ResolvedLLMConfig(BaseModel):
+    """Serializable view of the effective runtime LLMConfig."""
+
+    model: str
+    provider: str | None = None
+    fallback_model: str | None = None
+    max_tokens: int
+    temperature: float
+
+
+class AISettingsSourceEntry(BaseModel):
+    """One inheritance layer considered while resolving the effective profile."""
+
+    layer: Literal[
+        "task_explicit_model",
+        "agent_override",
+        "group_scout_override",
+        "project_role_override",
+        "project_default",
+        "platform_role_default",
+        "platform_default",
+    ]
+    profile: str
+    selected: bool = False
+
+
+class EffectiveAgentAISettings(BaseModel):
+    """Resolved AI settings for one agent, including the winning source layer."""
+
+    agent_id: str
+    project_id: str
+    role: Literal["queen", "keeper", "scout", "worker", "forager"]
+    group_id: str | None = None
+    effective_profile: str
+    effective_source: Literal[
+        "task_explicit_model",
+        "agent_override",
+        "group_scout_override",
+        "project_role_override",
+        "project_default",
+        "platform_role_default",
+        "platform_default",
+    ]
+    llm_config: ResolvedLLMConfig
+    source_chain: list[AISettingsSourceEntry] = Field(default_factory=list)
+
+
 class AuthorizedUser(BaseModel):
     """Platform authorized user."""
 
