@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import yaml
 
 from hive.agent.scope import AgentScope
 from hive.agent.tools.scout_tools import SendMessageTool
@@ -109,8 +110,12 @@ def test_create_local_chat_room_writes_group_agent_and_files(tmp_path: Path):
     assert room_row.name == "Ops Room"
     assert agent_row.group_id == room_row.chat_id
     assert agent_row.id == f"scout:proj1:{room_row.id}"
-    assert (tmp_path / "proj1" / "groups" / room_row.chat_id / "config.yaml").exists()
+    config_path = tmp_path / "proj1" / "groups" / room_row.chat_id / "config.yaml"
+    assert config_path.exists()
     assert (tmp_path / "proj1" / "groups" / room_row.chat_id / "MEMORY.md").exists()
+    saved_config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    assert saved_config["scout"]["role"] == "You are a collaborative Scout helping the Local Chat room participants."
+    assert "llm" not in saved_config["scout"]
 
 
 def test_list_local_chat_rooms_returns_summaries():
@@ -260,3 +265,54 @@ def test_post_local_chat_room_message_persists_send_message_tool_output_without_
     assert append_message.await_args_list[0].kwargs["role"] == "user"
     assert append_message.await_args_list[1].kwargs["role"] == "assistant"
     assert append_message.await_args_list[1].kwargs["content_text"] == "Tool follow-up for the room"
+
+
+def test_post_local_chat_room_message_returns_room_detail_when_scout_setup_fails():
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.commit = AsyncMock()
+    room = _local_room()
+    conversation = _conversation()
+    pool = MagicMock()
+    pool.get_or_create = AsyncMock(side_effect=RuntimeError("missing Scout credentials"))
+    append_message = AsyncMock()
+    room_detail = {
+        "room_id": room.id,
+        "project_id": room.project_id,
+        "room_name": room.name,
+        "scout_agent_id": "scout:proj1:room_1",
+        "source": "web_group",
+        "transcript_session_id": conversation.id,
+        "message_count": 2,
+        "last_trace_id": "trace_1",
+        "last_message_at": "2026-04-01T08:05:00",
+        "created_at": "2026-04-01T08:00:00",
+        "messages": [],
+    }
+
+    with (
+        patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())),
+        patch("hive.gateway.api.projects._get_local_chat_room", AsyncMock(return_value=room)),
+        patch("hive.gateway.api.projects.load_project_config", return_value={}),
+        patch("hive.gateway.api.projects.load_group_config", return_value={}),
+        patch("hive.gateway.api.projects.resolve_scout_ai_settings", AsyncMock(return_value=MagicMock())),
+        patch("hive.gateway.api.projects.llm_config_from_effective_settings", return_value=MagicMock()),
+        patch("hive.gateway.api.projects.build_scout_config", return_value=MagicMock(agent_id="scout:proj1:room_1")),
+        patch("hive.gateway.api.projects.choose_conversation_session", AsyncMock(return_value=conversation)),
+        patch("hive.gateway.api.projects.append_conversation_message", append_message),
+        patch("hive.gateway.api.projects._build_local_chat_room_detail", AsyncMock(return_value=room_detail)),
+    ):
+        client = _client(db, {"user_id": "pm_user", "role": "pm"}, pool=pool)
+        resp = client.post(
+            "/api/projects/proj1/local-chat/rooms/room_1/messages",
+            json={"sender_id": "alice", "sender_name": "Alice", "content_text": "What changed today?"},
+        )
+
+    assert resp.status_code == 200
+    assert len(append_message.await_args_list) == 2
+    assert append_message.await_args_list[0].kwargs["role"] == "user"
+    assert append_message.await_args_list[1].kwargs["role"] == "assistant"
+    assert (
+        append_message.await_args_list[1].kwargs["content_text"]
+        == "An error occurred while preparing this Local Chat room message. Please try again later."
+    )

@@ -182,6 +182,14 @@ class ProjectSkillPromotionInfo(BaseModel):
     evaluated_at: datetime
 
 
+class ProjectSkillSecurityScanInfo(BaseModel):
+    """Security scan report for one discovered skill."""
+
+    skill_name: str
+    risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    findings: list[ProjectSkillFindingInfo] = Field(default_factory=list)
+
+
 class _BufferedLocalChatMessenger:
     """Capture Local Chat room tool sends so they can be persisted in transcript order."""
 
@@ -1813,7 +1821,6 @@ async def create_local_chat_room(
         "scout": {
             "role": request.role_description
             or "You are a collaborative Scout helping the Local Chat room participants.",
-            "llm": {},
         },
         "installed_skills": [],
     }
@@ -1873,32 +1880,12 @@ async def post_local_chat_room_message(
     if not sender_id or not sender_name:
         raise HTTPException(status_code=400, detail="Local Chat room messages require sender_id and sender_name")
 
-    project_config = load_project_config(project_id, workspace=workspace)
-    group_config = load_group_config(project_id, room.chat_id, workspace=workspace)
-    scout_ai = await resolve_scout_ai_settings(
-        session,
-        project_id=project_id,
-        group_id=room.chat_id,
-        group_config=group_config,
-        group_uuid=room.id,
-        project_config=project_config,
-    )
-    config = build_scout_config(
-        project_id,
-        room.chat_id,
-        group_config,
-        group_uuid=room.id,
-        project_config=project_config,
-        llm=llm_config_from_effective_settings(scout_ai),
-        profile_name=scout_ai.effective_profile,
-        llm_source=scout_ai.effective_source,
-    )
-    scout = await pool.get_or_create(config)
+    scout_agent_id = f"scout:{project_id}:{room.id}"
 
     conversation = await choose_conversation_session(
         session,
         project_id=project_id,
-        agent_id=config.agent_id,
+        agent_id=scout_agent_id,
         agent_role="scout",
         source="web_group",
         counterparty_id=None,
@@ -1910,7 +1897,7 @@ async def post_local_chat_room_message(
         session,
         conversation=conversation,
         project_id=project_id,
-        agent_id=config.agent_id,
+        agent_id=scout_agent_id,
         trace_id=get_trace_id(),
         role="user",
         content_text=content_text,
@@ -1918,13 +1905,65 @@ async def post_local_chat_room_message(
         sender_name=sender_name,
         message_source_id=None,
     )
+
+    try:
+        project_config = load_project_config(project_id, workspace=workspace)
+        group_config = load_group_config(project_id, room.chat_id, workspace=workspace)
+        scout_ai = await resolve_scout_ai_settings(
+            session,
+            project_id=project_id,
+            group_id=room.chat_id,
+            group_config=group_config,
+            group_uuid=room.id,
+            project_config=project_config,
+        )
+        config = build_scout_config(
+            project_id,
+            room.chat_id,
+            group_config,
+            group_uuid=room.id,
+            project_config=project_config,
+            llm=llm_config_from_effective_settings(scout_ai),
+            profile_name=scout_ai.effective_profile,
+            llm_source=scout_ai.effective_source,
+        )
+        scout_agent_id = config.agent_id
+        scout = await pool.get_or_create(config)
+    except Exception as exc:
+        logger.error(
+            "projects.local_chat_room_setup_failed",
+            project_id=project_id,
+            room_id=room.id,
+            session_id=conversation.id,
+            error=str(exc),
+        )
+        await append_conversation_message(
+            session,
+            conversation=conversation,
+            project_id=project_id,
+            agent_id=scout_agent_id,
+            trace_id=get_trace_id(),
+            role="assistant",
+            content_text="An error occurred while preparing this Local Chat room message. Please try again later.",
+            sender_id=None,
+            sender_name="Scout",
+            message_source_id=None,
+        )
+        await session.commit()
+        return await _build_local_chat_room_detail(
+            session,
+            room,
+            conversation=conversation,
+            scout_agent_id=scout_agent_id,
+        )
+
     await _run_scout_local_room_turn(
         session=session,
         scout=scout,
         room=room,
         conversation=conversation,
         project_id=project_id,
-        agent_id=config.agent_id,
+        agent_id=scout_agent_id,
         content_text=content_text,
         sender_name=sender_name,
     )
@@ -1932,7 +1971,7 @@ async def post_local_chat_room_message(
         session,
         room,
         conversation=conversation,
-        scout_agent_id=config.agent_id,
+        scout_agent_id=scout_agent_id,
     )
 
 
@@ -2562,7 +2601,7 @@ async def create_scout(
 
     group_config = {
         "group": {"id": request.chat_id, "name": request.group_name, "type": request.group_type},
-        "scout": {"role": request.role_description, "llm": {}},
+        "scout": {"role": request.role_description},
         "installed_skills": [],
     }
     (group_dir / "config.yaml").write_text(
@@ -3004,14 +3043,17 @@ async def promote_project_skill_draft(
 # ============================================================================
 
 
-@router.post("/{project_id}/skills/{skill_name}/security-scan")
+@router.post(
+    "/{project_id}/skills/{skill_name}/security-scan",
+    response_model=ProjectSkillSecurityScanInfo,
+)
 async def scan_skill_security(
     project_id: str,
     skill_name: str,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     workspace: Path = Depends(get_workspace),
-):
+) -> ProjectSkillSecurityScanInfo:
     """Run a security scan on a skill and return the report."""
     await _get_project_for_user(project_id, current_user, session)
 
@@ -3039,17 +3081,17 @@ async def scan_skill_security(
             pass
 
     report = scan_skill(skill_dir, network_access=network_access)
-    return {
-        "skill_name": report.skill_name,
-        "risk_level": report.risk_level.value,
-        "findings": [
-            {
-                "dimension": f.dimension.value,
-                "severity": f.severity.value,
-                "file_path": f.file_path,
-                "line": f.line,
-                "detail": f.detail,
-            }
+    return ProjectSkillSecurityScanInfo(
+        skill_name=report.skill_name,
+        risk_level=report.risk_level.value,
+        findings=[
+            ProjectSkillFindingInfo(
+                dimension=f.dimension.value,
+                severity=f.severity.value,
+                file_path=f.file_path,
+                line=f.line,
+                detail=f.detail,
+            )
             for f in report.findings
         ],
-    }
+    )

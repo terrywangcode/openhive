@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import yaml
 
 warnings.filterwarnings(
     "ignore",
@@ -792,6 +793,9 @@ async def test_create_scout_api_writes_files_and_db(tmp_path):
     # config.yaml should be written to workspace
     config_path = tmp_path / "proj_api" / "groups" / "oc_apitest" / "config.yaml"
     assert config_path.exists(), f"config.yaml not found at {config_path}"
+    saved_config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    assert saved_config["scout"]["role"] == "Test role"
+    assert "llm" not in saved_config["scout"]
     assert resp.status_code == 201
 
 

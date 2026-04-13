@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import time
 import uuid
@@ -58,6 +59,12 @@ _OVERFLOW_PATTERNS = [
     r"input.*too long",
 ]
 OVERFLOW_RE = re.compile("|".join(_OVERFLOW_PATTERNS), re.IGNORECASE)
+
+
+def _debug_prompt_enabled() -> bool:
+    """Return True when full LLM prompt logging is explicitly enabled."""
+    value = os.getenv("DEBUG_PROMPT", "")
+    return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
 class HiveAgent:
@@ -280,6 +287,18 @@ class HiveAgent:
                 }
 
                 try:
+                    final_messages = [{"role": "system", "content": system_prompt}] + fitted
+                    tool_schemas = self.tools.schemas() if self.tools else None
+                    if _debug_prompt_enabled():
+                        logger.info(
+                            "agent.full_prompt",
+                            agent_id=self.config.agent_id,
+                            turn=turn,
+                            model=self.config.llm.model,
+                            trimmed_message_count=fit_trimmed,
+                            messages=final_messages,
+                            tools=tool_schemas or [],
+                        )
                     async with span(
                         "llm.chat",
                         project_id=self.scope.project_id,
@@ -288,8 +307,8 @@ class HiveAgent:
                         trimmed_message_count=fit_trimmed,
                     ):
                         resp = await self.llm.chat(
-                            [{"role": "system", "content": system_prompt}] + fitted,
-                            tools=self.tools.schemas() if self.tools else None,
+                            final_messages,
+                            tools=tool_schemas,
                         )
                 except Exception as exc:
                     logger.error(

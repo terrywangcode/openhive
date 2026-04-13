@@ -11,6 +11,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Protocol
 
+from packages.shared.api_types import JsonMap
+
 from hive.container.dev_task_workspace import DevTaskWorkspaceLayout, DevTaskWorkspaceManager
 from hive.recipes import BUILTIN_RECIPE_REGISTRY
 
@@ -71,7 +73,7 @@ class BackendArtifact:
     kind: ArtifactKind
     path: str
     summary: str
-    metadata: dict[str, object] = field(default_factory=dict)
+    metadata: JsonMap = field(default_factory=dict)
 
 
 class DevTaskBackendAdapter(Protocol):

@@ -96,7 +96,7 @@ export interface AgentRunEventItem {
   sequence_no: number;
   category: string;
   event_type: string;
-  payload?: Record<string, unknown>;
+  payload?: JsonMap;
   created_at: string;
 }
 
@@ -211,7 +211,7 @@ export interface ConversationMessageItem {
   sender_id?: string | null;
   sender_name?: string | null;
   content_text: string;
-  content_json?: Record<string, unknown>;
+  content_json?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
   message_source_id?: string | null;
   created_at: string;
 }
@@ -296,7 +296,7 @@ export interface DevTaskArtifactContent {
   encoding: "utf-8" | "base64";
   content: string;
   size_bytes: number;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonMap;
 }
 
 export interface DevTaskArtifactInfo {
@@ -305,7 +305,7 @@ export interface DevTaskArtifactInfo {
   path: string;
   size_bytes: number;
   summary?: string | null;
-  metadata?: Record<string, unknown>;
+  metadata?: JsonMap;
 }
 
 export interface DevTaskArtifactReadyEventInfo {
@@ -341,7 +341,7 @@ export interface DevTaskCreateRequest {
 export interface DevTaskEventInfo {
   id: number;
   event_type: string;
-  payload?: Record<string, unknown>;
+  payload?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
   created_at: string;
 }
 
@@ -361,8 +361,8 @@ export interface DevTaskInfo {
   prompt: string;
   acceptance_criteria?: string[];
   result_summary?: string | null;
-  patch_manifest?: Record<string, unknown> | null;
-  test_summary?: Record<string, unknown> | null;
+  patch_manifest?: JsonMap | null;
+  test_summary?: JsonMap | null;
   created_at: string;
   started_at?: string | null;
   finished_at?: string | null;
@@ -523,6 +523,12 @@ export interface InviteCodeInfo {
   status: "active" | "used" | "expired";
 }
 
+export interface JsonMap {
+  [key: string]: JsonValue;
+}
+
+export type JsonValue = string | number | boolean | JsonValue[] | JsonMap | null;
+
 export interface KeeperPairingCodeInfo {
   code: string;
   project_id: string;
@@ -593,6 +599,10 @@ export interface MarketplaceSourceRecord {
 }
 
 export type MarketplaceSourceType = "built_in" | "community_registry" | "private_registry" | "local_upload";
+
+export interface MessageResponse {
+  message: string;
+}
 
 export interface MetricsData {
   metric_name: string;
@@ -733,6 +743,12 @@ export interface ProjectSkillPromotionInfo {
   evaluated_at: string;
 }
 
+export interface ProjectSkillSecurityScanInfo {
+  skill_name: string;
+  risk_level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  findings?: ProjectSkillFindingInfo[];
+}
+
 export interface ProjectSummary {
   project_id: string;
   project_name: string;
@@ -753,9 +769,9 @@ export interface PromptTestRecord {
   run_at: string;
   production_prompt?: string | null;
   shadow_prompt: string;
-  input_sample?: unknown[];
-  production_output?: unknown[];
-  shadow_output?: unknown[];
+  input_sample?: (string | Record<string, string | number | boolean | string[] | number[] | boolean[] | null>)[];
+  production_output?: (string | Record<string, string | number | boolean | string[] | number[] | boolean[] | null>)[];
+  shadow_output?: (string | Record<string, string | number | boolean | string[] | number[] | boolean[] | null>)[];
   diff_count: number;
   total_count: number;
   status: "pending" | "approved" | "rejected";
@@ -849,7 +865,7 @@ export interface SpanDetail {
   status: string;
   start_time: string;
   duration_ms: number;
-  attributes?: Record<string, unknown>;
+  attributes?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
 }
 
 export interface SyncMarketplaceSourceResponse {
@@ -909,7 +925,7 @@ export interface ToolArtifactDetail {
   summary_text: string;
   raw_size_chars: number;
   content_sha256: string;
-  metadata?: Record<string, unknown>;
+  metadata?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
   created_at: string;
   full_content: string;
 }
@@ -928,7 +944,7 @@ export interface ToolArtifactListItem {
   summary_text: string;
   raw_size_chars: number;
   content_sha256: string;
-  metadata?: Record<string, unknown>;
+  metadata?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
   created_at: string;
 }
 
@@ -1056,4 +1072,408 @@ export interface WorkspaceWriteResponse {
   size_bytes: number;
   preview: string;
   truncated_preview?: boolean;
+}
+
+export interface components {
+  schemas: {
+    AIModelCatalogEntry: AIModelCatalogEntry;
+    AIProfileDefinition: AIProfileDefinition;
+    AIProfileReference: AIProfileReference;
+    AIRoleProfileMap: AIRoleProfileMap;
+    AISettingsSourceEntry: AISettingsSourceEntry;
+    ActivateAccountRequest: ActivateAccountRequest;
+    ActivateAccountResponse: ActivateAccountResponse;
+    ActivationStatusResponse: ActivationStatusResponse;
+    AddUserRequest: AddUserRequest;
+    AddUserResponse: AddUserResponse;
+    AgentPoolHealth: AgentPoolHealth;
+    AgentRunDetail: AgentRunDetail;
+    AgentRunEventItem: AgentRunEventItem;
+    AgentRunListItem: AgentRunListItem;
+    AgentStatus: AgentStatus;
+    AssignCapabilityBundleRequest: AssignCapabilityBundleRequest;
+    AssignExtensionRequest: AssignExtensionRequest;
+    AuthorizedUser: AuthorizedUser;
+    BindExistingAccountRequest: BindExistingAccountRequest;
+    BindExistingAccountResponse: BindExistingAccountResponse;
+    CapabilityBundleAssignmentType: CapabilityBundleAssignmentType;
+    CapabilityBundleRecord: CapabilityBundleRecord;
+    ChangePasswordRequest: ChangePasswordRequest;
+    ChangeRecord: ChangeRecord;
+    ChannelInfo: ChannelInfo;
+    ConversationMessageItem: ConversationMessageItem;
+    ConversationSessionDetail: ConversationSessionDetail;
+    ConversationSessionListItem: ConversationSessionListItem;
+    CreateChannelRequest: CreateChannelRequest;
+    CreateInviteCodeRequest: CreateInviteCodeRequest;
+    CreateLocalChatRoomRequest: CreateLocalChatRoomRequest;
+    CreateProjectRequest: CreateProjectRequest;
+    CreateScoutRequest: CreateScoutRequest;
+    CurrentUser: CurrentUser;
+    DevTaskApprovalRequest: DevTaskApprovalRequest;
+    DevTaskArtifactContent: DevTaskArtifactContent;
+    DevTaskArtifactInfo: DevTaskArtifactInfo;
+    DevTaskArtifactReadyEventInfo: DevTaskArtifactReadyEventInfo;
+    DevTaskArtifactReadyPayload: DevTaskArtifactReadyPayload;
+    DevTaskCreateRequest: DevTaskCreateRequest;
+    DevTaskEventInfo: DevTaskEventInfo;
+    DevTaskInfo: DevTaskInfo;
+    DevTaskLifecycleEventInfo: DevTaskLifecycleEventInfo;
+    DevTaskLifecycleEventPayload: DevTaskLifecycleEventPayload;
+    DevTaskLogEventPayload: DevTaskLogEventPayload;
+    DevTaskRuntimeEventInfo: DevTaskRuntimeEventInfo;
+    DevTaskRuntimeEventPage: DevTaskRuntimeEventPage;
+    DevTaskStderrEventInfo: DevTaskStderrEventInfo;
+    DevTaskStdoutEventInfo: DevTaskStdoutEventInfo;
+    DevTaskTokenInfo: DevTaskTokenInfo;
+    DevTaskTokenIssueRequest: DevTaskTokenIssueRequest;
+    EffectiveAgentAISettings: EffectiveAgentAISettings;
+    ExtensionAssignmentType: ExtensionAssignmentType;
+    ExtensionCatalogRecord: ExtensionCatalogRecord;
+    ExtensionInstallState: ExtensionInstallState;
+    ExtensionKind: ExtensionKind;
+    ExtensionRuntime: ExtensionRuntime;
+    ExtensionTrustTier: ExtensionTrustTier;
+    FeedbackRecord: FeedbackRecord;
+    HTTPValidationError: HTTPValidationError;
+    InstallExtensionRequest: InstallExtensionRequest;
+    InstallExtensionResponse: InstallExtensionResponse;
+    InstalledExtensionRecord: InstalledExtensionRecord;
+    InviteCodeInfo: InviteCodeInfo;
+    JsonMap: JsonMap;
+    JsonValue: JsonValue;
+    KeeperPairingCodeInfo: KeeperPairingCodeInfo;
+    ListCapabilityBundlesResponse: ListCapabilityBundlesResponse;
+    ListExtensionCatalogResponse: ListExtensionCatalogResponse;
+    ListInstalledExtensionsResponse: ListInstalledExtensionsResponse;
+    ListMarketplaceSourcesResponse: ListMarketplaceSourcesResponse;
+    LocalChatRoomDetail: LocalChatRoomDetail;
+    LocalChatRoomSummary: LocalChatRoomSummary;
+    LoginRequest: LoginRequest;
+    MarketplaceSourceRecord: MarketplaceSourceRecord;
+    MarketplaceSourceType: MarketplaceSourceType;
+    MessageResponse: MessageResponse;
+    MetricsData: MetricsData;
+    MetricsDataPoint: MetricsDataPoint;
+    "PlatformAISettings-Input": PlatformAISettings_Input;
+    "PlatformAISettings-Output": PlatformAISettings_Output;
+    PlatformHealth: PlatformHealth;
+    PostLocalChatRoomMessageRequest: PostLocalChatRoomMessageRequest;
+    PostSessionMessageRequest: PostSessionMessageRequest;
+    "ProjectAISettings-Input": ProjectAISettings_Input;
+    "ProjectAISettings-Output": ProjectAISettings_Output;
+    ProjectAISettingsResponse: ProjectAISettingsResponse;
+    ProjectCapabilityBundleAssignment: ProjectCapabilityBundleAssignment;
+    ProjectDetail: ProjectDetail;
+    ProjectExtensionAssignment: ProjectExtensionAssignment;
+    ProjectSkillDraftInfo: ProjectSkillDraftInfo;
+    ProjectSkillDraftRequest: ProjectSkillDraftRequest;
+    ProjectSkillEvaluationInfo: ProjectSkillEvaluationInfo;
+    ProjectSkillFindingInfo: ProjectSkillFindingInfo;
+    ProjectSkillPromotionInfo: ProjectSkillPromotionInfo;
+    ProjectSkillSecurityScanInfo: ProjectSkillSecurityScanInfo;
+    ProjectSummary: ProjectSummary;
+    PromptTestRecord: PromptTestRecord;
+    QueenMonitorStatus: QueenMonitorStatus;
+    ReissueActivationResponse: ReissueActivationResponse;
+    RelayChatRequest: RelayChatRequest;
+    RelayChatResponse: RelayChatResponse;
+    ResetPasswordRequest: ResetPasswordRequest;
+    ResolvedLLMConfig: ResolvedLLMConfig;
+    ScoutInfo: ScoutInfo;
+    SetExtensionEnabledRequest: SetExtensionEnabledRequest;
+    SetExtensionEnabledResponse: SetExtensionEnabledResponse;
+    SpanDetail: SpanDetail;
+    SyncMarketplaceSourceResponse: SyncMarketplaceSourceResponse;
+    TemplateInfo: TemplateInfo;
+    TestChannelRequest: TestChannelRequest;
+    TestChannelResponse: TestChannelResponse;
+    TokenUsageDayRow: TokenUsageDayRow;
+    TokenUsageScopeRow: TokenUsageScopeRow;
+    ToolArtifactDetail: ToolArtifactDetail;
+    ToolArtifactListItem: ToolArtifactListItem;
+    TraceDetail: TraceDetail;
+    TraceListItem: TraceListItem;
+    TrustTier: TrustTier;
+    UpdateChannelRequest: UpdateChannelRequest;
+    UpdateScoutRequest: UpdateScoutRequest;
+    UpdateUserFeishuBindingRequest: UpdateUserFeishuBindingRequest;
+    ValidationError: ValidationError;
+    WorkspaceFileEntryInfo: WorkspaceFileEntryInfo;
+    WorkspaceListRequest: WorkspaceListRequest;
+    WorkspaceListResponse: WorkspaceListResponse;
+    WorkspacePatchRequest: WorkspacePatchRequest;
+    WorkspacePatchResponse: WorkspacePatchResponse;
+    WorkspaceReadRequest: WorkspaceReadRequest;
+    WorkspaceReadResponse: WorkspaceReadResponse;
+    WorkspaceSearchHitInfo: WorkspaceSearchHitInfo;
+    WorkspaceSearchRequest: WorkspaceSearchRequest;
+    WorkspaceSearchResponse: WorkspaceSearchResponse;
+    WorkspaceWriteRequest: WorkspaceWriteRequest;
+    WorkspaceWriteResponse: WorkspaceWriteResponse;
+  };
+}
+
+export interface paths {
+  "/api/admin/ai/models": {
+    get: { responses: { 200: { content: { "application/json": AIModelCatalogEntry[] } } } };
+  };
+  "/api/admin/ai/settings": {
+    get: { responses: { 200: { content: { "application/json": PlatformAISettings_Output } } } };
+    put: { requestBody: { content: { "application/json": PlatformAISettings_Input } }; responses: { 200: { content: { "application/json": PlatformAISettings_Output } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/admin/invite-codes": {
+    get: { responses: { 200: { content: { "application/json": InviteCodeInfo[] } } } };
+    post: { requestBody: { content: { "application/json": CreateInviteCodeRequest } }; responses: { 200: { content: { "application/json": InviteCodeInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/admin/platform/changes": {
+    get: { parameters: { query?: { change_type?: string | null; agent_id?: string | null; limit?: number; offset?: number; date_from?: string | null; date_to?: string | null } }; responses: { 200: { content: { "application/json": ChangeRecord[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/admin/platform/queen/runs": {
+    get: { parameters: { query?: { limit?: number } }; responses: { 200: { content: { "application/json": AgentRunListItem[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/admin/platform/queen/runs/{run_id}": {
+    get: { parameters: { path: { run_id: string } }; responses: { 200: { content: { "application/json": AgentRunDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/admin/platform/queen/status": {
+    get: { responses: { 200: { content: { "application/json": QueenMonitorStatus } } } };
+  };
+  "/api/admin/users": {
+    get: { responses: { 200: { content: { "application/json": AuthorizedUser[] } } } };
+    post: { requestBody: { content: { "application/json": AddUserRequest } }; responses: { 200: { content: { "application/json": AddUserResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/admin/users/{username}/feishu-binding": {
+    patch: { parameters: { path: { username: string } }; requestBody: { content: { "application/json": UpdateUserFeishuBindingRequest } }; responses: { 200: { content: { "application/json": AuthorizedUser } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/admin/users/{username}/reissue-activation": {
+    post: { parameters: { path: { username: string } }; responses: { 200: { content: { "application/json": ReissueActivationResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/admin/users/{username}/reset-password": {
+    post: { parameters: { path: { username: string } }; requestBody: { content: { "application/json": ResetPasswordRequest } }; responses: { 200: { content: { "application/json": MessageResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/auth/activate": {
+    post: { requestBody: { content: { "application/json": ActivateAccountRequest } }; responses: { 200: { content: { "application/json": ActivateAccountResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/auth/activate/bind-existing": {
+    post: { requestBody: { content: { "application/json": BindExistingAccountRequest } }; responses: { 200: { content: { "application/json": BindExistingAccountResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/auth/activate/status": {
+    get: { parameters: { query: { token: string } }; responses: { 200: { content: { "application/json": ActivationStatusResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/auth/login": {
+    post: { requestBody: { content: { "application/json": LoginRequest } }; responses: { 200: { content: { "application/json": MessageResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/auth/logout": {
+    post: { responses: { 200: { content: { "application/json": MessageResponse } } } };
+  };
+  "/api/auth/me": {
+    get: { responses: { 200: { content: { "application/json": CurrentUser } } } };
+  };
+  "/api/auth/password": {
+    patch: { requestBody: { content: { "application/json": ChangePasswordRequest } }; responses: { 200: { content: { "application/json": MessageResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/capabilities/bundles": {
+    get: { responses: { 200: { content: { "application/json": ListCapabilityBundlesResponse } } } };
+  };
+  "/api/capabilities/bundles/assign": {
+    post: { requestBody: { content: { "application/json": AssignCapabilityBundleRequest } }; responses: { 200: { content: { "application/json": ProjectCapabilityBundleAssignment } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/extensions/assign": {
+    post: { requestBody: { content: { "application/json": AssignExtensionRequest } }; responses: { 200: { content: { "application/json": ProjectExtensionAssignment } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/extensions/catalog": {
+    get: { parameters: { query?: { type?: "plugin" | "skill_pack" | "bundle" | "blueprint" | null; source_type?: "built_in" | "community_registry" | "private_registry" | "local_upload" | null; trust_tier?: TrustTier | null; installed?: boolean | null; enabled?: boolean | null; q?: string | null; channel_provider?: string | null } }; responses: { 200: { content: { "application/json": ListExtensionCatalogResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/extensions/install": {
+    post: { requestBody: { content: { "application/json": InstallExtensionRequest } }; responses: { 200: { content: { "application/json": InstallExtensionResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/extensions/installed": {
+    get: { responses: { 200: { content: { "application/json": ListInstalledExtensionsResponse } } } };
+  };
+  "/api/extensions/sources": {
+    get: { responses: { 200: { content: { "application/json": ListMarketplaceSourcesResponse } } } };
+  };
+  "/api/extensions/sources/{source_id}/sync": {
+    post: { parameters: { path: { source_id: string } }; responses: { 200: { content: { "application/json": SyncMarketplaceSourceResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/extensions/{extension_id}": {
+    delete: { parameters: { path: { extension_id: string } }; responses: { 200: { content: { "application/json": SetExtensionEnabledResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/extensions/{extension_id}/enable": {
+    post: { parameters: { path: { extension_id: string } }; requestBody: { content: { "application/json": SetExtensionEnabledRequest } }; responses: { 200: { content: { "application/json": SetExtensionEnabledResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/internal/dev-task-tokens": {
+    post: { parameters: { header?: { "x-internal-secret"?: string | null } }; requestBody: { content: { "application/json": DevTaskTokenIssueRequest } }; responses: { 200: { content: { "application/json": DevTaskTokenInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/internal/llm-relay/chat": {
+    post: { parameters: { header?: { authorization?: string | null } }; requestBody: { content: { "application/json": RelayChatRequest } }; responses: { 200: { content: { "application/json": RelayChatResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects": {
+    get: { responses: { 200: { content: { "application/json": ProjectSummary[] } } } };
+    post: { requestBody: { content: { "application/json": CreateProjectRequest } }; responses: { 201: { content: { "application/json": ProjectSummary } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/account-token-usage": {
+    get: { parameters: { query?: { days?: number } }; responses: { 200: { content: { "application/json": TokenUsageDayRow[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/account-token-usage/projects": {
+    get: { parameters: { query?: { days?: number } }; responses: { 200: { content: { "application/json": TokenUsageScopeRow[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}": {
+    get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ProjectDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/agents/{agent_id}/ai-settings/effective": {
+    get: { parameters: { path: { project_id: string; agent_id: string } }; responses: { 200: { content: { "application/json": EffectiveAgentAISettings } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/ai-settings": {
+    get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ProjectAISettingsResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    put: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ProjectAISettings_Input } }; responses: { 200: { content: { "application/json": ProjectAISettingsResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/changes": {
+    get: { parameters: { path: { project_id: string }; query?: { change_type?: string | null; agent_id?: string | null; triggered_by?: string | null; date_from?: string | null; date_to?: string | null; limit?: number; offset?: number } }; responses: { 200: { content: { "application/json": ChangeRecord[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/changes/{change_id}": {
+    get: { parameters: { path: { project_id: string; change_id: number } }; responses: { 200: { content: { "application/json": ChangeRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/channels": {
+    get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ChannelInfo[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": CreateChannelRequest } }; responses: { 201: { content: { "application/json": ChannelInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/channels/test": {
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": TestChannelRequest } }; responses: { 200: { content: { "application/json": TestChannelResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/channels/{channel_id}": {
+    delete: { parameters: { path: { project_id: string; channel_id: string } }; responses: { 204: {}; 422: { content: { "application/json": HTTPValidationError } } } };
+    patch: { parameters: { path: { project_id: string; channel_id: string } }; requestBody: { content: { "application/json": UpdateChannelRequest } }; responses: { 200: { content: { "application/json": ChannelInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/channels/{channel_id}/set-keeper": {
+    post: { parameters: { path: { project_id: string; channel_id: string } }; responses: { 200: { content: { "application/json": ChannelInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/feedback": {
+    get: { parameters: { path: { project_id: string }; query?: { status?: string | null; limit?: number } }; responses: { 200: { content: { "application/json": FeedbackRecord[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/keeper-pairing-code": {
+    post: { parameters: { path: { project_id: string } }; responses: { 201: { content: { "application/json": KeeperPairingCodeInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/keeper-sessions": {
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": PostSessionMessageRequest } }; responses: { 201: { content: { "application/json": ConversationSessionDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/local-chat/rooms": {
+    get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": LocalChatRoomSummary[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": CreateLocalChatRoomRequest } }; responses: { 201: { content: { "application/json": LocalChatRoomDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/local-chat/rooms/{room_id}": {
+    get: { parameters: { path: { project_id: string; room_id: string } }; responses: { 200: { content: { "application/json": LocalChatRoomDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/local-chat/rooms/{room_id}/messages": {
+    post: { parameters: { path: { project_id: string; room_id: string } }; requestBody: { content: { "application/json": PostLocalChatRoomMessageRequest } }; responses: { 200: { content: { "application/json": LocalChatRoomDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/metrics": {
+    get: { parameters: { path: { project_id: string }; query?: { metric_name?: string; days?: number } }; responses: { 200: { content: { "application/json": MetricsData } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/prompt-tests": {
+    get: { parameters: { path: { project_id: string }; query?: { limit?: number } }; responses: { 200: { content: { "application/json": PromptTestRecord[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/prompt-tests/{test_id}/approve": {
+    post: { parameters: { path: { project_id: string; test_id: string } }; responses: { 200: { content: { "application/json": PromptTestRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/prompt-tests/{test_id}/reject": {
+    post: { parameters: { path: { project_id: string; test_id: string } }; responses: { 200: { content: { "application/json": PromptTestRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/runs": {
+    get: { parameters: { path: { project_id: string }; query?: { agent_id?: string | null; status?: string | null; limit?: number } }; responses: { 200: { content: { "application/json": AgentRunListItem[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/runs/{run_id}": {
+    get: { parameters: { path: { project_id: string; run_id: string } }; responses: { 200: { content: { "application/json": AgentRunDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/runs/{run_id}/artifacts": {
+    get: { parameters: { path: { project_id: string; run_id: string }; query?: { execution_context?: "tool" | "skill" | null; tool_use_id?: string | null } }; responses: { 200: { content: { "application/json": ToolArtifactListItem[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/runs/{run_id}/artifacts/{artifact_id}": {
+    get: { parameters: { path: { project_id: string; run_id: string; artifact_id: string } }; responses: { 200: { content: { "application/json": ToolArtifactDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/scouts": {
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": CreateScoutRequest } }; responses: { 201: { content: { "application/json": ScoutInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/scouts/{chat_id}": {
+    delete: { parameters: { path: { project_id: string; chat_id: string } }; responses: { 204: {}; 422: { content: { "application/json": HTTPValidationError } } } };
+    patch: { parameters: { path: { project_id: string; chat_id: string } }; requestBody: { content: { "application/json": UpdateScoutRequest } }; responses: { 200: { content: { "application/json": ScoutInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/sessions": {
+    get: { parameters: { path: { project_id: string }; query?: { agent_id?: string | null; source?: string | null; limit?: number } }; responses: { 200: { content: { "application/json": ConversationSessionListItem[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/sessions/{session_id}": {
+    get: { parameters: { path: { project_id: string; session_id: string } }; responses: { 200: { content: { "application/json": ConversationSessionDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/sessions/{session_id}/messages": {
+    post: { parameters: { path: { project_id: string; session_id: string } }; requestBody: { content: { "application/json": PostSessionMessageRequest } }; responses: { 200: { content: { "application/json": ConversationSessionDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/skills/drafts/{skill_name}": {
+    put: { parameters: { path: { project_id: string; skill_name: string } }; requestBody: { content: { "application/json": ProjectSkillDraftRequest } }; responses: { 200: { content: { "application/json": ProjectSkillDraftInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/skills/drafts/{skill_name}/evaluate": {
+    post: { parameters: { path: { project_id: string; skill_name: string } }; responses: { 200: { content: { "application/json": ProjectSkillEvaluationInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/skills/drafts/{skill_name}/promote": {
+    post: { parameters: { path: { project_id: string; skill_name: string } }; responses: { 200: { content: { "application/json": ProjectSkillPromotionInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/skills/{skill_name}/security-scan": {
+    post: { parameters: { path: { project_id: string; skill_name: string } }; responses: { 200: { content: { "application/json": ProjectSkillSecurityScanInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/token-usage": {
+    get: { parameters: { path: { project_id: string }; query?: { days?: number; agent_id?: string | null } }; responses: { 200: { content: { "application/json": TokenUsageDayRow[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/token-usage/agents": {
+    get: { parameters: { path: { project_id: string }; query?: { days?: number } }; responses: { 200: { content: { "application/json": TokenUsageScopeRow[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/token-usage/sessions": {
+    get: { parameters: { path: { project_id: string }; query?: { days?: number } }; responses: { 200: { content: { "application/json": TokenUsageScopeRow[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/traces": {
+    get: { parameters: { path: { project_id: string }; query?: { days?: number; limit?: number } }; responses: { 200: { content: { "application/json": TraceListItem[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/traces/{trace_id}": {
+    get: { parameters: { path: { project_id: string; trace_id: string } }; responses: { 200: { content: { "application/json": TraceDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/templates": {
+    get: { responses: { 200: { content: { "application/json": TemplateInfo[] } } } };
+  };
+  "/dev-tasks": {
+    post: { parameters: { header?: { "x-project-id"?: string | null } }; requestBody: { content: { "application/json": DevTaskCreateRequest } }; responses: { 201: { content: { "application/json": DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/dev-tasks/{task_id}": {
+    get: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/dev-tasks/{task_id}/approval": {
+    post: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; requestBody: { content: { "application/json": DevTaskApprovalRequest } }; responses: { 200: { content: { "application/json": DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/dev-tasks/{task_id}/artifacts": {
+    get: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": DevTaskArtifactInfo[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/dev-tasks/{task_id}/artifacts/content": {
+    get: { parameters: { path: { task_id: string }; query: { artifact_id: string }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": DevTaskArtifactContent } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/dev-tasks/{task_id}/runtime-events": {
+    get: { parameters: { path: { task_id: string }; query?: { after?: number }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": DevTaskRuntimeEventPage } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/dev-tasks/{task_id}/runtime-events/stream": {
+    get: { parameters: { path: { task_id: string }; query?: { after?: number; poll_interval_ms?: number; max_polls?: number }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": unknown } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/dev-tasks/{task_id}/workspace/list": {
+    post: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; requestBody: { content: { "application/json": WorkspaceListRequest } }; responses: { 200: { content: { "application/json": WorkspaceListResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/dev-tasks/{task_id}/workspace/patch": {
+    post: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; requestBody: { content: { "application/json": WorkspacePatchRequest } }; responses: { 200: { content: { "application/json": WorkspacePatchResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/dev-tasks/{task_id}/workspace/read": {
+    post: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; requestBody: { content: { "application/json": WorkspaceReadRequest } }; responses: { 200: { content: { "application/json": WorkspaceReadResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/dev-tasks/{task_id}/workspace/search": {
+    post: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; requestBody: { content: { "application/json": WorkspaceSearchRequest } }; responses: { 200: { content: { "application/json": WorkspaceSearchResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/dev-tasks/{task_id}/workspace/write": {
+    post: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; requestBody: { content: { "application/json": WorkspaceWriteRequest } }; responses: { 200: { content: { "application/json": WorkspaceWriteResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/healthz": {
+    get: { responses: { 200: { content: { "application/json": PlatformHealth } } } };
+  };
 }

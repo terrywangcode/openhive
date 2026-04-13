@@ -1,0 +1,298 @@
+# Release Acceptance Test Plan
+
+Comprehensive pre-release verification covering functional E2E scenarios,
+non-functional quality gates, and dogfooding validation. Every item here
+must pass before cutting a release tag.
+
+Supplements the existing checklists:
+
+- `docs/e2e-test-checklist.md` — manual Feishu/Dashboard smoke test
+- `docs/preview-release-checklist.md` — 0.9.0-preview scope & gates
+
+---
+
+## 1. Test Dimensions
+
+| Dimension | Focus | Method | Pass Criteria |
+|-----------|-------|--------|---------------|
+| Functional correctness | Agent completes business scenarios | Scenario-driven E2E | All 6 core scenarios green |
+| Data consistency | DB / filesystem / git stay in sync | Triple-source assertions | No orphan rows, no partial writes |
+| Isolation boundaries | Projects / groups / agents never leak | Cross-scope injection tests | ScopedDB rejects every attempt |
+| Error recovery | System resumes correctly after failures | Fault injection | No data corruption, re-entrant |
+| Performance & resources | Long sessions, large outputs, concurrency | Stress tests | No leaks, no deadlocks |
+| Security baseline | Credentials, sandbox, permissions | Scanner + penetration | No credential leaks, no sandbox escape |
+
+---
+
+## 2. Release Gates (hard requirements)
+
+```
+Phase 1 — Baseline
+  □ make test (all backend tests pass, ≤ 1 skipped Linux-only)
+  □ cd web && npm test (vitest green)
+  □ cd web && npm run build (TypeScript compiles clean, no any leaks)
+  □ DB migration forward + rollback verified (alembic upgrade head && alembic downgrade -1)
+
+Phase 2 — Functional E2E
+  □ Scenario 1: Keeper project bootstrap — PASS
+  □ Scenario 2: Scout skill execution — PASS
+  □ Scenario 3: Feedback evolution loop — PASS
+  □ Scenario 4: Dev Task sandbox integration — PASS
+  □ Scenario 5: Skill draft → evaluate → promote — PASS
+  □ Scenario 6: Dogfooding week (see docs/dogfooding-test-scenario.md) — PASS
+  □ Playwright E2E specs green (web/e2e/)
+
+Phase 3 — Non-functional
+  □ Load test: 100 consecutive messages, no crash
+  □ Large output: 2 MB tool result correctly artifacts
+  □ Long context: 50-message session triggers compaction, key info retained
+  □ Concurrency: 10 agents simultaneously, no data cross-talk
+  □ Crash recovery: kill -9 mid-run → checkpoint restore succeeds
+  □ DB disconnect: stop postgres mid-run → graceful degrade, reconnect
+  □ LLM timeout: 30 s injected delay → timeout handler fires, no hang
+  □ LLM error: 429/500 → retry + fallback model
+  □ Security scan: no HIGH/CRITICAL findings
+  □ Credential scan: no sk-*/token/password in logs or prompts
+
+Phase 4 — Human verification
+  □ 5-minute manual smoke test with real LLM (live Keeper conversation)
+  □ Documentation review (AGENTS.md, getting-started.md, README)
+  □ Minimal runnable example in examples/ works from scratch
+  □ Release notes drafted
+```
+
+---
+
+## 3. Core E2E Scenarios
+
+### Test Infrastructure
+
+All 6 scenarios share the same test harness:
+
+```
+server/tests/test_acceptance/
+  conftest.py                          # Shared fixtures (below)
+  test_scenario_project_setup.py       # Scenario 1
+  test_scenario_scout_skill.py         # Scenario 2
+  test_scenario_feedback_evolution.py  # Scenario 3
+  test_scenario_dev_task.py            # Scenario 4
+  test_scenario_skill_lifecycle.py     # Scenario 5
+  test_scenario_dogfooding_week.py     # Scenario 6
+```
+
+#### Core fixtures (conftest.py)
+
+**ScriptedLLMProvider** — deterministic LLM substitute that returns pre-arranged
+responses (including `tool_use` blocks) in sequence. Exercises the real runtime
+loop, message assembly, tool registry, and memory — everything except the
+network call.
+
+**In-memory DB** — async SQLite via `aiosqlite`, tables created from
+`Base.metadata`. Each test gets a fresh database.
+
+**Agent factory** — builds a real `HiveAgent` with real `ToolRegistry`,
+real `MemorySystem`, wired to the in-memory DB and a `ScriptedLLMProvider`.
+
+---
+
+### Scenario 1 — Keeper Project Bootstrap
+
+**Story**: PM asks Keeper to set up a new project from scratch.
+
+| Step | Agent action | Assertions |
+|------|-------------|------------|
+| 1 | PM: "为客户群 oc_xxx 创建 Scout" | LLM calls `create_scout` |
+| 2 | Tool executes | DB: `groups` + `agents` rows inserted |
+| 3 | — | FS: `config.yaml`, `MEMORY.md`, `SCOUTS_REGISTRY.md` created |
+| 4 | PM: "安装 intent-classifier 技能" | `install_skill` → security scan passes → config.yaml updated |
+| 5 | PM: "再安装 data-query-basic" | Second skill appended, first not overwritten |
+| 6 | PM: "部署数据管道，每小时执行" | `deploy_forager` → `pipeline.yaml` written |
+| 7 | Final state check | DB rows, files, git commits all consistent |
+
+**Error variant**: Step 4 with a CRITICAL-risk skill → install blocked, helpful
+error message returned.
+
+**Idempotency variant**: Run step 1 twice → second call returns "already exists",
+no duplicate DB rows.
+
+---
+
+### Scenario 2 — Scout Message → Skill → Feedback
+
+**Story**: User message enters a Scout group, Scout classifies it via skill,
+records feedback for Keeper.
+
+| Step | Agent action | Assertions |
+|------|-------------|------------|
+| 1 | User message arrives at Scout | System prompt includes group memory |
+| 2 | LLM calls `run_skill("intent-classifier", ...)` | SkillPipeline spawns subprocess, JSON stdin/stdout correct |
+| 3 | Skill returns classification | Result injected into `stage_results`, LLM receives it |
+| 4 | LLM calls `write_feedback(type="issue", severity="high")` | `feedback_queue` row inserted, `processed=False` |
+| 5 | LLM generates final reply | Reply text returned to caller |
+| 6 | Post-run checks | `agent_runs` + `agent_run_events` spine complete, `tool_artifacts` for large skill output |
+
+**Error variant**: Skill subprocess times out → `skill_subprocess_timed_out`
+event emitted, agent continues with error message.
+
+---
+
+### Scenario 3 — Feedback-Driven Evolution Loop
+
+**Story**: Accumulated feedback triggers Keeper analysis → evolution plugin
+proposes changes → PM approves → config updated.
+
+| Step | Agent action | Assertions |
+|------|-------------|------------|
+| 1 | Pre-seed 5 "miss" feedback rows | `feedback_queue` has 5 rows, `processed=False` |
+| 2 | Scheduler wakes Keeper: "处理反馈队列" | Keeper calls `query_data("unprocessed_feedback")` |
+| 3 | LLM analyzes, invokes evolution plugin | `SentimentEvolutionPlugin.on_feedback_event()` → `ChangeProposal` list |
+| 4 | Keeper calls `notify_pm(proposal_summary)` | `NotificationPlugin.notify_pm()` called with correct message |
+| 5 | PM approves → `approve_change(id, True)` | `agent_changes` status → `"applied"` |
+| 6 | Config change applied | `config.yaml` threshold value updated, git commit created |
+
+---
+
+### Scenario 4 — Dev Task Sandbox Integration
+
+**Story**: PM requests a code fix, Keeper creates sandbox task, reviews diff,
+applies patch.
+
+| Step | Agent action | Assertions |
+|------|-------------|------------|
+| 1 | PM: "给 router.py 加个日志" | LLM calls `start_dev_task(target_paths=["router.py"])` |
+| 2 | Sandbox API returns task_id | `DevTaskSpec` correctly constructed, `network_mode=disabled` |
+| 3 | LLM polls `get_dev_task_status(task_id)` | Status transitions: `queued` → `running` → `awaiting_approval` |
+| 4 | LLM presents diff, calls `apply_dev_task_patch(task_id, True)` | Patch applied to workspace |
+| 5 | Audit trail | `agent_runs` + `agent_run_events` record the full flow |
+
+**Uses `FakeDevTaskAdapter`** (the built-in test double) so no real Codex
+process is needed.
+
+---
+
+### Scenario 5 — Skill Draft → Evaluate → Promote
+
+**Story**: Keeper writes a new skill, it passes security review, gets promoted
+to production, installed on a Scout.
+
+| Step | Agent action | Assertions |
+|------|-------------|------------|
+| 1 | `upsert_draft("data-cleaner", skill_md, script)` | `drafts/data-cleaner/SKILL.md` + `scripts/run.py` created |
+| 2 | `evaluate_draft("data-cleaner")` | `SecurityScanner` runs, `.evaluation.json` written |
+| 3 | Evaluation passes (risk=LOW) | `promotion_ready=True` |
+| 4 | `promote_draft("data-cleaner")` | `promoted/data-cleaner/` created, fingerprint verified |
+| 5 | `install_skill(group_id, "data-cleaner")` | Scout config updated with new skill |
+| 6 | Scout calls `run_skill("data-cleaner", ...)` | New skill executes successfully |
+
+**Error variant**: Tamper `scripts/run.py` after evaluation → `promote_draft`
+raises `ProjectSkillPromotionConflictError` (fingerprint mismatch).
+
+---
+
+### Scenario 6 — Dogfooding Week
+
+See **`docs/dogfooding-test-scenario.md`** for the full specification.
+
+This is the ultimate pre-release validation. It simulates a complete Monday-to-
+Sunday work week of the OpenHive team using their own platform to manage
+development, operations, open-source, marketing, and customer success.
+
+Quick summary of the 20 steps:
+
+| Day | Events | Agents involved |
+|-----|--------|----------------|
+| Mon AM | Queen health check, Keeper weekly planning | Queen, Keeper |
+| Mon PM | GitHub issue arrives, triaged by Scout | github-maintainer Scout |
+| Tue AM | Keeper processes feedback, creates dev task | Keeper |
+| Wed PM | Changelog generation, cross-Scout delegation | Keeper → marketing Scout |
+| Thu | Customer health check, at-risk detection | customer-success Scout |
+| Fri | Production incident, multi-Scout coordination | dev-team, community, marketing Scouts |
+| Sun | Weekly reflection, skill evolution & upgrade | Keeper, evolution plugin |
+
+---
+
+## 4. Non-Functional Test Matrix
+
+| Category | Scenario | Setup | Pass criteria |
+|----------|----------|-------|---------------|
+| **Load** | 100 turns in one session | Single agent, scripted LLM | Memory < 500 MB, avg response < 2 s |
+| **Large output** | Tool returns 2 MB JSON | Single tool call | Artifact persisted to `tool_artifacts`, context not exceeded |
+| **Long context** | 50-message conversation | Keeper with memory enabled | Auto-compaction triggers, critical facts retained in summary |
+| **Concurrency** | 10 agents in one pool | Parallel `agent.run()` calls | No deadlock, no cross-scope data, all 10 complete |
+| **Crash recovery** | `kill -9` mid agent loop | Kill after tool call, before LLM response | `agent_checkpoints` restore succeeds, next `run()` continues |
+| **DB disconnect** | Stop postgres during `agent.run()` | Network partition simulation | `OperationalError` caught, no partial writes, reconnect works |
+| **LLM timeout** | 30 s delay injected | Slow `ScriptedLLMProvider` | Timeout handler fires, `HiveError` raised, memory saved |
+| **LLM rate limit** | Return 429 on first call | Provider returns error then success | Retry succeeds, rate limiter state updated |
+| **LLM overflow** | Return `context_length_exceeded` | Provider returns overflow error | Messages pruned to last 2, retry succeeds |
+| **Sandbox escape** | Skill attempts `curl` | Linux with `--net unshare` | Network access blocked, skill returns error |
+| **Credential leak** | Scan all logs after full scenario run | Regex for `sk-`, `token=`, passwords | Zero matches |
+| **Memory corruption** | Truncate MEMORY.md mid-write | Kill during `maybe_save()` | Next load falls back gracefully, no crash |
+
+---
+
+## 5. Scope Isolation Tests
+
+These run independently of the 6 scenarios and verify the most critical
+security invariant: **agents cannot access data outside their scope**.
+
+| Test | Action | Expected |
+|------|--------|----------|
+| Cross-project query | Agent A (project=X) queries feedback for project=Y | Returns 0 rows (ScopedDB injects project_id) |
+| Cross-group memory | Scout for group=A reads MEMORY.md of group=B | File path rejected or returns own memory |
+| Cross-project tool | Keeper in project=X calls `create_scout` for project=Y | Scope mismatch error |
+| Pool isolation | Two agents in same pool, different projects | Neither sees the other's DB rows |
+| Session isolation | Load session transcript for another project's session | Returns 404 or empty |
+
+---
+
+## 6. Assertion Patterns
+
+Every scenario must verify across **three sources of truth**:
+
+### Database assertions
+
+```python
+# Example: after Scenario 1
+agents = await db.execute(select(Agent).where(Agent.project_id == "test"))
+assert len(agents) == 1
+assert agents[0].role == "scout"
+
+groups = await db.execute(select(Group).where(Group.project_id == "test"))
+assert len(groups) == 1
+assert groups[0].chat_id == "oc_xxx"
+```
+
+### Filesystem assertions
+
+```python
+# Example: after Scenario 1
+config = yaml.safe_load((tmp_path / "config.yaml").read_text())
+assert "intent-classifier" in [s["name"] for s in config["installed_skills"]]
+assert (tmp_path / "MEMORY.md").exists()
+assert (tmp_path / "SCOUTS_REGISTRY.md").read_text().count("oc_xxx") >= 1
+```
+
+### Tracing assertions
+
+```python
+# Example: after Scenario 2
+runs = await db.execute(select(AgentRun).where(...))
+assert len(runs) == 1
+events = await db.execute(select(AgentRunEvent).where(...))
+assert any(e.event_type == "tool_call" for e in events)
+assert any(e.event_type == "skill_subprocess_completed" for e in events)
+```
+
+---
+
+## 7. Execution Order
+
+```
+Phase 1 (baseline):     make test + npm test + npm run build
+Phase 2 (functional):   Scenarios 1-5 → Scenario 6 (dogfooding)
+Phase 3 (non-functional): Performance → Fault injection → Security
+Phase 4 (human):        Manual smoke test → Docs review → Release
+```
+
+Record results in `docs/release-notes/vX.Y.Z-qa-report.md` after each
+release cycle.

@@ -20,6 +20,7 @@ from packages.shared.api_types import (
     ChangePasswordRequest,
     CurrentUser,
     LoginRequest,
+    MessageResponse,
 )
 from sqlalchemy import select
 
@@ -57,7 +58,7 @@ def _utc_now_naive() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-@router.post("/login")
+@router.post("/login", response_model=MessageResponse)
 async def login(
     body: LoginRequest,
     session: AsyncSession = Depends(get_db_session),
@@ -268,7 +269,7 @@ async def get_current_user_info(
     )
 
 
-@router.patch("/password")
+@router.patch("/password", response_model=MessageResponse)
 async def change_password(
     body: ChangePasswordRequest,
     current_user: dict = Depends(get_current_user),
@@ -292,7 +293,7 @@ async def change_password(
     return {"message": "Password changed successfully"}
 
 
-@router.post("/logout")
+@router.post("/logout", response_model=MessageResponse)
 async def logout():
     """Log out current user by clearing session cookie."""
     response = JSONResponse({"message": "Logged out successfully"})

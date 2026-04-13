@@ -51,7 +51,7 @@ stop:
 restart: stop dev
 
 dev:
-	make run & make dev-web
+	DEBUG_PROMPT=1 $(MAKE) run & $(MAKE) dev-web
 
 install:
 	cd server && uv sync --all-extras

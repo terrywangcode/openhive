@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { ApiError, authApi } from "@/lib/api";
 import { setE2eAuthenticated, useE2eMocks } from "@/lib/e2e-mocks";
 
@@ -107,13 +108,9 @@ export default function LoginClientPage({
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full mt-6 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-medium py-2.5 px-4 rounded-md transition-colors"
-          >
+          <Button type="submit" size="md" disabled={loading} className="mt-6 w-full">
             {loading ? "Logging in..." : "Login"}
-          </button>
+          </Button>
 
           <p className="mt-4 text-center text-xs leading-5 text-gray-500">
             Redeemed an invite code in GatewayBot? Use the activation link from the bot first,

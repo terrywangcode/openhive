@@ -10,6 +10,14 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+FlatScalar = str | int | float | bool | None
+FlatScalarList = list[str] | list[int] | list[float] | list[bool]
+FlatMapValue = FlatScalar | FlatScalarList
+FlatMap = dict[str, FlatMapValue]
+type JsonValue = str | int | float | bool | None | list[JsonValue] | dict[str, JsonValue]
+type JsonMap = dict[str, JsonValue]
+PromptReviewValue = str | FlatMap
+
 # ============================================================================
 # Project Types
 # ============================================================================
@@ -182,9 +190,9 @@ class PromptTestRecord(BaseModel):
     run_at: datetime
     production_prompt: str | None = None
     shadow_prompt: str
-    input_sample: list = Field(default_factory=list)
-    production_output: list = Field(default_factory=list)
-    shadow_output: list = Field(default_factory=list)
+    input_sample: list[PromptReviewValue] = Field(default_factory=list)
+    production_output: list[PromptReviewValue] = Field(default_factory=list)
+    shadow_output: list[PromptReviewValue] = Field(default_factory=list)
     diff_count: int
     total_count: int
     status: Literal["pending", "approved", "rejected"]
@@ -459,6 +467,12 @@ class BindExistingAccountResponse(BaseModel):
     username: str
 
 
+class MessageResponse(BaseModel):
+    """Simple success payload carrying one human-readable message."""
+
+    message: str
+
+
 class ActivationStatusResponse(BaseModel):
     """Status of an activation token before showing the activation form."""
 
@@ -615,7 +629,7 @@ class ConversationMessageItem(BaseModel):
     sender_id: str | None = None
     sender_name: str | None = None
     content_text: str
-    content_json: dict = Field(default_factory=dict)
+    content_json: FlatMap = Field(default_factory=dict)
     message_source_id: str | None = None
     created_at: datetime
 
@@ -682,7 +696,7 @@ class SpanDetail(BaseModel):
     status: str
     start_time: datetime
     duration_ms: int
-    attributes: dict = Field(default_factory=dict)
+    attributes: FlatMap = Field(default_factory=dict)
 
 
 class TraceListItem(BaseModel):
@@ -730,7 +744,7 @@ class AgentRunEventItem(BaseModel):
     sequence_no: int
     category: str
     event_type: str
-    payload: dict = Field(default_factory=dict)
+    payload: JsonMap = Field(default_factory=dict)
     created_at: datetime
 
 
@@ -758,7 +772,7 @@ class ToolArtifactListItem(BaseModel):
     summary_text: str
     raw_size_chars: int
     content_sha256: str
-    metadata: dict = Field(default_factory=dict)
+    metadata: FlatMap = Field(default_factory=dict)
     created_at: datetime
 
 

@@ -1,5 +1,6 @@
 """Tests for HiveAgent — core loop with mocked LLM and tools."""
 
+import os
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -79,6 +80,48 @@ async def test_run_prepends_sender(tmp_path):
     user_msg = next(m for m in captured_messages if m["role"] == "user")
     assert "Alice" in user_msg["content"]
     assert "hello" in user_msg["content"]
+
+
+@pytest.mark.asyncio
+async def test_run_logs_full_prompt_when_debug_prompt_enabled(tmp_path):
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+
+    with (
+        patch.dict(os.environ, {"DEBUG_PROMPT": "1"}, clear=False),
+        patch.object(agent.llm, "chat", new=AsyncMock(return_value=_llm_response("ok"))),
+        patch("hive.agent.runtime.logger.info") as mock_info,
+    ):
+        await agent.run("hello", sender="Alice")
+
+    prompt_calls = [call for call in mock_info.call_args_list if call.args and call.args[0] == "agent.full_prompt"]
+    assert len(prompt_calls) == 1
+
+    payload = prompt_calls[0].kwargs
+    assert payload["turn"] == 0
+    assert payload["model"] == config.llm.model
+    assert payload["messages"][0]["role"] == "system"
+    assert "You are a test keeper." in payload["messages"][0]["content"]
+    assert "## Runtime Context" in payload["messages"][0]["content"]
+    assert "Sender: Alice" in payload["messages"][0]["content"]
+    assert payload["messages"][-1] == {"role": "user", "content": "[From: Alice] hello"}
+    assert payload["tools"] == []
+
+
+@pytest.mark.asyncio
+async def test_run_does_not_log_full_prompt_by_default(tmp_path):
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+
+    with (
+        patch.dict(os.environ, {}, clear=True),
+        patch.object(agent.llm, "chat", new=AsyncMock(return_value=_llm_response("ok"))),
+        patch("hive.agent.runtime.logger.info") as mock_info,
+    ):
+        await agent.run("hello")
+
+    prompt_calls = [call for call in mock_info.call_args_list if call.args and call.args[0] == "agent.full_prompt"]
+    assert prompt_calls == []
 
 
 @pytest.mark.asyncio

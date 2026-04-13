@@ -17,6 +17,8 @@ from packages.shared.api_types import (
     DevTaskRuntimeEventPage,
     DevTaskStderrEventInfo,
     DevTaskStdoutEventInfo,
+    FlatMap,
+    JsonMap,
 )
 from pydantic import BaseModel, Field
 from starlette.responses import StreamingResponse
@@ -77,7 +79,7 @@ class DevTaskEventInfo(BaseModel):
 
     id: int
     event_type: str
-    payload: dict[str, object] = Field(default_factory=dict)
+    payload: FlatMap = Field(default_factory=dict)
     created_at: datetime
 
 
@@ -99,8 +101,8 @@ class DevTaskInfo(BaseModel):
     prompt: str
     acceptance_criteria: list[str] = Field(default_factory=list)
     result_summary: str | None = None
-    patch_manifest: dict[str, object] | None = None
-    test_summary: dict[str, object] | None = None
+    patch_manifest: JsonMap | None = None
+    test_summary: JsonMap | None = None
     created_at: datetime
     started_at: datetime | None = None
     finished_at: datetime | None = None
@@ -123,7 +125,7 @@ class DevTaskArtifactInfo(BaseModel):
     path: str
     size_bytes: int
     summary: str | None = None
-    metadata: dict[str, object] = Field(default_factory=dict)
+    metadata: JsonMap = Field(default_factory=dict)
 
 
 class DevTaskArtifactContent(BaseModel):
@@ -134,7 +136,7 @@ class DevTaskArtifactContent(BaseModel):
     encoding: Literal["utf-8", "base64"]
     content: str
     size_bytes: int
-    metadata: dict[str, object] = Field(default_factory=dict)
+    metadata: JsonMap = Field(default_factory=dict)
 
 
 class WorkspaceReadRequest(BaseModel):
@@ -380,7 +382,7 @@ def _naive_utc_now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
-def _artifact_payload(artifacts: list[BackendArtifact]) -> list[dict[str, object]]:
+def _artifact_payload(artifacts: list[BackendArtifact]) -> list[JsonMap]:
     return [
         {
             "kind": artifact.kind,
@@ -431,7 +433,7 @@ def _build_artifact_lineage(
     *,
     extension_assignments: list[ExtensionAssignmentRecord],
     capability_bundle_assignments: list[CapabilityBundleAssignmentRecord],
-) -> dict[str, object]:
+) -> JsonMap:
     recipe_id = getattr(task, "recipe_id", None)
     recipe_spec = BUILTIN_RECIPE_REGISTRY.get(str(recipe_id)) if recipe_id else None
     capability_ids = list(recipe_spec.required_capability_ids) if recipe_spec is not None else []
@@ -473,7 +475,7 @@ def _build_artifact_lineage(
 def _with_artifact_lineage(
     artifact: BackendArtifact,
     *,
-    lineage: dict[str, object],
+    lineage: JsonMap,
 ) -> BackendArtifact:
     metadata = dict(artifact.metadata)
     metadata["lineage"] = lineage
@@ -533,8 +535,8 @@ def _build_event_payload(
     approved: bool | None = None,
     approved_by: str | None = None,
     comment: str | None = None,
-) -> dict[str, object]:
-    payload: dict[str, object] = {
+) -> FlatMap:
+    payload: FlatMap = {
         "status": status,
         "backend": str(task.backend),
         "network_mode": str(task.network_mode),

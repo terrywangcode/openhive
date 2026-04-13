@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,8 @@ if str(REPO_ROOT) not in sys.path:
 
 OPENAPI_PATH = REPO_ROOT / "packages" / "shared" / "dashboard_openapi.json"
 TS_OUTPUT_PATH = REPO_ROOT / "packages" / "shared" / "api_types.ts"
+
+SAFE_TS_IDENTIFIER_RE = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
 
 
 def build_openapi_schema() -> dict[str, Any]:
@@ -58,11 +61,16 @@ def schema_to_ts(schema: dict[str, Any]) -> str:
     for name in sorted(components):
         lines.extend(render_schema(name, components[name]))
         lines.append("")
+    lines.extend(render_components_interface(sorted(components)))
+    lines.append("")
+    lines.extend(render_paths_interface(schema.get("paths", {})))
     return "\n".join(lines).rstrip() + "\n"
 
 
 def render_schema(name: str, schema: dict[str, Any]) -> list[str]:
     ts_schema_name = to_ts_identifier(name)
+    if ts_schema_name == "JsonMap" and is_json_map_schema(schema):
+        return render_index_signature_interface(ts_schema_name, render_type(schema["additionalProperties"]))
     if schema.get("type") == "object" and "properties" in schema:
         return render_interface(ts_schema_name, schema)
     return [f"export type {ts_schema_name} = {render_type(schema)};"]
@@ -73,12 +81,126 @@ def render_interface(name: str, schema: dict[str, Any]) -> list[str]:
     lines = [f"export interface {name} {{"]
     for prop_name, prop_schema in schema.get("properties", {}).items():
         optional = "?" if prop_name not in required else ""
-        lines.append(f"  {prop_name}{optional}: {render_type(prop_schema)};")
+        lines.append(f"  {render_property_name(prop_name)}{optional}: {render_type(prop_schema)};")
     additional = schema.get("additionalProperties")
     if additional is not None:
         lines.append(f"  [key: string]: {render_type(additional)};")
     lines.append("}")
     return lines
+
+
+def render_index_signature_interface(name: str, value_type: str) -> list[str]:
+    return [
+        f"export interface {name} {{",
+        f"  [key: string]: {value_type};",
+        "}",
+    ]
+
+
+def render_components_interface(component_names: list[str]) -> list[str]:
+    lines = ["export interface components {", "  schemas: {"]
+    for name in component_names:
+        lines.append(f"    {render_property_name(name)}: {to_ts_identifier(name)};")
+    lines.append("  };")
+    lines.append("}")
+    return lines
+
+
+def render_paths_interface(paths: dict[str, Any]) -> list[str]:
+    lines = ["export interface paths {"]
+    for path_name in sorted(paths):
+        lines.append(f"  {json.dumps(path_name)}: {{")
+        path_item = paths[path_name]
+        for method_name in sorted(path_item):
+            lines.append(f"    {method_name}: {render_operation(path_item[method_name])};")
+        lines.append("  };")
+    lines.append("}")
+    return lines
+
+
+def render_operation(operation: dict[str, Any]) -> str:
+    parts: list[str] = []
+
+    parameters = render_operation_parameters(operation.get("parameters", []))
+    if parameters is not None:
+        parts.append(f"parameters: {parameters}")
+
+    request_body = render_request_body(operation.get("requestBody"))
+    if request_body is not None:
+        parts.append(f"requestBody: {request_body}")
+
+    responses = render_responses(operation.get("responses", {}))
+    parts.append(f"responses: {responses}")
+    return "{ " + "; ".join(parts) + " }"
+
+
+def render_operation_parameters(parameters: list[dict[str, Any]]) -> str | None:
+    if not parameters:
+        return None
+
+    grouped: dict[str, list[tuple[str, str, bool]]] = defaultdict(list)
+    for parameter in parameters:
+        location = parameter.get("in")
+        if not location:
+            continue
+        name = parameter["name"]
+        param_type = render_type(parameter.get("schema", {}))
+        is_optional = not parameter.get("required", False)
+        grouped[location].append((name, param_type, is_optional))
+
+    if not grouped:
+        return None
+
+    group_segments: list[str] = []
+    for location in ("path", "query", "header", "cookie"):
+        entries = grouped.get(location)
+        if not entries:
+            continue
+        is_optional_group = location != "path" and all(optional for _, _, optional in entries)
+        optional = "?" if is_optional_group else ""
+        inner = render_inline_object(entries)
+        group_segments.append(f"{render_property_name(location)}{optional}: {inner}")
+
+    return "{ " + "; ".join(group_segments) + " }"
+
+
+def render_request_body(request_body: dict[str, Any] | None) -> str | None:
+    if not request_body:
+        return None
+    content = request_body.get("content", {})
+    if not content:
+        return "{}"
+    media_segments: list[str] = []
+    for media_type, media_schema in content.items():
+        schema = media_schema.get("schema", {})
+        media_segments.append(f"{json.dumps(media_type)}: {render_type(schema)}")
+    return "{ content: { " + "; ".join(media_segments) + " } }"
+
+
+def render_responses(responses: dict[str, Any]) -> str:
+    response_segments: list[str] = []
+    for status_code in sorted(responses, key=response_sort_key):
+        response_segments.append(f"{render_status_code(status_code)}: {render_response(responses[status_code])}")
+    return "{ " + "; ".join(response_segments) + " }"
+
+
+def render_response(response: dict[str, Any]) -> str:
+    content = response.get("content", {})
+    if not content:
+        return "{}"
+    media_segments: list[str] = []
+    for media_type, media_schema in content.items():
+        schema = media_schema.get("schema", {})
+        media_segments.append(f"{json.dumps(media_type)}: {render_type(schema)}")
+    return "{ content: { " + "; ".join(media_segments) + " } }"
+
+
+def render_inline_object(entries: list[tuple[str, str, bool]]) -> str:
+    props = []
+    for prop_name, prop_type, is_optional in entries:
+        optional = "?" if is_optional else ""
+        props.append(f"{render_property_name(prop_name)}{optional}: {prop_type}")
+    return "{ " + "; ".join(props) + " }"
 
 
 def render_type(schema: dict[str, Any]) -> str:
@@ -120,11 +242,17 @@ def render_type(schema: dict[str, Any]) -> str:
             item_type = f"({item_type})"
         return f"{item_type}[]"
     if schema_type == "object":
+        if is_json_map_schema(schema):
+            return "JsonMap"
         additional = schema.get("additionalProperties")
         if additional is not None:
             return f"Record<string, {render_type(additional)}>"
         if "properties" in schema:
-            return inline_object(schema)
+            inline_entries: list[tuple[str, str, bool]] = []
+            required = set(schema.get("required", []))
+            for prop_name, prop_schema in schema.get("properties", {}).items():
+                inline_entries.append((prop_name, render_type(prop_schema), prop_name not in required))
+            return render_inline_object(inline_entries)
         return "Record<string, unknown>"
     if schema_type == "string":
         return add_nullable("string", schema)
@@ -135,19 +263,39 @@ def render_type(schema: dict[str, Any]) -> str:
     return "unknown"
 
 
-def inline_object(schema: dict[str, Any]) -> str:
-    required = set(schema.get("required", []))
-    props = []
-    for prop_name, prop_schema in schema.get("properties", {}).items():
-        optional = "?" if prop_name not in required else ""
-        props.append(f"{prop_name}{optional}: {render_type(prop_schema)}")
-    return "{ " + "; ".join(props) + " }"
+def is_json_map_schema(schema: dict[str, Any]) -> bool:
+    if schema.get("type") != "object":
+        return False
+    if "properties" in schema:
+        return False
+    additional = schema.get("additionalProperties")
+    if not isinstance(additional, dict):
+        return False
+    return additional.get("$ref") == "#/components/schemas/JsonValue"
 
 
 def add_nullable(rendered: str, schema: dict[str, Any]) -> str:
     if schema.get("nullable"):
         return f"{rendered} | null"
     return rendered
+
+
+def render_property_name(name: str) -> str:
+    if SAFE_TS_IDENTIFIER_RE.match(name) or name.isdigit():
+        return name
+    return json.dumps(name)
+
+
+def render_status_code(status_code: str) -> str:
+    if status_code.isdigit():
+        return status_code
+    return json.dumps(status_code)
+
+
+def response_sort_key(status_code: str) -> tuple[int, str]:
+    if status_code.isdigit():
+        return (0, f"{int(status_code):03d}")
+    return (1, status_code)
 
 
 def to_ts_identifier(name: str) -> str:

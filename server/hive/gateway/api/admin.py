@@ -23,6 +23,7 @@ from packages.shared.api_types import (
     ChangeRecord,
     CreateInviteCodeRequest,
     InviteCodeInfo,
+    MessageResponse,
     PlatformAISettings,
     QueenMonitorStatus,
     ReissueActivationResponse,
@@ -397,7 +398,7 @@ async def update_user_feishu_binding(
     )
 
 
-@router.post("/users/{username}/reset-password")
+@router.post("/users/{username}/reset-password", response_model=MessageResponse)
 async def reset_user_password(
     username: str,
     request: ResetPasswordRequest,

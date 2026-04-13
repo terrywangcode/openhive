@@ -60,6 +60,8 @@ Useful docs:
 
 - setup: [`docs/getting-started.md`](docs/getting-started.md)
 - operations: [`docs/operations.md`](docs/operations.md)
+- maintainer workflow: [`docs/maintainer-workflow.md`](docs/maintainer-workflow.md)
+- triage labels: [`docs/triage-labels.md`](docs/triage-labels.md)
 - layout: [`docs/project-layout.md`](docs/project-layout.md)
 - contributor workflow: [`docs/contribution-workflow.md`](docs/contribution-workflow.md)
 - hotfix SOP: [`docs/hotfix-sop.md`](docs/hotfix-sop.md)

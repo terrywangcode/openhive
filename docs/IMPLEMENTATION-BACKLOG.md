@@ -533,6 +533,29 @@ Acceptance:
 - operators can tell whether an extension came from built-in, community,
   private, or experimental sources
 
+### Epic 8.3 - Dashboard-First First-Run Sample Workspace
+
+Goal:
+
+- make the preview dashboard self-explanatory before external setup is required
+
+Deliverables:
+
+- first-run welcome surface
+- one official sample workspace narrative and data pack
+- sample overview, runs, and review/audit surfaces
+- one controlled sample action such as approve or reject
+- clone-from-sample conversion into real project creation
+
+Acceptance:
+
+- a first-time user can understand OpenHive through a dashboard-native sample
+  workspace in 3 to 5 minutes
+- the sample demonstrates project shape, run visibility, and governance
+  without requiring external IM credentials
+- the sample creates a clear bridge into real project creation instead of
+  ending as a dead-end demo
+
 ## Workstream 9 - Demo Blueprints
 
 ### Epic 9.1 - Tabular Analysis Blueprint

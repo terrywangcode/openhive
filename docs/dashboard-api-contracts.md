@@ -2,12 +2,16 @@
 
 OpenHive treats FastAPI OpenAPI as the canonical source of truth for
 dashboard-facing API contracts and the first generated runtime event slices.
+`packages/shared/api_types.py` remains the main shared-model source, but the
+final frontend contract is the generated OpenAPI export plus its TypeScript
+mirror.
 
 ## Generated artifacts
 
 - OpenAPI snapshot: `packages/shared/dashboard_openapi.json`
-- Generated TypeScript types: `packages/shared/api_types.ts`
+- Generated TypeScript types and `paths` map: `packages/shared/api_types.ts`
 - Stable web import shim: `web/src/types/api.ts`
+- Typed frontend client helper: `web/src/lib/api-client.ts`
 
 ## Regeneration workflow
 
@@ -29,15 +33,23 @@ cd server && .venv/bin/python scripts/generate_dashboard_api_types.py
 - FastAPI OpenAPI is the contract export consumed by the generator.
 - The dashboard must not hand-maintain a second copy of server-owned response
   shapes.
+- Path params, query params, request bodies, and success-response envelopes are
+  also generated into TypeScript through the exported `paths` interface.
 - Sandbox runtime event envelopes and payload variants are owned by the backend
   response models and generated into TypeScript through the same workflow.
+- Sandbox dev-task artifact metadata and patch/test manifests use backend-owned
+  recursive JSON aliases, so the frontend sees generated `JsonValue`/`JsonMap`
+  types instead of `Record<string, unknown>`.
+- The dev-task runtime event stream endpoint remains intentionally untyped in
+  `paths` because it is a streaming response, not a normal JSON envelope.
 
 ## Update path
 
 - Change the backend request or response model.
 - Regenerate the OpenAPI snapshot and TypeScript types with `make sync-types`.
-- Update frontend code only for behavior or rendering changes, not for manual
-  contract mirroring.
+- Update frontend behavior by consuming the generated `paths` types through
+  `web/src/lib/api-client.ts` or the facade in `web/src/lib/api.ts`, not by
+  manually mirroring endpoint signatures.
 - Verify the generated artifacts are in sync with:
 
 ```bash

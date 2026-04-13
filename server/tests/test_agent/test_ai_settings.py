@@ -85,6 +85,18 @@ def test_group_scout_override_wins_over_project_role_override(platform_settings)
     assert resolved.effective_source == "group_scout_override"
 
 
+def test_empty_group_scout_llm_block_is_treated_as_no_override(platform_settings):
+    project_settings = build_default_project_ai_settings(platform_settings)
+
+    group_profile = get_group_scout_profile(
+        {"scout": {"llm": {}}},
+        platform_settings=platform_settings,
+        project_settings=project_settings,
+    )
+
+    assert group_profile is None
+
+
 def test_agent_override_wins_over_group_and_project(platform_settings):
     project_settings = build_default_project_ai_settings(platform_settings)
     resolved = resolve_effective_agent_ai_settings(

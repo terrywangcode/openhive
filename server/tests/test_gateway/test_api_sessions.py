@@ -378,6 +378,31 @@ def test_get_project_run_detail_returns_events_and_spans():
     assert body["spans"][0]["span_id"] == "span_1"
 
 
+def test_get_project_run_detail_allows_nested_event_payloads():
+    db = AsyncMock()
+    db.execute.return_value = _scalar_result([_project()])
+    nested_event = _event_row()
+    nested_event.event_type = "llm_call_completed"
+    nested_event.payload = {
+        "usage": {"input_tokens": 100, "output_tokens": 50},
+        "tool_names": ["send_message"],
+        "has_tool_calls": True,
+    }
+
+    with (
+        patch("hive.gateway.api.projects.get_agent_run", AsyncMock(return_value=_run_row())),
+        patch("hive.gateway.api.projects.list_agent_run_events", AsyncMock(return_value=[nested_event])),
+        patch("hive.gateway.api.projects.get_trace_spans", AsyncMock(return_value=[])),
+    ):
+        client = _client(db, {"user_id": "pm_user", "role": "pm"})
+        resp = client.get("/api/projects/proj1/runs/run_1")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["events"][0]["payload"]["usage"]["input_tokens"] == 100
+    assert body["events"][0]["payload"]["tool_names"] == ["send_message"]
+
+
 def test_list_project_run_artifacts_returns_filtered_rows():
     db = AsyncMock()
     db.execute.return_value = _scalar_result([_project()])

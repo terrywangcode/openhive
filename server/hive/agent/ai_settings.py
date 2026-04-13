@@ -256,6 +256,8 @@ def get_group_scout_profile(
     raw_llm = scout.get("llm")
     if not isinstance(raw_llm, Mapping):
         return None
+    if not raw_llm:
+        return None
 
     try:
         reference = AIProfileReference.model_validate(raw_llm)

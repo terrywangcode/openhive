@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import structlog
+from packages.shared.api_types import FlatMap
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
@@ -411,7 +412,7 @@ async def create_dev_task_event(
     task_id: str,
     project_id: str,
     event_type: str,
-    payload: dict | None = None,
+    payload: FlatMap | None = None,
 ) -> DevTaskEvent:
     """Create and flush one dev task event row."""
     event = DevTaskEvent(

@@ -531,7 +531,7 @@ class CreateScoutTool(Tool):
 
         group_config = {
             "group": {"id": group_id, "name": group_name, "type": group_type},
-            "scout": {"role": role_description, "llm": {}},
+            "scout": {"role": role_description},
             "installed_skills": [],
         }
         _write_yaml(group_dir / "config.yaml", group_config)

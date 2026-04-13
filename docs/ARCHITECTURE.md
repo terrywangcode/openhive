@@ -103,6 +103,57 @@ contracts defined in `packages/shared/`.
   those choices in skill config or `business_config`, not in the managed agent
   settings hierarchy.
 
+## Memory Contract
+
+OpenHive's supported memory contract has three distinct surfaces:
+
+- project-shared durable files under `server/projects/<project_id>/`
+- agent-scoped durable continuity state stored by the runtime
+- session-local working memory used only for the active run
+
+### Project-shared durable files
+
+These files are part of the current operator-facing contract:
+
+- `IDENTITY.md` - stable agent identity and standing instructions that should
+  survive compaction
+- `MEMORY.md` - durable project facts, decisions, and working knowledge
+- `HEARTBEAT.md` - Keeper's editable scheduled inspection checklist
+- `SCOUTS_REGISTRY.md` - Scout registry and related runtime-managed metadata
+- `memory/YYYY-MM-DD.md` - recent durable log entries written by the runtime
+
+Edit guidance:
+
+- edit `IDENTITY.md` when you want to change durable identity or role guidance
+- edit `MEMORY.md` when you want to record stable project knowledge
+- edit `HEARTBEAT.md` when you want to change Keeper's scheduled review pattern
+- treat `SCOUTS_REGISTRY.md` as runtime-managed state unless a recovery task
+  explicitly requires manual repair
+
+### Runtime-managed continuity state
+
+These surfaces are real parts of the current runtime, but they are not normal
+project docs:
+
+- persisted session summaries for cross-run continuity of the same agent
+- session scratch memory for short-lived working context inside an active
+  session
+- checkpoints and run metadata for crash recovery, provenance, and
+  observability
+
+The key boundary is:
+
+- project files shape shared durable behavior for the project
+- runtime-managed continuity state helps one agent or one session continue work
+- session-local working memory must not be treated as durable project memory by
+  default
+
+### Contract boundary
+
+The public contract described here is the supported OpenHive contract today.
+Do not assume compatibility with memory-file conventions from other agent
+systems unless this repo documents them explicitly.
+
 ## Architecture Review Checklist
 
 Before merging a structural change, verify:

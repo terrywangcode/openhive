@@ -1277,6 +1277,166 @@ Depends on:
 - OH-38
 - OH-39
 
+### OH-41 - Add dashboard-first sample workspace for first-run evaluation
+
+- Repo: `openhive`
+- Milestone: `0.9.x External Preview`
+- Labels:
+  - `area:dashboard`
+  - `type:ui`
+  - `type:docs`
+  - `P2`
+
+Acceptance criteria:
+
+- first-run dashboard users can enter a sample workspace instead of only seeing
+  an empty projects path
+- the sample explains one project-shaped story through overview, runs, review,
+  and audit surfaces
+- the sample includes one controlled action such as approve or reject so users
+  experience governance rather than passive reading
+- the sample points users into real project creation through clone or
+  template-based conversion
+- copy and docs describe this as a dashboard-first evaluation surface, not a
+  public unrestricted playground
+
+Depends on:
+
+- OH-36
+
+Notes:
+
+- this issue does not require Local Chat in the first slice
+- if Local Chat is later folded into the sample flow, coordinate with OH-40
+- recommended execution order: OH-41B -> OH-41A -> OH-41C -> OH-41D -> OH-41E
+- recommended ownership bias: frontend-first, backend-optional for the first
+  slice
+
+Recommended breakdown:
+
+- OH-41A
+- OH-41B
+- OH-41C
+- OH-41D
+- OH-41E
+
+### OH-41A - Add first-run welcome surface and sample entry point
+
+- Repo: `openhive`
+- Milestone: `0.9.x External Preview`
+- Labels:
+  - `area:dashboard`
+  - `type:ui`
+  - `P2`
+
+Acceptance criteria:
+
+- first-run users with no projects see a welcome surface instead of only the
+  default empty projects state
+- the welcome surface explains OpenHive through templates, operations, and
+  governance rather than provider-specific setup
+- the primary CTA opens the sample workspace
+- the secondary CTA opens normal project creation
+
+Depends on:
+
+- OH-36
+
+### OH-41B - Define seeded sample workspace data and narrative contract
+
+- Repo: `openhive`
+- Milestone: `0.9.x External Preview`
+- Labels:
+  - `area:dashboard`
+  - `type:data-model`
+  - `type:docs`
+  - `P2`
+
+Acceptance criteria:
+
+- one official sample project narrative is documented and reviewed
+- the sample has defined data for project summary, agents, runs, sessions,
+  pending approval, audit history, and a small metric trend
+- the sample data can be served through a stable mock or seeded path without
+  requiring external IM credentials
+- docs clearly describe the sample as a pre-release evaluation surface
+
+Depends on:
+
+- OH-41A
+
+### OH-41C - Add sample project overview and highlighted activity surfaces
+
+- Repo: `openhive`
+- Milestone: `0.9.x External Preview`
+- Labels:
+  - `area:dashboard`
+  - `type:ui`
+  - `P2`
+
+Acceptance criteria:
+
+- the sample project overview includes a project story, system-shape summary,
+  recent activity, pending approval summary, and audit snapshot
+- the runs page highlights one review-linked Keeper run before the full table
+- the sessions page highlights one operator or Scout thread before the full
+  transcript table
+- the sample UI keeps the recommended journey centered on overview, runs,
+  review, and audit
+
+Depends on:
+
+- OH-41B
+
+### OH-41D - Add sample review action and project-scoped audit feedback
+
+- Repo: `openhive`
+- Milestone: `0.9.x External Preview`
+- Labels:
+  - `area:dashboard`
+  - `area:governance`
+  - `type:ui`
+  - `P2`
+
+Acceptance criteria:
+
+- the sample exposes one clear pending review surface with change summary,
+  scope, expected impact, and linked run context
+- a user can approve or reject the sample change without entering external
+  setup flows
+- the action updates visible sample state such as approval status and audit
+  timeline
+- the audit feedback makes it obvious that OpenHive governs project changes
+  rather than only showing agent outputs
+
+Depends on:
+
+- OH-41C
+
+### OH-41E - Add clone-from-sample conversion into real project creation
+
+- Repo: `openhive`
+- Milestone: `0.9.x External Preview`
+- Labels:
+  - `area:dashboard`
+  - `type:ui`
+  - `type:feature`
+  - `P2`
+
+Acceptance criteria:
+
+- the sample includes a clear conversion CTA such as Clone This Sample or
+  Create From Template
+- conversion lands in a real project-create path rather than a dead-end sample
+- initial create fields are prefilled from the chosen sample or template where
+  possible
+- post-conversion copy makes external integrations optional follow-up work, not
+  the first-run prerequisite
+
+Depends on:
+
+- OH-41D
+
 ## Project `openhive-marketplace` Issue Drafts
 
 ### OM-01 - Define community marketplace catalog schema

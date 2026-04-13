@@ -73,6 +73,7 @@ import type {
   UpdateUserFeishuBindingRequest,
   UpdateChannelRequest,
 } from "@/types/api";
+import { createApiClient } from "@/lib/api-client";
 import {
   getE2eMocks,
   setE2eAuthenticated,
@@ -194,8 +195,25 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
     throw new ApiError(response.status, text);
   }
 
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const contentLength = response.headers.get("content-length");
+  if (contentLength === "0") {
+    return undefined as T;
+  }
+
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) {
+    const text = await response.text();
+    return (text === "" ? undefined : text) as T;
+  }
+
   return response.json() as Promise<T>;
 }
+
+const apiClient = createApiClient(request);
 
 async function resolveE2eMock<T>(
   endpoint: string,
@@ -842,34 +860,42 @@ async function resolveE2eMock<T>(
 
 export const projectsApi = {
   list: (): Promise<ProjectSummary[]> =>
-    request("/api/projects"),
+    apiClient.GET("/api/projects"),
 
   create: (data: CreateProjectRequest): Promise<ProjectSummary> =>
-    request("/api/projects", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
+    apiClient.POST("/api/projects", { body: data }),
 
   get: (id: string): Promise<ProjectDetail> =>
-    request(`/api/projects/${id}`),
+    apiClient.GET("/api/projects/{project_id}", {
+      params: { path: { project_id: id } },
+    }),
 
   getAiSettings: (id: string): Promise<ProjectAISettingsResponse> =>
-    request(`/api/projects/${id}/ai-settings`),
+    apiClient.GET("/api/projects/{project_id}/ai-settings", {
+      params: { path: { project_id: id } },
+    }),
 
   updateAiSettings: (id: string, data: ProjectAISettings_Input): Promise<ProjectAISettingsResponse> =>
-    request(`/api/projects/${id}/ai-settings`, {
-      method: "PUT",
-      body: JSON.stringify(data),
+    apiClient.PUT("/api/projects/{project_id}/ai-settings", {
+      params: { path: { project_id: id } },
+      body: data,
     }),
 
   getEffectiveAgentAiSettings: (
     id: string,
     agentId: string,
   ): Promise<EffectiveAgentAISettings> =>
-    request(`/api/projects/${id}/agents/${encodeURIComponent(agentId)}/ai-settings/effective`),
+    apiClient.GET("/api/projects/{project_id}/agents/{agent_id}/ai-settings/effective", {
+      params: { path: { project_id: id, agent_id: agentId } },
+    }),
 
   getMetrics: (id: string, metricName = "negative_count", days = 7): Promise<MetricsData> =>
-    request(`/api/projects/${id}/metrics?metric_name=${metricName}&days=${days}`),
+    apiClient.GET("/api/projects/{project_id}/metrics", {
+      params: {
+        path: { project_id: id },
+        query: { metric_name: metricName, days },
+      },
+    }),
 
   getChanges: (
     id: string,
@@ -881,66 +907,93 @@ export const projectsApi = {
     dateFrom?: string,
     dateTo?: string,
   ): Promise<ChangeRecord[]> => {
-    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-    if (changeType) params.set("change_type", changeType);
-    if (agentId) params.set("agent_id", agentId);
-    if (triggeredBy) params.set("triggered_by", triggeredBy);
-    if (dateFrom) params.set("date_from", dateFrom);
-    if (dateTo) params.set("date_to", dateTo);
-    return request(`/api/projects/${id}/changes?${params.toString()}`);
+    return apiClient.GET("/api/projects/{project_id}/changes", {
+      params: {
+        path: { project_id: id },
+        query: {
+          limit,
+          offset,
+          change_type: changeType,
+          agent_id: agentId,
+          triggered_by: triggeredBy,
+          date_from: dateFrom,
+          date_to: dateTo,
+        },
+      },
+    });
   },
 
   getFeedback: (id: string, status?: string, limit = 50): Promise<FeedbackRecord[]> => {
-    const params = new URLSearchParams({ limit: String(limit) });
-    if (status) params.set("status", status);
-    return request(`/api/projects/${id}/feedback?${params.toString()}`);
+    return apiClient.GET("/api/projects/{project_id}/feedback", {
+      params: {
+        path: { project_id: id },
+        query: { limit, status },
+      },
+    });
   },
 
   listPromptTests: (id: string, limit = 20): Promise<PromptTestRecord[]> =>
-    request(`/api/projects/${id}/prompt-tests?limit=${limit}`),
+    apiClient.GET("/api/projects/{project_id}/prompt-tests", {
+      params: {
+        path: { project_id: id },
+        query: { limit },
+      },
+    }),
 
   listSessions: (
     id: string,
     params?: { agentId?: string; source?: string; limit?: number },
   ): Promise<ConversationSessionListItem[]> => {
-    const search = new URLSearchParams();
-    if (params?.agentId) search.set("agent_id", params.agentId);
-    if (params?.source) search.set("source", params.source);
-    if (params?.limit) search.set("limit", String(params.limit));
-    const qs = search.toString();
-    return request(`/api/projects/${id}/sessions${qs ? `?${qs}` : ""}`);
+    return apiClient.GET("/api/projects/{project_id}/sessions", {
+      params: {
+        path: { project_id: id },
+        query: {
+          agent_id: params?.agentId,
+          source: params?.source,
+          limit: params?.limit,
+        },
+      },
+    });
   },
 
   getSession: (id: string, sessionId: string): Promise<ConversationSessionDetail> =>
-    request(`/api/projects/${id}/sessions/${sessionId}`),
+    apiClient.GET("/api/projects/{project_id}/sessions/{session_id}", {
+      params: { path: { project_id: id, session_id: sessionId } },
+    }),
 
   listRuns: (
     id: string,
     params?: { agentId?: string; status?: string; limit?: number },
   ): Promise<AgentRunListItem[]> => {
-    const search = new URLSearchParams();
-    if (params?.agentId) search.set("agent_id", params.agentId);
-    if (params?.status) search.set("status", params.status);
-    if (params?.limit) search.set("limit", String(params.limit));
-    const qs = search.toString();
-    return request(`/api/projects/${id}/runs${qs ? `?${qs}` : ""}`);
+    return apiClient.GET("/api/projects/{project_id}/runs", {
+      params: {
+        path: { project_id: id },
+        query: {
+          agent_id: params?.agentId,
+          status: params?.status,
+          limit: params?.limit,
+        },
+      },
+    });
   },
 
   getRun: (id: string, runId: string): Promise<AgentRunDetail> =>
-    request(`/api/projects/${id}/runs/${runId}`),
+    apiClient.GET("/api/projects/{project_id}/runs/{run_id}", {
+      params: { path: { project_id: id, run_id: runId } },
+    }),
 
   createKeeperPairingCode: (id: string): Promise<KeeperPairingCodeInfo> =>
-    request(`/api/projects/${id}/keeper-pairing-code`, {
-      method: "POST",
+    apiClient.POST("/api/projects/{project_id}/keeper-pairing-code", {
+      params: { path: { project_id: id } },
     }),
 
   createKeeperSession: (
     id: string,
     data: PostSessionMessageRequest,
   ): Promise<ConversationSessionDetail> =>
-    request(`/api/projects/${id}/keeper-sessions`, {
-      method: "POST",
-      body: JSON.stringify(data),
+    apiClient.POST("/api/projects/{project_id}/keeper-sessions", {
+      params: { path: { project_id: id } },
+      body: data,
     }),
 
   postSessionMessage: (
@@ -948,68 +1001,100 @@ export const projectsApi = {
     sessionId: string,
     data: PostSessionMessageRequest,
   ): Promise<ConversationSessionDetail> =>
-    request(`/api/projects/${id}/sessions/${sessionId}/messages`, {
-      method: "POST",
-      body: JSON.stringify(data),
+    apiClient.POST("/api/projects/{project_id}/sessions/{session_id}/messages", {
+      params: { path: { project_id: id, session_id: sessionId } },
+      body: data,
     }),
 
   createLocalChatRoom: (
     id: string,
     data: CreateLocalChatRoomRequest,
   ): Promise<LocalChatRoomDetail> =>
-    request(`/api/projects/${id}/local-chat/rooms`, {
-      method: "POST",
-      body: JSON.stringify(data),
+    apiClient.POST("/api/projects/{project_id}/local-chat/rooms", {
+      params: { path: { project_id: id } },
+      body: data,
     }),
 
   listLocalChatRooms: (id: string): Promise<LocalChatRoomSummary[]> =>
-    request(`/api/projects/${id}/local-chat/rooms`),
+    apiClient.GET("/api/projects/{project_id}/local-chat/rooms", {
+      params: { path: { project_id: id } },
+    }),
 
   getLocalChatRoom: (
     id: string,
     roomId: string,
   ): Promise<LocalChatRoomDetail> =>
-    request(`/api/projects/${id}/local-chat/rooms/${roomId}`),
+    apiClient.GET("/api/projects/{project_id}/local-chat/rooms/{room_id}", {
+      params: { path: { project_id: id, room_id: roomId } },
+    }),
 
   postLocalChatRoomMessage: (
     id: string,
     roomId: string,
     data: PostLocalChatRoomMessageRequest,
   ): Promise<LocalChatRoomDetail> =>
-    request(`/api/projects/${id}/local-chat/rooms/${roomId}/messages`, {
-      method: "POST",
-      body: JSON.stringify(data),
+    apiClient.POST("/api/projects/{project_id}/local-chat/rooms/{room_id}/messages", {
+      params: { path: { project_id: id, room_id: roomId } },
+      body: data,
     }),
 
   getTokenUsage: (id: string, days = 7, agentId?: string): Promise<TokenUsageDayRow[]> => {
-    const params = new URLSearchParams({ days: String(days) });
-    if (agentId) params.set("agent_id", agentId);
-    return request(`/api/projects/${id}/token-usage?${params.toString()}`);
+    return apiClient.GET("/api/projects/{project_id}/token-usage", {
+      params: {
+        path: { project_id: id },
+        query: { days, agent_id: agentId },
+      },
+    });
   },
 
   getAgentTokenUsage: (id: string, days = 7): Promise<TokenUsageScopeRow[]> =>
-    request(`/api/projects/${id}/token-usage/agents?days=${days}`),
+    apiClient.GET("/api/projects/{project_id}/token-usage/agents", {
+      params: {
+        path: { project_id: id },
+        query: { days },
+      },
+    }),
 
   getSessionTokenUsage: (id: string, days = 7): Promise<TokenUsageScopeRow[]> =>
-    request(`/api/projects/${id}/token-usage/sessions?days=${days}`),
+    apiClient.GET("/api/projects/{project_id}/token-usage/sessions", {
+      params: {
+        path: { project_id: id },
+        query: { days },
+      },
+    }),
 
   getAccountTokenUsage: (days = 7): Promise<TokenUsageDayRow[]> =>
-    request(`/api/projects/account-token-usage?days=${days}`),
+    apiClient.GET("/api/projects/account-token-usage", {
+      params: { query: { days } },
+    }),
 
   getAccountProjectTokenUsage: (days = 7): Promise<TokenUsageScopeRow[]> =>
-    request(`/api/projects/account-token-usage/projects?days=${days}`),
+    apiClient.GET("/api/projects/account-token-usage/projects", {
+      params: { query: { days } },
+    }),
 
   listTraces: (id: string, days = 7, limit = 50): Promise<TraceListItem[]> =>
-    request(`/api/projects/${id}/traces?days=${days}&limit=${limit}`),
+    apiClient.GET("/api/projects/{project_id}/traces", {
+      params: {
+        path: { project_id: id },
+        query: { days, limit },
+      },
+    }),
 
   getTrace: (id: string, traceId: string): Promise<TraceDetail> =>
-    request(`/api/projects/${id}/traces/${traceId}`),
+    apiClient.GET("/api/projects/{project_id}/traces/{trace_id}", {
+      params: { path: { project_id: id, trace_id: traceId } },
+    }),
 
   approvePromptTest: (id: string, testId: string): Promise<PromptTestRecord> =>
-    request(`/api/projects/${id}/prompt-tests/${testId}/approve`, { method: "POST" }),
+    apiClient.POST("/api/projects/{project_id}/prompt-tests/{test_id}/approve", {
+      params: { path: { project_id: id, test_id: testId } },
+    }),
 
   rejectPromptTest: (id: string, testId: string): Promise<PromptTestRecord> =>
-    request(`/api/projects/${id}/prompt-tests/${testId}/reject`, { method: "POST" }),
+    apiClient.POST("/api/projects/{project_id}/prompt-tests/{test_id}/reject", {
+      params: { path: { project_id: id, test_id: testId } },
+    }),
 };
 
 // ============================================================================
@@ -1028,44 +1113,41 @@ type ExtensionCatalogParams = {
 
 export const extensionsApi = {
   listCatalog: (params?: ExtensionCatalogParams): Promise<ListExtensionCatalogResponse> => {
-    const search = new URLSearchParams();
-    if (params?.type) search.set("type", params.type);
-    if (params?.sourceType) search.set("source_type", params.sourceType);
-    if (params?.trustTier) search.set("trust_tier", params.trustTier);
-    if (params?.installed !== undefined) search.set("installed", String(params.installed));
-    if (params?.enabled !== undefined) search.set("enabled", String(params.enabled));
-    if (params?.q) search.set("q", params.q);
-    if (params?.channelProvider) search.set("channel_provider", params.channelProvider);
-    const qs = search.toString();
-    return request(`/api/extensions/catalog${qs ? `?${qs}` : ""}`);
+    return apiClient.GET("/api/extensions/catalog", {
+      params: {
+        query: {
+          type: params?.type,
+          source_type: params?.sourceType,
+          trust_tier: params?.trustTier,
+          installed: params?.installed,
+          enabled: params?.enabled,
+          q: params?.q,
+          channel_provider: params?.channelProvider,
+        },
+      },
+    });
   },
 
   listInstalled: (): Promise<ListInstalledExtensionsResponse> =>
-    request("/api/extensions/installed"),
+    apiClient.GET("/api/extensions/installed"),
 
   listSources: (): Promise<ListMarketplaceSourcesResponse> =>
-    request("/api/extensions/sources"),
+    apiClient.GET("/api/extensions/sources"),
 
   install: (data: InstallExtensionRequest): Promise<InstallExtensionResponse> =>
-    request("/api/extensions/install", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
+    apiClient.POST("/api/extensions/install", { body: data }),
 
   setEnabled: (
     extensionId: string,
     data: SetExtensionEnabledRequest,
   ): Promise<SetExtensionEnabledResponse> =>
-    request(`/api/extensions/${encodeURIComponent(extensionId)}/enable`, {
-      method: "POST",
-      body: JSON.stringify(data),
+    apiClient.POST("/api/extensions/{extension_id}/enable", {
+      params: { path: { extension_id: extensionId } },
+      body: data,
     }),
 
   assign: (data: AssignExtensionRequest): Promise<ProjectExtensionAssignment> =>
-    request("/api/extensions/assign", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
+    apiClient.POST("/api/extensions/assign", { body: data }),
 };
 
 // ============================================================================
@@ -1073,7 +1155,7 @@ export const extensionsApi = {
 // ============================================================================
 
 export const templatesApi = {
-  list: (): Promise<TemplateInfo[]> => request("/api/templates"),
+  list: (): Promise<TemplateInfo[]> => apiClient.GET("/api/templates"),
 };
 
 // ============================================================================
@@ -1082,30 +1164,36 @@ export const templatesApi = {
 
 export const channelsApi = {
   list: (projectId: string): Promise<ChannelInfo[]> =>
-    request(`/api/projects/${projectId}/channels`),
+    apiClient.GET("/api/projects/{project_id}/channels", {
+      params: { path: { project_id: projectId } },
+    }),
 
   create: (projectId: string, data: CreateChannelRequest): Promise<ChannelInfo> =>
-    request(`/api/projects/${projectId}/channels`, {
-      method: "POST",
-      body: JSON.stringify(data),
+    apiClient.POST("/api/projects/{project_id}/channels", {
+      params: { path: { project_id: projectId } },
+      body: data,
     }),
 
   update: (projectId: string, channelId: string, data: UpdateChannelRequest): Promise<ChannelInfo> =>
-    request(`/api/projects/${projectId}/channels/${channelId}`, {
-      method: "PATCH",
-      body: JSON.stringify(data),
+    apiClient.PATCH("/api/projects/{project_id}/channels/{channel_id}", {
+      params: { path: { project_id: projectId, channel_id: channelId } },
+      body: data,
     }),
 
   delete: (projectId: string, channelId: string): Promise<void> =>
-    request(`/api/projects/${projectId}/channels/${channelId}`, { method: "DELETE" }),
+    apiClient.DELETE("/api/projects/{project_id}/channels/{channel_id}", {
+      params: { path: { project_id: projectId, channel_id: channelId } },
+    }),
 
   setKeeper: (projectId: string, channelId: string): Promise<ChannelInfo> =>
-    request(`/api/projects/${projectId}/channels/${channelId}/set-keeper`, { method: "POST" }),
+    apiClient.POST("/api/projects/{project_id}/channels/{channel_id}/set-keeper", {
+      params: { path: { project_id: projectId, channel_id: channelId } },
+    }),
 
   test: (projectId: string, data: TestChannelRequest): Promise<TestChannelResponse> =>
-    request(`/api/projects/${projectId}/channels/test`, {
-      method: "POST",
-      body: JSON.stringify(data),
+    apiClient.POST("/api/projects/{project_id}/channels/test", {
+      params: { path: { project_id: projectId } },
+      body: data,
     }),
 };
 
@@ -1115,20 +1203,20 @@ export const channelsApi = {
 
 export const scoutsApi = {
   create: (projectId: string, data: CreateScoutRequest): Promise<ScoutInfo> =>
-    request(`/api/projects/${projectId}/scouts`, {
-      method: "POST",
-      body: JSON.stringify(data),
+    apiClient.POST("/api/projects/{project_id}/scouts", {
+      params: { path: { project_id: projectId } },
+      body: data,
     }),
 
   update: (projectId: string, chatId: string, data: UpdateScoutRequest): Promise<ScoutInfo> =>
-    request(`/api/projects/${projectId}/scouts/${encodeURIComponent(chatId)}`, {
-      method: "PATCH",
-      body: JSON.stringify(data),
+    apiClient.PATCH("/api/projects/{project_id}/scouts/{chat_id}", {
+      params: { path: { project_id: projectId, chat_id: chatId } },
+      body: data,
     }),
 
   delete: (projectId: string, chatId: string): Promise<void> =>
-    request(`/api/projects/${projectId}/scouts/${encodeURIComponent(chatId)}`, {
-      method: "DELETE",
+    apiClient.DELETE("/api/projects/{project_id}/scouts/{chat_id}", {
+      params: { path: { project_id: projectId, chat_id: chatId } },
     }),
 };
 
@@ -1138,63 +1226,58 @@ export const scoutsApi = {
 
 export const adminApi = {
   getAiModels: (): Promise<AIModelCatalogEntry[]> =>
-    request("/api/admin/ai/models"),
+    apiClient.GET("/api/admin/ai/models"),
 
   getAiSettings: (): Promise<PlatformAISettings_Output> =>
-    request("/api/admin/ai/settings"),
+    apiClient.GET("/api/admin/ai/settings"),
 
   updateAiSettings: (data: PlatformAISettings_Input): Promise<PlatformAISettings_Output> =>
-    request("/api/admin/ai/settings", {
-      method: "PUT",
-      body: JSON.stringify(data),
-    }),
+    apiClient.PUT("/api/admin/ai/settings", { body: data }),
 
   listUsers: (): Promise<AuthorizedUser[]> =>
-    request("/api/admin/users"),
+    apiClient.GET("/api/admin/users"),
 
   addUser: (data: AddUserRequest): Promise<AddUserResponse> =>
-    request("/api/admin/users", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
+    apiClient.POST("/api/admin/users", { body: data }),
 
   updateFeishuBinding: (
     username: string,
     data: UpdateUserFeishuBindingRequest,
   ): Promise<AuthorizedUser> =>
-    request(`/api/admin/users/${encodeURIComponent(username)}/feishu-binding`, {
-      method: "PATCH",
-      body: JSON.stringify(data),
+    apiClient.PATCH("/api/admin/users/{username}/feishu-binding", {
+      params: { path: { username } },
+      body: data,
     }),
 
   listInviteCodes: (): Promise<InviteCodeInfo[]> =>
-    request("/api/admin/invite-codes"),
+    apiClient.GET("/api/admin/invite-codes"),
 
   createInviteCode: (data: CreateInviteCodeRequest): Promise<InviteCodeInfo> =>
-    request("/api/admin/invite-codes", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
+    apiClient.POST("/api/admin/invite-codes", { body: data }),
 
   resetPassword: (username: string, data: ResetPasswordRequest): Promise<{ message: string }> =>
-    request(`/api/admin/users/${encodeURIComponent(username)}/reset-password`, {
-      method: "POST",
-      body: JSON.stringify(data),
+    apiClient.POST("/api/admin/users/{username}/reset-password", {
+      params: { path: { username } },
+      body: data,
     }),
 
   reissueActivation: (username: string): Promise<ReissueActivationResponse> =>
-    request(`/api/admin/users/${encodeURIComponent(username)}/reissue-activation`, {
-      method: "POST",
+    apiClient.POST("/api/admin/users/{username}/reissue-activation", {
+      params: { path: { username } },
     }),
 
   getQueenStatus: (): Promise<QueenMonitorStatus> =>
-    request("/api/admin/platform/queen/status"),
+    apiClient.GET("/api/admin/platform/queen/status"),
 
   listQueenRuns: (limit = 10): Promise<AgentRunListItem[]> =>
-    request(`/api/admin/platform/queen/runs?limit=${limit}`),
+    apiClient.GET("/api/admin/platform/queen/runs", {
+      params: { query: { limit } },
+    }),
 
   getQueenRun: (runId: string): Promise<AgentRunDetail> =>
-    request(`/api/admin/platform/queen/runs/${encodeURIComponent(runId)}`),
+    apiClient.GET("/api/admin/platform/queen/runs/{run_id}", {
+      params: { path: { run_id: runId } },
+    }),
 
   listPlatformChanges: (params?: {
     changeType?: string;
@@ -1204,15 +1287,18 @@ export const adminApi = {
     dateFrom?: string;
     dateTo?: string;
   }): Promise<ChangeRecord[]> => {
-    const search = new URLSearchParams();
-    if (params?.changeType) search.set("change_type", params.changeType);
-    if (params?.agentId) search.set("agent_id", params.agentId);
-    if (params?.limit) search.set("limit", String(params.limit));
-    if (params?.offset) search.set("offset", String(params.offset));
-    if (params?.dateFrom) search.set("date_from", params.dateFrom);
-    if (params?.dateTo) search.set("date_to", params.dateTo);
-    const qs = search.toString();
-    return request(`/api/admin/platform/changes${qs ? `?${qs}` : ""}`);
+    return apiClient.GET("/api/admin/platform/changes", {
+      params: {
+        query: {
+          change_type: params?.changeType,
+          agent_id: params?.agentId,
+          limit: params?.limit,
+          offset: params?.offset,
+          date_from: params?.dateFrom,
+          date_to: params?.dateTo,
+        },
+      },
+    });
   },
 };
 
@@ -1222,37 +1308,27 @@ export const adminApi = {
 
 export const authApi = {
   login: (data: LoginRequest): Promise<{ message: string }> =>
-    request("/api/auth/login", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
+    apiClient.POST("/api/auth/login", { body: data }),
 
   activate: (data: ActivateAccountRequest): Promise<ActivateAccountResponse> =>
-    request("/api/auth/activate", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
+    apiClient.POST("/api/auth/activate", { body: data }),
 
   activationStatus: (token: string): Promise<ActivationStatusResponse> =>
-    request(`/api/auth/activate/status?token=${encodeURIComponent(token)}`),
+    apiClient.GET("/api/auth/activate/status", {
+      params: { query: { token } },
+    }),
 
   bindExistingAccount: (data: BindExistingAccountRequest): Promise<BindExistingAccountResponse> =>
-    request("/api/auth/activate/bind-existing", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
+    apiClient.POST("/api/auth/activate/bind-existing", { body: data }),
 
   me: (): Promise<CurrentUser> =>
-    request("/api/auth/me"),
+    apiClient.GET("/api/auth/me"),
 
   logout: (): Promise<{ message: string }> =>
-    request("/api/auth/logout", { method: "POST" }),
+    apiClient.POST("/api/auth/logout"),
 
   changePassword: (data: ChangePasswordRequest): Promise<{ message: string }> =>
-    request("/api/auth/password", {
-      method: "PATCH",
-      body: JSON.stringify(data),
-    }),
+    apiClient.PATCH("/api/auth/password", { body: data }),
 };
 
 // ============================================================================
@@ -1260,5 +1336,5 @@ export const authApi = {
 // ============================================================================
 
 export const platformApi = {
-  health: (): Promise<PlatformHealth> => request("/healthz"),
+  health: (): Promise<PlatformHealth> => apiClient.GET("/healthz"),
 };

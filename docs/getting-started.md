@@ -233,6 +233,21 @@ It backs up:
 - PostgreSQL database dumps
 - `server/projects/` contents such as `MEMORY.md`, `config.yaml`, and runtime registries
 
+The most important runtime project files are:
+
+| File | Role |
+|---------|-----|
+| `IDENTITY.md` | Durable identity and standing instructions for the project agent |
+| `MEMORY.md` | Durable project facts, decisions, and working knowledge |
+| `HEARTBEAT.md` | Keeper's editable scheduled checklist |
+| `SCOUTS_REGISTRY.md` | Runtime-managed Scout registry |
+| `memory/YYYY-MM-DD.md` | Recent durable log entries written by the runtime |
+
+Not all continuity state lives in these files. OpenHive also keeps
+runtime-managed session continuity such as persisted session summaries,
+session scratch memory, and checkpoints. Those are not general-purpose project
+docs and should not be treated as replacements for `MEMORY.md`.
+
 To run a one-off backup manually:
 
 ```bash

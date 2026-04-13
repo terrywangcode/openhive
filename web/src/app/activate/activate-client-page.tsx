@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
 import { ApiError, authApi } from "@/lib/api";
 
 type ActivationMode = "new_account" | "existing_account";
@@ -268,15 +269,11 @@ export default function ActivateClientPage({
             )}
           </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full mt-6 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-medium py-2.5 px-4 rounded-md transition-colors"
-          >
+          <Button type="submit" size="md" disabled={loading} className="mt-6 w-full">
             {loading
               ? (mode === "new_account" ? "Activating..." : "Binding...")
               : (mode === "new_account" ? "Activate Account" : "Bind Existing Account")}
-          </button>
+          </Button>
         </form>
       </div>
     </div>
@@ -302,13 +299,9 @@ function ActivationStateCard({
         <h1 className="text-2xl font-bold text-gray-900">{title}</h1>
         <p className="mt-3 text-sm text-gray-600">{description}</p>
         {secondaryText && <p className="mt-2 text-sm text-gray-500">{secondaryText}</p>}
-        <button
-          type="button"
-          onClick={onClick}
-          className="mt-6 w-full rounded-md bg-blue-600 px-4 py-2.5 font-medium text-white transition-colors hover:bg-blue-700"
-        >
+        <Button type="button" size="md" onClick={onClick} className="mt-6 w-full">
           {ctaLabel}
-        </button>
+        </Button>
       </div>
     </div>
   );

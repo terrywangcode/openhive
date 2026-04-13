@@ -52,7 +52,7 @@ openhive/
 │   │   ├── detectors/            # feedback-detector-sentiment
 │   │   ├── handlers/             # data-query-basic
 │   │   └── pipeline-skills/      # sentiment-classifier, alert-sender-feishu, report-generator-daily
-│   ├── projects/                 # Runtime project data (gitignored except config templates)
+│   ├── projects/                 # Runtime project data such as IDENTITY.md, MEMORY.md, HEARTBEAT.md, registries, and logs
 │   └── tests/                    # Backend tests (pytest + pytest-asyncio)
 ├── web/
 │   └── src/
@@ -103,3 +103,5 @@ openhive/
 - Start in `web/src/app/` if you are changing dashboard pages or flows.
 - Check `packages/shared/` first before changing API contracts.
 - Use `docs/` for operator-facing documentation and `internal-docs/` for deeper design notes.
+- See `docs/ARCHITECTURE.md` for the supported public memory contract before
+  changing runtime project files or related docs.
