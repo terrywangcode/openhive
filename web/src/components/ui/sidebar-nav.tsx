@@ -8,21 +8,16 @@ function flattenSections(sections: DashboardNavSection[]): DashboardNavItem[] {
   return sections.flatMap((section) => section.items);
 }
 
-function getUserInitials(user: CurrentUser | null): string {
-  if (!user?.username) {
-    return "OH";
+function SidebarCount({ count }: { count?: string }) {
+  if (!count) {
+    return null;
   }
 
-  const parts = user.username
-    .split(/[._\-\s]+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-
-  if (parts.length === 0) {
-    return "OH";
-  }
-
-  return parts.slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
+  return (
+    <span className="inline-flex min-w-6 items-center justify-center rounded-full bg-[var(--surface-panel-tint)] px-2 py-0.5 text-[0.72rem] font-medium text-[var(--text-tertiary)]">
+      {count}
+    </span>
+  );
 }
 
 function DesktopNavLink({
@@ -43,33 +38,28 @@ function DesktopNavLink({
       aria-label={item.label}
       title={item.label}
       className={[
-        "group flex items-center gap-3 rounded-2xl border px-3 py-3 text-sm transition",
-        showLabels ? "justify-center px-0 2xl:justify-start 2xl:px-3" : "justify-center px-0",
+        "group flex cursor-pointer items-center rounded-[var(--dashboard-radius-sm)] text-[0.94rem] font-medium transition",
+        showLabels
+          ? "justify-between gap-3 px-3 py-2.5"
+          : "justify-center px-0 py-2.5",
         isActive
-          ? "border-[var(--border-strong)] bg-[var(--accent-soft)] text-[var(--text-primary)] shadow-[var(--dashboard-shadow-soft)]"
-          : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--surface-panel-muted)] hover:text-[var(--text-primary)]",
+          ? "bg-[#ebede8] text-[var(--text-primary)]"
+          : "text-[var(--text-secondary)] hover:bg-[#ebede8] hover:text-[var(--text-primary)]",
       ].join(" ")}
     >
-      <span
-        className={[
-          "flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border transition",
-          isActive
-            ? "border-[var(--border-strong)] bg-[var(--surface-panel)]"
-            : "border-[var(--border-subtle)] bg-[var(--surface-panel)] group-hover:border-[var(--border-strong)]",
-        ].join(" ")}
-      >
-        <Icon className="h-4.5 w-4.5" />
+      <span className="inline-flex min-w-0 items-center gap-3">
+        <Icon className="h-[1.05rem] w-[1.05rem] shrink-0" />
+        {showLabels ? (
+          <span className="hidden truncate xl:inline">{item.label}</span>
+        ) : (
+          <span className="sr-only">{item.label}</span>
+        )}
       </span>
       {showLabels ? (
-        <span className="hidden min-w-0 2xl:block">
-          <span className="block truncate font-medium">{item.label}</span>
-          <span className="mt-0.5 block truncate text-xs text-[var(--text-tertiary)]">
-            {item.description}
-          </span>
+        <span className="hidden xl:inline-flex">
+          <SidebarCount count={item.count} />
         </span>
-      ) : (
-        <span className="sr-only">{item.label}</span>
-      )}
+      ) : null}
     </Link>
   );
 }
@@ -82,14 +72,15 @@ function MobileNavLink({ item, pathname }: { item: DashboardNavItem; pathname: s
     <Link
       href={item.href}
       className={[
-        "inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm font-medium whitespace-nowrap transition",
+        "inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-2 text-sm font-medium whitespace-nowrap transition",
         isActive
           ? "border-[var(--border-strong)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
-          : "border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]",
+          : "border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[#ebede8] hover:text-[var(--text-primary)]",
       ].join(" ")}
     >
       <Icon className="h-4 w-4" />
       <span>{item.label}</span>
+      <SidebarCount count={item.count} />
     </Link>
   );
 }
@@ -109,23 +100,30 @@ export function SidebarNav({
   isCollapsed: boolean;
   onToggleCollapsed: () => void;
 }) {
+  void user;
+
   const mobileItems = flattenSections(sections);
   const showDesktopLabels = !isCollapsed;
-  const desktopWidthClass = isCollapsed ? "2xl:w-24" : "2xl:w-72";
-  const sectionLabelClass = showDesktopLabels ? "hidden px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)] 2xl:block" : "hidden";
+  const desktopWidthClass = isCollapsed ? "xl:w-[5.5rem]" : "xl:w-[14.5rem]";
+  const sectionLabelClass = showDesktopLabels
+    ? "hidden px-3 text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-[var(--text-tertiary)] xl:block"
+    : "hidden";
 
   return (
     <>
-      <div className="border-b border-[var(--border-subtle)] bg-[var(--surface-panel)] md:hidden">
+      <div className="border-b border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--surface-panel)_92%,white_8%)] md:hidden">
         <div className="flex items-center justify-between gap-3 px-4 py-4">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-              OpenHive
-            </p>
-            <p className="text-base font-semibold text-[var(--text-primary)]">Management Console</p>
-          </div>
-          <div className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-medium text-[var(--text-primary)]">
-            {routeLabel}
+          <Link href="/projects" className="flex cursor-pointer items-center gap-3 rounded-[12px] px-1 py-1">
+            <div className="grid h-8 w-8 place-items-center rounded-full bg-[var(--text-primary)] text-[10px] font-bold tracking-[0.08em] text-white">
+              OH
+            </div>
+            <div>
+              <p className="text-[0.82rem] font-semibold leading-[1.1] text-[var(--text-primary)]">OpenHive</p>
+            </div>
+          </Link>
+          <div className="text-right">
+            <p className="text-xs font-medium text-[var(--text-primary)]">OpenHive Platform</p>
+            <p className="text-[0.74rem] text-[var(--text-secondary)]">{routeLabel}</p>
           </div>
         </div>
         <nav aria-label="Mobile dashboard navigation" className="overflow-x-auto px-4 pb-4">
@@ -141,51 +139,61 @@ export function SidebarNav({
         data-testid="sidebar-nav"
         data-sidebar-collapsed={isCollapsed ? "true" : "false"}
         className={[
-          "hidden border-r border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--surface-panel)_90%,white_10%)] md:flex md:min-h-screen md:w-24 md:flex-col md:px-3 md:py-4",
+          "hidden border-r border-[var(--border-subtle)] bg-[#f3f4f0] md:sticky md:top-0 md:flex md:h-screen md:w-[5.5rem] md:self-start md:flex-col md:px-3 md:py-[18px] xl:px-[14px]",
           desktopWidthClass,
         ].join(" ")}
       >
-        <div className={showDesktopLabels ? "flex items-center justify-between gap-3 px-2" : "flex justify-center"}>
-          <div className="flex items-center gap-3 overflow-hidden">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-3xl border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] text-sm font-semibold text-[var(--text-primary)] shadow-[var(--dashboard-shadow-soft)]">
-              {getUserInitials(user)}
+        <div
+          className={showDesktopLabels
+            ? "flex items-start justify-between gap-2"
+            : "flex flex-col items-center justify-center gap-2"}
+        >
+          <Link
+            href="/projects"
+            aria-label="OpenHive"
+            className={[
+              "group flex min-w-0 cursor-pointer items-center gap-3 rounded-[12px] px-2 py-1.5 transition hover:bg-[color:color-mix(in_srgb,var(--accent-soft)_70%,white_30%)]",
+              showDesktopLabels ? "flex-1" : "justify-center",
+            ].join(" ")}
+          >
+            <div className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full bg-[#131816] text-[0.68rem] font-bold tracking-[0.08em] text-white">
+              OH
             </div>
             {showDesktopLabels ? (
-              <div className="hidden min-w-0 2xl:block">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              <div className="hidden min-w-0 xl:block">
+                <p className="truncate text-[0.82rem] font-semibold leading-[1.1] text-[var(--text-primary)]">
                   OpenHive
-                </p>
-                <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                  Platform Console
                 </p>
               </div>
             ) : null}
-          </div>
+          </Link>
 
           <button
             type="button"
             onClick={onToggleCollapsed}
             aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="hidden h-10 w-10 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] shadow-[var(--dashboard-shadow-soft)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] 2xl:inline-flex"
+            className={[
+              "grid h-[34px] w-[34px] shrink-0 cursor-pointer place-items-center rounded-[10px] bg-transparent text-[var(--text-secondary)] transition hover:bg-[#ebede8] hover:text-[var(--text-primary)]",
+              showDesktopLabels ? "hidden xl:grid" : "xl:grid",
+            ].join(" ")}
           >
-            <svg
-              viewBox="0 0 20 20"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              className={"h-4 w-4 transition-transform " + (isCollapsed ? "rotate-180" : "")}
-              aria-hidden="true"
-            >
-              <path d="m12.75 4.5-5.5 5.5 5.5 5.5" />
-            </svg>
+            <span className="grid h-4 w-5 grid-cols-2 gap-[1px] rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface-panel)] p-[1px]">
+              <span className="rounded-[3px] bg-[var(--surface-panel)]" />
+              <span
+                className={[
+                  "rounded-[3px] border-l border-[var(--border-strong)] bg-[var(--surface-panel)] transition-transform",
+                  isCollapsed ? "-translate-x-[1px]" : "",
+                ].join(" ")}
+              />
+            </span>
           </button>
         </div>
 
-        <nav aria-label="Dashboard navigation" className="mt-6 flex-1 space-y-6 overflow-y-auto pb-4">
+        <nav aria-label="Dashboard navigation" className="mt-5 flex-1 space-y-4 overflow-y-auto pb-4">
           {sections.map((section) => (
             <div key={section.id} className="space-y-2">
               <p className={sectionLabelClass}>{section.label}</p>
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 {section.items.map((item) => (
                   <DesktopNavLink
                     key={item.href}
@@ -198,6 +206,7 @@ export function SidebarNav({
             </div>
           ))}
         </nav>
+
       </aside>
     </>
   );

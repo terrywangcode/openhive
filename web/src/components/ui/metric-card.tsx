@@ -27,16 +27,16 @@ export function MetricCard({
   return (
     <div
       className={cx(
-        "rounded-[1.35rem] border border-[var(--border-subtle)] p-5 shadow-[var(--dashboard-shadow-soft)]",
+        "rounded-[1rem] border border-[var(--border-subtle)] p-3.5 shadow-[var(--dashboard-shadow-soft)]",
         TONE_STYLES[tone],
         className,
       )}
     >
-      <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+      <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
         {label}
       </div>
-      <div className={cx("mt-3 text-3xl font-semibold tracking-[-0.03em] text-[var(--text-primary)]", mono && "font-mono text-2xl")}>{value}</div>
-      {helper ? <div className="mt-2 text-sm text-[var(--text-secondary)]">{helper}</div> : null}
+      <div className={cx("mt-2 text-[1.35rem] font-semibold tracking-[-0.03em] text-[var(--text-primary)]", mono && "font-mono text-[1.12rem]")}>{value}</div>
+      {helper ? <div className="mt-1.5 text-[12px] leading-4 text-[var(--text-secondary)]">{helper}</div> : null}
     </div>
   );
 }

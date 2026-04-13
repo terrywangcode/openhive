@@ -1,0 +1,55 @@
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { getDashboardNavSections } from "@/components/navbar";
+import type { CurrentUser } from "@/types/api";
+import { SidebarNav } from "./sidebar-nav";
+
+const pmUser: CurrentUser = {
+  username: "pm-user",
+  role: "pm",
+  projects: ["proj-001"],
+};
+
+describe("SidebarNav", () => {
+  it("renders the prototype-aligned brand block and section labels", () => {
+    render(
+      <SidebarNav
+        sections={getDashboardNavSections(pmUser)}
+        pathname="/projects"
+        user={pmUser}
+        routeLabel="Projects"
+        isCollapsed={false}
+        onToggleCollapsed={vi.fn()}
+      />,
+    );
+
+    const sidebar = screen.getByTestId("sidebar-nav");
+    expect(within(sidebar).getByText("OpenHive")).toBeInTheDocument();
+    expect(within(sidebar).queryByText("v2.1")).not.toBeInTheDocument();
+    expect(within(sidebar).getByText("Operate")).toBeInTheDocument();
+    expect(within(sidebar).getByText("Manage")).toBeInTheDocument();
+    expect(within(sidebar).getByText("1")).toBeInTheDocument();
+    expect(within(sidebar).getByText("Extensions")).toBeInTheDocument();
+    expect(within(sidebar).queryByText("Aligned modules")).not.toBeInTheDocument();
+  });
+
+  it("uses the xl breakpoint for expanded desktop labels and the collapse toggle", () => {
+    render(
+      <SidebarNav
+        sections={getDashboardNavSections(pmUser)}
+        pathname="/projects"
+        user={pmUser}
+        routeLabel="Projects"
+        isCollapsed={false}
+        onToggleCollapsed={vi.fn()}
+      />,
+    );
+
+    const sidebar = screen.getByTestId("sidebar-nav");
+    const label = within(sidebar).getAllByText("Projects").at(-1);
+    expect(label).toBeTruthy();
+    expect(label).toHaveClass("xl:inline");
+    expect(label).not.toHaveClass("2xl:inline");
+    expect(within(sidebar).getByRole("button", { name: "Collapse sidebar" })).toHaveClass("xl:grid");
+  });
+});

@@ -67,15 +67,16 @@ export default function PromptTestsPage() {
   return (
     <ProjectWorkspaceShell
       project={project}
+      projectId={projectId}
       title={project.project_name}
-      subtitle="Review shadow prompts, sample deltas, and approval decisions from one shared prompt workspace."
+      subtitle="Review prompt variants, output deltas, and publish decisions from one project view."
     >
       <Surface className="space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-3xl">
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Prompt review workspace</h2>
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Prompt review</h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Compare production and candidate prompts, inspect sample-level output deltas, and record a clear approval decision without leaving the project workspace.
+              Compare current and proposed prompts, inspect output deltas, and record a clear publish decision without leaving the project.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -87,8 +88,8 @@ export default function PromptTestsPage() {
 
         {!tests || tests.length === 0 ? (
           <EmptyState
-            title="Review queue is empty"
-            description="Add a shadow prompt to a pipeline step. The next run will create a side-by-side review item here so PMs can approve or reject with evidence."
+            title="No prompt review items"
+            description="Add a prompt variant to a step. The next run will create a side-by-side review item here."
           />
         ) : (
           <PromptReviewPanel

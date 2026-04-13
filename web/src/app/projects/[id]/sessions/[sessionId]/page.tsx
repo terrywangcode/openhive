@@ -1,11 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConversationTranscript } from "@/components/conversation-transcript";
 import { RunDetailPanel } from "@/components/run-detail";
+import { ActionLink } from "@/components/ui/action-link";
+import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/ui/page-header";
+import { Surface } from "@/components/ui/surface";
 import { projectsApi } from "@/lib/api";
 
 export default function SessionDetailPage() {
@@ -69,7 +72,7 @@ export default function SessionDetailPage() {
   if (isPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-gray-500">Loading session…</div>
+        <div className="text-[var(--text-secondary)]">Loading session...</div>
       </div>
     );
   }
@@ -77,46 +80,50 @@ export default function SessionDetailPage() {
   if (error || !session) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-red-600">Failed to load session.</div>
+        <div className="text-[var(--danger-primary)]">Failed to load session.</div>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:px-8">
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
       <div className="space-y-6">
-        <div>
-          <Link
-            href={`/projects/${projectId}/sessions`}
-            className="mb-2 inline-block text-sm text-gray-500 hover:text-gray-700"
-          >
-            ← Sessions
-          </Link>
-          <h1 className="text-2xl font-bold text-gray-900">Session Transcript</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            {session.agent_role} conversation for {session.agent_id}.
+        <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle">
+          Back to Sessions
+        </ActionLink>
+
+        <PageHeader
+          kicker="Project Workspace"
+          title="Session Transcript"
+          subtitle={`${session.agent_role} conversation for ${session.agent_id}.`}
+        />
+
+        <Surface tone="tint" padding="compact" className="shadow-none">
+          <p className="text-sm text-[var(--text-secondary)]">
+            Review the full session record, then continue the Keeper conversation here when the
+            session supports it.
           </p>
-        </div>
+        </Surface>
 
         <ConversationTranscript messages={session.messages} projectId={projectId} />
 
-        {session.agent_role === "keeper" && (
-          <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+        {session.agent_role === "keeper" ? (
+          <Surface className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold text-gray-900">
-                  {isWebDirectSession ? "Continue this session" : "Fork into a web session"}
+                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                  {isWebDirectSession ? "Continue this session" : "Start a local session"}
                 </h2>
-                <p className="mt-1 text-sm text-gray-500">
+                <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
                   {isWebDirectSession
-                    ? "Send another message to Keeper and keep the transcript in this session."
-                    : "This transcript came from Feishu. Sending here will start a parallel dashboard-native Keeper chat."}
+                    ? "Send another message to Keeper and keep the conversation in this session."
+                    : "This session came from a connected channel. Sending here will start a parallel local Keeper session."}
                 </p>
               </div>
             </div>
 
             <form
-              className="mt-4 space-y-3"
+              className="space-y-3"
               onSubmit={(event) => {
                 event.preventDefault();
                 const contentText = draft.trim();
@@ -124,38 +131,37 @@ export default function SessionDetailPage() {
                 sendMessage.mutate(contentText);
               }}
             >
-              <textarea
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                rows={4}
-                placeholder="Ask Keeper a follow-up question…"
-                className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none ring-0 focus:border-gray-500"
-              />
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">Message</span>
+                <textarea
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  rows={4}
+                  placeholder="Ask Keeper for the next step or clarification..."
+                  className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)] focus:outline-none"
+                />
+              </label>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-sm text-red-600">
+                <div className="text-sm text-[var(--danger-primary)]">
                   {sendMessage.error instanceof Error ? sendMessage.error.message : ""}
                 </div>
-                <button
-                  type="submit"
-                  disabled={sendMessage.isPending || draft.trim().length === 0}
-                  className="rounded-xl bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-300"
-                >
+                <Button type="submit" disabled={sendMessage.isPending || draft.trim().length === 0}>
                   {sendMessage.isPending
-                    ? "Sending…"
+                    ? "Sending..."
                     : isWebDirectSession
                       ? "Send"
-                      : "Start web chat"}
-                </button>
+                      : "Start local session"}
+                </Button>
               </div>
             </form>
-          </section>
-        )}
+          </Surface>
+        ) : null}
       </div>
 
       <aside className="space-y-4">
-        <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Session</div>
-          <dl className="mt-4 space-y-3 text-sm">
+        <Surface className="space-y-4">
+          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Session</div>
+          <dl className="grid gap-3 text-sm">
             <InfoRow label="Agent" value={session.agent_id} mono />
             <InfoRow label="Role" value={session.agent_role} />
             <InfoRow label="Source" value={session.source} />
@@ -167,7 +173,7 @@ export default function SessionDetailPage() {
             <InfoRow label="Last trace" value={session.last_trace_id ?? "-"} mono />
             <InfoRow label="Runs" value={String(runIds.length)} />
           </dl>
-        </section>
+        </Surface>
 
         <RunDetailPanel
           run={run ?? null}
@@ -182,9 +188,9 @@ export default function SessionDetailPage() {
 
 function InfoRow({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div>
-      <dt className="text-xs uppercase tracking-wide text-gray-500">{label}</dt>
-      <dd className={`mt-1 break-all text-gray-900 ${mono ? "font-mono text-xs" : ""}`}>{value}</dd>
+    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
+      <dt className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">{label}</dt>
+      <dd className={`mt-2 break-all text-[var(--text-primary)] ${mono ? "font-mono text-xs" : "text-sm"}`}>{value}</dd>
     </div>
   );
 }

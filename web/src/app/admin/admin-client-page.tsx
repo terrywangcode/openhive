@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RunDetailPanel } from "@/components/run-detail";
+import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
@@ -18,6 +19,7 @@ import { TableToolbar } from "@/components/ui/table-toolbar";
 import { Tabs, type TabOption } from "@/components/ui/tabs";
 import { TextField } from "@/components/ui/text-field";
 import { Tooltip } from "@/components/ui/tooltip";
+import { IconButton } from "@/components/ui/icon-button";
 import { buildOverrideOptions, buildProfileOptions, summarizeProfile } from "@/lib/ai-settings";
 import { adminApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -45,7 +47,19 @@ const ACTIVATION_MODE_TABS: readonly TabOption<ActivationMode>[] = [
 export default function AdminPage() {
   const { user, isLoading } = useAuth();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const e2eMocks = useE2eMocks();
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const usersQuery = useQuery({
+    queryKey: ["admin", "users"],
+    queryFn: () => adminApi.listUsers(),
+    enabled: !e2eMocks,
+  });
+  const inviteCodesQuery = useQuery({
+    queryKey: ["admin", "invite-codes"],
+    queryFn: () => adminApi.listInviteCodes(),
+    enabled: !e2eMocks,
+  });
 
   const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
   const effectiveLoading = e2eMocks ? false : isLoading;
@@ -64,25 +78,71 @@ export default function AdminPage() {
     );
   }
 
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      await queryClient.invalidateQueries({ queryKey: ["admin"] });
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  const overviewUsers = e2eMocks ? e2eMocks.mockAdminUsers : (usersQuery.data ?? []);
+  const overviewInviteCodes = e2eMocks ? e2eMocks.mockInviteCodes : (inviteCodesQuery.data ?? []);
+  const pendingActivationCount = overviewUsers.filter((account) => account.status === "pending_activation").length;
+  const activeInviteCodeCount = overviewInviteCodes.filter((code) => code.status === "active").length;
+
   return (
     <div data-testid="admin-page-container" className="space-y-6">
       <PageHeader
-        kicker="Platform control"
+        kicker="Admin"
         title="Admin"
-        subtitle="Manage Queen monitoring, authorized users, and GatewayBot admission from one normalized dashboard surface."
-        actions={<Chip tone="accent">Admin only</Chip>}
+        subtitle="Queen Monitor, Authorized Users, Invite Codes, pending activation, and Feishu binding overrides."
+        actions={(
+          <>
+            <ActionLink href="/audit?scope=platform" variant="subtle" className="px-3">
+              Platform audit
+            </ActionLink>
+            <Button size="sm" onClick={() => void handleRefresh()} disabled={isRefreshing}>
+              {isRefreshing ? "Refreshing..." : "Refresh"}
+            </Button>
+          </>
+        )}
       />
 
-      <Surface tone="tint" padding="compact" className="flex flex-wrap items-center gap-3 sm:gap-4">
-        <Chip tone="neutral">Operator: {effectiveUser.username}</Chip>
-        <Chip tone="neutral">Role: {effectiveUser.role}</Chip>
-        <Chip tone="neutral">GatewayBot admission and account activation stay centralized here.</Chip>
+      <Surface tone="tint" className="space-y-5">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            Admin overview
+          </p>
+          <h2 className="mt-1 text-base font-semibold text-[var(--text-primary)]">Platform controls</h2>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Queen monitoring, admission controls, and user activation stay together in one compact admin surface.
+          </p>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          <AdminStatCard
+            label="Authorized users"
+            value={`${overviewUsers.length} account(s)`}
+            tone="neutral"
+          />
+          <AdminStatCard
+            label="Pending activation"
+            value={`${pendingActivationCount} user(s)`}
+            tone={pendingActivationCount > 0 ? "warning" : "success"}
+          />
+          <AdminStatCard
+            label="Active invite codes"
+            value={`${activeInviteCodeCount} code(s)`}
+            tone={activeInviteCodeCount > 0 ? "info" : "neutral"}
+          />
+        </div>
       </Surface>
 
       <QueenMonitorSection />
-      <PlatformAiSettingsSection />
-      <UsersSection />
       <InviteCodesSection />
+      <UsersSection />
+      <PlatformAiSettingsSection />
     </div>
   );
 }
@@ -91,7 +151,6 @@ function QueenMonitorSection() {
   const searchParams = useSearchParams();
   const e2eMocks = useE2eMocks();
   const queenRunParam = searchParams.get("queenRun");
-  const [manualShowRuns, setManualShowRuns] = useState(false);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
 
   const statusQuery = useQuery({
@@ -107,8 +166,7 @@ function QueenMonitorSection() {
 
   const status = e2eMocks ? e2eMocks.mockQueenStatus : statusQuery.data;
   const runs = e2eMocks ? e2eMocks.mockQueenRuns : (runsQuery.data ?? EMPTY_RUNS);
-  const showRuns = manualShowRuns || !!queenRunParam;
-  const resolvedSelectedRunId = selectedRunId ?? queenRunParam ?? (showRuns ? runs[0]?.run_id ?? null : null);
+  const resolvedSelectedRunId = selectedRunId ?? queenRunParam;
 
   const runDetailQuery = useQuery({
     queryKey: ["admin", "queen", "run-detail", resolvedSelectedRunId],
@@ -120,77 +178,72 @@ function QueenMonitorSection() {
     ? (resolvedSelectedRunId ? e2eMocks.mockQueenRunDetail : null)
     : (runDetailQuery.data ?? null);
 
-  const timeline = buildHeartbeatTimeline(runs);
-  const failedRuns = runs.filter((run) => run.status === "failed").length;
-  const nonCompletedRuns = runs.filter((run) => run.status !== "completed").length;
   const recentWindowSize = Math.min(12, runs.length || 12);
   const failedOfLastTwelve = status?.failed_runs_last_12 ?? 0;
   const consecutiveHealthyRuns = status?.consecutive_healthy_runs ?? 0;
-  const lastNonHealthyAt = status?.last_non_healthy_at ?? null;
-  const lastFailedAt = status?.last_failed_at ?? null;
-  const lastDelayedByMinutes = status?.last_delayed_by_minutes ?? null;
   const missedRunsLast24h = status?.missed_runs_last_24h ?? 0;
 
   const runColumns = useMemo<DataTableColumn<AgentRunListItem>[]>(() => [
     {
       key: "started",
       header: "Started",
-      width: "w-[24%] min-w-[11rem]",
+      width: "w-[24%] min-w-[9.5rem]",
       renderCell: (run) => <DataCellText primary={formatTimestamp(run.started_at)} secondary={run.run_id} secondaryMono />,
     },
     {
       key: "status",
       header: "Status",
-      width: "w-[16%] min-w-[8rem]",
+      width: "w-[14%] min-w-[7rem]",
       renderCell: (run) => <StatusBadge label={run.status} tone={runStatusTone(run.status)} />,
     },
     {
       key: "duration",
       header: "Duration",
-      width: "w-[14%] min-w-[7rem]",
+      width: "w-[12%] min-w-[6rem]",
       renderCell: (run) => <DataCellText primary={formatDuration(run.duration_ms)} />,
     },
     {
       key: "usage",
       header: "Usage",
-      width: "w-[20%] min-w-[10rem]",
+      width: "w-[18%] min-w-[8rem]",
       renderCell: (run) => <DataCellText primary={`${run.llm_calls} LLM`} secondary={`${run.tool_calls} tool`} />,
     },
     {
       key: "trace",
       header: "Trace",
-      width: "w-[26%] min-w-[12rem]",
-      renderCell: (run) => <DataCellText primary={run.trace_id ?? "--"} primaryMono primaryTruncate />,
+      width: "w-[32%] min-w-[9rem]",
+      renderCell: (run) => (
+        <p className="break-all font-mono text-xs leading-5 text-[var(--text-primary)]">
+          {run.trace_id ?? "--"}
+        </p>
+      ),
     },
   ], []);
 
   return (
     <section className="space-y-6">
-      <Surface className="space-y-6">
-        <TableToolbar
-          leading={(
-            <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Queen Monitor</h2>
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                This panel answers whether Queen is still running her hourly platform heartbeat and whether the latest sweep detected or acted on any anomalies.
-              </p>
-            </div>
-          )}
-          trailing={(
-            <>
-              {status ? <QueenStatusBadge status={status.current_status} /> : null}
-              <Button variant="secondary" onClick={() => setManualShowRuns((current) => !current)}>
-                {showRuns ? "Hide recent runs" : "Show recent runs"}
-              </Button>
-              <a
-                href="/audit?scope=platform&agent=queen%3A__platform__"
-                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-              >
-                <span>Open platform audit</span>
-              </a>
-            </>
-          )}
-        />
+      <Surface tone="tint" padding="compact" className="space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              Platform monitor
+            </p>
+            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Queen Monitor</h2>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              Admins verify Queen heartbeat health, recent runs, and linked platform audit events from this page.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {status ? <QueenStatusBadge status={status.current_status} /> : null}
+            <ActionLink
+              href="/audit?scope=platform&agent=queen%3A__platform__"
+              variant="subtle"
+              className="px-3"
+            >
+              Open platform audit
+            </ActionLink>
+          </div>
+        </div>
 
         {!status ? (
           statusQuery.isPending ? (
@@ -204,127 +257,110 @@ function QueenMonitorSection() {
           )
         ) : (
           <>
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-              <MetricCard label="Last heartbeat" value={formatTimestamp(status.last_heartbeat_at)} helper="Latest observed Queen heartbeat." />
-              <MetricCard label="Next scheduled run" value={formatTimestamp(status.next_scheduled_run_at)} helper="Planned scheduler invocation." />
-              <MetricCard label="Last duration" value={formatDuration(status.last_duration_ms)} helper="Elapsed time for the latest run." />
-              <MetricCard label="Latest trace" value={status.latest_trace_id ?? "--"} helper="Most recent Queen trace id." mono />
-              <MetricCard label="Active agents loaded" value={String(status.active_agent_count)} helper="Agents currently resident in the pool." />
-              <MetricCard label="Silent agents now" value={String(status.silent_agent_count)} helper="Agents currently flagged as silent." tone={status.silent_agent_count > 0 ? "warning" : "default"} />
-              <MetricCard label="Silent Keepers now" value={String(status.silent_keeper_count)} helper="Keepers currently flagged as silent." tone={status.silent_keeper_count > 0 ? "warning" : "default"} />
-              <MetricCard label="Restart actions this window" value={String(status.restart_actions_in_latest_window)} helper="Remediations performed in the latest sweep." tone={status.restart_actions_in_latest_window > 0 ? "accent" : "default"} />
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <MetricCard
+                label="Last heartbeat"
+                value={formatTimestamp(status.last_heartbeat_at)}
+                helper="Latest observed heartbeat"
+              />
+              <MetricCard
+                label="Next scheduled run"
+                value={formatTimestamp(status.next_scheduled_run_at)}
+                helper={status.current_status === "delayed" ? "Monitor is delayed" : "Scheduler is on time"}
+                tone={status.current_status === "delayed" ? "warning" : "default"}
+              />
+              <MetricCard
+                label="Latest anomaly window"
+                value={`${status.anomalies_in_latest_window} event(s)`}
+                helper={`${failedOfLastTwelve} of ${recentWindowSize} recent runs failed`}
+                tone={status.anomalies_in_latest_window > 0 || failedOfLastTwelve > 0 ? "warning" : "default"}
+              />
+              <MetricCard
+                label="Latest trace"
+                value={status.latest_trace_id ?? "--"}
+                helper={`Last duration ${formatDuration(status.last_duration_ms)}`}
+                mono
+              />
             </div>
 
-            <Surface tone="muted" className="space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-semibold text-[var(--text-primary)]">Heartbeat SLA</h3>
-                  <p className="mt-1 text-sm text-[var(--text-secondary)]">{describeQueenSla(status)}</p>
-                </div>
-                <Chip tone="neutral">Pool residency: {status.loaded_in_pool ? "loaded" : "not loaded"}</Chip>
-              </div>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+              <AdminStatCard
+                label="Pool residency"
+                value={status.loaded_in_pool ? "loaded" : "not loaded"}
+                tone={status.loaded_in_pool ? "success" : "warning"}
+              />
+              <AdminStatCard
+                label="Last success"
+                value={formatRelativeMinutes(status.last_success_at)}
+                tone="success"
+              />
+              <AdminStatCard
+                label="Consecutive healthy"
+                value={`${consecutiveHealthyRuns} run(s)`}
+                tone={consecutiveHealthyRuns >= 3 ? "success" : "warning"}
+              />
+              <AdminStatCard
+                label="Silent Keepers"
+                value={`${status.silent_keeper_count}`}
+                tone={status.silent_keeper_count > 0 ? "warning" : "success"}
+              />
+              <AdminStatCard
+                label="Missed runs in 24h"
+                value={`${missedRunsLast24h}`}
+                tone={missedRunsLast24h > 0 ? "warning" : "success"}
+              />
+            </div>
 
-              <div className="grid gap-3 md:grid-cols-3">
-                <AdminStatCard label="Last success" value={formatRelativeMinutes(status.last_success_at)} tone="success" />
-                <AdminStatCard label="Latest anomaly window" value={`${status.anomalies_in_latest_window} event(s)`} tone={status.anomalies_in_latest_window > 0 ? "warning" : "neutral"} />
-                <AdminStatCard label="Next run" value={formatRelativeMinutes(status.next_scheduled_run_at)} tone={status.current_status === "delayed" ? "danger" : "info"} />
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Chip tone="neutral">{describeQueenSla(status)}</Chip>
+              <Chip tone="neutral">{runs.length} recent run{runs.length === 1 ? "" : "s"}</Chip>
+            </div>
 
-              <div className="grid gap-3 md:grid-cols-3">
-                <AdminStatCard label="Failed of last 12" value={`${failedOfLastTwelve} / ${recentWindowSize}`} tone={failedOfLastTwelve > 0 ? "danger" : "neutral"} />
-                <AdminStatCard label="Consecutive healthy" value={`${consecutiveHealthyRuns} run(s)`} tone={consecutiveHealthyRuns >= 3 ? "success" : "warning"} />
-                <AdminStatCard label="Last non-healthy" value={lastNonHealthyAt ? formatRelativeMinutes(lastNonHealthyAt) : "none"} tone={lastNonHealthyAt ? "warning" : "success"} />
-              </div>
-
-              <div className="grid gap-3 md:grid-cols-2">
-                <AdminStatCard label="Last delayed by" value={lastDelayedByMinutes != null ? `${lastDelayedByMinutes} minute(s)` : "not delayed"} tone={lastDelayedByMinutes && lastDelayedByMinutes > 0 ? "danger" : "success"} />
-                <AdminStatCard label="Last failed at" value={lastFailedAt ? formatRelativeMinutes(lastFailedAt) : "none"} tone={lastFailedAt ? "danger" : "success"} />
-              </div>
-
-              <div className="grid gap-3">
-                <AdminStatCard label="Missed runs in 24h" value={`${missedRunsLast24h}`} tone={missedRunsLast24h > 0 ? "warning" : "success"} />
-              </div>
-
-              {status.latest_error_message ? (
-                <Notice tone="danger">{status.latest_error_message}</Notice>
-              ) : null}
-            </Surface>
-
-            <Surface tone="muted" className="space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-semibold text-[var(--text-primary)]">Recent heartbeat outcomes</h3>
-                  <p className="mt-1 text-sm text-[var(--text-secondary)]">A compact view of the latest scheduled Queen runs.</p>
-                </div>
-                <Chip tone="neutral">{runs.length > 0 ? `${runs.length} recorded run(s)` : "No recent runs"}</Chip>
-              </div>
-
-              {runs.length > 0 ? (
-                <>
-                  <div className="grid grid-cols-6 gap-2 md:grid-cols-12 xl:grid-cols-24">
-                    {timeline.map((slot) => (
-                      <div key={slot.key} className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2 py-2">
-                        <div className={`h-1.5 rounded-full ${heartbeatTone(slot.status)}`} />
-                        <div className="mt-2 text-[11px] font-semibold text-[var(--text-primary)]">{slot.label}</div>
-                        <div className="mt-1 text-[10px] text-[var(--text-secondary)]">
-                          {slot.status === "missing" ? "no run" : slot.status}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--text-secondary)]">
-                    <span className="font-medium text-[var(--text-primary)]">24h heartbeat view</span>
-                    <span>failed: <strong className="text-rose-700">{failedRuns}</strong></span>
-                    <span>non-completed: <strong className="text-amber-700">{nonCompletedRuns}</strong></span>
-                    <span>completed: <strong className="text-emerald-700">{runs.length - nonCompletedRuns}</strong></span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {runs.map((run) => (
-                      <div key={run.run_id} className="min-w-[112px] rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2">
-                        <div className={`h-1.5 rounded-full ${heartbeatTone(run.status)}`} />
-                        <div className="mt-2 text-xs font-semibold text-[var(--text-primary)]">
-                          {new Date(run.started_at).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </div>
-                        <div className={`mt-1 text-[11px] ${heartbeatTextTone(run.status)}`}>{run.status}</div>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <EmptyState title="No heartbeat outcomes recorded yet" description="Recent Queen run outcomes will appear here as the scheduler records them." />
-              )}
-            </Surface>
+            {status.latest_error_message ? <Notice tone="danger">{status.latest_error_message}</Notice> : null}
           </>
         )}
       </Surface>
 
-      {showRuns ? (
-        <Surface className="space-y-5">
+      <Surface padding="compact" className="space-y-4">
+        <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="text-lg font-semibold text-[var(--text-primary)]">Recent Queen heartbeat runs</h3>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              Recent heartbeat runs
+            </p>
+            <h3 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Queen runs</h3>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">Select a run to open the shared detail panel.</p>
           </div>
-          {runsQuery.isPending && !e2eMocks ? (
-            <div className="py-8 text-sm text-[var(--text-secondary)]">Loading recent Queen runs...</div>
-          ) : runs.length === 0 ? (
-            <EmptyState title="No Queen runs recorded yet" description="Queen run history will appear here once the monitor completes its first heartbeat." />
-          ) : (
-            <DataTable
-              ariaLabel="Recent Queen heartbeat runs"
-              columns={runColumns}
-              rows={runs}
-              getRowKey={(run) => run.run_id}
-              onRowClick={(run) => setSelectedRunId(run.run_id)}
-              isRowActive={(run) => run.run_id === resolvedSelectedRunId}
-            />
-          )}
-        </Surface>
-      ) : null}
+          <Chip tone="neutral">{runs.length} recent run{runs.length === 1 ? "" : "s"}</Chip>
+        </div>
+        {runsQuery.isPending && !e2eMocks ? (
+          <div className="py-8 text-sm text-[var(--text-secondary)]">Loading recent Queen runs...</div>
+        ) : runs.length === 0 ? (
+          <EmptyState title="No Queen runs recorded yet" description="Queen run history will appear here once the monitor completes its first heartbeat." />
+        ) : (
+          <>
+            <div className="md:hidden">
+              <QueenRunsMobileList
+                runs={runs}
+                activeRunId={resolvedSelectedRunId}
+                onSelectRun={setSelectedRunId}
+              />
+            </div>
+            <div className="hidden md:block">
+              <DataTable
+                ariaLabel="Recent Queen heartbeat runs"
+                columns={runColumns}
+                rows={runs}
+                getRowKey={(run) => run.run_id}
+                onRowClick={(run) => setSelectedRunId(run.run_id)}
+                isRowActive={(run) => run.run_id === resolvedSelectedRunId}
+                density="compact"
+              />
+            </div>
+          </>
+        )}
+      </Surface>
 
-      {showRuns && resolvedSelectedRunId ? (
+      {resolvedSelectedRunId ? (
         <RunDetailPanel
           run={selectedRun}
           selectedRunId={resolvedSelectedRunId}
@@ -339,6 +375,7 @@ function QueenMonitorSection() {
 function PlatformAiSettingsSection() {
   const e2eMocks = useE2eMocks();
   const queryClient = useQueryClient();
+  const [isExpanded, setIsExpanded] = useState(false);
   const [draft, setDraft] = useState<PlatformAISettings_Output | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
@@ -370,6 +407,7 @@ function PlatformAiSettingsSection() {
   const profileOptions = buildProfileOptions(profileMap);
   const roleOverrideOptions = buildOverrideOptions(profileMap, "Use platform default");
   const modelOptions = buildModelOptions(models);
+  const shouldShowDetails = isExpanded || saveNotice != null || saveMutation.error instanceof ApiError;
 
   const updateRoleDefault = (role: keyof NonNullable<PlatformAISettings_Output["role_defaults"]>, value: string) => {
     setDraft((current) => {
@@ -420,7 +458,7 @@ function PlatformAiSettingsSection() {
 
   return (
     <section className="space-y-6">
-      <Surface className="space-y-6">
+      <Surface padding="compact" className="space-y-5">
         <TableToolbar
           leading={(
             <div>
@@ -436,10 +474,10 @@ function PlatformAiSettingsSection() {
               <Chip tone="neutral">Models approved: {models.length}</Chip>
               <Button
                 variant="secondary"
-                onClick={handleSave}
-                disabled={!form || saveMutation.isPending}
+                size="sm"
+                onClick={() => setIsExpanded((current) => !current)}
               >
-                {saveMutation.isPending ? "Saving..." : "Save AI Settings"}
+                {shouldShowDetails ? "Hide details" : "Manage AI settings"}
               </Button>
             </div>
           )}
@@ -457,11 +495,47 @@ function PlatformAiSettingsSection() {
           )
         ) : (
           <>
+            <div className="grid gap-3 md:grid-cols-3">
+              <AdminStatCard
+                label="Default profile"
+                value={form.default_profile}
+                tone="info"
+              />
+              <AdminStatCard
+                label="Catalog profiles"
+                value={`${Object.keys(profileMap).length}`}
+                tone="neutral"
+              />
+              <AdminStatCard
+                label="Approved models"
+                value={`${models.length}`}
+                tone="neutral"
+              />
+            </div>
+
+            {!shouldShowDetails ? (
+              <Surface tone="muted" padding="compact" className="space-y-3">
+                <p className="text-sm text-[var(--text-secondary)]">
+                  Platform defaults are quiet by default so the Admin page keeps the same compact operational rhythm as the prototype. Expand this section when you need to edit inherited profiles, approved models, or runtime envelopes.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Chip tone="accent">Default profile: {form.default_profile}</Chip>
+                  {Object.entries(profileMap).slice(0, 3).map(([profileName, profile]) => (
+                    <Chip key={profileName} tone="neutral">
+                      {profileName}: {profile.model}
+                    </Chip>
+                  ))}
+                </div>
+              </Surface>
+            ) : null}
+
+            {shouldShowDetails ? (
+              <>
             {saveNotice ? <Notice tone="success">{saveNotice}</Notice> : null}
             {saveMutation.error instanceof ApiError ? <Notice tone="danger">{saveMutation.error.message}</Notice> : null}
 
             <div className="grid gap-4 md:grid-cols-[1.2fr_0.8fr]">
-              <Surface tone="muted" className="space-y-4">
+              <Surface tone="muted" padding="compact" className="space-y-4">
                 <h3 className="text-base font-semibold text-[var(--text-primary)]">Inheritance defaults</h3>
                 <div className="grid gap-4 md:grid-cols-2">
                   <SelectField
@@ -500,7 +574,7 @@ function PlatformAiSettingsSection() {
                 </div>
               </Surface>
 
-              <Surface tone="muted" className="space-y-4">
+              <Surface tone="muted" padding="compact" className="space-y-4">
                 <h3 className="text-base font-semibold text-[var(--text-primary)]">Catalog status</h3>
                 <div className="space-y-3">
                   {Object.entries(profileMap).map(([profileName, profile]) => (
@@ -520,11 +594,23 @@ function PlatformAiSettingsSection() {
               </Surface>
             </div>
 
-            <Surface tone="muted" className="space-y-4">
-              <h3 className="text-base font-semibold text-[var(--text-primary)]">Profile bindings</h3>
-              <p className="text-sm text-[var(--text-secondary)]">
-                Each named profile maps to one approved model and its runtime envelope. PMs reference these names instead of raw model ids.
-              </p>
+            <Surface tone="muted" padding="compact" className="space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-[var(--text-primary)]">Profile bindings</h3>
+                  <p className="text-sm text-[var(--text-secondary)]">
+                    Each named profile maps to one approved model and its runtime envelope. PMs reference these names instead of raw model ids.
+                  </p>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleSave}
+                  disabled={!form || saveMutation.isPending}
+                >
+                  {saveMutation.isPending ? "Saving..." : "Save AI Settings"}
+                </Button>
+              </div>
               <div className="grid gap-4 xl:grid-cols-3">
                 {Object.entries(profileMap).map(([profileName, profile]) => (
                   <div key={profileName} className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
@@ -562,6 +648,8 @@ function PlatformAiSettingsSection() {
                 ))}
               </div>
             </Surface>
+              </>
+            ) : null}
           </>
         )}
       </Surface>
@@ -572,6 +660,7 @@ function PlatformAiSettingsSection() {
 function UsersSection() {
   const queryClient = useQueryClient();
   const e2eMocks = useE2eMocks();
+  const [showCreateUserForm, setShowCreateUserForm] = useState(false);
   const [formData, setFormData] = useState<AddUserRequest & { activation_mode: ActivationMode }>({
     username: "",
     password: "",
@@ -597,21 +686,7 @@ function UsersSection() {
   const users = e2eMocks ? e2eMocks.mockAdminUsers : (usersQuery.data ?? []);
   const isPending = e2eMocks ? false : usersQuery.isPending;
   const error = e2eMocks ? null : usersQuery.error;
-  const visibleActivationNotice = activationNotice ?? (
-    e2eMocks
-      ? (() => {
-          const pendingUser = users.find((user) => user.status === "pending_activation");
-          if (!pendingUser) {
-            return null;
-          }
-          return {
-            user: pendingUser,
-            activation_url: "http://127.0.0.1:3000/activate?token=mock-admin-activation",
-            context: "reissued" as const,
-          };
-        })()
-      : null
-  );
+  const visibleActivationNotice = activationNotice;
 
   const addUser = useMutation({
     mutationFn: (data: AddUserRequest) => adminApi.addUser(data),
@@ -622,6 +697,7 @@ function UsersSection() {
         activation_url: result.activation_url ?? null,
         context: "created",
       });
+      setShowCreateUserForm(true);
       setFormData({
         username: "",
         password: "",
@@ -649,6 +725,7 @@ function UsersSection() {
         activation_url: result.activation_url ?? null,
         context: "reissued",
       });
+      setShowCreateUserForm(true);
       setCopiedActivationUsername(null);
       setActivationCopyError(false);
       setFormError(null);
@@ -662,25 +739,25 @@ function UsersSection() {
     {
       key: "username",
       header: "Username",
-      width: "w-[16%] min-w-[8rem]",
+      width: "w-[14%] min-w-[7rem]",
       renderCell: (user) => <DataCellText primary={user.username} primaryMono />,
     },
     {
       key: "role",
       header: "Role",
-      width: "w-[12%] min-w-[7rem]",
+      width: "w-[10%] min-w-[6rem]",
       renderCell: (user) => <RoleBadge role={user.role} />,
     },
     {
       key: "status",
       header: "Status",
-      width: "w-[16%] min-w-[8rem]",
+      width: "w-[14%] min-w-[7rem]",
       renderCell: (user) => <UserStatusBadge status={user.status ?? "active"} />,
     },
     {
       key: "activation",
       header: "Activation",
-      width: "w-[18%] min-w-[11rem]",
+      width: "w-[16%] min-w-[9rem]",
       renderCell: (user) => user.status === "pending_activation" && user.activation_expires_at
         ? <DataCellText primary="Expires" secondary={formatTimestamp(user.activation_expires_at)} secondaryMono />
         : <DataCellText primary="--" />,
@@ -688,30 +765,30 @@ function UsersSection() {
     {
       key: "identity",
       header: "Feishu / Invited by",
-      width: "w-[18%] min-w-[12rem]",
+      width: "w-[18%] min-w-[9rem]",
       renderCell: (user) => (
-        <DataCellText
-          primary={user.feishu_user_id ?? "--"}
-          secondary={user.invited_by ?? "--"}
-          primaryMono
-          secondaryMono
-          primaryTruncate
-          secondaryTruncate
-        />
+        <div className="min-w-0">
+          <p className="break-all font-mono text-xs leading-5 text-[var(--text-primary)]">
+            {user.feishu_user_id ?? "--"}
+          </p>
+          <p className="mt-1 break-all font-mono text-[11px] leading-5 text-[var(--text-secondary)]">
+            {user.invited_by ?? "--"}
+          </p>
+        </div>
       ),
     },
     {
       key: "added",
       header: "Added",
-      width: "w-[10%] min-w-[7rem]",
+      width: "w-[10%] min-w-[6.5rem]",
       renderCell: (user) => <DataCellText primary={formatDateOnly(user.created_at)} />,
     },
     {
       key: "actions",
       header: "Actions",
-      width: "w-[10%] min-w-[14rem]",
+      width: "w-[18%] min-w-[10.5rem]",
       renderCell: (user) => (
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex max-w-[11rem] flex-wrap items-center justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={() => setBindingTarget(user)}>
             {user.feishu_user_id ? "Edit Feishu ID" : "Bind Feishu ID"}
           </Button>
@@ -772,63 +849,82 @@ function UsersSection() {
         <TableToolbar
           leading={(
             <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Authorized Users</h2>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                Authorized Users
+              </p>
+              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Activation and Feishu binding</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
                 New PM users should usually start as pending activation so they finish account setup in the Dashboard with the same flow used after GatewayBot invite admission.
               </p>
             </div>
           )}
-          trailing={users.length > 0 ? <Chip tone="neutral">{users.length} user{users.length === 1 ? "" : "s"}</Chip> : undefined}
-        />
-
-        <Surface tone="tint" className="space-y-5">
-          <div>
-            <h3 className="text-base font-semibold text-[var(--text-primary)]">Create authorized user</h3>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Keep first-time setup aligned with Dashboard activation unless you intentionally need an immediate password.
-            </p>
-          </div>
-
-          <Tabs
-            value={formData.activation_mode}
-            options={ACTIVATION_MODE_TABS}
-            onChange={(value) => setFormData((current) => ({ ...current, activation_mode: value, password: value === "active" ? current.password : "" }))}
-            ariaLabel="User activation mode"
-          />
-
-          <form onSubmit={handleSubmit} className="grid gap-4 lg:grid-cols-[1fr_1fr_auto]">
-            <TextField
-              label="Username"
-              value={formData.username}
-              onChange={(event) => setFormData((current) => ({ ...current, username: event.target.value }))}
-              placeholder="viewer"
-              autoComplete="off"
-              required
-            />
-            {formData.activation_mode === "active" ? (
-              <TextField
-                label="Temporary password"
-                type="password"
-                value={formData.password ?? ""}
-                onChange={(event) => setFormData((current) => ({ ...current, password: event.target.value }))}
-                placeholder="At least 8 characters"
-                required
-              />
-            ) : (
-              <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3 text-sm text-[var(--text-secondary)]">
-                <p className="font-medium text-[var(--text-primary)]">Recommended flow</p>
-                <p className="mt-2">
-                  Pending activation keeps first-time setup consistent with the GatewayBot invite flow and sends the user through the Dashboard activation page.
-                </p>
-              </div>
-            )}
-            <div className="flex items-end">
-              <Button type="submit" disabled={addUser.isPending} className="w-full lg:w-auto">
-                {addUser.isPending ? "Adding..." : "Add User"}
+          trailing={(
+            <div className="flex flex-wrap items-center gap-2">
+              {users.length > 0 ? <Chip tone="neutral">{users.length} user{users.length === 1 ? "" : "s"}</Chip> : null}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setShowCreateUserForm((current) => !current)}
+              >
+                {showCreateUserForm ? "Hide form" : "Add user"}
               </Button>
             </div>
-          </form>
-        </Surface>
+          )}
+        />
+
+        {showCreateUserForm ? (
+          <Surface tone="tint" padding="compact" className="space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-[var(--text-primary)]">Create authorized user</h3>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  Keep first-time setup aligned with Dashboard activation unless you intentionally need an immediate password.
+                </p>
+              </div>
+              <Chip tone="neutral">PM access only</Chip>
+            </div>
+
+            <Tabs
+              value={formData.activation_mode}
+              options={ACTIVATION_MODE_TABS}
+              onChange={(value) => setFormData((current) => ({ ...current, activation_mode: value, password: value === "active" ? current.password : "" }))}
+              ariaLabel="User activation mode"
+            />
+
+            <form onSubmit={handleSubmit} className="grid gap-4 lg:grid-cols-[1fr_1fr_auto]">
+              <TextField
+                label="Username"
+                value={formData.username}
+                onChange={(event) => setFormData((current) => ({ ...current, username: event.target.value }))}
+                placeholder="viewer"
+                autoComplete="off"
+                required
+              />
+              {formData.activation_mode === "active" ? (
+                <TextField
+                  label="Temporary password"
+                  type="password"
+                  value={formData.password ?? ""}
+                  onChange={(event) => setFormData((current) => ({ ...current, password: event.target.value }))}
+                  placeholder="At least 8 characters"
+                  required
+                />
+              ) : (
+                <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3 text-sm text-[var(--text-secondary)]">
+                  <p className="font-medium text-[var(--text-primary)]">Recommended flow</p>
+                  <p className="mt-2">
+                    Pending activation keeps first-time setup consistent with the GatewayBot invite flow and sends the user through the Dashboard activation page.
+                  </p>
+                </div>
+              )}
+              <div className="flex items-end">
+              <Button type="submit" size="sm" disabled={addUser.isPending} className="w-full lg:w-auto">
+                {addUser.isPending ? "Adding..." : "Add User"}
+              </Button>
+              </div>
+            </form>
+          </Surface>
+        ) : null}
 
         {formError ? <Notice tone="danger">{formError}</Notice> : null}
 
@@ -852,7 +948,7 @@ function UsersSection() {
             {visibleActivationNotice.activation_url ? (
               <>
                 <div className="flex flex-wrap items-center gap-3">
-                  <Button type="button" variant="secondary" onClick={() => void copyActivationLink()}>
+                  <Button type="button" size="sm" variant="secondary" onClick={() => void copyActivationLink()}>
                     {copiedActivationUsername === visibleActivationNotice.user.username ? "Copied" : "Copy Link"}
                   </Button>
                   <span className="text-xs text-[var(--text-secondary)]">
@@ -868,7 +964,7 @@ function UsersSection() {
           </Surface>
         ) : null}
 
-        <Surface className="space-y-5">
+        <Surface padding="compact" className="space-y-4">
           <p className="text-sm text-[var(--text-secondary)]">
             Pending users can receive a fresh activation link from the Admin page if the original one expires or gets lost.
           </p>
@@ -877,15 +973,29 @@ function UsersSection() {
             <div className="py-8 text-sm text-[var(--text-secondary)]">Loading users...</div>
           ) : error ? (
             <EmptyState title="Failed to load users" description="Admin access is required to review authorized users." tone="danger" />
-          ) : users.length === 0 ? (
-            <EmptyState title="No authorized users" description="Create the first PM or admin account from the normalized management controls above." />
-          ) : (
-            <DataTable
-              ariaLabel="Authorized users"
-              columns={userColumns}
-              rows={users}
-              getRowKey={(user) => user.username}
-            />
+        ) : users.length === 0 ? (
+          <EmptyState title="No authorized users" description="Create the first PM or admin account from the normalized management controls above." />
+        ) : (
+            <>
+              <div className="md:hidden">
+                <UsersMobileList
+                  users={users}
+                  onBind={(user) => setBindingTarget(user)}
+                  onReset={(user) => setResetTarget(user)}
+                  onReissue={(username) => reissueActivation.mutate(username)}
+                  reissuingUsername={reissueActivation.isPending ? reissueActivation.variables ?? null : null}
+                />
+              </div>
+              <div className="hidden md:block">
+                <DataTable
+                  ariaLabel="Authorized users"
+                  columns={userColumns}
+                  rows={users}
+                  getRowKey={(user) => user.username}
+                  density="compact"
+                />
+              </div>
+            </>
           )}
         </Surface>
       </Surface>
@@ -935,33 +1045,37 @@ function InviteCodesSection() {
     {
       key: "code",
       header: "Code",
-      width: "w-[20%] min-w-[9rem]",
+      width: "w-[18%] min-w-[8rem]",
       renderCell: (code) => <DataCellText primary={code.code} primaryMono />,
     },
     {
       key: "status",
       header: "Status",
-      width: "w-[14%] min-w-[7rem]",
+      width: "w-[14%] min-w-[6.5rem]",
       renderCell: (code) => <InviteStatusBadge status={code.status} />,
     },
     {
       key: "expires",
       header: "Expires",
-      width: "w-[26%] min-w-[12rem]",
+      width: "w-[24%] min-w-[9.5rem]",
       renderCell: (code) => <DataCellText primary={formatTimestamp(code.expires_at)} />,
     },
     {
       key: "usedBy",
       header: "Used by",
-      width: "w-[20%] min-w-[9rem]",
-      renderCell: (code) => <DataCellText primary={code.used_by ?? "--"} primaryMono />,
+      width: "w-[18%] min-w-[7.5rem]",
+      renderCell: (code) => (
+        <p className="break-all font-mono text-xs leading-5 text-[var(--text-primary)]">
+          {code.used_by ?? "--"}
+        </p>
+      ),
     },
     {
       key: "actions",
       header: "Actions",
-      width: "w-[20%] min-w-[12rem]",
+      width: "w-[26%] min-w-[9.5rem]",
       renderCell: (code) => code.status === "active" ? (
-        <div className="space-y-2 text-right">
+        <div className="max-w-[11rem] space-y-2 text-right">
           <Button type="button" variant="secondary" size="sm" onClick={() => void copyInviteCommand(code.code, setCopiedCommandCode, setCopyErrorCode)}>
             {copiedCommandCode === code.code ? "Copied" : "Copy Command"}
           </Button>
@@ -980,7 +1094,10 @@ function InviteCodesSection() {
         <TableToolbar
           leading={(
             <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Invite Codes</h2>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                Invite Codes
+              </p>
+              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">GatewayBot admission</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
                 Invite codes are for platform admission through GatewayBot. Generate a code, then send the full command to the user so they can paste it into a private chat with GatewayBot. They are not the same as project Keeper pairing codes.
               </p>
@@ -1001,7 +1118,7 @@ function InviteCodesSection() {
             ]}
           />
           <div className="flex justify-start md:justify-end">
-            <Button type="button" onClick={() => createCode.mutate()} disabled={createCode.isPending}>
+            <Button type="button" size="sm" onClick={() => createCode.mutate()} disabled={createCode.isPending}>
               {createCode.isPending ? "Generating..." : "Generate Code"}
             </Button>
           </div>
@@ -1027,7 +1144,12 @@ function InviteCodesSection() {
                   Do not send this to Keeper. Invite codes are for GatewayBot platform admission, not project pairing.
                 </p>
               </div>
-              <Button type="button" variant="secondary" onClick={() => void copyInviteCommand(createdCode.code, setCopiedCommandCode, setCopyErrorCode)}>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => void copyInviteCommand(createdCode.code, setCopiedCommandCode, setCopyErrorCode)}
+              >
                 {copiedCommandCode === createdCode.code ? "Copied" : "Copy Command"}
               </Button>
             </div>
@@ -1050,10 +1172,237 @@ function InviteCodesSection() {
         ) : codes.length === 0 ? (
           <EmptyState title="No invite codes yet" description="Generate the first GatewayBot admission code from the controls above." />
         ) : (
-          <DataTable ariaLabel="Invite codes" columns={inviteColumns} rows={codes} getRowKey={(code) => code.code} />
+          <>
+            <div className="md:hidden">
+              <InviteCodesMobileList
+                codes={codes}
+                copiedCommandCode={copiedCommandCode}
+                copyErrorCode={copyErrorCode}
+                onCopy={(codeValue) => void copyInviteCommand(codeValue, setCopiedCommandCode, setCopyErrorCode)}
+              />
+            </div>
+            <div className="hidden md:block">
+              <DataTable ariaLabel="Invite codes" columns={inviteColumns} rows={codes} getRowKey={(code) => code.code} />
+            </div>
+          </>
         )}
       </Surface>
     </section>
+  );
+}
+
+export function QueenRunsMobileList({
+  runs,
+  activeRunId,
+  onSelectRun,
+}: {
+  runs: AgentRunListItem[];
+  activeRunId: string | null;
+  onSelectRun: (runId: string) => void;
+}) {
+  return (
+    <div className="space-y-3">
+      {runs.map((run) => {
+        const isActive = run.run_id === activeRunId;
+
+        return (
+          <article
+            key={run.run_id}
+            className={`overflow-hidden rounded-[1.1rem] border ${
+              isActive
+                ? "border-[var(--border-strong)] bg-[var(--surface-panel-tint)]"
+                : "border-[var(--border-subtle)] bg-[var(--surface-panel)]"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => onSelectRun(run.run_id)}
+              className="flex w-full cursor-pointer flex-col gap-4 px-4 py-4 text-left"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                    Queen run
+                  </p>
+                  <p className="mt-1 text-sm font-medium text-[var(--text-primary)]">
+                    {formatTimestamp(run.started_at)}
+                  </p>
+                </div>
+                <StatusBadge label={run.status} tone={runStatusTone(run.status)} className="shrink-0" />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <MobileMetaCard label="Duration" value={formatDuration(run.duration_ms)} />
+                <MobileMetaCard label="Usage" value={`${run.llm_calls} LLM · ${run.tool_calls} tool`} />
+              </div>
+              <div className="rounded-[0.95rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+                  Trace
+                </p>
+                <p className="mt-2 break-all font-mono text-xs leading-5 text-[var(--text-primary)]">
+                  {run.trace_id ?? "--"}
+                </p>
+              </div>
+              <div className="flex justify-end">
+                <span className="inline-flex rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                  {isActive ? "Selected run" : "Open details"}
+                </span>
+              </div>
+            </button>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+export function UsersMobileList({
+  users,
+  onBind,
+  onReset,
+  onReissue,
+  reissuingUsername,
+}: {
+  users: AuthorizedUser[];
+  onBind: (user: AuthorizedUser) => void;
+  onReset: (user: AuthorizedUser) => void;
+  onReissue: (username: string) => void;
+  reissuingUsername: string | null;
+}) {
+  return (
+    <div className="space-y-3">
+      {users.map((user) => (
+        <article
+          key={user.username}
+          className="overflow-hidden rounded-[1.1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                Authorized user
+              </p>
+              <h3 className="mt-1 break-all font-mono text-sm font-semibold text-[var(--text-primary)]">
+                {user.username}
+              </h3>
+            </div>
+            <RoleBadge role={user.role} />
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <UserStatusBadge status={user.status ?? "active"} />
+            <Chip tone="neutral">Added {formatDateOnly(user.created_at)}</Chip>
+          </div>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            <MobileMetaCard label="Feishu" value={user.feishu_user_id ?? "--"} mono />
+            <MobileMetaCard label="Invited by" value={user.invited_by ?? "--"} mono />
+            {user.status === "pending_activation" && user.activation_expires_at ? (
+              <MobileMetaCard
+                label="Activation"
+                value={`Expires ${formatTimestamp(user.activation_expires_at)}`}
+                className="sm:col-span-2"
+              />
+            ) : null}
+          </div>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => onBind(user)}>
+              {user.feishu_user_id ? "Edit Feishu ID" : "Bind Feishu ID"}
+            </Button>
+            <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => onReset(user)}>
+              Reset Password
+            </Button>
+            {user.status === "pending_activation" ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="w-full justify-center sm:col-span-2"
+                onClick={() => onReissue(user.username)}
+              >
+                {reissuingUsername === user.username ? "Reissuing..." : "Reissue Activation"}
+              </Button>
+            ) : null}
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+export function InviteCodesMobileList({
+  codes,
+  copiedCommandCode,
+  copyErrorCode,
+  onCopy,
+}: {
+  codes: InviteCodeInfo[];
+  copiedCommandCode: string | null;
+  copyErrorCode: string | null;
+  onCopy: (code: string) => void;
+}) {
+  return (
+    <div className="space-y-3">
+      {codes.map((code) => (
+        <article
+          key={code.code}
+          className="overflow-hidden rounded-[1.1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                Invite code
+              </p>
+              <p className="mt-1 break-all font-mono text-sm font-semibold text-[var(--text-primary)]">
+                {code.code}
+              </p>
+            </div>
+            <InviteStatusBadge status={code.status} />
+          </div>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            <MobileMetaCard label="Expires" value={formatTimestamp(code.expires_at)} />
+            <MobileMetaCard label="Used by" value={code.used_by ?? "--"} mono />
+          </div>
+          {code.status === "active" ? (
+            <div className="mt-4 space-y-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="w-full justify-center"
+                onClick={() => onCopy(code.code)}
+              >
+                {copiedCommandCode === code.code ? "Copied" : "Copy Command"}
+              </Button>
+              <p className="text-[11px] text-[var(--text-secondary)]">Share with the user to send to GatewayBot.</p>
+              {copyErrorCode === code.code ? (
+                <p className="text-[11px] text-rose-700">Failed to copy. Please copy the full command manually.</p>
+              ) : null}
+            </div>
+          ) : null}
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function MobileMetaCard({
+  label,
+  value,
+  mono = false,
+  className,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={`rounded-[0.95rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-3 ${className ?? ""}`}>
+      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">{label}</p>
+      <p
+        className={`mt-2 text-sm leading-5 text-[var(--text-primary)] ${
+          mono ? "break-all font-mono text-xs" : "[overflow-wrap:anywhere]"
+        }`}
+      >
+        {value}
+      </p>
+    </div>
   );
 }
 
@@ -1076,13 +1425,7 @@ function InviteStatusBadge({ status }: { status: "active" | "used" | "expired" }
 function FeishuBindingTooltip() {
   return (
     <Tooltip content="Use Feishu binding only as an admin override. Normal onboarding should go through Dashboard activation and existing-account binding first.">
-      <button
-        type="button"
-        aria-label="Feishu binding guidance"
-        className="inline-flex h-9 w-9 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-sm font-semibold text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-      >
-        i
-      </button>
+      <IconButton aria-label="Feishu binding guidance" icon={<span className="text-[13px] font-semibold">i</span>} />
     </Tooltip>
   );
 }
@@ -1364,53 +1707,6 @@ function describeQueenSla(status: QueenMonitorStatus): string {
     return `Latest heartbeat failed ${formatRelativeMinutes(status.last_finished_at ?? status.last_heartbeat_at)}.`;
   }
   return "No heartbeat has completed yet.";
-}
-
-function heartbeatTone(status: AgentRunListItem["status"] | "missing"): string {
-  if (status === "completed") {
-    return "bg-emerald-400";
-  }
-  if (status === "failed") {
-    return "bg-rose-400";
-  }
-  if (status === "missing") {
-    return "bg-slate-200";
-  }
-  return "bg-amber-400";
-}
-
-function heartbeatTextTone(status: AgentRunListItem["status"]): string {
-  if (status === "completed") {
-    return "text-emerald-700";
-  }
-  if (status === "failed") {
-    return "text-rose-700";
-  }
-  return "text-amber-700";
-}
-
-function buildHeartbeatTimeline(runs: AgentRunListItem[]) {
-  const latestTimestamp = runs.length > 0
-    ? Math.max(...runs.map((run) => new Date(run.started_at).getTime()))
-    : Date.now();
-  const latest = new Date(latestTimestamp);
-  latest.setMinutes(0, 0, 0);
-
-  return Array.from({ length: 24 }, (_, index) => {
-    const slotEnd = new Date(latest.getTime() - (23 - index) * 60 * 60 * 1000);
-    const slotStart = new Date(slotEnd.getTime() - 60 * 60 * 1000);
-    const slotRuns = runs.filter((run) => {
-      const startedAt = new Date(run.started_at).getTime();
-      return startedAt >= slotStart.getTime() && startedAt < slotEnd.getTime();
-    });
-    const representative = slotRuns[slotRuns.length - 1] ?? null;
-    return {
-      key: slotStart.toISOString(),
-      label: slotStart.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      status: representative?.status ?? "missing",
-      count: slotRuns.length,
-    };
-  });
 }
 
 async function copyInviteCommand(

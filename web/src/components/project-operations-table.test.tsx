@@ -17,26 +17,28 @@ const baseProject: ProjectSummary = {
 };
 
 describe("ProjectOperationsTable", () => {
-  it("renders project identity and operational metrics", () => {
-    render(<ProjectOperationsTable projects={[baseProject]} />);
+  it("renders project identity and operational metrics in the list layout", () => {
+    render(<ProjectOperationsTable projects={[baseProject]} currentProjectId="proj-abc" />);
 
     expect(screen.getByText("Xiaomi Auto")).toBeInTheDocument();
-    expect(screen.getByText("PM user-1")).toBeInTheDocument();
+    expect(screen.getByText("Current project")).toBeInTheDocument();
+    expect(screen.getByText("5 flagged")).toBeInTheDocument();
+    expect(screen.getByText("2 pending review")).toBeInTheDocument();
+    expect(screen.getByText("Keeper pairing")).toBeInTheDocument();
     expect(screen.getByText("3 scouts")).toBeInTheDocument();
-    expect(screen.getByText("5 negative today")).toBeInTheDocument();
-    expect(screen.getByText("2 pending feedback")).toBeInTheDocument();
   });
 
   it("renders explicit row actions instead of wrapping the full row in one link", () => {
     render(<ProjectOperationsTable projects={[baseProject]} />);
 
-    expect(screen.getByRole("link", { name: "Open workspace" })).toHaveAttribute("href", "/projects/proj-abc");
-    expect(screen.getByRole("link", { name: "Local Chat" })).toHaveAttribute("href", "/projects/proj-abc/local-chat");
+    expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", "/projects/proj-abc");
+    expect(screen.getByRole("link", { name: "Audit" })).toHaveAttribute("href", "/audit?projectId=proj-abc");
+    expect(screen.queryByText("Current project")).not.toBeInTheDocument();
   });
 
-  it("renders fallback for projects without a forager configured", () => {
+  it("renders the not-configured summary for projects without a forager", () => {
     render(<ProjectOperationsTable projects={[{ ...baseProject, forager_status: null }]} />);
 
-    expect(screen.getByText("Forager not configured")).toBeInTheDocument();
+    expect(screen.getByText(/Forager is not configured yet/i)).toBeInTheDocument();
   });
 });

@@ -19,11 +19,14 @@ const adminUser: CurrentUser = {
 };
 
 describe("dashboard navigation helpers", () => {
-  it("hides the admin navigation item for non-admin users", () => {
+  it("keeps the primary shell aligned to the prototype navigation groups", () => {
     const sections = getDashboardNavSections(pmUser);
+    const sectionLabels = sections.map((section) => section.label);
     const labels = sections.flatMap((section) => section.items.map((item) => item.label));
 
+    expect(sectionLabels).toEqual(["Operate", "Manage"]);
     expect(labels).not.toContain("Admin");
+    expect(labels).not.toContain("Extensions");
   });
 
   it("shows the admin navigation item for admins", () => {

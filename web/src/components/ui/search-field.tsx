@@ -1,18 +1,29 @@
 import type { InputHTMLAttributes } from "react";
 import { cx } from "./cx";
+import { FIELD_BASE_STYLES, FIELD_LABEL_STYLES, FIELD_SIZE_STYLES, type FieldSize } from "./field-styles";
 
 export function SearchField({
   label,
   className,
+  containerClassName,
+  controlSize = "md",
+  hideLabel = false,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+}: InputHTMLAttributes<HTMLInputElement> & {
+  label: string;
+  containerClassName?: string;
+  controlSize?: FieldSize;
+  hideLabel?: boolean;
+}) {
   return (
-    <label className="block">
-      <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{label}</span>
+    <label className={cx("block", containerClassName)}>
+      <span className={cx(FIELD_LABEL_STYLES, hideLabel ? "sr-only" : undefined)}>{label}</span>
       <input
         type="search"
         className={cx(
-          "w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)]",
+          FIELD_BASE_STYLES,
+          FIELD_SIZE_STYLES[controlSize],
+          "placeholder:text-[var(--text-tertiary)]",
           className,
         )}
         {...props}

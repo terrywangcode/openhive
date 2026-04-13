@@ -149,19 +149,20 @@ export default function ProjectSessionsPage() {
   return (
     <ProjectWorkspaceShell
       project={project}
+      projectId={projectId}
       title={project.project_name}
-      subtitle="Review Keeper and Scout transcripts, then jump into the exact thread that needs follow-up."
+      subtitle="Review Keeper and Scout session records, then open the exact conversation you need."
       actions={<ActionLink href={`/projects/${projectId}/local-chat`}>Open Local Chat</ActionLink>}
     >
       <Surface tone="tint" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-3xl">
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Start a Keeper web chat</h2>
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Start a Keeper session</h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Create a dashboard-native Keeper session here when you want a quick operator thread without leaving the workspace.
+              Create a Keeper session here when you want a quick direct exchange without leaving the project.
             </p>
           </div>
-          <Chip tone="neutral">Opens transcript after first reply</Chip>
+          <Chip tone="neutral">Opens session after first reply</Chip>
         </div>
 
         <form
@@ -199,7 +200,7 @@ export default function ProjectSessionsPage() {
             <div>
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">Conversation history</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Filter by source or agent, then open the exact Keeper or Scout transcript you need.
+                Filter by source or agent, then open the exact Keeper or Scout conversation you need.
               </p>
             </div>
           )}
@@ -215,16 +216,19 @@ export default function ProjectSessionsPage() {
             value={source}
             onChange={(event) => setSource(event.target.value)}
             options={SESSION_SOURCE_OPTIONS.map((option) => ({ ...option }))}
+            controlSize="sm"
           />
           <SelectField
             label="Agent"
             value={agentId}
             onChange={(event) => setAgentId(event.target.value)}
             options={agentOptions}
+            controlSize="sm"
           />
           <div className="flex items-end">
             <Button
               variant="secondary"
+              size="sm"
               disabled={source.length === 0 && agentId.length === 0}
               onClick={() => {
                 setSource("");
@@ -239,7 +243,7 @@ export default function ProjectSessionsPage() {
         {!sessions || sessions.length === 0 ? (
           <EmptyState
             title="No stored sessions yet"
-            description="New Keeper and Scout conversations will appear here automatically after Local Chat or Feishu activity begins."
+            description="New Keeper and Scout sessions appear here automatically after Local Chat or connected-channel activity begins."
           />
         ) : (
           <DataTable

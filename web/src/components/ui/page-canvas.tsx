@@ -1,12 +1,26 @@
+import type { DashboardRouteContext } from "@/components/navbar";
 import type { ReactNode } from "react";
 
-export function PageCanvas({ children }: { children: ReactNode }) {
+export function PageCanvas({
+  children,
+  routeContext,
+}: {
+  children: ReactNode;
+  routeContext: DashboardRouteContext;
+}) {
   return (
-    <main
-      data-testid="page-canvas"
-      className="flex-1 min-w-0 px-4 pb-8 pt-5 sm:px-5 lg:px-6 xl:px-8"
-    >
-      {children}
+    <main className="min-w-0 flex-1 px-4 pb-[18px] sm:px-5 lg:px-[18px] xl:px-[18px]">
+      <div
+        data-testid="page-canvas"
+        className="rounded-[var(--dashboard-radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-4 shadow-[var(--dashboard-shadow-soft)] sm:px-5 sm:py-[18px] lg:px-[22px]"
+      >
+        <div className="flex items-center gap-2 pb-3 text-[0.8rem] text-[var(--text-tertiary)]">
+          <span className="truncate">OpenHive Platform</span>
+          <span>/</span>
+          <span className="truncate">{routeContext.label}</span>
+        </div>
+        {children}
+      </div>
     </main>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import { cx } from "./cx";
+import { IconButton } from "./icon-button";
 
 type ModalSize = "sm" | "md" | "lg";
 
@@ -78,20 +79,20 @@ export function Modal({
             </h2>
             {description ? <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">{description}</p> : null}
           </div>
-          <button
-            type="button"
+          <IconButton
             aria-label="Dismiss"
             onClick={onClose}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-          >
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-4 w-4" aria-hidden="true">
-              <path d="M5 5 15 15" />
-              <path d="M15 5 5 15" />
-            </svg>
-          </button>
+            tone="muted"
+            icon={(
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                <path d="M5 5 15 15" />
+                <path d="M15 5 5 15" />
+              </svg>
+            )}
+          />
         </div>
         <div className="mt-5">{children}</div>
-        {footer ? <div className="mt-6 flex flex-wrap justify-end gap-3">{footer}</div> : null}
+        {footer ? <div className="mt-6 flex flex-wrap justify-end gap-2">{footer}</div> : null}
       </div>
     </div>
   );

@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { Chip } from "@/components/ui/chip";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Surface } from "@/components/ui/surface";
 import type { ConversationMessageItem } from "@/types/api";
 
 export function ConversationTranscript({
@@ -12,75 +15,67 @@ export function ConversationTranscript({
 }) {
   if (messages.length === 0) {
     return (
-      <div className="bg-white border rounded-xl p-8 text-center text-sm text-gray-400">
-        No messages in this session yet.
-      </div>
+      <EmptyState
+        title="No messages in this session yet."
+        description="Keeper, Scout, and tool replies will appear here once the conversation starts."
+      />
     );
   }
 
   return (
     <div className="space-y-4">
       {messages.map((message) => (
-        <article
+        <Surface
           key={message.message_id}
-          className={`rounded-2xl border px-4 py-3 shadow-sm ${
-            message.role === "assistant"
-              ? "bg-amber-50/70 border-amber-200"
-              : message.role === "tool"
-                ? "bg-slate-50 border-slate-200"
-                : "bg-white border-gray-200"
-          }`}
+          as="article"
+          tone={getMessageTone(message.role)}
+          padding="compact"
+          className="space-y-3 shadow-none"
         >
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <RoleBadge role={message.role} />
-            <span className="font-medium text-gray-700">
+            <span className="font-medium text-[var(--text-primary)]">
               {message.sender_name ?? fallbackSender(message.role)}
             </span>
-            <span className="text-gray-300">•</span>
-            <time className="text-gray-500">
-              {new Date(message.created_at).toLocaleString()}
-            </time>
-            {message.trace_id && (
+            <span className="text-[var(--text-tertiary)]">•</span>
+            <time className="text-[var(--text-secondary)]">{new Date(message.created_at).toLocaleString()}</time>
+            {message.trace_id ? (
               <>
-                <span className="text-gray-300">•</span>
-                <span className="font-mono text-gray-500">trace {message.trace_id}</span>
+                <span className="text-[var(--text-tertiary)]">•</span>
+                <span className="font-mono text-[var(--text-secondary)]">trace {message.trace_id}</span>
               </>
-            )}
-            {message.run_id && projectId && (
+            ) : null}
+            {message.run_id && projectId ? (
               <>
-                <span className="text-gray-300">•</span>
+                <span className="text-[var(--text-tertiary)]">•</span>
                 <Link
                   href={`/projects/${projectId}/runs/${message.run_id}`}
-                  className="font-mono text-gray-500 underline decoration-dotted underline-offset-2 hover:text-gray-700"
+                  className="font-mono text-[var(--text-secondary)] underline decoration-dotted underline-offset-2 hover:text-[var(--text-primary)]"
                 >
                   run {message.run_id}
                 </Link>
               </>
-            )}
+            ) : null}
           </div>
 
-          <div className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-gray-800">
+          <div className="whitespace-pre-wrap break-words text-sm leading-6 text-[var(--text-primary)]">
             {message.content_text}
           </div>
-        </article>
+        </Surface>
       ))}
     </div>
   );
 }
 
 function RoleBadge({ role }: { role: string }) {
-  const styles: Record<string, string> = {
-    user: "bg-blue-100 text-blue-800",
-    assistant: "bg-amber-100 text-amber-800",
-    tool: "bg-slate-200 text-slate-700",
-    system: "bg-purple-100 text-purple-800",
+  const tones: Record<string, "neutral" | "accent" | "warning" | "info"> = {
+    user: "info",
+    assistant: "accent",
+    tool: "neutral",
+    system: "warning",
   };
 
-  return (
-    <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${styles[role] ?? "bg-gray-100 text-gray-700"}`}>
-      {role}
-    </span>
-  );
+  return <Chip tone={tones[role] ?? "neutral"}>{role}</Chip>;
 }
 
 function fallbackSender(role: string) {
@@ -88,4 +83,14 @@ function fallbackSender(role: string) {
   if (role === "tool") return "Tool";
   if (role === "system") return "System";
   return "User";
+}
+
+function getMessageTone(role: string): "default" | "muted" | "tint" {
+  if (role === "assistant") {
+    return "tint";
+  }
+  if (role === "tool") {
+    return "muted";
+  }
+  return "default";
 }

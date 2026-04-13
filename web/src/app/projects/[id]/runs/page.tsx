@@ -141,8 +141,9 @@ export default function ProjectRunsPage() {
   return (
     <ProjectWorkspaceShell
       project={project}
+      projectId={projectId}
       title={project.project_name}
-      subtitle="Inspect agent execution history with one consistent run table, token roll-up, and direct links into trace details."
+      subtitle="Inspect project run history, token totals, and linked trace details from one view."
     >
       <section className="grid gap-4 md:grid-cols-4">
         <MetricCard label="Runs" value={String(totalRuns)} helper="Current filtered window" />
@@ -157,7 +158,7 @@ export default function ProjectRunsPage() {
             <div>
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">Run history</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Narrow by agent or status, then open a run to inspect prompt, tool, and trace details.
+                Narrow by agent or status, then open a run to inspect inputs, tool activity, and trace details.
               </p>
             </div>
           )}
@@ -173,16 +174,19 @@ export default function ProjectRunsPage() {
             value={agentId}
             onChange={(event) => setAgentId(event.target.value)}
             options={agentOptions}
+            controlSize="sm"
           />
           <SelectField
             label="Status"
             value={status}
             onChange={(event) => setStatus(event.target.value)}
             options={RUN_STATUS_OPTIONS.map((option) => ({ ...option }))}
+            controlSize="sm"
           />
           <div className="flex items-end">
             <Button
               variant="secondary"
+              size="sm"
               disabled={agentId.length === 0 && status.length === 0}
               onClick={() => {
                 setAgentId("");
@@ -197,7 +201,7 @@ export default function ProjectRunsPage() {
         {!runs || runs.length === 0 ? (
           <EmptyState
             title="No runs found"
-            description="Agent runs will appear here after Keeper or Scout activity creates execution history for this workspace."
+            description="Run records appear here after this project generates execution history."
           />
         ) : (
           <DataTable

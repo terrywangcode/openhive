@@ -8,6 +8,7 @@ export type DashboardNavItem = {
   label: string;
   description: string;
   adminOnly?: boolean;
+  count?: string;
   icon: DashboardIcon;
   match: (pathname: string) => boolean;
 };
@@ -27,14 +28,6 @@ function FolderIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
       <path d="M2.5 5.5a2 2 0 0 1 2-2H8l1.5 1.75h6a2 2 0 0 1 2 2v7.25a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2z" />
-    </svg>
-  );
-}
-
-function PuzzleIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
-      <path d="M7.25 3.25h2.5a1.75 1.75 0 1 1 3.5 0h2v3.25a1.75 1.75 0 1 0 0 3.5v3.25h-3a1.75 1.75 0 1 1-3.5 0h-1.5a1.75 1.75 0 1 1-3.5 0v-3h3.25a1.75 1.75 0 1 0 0-3.5H3.75v-3.5h3.5z" />
     </svg>
   );
 }
@@ -86,10 +79,18 @@ function ShieldIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+function ExtensionIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="M7.25 4.5h2.1a.9.9 0 0 1 .9.9v1.1h1.4a.9.9 0 0 1 .9.9v1.35h1.1a.9.9 0 0 1 .9.9v2.1a.9.9 0 0 1-.9.9h-1.1v1.35a.9.9 0 0 1-.9.9h-1.4v1.1a.9.9 0 0 1-.9.9h-2.1a.9.9 0 0 1-.9-.9v-1.1h-1.4a.9.9 0 0 1-.9-.9v-2.1a.9.9 0 0 1 .9-.9h1.4V9.65h-1.1a.9.9 0 0 1-.9-.9v-2.1a.9.9 0 0 1 .9-.9h1.1V5.4a.9.9 0 0 1 .9-.9z" />
+    </svg>
+  );
+}
+
 const NAV_SECTIONS: DashboardNavSection[] = [
   {
-    id: "workspace",
-    label: "Workspace",
+    id: "operate",
+    label: "Operate",
     items: [
       {
         href: "/projects",
@@ -98,19 +99,6 @@ const NAV_SECTIONS: DashboardNavSection[] = [
         icon: FolderIcon,
         match: (pathname) => pathname === "/projects" || pathname.startsWith("/projects/"),
       },
-      {
-        href: "/extensions",
-        label: "Extensions",
-        description: "Installed packages, catalog sources, and extension detail.",
-        icon: PuzzleIcon,
-        match: (pathname) => pathname === "/extensions" || pathname.startsWith("/extensions/"),
-      },
-    ],
-  },
-  {
-    id: "operations",
-    label: "Operations",
-    items: [
       {
         href: "/usage",
         label: "Usage",
@@ -128,8 +116,8 @@ const NAV_SECTIONS: DashboardNavSection[] = [
     ],
   },
   {
-    id: "system",
-    label: "System",
+    id: "manage",
+    label: "Manage",
     items: [
       {
         href: "/settings",
@@ -137,6 +125,13 @@ const NAV_SECTIONS: DashboardNavSection[] = [
         description: "Account preferences and security.",
         icon: SettingsIcon,
         match: (pathname) => pathname === "/settings" || pathname.startsWith("/settings/"),
+      },
+      {
+        href: "/extensions",
+        label: "Extensions",
+        description: "Catalog, governance, and instance extension controls.",
+        icon: ExtensionIcon,
+        match: (pathname) => pathname === "/extensions" || pathname.startsWith("/extensions/"),
       },
       {
         href: "/admin",
@@ -152,9 +147,15 @@ const NAV_SECTIONS: DashboardNavSection[] = [
 
 export function getDashboardNavSections(user: CurrentUser | null): DashboardNavSection[] {
   const isAdmin = user?.role === "admin";
+
   return NAV_SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((item) => !item.adminOnly || isAdmin),
+    items: section.items
+      .filter((item) => !item.adminOnly || isAdmin)
+      .map((item) => ({
+        ...item,
+        count: item.href === "/projects" && user ? String(user.projects.length) : item.count,
+      })),
   })).filter((section) => section.items.length > 0);
 }
 

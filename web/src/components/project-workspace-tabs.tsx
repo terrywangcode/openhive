@@ -20,7 +20,7 @@ export function ProjectWorkspaceTabs({ projectId }: { projectId: string }) {
   return (
     <nav
       aria-label="Project workspace sections"
-      className="flex flex-wrap items-center gap-2 rounded-[1.25rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-2 shadow-[var(--dashboard-shadow-soft)]"
+      className="sticky top-3 z-10 flex flex-wrap items-center gap-1.5 rounded-[1rem] border border-[var(--border-subtle)] bg-[color:rgba(250,250,248,0.88)] p-[5px] shadow-[0_10px_24px_rgba(16,24,18,0.04)] backdrop-blur-[10px]"
     >
       {tabs.map((tab) => (
         <Link
@@ -28,10 +28,10 @@ export function ProjectWorkspaceTabs({ projectId }: { projectId: string }) {
           href={tab.href}
           aria-current={tab.active ? "page" : undefined}
           className={cx(
-            "rounded-[0.95rem] px-3 py-2 text-sm font-medium transition",
+            "inline-flex h-8 cursor-pointer items-center justify-center whitespace-nowrap rounded-full border px-[10px] text-[0.84rem] leading-[1.2] font-medium transition",
             tab.active
-              ? "bg-[var(--text-primary)] text-white"
-              : "text-[var(--text-secondary)] hover:bg-[var(--surface-panel-muted)] hover:text-[var(--text-primary)]",
+              ? "border-[#d7dbd4] bg-white text-[var(--text-primary)] shadow-[0_4px_12px_rgba(20,24,22,0.05)]"
+              : "border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:border-[#d9ddd6] hover:bg-[#f3f5f1] hover:text-[var(--text-primary)] hover:[transform:translateY(-1px)]",
           )}
         >
           {tab.label}

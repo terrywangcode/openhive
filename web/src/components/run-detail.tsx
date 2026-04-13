@@ -1,5 +1,9 @@
 "use client";
 
+import { Chip } from "@/components/ui/chip";
+import { Surface } from "@/components/ui/surface";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { cx } from "@/components/ui/cx";
 import type { AgentRunDetail } from "@/types/api";
 
 export function RunDetailPanel({
@@ -15,56 +19,51 @@ export function RunDetailPanel({
 }) {
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-        <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Session Runs</div>
+      <Surface className="space-y-4">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Session Runs</div>
+          <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
+            Review each recorded run without leaving the current session context.
+          </p>
+        </div>
+
         {runIds.length === 0 ? (
-          <p className="mt-3 text-sm text-gray-400">No run ids recorded for this session yet.</p>
+          <p className="text-sm text-[var(--text-secondary)]">No run ids recorded for this session yet.</p>
         ) : (
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2">
             {runIds.map((runId) => (
               <button
                 key={runId}
                 type="button"
                 onClick={() => onSelectRun(runId)}
-                className={`rounded-full border px-3 py-1.5 font-mono text-xs transition-colors ${
+                className={cx(
+                  "h-8 shrink-0 cursor-pointer rounded-full border px-[11px] font-mono text-[0.78rem] leading-[1.2] shadow-[var(--dashboard-shadow-soft)] transition",
                   selectedRunId === runId
-                    ? "border-emerald-400 bg-emerald-100 text-emerald-900"
-                    : "border-gray-300 bg-gray-50 text-gray-700 hover:border-gray-400 hover:bg-gray-100"
-                }`}
+                    ? "border-[var(--border-strong)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                    : "border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)] hover:text-[var(--text-primary)]",
+                )}
               >
                 {runId}
               </button>
             ))}
           </div>
         )}
-      </section>
+      </Surface>
 
-      {selectedRunId && (
-        <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+      {selectedRunId ? (
+        <Surface className="space-y-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Run Detail</div>
-              <div className="mt-1 font-mono text-xs text-gray-600">{selectedRunId}</div>
+              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Run Detail</div>
+              <div className="mt-1 font-mono text-xs text-[var(--text-secondary)]">{selectedRunId}</div>
             </div>
-            {run && (
-              <span
-                className={`rounded-full px-2 py-1 text-[11px] font-semibold uppercase tracking-wide ${
-                  run.status === "completed"
-                    ? "bg-emerald-100 text-emerald-800"
-                    : run.status === "failed"
-                      ? "bg-red-100 text-red-700"
-                      : "bg-amber-100 text-amber-800"
-                }`}
-              >
-                {run.status}
-              </span>
-            )}
+            {run ? <StatusBadge label={formatRunStatus(run.status)} tone={getRunStatusTone(run.status)} /> : null}
           </div>
 
           {!run ? (
-            <div className="mt-4 text-sm text-gray-400">Loading run…</div>
+            <div className="text-sm text-[var(--text-secondary)]">Loading run...</div>
           ) : (
-            <div className="mt-4 space-y-5">
+            <>
               <dl className="grid gap-3 text-sm sm:grid-cols-2">
                 <InfoRow label="Agent" value={run.agent_id} mono />
                 <InfoRow label="Role" value={run.role} />
@@ -78,78 +77,85 @@ export function RunDetailPanel({
                 <InfoRow label="Trace" value={run.trace_id ?? "-"} mono />
               </dl>
 
-              {run.error_message && (
-                <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                  {run.error_message}
-                </div>
-              )}
+              {run.error_message ? (
+                <Surface tone="tint" padding="compact" className="border-rose-200 shadow-none">
+                  <p className="text-sm text-[var(--danger-primary)]">{run.error_message}</p>
+                </Surface>
+              ) : null}
 
-              <section>
-                <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Events</div>
-                <div className="mt-3 space-y-3">
-                  {run.events.map((event) => (
-                    (() => {
-                      const payload = event.payload ?? {};
-                      return (
-                        <article
-                          key={`${event.sequence_no}-${event.event_type}`}
-                          className="rounded-xl border border-gray-200 bg-gray-50 p-3"
-                        >
-                          <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span className="rounded-full bg-slate-200 px-2 py-0.5 font-semibold uppercase tracking-wide text-slate-700">
-                              #{event.sequence_no}
-                            </span>
-                            <span className="rounded-full bg-gray-200 px-2 py-0.5 font-semibold uppercase tracking-wide text-gray-700">
-                              {event.category}
-                            </span>
-                            <span className="font-medium text-gray-700">{event.event_type}</span>
-                            <span className="text-gray-300">•</span>
-                            <span className="text-gray-500">{new Date(event.created_at).toLocaleTimeString()}</span>
-                          </div>
-                          {Object.keys(payload).length > 0 && (
-                            <pre className="mt-3 overflow-auto rounded-lg bg-white p-3 text-[11px] text-gray-700">
-                              {JSON.stringify(payload, null, 2)}
-                            </pre>
-                          )}
-                        </article>
-                      );
-                    })()
-                  ))}
+              <section className="space-y-3">
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Events</div>
+                  <p className="mt-1 text-sm text-[var(--text-secondary)]">Execution lifecycle and tool activity for this run.</p>
+                </div>
+                <div className="space-y-3">
+                  {run.events.map((event) => {
+                    const payload = event.payload ?? {};
+                    return (
+                      <Surface
+                        key={`${event.sequence_no}-${event.event_type}`}
+                        tone="muted"
+                        padding="compact"
+                        className="space-y-3 shadow-none"
+                      >
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <Chip tone="neutral">#{event.sequence_no}</Chip>
+                          <Chip tone="neutral">{event.category}</Chip>
+                          <span className="font-medium text-[var(--text-primary)]">{event.event_type}</span>
+                          <span className="text-[var(--text-tertiary)]">•</span>
+                          <span className="text-[var(--text-secondary)]">{new Date(event.created_at).toLocaleTimeString()}</span>
+                        </div>
+                        {Object.keys(payload).length > 0 ? (
+                          <pre className="overflow-auto rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3 text-[11px] text-[var(--text-secondary)]">
+                            {JSON.stringify(payload, null, 2)}
+                          </pre>
+                        ) : null}
+                      </Surface>
+                    );
+                  })}
                 </div>
               </section>
 
-              <section>
-                <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Spans</div>
-                <div className="mt-3 space-y-3">
+              <section className="space-y-3">
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Spans</div>
+                  <p className="mt-1 text-sm text-[var(--text-secondary)]">Trace structure for nested run operations.</p>
+                </div>
+                <div className="space-y-3">
                   {run.spans.map((span) => (
-                    <article
+                    <Surface
                       key={span.span_id}
-                      className="rounded-xl border border-gray-200 bg-gray-50 p-3"
+                      tone="muted"
+                      padding="compact"
+                      className="space-y-3 shadow-none"
                       style={{ marginLeft: `${indentForSpan(run.spans, span)}rem` }}
                     >
                       <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="rounded-full bg-slate-200 px-2 py-0.5 font-semibold uppercase tracking-wide text-slate-700">
-                          {span.operation}
-                        </span>
-                        <span className="text-gray-500">{span.duration_ms} ms</span>
+                        <Chip tone="neutral">{span.operation}</Chip>
+                        <StatusBadge
+                          label={span.status === "ok" ? "OK" : span.status}
+                          tone={span.status === "ok" ? "success" : "danger"}
+                          showDot={false}
+                        />
+                        <span className="text-[var(--text-secondary)]">{span.duration_ms} ms</span>
                       </div>
-                    </article>
+                    </Surface>
                   ))}
                 </div>
               </section>
-            </div>
+            </>
           )}
-        </section>
-      )}
+        </Surface>
+      ) : null}
     </div>
   );
 }
 
 function InfoRow({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div>
-      <dt className="text-xs uppercase tracking-wide text-gray-500">{label}</dt>
-      <dd className={`mt-1 break-all text-gray-900 ${mono ? "font-mono text-xs" : ""}`}>{value}</dd>
+    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
+      <dt className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">{label}</dt>
+      <dd className={cx("mt-2 break-all text-[var(--text-primary)]", mono ? "font-mono text-xs" : "text-sm")}>{value}</dd>
     </div>
   );
 }
@@ -164,4 +170,18 @@ function indentForSpan(spans: AgentRunDetail["spans"], span: AgentRunDetail["spa
     currentParent = parent.parent_span_id;
   }
   return Math.min(depth, 4) * 1.25;
+}
+
+function getRunStatusTone(status: AgentRunDetail["status"]): "success" | "warning" | "danger" {
+  if (status === "completed") {
+    return "success";
+  }
+  if (status === "failed") {
+    return "danger";
+  }
+  return "warning";
+}
+
+function formatRunStatus(status: AgentRunDetail["status"]): string {
+  return status.charAt(0).toUpperCase() + status.slice(1);
 }

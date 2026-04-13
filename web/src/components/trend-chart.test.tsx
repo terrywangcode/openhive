@@ -47,8 +47,9 @@ describe("TrendRangeSelector", () => {
     render(<TrendRangeSelector value={7} onChange={() => {}} />);
     const active = screen.getByText("7D");
     const inactive = screen.getByText("30D");
-    expect(active.className).toContain("bg-blue-600");
-    expect(inactive.className).not.toContain("bg-blue-600");
+    expect(active.className).toContain("bg-[var(--accent-soft)]");
+    expect(active.className).toContain("border-[var(--border-strong)]");
+    expect(inactive.className).toContain("bg-[var(--surface-panel)]");
   });
 
   it("calls onChange with correct days when a button is clicked", async () => {

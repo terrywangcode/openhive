@@ -16,8 +16,13 @@ const VARIANT_STYLES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_STYLES: Record<ButtonSize, string> = {
-  sm: "min-h-9 px-3 py-2 text-sm",
-  md: "min-h-10 px-4 py-2.5 text-sm",
+  sm: "h-8 px-[11px] text-[0.84rem] leading-[1.2]",
+  md: "h-9 px-3.5 text-[0.84rem] leading-[1.2]",
+};
+
+const ICON_STYLES: Record<ButtonSize, string> = {
+  sm: "[&_svg]:h-[14px] [&_svg]:w-[14px] [&_svg]:shrink-0",
+  md: "[&_svg]:h-[14px] [&_svg]:w-[14px] [&_svg]:shrink-0",
 };
 
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -31,7 +36,7 @@ export function Button({
   className,
   children,
   variant = "primary",
-  size = "md",
+  size = "sm",
   leadingIcon,
   trailingIcon,
   type = "button",
@@ -41,16 +46,17 @@ export function Button({
     <button
       type={type}
       className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-2xl border font-medium shadow-[var(--dashboard-shadow-soft)] transition focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60",
+        "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border font-medium shadow-[var(--dashboard-shadow-soft)] transition focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60",
         VARIANT_STYLES[variant],
         SIZE_STYLES[size],
+        ICON_STYLES[size],
         className,
       )}
       {...props}
     >
-      {leadingIcon}
+      {leadingIcon ? <span className="shrink-0">{leadingIcon}</span> : null}
       <span>{children}</span>
-      {trailingIcon}
+      {trailingIcon ? <span className="shrink-0">{trailingIcon}</span> : null}
     </button>
   );
 }

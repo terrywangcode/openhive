@@ -3,12 +3,13 @@
 import { useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
-import Link from "next/link";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
+import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
+import { TextField } from "@/components/ui/text-field";
 import { buildOverrideOptions, buildProfileOptions, formatAiSourceLabel, summarizeProfile } from "@/lib/ai-settings";
 import { ApiError, channelsApi, projectsApi, scoutsApi } from "@/lib/api";
 import type {
@@ -19,6 +20,12 @@ import type {
   ScoutInfo,
   UpdateScoutRequest,
 } from "@/types/api";
+
+const FORM_TEXTAREA_CLASS =
+  "w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] transition outline-none hover:border-[var(--border-strong)] focus:border-[var(--border-strong)] focus:bg-[#fbfbf9] focus:shadow-[0_0_0_3px_rgba(17,23,20,0.04)]";
+
+const DANGER_GHOST_BUTTON_CLASS =
+  "text-[var(--danger-primary)] hover:border-[color:color-mix(in_srgb,var(--danger-primary)_18%,white_82%)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger-primary)]";
 
 export default function ProjectSettingsPage() {
   const params = useParams();
@@ -56,13 +63,14 @@ export default function ProjectSettingsPage() {
   return (
     <ProjectWorkspaceShell
       project={project}
+      projectId={projectId}
       title={project.project_name}
-      subtitle="Configure Feishu channels, Keeper handoff, and Scout bindings from one shared project settings workspace."
+      subtitle="Manage project channels, Keeper handoff, Scout routing, and AI settings from one place."
     >
       <div>
         <h2 className="text-lg font-semibold text-[var(--text-primary)]">Project Settings</h2>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">
-          Keep Feishu setup, Keeper handoff, and Scout bindings aligned with the shared workspace controls.
+          Keep channel setup, Keeper handoff, Scout routing, and AI policy aligned for this project.
         </p>
       </div>
 
@@ -103,25 +111,26 @@ function ProjectSetupStatus({
         <div>
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">Setup progress</h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Finish channel setup here, then return to the project page to pair with Keeper.
+            Finish channel setup here, then return to the project page to complete Keeper pairing.
           </p>
         </div>
-        <Link
+        <ActionLink
           href={nextStepHref}
-          className="inline-flex items-center rounded-[0.95rem] bg-[var(--text-primary)] px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
+          variant="accent"
+          className="min-w-[11.75rem] justify-center"
         >
           {hasKeeperChannel ? "Return to Keeper Pairing" : "Return to Project Overview"}
-        </Link>
+        </ActionLink>
       </div>
 
       <div className="mt-5 grid gap-4 md:grid-cols-3">
         <SetupStatusCard
-          title="1. Feishu channel"
+          title="1. Project channel"
           status={hasChannels ? "complete" : "action"}
           description={
             hasChannels
               ? `${channels.length} channel${channels.length === 1 ? "" : "s"} configured for this project.`
-              : "Add at least one Feishu App so Keeper and Scouts can receive traffic."
+              : "Add at least one project channel so Keeper and Scouts can receive traffic."
           }
         />
         <SetupStatusCard
@@ -141,14 +150,14 @@ function ProjectSetupStatus({
               ? "Go back to the project page and generate a one-time `pair ...` command for Keeper."
               : scouts.length > 0
                 ? "Scouts are optional, but Keeper pairing still waits on a Keeper channel."
-                : "Scouts are optional. After channel setup, go back to the project page to pair with Keeper."
+                : "Scouts are optional. After channel setup, return to the project page for Keeper pairing."
           }
         />
       </div>
 
       <p className="text-xs text-[var(--text-secondary)]">
-        Scouts are optional. The critical handoff after Settings is pairing your PM account with the
-        project-specific Keeper bot.
+        Scouts are optional. The next required handoff after Settings is pairing your PM account with
+        this project&apos;s Keeper bot.
       </p>
     </Surface>
   );
@@ -295,7 +304,7 @@ function ProjectAiSettingsSection({
         <div>
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">Project AI Settings</h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Choose which platform-approved AI profiles this workspace can use, then explain the effective model source for Keeper and each Scout.
+            Choose which approved AI profiles this project can use, then review the effective runtime source for Keeper and each Scout.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -319,7 +328,7 @@ function ProjectAiSettingsSection({
 
       <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
         <Surface tone="muted" className="space-y-4">
-          <h3 className="text-base font-semibold text-[var(--text-primary)]">Workspace defaults</h3>
+          <h3 className="text-base font-semibold text-[var(--text-primary)]">Project defaults</h3>
           <div className="grid gap-4 md:grid-cols-2">
             <SelectField
               label="Project default profile"
@@ -334,7 +343,7 @@ function ProjectAiSettingsSection({
               helperText="Used when a role override or group override does not win."
             />
             <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
-              <div className="text-sm font-semibold text-[var(--text-primary)]">Platform baseline</div>
+              <div className="text-sm font-semibold text-[var(--text-primary)]">Platform default</div>
               <p className="mt-1 text-xs text-[var(--text-tertiary)]">
                 Platform default: <span className="font-medium text-[var(--text-primary)]">{settings.platform_default_profile}</span>
               </p>
@@ -359,7 +368,7 @@ function ProjectAiSettingsSection({
         <Surface tone="muted" className="space-y-4">
           <h3 className="text-base font-semibold text-[var(--text-primary)]">Allowed profiles</h3>
           <p className="text-sm text-[var(--text-secondary)]">
-            PMs keep raw model ids hidden here. The workspace only chooses which approved profile names remain available.
+            Raw model IDs stay managed centrally. This project only chooses which approved profiles remain available.
           </p>
           <div className="grid gap-3">
             {Object.entries(settings.available_profiles ?? {}).map(([profileName, profile]) => {
@@ -389,7 +398,7 @@ function ProjectAiSettingsSection({
       <Surface tone="muted" className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-base font-semibold text-[var(--text-primary)]">Effective runtime settings</h3>
-          <Chip tone="neutral">Source chain visible for audit and debugging</Chip>
+          <Chip tone="neutral">Source chain visible</Chip>
         </div>
         <div className="grid gap-4 xl:grid-cols-2">
           {effectiveItems.map((item) => (
@@ -458,13 +467,11 @@ function ChannelsSection({
         <span className="text-xs text-[var(--text-tertiary)]">{channels.length} configured</span>
       </div>
       <p className="text-sm text-[var(--text-secondary)]">
-        Each channel is a Feishu App (app_id + app_secret).
-        Designate one as the <strong>Keeper channel</strong> — the PM adds that bot as a contact and sends private messages to talk to Keeper.
-        Other channels are Scout-only and only handle group messages.
+        Each channel stores one Feishu app credential set. Mark one as the <strong>Keeper channel</strong> for PM direct messages.
+        Other channels can route Scout traffic only.
       </p>
       <p className="text-xs text-[var(--text-secondary)]">
-        These are project-level bots. They are separate from the platform GatewayBot used for
-        invite-code admission and onboarding guidance.
+        These project bots stay separate from the platform GatewayBot used for onboarding and invite-code admission.
       </p>
 
       {channels.length > 0 && !hasKeeper && (
@@ -494,13 +501,9 @@ function ChannelsSection({
           onCancel={channels.length > 0 ? () => setShowForm(false) : undefined}
         />
       ) : (
-        <button
-          type="button"
-          onClick={() => setShowForm(true)}
-          className="text-sm text-blue-600 hover:text-blue-800"
-        >
+        <Button type="button" variant="ghost" size="sm" onClick={() => setShowForm(true)}>
           + Add channel
-        </button>
+        </Button>
       )}
     </Surface>
   );
@@ -562,54 +565,46 @@ function ChannelRow({
 
   if (editing) {
     return (
-      <div className="px-4 py-3 space-y-2">
-        {error && <div className="text-xs text-red-600">{error}</div>}
-        <div>
-          <label className="block text-xs text-gray-500 mb-0.5">App ID</label>
-          <input
-            type="text"
+      <div className="space-y-3 bg-[var(--surface-panel-muted)] px-4 py-4">
+        {error ? (
+          <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>
+        ) : null}
+        <div className="grid gap-3 lg:grid-cols-3">
+          <TextField
+            label="App ID"
             value={newAppId}
-            onChange={(e) => setNewAppId(e.target.value)}
-            className="w-full px-2 py-1 border rounded text-sm font-mono"
+            onChange={(event) => setNewAppId(event.target.value)}
+            mono
           />
-        </div>
-        <div>
-          <label className="block text-xs text-gray-500 mb-0.5">
-            App Secret
-            {appIdChanged
-              ? <span className="text-red-500 ml-1">*</span>
-              : <span className="text-gray-400 ml-1">(leave blank to keep existing)</span>}
-          </label>
-          <input
+          <TextField
+            label={appIdChanged ? "App Secret *" : "App Secret"}
             type="password"
             value={newSecret}
-            onChange={(e) => setNewSecret(e.target.value)}
+            onChange={(event) => setNewSecret(event.target.value)}
             placeholder={appIdChanged ? "Required when changing App ID" : "••••••••••••••••"}
             autoComplete="off"
-            className="w-full px-2 py-1 border rounded text-sm font-mono"
+            mono
+            helperText={appIdChanged ? "Required when changing App ID." : "Leave blank to keep the existing secret."}
           />
-        </div>
-        <div>
-          <label className="block text-xs text-gray-500 mb-0.5">Label</label>
-          <input
-            type="text"
+          <TextField
+            label="Label"
             value={newLabel}
-            onChange={(e) => setNewLabel(e.target.value)}
+            onChange={(event) => setNewLabel(event.target.value)}
             placeholder="e.g. Collector Bot"
-            className="w-full px-2 py-1 border rounded text-sm"
           />
         </div>
-        <div className="flex gap-2 pt-1">
-          <button
-            type="button"
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Button
+            size="sm"
             onClick={() => update.mutate()}
             disabled={!canSave || secretRequired || update.isPending}
-            className="px-3 py-1 bg-blue-600 text-white text-xs rounded disabled:opacity-50"
           >
-            {update.isPending ? "Saving…" : "Save"}
-          </button>
-          <button
+            {update.isPending ? "Saving..." : "Save"}
+          </Button>
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
             onClick={() => {
               setEditing(false);
               setNewAppId(channel.feishu_app_id);
@@ -617,57 +612,57 @@ function ChannelRow({
               setNewLabel(channel.label ?? "");
               setError("");
             }}
-            className="px-3 py-1 text-xs text-gray-600 border rounded"
           >
             Cancel
-          </button>
+          </Button>
         </div>
         {secretRequired && (
-          <p className="text-xs text-amber-600">App Secret is required when changing App ID.</p>
+          <p className="text-xs text-amber-700">App Secret is required when changing App ID.</p>
         )}
       </div>
     );
   }
 
   return (
-    <div className="px-4 py-3 flex items-start justify-between gap-3">
+    <div className="flex items-start justify-between gap-3 px-4 py-3.5">
       <div className="min-w-0">
-        <div className="text-sm font-mono text-gray-800">{channel.feishu_app_id}</div>
-        {channel.label && <div className="text-xs text-gray-400">{channel.label}</div>}
-        {/* Role + Scout tags */}
-        <div className="flex flex-wrap gap-1 mt-1.5">
+        <div className="text-sm font-mono text-[var(--text-primary)]">{channel.feishu_app_id}</div>
+        {channel.label ? <div className="text-xs text-[var(--text-tertiary)]">{channel.label}</div> : null}
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
           {channel.is_keeper ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs bg-green-100 text-green-700 font-medium">
+            <span className="inline-flex min-h-7 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
               ✓ Keeper channel
             </span>
           ) : (
-            <button
-              type="button"
-              onClick={() => setKeeper.mutate()}
-              disabled={setKeeper.isPending}
-              className="inline-flex items-center px-1.5 py-0.5 rounded text-xs border border-gray-300 text-gray-500 hover:border-green-400 hover:text-green-700 disabled:opacity-50 transition-colors"
-            >
-              {setKeeper.isPending ? "Setting…" : "Set as Keeper"}
-            </button>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setKeeper.mutate()} disabled={setKeeper.isPending}>
+              {setKeeper.isPending ? "Setting..." : "Set as Keeper"}
+            </Button>
           )}
           {scoutNames.map((name) => (
-            <span key={name} className="inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-blue-50 text-blue-700">
+            <span
+              key={name}
+              className="inline-flex min-h-7 items-center rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700"
+            >
               {name}
             </span>
           ))}
         </div>
-        {error && <div className="text-xs text-red-600 mt-0.5">{error}</div>}
+        {error ? <div className="mt-1 text-xs text-[var(--danger-primary)]">{error}</div> : null}
       </div>
-      <div className="flex gap-2 shrink-0 mt-0.5">
-        <button type="button" onClick={() => setEditing(true)} className="text-xs text-gray-500 hover:text-gray-800">Edit</button>
-        <button
+      <div className="mt-0.5 flex shrink-0 flex-wrap gap-2">
+        <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(true)}>
+          Edit
+        </Button>
+        <Button
           type="button"
+          variant="ghost"
+          size="sm"
           onClick={() => remove.mutate()}
           disabled={remove.isPending}
-          className="text-xs text-red-500 hover:text-red-700 disabled:opacity-50"
+          className={DANGER_GHOST_BUTTON_CLASS}
         >
-          {remove.isPending ? "…" : "Delete"}
-        </button>
+          {remove.isPending ? "Deleting..." : "Delete"}
+        </Button>
       </div>
     </div>
   );
@@ -723,43 +718,60 @@ function AddChannelForm({
 
   return (
     <div className="space-y-3 pt-2">
-      {error && <div className="px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">{error}</div>}
+      {error ? (
+        <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>
+      ) : null}
       {testResult && (
-        <div className={`px-3 py-2 text-sm rounded border ${testResult.valid ? "bg-green-50 text-green-700 border-green-200" : "bg-red-50 text-red-700 border-red-200"}`}>
-          {testResult.valid ? "✓ " : "✗ "}{testResult.message}
+        <div
+          className={`rounded-[1rem] border px-3 py-2 text-sm ${
+            testResult.valid
+              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+              : "border-rose-200 bg-rose-50 text-rose-700"
+          }`}
+        >
+          {testResult.valid ? "Valid: " : "Failed: "}
+          {testResult.message}
         </div>
       )}
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">App ID</label>
-        <input type="text" value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="cli_xxxxxxxxxxxxxxxx"
-          className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500" />
+      <div className="grid gap-3 lg:grid-cols-3">
+        <TextField
+          label="App ID"
+          value={appId}
+          onChange={(event) => setAppId(event.target.value)}
+          placeholder="cli_xxxxxxxxxxxxxxxx"
+          mono
+        />
+        <TextField
+          label="App Secret"
+          type="password"
+          value={appSecret}
+          onChange={(event) => setAppSecret(event.target.value)}
+          placeholder="Enter App Secret"
+          autoComplete="off"
+          mono
+        />
+        <TextField
+          label="Label"
+          value={label}
+          onChange={(event) => setLabel(event.target.value)}
+          placeholder="Default"
+          helperText="Optional, for example Collector Bot."
+        />
       </div>
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">App Secret</label>
-        <input type="password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} placeholder="Enter App Secret" autoComplete="off"
-          className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500" />
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          Label <span className="ml-1 text-xs text-gray-400 font-normal">(optional, e.g. Collector Bot)</span>
-        </label>
-        <input type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Default"
-          className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-      </div>
-      <div className="flex gap-3 pt-1">
-        <button type="button" onClick={handleTest} disabled={!canSave || testing}
-          className="px-4 py-2 border border-gray-300 text-sm text-gray-700 rounded-md hover:bg-gray-50 disabled:opacity-50">
-          {testing ? "Testing…" : "Test Connection"}
-        </button>
-        <button type="button" onClick={() => create.mutate()} disabled={!canSave || create.isPending}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-sm font-medium rounded-md">
-          {create.isPending ? "Adding…" : "Add Channel"}
-        </button>
+      <div className="flex flex-wrap gap-2 pt-1">
+        <Button type="button" variant="secondary" size="sm" onClick={handleTest} disabled={!canSave || testing}>
+          {testing ? "Testing..." : "Test Connection"}
+        </Button>
+        <Button type="button" size="sm" onClick={() => create.mutate()} disabled={!canSave || create.isPending}>
+          {create.isPending ? "Adding..." : "Add Channel"}
+        </Button>
         {onCancel && (
-          <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-gray-500 hover:text-gray-800">Cancel</button>
+          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+            Cancel
+          </Button>
         )}
       </div>
-      <div className="pt-3 border-t border-gray-100 text-xs text-gray-400 space-y-1">
+      <div className="space-y-1 border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--text-tertiary)]">
         <p>· App Secret is encrypted before storage and never exposed via the API.</p>
         <p>· Find credentials in <strong>Feishu Open Platform</strong> → App credentials.</p>
       </div>
@@ -808,7 +820,7 @@ function ScoutsSection({
       )}
 
       {channels.length === 0 ? (
-        <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+        <p className="rounded-[1rem] border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
           Configure a Feishu channel above before adding Scouts.
         </p>
       ) : showForm ? (
@@ -819,9 +831,9 @@ function ScoutsSection({
           onCancel={() => setShowForm(false)}
         />
       ) : (
-        <button type="button" onClick={() => setShowForm(true)} className="text-sm text-blue-600 hover:text-blue-800">
+        <Button type="button" variant="ghost" size="sm" onClick={() => setShowForm(true)}>
           + Add Scout
-        </button>
+        </Button>
       )}
     </Surface>
   );
@@ -878,88 +890,111 @@ function ScoutRow({
 
   if (editing) {
     return (
-      <div className="px-4 py-3 space-y-2 bg-gray-50">
-        {error && <div className="text-xs text-red-600">{error}</div>}
-        <div>
-          <label className="block text-xs text-gray-500 mb-0.5">Group Chat ID</label>
-          <input type="text" value={chatId} onChange={(e) => setChatId(e.target.value)}
-            placeholder="oc_xxxxxxxxxxxxxxxx"
-            className="w-full px-2 py-1 border rounded text-sm font-mono" />
-          {chatId.trim() !== scout.group_id && (
-            <p className="text-xs text-amber-600 mt-0.5">
-              Changing this updates the routing key — make sure it matches the real Feishu group.
-            </p>
-          )}
+      <div className="space-y-3 bg-[var(--surface-panel-muted)] px-4 py-4">
+        {error ? (
+          <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>
+        ) : null}
+        <TextField
+          label="Group Chat ID"
+          value={chatId}
+          onChange={(event) => setChatId(event.target.value)}
+          placeholder="oc_xxxxxxxxxxxxxxxx"
+          mono
+        />
+        {chatId.trim() !== scout.group_id ? (
+          <p className="text-xs text-amber-700">
+            Changing this updates the routing key. Make sure it matches the real Feishu group.
+          </p>
+        ) : null}
+        <div className="grid gap-3 lg:grid-cols-2">
+          <TextField
+            label="Group Name"
+            value={groupName}
+            onChange={(event) => setGroupName(event.target.value)}
+          />
+          <SelectField
+            label="Channel (Bot)"
+            value={channelId}
+            onChange={(event) => setChannelId(event.target.value)}
+            options={channels.map((channelItem) => ({
+              value: channelItem.channel_id,
+              label: channelItem.label ?? channelItem.feishu_app_id,
+            }))}
+          />
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label className="block text-xs text-gray-500 mb-0.5">Group Name</label>
-            <input type="text" value={groupName} onChange={(e) => setGroupName(e.target.value)}
-              className="w-full px-2 py-1 border rounded text-sm" />
-          </div>
-          <div>
-            <label className="block text-xs text-gray-500 mb-0.5">Channel (Bot)</label>
-            <select value={channelId} onChange={(e) => setChannelId(e.target.value)}
-              className="w-full px-2 py-1 border rounded text-sm">
-              {channels.map((ch) => (
-                <option key={ch.channel_id} value={ch.channel_id}>
-                  {ch.label ?? ch.feishu_app_id}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label className="block text-xs text-gray-500 mb-0.5">Group Type</label>
-            <select value={groupType} onChange={(e) => setGroupType(e.target.value as "internal" | "client")}
-              className="w-full px-2 py-1 border rounded text-sm">
-              <option value="internal">Internal</option>
-              <option value="client">Client</option>
-            </select>
-          </div>
-        </div>
-        <div>
-          <label className="block text-xs text-gray-500 mb-0.5">
+        <SelectField
+          label="Group Type"
+          value={groupType}
+          onChange={(event) => setGroupType(event.target.value as "internal" | "client")}
+          options={[
+            { value: "internal", label: "Internal" },
+            { value: "client", label: "Client" },
+          ]}
+        />
+        <label className="block">
+          <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">
             Role Description
-            <span className="ml-1 text-gray-400">(leave blank to keep existing)</span>
-          </label>
-          <textarea value={roleDescription} onChange={(e) => setRoleDescription(e.target.value)} rows={2}
-            className="w-full px-2 py-1 border rounded text-sm" />
-        </div>
-        <div className="flex gap-2">
-          <button type="button" onClick={() => update.mutate()} disabled={update.isPending}
-            className="px-3 py-1 bg-blue-600 text-white text-xs rounded disabled:opacity-50">
-            {update.isPending ? "Saving…" : "Save"}
-          </button>
-          <button type="button" onClick={() => { setEditing(false); setChatId(scout.group_id); setError(""); }}
-            className="px-3 py-1 text-xs text-gray-600 border rounded">
+          </span>
+          <textarea
+            value={roleDescription}
+            onChange={(event) => setRoleDescription(event.target.value)}
+            rows={2}
+            className={FORM_TEXTAREA_CLASS}
+          />
+          <span className="mt-1.5 block text-xs text-[var(--text-tertiary)]">Leave blank to keep the existing value.</span>
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" onClick={() => update.mutate()} disabled={update.isPending}>
+            {update.isPending ? "Saving..." : "Save"}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setEditing(false);
+              setChatId(scout.group_id);
+              setGroupName(scout.group_name);
+              setGroupType(scout.group_type);
+              setRoleDescription(scout.role_description ?? "");
+              setChannelId(scout.channel_id ?? channels[0]?.channel_id ?? "");
+              setError("");
+            }}
+          >
             Cancel
-          </button>
+          </Button>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="px-4 py-3 flex items-center gap-3">
-      <div className="flex-1 min-w-0">
+    <div className="flex items-center gap-3 px-4 py-3.5">
+      <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-gray-800">{scout.group_name}</span>
-          <span className="text-xs text-gray-400 font-mono">{scout.group_id}</span>
+          <span className="text-sm font-medium text-[var(--text-primary)]">{scout.group_name}</span>
+          <span className="font-mono text-xs text-[var(--text-tertiary)]">{scout.group_id}</span>
         </div>
-        <div className="flex items-center gap-3 mt-0.5 text-xs text-gray-500">
-          <span>Channel: <span className="text-gray-700">{channelDisplay}</span></span>
+        <div className="mt-0.5 flex items-center gap-3 text-xs text-[var(--text-secondary)]">
+          <span>Channel: <span className="text-[var(--text-primary)]">{channelDisplay}</span></span>
           <span className="capitalize">{scout.group_type}</span>
         </div>
       </div>
-      <div className="flex gap-2 shrink-0">
-        {error && <span className="text-xs text-red-600">{error}</span>}
-        <button type="button" onClick={() => setEditing(true)} className="text-xs text-gray-500 hover:text-gray-800">Edit</button>
-        <button type="button" onClick={() => remove.mutate()} disabled={remove.isPending}
-          className="text-xs text-red-500 hover:text-red-700 disabled:opacity-50">
-          {remove.isPending ? "…" : "Delete"}
-        </button>
+      <div className="flex shrink-0 flex-wrap gap-2">
+        {error ? <span className="text-xs text-[var(--danger-primary)]">{error}</span> : null}
+        <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(true)}>
+          Edit
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => remove.mutate()}
+          disabled={remove.isPending}
+          className={DANGER_GHOST_BUTTON_CLASS}
+        >
+          {remove.isPending ? "Deleting..." : "Delete"}
+        </Button>
       </div>
     </div>
   );
@@ -1004,62 +1039,64 @@ function AddScoutForm({
 
   return (
     <div className="space-y-3 pt-2">
-      <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+      <div className="rounded-[1rem] border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
         Scout security model: a Scout bot only responds inside the specific Feishu group you register here.
         Private DM to a Scout-only bot is ignored, and unregistered groups are ignored even if the bot is invited.
       </div>
-      {error && <div className="px-3 py-2 bg-red-50 text-red-700 text-sm rounded border border-red-200">{error}</div>}
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          Group Chat ID <span className="text-red-500">*</span>
-        </label>
-        <input type="text" value={chatId} onChange={(e) => setChatId(e.target.value)} placeholder="oc_xxxxxxxxxxxxxxxx"
-          className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500" />
-        <p className="text-xs text-gray-400 mt-1">Get this from Feishu group info or bot events.</p>
+      {error ? (
+        <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>
+      ) : null}
+      <TextField
+        label="Group Chat ID *"
+        value={chatId}
+        onChange={(event) => setChatId(event.target.value)}
+        placeholder="oc_xxxxxxxxxxxxxxxx"
+        helperText="Get this from Feishu group info or bot events."
+        mono
+      />
+      <TextField
+        label="Group Name *"
+        value={groupName}
+        onChange={(event) => setGroupName(event.target.value)}
+        placeholder="e.g. Xiaomi Auto User Feedback Group"
+      />
+      <div className="grid gap-3 lg:grid-cols-2">
+        <SelectField
+          label="Group Type"
+          value={groupType}
+          onChange={(event) => setGroupType(event.target.value as "internal" | "client")}
+          options={[
+            { value: "internal", label: "Internal (team)" },
+            { value: "client", label: "Client" },
+          ]}
+        />
+        <SelectField
+          label="Channel (Bot)"
+          value={channelId}
+          onChange={(event) => setChannelId(event.target.value)}
+          options={channels.map((channelItem) => ({
+            value: channelItem.channel_id,
+            label: channelItem.label ?? channelItem.feishu_app_id,
+          }))}
+        />
       </div>
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          Group Name <span className="text-red-500">*</span>
-        </label>
-        <input type="text" value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="e.g. 小米汽车用户反馈群"
-          className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Group Type</label>
-          <select value={groupType} onChange={(e) => setGroupType(e.target.value as "internal" | "client")}
-            className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-            <option value="internal">Internal (team)</option>
-            <option value="client">Client</option>
-          </select>
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Channel (Bot)</label>
-          <select value={channelId} onChange={(e) => setChannelId(e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-            {channels.map((ch) => (
-              <option key={ch.channel_id} value={ch.channel_id}>{ch.label ?? ch.feishu_app_id}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-      <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">
-          Role Description <span className="text-red-500">*</span>
-        </label>
-        <textarea value={roleDescription} onChange={(e) => setRoleDescription(e.target.value)} rows={3}
-          placeholder="e.g. 你是小米汽车用户群的助手，负责收集用户反馈并回答常见问题。"
-          className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-      </div>
-      <div className="flex gap-3 pt-1">
-        <button type="button" onClick={() => create.mutate()} disabled={!canSave || create.isPending}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-sm font-medium rounded-md">
-          {create.isPending ? "Creating…" : "Create Scout"}
-        </button>
-        <button type="button" onClick={onCancel}
-          className="px-4 py-2 text-sm text-gray-500 hover:text-gray-800 border border-gray-300 rounded-md">
+      <label className="block">
+        <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">Role Description *</span>
+        <textarea
+          value={roleDescription}
+          onChange={(event) => setRoleDescription(event.target.value)}
+          rows={3}
+          placeholder="Describe what this Scout should do for the registered Feishu group."
+          className={FORM_TEXTAREA_CLASS}
+        />
+      </label>
+      <div className="flex flex-wrap gap-2 pt-1">
+        <Button type="button" size="sm" onClick={() => create.mutate()} disabled={!canSave || create.isPending}>
+          {create.isPending ? "Creating..." : "Create Scout"}
+        </Button>
+        <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
           Cancel
-        </button>
+        </Button>
       </div>
     </div>
   );

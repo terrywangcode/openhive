@@ -26,10 +26,12 @@ describe("ProjectSummaryStrip", () => {
   it("renders the shared project metrics", () => {
     render(<ProjectSummaryStrip project={project} />);
 
-    expect(screen.getByText("Workspace")).toBeInTheDocument();
-    expect(screen.getByText("PM admin")).toBeInTheDocument();
+    expect(screen.getByText("Status")).toBeInTheDocument();
+    expect(screen.getByText("PM")).toBeInTheDocument();
+    expect(screen.getByText("admin")).toBeInTheDocument();
     expect(screen.getByText("Scouts")).toBeInTheDocument();
     expect(screen.getByText("Recent changes")).toBeInTheDocument();
+    expect(screen.getByText("Project ID")).toBeInTheDocument();
     expect(screen.getByText("proj-001")).toBeInTheDocument();
   });
 });

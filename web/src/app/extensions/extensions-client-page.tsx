@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -26,6 +25,15 @@ import {
   summarizeExtensionGovernance,
   summarizeMarketplaceSources,
 } from "@/lib/extensions-hub";
+import { ActionLink } from "@/components/ui/action-link";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeader } from "@/components/ui/page-header";
+import { SearchField } from "@/components/ui/search-field";
+import { SelectField } from "@/components/ui/select-field";
+import { Surface } from "@/components/ui/surface";
+import { TableToolbar } from "@/components/ui/table-toolbar";
 import type { ExtensionCatalogRecord } from "@/types/api";
 
 export default function ExtensionsClientPage() {
@@ -122,8 +130,8 @@ export default function ExtensionsClientPage() {
 
   if (effectiveLoading || !effectiveUser) {
     return (
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        <div className="text-sm text-slate-500">Loading Extension Hub...</div>
+      <div className="flex min-h-64 items-center justify-center">
+        <div className="text-sm text-[var(--text-secondary)]">Loading Extension Hub...</div>
       </div>
     );
   }
@@ -134,123 +142,128 @@ export default function ExtensionsClientPage() {
   const enabledCount = entries.filter((entry) => entry.installed?.enabled).length;
 
   return (
-    <div
-      data-testid="extensions-page-container"
-      className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8"
-    >
-      <section className="overflow-hidden rounded-[2rem] border border-slate-200 bg-[radial-gradient(circle_at_top_left,_rgba(59,130,246,0.14),_transparent_35%),linear-gradient(135deg,#fffdf7_0%,#f8fbff_45%,#eef6ff_100%)] p-6 shadow-sm shadow-slate-200/70 sm:p-8">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-3xl">
-            <div className="inline-flex rounded-full border border-slate-300 bg-white/80 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-600">
-              Marketplace Local
+    <div data-testid="extensions-page-container" className="space-y-6">
+      <PageHeader
+        kicker="Extensions"
+        title="Extension Hub"
+        subtitle="Browse built-in and imported extensions, compare governance signals, and manage instance availability from one dashboard surface."
+        actions={<ActionLink href="/audit" variant="subtle" className="px-3">Open audit log</ActionLink>}
+      />
+
+      <Surface tone="tint" padding="compact" className="space-y-4">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            Catalog overview
+          </p>
+          <h2 className="mt-1 text-base font-semibold text-[var(--text-primary)]">Instance extension posture</h2>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Installed state, enabled coverage, and source health stay visible without switching to a separate governance page.
+          </p>
+        </div>
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <SummaryCard label="Catalog entries" value={String(catalogQuery.data?.total ?? 0)} />
+          <SummaryCard label="Installed here" value={String(installedCount)} tone="warning" />
+          <SummaryCard label="Enabled now" value={String(enabledCount)} tone="success" />
+          <SummaryCard label="Source warnings" value={String(sourceSummary.warning)} tone="danger" />
+        </div>
+      </Surface>
+
+      <Surface padding="compact" className="space-y-4">
+        <TableToolbar
+          leading={(
+            <div>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Filters</h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                Slice the merged catalog by type, source, trust tier, or a direct search query.
+              </p>
             </div>
-            <h1 className="mt-4 text-3xl font-semibold tracking-tight text-slate-900">
-              Extension Hub
-            </h1>
-            <p className="mt-3 text-sm leading-6 text-slate-600">
-              Browse built-in and imported extensions in one place, compare trust and source
-              signals, then install or enable the exact version you want to make available to
-              projects and agents.
-            </p>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <SummaryCard label="Catalog entries" value={String(catalogQuery.data?.total ?? 0)} />
-            <SummaryCard label="Installed here" value={String(installedCount)} accent="amber" />
-            <SummaryCard label="Enabled now" value={String(enabledCount)} accent="emerald" />
-            <SummaryCard label="Source warnings" value={String(sourceSummary.warning)} accent="rose" />
-          </div>
-        </div>
-      </section>
-
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-200/70">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">Filters</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Slice the merged catalog by type, source, trust tier, or a direct search query.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setTypeFilter("");
-              setSourceFilter("");
-              setTrustFilter("");
-              setSearchQuery("");
-            }}
-            className="inline-flex rounded-full border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50"
-          >
-            Clear filters
-          </button>
-        </div>
-
-        <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <FilterSelect
+          )}
+          trailing={(
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setTypeFilter("");
+                setSourceFilter("");
+                setTrustFilter("");
+                setSearchQuery("");
+              }}
+            >
+              Clear filters
+            </Button>
+          )}
+          filtersClassName="grid gap-3 md:grid-cols-2 xl:grid-cols-4"
+        >
+          <SelectField
             label="Type"
+            controlSize="sm"
             value={typeFilter}
-            onChange={(value) => setTypeFilter(value as ExtensionCatalogRecord["extension_type"] | "")}
-            options={EXTENSION_TYPE_OPTIONS.map((value) => ({
-              value,
-              label: formatExtensionLabel(value),
-            }))}
+            onChange={(event) => setTypeFilter(event.target.value as ExtensionCatalogRecord["extension_type"] | "")}
+            options={[
+              { value: "", label: "All types" },
+              ...EXTENSION_TYPE_OPTIONS.map((value) => ({
+                value,
+                label: formatExtensionLabel(value),
+              })),
+            ]}
           />
-          <FilterSelect
+          <SelectField
             label="Source"
+            controlSize="sm"
             value={sourceFilter}
-            onChange={(value) => setSourceFilter(value as ExtensionCatalogRecord["source_type"] | "")}
-            options={EXTENSION_SOURCE_OPTIONS.map((value) => ({
-              value,
-              label: formatExtensionLabel(value),
-            }))}
+            onChange={(event) => setSourceFilter(event.target.value as ExtensionCatalogRecord["source_type"] | "")}
+            options={[
+              { value: "", label: "All sources" },
+              ...EXTENSION_SOURCE_OPTIONS.map((value) => ({
+                value,
+                label: formatExtensionLabel(value),
+              })),
+            ]}
           />
-          <FilterSelect
+          <SelectField
             label="Trust tier"
+            controlSize="sm"
             value={trustFilter}
-            onChange={(value) => setTrustFilter(value as ExtensionCatalogRecord["trust_tier"] | "")}
-            options={EXTENSION_TRUST_OPTIONS.map((value) => ({
-              value,
-              label: formatExtensionLabel(value),
-            }))}
+            onChange={(event) => setTrustFilter(event.target.value as ExtensionCatalogRecord["trust_tier"] | "")}
+            options={[
+              { value: "", label: "All trust tiers" },
+              ...EXTENSION_TRUST_OPTIONS.map((value) => ({
+                value,
+                label: formatExtensionLabel(value),
+              })),
+            ]}
           />
-          <label className="block text-sm font-medium text-slate-700">
-            Search
-            <input
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Name, publisher, source..."
-              className="mt-2 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-            />
-          </label>
-        </div>
-      </section>
+          <SearchField
+            label="Search"
+            controlSize="sm"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            placeholder="Name, publisher, source..."
+          />
+        </TableToolbar>
+      </Surface>
 
       <ExtensionActionError error={(actionError ?? (loadError as Error | null))} />
 
       {isPending ? (
-        <div className="rounded-3xl border border-slate-200 bg-white px-6 py-10 text-sm text-slate-500 shadow-sm">
-          Loading catalog...
-        </div>
+        <Surface className="py-10 text-sm text-[var(--text-secondary)]">Loading catalog...</Surface>
       ) : entries.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center shadow-sm">
-          <div className="text-lg font-semibold text-slate-900">No extensions match these filters.</div>
-          <p className="mt-2 text-sm text-slate-600">
-            Try a wider source or trust view to compare built-in and imported packages together.
-          </p>
-        </div>
+        <EmptyState
+          title="No extensions match these filters"
+          description="Try a wider source or trust view to compare built-in and imported packages together."
+        />
       ) : (
         <section className="space-y-4">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-slate-900">Merged catalog</h2>
-              <p className="mt-1 text-sm text-slate-600">
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Merged catalog</h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
                 Installed extensions stay pinned to the top so operators can see what is already
                 active in this instance.
               </p>
             </div>
-            <span className="text-sm text-slate-500">
-              {entries.length} result{entries.length !== 1 ? "s" : ""}
-            </span>
+            <Chip tone="neutral">{entries.length} result{entries.length !== 1 ? "s" : ""}</Chip>
           </div>
 
           <div className="grid gap-4 xl:grid-cols-2">
@@ -289,7 +302,7 @@ export default function ExtensionsClientPage() {
         </section>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-[1.3fr_0.9fr]">
+      <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <ExtensionSection
           title="Configured sources"
           description="Source health stays next to catalog browsing so operators can see which feeds are current and which need follow-up."
@@ -305,29 +318,26 @@ export default function ExtensionsClientPage() {
           description="Trust, review, and install posture stay visible so rollout decisions can happen without leaving the hub."
         >
           <div className="grid gap-3 sm:grid-cols-2">
-            <SummaryCard label="Review-ready" value={String(governance.reviewReady)} accent="emerald" compact />
-            <SummaryCard label="Needs review" value={String(governance.needsReview)} accent="amber" compact />
+            <SummaryCard label="Review-ready" value={String(governance.reviewReady)} tone="success" compact />
+            <SummaryCard label="Needs review" value={String(governance.needsReview)} tone="warning" compact />
             <SummaryCard label="Healthy sources" value={String(sourceSummary.healthy)} compact />
             <SummaryCard label="Auth-bound sources" value={String(sourceSummary.requiresAuth)} compact />
           </div>
-          <div className="mt-5 flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2">
             <ExtensionTypeBadge value="bundle" />
             <ExtensionSourceBadge value="local_upload" />
             <ExtensionTrustBadge value="verified_public" />
             <ExtensionReviewBadge value="approved" />
           </div>
-          <p className="mt-4 text-sm leading-6 text-slate-600">
+          <p className="text-sm leading-6 text-[var(--text-secondary)]">
             Install and enable actions stay paired with trust tier, review status, and source
             visibility so the hub can double as an operator governance surface instead of only a
             package list.
           </p>
-          <div className="mt-4">
-            <Link
-              href="/audit"
-              className="inline-flex rounded-full border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50"
-            >
+          <div>
+            <ActionLink href="/audit" variant="subtle" className="px-3">
               Open audit log
-            </Link>
+            </ActionLink>
           </div>
         </ExtensionSection>
       </div>
@@ -338,56 +348,26 @@ export default function ExtensionsClientPage() {
 function SummaryCard({
   label,
   value,
-  accent = "slate",
+  tone = "neutral",
   compact = false,
 }: {
   label: string;
   value: string;
-  accent?: "slate" | "amber" | "emerald" | "rose";
+  tone?: "neutral" | "success" | "warning" | "danger";
   compact?: boolean;
 }) {
-  const accentClass = accent === "amber"
-    ? "border-amber-200 bg-amber-50 text-amber-900"
-    : accent === "emerald"
-      ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-      : accent === "rose"
+  const toneClass = tone === "success"
+    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+    : tone === "warning"
+      ? "border-amber-200 bg-amber-50 text-amber-900"
+      : tone === "danger"
         ? "border-rose-200 bg-rose-50 text-rose-900"
-      : "border-slate-200 bg-white/80 text-slate-900";
+        : "border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-primary)]";
 
   return (
-    <div className={`${compact ? "" : "min-w-[11rem]"} rounded-3xl border px-4 py-4 ${accentClass}`}>
+    <div className={`${compact ? "" : "min-w-[10rem]"} rounded-[1rem] border px-4 py-3 ${toneClass}`}>
       <div className="text-[11px] font-semibold uppercase tracking-[0.16em] opacity-75">{label}</div>
-      <div className={`mt-2 font-semibold ${compact ? "text-xl" : "text-2xl"}`}>{value}</div>
+      <div className={`mt-2 font-semibold ${compact ? "text-lg" : "text-xl"}`}>{value}</div>
     </div>
-  );
-}
-
-function FilterSelect({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: Array<{ value: string; label: string }>;
-}) {
-  return (
-    <label className="block text-sm font-medium text-slate-700">
-      {label}
-      <select
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="mt-2 w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-      >
-        <option value="">All {label.toLowerCase()}</option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }

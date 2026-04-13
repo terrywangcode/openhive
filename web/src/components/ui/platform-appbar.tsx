@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { DashboardRouteContext } from "@/components/navbar";
 import type { CurrentUser } from "@/types/api";
+import { Button } from "./button";
 
 function roleLabel(role: CurrentUser["role"] | undefined): string {
   if (role === "admin") {
@@ -12,6 +13,23 @@ function roleLabel(role: CurrentUser["role"] | undefined): string {
     return "PM";
   }
   return "Account";
+}
+
+function getInitials(username: string): string {
+  const parts = username
+    .split(/[\s._-]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  if (parts.length === 0) {
+    return "OH";
+  }
+
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+
+  return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
 }
 
 export function PlatformAppbar({
@@ -26,6 +44,7 @@ export function PlatformAppbar({
   onLogout: () => Promise<void>;
 }) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const initials = useMemo(() => (user ? getInitials(user.username) : "OH"), [user]);
 
   async function handleLogout() {
     setIsLoggingOut(true);
@@ -37,45 +56,45 @@ export function PlatformAppbar({
   }
 
   return (
-    <header
-      data-testid="platform-appbar"
-      className="sticky top-0 z-20 border-b border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--surface-panel)_88%,white_12%)]/95 backdrop-blur"
-    >
-      <div className="flex min-h-18 items-center justify-between gap-4 px-4 py-3 sm:px-5 lg:px-6 xl:px-8">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-secondary)]">
-              Platform Preview
-            </span>
-            <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)]">
-              {routeContext.label}
-            </span>
-          </div>
-          <p className="mt-2 truncate text-sm text-[var(--text-secondary)]">
-            {routeContext.subtitle}
-          </p>
+    <header data-testid="platform-appbar" className="bg-[var(--surface-app)]">
+      <div className="flex flex-col gap-3 px-4 pb-3 pt-3 sm:px-5 lg:flex-row lg:items-center lg:justify-between lg:px-6 xl:px-8">
+        <div className="flex items-center gap-3 text-[0.9rem] font-semibold">
+          <span className="text-[var(--text-primary)]">Personal</span>
+          <span className="text-[var(--text-tertiary)]">/</span>
+          <span className="text-[var(--text-secondary)]">OpenHive Platform</span>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
-          <div className="hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2 text-right shadow-[var(--dashboard-shadow-soft)] sm:block">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
-              {isLoading ? "Loading" : roleLabel(user?.role)}
-            </p>
-            <p className="max-w-40 truncate text-sm font-medium text-[var(--text-primary)]">
-              {isLoading ? "Loading account..." : user?.username ?? "Unknown user"}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              void handleLogout();
-            }}
-            disabled={isLoggingOut}
-            className="inline-flex items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2 text-sm font-medium text-[var(--text-primary)] shadow-[var(--dashboard-shadow-soft)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)] disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {isLoggingOut ? "Signing out..." : "Sign out"}
-          </button>
+        <div className="flex flex-wrap items-center gap-4 lg:justify-end">
+          {user ? (
+            <details className="group relative [&_summary::-webkit-details-marker]:hidden">
+              <summary className="grid h-[34px] w-[34px] cursor-pointer list-none place-items-center rounded-full bg-[#141816] text-[0.74rem] font-bold tracking-[0.08em] text-white shadow-[0_1px_1px_rgba(20,24,22,0.05)] transition hover:-translate-y-px">
+                {initials}
+              </summary>
+              <div className="absolute right-0 top-[calc(100%+10px)] w-56 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3 shadow-[var(--dashboard-shadow-raised)]">
+                <p className="truncate text-sm font-semibold text-[var(--text-primary)]">{user.username}</p>
+                <p className="mt-1 text-[0.68rem] uppercase tracking-[0.08em] text-[var(--text-tertiary)]">
+                  {roleLabel(user.role)}
+                </p>
+                <div className="mt-3 rounded-[10px] bg-[var(--surface-panel-muted)] px-3 py-2">
+                  <p className="text-[0.68rem] uppercase tracking-[0.08em] text-[var(--text-tertiary)]">
+                    Current section
+                  </p>
+                  <p className="mt-1 text-sm font-medium text-[var(--text-primary)]">{routeContext.label}</p>
+                </div>
+                <Button
+                  onClick={() => {
+                    void handleLogout();
+                  }}
+                  disabled={isLoggingOut || isLoading}
+                  variant="secondary"
+                  size="sm"
+                  className="mt-3 w-full"
+                >
+                  {isLoggingOut ? "Signing out..." : "Sign out"}
+                </Button>
+              </div>
+            </details>
+          ) : null}
         </div>
       </div>
     </header>

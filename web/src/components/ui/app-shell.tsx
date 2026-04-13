@@ -81,7 +81,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div data-testid="dashboard-shell" className="min-h-screen bg-[var(--surface-app)] text-[var(--text-primary)]">
-      <div className="mx-auto flex min-h-screen w-full max-w-[1680px] flex-col md:flex-row">
+      <div className="flex min-h-screen w-full flex-col md:flex-row">
         <SidebarNav
           sections={navSections}
           pathname={pathname}
@@ -98,7 +98,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             isLoading={isLoading}
             onLogout={logout}
           />
-          <PageCanvas>{children}</PageCanvas>
+          <PageCanvas routeContext={routeContext}>{children}</PageCanvas>
         </div>
       </div>
     </div>

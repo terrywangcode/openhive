@@ -104,12 +104,14 @@ body {
   color: var(--text-primary);
 }
 
-button,
+button {
+  font-family: inherit;
+}
+
 input,
 textarea,
 select {
   font: inherit;
-  color: inherit;
 }
 
 button,
@@ -126,7 +128,14 @@ select {
 }
 
 a {
-  color: inherit;
+  text-decoration: none;
+}
+
+a[href],
+button:not(:disabled),
+[role="button"],
+summary {
+  cursor: pointer;
 }
 
 h1,
@@ -154,11 +163,8 @@ select {
   border: 1px solid var(--border-subtle);
   border-radius: var(--dashboard-radius-md);
   background: var(--surface-panel);
+  color: var(--text-primary);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65);
-}
-
-button {
-  border-radius: var(--dashboard-radius-md);
 }
 
 :focus-visible {

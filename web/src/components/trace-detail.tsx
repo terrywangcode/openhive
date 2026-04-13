@@ -1,5 +1,9 @@
 "use client";
 
+import { Chip } from "@/components/ui/chip";
+import { Surface } from "@/components/ui/surface";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { cx } from "@/components/ui/cx";
 import type { TraceDetail } from "@/types/api";
 
 export function TraceDetailPanel({
@@ -15,77 +19,82 @@ export function TraceDetailPanel({
 }) {
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-        <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Run Traces</div>
+      <Surface className="space-y-4">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Run Traces</div>
+          <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
+            Compare trace trees and inspect nested span attributes from the same workspace.
+          </p>
+        </div>
+
         {traceIds.length === 0 ? (
-          <p className="mt-3 text-sm text-gray-400">No trace ids recorded for this session yet.</p>
+          <p className="text-sm text-[var(--text-secondary)]">No trace ids recorded for this session yet.</p>
         ) : (
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2">
             {traceIds.map((traceId) => (
               <button
                 key={traceId}
                 type="button"
                 onClick={() => onSelectTrace(traceId)}
-                className={`rounded-full border px-3 py-1.5 font-mono text-xs transition-colors ${
+                className={cx(
+                  "h-8 shrink-0 cursor-pointer rounded-full border px-[11px] font-mono text-[0.78rem] leading-[1.2] shadow-[var(--dashboard-shadow-soft)] transition",
                   selectedTraceId === traceId
-                    ? "border-amber-400 bg-amber-100 text-amber-900"
-                    : "border-gray-300 bg-gray-50 text-gray-700 hover:border-gray-400 hover:bg-gray-100"
-                }`}
+                    ? "border-[var(--border-strong)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                    : "border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)] hover:text-[var(--text-primary)]",
+                )}
               >
                 {traceId}
               </button>
             ))}
           </div>
         )}
-      </section>
+      </Surface>
 
-      {selectedTraceId && (
-        <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Run Detail</div>
-              <div className="mt-1 font-mono text-xs text-gray-600">{selectedTraceId}</div>
-            </div>
+      {selectedTraceId ? (
+        <Surface className="space-y-5">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Trace Detail</div>
+            <div className="mt-1 font-mono text-xs text-[var(--text-secondary)]">{selectedTraceId}</div>
           </div>
 
           {!trace ? (
-            <div className="mt-4 text-sm text-gray-400">Loading trace…</div>
+            <div className="text-sm text-[var(--text-secondary)]">Loading trace...</div>
           ) : (
-            <div className="mt-4 space-y-3">
-              {trace.spans.map((span) => (
-                (() => {
-                  const attributes = span.attributes ?? {};
-                  return (
-                    <article
-                      key={span.span_id}
-                      className="rounded-xl border border-gray-200 bg-gray-50 p-3"
-                      style={{ marginLeft: `${indentForSpan(trace.spans, span)}rem` }}
-                    >
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="rounded-full bg-slate-200 px-2 py-0.5 font-semibold uppercase tracking-wide text-slate-700">
-                          {span.operation}
-                        </span>
-                        <span className={`rounded-full px-2 py-0.5 font-semibold uppercase tracking-wide ${span.status === "ok" ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-700"}`}>
-                          {span.status}
-                        </span>
-                        <span className="text-gray-500">{span.duration_ms} ms</span>
-                        <span className="text-gray-300">•</span>
-                        <span className="text-gray-500">{new Date(span.start_time).toLocaleTimeString()}</span>
-                      </div>
-                      <div className="mt-2 font-mono text-[11px] text-gray-500">{span.span_id}</div>
-                      {Object.keys(attributes).length > 0 && (
-                        <pre className="mt-3 overflow-auto rounded-lg bg-white p-3 text-[11px] text-gray-700">
-                          {JSON.stringify(attributes, null, 2)}
-                        </pre>
-                      )}
-                    </article>
-                  );
-                })()
-              ))}
+            <div className="space-y-3">
+              {trace.spans.map((span) => {
+                const attributes = span.attributes ?? {};
+                return (
+                  <Surface
+                    key={span.span_id}
+                    tone="muted"
+                    padding="compact"
+                    className="space-y-3 shadow-none"
+                    style={{ marginLeft: `${indentForSpan(trace.spans, span)}rem` }}
+                  >
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <Chip tone="neutral">{span.operation}</Chip>
+                      <StatusBadge
+                        label={span.status === "ok" ? "OK" : span.status}
+                        tone={span.status === "ok" ? "success" : "danger"}
+                        showDot={false}
+                      />
+                      <span className="text-[var(--text-secondary)]">{span.duration_ms} ms</span>
+                      <span className="text-[var(--text-tertiary)]">•</span>
+                      <span className="text-[var(--text-secondary)]">{new Date(span.start_time).toLocaleTimeString()}</span>
+                    </div>
+                    <div className="font-mono text-[11px] text-[var(--text-tertiary)]">{span.span_id}</div>
+                    {Object.keys(attributes).length > 0 ? (
+                      <pre className="overflow-auto rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3 text-[11px] text-[var(--text-secondary)]">
+                        {JSON.stringify(attributes, null, 2)}
+                      </pre>
+                    ) : null}
+                  </Surface>
+                );
+              })}
             </div>
           )}
-        </section>
-      )}
+        </Surface>
+      ) : null}
     </div>
   );
 }

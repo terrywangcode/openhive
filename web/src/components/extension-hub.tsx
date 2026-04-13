@@ -1,7 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import type { ReactNode } from "react";
+import { ActionLink } from "@/components/ui/action-link";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { Surface } from "@/components/ui/surface";
 import type { ApiError } from "@/lib/api";
 import {
   describeMarketplaceSourceSyncStatus,
@@ -32,7 +36,11 @@ export function ExtensionCatalogCard({
   const requiredCapabilityCount = (entry.catalog.capabilities_required ?? []).length;
 
   return (
-    <article className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-200/70 transition-shadow hover:shadow-md">
+    <Surface
+      as="article"
+      padding="compact"
+      className="space-y-4 transition-shadow hover:shadow-[var(--dashboard-shadow-raised)]"
+    >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-3">
           <div className="flex flex-wrap gap-2">
@@ -42,16 +50,18 @@ export function ExtensionCatalogCard({
             <ExtensionReviewBadge value={entry.catalog.review_status} />
           </div>
           <div>
-            <h2 className="text-xl font-semibold text-slate-900">{entry.catalog.display_name}</h2>
-            <p className="mt-1 font-mono text-xs text-slate-500">{entry.catalog.extension_id}</p>
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">{entry.catalog.display_name}</h2>
+            <p className="mt-1 break-all font-mono text-xs text-[var(--text-secondary)]">
+              {entry.catalog.extension_id}
+            </p>
           </div>
         </div>
         <ExtensionStatusBadge entry={entry} />
       </div>
 
-      <p className="mt-4 text-sm leading-6 text-slate-600">{entry.catalog.description}</p>
+      <p className="text-sm leading-6 text-[var(--text-secondary)]">{entry.catalog.description}</p>
 
-      <dl className="mt-5 grid gap-3 sm:grid-cols-2">
+      <dl className="grid gap-3 sm:grid-cols-2">
         <CompactFact label="Version" value={entry.catalog.version} mono />
         <CompactFact label="Publisher" value={entry.catalog.publisher} />
         <CompactFact
@@ -63,54 +73,50 @@ export function ExtensionCatalogCard({
         <CompactFact label="Runtime" value={formatExtensionLabel(entry.catalog.runtime)} />
       </dl>
 
-      <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4">
+      <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
               Governance context
             </div>
-            <div className="mt-2 text-sm text-slate-700">
-              Review status: <span className="font-medium text-slate-900">{describeReviewStatus(entry.catalog.review_status)}</span>
+            <div className="mt-2 text-sm text-[var(--text-secondary)]">
+              Review status:{" "}
+              <span className="font-medium text-[var(--text-primary)]">
+                {describeReviewStatus(entry.catalog.review_status)}
+              </span>
             </div>
           </div>
-          <div className="text-sm text-slate-600">
+          <div className="text-sm text-[var(--text-secondary)]">
             {requiredCapabilityCount} required capabilit{requiredCapabilityCount === 1 ? "y" : "ies"}
           </div>
         </div>
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center gap-3">
-        <Link
-          href={detailHref}
-          className="inline-flex rounded-full border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50"
-        >
+      <div className="flex flex-wrap items-center gap-2">
+        <ActionLink href={detailHref} variant="subtle" className="px-3">
           View details
-        </Link>
+        </ActionLink>
         {!entry.installed ? (
-          <button
-            type="button"
-            onClick={onInstall}
-            disabled={installPending}
-            className="inline-flex rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
-          >
+          <Button type="button" size="sm" onClick={onInstall} disabled={installPending}>
             {installPending ? "Installing..." : "Install"}
-          </button>
+          </Button>
         ) : (
-          <button
+          <Button
             type="button"
             onClick={onToggleEnabled}
             disabled={togglePending}
-            className={`inline-flex rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+            size="sm"
+            className={`${
               entry.installed.enabled
-                ? "border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
-                : "bg-emerald-600 text-white hover:bg-emerald-700"
-            } disabled:cursor-not-allowed disabled:opacity-60`}
+                ? "border-amber-300 bg-amber-50 text-amber-900 hover:border-amber-300 hover:bg-amber-100 hover:text-amber-900"
+                : "border-emerald-700 bg-emerald-700 text-white hover:border-emerald-800 hover:bg-emerald-800"
+            }`}
           >
             {togglePending ? "Saving..." : (entry.installed.enabled ? "Disable" : "Enable")}
-          </button>
+          </Button>
         )}
       </div>
-    </article>
+    </Surface>
   );
 }
 
@@ -120,83 +126,51 @@ export function ExtensionActionError({ error }: { error: ApiError | Error | null
   }
 
   return (
-    <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+    <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
       {error.message}
     </div>
   );
 }
 
 export function ExtensionStatusBadge({ entry }: { entry: ExtensionHubEntry }) {
-  const tone = !entry.installed
-    ? "border-slate-200 bg-slate-100 text-slate-700"
-    : entry.installed.enabled
-      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-      : "border-amber-200 bg-amber-50 text-amber-800";
-
-  return (
-    <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${tone}`}>
-      {describeInstallStatus(entry)}
-    </span>
-  );
+  const tone = !entry.installed ? "neutral" : entry.installed.enabled ? "success" : "warning";
+  return <StatusBadge label={describeInstallStatus(entry)} tone={tone} showDot={false} />;
 }
 
 export function ExtensionTypeBadge({ value }: { value: string }) {
-  return (
-    <span className="inline-flex rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-sky-800">
-      {formatExtensionLabel(value)}
-    </span>
-  );
+  return <Chip tone="info" className="uppercase tracking-[0.14em]">{formatExtensionLabel(value)}</Chip>;
 }
 
 export function ExtensionSourceBadge({ value }: { value: string }) {
-  return (
-    <span className="inline-flex rounded-full border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-violet-800">
-      {formatExtensionLabel(value)}
-    </span>
-  );
+  return <Chip tone="neutral" className="uppercase tracking-[0.14em]">{formatExtensionLabel(value)}</Chip>;
 }
 
 export function ExtensionTrustBadge({ value }: { value: string }) {
   const tone = value === "first_party"
-    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+    ? "success"
     : value === "verified_public" || value === "private_signed"
-      ? "border-amber-200 bg-amber-50 text-amber-900"
-      : "border-rose-200 bg-rose-50 text-rose-800";
-
-  return (
-    <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] ${tone}`}>
-      {formatExtensionLabel(value)}
-    </span>
-  );
+      ? "warning"
+      : "danger";
+  return <Chip tone={tone} className="uppercase tracking-[0.14em]">{formatExtensionLabel(value)}</Chip>;
 }
 
 export function ExtensionReviewBadge({ value }: { value: string }) {
   const tone = value === "first_party"
-    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+    ? "success"
     : value === "approved" || value === "verified"
-      ? "border-blue-200 bg-blue-50 text-blue-800"
-      : "border-amber-200 bg-amber-50 text-amber-900";
-
-  return (
-    <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] ${tone}`}>
-      {describeReviewStatus(value)}
-    </span>
-  );
+      ? "info"
+      : "warning";
+  return <Chip tone={tone} className="uppercase tracking-[0.14em]">{describeReviewStatus(value)}</Chip>;
 }
 
 export function SourceSyncBadge({ source }: { source: MarketplaceSourceRecord }) {
   const status = describeMarketplaceSourceSyncStatus(source);
   const tone = status === "Synced successfully"
-    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+    ? "success"
     : status === "Sync needs attention"
-      ? "border-amber-200 bg-amber-50 text-amber-900"
-      : "border-slate-200 bg-slate-100 text-slate-700";
-
-  return (
-    <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${tone}`}>
-      {status}
-    </span>
-  );
+      ? "warning"
+      : "neutral";
+  return <StatusBadge label={status} tone={tone} showDot={false} />;
 }
 
 export function ExtensionSection({
@@ -209,13 +183,13 @@ export function ExtensionSection({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm shadow-slate-200/70">
-      <div className="mb-4">
-        <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
-        {description && <p className="mt-1 text-sm leading-6 text-slate-600">{description}</p>}
+    <Surface className="space-y-4">
+      <div>
+        <h2 className="text-lg font-semibold text-[var(--text-primary)]">{title}</h2>
+        {description ? <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">{description}</p> : null}
       </div>
       {children}
-    </section>
+    </Surface>
   );
 }
 
@@ -227,11 +201,18 @@ export function DetailFactGrid({
   return (
     <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {facts.map((fact) => (
-        <div key={fact.label} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-          <dt className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+        <div
+          key={fact.label}
+          className="min-w-0 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3"
+        >
+          <dt className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
             {fact.label}
           </dt>
-          <dd className={`mt-2 text-sm font-medium text-slate-900 ${fact.mono ? "font-mono" : ""}`}>
+          <dd
+            className={`mt-2 text-sm font-medium text-[var(--text-primary)] ${
+              fact.mono ? "break-all font-mono text-xs" : "[overflow-wrap:anywhere]"
+            }`}
+          >
             {fact.value}
           </dd>
         </div>
@@ -248,33 +229,35 @@ export function SourceObservabilityList({
   emptyText: string;
 }) {
   if (sources.length === 0) {
-    return <p className="text-sm text-slate-600">{emptyText}</p>;
+    return <p className="text-sm text-[var(--text-secondary)]">{emptyText}</p>;
   }
 
   return (
     <div className="space-y-3">
       {sources.map((source) => (
-        <div
+        <Surface
           key={source.source_id}
-          className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4"
+          tone="muted"
+          padding="compact"
+          className="flex flex-wrap items-start justify-between gap-3"
         >
-          <div>
-            <div className="text-sm font-semibold text-slate-900">{source.display_name}</div>
-            <div className="mt-1 font-mono text-xs text-slate-500">{source.source_id}</div>
-            <div className="mt-2 text-sm text-slate-600">
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-[var(--text-primary)]">{source.display_name}</div>
+            <div className="mt-1 break-all font-mono text-xs text-[var(--text-secondary)]">{source.source_id}</div>
+            <div className="mt-2 text-sm text-[var(--text-secondary)]">
               {source.base_url ?? "Local or built-in source"}
             </div>
           </div>
           <div className="space-y-2 text-right">
             <SourceSyncBadge source={source} />
-            <div className="text-xs text-slate-500">
+            <div className="text-xs text-[var(--text-secondary)]">
               {source.last_sync_at ? `Last sync ${source.last_sync_at}` : "No sync timestamp yet"}
             </div>
-            <div className="text-xs text-slate-500">
+            <div className="text-xs text-[var(--text-secondary)]">
               {source.requires_auth ? "Requires auth" : "No auth required"}
             </div>
           </div>
-        </div>
+        </Surface>
       ))}
     </div>
   );
@@ -290,11 +273,17 @@ function CompactFact({
   mono?: boolean;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-      <dt className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+    <div className="min-w-0 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
+      <dt className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
         {label}
       </dt>
-      <dd className={`mt-2 text-sm text-slate-900 ${mono ? "font-mono" : ""}`}>{value}</dd>
+      <dd
+        className={`mt-2 text-sm text-[var(--text-primary)] ${
+          mono ? "break-all font-mono text-xs" : "[overflow-wrap:anywhere]"
+        }`}
+      >
+        {value}
+      </dd>
     </div>
   );
 }

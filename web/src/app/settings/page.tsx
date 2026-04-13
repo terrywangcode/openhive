@@ -15,7 +15,6 @@ import {
   writeDashboardLanguagePreference,
 } from "@/lib/dashboard-language";
 import { Button } from "@/components/ui/button";
-import { Chip } from "@/components/ui/chip";
 import { PageHeader } from "@/components/ui/page-header";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
@@ -123,23 +122,22 @@ export default function SettingsPage() {
   return (
     <div data-testid="settings-page-container" className="space-y-6">
       <PageHeader
-        kicker="Preferences"
+        kicker="Settings"
         title="Settings"
-        subtitle="Manage account security and dashboard language from one shared operational surface."
+        subtitle="Account-level security settings for the currently signed-in dashboard user."
       />
 
-      <Surface tone="tint" padding="compact" className="flex flex-wrap items-center gap-3 sm:gap-4">
-        <Chip tone="accent">Signed in as {user.username}</Chip>
-        <Chip tone="neutral">Role: {user.role}</Chip>
-        <Chip tone="neutral">Language source: {getDashboardLanguageSourceLabel(resolvedLanguage.source)}</Chip>
-      </Surface>
-
-      <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+      <div className="grid gap-6 xl:grid-cols-[1.08fr_0.72fr]">
         <Surface className="space-y-5">
           <div>
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Account security</h2>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              Account
+            </p>
+            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">
+              Signed in as {user.username} ({user.role})
+            </h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Keep your operator account secure without leaving the shared dashboard settings system.
+              Password changes are account-level only in the current dashboard.
             </p>
           </div>
 
@@ -179,7 +177,7 @@ export default function SettingsPage() {
                 This updates the password for your dashboard sign-in only.
               </p>
               <Button type="submit" disabled={submittingPassword}>
-                {submittingPassword ? "Updating password..." : "Update password"}
+                {submittingPassword ? "Changing password..." : "Change password"}
               </Button>
             </div>
           </form>
@@ -188,39 +186,36 @@ export default function SettingsPage() {
         <div className="space-y-6">
           <Surface className="space-y-5">
             <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Dashboard language</h2>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                Preferences
+              </p>
+              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Language</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Language preference lives here in Settings, not in the shared app bar or page-level chrome.
+                Choose the dashboard language for this browser.
               </p>
             </div>
 
             {languageNotice ? <Notice tone="success">{languageNotice}</Notice> : null}
 
             <SelectField
-              label="Dashboard language"
+              label="Display language"
               value={languagePreference}
               onChange={(event) => {
                 setLanguagePreference(event.target.value as DashboardLanguagePreference);
                 setLanguageNotice(null);
               }}
               options={DASHBOARD_LANGUAGE_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
-              helperText="Choose a saved language or let the dashboard follow the browser locale on first visit."
             />
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <PreferenceCard
-                label="Effective language"
-                value={getDashboardLanguageLabel(resolvedLanguage.effective)}
-              />
-              <PreferenceCard
-                label="Preference source"
-                value={getDashboardLanguageSourceLabel(resolvedLanguage.source)}
-              />
-            </div>
+            <p className="text-sm leading-6 text-[var(--text-secondary)]">
+              On first visit we default to your browser language. After you choose one, we keep
+              that preference here.
+            </p>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-[var(--text-tertiary)]">
-                Saved choices persist in this browser. System mode follows the first supported browser language.
+                Effective language: {getDashboardLanguageLabel(resolvedLanguage.effective)} · Preference source:{" "}
+                {getDashboardLanguageSourceLabel(resolvedLanguage.source)}
               </p>
               <Button type="button" variant="secondary" onClick={handleLanguageSave}>
                 Save language preference
@@ -228,18 +223,25 @@ export default function SettingsPage() {
             </div>
           </Surface>
 
-          <Surface tone="muted" className="space-y-4">
+          <Surface className="space-y-4">
             <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Localization policy</h2>
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                The dashboard can follow browser locale on first visit, but explicit operator choice always wins after it is saved.
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                Notes
               </p>
+              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Current scope</h2>
             </div>
-            <ul className="space-y-2 text-sm text-[var(--text-secondary)]">
-              <li>- Language preference remains Settings-owned.</li>
-              <li>- The app bar stays focused on navigation and operator actions.</li>
-              <li>- New dashboard copy should scale cleanly beyond two languages.</li>
-            </ul>
+            <div className="space-y-3">
+              <ScopeNoteItem
+                badge="Account"
+                title="No workspace-wide controls here"
+                description="Organization defaults and project controls live elsewhere in the real dashboard."
+              />
+              <ScopeNoteItem
+                badge="Auth"
+                title="Cookie-based session"
+                description="Account settings stay focused on user security, not platform configuration."
+              />
+            </div>
           </Surface>
         </div>
       </div>
@@ -256,11 +258,24 @@ function Notice({ children, tone }: { children: string; tone: "success" | "dange
   return <div className={`rounded-[1rem] border px-4 py-3 text-sm ${toneClasses[tone]}`}>{children}</div>;
 }
 
-function PreferenceCard({ label, value }: { label: string; value: string }) {
+function ScopeNoteItem({
+  badge,
+  title,
+  description,
+}: {
+  badge: string;
+  title: string;
+  description: string;
+}) {
   return (
-    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{label}</p>
-      <p className="mt-2 text-sm font-medium text-[var(--text-primary)]">{value}</p>
+    <div className="flex gap-3 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
+      <span className="inline-flex h-fit rounded-full bg-[var(--surface-panel)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)]">
+        {badge}
+      </span>
+      <div>
+        <p className="text-sm font-medium text-[var(--text-primary)]">{title}</p>
+        <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">{description}</p>
+      </div>
     </div>
   );
 }

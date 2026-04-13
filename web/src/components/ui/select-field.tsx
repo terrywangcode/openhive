@@ -1,5 +1,6 @@
 import type { SelectHTMLAttributes } from "react";
 import { cx } from "./cx";
+import { FIELD_BASE_STYLES, FIELD_HELPER_STYLES, FIELD_LABEL_STYLES, FIELD_SIZE_STYLES, type FieldSize } from "./field-styles";
 
 export type SelectOption = {
   value: string;
@@ -11,18 +12,26 @@ export function SelectField({
   options,
   helperText,
   className,
+  containerClassName,
+  controlSize = "md",
+  hideLabel = false,
   ...props
 }: SelectHTMLAttributes<HTMLSelectElement> & {
   label: string;
   options: SelectOption[];
   helperText?: string;
+  containerClassName?: string;
+  controlSize?: FieldSize;
+  hideLabel?: boolean;
 }) {
   return (
-    <label className="block">
-      <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{label}</span>
+    <label className={cx("block", containerClassName)}>
+      <span className={cx(FIELD_LABEL_STYLES, hideLabel ? "sr-only" : undefined)}>{label}</span>
       <select
         className={cx(
-          "w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--border-strong)]",
+          FIELD_BASE_STYLES,
+          FIELD_SIZE_STYLES[controlSize],
+          "cursor-pointer pr-9",
           className,
         )}
         {...props}
@@ -33,7 +42,7 @@ export function SelectField({
           </option>
         ))}
       </select>
-      {helperText ? <span className="mt-1.5 block text-xs text-[var(--text-tertiary)]">{helperText}</span> : null}
+      {helperText ? <span className={FIELD_HELPER_STYLES}>{helperText}</span> : null}
     </label>
   );
 }

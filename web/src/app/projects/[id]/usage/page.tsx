@@ -9,15 +9,20 @@ import { Chip } from "@/components/ui/chip";
 import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Surface } from "@/components/ui/surface";
+import { Tabs, type TabOption } from "@/components/ui/tabs";
 import { projectsApi } from "@/lib/api";
 import type { TokenUsageDayRow, TokenUsageScopeRow } from "@/types/api";
 
 const DAY_OPTIONS = [7, 14, 30] as const;
+const DAY_TABS: readonly TabOption<(typeof DAY_OPTIONS)[number]>[] = DAY_OPTIONS.map((day) => ({
+  value: day,
+  label: `${day}d`,
+}));
 
 export default function ProjectUsagePage() {
   const params = useParams();
   const projectId = params.id as string;
-  const [days, setDays] = useState<number>(7);
+  const [days, setDays] = useState<(typeof DAY_OPTIONS)[number]>(7);
 
   const { data: project, isPending: projectPending, error: projectError } = useQuery({
     queryKey: ["project", projectId],
@@ -149,31 +154,19 @@ export default function ProjectUsagePage() {
   return (
     <ProjectWorkspaceShell
       project={project}
+      projectId={projectId}
       title={project.project_name}
-      subtitle="Track project token usage by day, agent, and session with one consistent reporting layout."
+      subtitle="Track project usage by day, agent, and session in one reporting view."
     >
       <Surface className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-sm font-medium text-[var(--text-primary)]">Usage window</p>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Review model consumption for the last {days} days across the current project workspace.
+              Review model usage for the last {days} days across this project.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 rounded-[1.25rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] p-1">
-            {DAY_OPTIONS.map((option) => (
-              <button
-                key={option}
-                type="button"
-                onClick={() => setDays(option)}
-                className={days === option
-                  ? "rounded-[0.95rem] bg-[var(--text-primary)] px-3 py-2 text-sm font-medium text-white"
-                  : "rounded-[0.95rem] px-3 py-2 text-sm font-medium text-[var(--text-secondary)] transition hover:bg-[var(--surface-panel)] hover:text-[var(--text-primary)]"}
-              >
-                {option}d
-              </button>
-            ))}
-          </div>
+          <Tabs value={days} options={DAY_TABS} onChange={setDays} ariaLabel="Project usage window" />
         </div>
 
         <div className="grid gap-4 md:grid-cols-4">
@@ -186,7 +179,7 @@ export default function ProjectUsagePage() {
 
       <UsageSurface
         title="Daily Usage by Model"
-        description="Roll up the selected project window by day and model so usage spikes are easy to spot."
+        description="Roll up the selected window by day and model so usage changes are easy to spot."
         rows={dailyUsage ?? []}
         ariaLabel="Project daily usage"
         columns={dailyColumns}
@@ -198,7 +191,7 @@ export default function ProjectUsagePage() {
       <section className="grid gap-6 xl:grid-cols-2">
         <UsageSurface
           title="Agent Breakdown"
-          description="Compare which agents are driving most of the request volume and token spend."
+          description="Compare which agents account for the most request volume and token usage."
           rows={agentUsage ?? []}
           ariaLabel="Agent usage breakdown"
           columns={scopeColumns}
@@ -207,12 +200,12 @@ export default function ProjectUsagePage() {
         />
         <UsageSurface
           title="Session Breakdown"
-          description="Inspect usage at the transcript or session level when a specific thread needs review."
+          description="Inspect usage at the session level when you need to trace activity more closely."
           rows={sessionUsage ?? []}
           ariaLabel="Session usage breakdown"
           columns={scopeColumns}
           emptyTitle="No session-linked token usage yet"
-          emptyDescription="Session rows appear once Keeper or Scout conversations generate tracked usage."
+          emptyDescription="Session rows appear once this project generates tracked conversation usage."
         />
       </section>
     </ProjectWorkspaceShell>

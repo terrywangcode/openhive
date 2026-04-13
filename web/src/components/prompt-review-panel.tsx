@@ -1,6 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { Surface } from "@/components/ui/surface";
+import { cx } from "@/components/ui/cx";
+import { StatusBadge } from "@/components/ui/status-badge";
 import type { PromptTestRecord } from "@/types/api";
 
 type PromptReviewPanelProps = {
@@ -20,10 +25,16 @@ type PromptSampleComparison = {
   changed: boolean;
 };
 
-const STATUS_STYLES: Record<PromptTestRecord["status"], string> = {
-  pending: "bg-amber-50 text-amber-700 ring-1 ring-amber-200",
-  approved: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
-  rejected: "bg-rose-50 text-rose-700 ring-1 ring-rose-200",
+const STATUS_TONES: Record<PromptTestRecord["status"], "warning" | "success" | "danger"> = {
+  pending: "warning",
+  approved: "success",
+  rejected: "danger",
+};
+
+const COUNT_TONES: Record<PromptTestRecord["status"], "warning" | "success" | "danger"> = {
+  pending: "warning",
+  approved: "success",
+  rejected: "danger",
 };
 
 export function PromptReviewPanel({
@@ -62,22 +73,22 @@ export function PromptReviewPanel({
 
   return (
     <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
-      <aside className="rounded-3xl border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 px-5 py-5">
-          <div className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">
+      <Surface className="overflow-hidden p-0">
+        <div className="border-b border-[var(--border-subtle)] px-5 py-5">
+          <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--text-tertiary)]">
             Review Queue
           </div>
-          <h2 className="mt-2 text-xl font-semibold text-slate-900">Prompt decisions</h2>
-          <p className="mt-2 text-sm text-slate-500">
+          <h2 className="mt-2 text-xl font-semibold text-[var(--text-primary)]">Prompt decisions</h2>
+          <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
             Review shadow runs, inspect changed outputs, then approve or reject the candidate
             prompt.
           </p>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 border-b border-slate-200 px-5 py-4 text-center">
-          <MetricChip label="Pending" value={pendingCount} tone="amber" />
-          <MetricChip label="Approved" value={approvedCount} tone="emerald" />
-          <MetricChip label="Rejected" value={rejectedCount} tone="rose" />
+        <div className="grid grid-cols-3 gap-2 border-b border-[var(--border-subtle)] px-5 py-4 text-center">
+          <QueueMetric label="Pending" value={pendingCount} tone={COUNT_TONES.pending} />
+          <QueueMetric label="Approved" value={approvedCount} tone={COUNT_TONES.approved} />
+          <QueueMetric label="Rejected" value={rejectedCount} tone={COUNT_TONES.rejected} />
         </div>
 
         <div className="max-h-[720px] space-y-2 overflow-y-auto p-3">
@@ -90,60 +101,43 @@ export function PromptReviewPanel({
                 key={test.test_id}
                 type="button"
                 onClick={() => onSelectTest(test.test_id)}
-                className={`w-full rounded-2xl border px-4 py-4 text-left transition ${
+                className={cx(
+                  "w-full cursor-pointer rounded-[1.25rem] border px-4 py-4 text-left transition",
                   isSelected
-                    ? "border-slate-900 bg-slate-900 text-white shadow-lg shadow-slate-900/10"
-                    : "border-slate-200 bg-slate-50/70 text-slate-700 hover:border-slate-300 hover:bg-white"
-                }`}
+                    ? "border-[var(--border-strong)] bg-[var(--accent-soft)] shadow-[var(--dashboard-shadow-soft)]"
+                    : "border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel)]",
+                )}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold">{test.forager_id}</div>
-                    <div
-                      className={`mt-1 text-xs ${isSelected ? "text-slate-300" : "text-slate-500"}`}
-                    >
-                      {formatDateTime(test.run_at)}
-                    </div>
+                    <div className="truncate text-sm font-semibold text-[var(--text-primary)]">{test.forager_id}</div>
+                    <div className="mt-1 text-xs text-[var(--text-tertiary)]">{formatDateTime(test.run_at)}</div>
                   </div>
-                  <span
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-medium capitalize ${
-                      isSelected ? "bg-white/10 text-white" : STATUS_STYLES[test.status]
-                    }`}
-                  >
-                    {test.status}
-                  </span>
+                  <StatusBadge label={formatStatusLabel(test.status)} tone={STATUS_TONES[test.status]} />
                 </div>
 
                 <div className="mt-4 grid grid-cols-2 gap-2">
-                  <CompactStat
-                    label="Diff rate"
-                    value={`${rate}%`}
-                    muted={isSelected}
-                  />
-                  <CompactStat
-                    label="Changed"
-                    value={changed}
-                    muted={isSelected}
-                  />
+                  <CompactStat label="Diff rate" value={`${rate}%`} accent={isSelected} />
+                  <CompactStat label="Changed" value={changed} accent={isSelected} />
                 </div>
               </button>
             );
           })}
         </div>
-      </aside>
+      </Surface>
 
       <section className="space-y-6">
-        <div className="rounded-3xl border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-200 px-6 py-5">
+        <Surface className="overflow-hidden p-0">
+          <div className="border-b border-[var(--border-subtle)] px-6 py-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">
+                <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--text-tertiary)]">
                   Decision Flow
                 </div>
-                <h2 className="mt-2 text-2xl font-semibold text-slate-900">
+                <h2 className="mt-2 text-xl font-semibold text-[var(--text-primary)]">
                   {selectedTest.forager_id}
                 </h2>
-                <p className="mt-2 text-sm text-slate-500">
+                <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
                   {selectedTest.status === "pending"
                     ? "Inspect the prompt delta, review changed samples, then decide whether the candidate is safe to promote."
                     : "Review the evidence and recorded outcome for this shadow run."}
@@ -151,14 +145,8 @@ export function PromptReviewPanel({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`rounded-full px-3 py-1.5 text-sm font-medium capitalize ${STATUS_STYLES[selectedTest.status]}`}
-                >
-                  {selectedTest.status}
-                </span>
-                <span className="rounded-full bg-slate-100 px-3 py-1.5 text-sm text-slate-600">
-                  Run at {formatDateTime(selectedTest.run_at)}
-                </span>
+                <StatusBadge label={formatStatusLabel(selectedTest.status)} tone={STATUS_TONES[selectedTest.status]} />
+                <Chip tone="neutral">Run at {formatDateTime(selectedTest.run_at)}</Chip>
               </div>
             </div>
           </div>
@@ -168,92 +156,85 @@ export function PromptReviewPanel({
               label="Changed outputs"
               value={`${selectedTest.diff_count}`}
               hint={`${sampleCount} samples reviewed`}
-              accent="amber"
+              tone="warning"
             />
             <ReviewMetricCard
               label="Diff rate"
               value={`${diffRate}%`}
               hint={`${Math.max(selectedTest.total_count - selectedTest.diff_count, 0)} matched outputs`}
-              accent="blue"
+              tone="info"
             />
             <ReviewMetricCard
               label="Shadow samples"
               value={`${sampleCount}`}
               hint="Inputs with production and candidate output pairs"
-              accent="emerald"
+              tone="success"
             />
             <ReviewMetricCard
               label="Decision state"
-              value={selectedTest.status}
+              value={formatStatusLabel(selectedTest.status)}
               hint={selectedTest.status === "pending" ? "Awaiting PM review" : "Decision recorded"}
-              accent="slate"
+              tone="neutral"
             />
           </div>
 
           <div className="grid gap-4 px-6 pb-6 xl:grid-cols-2">
-            <PromptCard
-              eyebrow="Production prompt"
-              tone="slate"
-              content={selectedTest.production_prompt ?? "(not recorded)"}
-            />
-            <PromptCard
-              eyebrow="Candidate prompt"
-              tone="sky"
-              content={selectedTest.shadow_prompt}
-            />
+            <PromptCard eyebrow="Production prompt" tone="default" content={selectedTest.production_prompt ?? "(not recorded)"} />
+            <PromptCard eyebrow="Candidate prompt" tone="tint" content={selectedTest.shadow_prompt} />
           </div>
-        </div>
+        </Surface>
 
-        <div className="rounded-3xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
+        <Surface className="overflow-hidden p-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-6 py-4">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">
+              <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--text-tertiary)]">
                 Output Comparison
               </div>
-              <h3 className="mt-2 text-lg font-semibold text-slate-900">
+              <h3 className="mt-2 text-lg font-semibold text-[var(--text-primary)]">
                 Relevant samples for review
               </h3>
-              <p className="mt-1 text-sm text-slate-500">
+              <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
                 Changed samples bubble to the top so approval is grounded in the exact differences
                 this prompt introduces.
               </p>
             </div>
 
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant={showChangedOnly ? "primary" : "secondary"}
               onClick={() => setShowChangedOnly((value) => !value)}
-              className={`rounded-full px-4 py-2 text-sm font-medium transition ${
-                showChangedOnly
-                  ? "bg-slate-900 text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
             >
               {showChangedOnly ? "Showing changed only" : "Showing all samples"}
-            </button>
+            </Button>
           </div>
 
           <div className="space-y-4 p-6">
             {visibleComparisons.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-8 text-center text-sm text-slate-500">
-                No changed samples in this run. Expand to all samples if you want to inspect the full
-                review set.
-              </div>
+              <Surface tone="muted" padding="compact" className="border-dashed text-center shadow-none">
+                <p className="text-sm leading-6 text-[var(--text-secondary)]">
+                  No changed samples in this run. Expand to all samples if you want to inspect the
+                  full review set.
+                </p>
+              </Surface>
             ) : (
               visibleComparisons.map((comparison) => (
                 <SampleComparisonCard key={comparison.key} comparison={comparison} />
               ))
             )}
           </div>
-        </div>
+        </Surface>
 
-        <div className="rounded-3xl border border-slate-200 bg-slate-950 px-6 py-5 text-white shadow-sm">
+        <Surface tone="tint" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">
+              <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--text-tertiary)]">
                 Decision
               </div>
-              <h3 className="mt-2 text-lg font-semibold">Approve only after reviewing changed outputs</h3>
-              <p className="mt-2 max-w-2xl text-sm text-slate-300">
+              <h3 className="mt-2 text-lg font-semibold text-[var(--text-primary)]">
+                Approve only after reviewing changed outputs
+              </h3>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
                 Use the candidate prompt diff, the changed samples, and the roll-up metrics above as
                 the basis for your decision.
               </p>
@@ -261,75 +242,75 @@ export function PromptReviewPanel({
 
             {selectedTest.status === "pending" ? (
               <div className="flex flex-wrap gap-3">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
                   onClick={() => onReject(selectedTest.test_id)}
                   disabled={busy}
-                  className="rounded-full border border-white/20 bg-white/5 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   Reject candidate
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   onClick={() => onApprove(selectedTest.test_id)}
                   disabled={busy}
-                  className="rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   Approve and promote
-                </button>
+                </Button>
               </div>
             ) : (
-              <div className="rounded-full bg-white/10 px-4 py-2 text-sm text-slate-200">
-                Decision already recorded for this prompt test.
-              </div>
+              <Chip tone="neutral">Decision already recorded for this prompt test.</Chip>
             )}
           </div>
-        </div>
+        </Surface>
       </section>
     </div>
   );
 }
 
-function MetricChip({
+function QueueMetric({
   label,
   value,
   tone,
 }: {
   label: string;
   value: number;
-  tone: "amber" | "emerald" | "rose";
+  tone: "warning" | "success" | "danger";
 }) {
-  const toneStyles = {
-    amber: "bg-amber-50 text-amber-700",
-    emerald: "bg-emerald-50 text-emerald-700",
-    rose: "bg-rose-50 text-rose-700",
-  } as const;
-
   return (
-    <div className={`rounded-2xl px-2 py-3 ${toneStyles[tone]}`}>
-      <div className="text-xs font-medium uppercase tracking-wide">{label}</div>
-      <div className="mt-1 text-2xl font-semibold">{value}</div>
-    </div>
+    <Surface tone="muted" padding="compact" className="space-y-1 rounded-[1rem] px-2 py-3 text-center shadow-none">
+      <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+        {label}
+      </div>
+      <div className="flex justify-center">
+        <Chip tone={tone}>{value}</Chip>
+      </div>
+    </Surface>
   );
 }
 
 function CompactStat({
   label,
   value,
-  muted,
+  accent,
 }: {
   label: string;
   value: string;
-  muted: boolean;
+  accent: boolean;
 }) {
   return (
-    <div className={`rounded-xl px-3 py-2 ${muted ? "bg-white/10" : "bg-white"}`}>
-      <div className={`text-[11px] uppercase tracking-wide ${muted ? "text-slate-300" : "text-slate-400"}`}>
+    <div
+      className={cx(
+        "rounded-[1rem] border px-3 py-2",
+        accent
+          ? "border-[var(--border-strong)] bg-[var(--surface-panel)]"
+          : "border-[var(--border-subtle)] bg-[var(--surface-panel)]/80",
+      )}
+    >
+      <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
         {label}
       </div>
-      <div className={`mt-1 text-sm font-semibold ${muted ? "text-white" : "text-slate-900"}`}>
-        {value}
-      </div>
+      <div className="mt-1 text-sm font-semibold text-[var(--text-primary)]">{value}</div>
     </div>
   );
 }
@@ -338,28 +319,28 @@ function ReviewMetricCard({
   label,
   value,
   hint,
-  accent,
+  tone,
 }: {
   label: string;
   value: string;
   hint: string;
-  accent: "amber" | "blue" | "emerald" | "slate";
+  tone: "warning" | "info" | "success" | "neutral";
 }) {
-  const accents = {
-    amber: "from-amber-100 to-white text-amber-700",
-    blue: "from-sky-100 to-white text-sky-700",
-    emerald: "from-emerald-100 to-white text-emerald-700",
-    slate: "from-slate-200 to-white text-slate-700",
+  const toneClasses = {
+    warning: "bg-amber-50 text-amber-800",
+    info: "bg-sky-50 text-sky-800",
+    success: "bg-emerald-50 text-emerald-800",
+    neutral: "bg-[var(--surface-panel-muted)] text-[var(--text-primary)]",
   } as const;
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">{label}</div>
-      <div className={`mt-4 rounded-2xl bg-gradient-to-br p-4 ${accents[accent]}`}>
-        <div className="text-3xl font-semibold capitalize">{value}</div>
-        <div className="mt-2 text-sm text-slate-500">{hint}</div>
+    <Surface tone="muted" padding="compact" className="space-y-3 shadow-none">
+      <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{label}</div>
+      <div className={cx("rounded-[1rem] px-4 py-4", toneClasses[tone])}>
+        <div className="text-3xl font-semibold tracking-[-0.03em] capitalize">{value}</div>
+        <div className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">{hint}</div>
       </div>
-    </div>
+    </Surface>
   );
 }
 
@@ -369,56 +350,43 @@ function PromptCard({
   content,
 }: {
   eyebrow: string;
-  tone: "slate" | "sky";
+  tone: "default" | "tint";
   content: string;
 }) {
-  const styles = {
-    slate: "border-slate-200 bg-slate-50",
-    sky: "border-sky-200 bg-sky-50",
-  } as const;
-
   return (
-    <div className={`rounded-3xl border p-5 ${styles[tone]}`}>
-      <div className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">{eyebrow}</div>
-      <pre className="mt-4 max-h-80 overflow-auto whitespace-pre-wrap text-sm leading-6 text-slate-700">
+    <Surface tone={tone === "tint" ? "tint" : "muted"} className="space-y-4 shadow-none">
+      <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--text-tertiary)]">{eyebrow}</div>
+      <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-sm leading-6 text-[var(--text-primary)]">
         {content}
       </pre>
-    </div>
+    </Surface>
   );
 }
 
 function SampleComparisonCard({ comparison }: { comparison: PromptSampleComparison }) {
   return (
-    <article
-      className={`rounded-3xl border p-5 shadow-sm ${
-        comparison.changed
-          ? "border-amber-200 bg-amber-50/50"
-          : "border-slate-200 bg-white"
-      }`}
+    <Surface
+      tone={comparison.changed ? "tint" : "default"}
+      padding="compact"
+      className={cx("space-y-4 shadow-none", comparison.changed ? "border-amber-200" : undefined)}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-sm font-semibold text-slate-900">{comparison.key}</div>
-        <span
-          className={`rounded-full px-3 py-1 text-xs font-medium ${
-            comparison.changed
-              ? "bg-amber-100 text-amber-700"
-              : "bg-slate-100 text-slate-600"
-          }`}
-        >
+        <div className="text-sm font-semibold text-[var(--text-primary)]">{comparison.key}</div>
+        <Chip tone={comparison.changed ? "warning" : "neutral"}>
           {comparison.changed ? "Changed" : "Matched"}
-        </span>
+        </Chip>
       </div>
 
-      <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Input context</div>
-        <pre className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-700">{comparison.input}</pre>
-      </div>
+      <Surface tone="default" padding="compact" className="space-y-3 shadow-none">
+        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--text-tertiary)]">Input context</div>
+        <pre className="whitespace-pre-wrap text-sm leading-6 text-[var(--text-primary)]">{comparison.input}</pre>
+      </Surface>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-2">
-        <OutputCard label="Production output" tone="slate" content={comparison.production} />
-        <OutputCard label="Candidate output" tone="sky" content={comparison.shadow} />
+      <div className="grid gap-4 xl:grid-cols-2">
+        <OutputCard label="Production output" tone="default" content={comparison.production} />
+        <OutputCard label="Candidate output" tone="tint" content={comparison.shadow} />
       </div>
-    </article>
+    </Surface>
   );
 }
 
@@ -428,21 +396,16 @@ function OutputCard({
   content,
 }: {
   label: string;
-  tone: "slate" | "sky";
+  tone: "default" | "tint";
   content: string;
 }) {
-  const styles = {
-    slate: "border-slate-200 bg-slate-50",
-    sky: "border-sky-200 bg-sky-50",
-  } as const;
-
   return (
-    <div className={`rounded-2xl border p-4 ${styles[tone]}`}>
-      <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">{label}</div>
-      <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap text-sm leading-6 text-slate-700">
+    <Surface tone={tone === "tint" ? "tint" : "muted"} padding="compact" className="space-y-3 shadow-none">
+      <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--text-tertiary)]">{label}</div>
+      <pre className="max-h-72 overflow-auto whitespace-pre-wrap text-sm leading-6 text-[var(--text-primary)]">
         {content}
       </pre>
-    </div>
+    </Surface>
   );
 }
 
@@ -489,4 +452,8 @@ function getDiffRate(test: PromptTestRecord): number {
 
 function formatDateTime(value: string): string {
   return new Date(value).toLocaleString();
+}
+
+function formatStatusLabel(status: PromptTestRecord["status"]): string {
+  return status.charAt(0).toUpperCase() + status.slice(1);
 }

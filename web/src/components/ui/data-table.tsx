@@ -20,6 +20,7 @@ export function DataTable<Row>({
   getRowKey,
   ariaLabel,
   className,
+  density = "default",
   onRowClick,
   isRowActive,
   rowClassName,
@@ -30,23 +31,40 @@ export function DataTable<Row>({
   getRowKey: (row: Row) => string;
   ariaLabel: string;
   className?: string;
+  density?: "default" | "compact";
   onRowClick?: (row: Row) => void;
   isRowActive?: (row: Row) => boolean;
   rowClassName?: (row: Row) => string | undefined;
   renderExpandedContent?: (row: Row) => ReactNode;
 }) {
+  const wrapperRadius = density === "compact" ? "rounded-[1rem]" : "rounded-[1.5rem]";
+  const headerCellClassName = density === "compact"
+    ? "border-b border-[var(--border-subtle)] px-3 py-2.5 font-semibold first:rounded-tl-[1rem] last:rounded-tr-[1rem]"
+    : "border-b border-[var(--border-subtle)] px-4 py-3 font-semibold first:rounded-tl-[1.5rem] last:rounded-tr-[1.5rem]";
+  const dataCellClassName = density === "compact"
+    ? "border-b border-[var(--border-subtle)] px-3 py-3 align-top"
+    : "border-b border-[var(--border-subtle)] px-4 py-4 align-top";
+  const expandedCellClassName = density === "compact"
+    ? "border-b border-[var(--border-subtle)] px-3 py-3"
+    : "border-b border-[var(--border-subtle)] px-4 py-4";
+
   return (
-    <div className={cx("overflow-hidden rounded-[1.5rem] border border-[var(--border-subtle)]", className)}>
+    <div className={cx("overflow-hidden border border-[var(--border-subtle)]", wrapperRadius, className)}>
       <div className="overflow-x-auto">
         <table aria-label={ariaLabel} className="min-w-full table-fixed border-separate border-spacing-0 text-left text-sm">
-          <thead className="bg-[var(--surface-panel-muted)] text-[11px] uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+          <thead
+            className={cx(
+              "bg-[var(--surface-panel-muted)] uppercase text-[var(--text-tertiary)]",
+              density === "compact" ? "text-[10px] tracking-[0.16em]" : "text-[11px] tracking-[0.18em]",
+            )}
+          >
             <tr>
               {columns.map((column) => (
                 <th
                   key={column.key}
                   scope="col"
                   className={cx(
-                    "border-b border-[var(--border-subtle)] px-4 py-3 font-semibold first:rounded-tl-[1.5rem] last:rounded-tr-[1.5rem]",
+                    headerCellClassName,
                     column.align === "right" ? "text-right" : "text-left",
                     column.width,
                     column.className,
@@ -83,10 +101,10 @@ export function DataTable<Row>({
                       <td
                         key={`${rowKey}-${column.key}`}
                         className={cx(
-                          "border-b border-[var(--border-subtle)] px-4 py-4 align-top",
+                          dataCellClassName,
                           column.align === "right" ? "text-right" : "text-left",
                           column.width,
-                          columnIndex === columns.length - 1 ? "w-px whitespace-nowrap" : undefined,
+                          columnIndex === columns.length - 1 ? "w-px" : undefined,
                           column.className,
                         )}
                       >
@@ -96,7 +114,7 @@ export function DataTable<Row>({
                   </tr>
                   {expandedContent ? (
                     <tr className="bg-[var(--surface-panel-muted)]">
-                      <td colSpan={columns.length} className="border-b border-[var(--border-subtle)] px-4 py-4">
+                      <td colSpan={columns.length} className={expandedCellClassName}>
                         {expandedContent}
                       </td>
                     </tr>

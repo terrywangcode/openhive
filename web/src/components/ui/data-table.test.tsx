@@ -42,6 +42,26 @@ describe("DataTable", () => {
     expect(onRowClick).toHaveBeenCalledWith({ name: "Alpha" });
   });
 
+  it("does not force the last column to stay nowrap", () => {
+    const { container } = render(
+      <DataTable
+        ariaLabel="Actions"
+        columns={[
+          { key: "name", header: "Name", renderCell: (row: { name: string }) => row.name },
+          { key: "actions", header: "Actions", renderCell: () => <div>Inspect action buttons</div> },
+        ]}
+        rows={[{ name: "Alpha" }]}
+        getRowKey={(row) => row.name}
+      />,
+    );
+
+    const bodyCells = container.querySelectorAll("tbody td");
+    const lastCell = bodyCells[bodyCells.length - 1];
+
+    expect(lastCell).toHaveClass("w-px");
+    expect(lastCell).not.toHaveClass("whitespace-nowrap");
+  });
+
   it("only adds tooltip content for truncated text", () => {
     vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(160);
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(80);

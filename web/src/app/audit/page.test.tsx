@@ -1,0 +1,92 @@
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { AuditInspectorPanel, AuditMobileRecordList } from "./page";
+import type { ChangeRecord } from "@/types/api";
+
+const baseChange: ChangeRecord = {
+  change_id: "chg-1",
+  project_id: "proj-001",
+  agent_id: "keeper:proj-001:very-long-agent-identifier-with-extra-context",
+  change_type: "config_update",
+  description: "BLOCKED discover_capabilities: Role whitelist: tool 'discover_capabilities' is not permitted for Keeper agents.",
+  triggered_by: "keeper",
+  status: "failed",
+  diff_content: "@@ old\n+new",
+  created_at: "2026-04-10T09:00:00Z",
+  applied_at: null,
+  related_run_id: "run-001",
+  related_trace_id: "trace-001",
+};
+
+describe("AuditInspectorPanel", () => {
+  it("splits long selected-event descriptions into a compact headline and detail block", () => {
+    render(<AuditInspectorPanel change={baseChange} />);
+
+    expect(screen.getByText(baseChange.status)).toBeInTheDocument();
+
+    const title = screen.getByRole("heading", {
+      name: /BLOCKED discover_capabilities:/i,
+      level: 2,
+    });
+    expect(title).toHaveClass("max-w-full");
+    expect(title).toHaveClass("text-[0.82rem]");
+    expect(title).toHaveClass("font-medium");
+    expect(title.parentElement).toHaveClass("w-full");
+    expect(title.parentElement).toHaveClass("rounded-[1rem]");
+    const details = screen.getByText(/Role whitelist: tool 'discover_capabilities' is not permitted/i);
+    expect(details.parentElement).toHaveClass("rounded-[1rem]");
+    expect(details).toHaveClass(
+      "whitespace-pre-wrap",
+    );
+
+    const agentId = screen.getByText(baseChange.agent_id);
+    expect(agentId).toHaveClass("break-all");
+  });
+
+  it("wraps non-mono inspector values inside summary cards", () => {
+    render(<AuditInspectorPanel change={baseChange} />);
+
+    const scopeValue = screen.getByText(baseChange.project_id!);
+    expect(scopeValue).toHaveClass("[overflow-wrap:anywhere]");
+    expect(scopeValue.parentElement).toHaveClass("min-w-0");
+  });
+
+  it("renders a mobile-friendly diff payload block", () => {
+    render(<AuditInspectorPanel change={baseChange} />);
+
+    expect(screen.getByText("2 lines")).toBeInTheDocument();
+    expect(screen.getByText(/Wrapped on small screens/i)).toBeInTheDocument();
+
+    const diffLine = screen.getByText("@@ old");
+    expect(diffLine).toHaveClass("whitespace-pre-wrap");
+    expect(diffLine).toHaveClass("break-words");
+  });
+});
+
+describe("AuditMobileRecordList", () => {
+  it("renders compact mobile cards and keeps the Queen run action available", () => {
+    const queenChange: ChangeRecord = {
+      ...baseChange,
+      change_id: "chg-2",
+      project_id: null,
+      agent_id: "queen:__platform__",
+      triggered_by: "system",
+      related_run_id: "queen-run-1",
+      related_trace_id: "trace-queen-1",
+    };
+
+    render(
+      <AuditMobileRecordList
+        changes={[baseChange, queenChange]}
+        activeChangeId={queenChange.change_id}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    expect(screen.getAllByText(/BLOCKED discover_capabilities/i)).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Open run" })).toHaveAttribute(
+      "href",
+      "/admin?queenRun=queen-run-1",
+    );
+  });
+});

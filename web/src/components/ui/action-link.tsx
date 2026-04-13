@@ -14,10 +14,12 @@ type ActionLinkProps = LinkProps &
 const VARIANT_STYLES: Record<ActionLinkVariant, string> = {
   inline: "text-[var(--text-primary)] underline-offset-4 hover:underline",
   subtle:
-    "rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-1.5 text-sm font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]",
+    "h-8 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[11px] text-[0.84rem] leading-[1.2] font-medium text-[var(--text-primary)] shadow-[var(--dashboard-shadow-soft)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)] hover:text-[var(--text-primary)]",
   accent:
-    "rounded-full border border-[var(--text-primary)] bg-[var(--text-primary)] px-3 py-1.5 text-sm font-medium text-white hover:bg-black hover:border-black",
+    "h-8 rounded-full border border-[var(--text-primary)] bg-[var(--text-primary)] px-[11px] text-[0.84rem] leading-[1.2] font-medium text-white shadow-[var(--dashboard-shadow-soft)] hover:bg-black hover:border-black",
 };
+
+const ICON_STYLES = "[&_svg]:h-[14px] [&_svg]:w-[14px] [&_svg]:shrink-0";
 
 export function ActionLink({
   className,
@@ -30,15 +32,16 @@ export function ActionLink({
   return (
     <Link
       className={cx(
-        "inline-flex items-center gap-2 transition focus-visible:outline-none focus-visible:ring-0",
+        "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-0",
+        ICON_STYLES,
         VARIANT_STYLES[variant],
         className,
       )}
       {...props}
     >
-      {leadingIcon}
+      {leadingIcon ? <span className="shrink-0">{leadingIcon}</span> : null}
       <span>{children}</span>
-      {trailingIcon}
+      {trailingIcon ? <span className="shrink-0">{trailingIcon}</span> : null}
     </Link>
   );
 }

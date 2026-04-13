@@ -1,10 +1,18 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConversationTranscript } from "@/components/conversation-transcript";
+import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
+import { ActionLink } from "@/components/ui/action-link";
+import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { cx } from "@/components/ui/cx";
+import { EmptyState } from "@/components/ui/empty-state";
+import { SelectField } from "@/components/ui/select-field";
+import { Surface } from "@/components/ui/surface";
+import { TextField } from "@/components/ui/text-field";
 import { projectsApi } from "@/lib/api";
 import {
   LOCAL_CHAT_ACTORS,
@@ -13,6 +21,34 @@ import {
   pickLatestSessionId,
   resolveLocalChatActor,
 } from "./local-chat-utils";
+
+const TEXTAREA_CLASS =
+  "w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3.5 py-3 text-sm text-[var(--text-primary)] transition outline-none hover:border-[var(--border-strong)] focus:border-[var(--border-strong)] focus:bg-[#fbfbf9] focus:shadow-[0_0_0_3px_rgba(17,23,20,0.04)]";
+
+function SessionPill({
+  active,
+  children,
+  onClick,
+}: {
+  active: boolean;
+  children: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cx(
+        "h-8 shrink-0 cursor-pointer rounded-full border px-[11px] text-[0.78rem] font-medium leading-[1.2] shadow-[var(--dashboard-shadow-soft)] transition",
+        active
+          ? "border-[var(--border-strong)] bg-[var(--text-primary)] text-white"
+          : "border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)] hover:text-[var(--text-primary)]",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
 
 export default function LocalChatClientPage() {
   const params = useParams<{ id: string }>();
@@ -137,7 +173,7 @@ export default function LocalChatClientPage() {
   if (projectPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-gray-500">Loading Local Chat…</div>
+        <div className="text-[var(--text-secondary)]">Loading Local Chat...</div>
       </div>
     );
   }
@@ -145,96 +181,102 @@ export default function LocalChatClientPage() {
   if (projectError || !project) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-red-600">Failed to load Local Chat.</div>
+        <div className="text-[var(--danger-primary)]">Failed to load Local Chat.</div>
       </div>
     );
   }
 
+  const activeRoomCount = rooms.length;
+  const keeperMessageCount = keeperSession?.messages.length ?? 0;
+  const senderOptions = [
+    ...LOCAL_CHAT_ACTORS.map((actor) => ({
+      value: actor.key,
+      label: actor.label,
+    })),
+    { value: "custom", label: "Custom name" },
+  ];
+
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-      <div>
-        <Link
-          href={`/projects/${projectId}`}
-          className="mb-2 inline-block text-sm text-gray-500 hover:text-gray-700"
-        >
-          ← Project
-        </Link>
-        <div className="flex flex-wrap items-start justify-between gap-4">
+    <ProjectWorkspaceShell
+      project={project}
+      projectId={projectId}
+      title={project.project_name}
+      subtitle="Run Keeper and Scout conversations inside the dashboard before enabling connected channels."
+      actions={(
+        <>
+          <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle">Session Archive</ActionLink>
+          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">Project Settings</ActionLink>
+        </>
+      )}
+    >
+      <Surface tone="tint" className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-xs font-medium uppercase tracking-[0.2em] text-gray-500">
-              Zero-dependency preview path
-            </div>
-            <h1 className="mt-2 text-3xl font-semibold text-gray-900">Local Chat</h1>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-gray-600">
-              Run one Keeper plus Scout loop for {project.project_name} entirely inside the dashboard.
-              Add Feishu later only if you need real external messaging.
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              Local workflow
+            </p>
+            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Local Chat</h2>
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--text-secondary)]">
+              Start with Keeper DM, open Scout rooms, and validate the project setup inside the dashboard
+              before turning on any connected channel.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Link
-              href={`/projects/${projectId}/sessions`}
-              className="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
-            >
-              Session Archive
-            </Link>
-            <Link
-              href={`/projects/${projectId}/settings`}
-              className="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
-            >
-              Feishu Settings
-            </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone="neutral">{keeperSessions.length} Keeper session{keeperSessions.length === 1 ? "" : "s"}</Chip>
+            <Chip tone="neutral">{activeRoomCount} Scout room{activeRoomCount === 1 ? "" : "s"}</Chip>
           </div>
         </div>
-      </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Keeper DM</p>
+            <p className="text-sm font-semibold text-[var(--text-primary)]">Plan the work first</p>
+            <p className="text-xs leading-5 text-[var(--text-secondary)]">Use Keeper to frame the task, then open a Scout room only when the work needs shared context.</p>
+          </Surface>
+          <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Scout Rooms</p>
+            <p className="text-sm font-semibold text-[var(--text-primary)]">Simulate shared context</p>
+            <p className="text-xs leading-5 text-[var(--text-secondary)]">Post messages with explicit sender identity so Scout behavior can be validated before channel routing goes live.</p>
+          </Surface>
+          <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Next Step</p>
+            <p className="text-sm font-semibold text-[var(--text-primary)]">Open project settings</p>
+            <p className="text-xs leading-5 text-[var(--text-secondary)]">Once the local setup looks right, move to Project Settings and configure connected channels.</p>
+          </Surface>
+        </div>
+      </Surface>
 
-      <section className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-5">
-        <h2 className="text-lg font-semibold text-emerald-950">Start here before external IM</h2>
-        <p className="mt-2 text-sm leading-6 text-emerald-900">
-          Local Chat is the recommended evaluation path for public preview. Use Keeper DM to plan the work,
-          open a Scout room to simulate group collaboration, and keep Feishu as an optional expansion path.
-        </p>
-      </section>
-
-      <div className="grid gap-6 xl:grid-cols-2">
-        <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+      <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <Surface className="space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-gray-900">Keeper DM</h2>
-              <p className="mt-1 text-sm text-gray-600">
-                Send dashboard-native messages to Keeper without pairing a Feishu account.
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Keeper DM</h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                Send direct messages to Keeper without pairing an external account.
               </p>
             </div>
-            {activeKeeperSessionId && (
-              <Link
-                href={`/projects/${projectId}/sessions/${activeKeeperSessionId}`}
-                className="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
-              >
+            {activeKeeperSessionId ? (
+              <ActionLink href={`/projects/${projectId}/sessions/${activeKeeperSessionId}`} variant="subtle">
                 Open session detail
-              </Link>
-            )}
+              </ActionLink>
+            ) : null}
           </div>
 
-          {keeperSessions.length > 0 && (
-            <div className="mt-4 flex flex-wrap gap-2">
+          {keeperSessions.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
               {keeperSessions.map((session) => (
-                <button
+                <SessionPill
                   key={session.session_id}
-                  type="button"
+                  active={session.session_id === activeKeeperSessionId}
                   onClick={() => setSelectedKeeperSessionId(session.session_id)}
-                  className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-                    session.session_id === activeKeeperSessionId
-                      ? "border-gray-900 bg-gray-900 text-white"
-                      : "border-gray-300 bg-gray-50 text-gray-700 hover:border-gray-400 hover:bg-gray-100"
-                  }`}
                 >
-                  {new Date(session.last_message_at).toLocaleDateString()} · {session.message_count} msgs
-                </button>
+                  {`${new Date(session.last_message_at).toLocaleDateString()} · ${session.message_count} msg${session.message_count === 1 ? "" : "s"}`}
+                </SessionPill>
               ))}
             </div>
-          )}
+          ) : null}
 
           <form
-            className="mt-4 space-y-3"
+            className="space-y-3"
             onSubmit={(event) => {
               event.preventDefault();
               if (sendKeeperMessage.isPending) {
@@ -243,214 +285,225 @@ export default function LocalChatClientPage() {
               sendKeeperMessage.mutate(keeperDraft);
             }}
           >
-            <textarea
-              value={keeperDraft}
-              onChange={(event) => setKeeperDraft(event.target.value)}
-              rows={4}
-              placeholder="Ask Keeper what to evaluate, which Scout room to create, or how to inspect a run."
-              className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none ring-0 focus:border-gray-500"
-            />
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">Message to Keeper</span>
+              <textarea
+                value={keeperDraft}
+                onChange={(event) => setKeeperDraft(event.target.value)}
+                rows={4}
+                placeholder="Ask Keeper what to evaluate, which Scout room to create, or how to inspect a run."
+                className={TEXTAREA_CLASS}
+              />
+            </label>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-sm text-red-600">
+              <div className="text-sm text-[var(--danger-primary)]">
                 {sendKeeperMessage.error instanceof Error ? sendKeeperMessage.error.message : ""}
               </div>
-              <button
+              <Button
                 type="submit"
+                size="sm"
                 disabled={sendKeeperMessage.isPending || keeperDraft.trim().length === 0}
-                className="rounded-xl bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-300"
               >
                 {sendKeeperMessage.isPending
-                  ? "Sending…"
+                  ? "Sending..."
                   : activeKeeperSessionId
                     ? "Send to Keeper"
-                    : "Start Keeper chat"}
-              </button>
+                    : "Start Keeper Chat"}
+              </Button>
             </div>
           </form>
 
-          <div className="mt-5">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Transcript</p>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  Review the current Keeper thread without leaving the project.
+                </p>
+              </div>
+              <Chip tone="neutral">{keeperMessageCount} message{keeperMessageCount === 1 ? "" : "s"}</Chip>
+            </div>
             <ConversationTranscript messages={keeperSession?.messages ?? []} projectId={projectId} />
           </div>
-        </section>
+        </Surface>
 
-        <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+        <Surface className="space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-gray-900">Scout Rooms</h2>
-              <p className="mt-1 text-sm text-gray-600">
-                Create local collaboration rooms with explicit sender identity so Scout can react without any external accounts.
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Scout Rooms</h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                Create local collaboration rooms with explicit sender identity so Scout can react before channel routing is enabled.
               </p>
             </div>
-            {activeRoom?.transcript_session_id && (
-              <Link
-                href={`/projects/${projectId}/sessions/${activeRoom.transcript_session_id}`}
-                className="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
-              >
+            {activeRoom?.transcript_session_id ? (
+              <ActionLink href={`/projects/${projectId}/sessions/${activeRoom.transcript_session_id}`} variant="subtle">
                 Open session detail
-              </Link>
-            )}
+              </ActionLink>
+            ) : null}
           </div>
 
-          <form
-            className="mt-4 rounded-2xl border border-gray-200 bg-gray-50 p-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (createRoom.isPending) {
-                return;
-              }
-              createRoom.mutate();
-            }}
-          >
-            <div className="grid gap-3">
-              <label className="space-y-1">
-                <span className="text-xs font-medium uppercase tracking-wide text-gray-500">Room name</span>
-                <input
-                  value={newRoomName}
-                  onChange={(event) => setNewRoomName(event.target.value)}
-                  placeholder="Launch feedback"
-                  className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none ring-0 focus:border-gray-500"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs font-medium uppercase tracking-wide text-gray-500">Scout role (optional)</span>
+          <Surface tone="muted" padding="compact" className="space-y-4 shadow-none">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">New room</p>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  Define the room name and optional Scout role before creating a local room.
+                </p>
+              </div>
+              <Chip tone="neutral">Local only</Chip>
+            </div>
+
+            <form
+              className="space-y-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (createRoom.isPending) {
+                  return;
+                }
+                createRoom.mutate();
+              }}
+            >
+              <TextField
+                label="Room name"
+                value={newRoomName}
+                onChange={(event) => setNewRoomName(event.target.value)}
+                placeholder="Operations review"
+              />
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">Scout role (optional)</span>
                 <textarea
                   value={newRoomDescription}
                   onChange={(event) => setNewRoomDescription(event.target.value)}
                   rows={2}
-                  placeholder="Track launch feedback and separate onboarding friction from channel requests."
-                  className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none ring-0 focus:border-gray-500"
+                  placeholder="Coordinate a scoped workflow, record assumptions, and capture the next actions for this room."
+                  className={TEXTAREA_CLASS}
                 />
               </label>
-            </div>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-sm text-red-600">
-                {createRoom.error instanceof Error ? createRoom.error.message : ""}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-sm text-[var(--danger-primary)]">
+                  {createRoom.error instanceof Error ? createRoom.error.message : ""}
+                </div>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={createRoom.isPending || newRoomName.trim().length === 0}
+                >
+                  {createRoom.isPending ? "Creating..." : "Create Scout Room"}
+                </Button>
               </div>
-              <button
-                type="submit"
-                disabled={createRoom.isPending || newRoomName.trim().length === 0}
-                className="rounded-xl bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-300"
-              >
-                {createRoom.isPending ? "Creating…" : "Create Scout room"}
-              </button>
-            </div>
-          </form>
+            </form>
+          </Surface>
 
           {rooms.length === 0 ? (
-            <div className="mt-5 rounded-2xl border border-dashed border-gray-300 bg-white p-8 text-center">
-              <div className="text-4xl">💬</div>
-              <p className="mt-3 font-medium text-gray-700">No Scout rooms yet</p>
-              <p className="mt-1 text-sm text-gray-500">
-                Create a room, pick a sender identity, and Scout will keep the whole transcript in one local flow.
-              </p>
-            </div>
+            <EmptyState
+              title="No Scout rooms yet"
+              description="Create a room, pick a sender identity, and Scout will keep the whole transcript in one local flow."
+            />
           ) : (
-            <>
-              <div className="mt-5 flex flex-wrap gap-2">
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
                 {rooms.map((room) => (
-                  <button
+                  <SessionPill
                     key={room.room_id}
-                    type="button"
+                    active={room.room_id === activeRoomId}
                     onClick={() => setSelectedRoomId(room.room_id)}
-                    className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-                      room.room_id === activeRoomId
-                        ? "border-gray-900 bg-gray-900 text-white"
-                        : "border-gray-300 bg-gray-50 text-gray-700 hover:border-gray-400 hover:bg-gray-100"
-                    }`}
                   >
                     {room.room_name}
-                  </button>
+                  </SessionPill>
                 ))}
               </div>
 
-              {activeRoom && (
-                <div className="mt-5 space-y-4">
-                  <div className="rounded-2xl border border-gray-200 bg-gray-50 p-4">
+              {activeRoom ? (
+                <>
+                  <Surface tone="muted" padding="compact" className="shadow-none">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
-                        <div className="text-xs font-medium uppercase tracking-wide text-gray-500">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
                           Active room
-                        </div>
-                        <h3 className="mt-1 text-base font-semibold text-gray-900">{activeRoom.room_name}</h3>
-                        <p className="mt-1 text-sm text-gray-600">
-                          Scout agent {activeRoom.scout_agent_id} keeps this room on the same transcript flow.
+                        </p>
+                        <h3 className="mt-1 text-base font-semibold text-[var(--text-primary)]">{activeRoom.room_name}</h3>
+                        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                          Scout agent {activeRoom.scout_agent_id} handles this room on the same transcript flow.
                         </p>
                       </div>
-                      <div className="text-right text-xs text-gray-500">
+                      <div className="text-right text-xs text-[var(--text-secondary)]">
                         <div>{activeRoom.message_count ?? 0} messages</div>
-                        <div>
-                          Latest trace {activeRoom.last_trace_id ?? "pending"}
-                        </div>
+                        <div>Latest trace {activeRoom.last_trace_id ?? "pending"}</div>
                       </div>
                     </div>
-                  </div>
+                  </Surface>
 
                   <ConversationTranscript messages={activeRoom.messages ?? []} projectId={projectId} />
 
-                  <form
-                    className="rounded-2xl border border-gray-200 bg-gray-50 p-4"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      if (sendRoomMessage.isPending) {
-                        return;
-                      }
-                      sendRoomMessage.mutate(roomDraft);
-                    }}
-                  >
+                  <Surface tone="muted" padding="compact" className="space-y-4 shadow-none">
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                        Post a room message
+                      </p>
+                      <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                        Choose the sender identity, then post the next local room message for Scout.
+                      </p>
+                    </div>
+
                     <div className="grid gap-3 md:grid-cols-[220px_minmax(0,1fr)]">
-                      <label className="space-y-1">
-                        <span className="text-xs font-medium uppercase tracking-wide text-gray-500">Sender</span>
-                        <select
-                          value={actorKey}
-                          onChange={(event) => setActorKey(event.target.value as LocalChatActorKey)}
-                          className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none ring-0 focus:border-gray-500"
-                        >
-                          {LOCAL_CHAT_ACTORS.map((actor) => (
-                            <option key={actor.key} value={actor.key}>
-                              {actor.label}
-                            </option>
-                          ))}
-                          <option value="custom">Custom name</option>
-                        </select>
-                      </label>
-                      {actorKey === "custom" && (
-                        <label className="space-y-1">
-                          <span className="text-xs font-medium uppercase tracking-wide text-gray-500">Custom sender name</span>
-                          <input
-                            value={customActorName}
-                            onChange={(event) => setCustomActorName(event.target.value)}
-                            placeholder="Research Partner"
-                            className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none ring-0 focus:border-gray-500"
-                          />
-                        </label>
+                      <SelectField
+                        label="Sender"
+                        value={actorKey}
+                        onChange={(event) => setActorKey(event.target.value as LocalChatActorKey)}
+                        options={senderOptions}
+                      />
+                      {actorKey === "custom" ? (
+                        <TextField
+                          label="Custom sender name"
+                          value={customActorName}
+                          onChange={(event) => setCustomActorName(event.target.value)}
+                          placeholder="Research Partner"
+                        />
+                      ) : (
+                        <div />
                       )}
                     </div>
-                    <textarea
-                      value={roomDraft}
-                      onChange={(event) => setRoomDraft(event.target.value)}
-                      rows={4}
-                      placeholder="Post a room message for Scout to analyze or coordinate around."
-                      className="mt-3 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none ring-0 focus:border-gray-500"
-                    />
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                      <div className="text-sm text-red-600">
-                        {sendRoomMessage.error instanceof Error ? sendRoomMessage.error.message : ""}
+
+                    <form
+                      className="space-y-3"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        if (sendRoomMessage.isPending) {
+                          return;
+                        }
+                        sendRoomMessage.mutate(roomDraft);
+                      }}
+                    >
+                      <label className="block">
+                        <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">Room message</span>
+                        <textarea
+                          value={roomDraft}
+                          onChange={(event) => setRoomDraft(event.target.value)}
+                          rows={4}
+                          placeholder="Post a room message for Scout to analyze or coordinate around."
+                          className={TEXTAREA_CLASS}
+                        />
+                      </label>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="text-sm text-[var(--danger-primary)]">
+                          {sendRoomMessage.error instanceof Error ? sendRoomMessage.error.message : ""}
+                        </div>
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={sendRoomMessage.isPending || roomDraft.trim().length === 0}
+                        >
+                          {sendRoomMessage.isPending ? "Sending..." : "Send Room Message"}
+                        </Button>
                       </div>
-                      <button
-                        type="submit"
-                        disabled={sendRoomMessage.isPending || roomDraft.trim().length === 0}
-                        className="rounded-xl bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-300"
-                      >
-                        {sendRoomMessage.isPending ? "Sending…" : "Send room message"}
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              )}
-            </>
+                    </form>
+                  </Surface>
+                </>
+              ) : null}
+            </div>
           )}
-        </section>
-      </div>
-    </div>
+        </Surface>
+      </section>
+    </ProjectWorkspaceShell>
   );
 }

@@ -7,7 +7,6 @@ import { channelsApi, projectsApi } from "@/lib/api";
 import { AgentCard, AgentStatusBadge } from "@/components/agent-status";
 import { ChangeDiff } from "@/components/change-diff";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
-import { TrendChart, TrendRangeSelector } from "@/components/trend-chart";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
@@ -34,7 +33,6 @@ export default function ProjectDetailPage() {
   const searchParams = useSearchParams();
   const projectId = params.id as string;
   const e2eMocks = useE2eMocks();
-  const [metricDays, setMetricDays] = useState(7);
   const [pairingCode, setPairingCode] = useState<KeeperPairingCodeInfo | null>(null);
   const [pairingError, setPairingError] = useState<string | null>(null);
   const [pairingCopyState, setPairingCopyState] = useState<"idle" | "copied" | "error">("idle");
@@ -44,12 +42,6 @@ export default function ProjectDetailPage() {
     queryFn: () => projectsApi.get(projectId),
     enabled: !e2eMocks,
     refetchInterval: 30_000,
-  });
-
-  const metricsQuery = useQuery({
-    queryKey: ["metrics", projectId, metricDays],
-    queryFn: () => projectsApi.getMetrics(projectId, "negative_count", metricDays),
-    enabled: !e2eMocks && !!projectQuery.data,
   });
 
   const changesQuery = useQuery({
@@ -73,7 +65,6 @@ export default function ProjectDetailPage() {
   const project = e2eMocks ? e2eMocks.mockProjectDetail : projectQuery.data;
   const projectPending = e2eMocks ? false : projectQuery.isPending;
   const projectError = e2eMocks ? null : projectQuery.error;
-  const metrics = e2eMocks ? e2eMocks.mockMetrics : metricsQuery.data;
   const changes = e2eMocks ? e2eMocks.mockChanges : changesQuery.data;
   const feedback = e2eMocks ? e2eMocks.mockFeedback : feedbackQuery.data;
   const channels = e2eMocks ? [] : channelsQuery.data;
@@ -96,48 +87,33 @@ export default function ProjectDetailPage() {
     {
       key: "group",
       header: "Group",
-      width: "w-[34%] min-w-[15rem]",
-      renderCell: (scout) => (
-        <DataCellText
-          primary={scout.group_name}
-          secondary={scout.role_description ?? scout.agent_id}
-          primaryTruncate
-          secondaryTruncate
-        />
-      ),
+      width: "w-[38%] min-w-[12rem]",
+      renderCell: (scout) => <ScoutGroupCell scout={scout} />,
     },
     {
       key: "type",
       header: "Type",
-      width: "w-[14%] min-w-[8rem]",
+      width: "w-[14%] min-w-[7.25rem]",
       renderCell: (scout) => <DataCellText primary={capitalize(scout.group_type)} secondary={scout.channel_id ?? "No channel"} />,
     },
     {
       key: "status",
       header: "Status",
-      width: "w-[16%] min-w-[9rem]",
+      width: "w-[14%] min-w-[7rem]",
       renderCell: (scout) => <AgentStatusBadge status={scout.status} />,
     },
     {
       key: "skills",
       header: "Skills",
-      width: "w-[36%] min-w-[14rem]",
-      renderCell: (scout) => (
-        <DataCellText
-          primary={scout.installed_skills.length > 0 ? scout.installed_skills.join(", ") : "No skills installed"}
-          secondary={scout.group_id}
-          primaryTruncate
-          secondaryTruncate
-          secondaryMono
-        />
-      ),
+      width: "w-[34%] min-w-[11rem]",
+      renderCell: (scout) => <ScoutSkillsCell scout={scout} />,
     },
   ], []);
 
   const feedbackColumns = useMemo<DataTableColumn<FeedbackRecord>[]>(() => [
     {
       key: "content",
-      header: "Feedback",
+      header: "Item",
       width: "w-[52%] min-w-[18rem]",
       renderCell: (item) => (
         <DataCellText
@@ -157,7 +133,7 @@ export default function ProjectDetailPage() {
     },
     {
       key: "type",
-      header: "Type",
+      header: "Record type",
       width: "w-[16%] min-w-[10rem]",
       renderCell: (item) => <DataCellText primary={item.feedback_type.replace("_", " ")} secondary={item.status} />,
     },
@@ -209,12 +185,13 @@ export default function ProjectDetailPage() {
   return (
     <ProjectWorkspaceShell
       project={project}
+      projectId={projectId}
       title={project.project_name}
-      subtitle="Operate Keeper, Scouts, prompt review, and project setup from one focused workspace."
+      subtitle="Review setup status, pairing, recent activity, prompt changes, settings, and usage for this project."
       actions={(
         <>
-          <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent">Open Local Chat</ActionLink>
-          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">Open Feishu Settings</ActionLink>
+          <ActionLink href="#keeper-pairing" variant="subtle">Pair Keeper</ActionLink>
+          <ActionLink href={`/projects/${projectId}/prompts`} variant="accent">Prompt Review</ActionLink>
         </>
       )}
     >
@@ -227,12 +204,12 @@ export default function ProjectDetailPage() {
       <Surface id="keeper-pairing" tone="tint" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-3xl">
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Keeper Pairing For Feishu</h2>
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Keeper pairing</h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Local Chat already works without pairing. Use this optional step only when you want to talk to the dedicated Keeper Feishu bot.
+              Use pairing when this project needs direct Keeper access through a connected channel. Local Chat remains available without it.
             </p>
             <p className="mt-2 text-xs text-[var(--text-tertiary)]">
-              This pairs your Feishu account with this project&apos;s Keeper bot. It is different from the platform invite code used with GatewayBot.
+              This links your account to this project&apos;s Keeper bot. It is separate from platform-level account activation.
             </p>
           </div>
           <Button onClick={() => createPairingCode.mutate()} disabled={createPairingCode.isPending}>
@@ -279,34 +256,21 @@ export default function ProjectDetailPage() {
         ) : null}
       </Surface>
 
-      <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-        <Surface className="space-y-4">
-          <SectionHeading
-            title="Agents"
-            description="Keeper, Scouts, and other loaded agents for this workspace."
-          />
-          {project.agents.length === 0 ? (
-            <EmptyState title="No agents running" description="The workspace has not loaded any agents yet." />
-          ) : (
-            <div className="grid gap-4 md:grid-cols-2">
-              {project.agents.map((agent) => (
-                <AgentCard key={agent.agent_id} agent={agent} />
-              ))}
-            </div>
-          )}
-        </Surface>
-
-        <Surface className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <SectionHeading
-              title="Negative Trend"
-              description="Track recent negative-signal volume for the current project."
-            />
-            <TrendRangeSelector value={metricDays} onChange={setMetricDays} />
+      <Surface className="space-y-4">
+        <SectionHeading
+          title="Agents"
+          description="Keeper, Scouts, and other active agents currently loaded for this project."
+        />
+        {project.agents.length === 0 ? (
+          <EmptyState title="No agents running" description="No agents are active for this project yet." />
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {project.agents.map((agent) => (
+              <AgentCard key={agent.agent_id} agent={agent} />
+            ))}
           </div>
-          <TrendChart data={metrics?.data_points ?? []} title="" height={280} />
-        </Surface>
-      </section>
+        )}
+      </Surface>
 
       <Surface className="space-y-4">
         <SectionHeading
@@ -316,7 +280,7 @@ export default function ProjectDetailPage() {
         {project.scouts.length === 0 ? (
           <EmptyState
             title="No Scouts yet"
-            description="Ask Keeper to create a Scout for the group you want covered."
+            description="Create a Scout when this project needs additional group coverage."
           />
         ) : (
           <DataTable
@@ -333,7 +297,7 @@ export default function ProjectDetailPage() {
           <div className="flex items-start justify-between gap-3">
             <SectionHeading
               title="Recent Changes"
-              description="Review the latest project-scoped configuration and remediation activity."
+              description="Review the latest project-level configuration and operational activity."
             />
             {changes && changes.length > 0 ? <Chip tone="neutral">{changes.length} recent</Chip> : null}
           </div>
@@ -351,16 +315,16 @@ export default function ProjectDetailPage() {
         <Surface className="space-y-4">
           <div className="flex items-start justify-between gap-3">
             <SectionHeading
-              title="Pending Feedback"
-              description="Incoming issues that still need triage or follow-up."
+              title="Review queue"
+              description="Open items that still need operator review or a next action."
             />
-            {feedback && feedback.length > 0 ? <Chip tone="warning">{feedback.length} pending</Chip> : null}
+            {feedback && feedback.length > 0 ? <Chip tone="warning">{feedback.length} open</Chip> : null}
           </div>
           {!feedback || feedback.length === 0 ? (
-            <EmptyState title="No pending feedback items" description="New pending feedback will surface here when customer signals arrive." />
+            <EmptyState title="No open review items" description="New review items will appear here automatically." />
           ) : (
             <DataTable
-              ariaLabel="Pending feedback"
+              ariaLabel="Review queue"
               columns={feedbackColumns}
               rows={feedback}
               getRowKey={(item) => item.feedback_id}
@@ -392,10 +356,10 @@ function ChannelSetupBanner({ projectId }: { projectId: string }) {
     <Surface padding="compact" className="border-amber-200 bg-amber-50 shadow-none">
       <div className="flex flex-wrap items-center justify-between gap-4 text-sm text-amber-800">
         <span>
-          <strong>Feishu bot access is not configured yet.</strong> That is fine for Local Chat. Add the App ID and App Secret later when you want real external Keeper and Scout traffic.
+          <strong>Channel access is not configured yet.</strong> Continue in Local Chat, or add project channels when connected messaging is needed.
         </span>
         <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="border-amber-300 bg-white text-amber-800">
-          Open Feishu Settings
+          Open settings
         </ActionLink>
       </div>
     </Surface>
@@ -409,12 +373,12 @@ function ProjectCreatedNotice({ projectId }: { projectId: string }) {
         <div>
           <h2 className="text-lg font-semibold text-emerald-900">Project created</h2>
           <p className="mt-1 text-sm text-emerald-800">
-            Start with Local Chat to run the first Keeper plus Scout loop in the dashboard. Feishu can wait until you need external messaging.
+            Start in Local Chat to validate the project setup, then configure project channels when needed.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent">Open Local Chat</ActionLink>
-          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">Configure Feishu Later</ActionLink>
+          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">Open settings</ActionLink>
         </div>
       </div>
     </Surface>
@@ -432,9 +396,9 @@ function ProjectSetupChecklist({
     <Surface className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Recommended setup order</h2>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Setup checklist</h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            For public preview, start in Local Chat first. Use Feishu later as an optional baseline integration for real external messaging.
+            Move from local validation to connected messaging in the order below.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -445,30 +409,25 @@ function ProjectSetupChecklist({
 
       <div className="grid gap-4 md:grid-cols-3">
         <SetupStepCard
-          step="1"
+          step="1. Local validation"
           title="Open Local Chat"
-          description="Send the first dashboard-native message to Keeper without any external IM credentials."
-          actionLabel="Open Local Chat"
-          href={`/projects/${projectId}/local-chat`}
+          description="Send the first message to Keeper and confirm the core project setup."
           tone="active"
+          statusText="Start here"
         />
         <SetupStepCard
-          step="2"
+          step="2. Scout coverage"
           title="Create a Scout room"
-          description="Use Local Chat room actors like Alice, Bob, or Operator to drive one Scout collaboration loop."
-          actionLabel="Open Local Chat"
-          href={`/projects/${projectId}/local-chat`}
+          description="Create a room, post sample activity, and verify Scout coverage."
           tone="active"
-          statusText="No external account setup required"
+          statusText="Local validation"
         />
         <SetupStepCard
-          step="3"
-          title="Add Feishu only when needed"
-          description="Configure App ID, App Secret, and Keeper pairing later when you want production-style external messaging."
-          actionLabel="Open Feishu Settings"
-          href={`/projects/${projectId}/settings`}
+          step="3. External channels"
+          title="Configure project channels"
+          description="Add channel credentials and complete Keeper pairing when connected messaging is required."
           tone={hasChannels ? "complete" : "upcoming"}
-          statusText={hasChannels ? "External channel configured" : "Optional for dashboard-only evaluation"}
+          statusText={hasChannels ? "Channel configured" : "Optional until needed"}
         />
       </div>
     </Surface>
@@ -479,44 +438,59 @@ function SetupStepCard({
   step,
   title,
   description,
-  href,
-  actionLabel,
   tone,
   statusText,
 }: {
   step: string;
   title: string;
   description: string;
-  href?: string;
-  actionLabel?: string;
   tone: "active" | "complete" | "upcoming";
   statusText?: string;
 }) {
   const cardClassName = {
-    active: "border-sky-200 bg-sky-50",
-    complete: "border-emerald-200 bg-emerald-50",
-    upcoming: "border-[var(--border-subtle)] bg-[var(--surface-panel-muted)]",
+    active: "border-[#d6e1ef] bg-[#f5f8fc]",
+    complete: "border-[#d7e8dd] bg-[#f5faf7]",
+    upcoming: "border-[#eadfcf] bg-[#fdf8f0]",
   };
-  const badgeClassName = {
-    active: "bg-sky-600 text-white",
-    complete: "bg-emerald-600 text-white",
-    upcoming: "bg-[var(--text-primary)] text-white",
+  const labelClassName = {
+    active: "text-[#3a6f95]",
+    complete: "text-[#337153]",
+    upcoming: "text-[#8b6a32]",
   };
 
   return (
-    <Surface padding="compact" className={`${cardClassName[tone]} shadow-none`}>
-      <div className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold ${badgeClassName[tone]}`}>
-        {step}
-      </div>
-      <h3 className="mt-4 text-sm font-semibold text-[var(--text-primary)]">{title}</h3>
-      <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">{description}</p>
-      {statusText ? <p className="mt-3 text-xs font-medium uppercase tracking-[0.16em] text-[var(--text-tertiary)]">{statusText}</p> : null}
-      {href && actionLabel ? (
-        <ActionLink href={href} variant="subtle" className="mt-4 w-fit">
-          {actionLabel}
-        </ActionLink>
-      ) : null}
+    <Surface padding="compact" className={`${cardClassName[tone]} space-y-2 shadow-none`}>
+      <p className={`text-[11px] font-semibold uppercase tracking-[0.18em] ${labelClassName[tone]}`}>{step}</p>
+      <h3 className="text-[0.94rem] font-semibold text-[var(--text-primary)]">{title}</h3>
+      <p className="text-[0.82rem] leading-5 text-[var(--text-secondary)]">{description}</p>
+      {statusText ? <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{statusText}</p> : null}
     </Surface>
+  );
+}
+
+export function ScoutGroupCell({ scout }: { scout: ScoutInfo }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-sm font-medium leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">
+        {scout.group_name}
+      </p>
+      <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+        {scout.role_description ?? scout.agent_id}
+      </p>
+    </div>
+  );
+}
+
+export function ScoutSkillsCell({ scout }: { scout: ScoutInfo }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-sm font-medium leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">
+        {scout.installed_skills.length > 0 ? scout.installed_skills.join(", ") : "No skills installed"}
+      </p>
+      <p className="mt-1 break-all font-mono text-xs leading-5 text-[var(--text-secondary)]">
+        {scout.group_id}
+      </p>
+    </div>
   );
 }
 

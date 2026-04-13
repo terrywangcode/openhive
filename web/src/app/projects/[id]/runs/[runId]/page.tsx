@@ -1,9 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { RunDetailPanel } from "@/components/run-detail";
+import { ActionLink } from "@/components/ui/action-link";
+import { PageHeader } from "@/components/ui/page-header";
+import { Surface } from "@/components/ui/surface";
 import { projectsApi } from "@/lib/api";
 
 export default function ProjectRunDetailPage() {
@@ -19,7 +21,7 @@ export default function ProjectRunDetailPage() {
   if (isPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-gray-500">Loading run…</div>
+        <div className="text-[var(--text-secondary)]">Loading run...</div>
       </div>
     );
   }
@@ -27,25 +29,29 @@ export default function ProjectRunDetailPage() {
   if (error || !run) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-red-600">Failed to load run.</div>
+        <div className="text-[var(--danger-primary)]">Failed to load run.</div>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-      <div>
-        <Link
-          href={`/projects/${projectId}/runs`}
-          className="mb-2 inline-block text-sm text-gray-500 hover:text-gray-700"
-        >
-          ← Runs
-        </Link>
-        <h1 className="text-2xl font-bold text-gray-900">Run Detail</h1>
-        <p className="mt-1 text-sm text-gray-500">
-          {run.agent_id} · {run.started_at ? new Date(run.started_at).toLocaleString() : run.run_id}
+    <div className="space-y-6">
+      <ActionLink href={`/projects/${projectId}/runs`} variant="subtle">
+        Back to Runs
+      </ActionLink>
+
+      <PageHeader
+        kicker="Project Workspace"
+        title="Run Detail"
+        subtitle={`${run.agent_id} · ${run.started_at ? new Date(run.started_at).toLocaleString() : run.run_id}`}
+      />
+
+      <Surface tone="tint" padding="compact" className="shadow-none">
+        <p className="text-sm text-[var(--text-secondary)]">
+          Inspect one run in depth without leaving the shared dashboard shell. The detail panel below
+          reuses the same operational grammar as the rest of the project workspace.
         </p>
-      </div>
+      </Surface>
 
       <RunDetailPanel
         run={run}

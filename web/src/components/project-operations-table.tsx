@@ -1,7 +1,6 @@
-import { AgentStatusBadge } from "@/components/agent-status";
-import { ActionLink } from "@/components/ui/action-link";
-import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import Link from "next/link";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { cx } from "@/components/ui/cx";
 import type { ProjectSummary } from "@/types/api";
 
 const PROJECT_STATUS_TONE: Record<ProjectSummary["status"], "success" | "warning" | "neutral"> = {
@@ -10,95 +9,230 @@ const PROJECT_STATUS_TONE: Record<ProjectSummary["status"], "success" | "warning
   archived: "neutral",
 };
 
-const FORAGER_STATUS_TONE: Record<NonNullable<ProjectSummary["forager_status"]>, "success" | "neutral" | "danger"> = {
-  running: "success",
-  stopped: "neutral",
-  error: "danger",
-};
-
-export function ProjectOperationsTable({ projects }: { projects: ProjectSummary[] }) {
-  const columns: DataTableColumn<ProjectSummary>[] = [
-    {
-      key: "project",
-      header: "Project",
-      width: "w-[28%] min-w-[16rem]",
-      renderCell: (project) => (
-        <DataCellText
-          primary={project.project_name}
-          secondary={`PM ${project.pm_user_id}`}
-          primaryTruncate
-          secondaryTruncate
-        />
-      ),
-    },
-    {
-      key: "status",
-      header: "Status",
-      width: "w-[16%] min-w-[11rem]",
-      renderCell: (project) => (
-        <div className="space-y-2">
-          <StatusBadge label={project.status} tone={PROJECT_STATUS_TONE[project.status]} />
-          {project.forager_status ? (
-            <StatusBadge label={`Forager ${project.forager_status}`} tone={FORAGER_STATUS_TONE[project.forager_status]} />
-          ) : (
-            <span className="text-xs text-[var(--text-tertiary)]">Forager not configured</span>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: "agents",
-      header: "Agents",
-      width: "w-[18%] min-w-[12rem]",
-      renderCell: (project) => (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium uppercase tracking-[0.16em] text-[var(--text-tertiary)]">Keeper</span>
-            <AgentStatusBadge status={project.keeper_status} />
-          </div>
-          <p className="text-xs text-[var(--text-secondary)]">{project.scout_count} scout{project.scout_count === 1 ? "" : "s"}</p>
-        </div>
-      ),
-    },
-    {
-      key: "signals",
-      header: "Signals",
-      width: "w-[18%] min-w-[12rem]",
-      renderCell: (project) => (
-        <DataCellText
-          primary={`${project.today_negative_count ?? 0} negative today`}
-          secondary={`${project.pending_feedback_count ?? 0} pending feedback`}
-        />
-      ),
-    },
-    {
-      key: "created",
-      header: "Created",
-      width: "w-[10%] min-w-[9rem]",
-      renderCell: (project) => (
-        <DataCellText primary={new Date(project.created_at).toLocaleDateString()} secondary={project.project_id} secondaryMono secondaryTruncate />
-      ),
-    },
-    {
-      key: "actions",
-      header: "Actions",
-      align: "right",
-      width: "w-[10%] min-w-[11rem]",
-      renderCell: (project) => (
-        <div className="flex flex-col items-end gap-2">
-          <ActionLink href={`/projects/${project.project_id}`}>Open workspace</ActionLink>
-          <ActionLink href={`/projects/${project.project_id}/local-chat`}>Local Chat</ActionLink>
-        </div>
-      ),
-    },
-  ];
-
+export function ProjectOperationsTable({
+  projects,
+  currentProjectId,
+}: {
+  projects: ProjectSummary[];
+  currentProjectId?: string | null;
+}) {
   return (
-    <DataTable
-      ariaLabel="Projects list"
-      columns={columns}
-      rows={projects}
-      getRowKey={(project) => project.project_id}
-    />
+    <div className="overflow-hidden rounded-[1.25rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)]">
+      <div className="hidden grid-cols-[minmax(0,2.2fr)_minmax(8rem,0.9fr)_minmax(8rem,0.9fr)_minmax(8rem,0.9fr)_auto] gap-4 border-b border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-5 py-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)] lg:grid">
+        <div>Project</div>
+        <div>Signals</div>
+        <div>Setup</div>
+        <div>Activity</div>
+        <div>Actions</div>
+      </div>
+
+      <div className="space-y-3 bg-[var(--surface-panel-muted)] p-3">
+        {projects.map((project) => {
+          const isCurrent = currentProjectId === project.project_id;
+          const activeAgentCount = countEstimatedActiveAgents(project);
+
+          return (
+            <article
+              key={project.project_id}
+              className={cx(
+                "grid min-h-[72px] gap-4 rounded-[14px] border border-[var(--border-subtle)] bg-[#fcfcfb] px-4 py-[15px] transition lg:grid-cols-[minmax(0,2.2fr)_minmax(8rem,0.9fr)_minmax(8rem,0.9fr)_minmax(8rem,0.9fr)_auto]",
+                isCurrent
+                  ? "border-[#cfded5] bg-[linear-gradient(180deg,#fcfdfb_0%,#f3f8f5_100%)] shadow-[inset_3px_0_0_#1a7f5a]"
+                  : "hover:-translate-y-px hover:border-[#d4dad1] hover:bg-[#f8faf7] hover:shadow-[0_14px_30px_rgba(19,27,21,0.06)]",
+                isCurrent
+                  ? "hover:border-[#c4d7cd] hover:bg-[linear-gradient(180deg,#fbfdfa_0%,#eef6f1_100%)] hover:shadow-[inset_3px_0_0_#1a7f5a,0_14px_30px_rgba(19,27,21,0.06)]"
+                  : "",
+              )}
+            >
+              <div className="min-w-0 space-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <Link
+                    href={`/projects/${project.project_id}`}
+                    className="max-w-full text-[0.98rem] font-semibold text-[var(--text-primary)] transition hover:text-[#0f5a43]"
+                  >
+                    {project.project_name}
+                  </Link>
+                  <div className="flex flex-wrap items-start justify-end gap-1.5">
+                    {isCurrent ? <CurrentProjectChip /> : null}
+                    <StatusBadge label={project.status} tone={PROJECT_STATUS_TONE[project.status]} />
+                  </div>
+                </div>
+
+                <p className="max-w-3xl text-[0.82rem] leading-6 text-[var(--text-secondary)]">
+                  {buildProjectSummary(project)}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <ProjectMetaChip label="project_id" value={project.project_id} mono />
+                  <ProjectMetaChip label="pm_user_id" value={project.pm_user_id} />
+                  <ProjectMetaChip label="created" value={formatDate(project.created_at)} />
+                </div>
+              </div>
+
+              <ProjectStatCell
+                label="Signals"
+                primary={`${project.today_negative_count ?? 0} flagged`}
+                secondary={`${project.pending_feedback_count ?? 0} pending review`}
+              />
+
+              <ProjectStatCell
+                label="Setup"
+                primary={project.keeper_status === "active" ? "Keeper pairing" : "Keeper needs setup"}
+                secondary={`${project.scout_count} scout${project.scout_count === 1 ? "" : "s"}`}
+              />
+
+              <ProjectStatCell
+                label="Activity"
+                primary={formatRelativeDate(project.created_at)}
+                secondary={`${activeAgentCount} active agent${activeAgentCount === 1 ? "" : "s"}`}
+              />
+
+              <div className="flex flex-wrap items-center gap-[7px] lg:flex-col lg:items-end lg:justify-center">
+                <ProjectActionLink
+                  href={`/projects/${project.project_id}`}
+                  icon="open"
+                  primary
+                >
+                  Open
+                </ProjectActionLink>
+                <ProjectActionLink
+                  href={`/audit?projectId=${encodeURIComponent(project.project_id)}`}
+                  icon="audit"
+                >
+                  Audit
+                </ProjectActionLink>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
   );
+}
+
+function ProjectStatCell({
+  label,
+  primary,
+  secondary,
+}: {
+  label: string;
+  primary: string;
+  secondary: string;
+}) {
+  return (
+    <div className="space-y-1 lg:space-y-[4px] lg:pt-[3px]">
+      <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)] lg:hidden">
+        {label}
+      </div>
+      <div className="text-[0.87rem] font-semibold leading-[1.35] text-[var(--text-primary)]">{primary}</div>
+      <div className="text-[0.76rem] text-[var(--text-secondary)]">{secondary}</div>
+    </div>
+  );
+}
+
+function CurrentProjectChip() {
+  return (
+    <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#e8f4ee] px-2 py-[3px] text-[0.72rem] font-semibold tracking-[0.02em] text-[#13533f]">
+      Current project
+    </span>
+  );
+}
+
+function ProjectActionLink({
+  href,
+  icon,
+  primary = false,
+  children,
+}: {
+  href: string;
+  icon: "open" | "audit";
+  primary?: boolean;
+  children: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className={cx(
+        "inline-flex min-w-[78px] cursor-pointer items-center justify-start gap-[7px] rounded-[10px] border px-[10px] py-[6px] text-[0.79rem] font-semibold leading-none tracking-[-0.02em] no-underline transition",
+        primary
+          ? "border-[#dbe9e2] bg-[#edf5f1] text-[#114f3d] hover:![transform:translateY(-1px)] hover:border-[#cfe0d8] hover:bg-[#e5f1eb]"
+          : "border-transparent bg-transparent text-[var(--text-secondary)] hover:![transform:translateY(-1px)] hover:border-[#dde2db] hover:bg-[#f1f4ef] hover:text-[var(--text-primary)]",
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cx(
+          "relative h-[14px] w-[14px] shrink-0 rounded-[4px] border border-current opacity-80",
+          icon === "open" ? "after:absolute after:right-[2px] after:top-[2px] after:h-[4px] after:w-[4px] after:border-r after:border-t after:border-current after:content-['']" : "",
+          icon === "audit"
+            ? "before:absolute before:left-[3px] before:right-[3px] before:top-[4px] before:border-t before:border-current before:content-[''] after:absolute after:left-[3px] after:right-[3px] after:top-[8px] after:border-t after:border-current after:content-['']"
+            : "",
+        )}
+      />
+      <span>{children}</span>
+    </Link>
+  );
+}
+
+function ProjectMetaChip({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-2 py-[5px] text-[11px] text-[var(--text-secondary)]">
+      <span className="font-medium uppercase tracking-[0.08em] text-[var(--text-tertiary)]">{label}</span>
+      <span className={mono ? "font-mono text-[10px] text-[var(--text-primary)]" : "text-[var(--text-primary)]"}>
+        {value}
+      </span>
+    </span>
+  );
+}
+
+function countEstimatedActiveAgents(project: ProjectSummary) {
+  let count = 0;
+
+  if (project.keeper_status === "active") {
+    count += 1;
+  }
+
+  count += project.scout_count;
+
+  if (project.forager_status === "running") {
+    count += 1;
+  }
+
+  return count;
+}
+
+function buildProjectSummary(project: ProjectSummary) {
+  const keeperSummary = project.keeper_status === "active"
+    ? "Keeper is online."
+    : "Keeper still needs setup.";
+  const foragerSummary = project.forager_status === "running"
+    ? "Forager is monitoring."
+    : "Forager is not configured yet.";
+
+  return `${keeperSummary} ${foragerSummary} PM ${project.pm_user_id} owns this workspace.`;
+}
+
+function formatDate(value: string) {
+  return new Date(value).toLocaleDateString();
+}
+
+function formatRelativeDate(value: string) {
+  const target = new Date(value).getTime();
+  const diffDays = Math.max(0, Math.round((Date.now() - target) / (24 * 60 * 60 * 1000)));
+
+  if (diffDays === 0) {
+    return "Today";
+  }
+  if (diffDays === 1) {
+    return "1 day ago";
+  }
+  return `${diffDays} days ago`;
 }

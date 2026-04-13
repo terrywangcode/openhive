@@ -1,25 +1,27 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
+import { ActionLink } from "@/components/ui/action-link";
+import { Chip } from "@/components/ui/chip";
+import { cx } from "@/components/ui/cx";
 import type { ChangeRecord } from "@/types/api";
 
-const CHANGE_TYPE_COLORS: Record<ChangeRecord["change_type"], string> = {
-  config_update: "bg-blue-100 text-blue-700",
-  prompt_update: "bg-cyan-100 text-cyan-700",
-  skill_update: "bg-indigo-100 text-indigo-700",
-  skill_install: "bg-purple-100 text-purple-700",
-  forager_deploy: "bg-orange-100 text-orange-700",
-  manual: "bg-gray-100 text-gray-700",
+const CHANGE_TYPE_TONES: Record<ChangeRecord["change_type"], "info" | "accent" | "warning" | "neutral"> = {
+  config_update: "info",
+  prompt_update: "accent",
+  skill_update: "info",
+  skill_install: "accent",
+  forager_deploy: "warning",
+  manual: "neutral",
 };
 
 const STATUS_COLORS: Record<ChangeRecord["status"], string> = {
-  pending: "text-yellow-600",
-  approved: "text-green-600",
-  rejected: "text-red-500",
-  applied: "text-gray-500",
-  failed: "text-rose-600",
-  suppressed: "text-amber-600",
+  pending: "text-[var(--warning-primary)]",
+  approved: "text-emerald-700",
+  rejected: "text-[var(--danger-primary)]",
+  applied: "text-[var(--text-secondary)]",
+  failed: "text-[var(--danger-primary)]",
+  suppressed: "text-amber-700",
 };
 
 const TRIGGERED_BY_LABELS: Record<ChangeRecord["triggered_by"], string> = {
@@ -48,29 +50,31 @@ export function ChangeDiff({ change }: ChangeDiffProps) {
   );
 
   return (
-    <div className="border rounded-lg overflow-hidden bg-white">
+    <div className="overflow-hidden rounded-[1.1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)]">
       <button
-        className="w-full text-left px-4 py-3 hover:bg-gray-50 transition-colors"
+        type="button"
+        className={cx(
+          "w-full px-4 py-3 text-left transition",
+          hasDiff ? "cursor-pointer hover:bg-[var(--surface-panel-muted)]" : "cursor-default",
+        )}
         onClick={() => hasDiff && setExpanded((v) => !v)}
         aria-expanded={expanded}
       >
         <div className="flex items-start gap-3">
-          <span
-            className={`shrink-0 mt-0.5 px-2 py-0.5 rounded text-xs font-medium ${CHANGE_TYPE_COLORS[change.change_type]}`}
-          >
+          <Chip tone={CHANGE_TYPE_TONES[change.change_type]}>
             {change.change_type.replace("_", " ")}
-          </span>
+          </Chip>
 
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-medium text-gray-900">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium text-[var(--text-primary)]">
                 {change.description || "No description"}
               </span>
               <span className={`text-xs font-medium ${STATUS_COLORS[change.status]}`}>
                 {change.status}
               </span>
             </div>
-            <div className="text-xs text-gray-400 mt-0.5">
+            <div className="mt-0.5 text-xs text-[var(--text-tertiary)]">
               {triggeredByLabel} ·{" "}
               {new Date(change.created_at).toLocaleString()}
               {change.project_id ? <> · project {change.project_id}</> : <> · platform scope</>}
@@ -82,7 +86,7 @@ export function ChangeDiff({ change }: ChangeDiffProps) {
           </div>
 
           {hasDiff && (
-            <span className="shrink-0 text-xs text-gray-400 mt-1">
+            <span className="mt-1 shrink-0 text-xs text-[var(--text-tertiary)]">
               {expanded ? "▲ hide diff" : "▼ show diff"}
             </span>
           )}
@@ -90,19 +94,16 @@ export function ChangeDiff({ change }: ChangeDiffProps) {
       </button>
 
       {queenRunHref && (
-        <div className="border-t border-gray-100 px-4 py-2">
-          <Link
-            href={queenRunHref}
-            className="text-xs font-medium text-blue-600 hover:text-blue-800 hover:underline"
-          >
+        <div className="border-t border-[var(--border-subtle)] px-4 py-2">
+          <ActionLink href={queenRunHref} variant="inline" className="text-xs font-medium">
             Open Queen run detail
-          </Link>
+          </ActionLink>
         </div>
       )}
 
       {expanded && hasDiff && (
-        <div className="border-t bg-gray-900 overflow-x-auto">
-          <pre className="p-4 text-xs font-mono leading-5 text-gray-100 whitespace-pre">
+        <div className="overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--text-primary)]">
+          <pre className="whitespace-pre p-4 text-xs leading-5 text-slate-100">
             {renderDiff(change.diff_content!)}
           </pre>
         </div>
@@ -113,13 +114,13 @@ export function ChangeDiff({ change }: ChangeDiffProps) {
 
 function renderDiff(raw: string): React.ReactNode {
   return raw.split("\n").map((line, i) => {
-    let color = "text-gray-300";
-    if (line.startsWith("+")) color = "text-green-400";
-    else if (line.startsWith("-")) color = "text-red-400";
-    else if (line.startsWith("@@")) color = "text-blue-300";
+    let color = "text-slate-300";
+    if (line.startsWith("+")) color = "text-emerald-300";
+    else if (line.startsWith("-")) color = "text-rose-300";
+    else if (line.startsWith("@@")) color = "text-sky-300";
 
     return (
-      <span key={i} className={`block ${color}`}>
+      <span key={i} className={`block font-mono ${color}`}>
         {line || " "}
       </span>
     );

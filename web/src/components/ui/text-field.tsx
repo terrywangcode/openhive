@@ -1,31 +1,40 @@
 import type { InputHTMLAttributes } from "react";
 import { cx } from "./cx";
+import { FIELD_BASE_STYLES, FIELD_HELPER_STYLES, FIELD_LABEL_STYLES, FIELD_SIZE_STYLES, type FieldSize } from "./field-styles";
 
 export function TextField({
   label,
   helperText,
   className,
+  containerClassName,
   inputClassName,
   mono = false,
+  controlSize = "md",
+  hideLabel = false,
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & {
   label: string;
   helperText?: string;
+  containerClassName?: string;
   inputClassName?: string;
   mono?: boolean;
+  controlSize?: FieldSize;
+  hideLabel?: boolean;
 }) {
   return (
-    <label className={cx("block", className)}>
-      <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{label}</span>
+    <label className={cx("block", containerClassName)}>
+      <span className={cx(FIELD_LABEL_STYLES, hideLabel ? "sr-only" : undefined)}>{label}</span>
       <input
         className={cx(
-          "w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none",
+          FIELD_BASE_STYLES,
+          FIELD_SIZE_STYLES[controlSize],
           mono ? "font-mono text-xs" : undefined,
+          className,
           inputClassName,
         )}
         {...props}
       />
-      {helperText ? <span className="mt-1.5 block text-xs text-[var(--text-tertiary)]">{helperText}</span> : null}
+      {helperText ? <span className={FIELD_HELPER_STYLES}>{helperText}</span> : null}
     </label>
   );
 }

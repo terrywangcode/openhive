@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { adminApi, ApiError, projectsApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -15,8 +15,8 @@ import { SelectField, type SelectOption } from "@/components/ui/select-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Surface } from "@/components/ui/surface";
 import { TablePagination } from "@/components/ui/table-pagination";
-import { TableToolbar } from "@/components/ui/table-toolbar";
 import { Tabs, type TabOption } from "@/components/ui/tabs";
+import { FIELD_BASE_STYLES, FIELD_LABEL_STYLES, FIELD_SIZE_STYLES } from "@/components/ui/field-styles";
 import type { ChangeRecord } from "@/types/api";
 
 const PAGE_SIZE = 20;
@@ -34,8 +34,8 @@ const CHANGE_TYPES: ChangeRecord["change_type"][] = [
 const TRIGGERED_BY: ChangeRecord["triggered_by"][] = ["keeper", "pm", "system", "validator"];
 
 const SCOPE_TABS: readonly TabOption<AuditScope>[] = [
-  { value: "project", label: "Project events" },
-  { value: "platform", label: "Platform events" },
+  { value: "project", label: "Project scope" },
+  { value: "platform", label: "Platform scope" },
 ];
 
 const CHANGE_TYPE_LABELS: Record<ChangeRecord["change_type"], string> = {
@@ -79,7 +79,7 @@ export default function AuditPage() {
   const [scope, setScope] = useState<AuditScope>(() => (
     getSearchParam("scope") === "platform" ? "platform" : "project"
   ));
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = useState(() => getSearchParam("projectId") ?? "");
   const [changeType, setChangeType] = useState("");
   const [agentId, setAgentId] = useState(() => (
     getSearchParam("agent") === QUEEN_AGENT_ID ? QUEEN_AGENT_ID : ""
@@ -99,6 +99,21 @@ export default function AuditPage() {
 
   const platformMode = scope === "platform" && isAdmin;
   const canQuery = platformMode || !!projectId;
+
+  useEffect(() => {
+    if (scope !== "project" || projectId || !projects || projects.length === 0) {
+      return;
+    }
+
+    const projectIdFromUrl = getSearchParam("projectId");
+    const fallbackProjectId = projectIdFromUrl && projects.some((project) => project.project_id === projectIdFromUrl)
+      ? projectIdFromUrl
+      : projects[0]?.project_id;
+
+    if (fallbackProjectId) {
+      setProjectId(fallbackProjectId);
+    }
+  }, [projectId, projects, scope]);
 
   const changesQuery = useQuery({
     queryKey: [
@@ -179,7 +194,7 @@ export default function AuditPage() {
       {
         key: "event",
         header: "Event",
-        width: "w-[36%] min-w-[18rem]",
+        width: "w-[31%] min-w-[11.5rem]",
         renderCell: (change) => (
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -188,32 +203,36 @@ export default function AuditPage() {
               </Chip>
               <StatusBadge label={change.status} tone={STATUS_TONES[change.status]} />
             </div>
-            <DataCellText
-              primary={change.description || "No description"}
-              secondary={change.project_id ? `Project ${change.project_id}` : "Platform scope"}
-              primaryTruncate
-              secondaryTruncate
-            />
+            <div className="min-w-0">
+              <p className="text-sm font-medium leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                {change.description || "No description"}
+              </p>
+              <p className="mt-1 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+                {change.project_id ? `Project ${change.project_id}` : "Platform scope"}
+              </p>
+            </div>
           </div>
         ),
       },
       {
         key: "actor",
         header: "Actor",
-        width: "w-[18%] min-w-[11rem]",
+        width: "w-[14%] min-w-[7.5rem]",
         renderCell: (change) => (
-          <DataCellText
-            primary={getActorLabel(change)}
-            secondary={change.agent_id}
-            secondaryTruncate
-            secondaryMono
-          />
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
+              {getActorLabel(change)}
+            </p>
+            <p className="mt-1 break-all font-mono text-[11px] leading-5 text-[var(--text-secondary)]">
+              {change.agent_id}
+            </p>
+          </div>
         ),
       },
       {
         key: "timeline",
         header: "Timeline",
-        width: "w-[20%] min-w-[12rem]",
+        width: "w-[17%] min-w-[8.5rem]",
         renderCell: (change) => (
           <DataCellText
             primary={formatDateTime(change.created_at)}
@@ -224,41 +243,49 @@ export default function AuditPage() {
       {
         key: "trace",
         header: "Run / Trace",
-        width: "w-[18%] min-w-[12rem]",
+        width: "w-[17%] min-w-[8rem]",
         renderCell: (change) => (
-          <DataCellText
-            primary={change.related_run_id ?? "No linked run"}
-            secondary={change.related_trace_id ?? "No trace attached"}
-            primaryTruncate
-            secondaryTruncate
-            primaryMono
-            secondaryMono
-          />
+          <div className="min-w-0">
+            <p className="break-all font-mono text-[11px] font-medium leading-5 text-[var(--text-primary)]">
+              {change.related_run_id ?? "No linked run"}
+            </p>
+            <p className="mt-1 break-all font-mono text-[11px] leading-5 text-[var(--text-secondary)]">
+              {change.related_trace_id ?? "No trace attached"}
+            </p>
+          </div>
         ),
       },
       {
         key: "actions",
         header: "Actions",
-        width: "w-[8%] min-w-[8rem]",
+        width: "w-[6%] min-w-[5.75rem]",
         renderCell: (change) => (
           <div className="flex justify-end" onClick={(event) => event.stopPropagation()}>
             {getQueenRunHref(change) ? (
-              <ActionLink href={getQueenRunHref(change) ?? "/admin"} variant="subtle" className="whitespace-nowrap">
-                Open Queen run detail
+              <ActionLink href={getQueenRunHref(change) ?? "/admin"} variant="subtle" className="px-2.5 text-[0.78rem] whitespace-nowrap">
+                Open run
               </ActionLink>
             ) : (
-              <span className="text-xs text-[var(--text-tertiary)]">Select row</span>
+              <Button
+                variant={activeChangeId === change.change_id ? "primary" : "secondary"}
+                size="sm"
+                className="min-w-[5.6rem]"
+                onClick={() => setSelectedChangeId(change.change_id)}
+              >
+                {activeChangeId === change.change_id ? "Selected" : "Inspect"}
+              </Button>
             )}
           </div>
         ),
       },
     ],
-    [],
+    [activeChangeId],
   );
 
   const emptyDescription = platformMode
     ? "Select filters to review platform-level events such as Queen anomaly detection and Keeper restarts."
     : "Select a project to view its audit log.";
+  const reviewNeededCount = changes.filter((change) => change.status === "pending").length;
 
   const handleScopeChange = (nextScope: AuditScope) => {
     setSelectedChangeId(null);
@@ -298,92 +325,106 @@ export default function AuditPage() {
   return (
     <div data-testid="audit-page-container" className="space-y-6">
       <PageHeader
-        kicker="Operations"
+        kicker="Audit"
         title="Audit Log"
-        subtitle="Review project changes and, for admins, platform-level Queen events in one shared operational view."
+        subtitle="Review project changes and platform-level events from one dedicated governance surface."
         actions={isAdmin ? <Tabs value={scope} options={SCOPE_TABS} onChange={handleScopeChange} ariaLabel="Audit scope" /> : undefined}
       />
 
-      <Surface className="space-y-5">
-        <TableToolbar
-          leading={(
-            <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Filter audit records</h2>
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Narrow by scope, actor, date, and change type without switching surfaces.
-              </p>
-            </div>
-          )}
-          trailing={(
-            <>
+      <Surface tone="tint" padding="compact" className="space-y-4">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            Audit review
+          </p>
+          <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Change records</h2>
+          <p className="mt-1 max-w-3xl text-sm text-[var(--text-secondary)]">
+            Review project and platform change records with the same field structure used by the
+            audit API.
+          </p>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-3">
+          <AuditMiniStat label="Scope" value={platformMode ? "Platform scope" : "Project scope"} />
+          <AuditMiniStat label="Records" value={String(changes.length)} />
+          <AuditMiniStat label="Review needed" value={String(reviewNeededCount)} />
+        </div>
+
+        <div className="space-y-3">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+            {!platformMode ? (
+              <SelectField
+                label="Project"
+                options={projectOptions}
+                value={projectId}
+                controlSize="sm"
+                onChange={(event) => {
+                  setProjectId(event.target.value);
+                  resetPageAndSelection();
+                }}
+              />
+            ) : null}
+            <SelectField
+              label="Change type"
+              options={changeTypeOptions}
+              value={changeType}
+              controlSize="sm"
+              onChange={(event) => {
+                setChangeType(event.target.value);
+                resetPageAndSelection();
+              }}
+            />
+            {platformMode ? (
+              <SelectField
+                label="Agent"
+                options={agentOptions}
+                value={agentId}
+                controlSize="sm"
+                onChange={(event) => {
+                  setAgentId(event.target.value);
+                  resetPageAndSelection();
+                }}
+              />
+            ) : (
+              <SelectField
+                label="Triggered by"
+                options={actorOptions}
+                value={triggeredBy}
+                controlSize="sm"
+                onChange={(event) => {
+                  setTriggeredBy(event.target.value);
+                  resetPageAndSelection();
+                }}
+              />
+            )}
+            <DateFilterField
+              label="Date from"
+              value={dateFrom}
+              onChange={(value) => {
+                setDateFrom(value);
+                resetPageAndSelection();
+              }}
+            />
+            <DateFilterField
+              label="Date to"
+              value={dateTo}
+              onChange={(value) => {
+                setDateTo(value);
+                resetPageAndSelection();
+              }}
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[var(--text-tertiary)]">Newest first</span>
+            <div className="flex items-center gap-2">
               {canQuery && !changesQuery.isPending && !changesQuery.error ? (
                 <Chip tone="neutral">{changes.length} row{changes.length === 1 ? "" : "s"} on this page</Chip>
               ) : null}
-              <Button variant="secondary" disabled={!hasActiveFilters} onClick={clearFilters}>
+              <Button variant="secondary" size="sm" disabled={!hasActiveFilters} onClick={clearFilters}>
                 Clear filters
               </Button>
-            </>
-          )}
-        >
-          {!platformMode ? (
-            <SelectField
-              label="Project"
-              options={projectOptions}
-              value={projectId}
-              onChange={(event) => {
-                setProjectId(event.target.value);
-                resetPageAndSelection();
-              }}
-            />
-          ) : null}
-          <SelectField
-            label="Change type"
-            options={changeTypeOptions}
-            value={changeType}
-            onChange={(event) => {
-              setChangeType(event.target.value);
-              resetPageAndSelection();
-            }}
-          />
-          {platformMode ? (
-            <SelectField
-              label="Agent"
-              options={agentOptions}
-              value={agentId}
-              onChange={(event) => {
-                setAgentId(event.target.value);
-                resetPageAndSelection();
-              }}
-            />
-          ) : null}
-          {!platformMode ? (
-            <SelectField
-              label="Triggered by"
-              options={actorOptions}
-              value={triggeredBy}
-              onChange={(event) => {
-                setTriggeredBy(event.target.value);
-                resetPageAndSelection();
-              }}
-            />
-          ) : null}
-          <DateFilterField
-            label="Date from"
-            value={dateFrom}
-            onChange={(value) => {
-              setDateFrom(value);
-              resetPageAndSelection();
-            }}
-          />
-          <DateFilterField
-            label="Date to"
-            value={dateTo}
-            onChange={(value) => {
-              setDateTo(value);
-              resetPageAndSelection();
-            }}
-          />
-        </TableToolbar>
+            </div>
+          </div>
+        </div>
       </Surface>
 
       {!canQuery ? (
@@ -410,26 +451,33 @@ export default function AuditPage() {
         />
       ) : (
         <section className="space-y-4">
-          <p className="text-sm text-[var(--text-secondary)]">{resultSummary}</p>
-          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(20rem,0.8fr)]">
-            <Surface className="space-y-5">
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.6fr)] 2xl:grid-cols-[minmax(0,1.34fr)_minmax(19rem,0.66fr)]">
+            <Surface className="min-w-0 space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-semibold text-[var(--text-primary)]">Audit records</h2>
                   <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                    Dense operational rows with a normalized active selection state.
+                    {resultSummary}
                   </p>
                 </div>
                 <Chip tone="neutral">Inspector ready</Chip>
               </div>
-              <DataTable
-                ariaLabel="Audit records"
-                columns={tableColumns}
-                rows={changes}
-                getRowKey={(change) => change.change_id}
-                onRowClick={(change) => setSelectedChangeId(change.change_id)}
-                isRowActive={(change) => activeChangeId === change.change_id}
+              <AuditMobileRecordList
+                changes={changes}
+                activeChangeId={activeChangeId}
+                onSelect={(change) => setSelectedChangeId(change.change_id)}
               />
+              <div className="hidden md:block">
+                <DataTable
+                  ariaLabel="Audit records"
+                  columns={tableColumns}
+                  rows={changes}
+                  getRowKey={(change) => change.change_id}
+                  onRowClick={(change) => setSelectedChangeId(change.change_id)}
+                  isRowActive={(change) => activeChangeId === change.change_id}
+                  density="compact"
+                />
+              </div>
               <TablePagination
                 page={page}
                 pageSize={PAGE_SIZE}
@@ -450,6 +498,79 @@ export default function AuditPage() {
   );
 }
 
+export function AuditMobileRecordList({
+  changes,
+  activeChangeId,
+  onSelect,
+}: {
+  changes: ChangeRecord[];
+  activeChangeId: string | null;
+  onSelect: (change: ChangeRecord) => void;
+}) {
+  return (
+    <div className="space-y-3 md:hidden">
+      {changes.map((change) => {
+        const isActive = activeChangeId === change.change_id;
+
+        return (
+          <article
+            key={change.change_id}
+            className={`overflow-hidden rounded-[1rem] border ${
+              isActive
+                ? "border-[var(--border-strong)] bg-[var(--surface-panel-tint)]"
+                : "border-[var(--border-subtle)] bg-[var(--surface-panel)]"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => onSelect(change)}
+              className="flex w-full cursor-pointer flex-col gap-3 px-4 py-4 text-left"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <Chip tone={change.project_id == null ? "accent" : "neutral"}>
+                  {CHANGE_TYPE_LABELS[change.change_type]}
+                </Chip>
+                <StatusBadge label={change.status} tone={STATUS_TONES[change.status]} />
+              </div>
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                  {change.description || "No description"}
+                </h3>
+                <div className="grid gap-2 text-xs text-[var(--text-secondary)]">
+                  <p>{change.project_id ? `Project ${change.project_id}` : "Platform scope"}</p>
+                  <p>{getActorLabel(change)}</p>
+                  <p className="break-all font-mono">{change.agent_id}</p>
+                  <p>{formatDateTime(change.created_at)}</p>
+                </div>
+              </div>
+            </button>
+            {getQueenRunHref(change) ? (
+              <div className="border-t border-[var(--border-subtle)] px-4 py-3">
+                <ActionLink
+                  href={getQueenRunHref(change) ?? "/admin"}
+                  variant="subtle"
+                  className="px-2.5 text-[0.78rem]"
+                >
+                  Open run
+                </ActionLink>
+              </div>
+            ) : null}
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+function AuditMiniStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{label}</p>
+      <p className="mt-2 text-sm font-semibold text-[var(--text-primary)]">{value}</p>
+    </div>
+  );
+}
+
 function DateFilterField({
   label,
   value,
@@ -461,23 +582,26 @@ function DateFilterField({
 }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{label}</span>
+      <span className={FIELD_LABEL_STYLES}>{label}</span>
       <input
         type="date"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
+        className={`${FIELD_BASE_STYLES} ${FIELD_SIZE_STYLES.sm}`}
       />
     </label>
   );
 }
 
-function AuditInspectorPanel({ change }: { change: ChangeRecord | null }) {
+export function AuditInspectorPanel({ change }: { change: ChangeRecord | null }) {
   if (!change) {
     return (
-      <Surface className="space-y-4">
+      <Surface className="min-w-0 space-y-4">
         <div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Inspector</h2>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            Selected event
+          </p>
+          <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Inspector</h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
             Select a row to inspect its metadata, linked run, and exact diff payload.
           </p>
@@ -490,16 +614,32 @@ function AuditInspectorPanel({ change }: { change: ChangeRecord | null }) {
     );
   }
 
+  const descriptionCopy = getInspectorDescriptionCopy(change.description);
+
   return (
-    <Surface className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Inspector</h2>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Selected change details, normalized onto one compact review surface.
+    <Surface className="min-w-0 space-y-5">
+      <div className="space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            Selected event
+          </p>
+          <StatusBadge label={change.status} tone={STATUS_TONES[change.status]} className="shrink-0" />
+        </div>
+        <div className="min-w-0 w-full">
+          <div className="w-full max-w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2.5">
+            <h2 className="max-w-full text-[0.82rem] font-medium leading-[1.42] tracking-[-0.01em] text-[var(--text-primary)] [overflow-wrap:anywhere] sm:text-[0.9rem] xl:text-[0.95rem]">
+              {descriptionCopy.headline}
+            </h2>
+            {descriptionCopy.details ? (
+              <p className="mt-2 text-[0.74rem] leading-5 text-[var(--text-secondary)] whitespace-pre-wrap [overflow-wrap:anywhere] sm:text-xs">
+                {descriptionCopy.details}
+              </p>
+            ) : null}
+          </div>
+          <p className="mt-1 max-w-prose text-sm text-[var(--text-secondary)]">
+            Escalation, metadata, and next actions.
           </p>
         </div>
-        <StatusBadge label={change.status} tone={STATUS_TONES[change.status]} />
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -508,42 +648,68 @@ function AuditInspectorPanel({ change }: { change: ChangeRecord | null }) {
         <Chip tone="neutral">{change.project_id ? `Project ${change.project_id}` : "Platform scope"}</Chip>
       </div>
 
-      <div className="space-y-2">
-        <h3 className="text-base font-semibold text-[var(--text-primary)]">{change.description || "No description"}</h3>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Created {formatDateTime(change.created_at)}
-          {change.applied_at ? ` · Applied ${formatDateTime(change.applied_at)}` : " · Awaiting apply timestamp"}
-        </p>
-      </div>
-
       <div className="grid gap-4 sm:grid-cols-2">
-        <InspectorField label="Agent" value={change.agent_id} mono />
+        <InspectorField label="Scope" value={change.project_id ?? "Platform scope"} />
+        <InspectorField label="Change type" value={CHANGE_TYPE_LABELS[change.change_type]} />
+        <InspectorField label="Triggered by" value={getActorLabel(change)} />
+        <InspectorField label="Agent ID" value={change.agent_id} mono />
+        <InspectorField label="Time" value={formatRelativeTime(change.created_at)} />
         <InspectorField label="Change ID" value={change.change_id} mono />
-        <InspectorField label="Run ID" value={change.related_run_id ?? "No linked run"} mono />
-        <InspectorField label="Trace ID" value={change.related_trace_id ?? "No trace attached"} mono />
       </div>
-
-      {getQueenRunHref(change) ? (
-        <ActionLink href={getQueenRunHref(change) ?? "/admin"} variant="accent">
-          Open Queen run detail
-        </ActionLink>
-      ) : null}
 
       <div className="space-y-3">
         <div>
-          <h3 className="text-sm font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Diff payload</h3>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Review the exact payload that changed before jumping into the related trace.
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            Next action
           </p>
+          <h3 className="mt-1 text-base font-semibold text-[var(--text-primary)]">Review in context</h3>
+        </div>
+        <div className="grid gap-3">
+          <ActionCard
+            badge="Review"
+            title={getQueenRunHref(change) ? "Open change detail" : "Open related project"}
+            description={getQueenRunHref(change)
+              ? "Inspect the diff payload, approvals, and linked Queen run details."
+              : "Jump back to the related project workspace and continue the operational review."}
+            href={getPrimaryActionHref(change)}
+          />
+          <ActionCard
+            badge={change.related_trace_id ? "Trace" : "Audit"}
+            title="Trace linked activity"
+            description="Follow this event into runs, traces, or project settings with the same shared dashboard flow."
+            href={getSecondaryActionHref(change)}
+          />
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Diff payload</h3>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              Review the exact payload that changed before jumping into the related trace.
+            </p>
+          </div>
+          {change.diff_content ? (
+            <Chip tone="neutral">{change.diff_content.split("\n").length} lines</Chip>
+          ) : null}
         </div>
         {change.diff_content ? (
-          <pre className="overflow-x-auto rounded-[1.25rem] bg-[var(--text-primary)] p-4 text-xs leading-6 text-white">
-            {change.diff_content.split("\n").map((line, index) => (
-              <span key={`${change.change_id}-${index}`} className={`block ${diffLineTone(line)}`}>
-                {line || " "}
-              </span>
-            ))}
-          </pre>
+          <div className="overflow-hidden rounded-[1.25rem] border border-[color:rgba(255,255,255,0.08)] bg-[var(--text-primary)]">
+            <div className="border-b border-[color:rgba(255,255,255,0.08)] px-3 py-2 text-[11px] font-medium tracking-[0.04em] text-slate-300 sm:px-4">
+              Wrapped on small screens. Scroll remains available for longer payloads.
+            </div>
+            <pre className="max-h-[24rem] overflow-auto p-3 text-[11px] leading-5 text-white sm:p-4 sm:text-xs sm:leading-6">
+              {change.diff_content.split("\n").map((line, index) => (
+                <span
+                  key={`${change.change_id}-${index}`}
+                  className={`block whitespace-pre-wrap break-words md:whitespace-pre ${diffLineTone(line)}`}
+                >
+                  {line || " "}
+                </span>
+              ))}
+            </pre>
+          </div>
         ) : (
           <EmptyState
             title="No diff payload"
@@ -555,7 +721,34 @@ function AuditInspectorPanel({ change }: { change: ChangeRecord | null }) {
   );
 }
 
-function InspectorField({
+function ActionCard({
+  badge,
+  title,
+  description,
+  href,
+}: {
+  badge: string;
+  title: string;
+  description: string;
+  href: string;
+}) {
+  return (
+    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
+      <span className="inline-flex rounded-full bg-[var(--surface-panel)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)]">
+        {badge}
+      </span>
+      <h4 className="mt-3 text-sm font-semibold text-[var(--text-primary)]">{title}</h4>
+      <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">{description}</p>
+      <div className="mt-3">
+        <ActionLink href={href} variant="subtle">
+          Open
+        </ActionLink>
+      </div>
+    </div>
+  );
+}
+
+export function InspectorField({
   label,
   value,
   mono = false,
@@ -565,9 +758,15 @@ function InspectorField({
   mono?: boolean;
 }) {
   return (
-    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
+    <div className="min-w-0 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
       <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{label}</p>
-      <p className={`mt-2 text-sm text-[var(--text-primary)] ${mono ? "font-mono text-xs" : "font-medium"}`}>
+      <p
+        className={`mt-2 text-sm text-[var(--text-primary)] ${
+          mono
+            ? "break-all whitespace-normal font-mono text-xs leading-5"
+            : "font-medium [overflow-wrap:anywhere]"
+        }`}
+      >
         {value}
       </p>
     </div>
@@ -599,4 +798,84 @@ function getQueenRunHref(change: ChangeRecord) {
   return change.agent_id === QUEEN_AGENT_ID && change.related_run_id
     ? `/admin?queenRun=${encodeURIComponent(change.related_run_id)}`
     : null;
+}
+
+function getPrimaryActionHref(change: ChangeRecord) {
+  return getQueenRunHref(change) ?? (change.project_id ? `/projects/${encodeURIComponent(change.project_id)}` : "/audit");
+}
+
+function getSecondaryActionHref(change: ChangeRecord) {
+  if (change.project_id) {
+    return `/projects/${encodeURIComponent(change.project_id)}`;
+  }
+  return getQueenRunHref(change) ?? "/admin";
+}
+
+function formatRelativeTime(value: string) {
+  const deltaMs = Date.now() - new Date(value).getTime();
+  const deltaMinutes = Math.max(1, Math.round(deltaMs / 60000));
+
+  if (deltaMinutes < 60) {
+    return `${deltaMinutes} min ago`;
+  }
+
+  const deltaHours = Math.round(deltaMinutes / 60);
+  if (deltaHours < 24) {
+    return `${deltaHours} h ago`;
+  }
+
+  const deltaDays = Math.round(deltaHours / 24);
+  return `${deltaDays} d ago`;
+}
+
+function getInspectorDescriptionCopy(description: string | null) {
+  const fallback = "No description";
+  const value = description?.trim();
+
+  if (!value) {
+    return { headline: fallback, details: "" };
+  }
+
+  const lines = value
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length > 1) {
+    return {
+      headline: lines[0] ?? fallback,
+      details: lines.slice(1).join("\n"),
+    };
+  }
+
+  const breakpoint = findInspectorDescriptionBreakpoint(value);
+  if (breakpoint === -1) {
+    return { headline: value, details: "" };
+  }
+
+  return {
+    headline: value.slice(0, breakpoint).trim(),
+    details: value.slice(breakpoint).trim(),
+  };
+}
+
+function findInspectorDescriptionBreakpoint(value: string) {
+  if (value.length < 72) {
+    return -1;
+  }
+
+  const preferredMarkers = [": ", ". ", "; ", " Allowed:", " Details:", " cwd:", " exit_code:"];
+  for (const marker of preferredMarkers) {
+    const index = value.indexOf(marker);
+    if (index >= 18 && index <= 120) {
+      return marker.startsWith(" ") ? index : index + marker.length;
+    }
+  }
+
+  const commaIndex = value.indexOf(", ");
+  if (commaIndex >= 32 && commaIndex <= 110) {
+    return commaIndex + 2;
+  }
+
+  return -1;
 }

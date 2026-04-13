@@ -1,12 +1,12 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { ApiError, platformApi, projectsApi, templatesApi } from "@/lib/api";
 import { ProjectOperationsTable } from "@/components/project-operations-table";
 import { Button } from "@/components/ui/button";
-import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
@@ -15,7 +15,6 @@ import { SelectField } from "@/components/ui/select-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Surface } from "@/components/ui/surface";
 import { TablePagination } from "@/components/ui/table-pagination";
-import { TableToolbar } from "@/components/ui/table-toolbar";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import type { PlatformHealth, ProjectSummary } from "@/types/api";
 
@@ -26,15 +25,34 @@ const E2E_PLATFORM_HEALTH: PlatformHealth = {
 };
 
 const PAGE_SIZE = 10;
+const PROJECT_PAGE_ACTION_TEXT_CLASS = "text-[0.82rem] font-normal tracking-[-0.02em]";
+const PROJECT_DEFAULT_BUTTON_TEXT_CLASS = "text-[0.84rem] font-normal tracking-[-0.02em]";
+const PROJECT_GHOST_HOVER_CLASS = "hover:![transform:translateY(-1px)] hover:!border-[#d7dbd4] hover:!bg-[#f6f7f4]";
+const PROJECT_PRIMARY_HOVER_CLASS = "hover:![transform:translateY(-1px)] hover:!border-[#1c211f] hover:!bg-[#1c211f]";
+const PROJECT_COMPACT_BUTTON_STYLE: CSSProperties = {
+  fontSize: "0.82rem",
+  lineHeight: "1.2",
+  letterSpacing: "-0.02em",
+  fontWeight: 400,
+  paddingInline: "10px",
+};
 
 type ProjectStatusFilter = "all" | ProjectSummary["status"];
+type KeeperFilter = "all" | "active" | "needs_setup";
 
 export default function ProjectsPage() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const e2eMocks = useE2eMocks();
   const [showModal, setShowModal] = useState(false);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ProjectStatusFilter>("all");
+  const [keeperFilter, setKeeperFilter] = useState<KeeperFilter>("all");
   const [page, setPage] = useState(1);
-  const e2eMocks = useE2eMocks();
+  const [projectName, setProjectName] = useState("");
+  const [keywordsRaw, setKeywordsRaw] = useState("");
+  const [templateName, setTemplateName] = useState<string | null>(null);
+  const [formError, setFormError] = useState("");
 
   const projectsQuery = useQuery({
     queryKey: ["projects"],
@@ -50,13 +68,24 @@ export default function ProjectsPage() {
     refetchInterval: 60_000,
   });
 
+  const templatesQuery = useQuery({
+    queryKey: ["templates"],
+    queryFn: () => templatesApi.list(),
+  });
+
   const projects = useMemo(
-    () => e2eMocks ? e2eMocks.mockProjects : (projectsQuery.data ?? []),
+    () => {
+      const source = e2eMocks ? e2eMocks.mockProjects : (projectsQuery.data ?? []);
+      return [...source].sort(
+        (left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime(),
+      );
+    },
     [e2eMocks, projectsQuery.data],
   );
   const isPending = e2eMocks ? false : projectsQuery.isPending;
   const error = e2eMocks ? null : projectsQuery.error;
   const health = e2eMocks ? E2E_PLATFORM_HEALTH : healthQuery.data;
+  const templates = templatesQuery.data ?? [];
 
   const filteredProjects = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -67,17 +96,77 @@ export default function ProjectsPage() {
         || project.pm_user_id.toLowerCase().includes(normalizedQuery)
         || project.project_id.toLowerCase().includes(normalizedQuery);
       const matchesStatus = statusFilter === "all" || project.status === statusFilter;
-      return matchesQuery && matchesStatus;
+      const matchesKeeper = keeperFilter === "all"
+        || (keeperFilter === "active" && project.keeper_status === "active")
+        || (keeperFilter === "needs_setup" && project.keeper_status !== "active");
+      return matchesQuery && matchesStatus && matchesKeeper;
     });
-  }, [projects, query, statusFilter]);
+  }, [projects, query, statusFilter, keeperFilter]);
 
   const pagedProjects = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
     return filteredProjects.slice(start, start + PAGE_SIZE);
   }, [filteredProjects, page]);
 
+  const activeAgentCount = projects.reduce((sum, project) => sum + countEstimatedActiveAgents(project), 0);
+  const readyForPairingCount = projects.filter((project) => project.keeper_status === "active").length;
+  const totalNegatives = projects.reduce((sum, project) => sum + (project.today_negative_count ?? 0), 0);
   const activeProjectCount = projects.filter((project) => project.status === "active").length;
-  const attentionCount = projects.filter((project) => (project.pending_feedback_count ?? 0) > 0 || (project.today_negative_count ?? 0) > 0).length;
+  const attentionCount = projects.filter(
+    (project) => (project.pending_feedback_count ?? 0) > 0 || (project.today_negative_count ?? 0) > 0,
+  ).length;
+  const templateOptions = [
+    { value: "", label: "Custom - start from scratch" },
+    ...templates.map((template) => ({
+      value: template.key,
+      label: `${template.name}${template.description ? ` - ${template.description}` : ""}`,
+    })),
+  ];
+
+  const resetCreationDraft = () => {
+    setFormError("");
+    setProjectName("");
+    setKeywordsRaw("");
+    setTemplateName(null);
+  };
+
+  const closeModal = () => {
+    setShowModal(false);
+    resetCreationDraft();
+  };
+
+  const createProject = useMutation({
+    mutationFn: () =>
+      projectsApi.create({
+        project_name: projectName.trim(),
+        keywords: keywordsRaw
+          .split(",")
+          .map((keyword) => keyword.trim())
+          .filter(Boolean),
+        template_name: templateName,
+      }),
+    onSuccess: (project) => {
+      void queryClient.invalidateQueries({ queryKey: ["projects"] });
+      setShowModal(false);
+      resetCreationDraft();
+      router.push(`/projects/${project.project_id}?setup=created`);
+    },
+    onError: (err) => {
+      setFormError(
+        err instanceof ApiError ? err.message : "Failed to create project. Please try again.",
+      );
+    },
+  });
+
+  const handleCreateProject = (event?: React.FormEvent) => {
+    event?.preventDefault();
+    if (!projectName.trim()) {
+      setFormError("Project name is required.");
+      return;
+    }
+    setFormError("");
+    createProject.mutate();
+  };
 
   if (isPending) {
     return (
@@ -97,107 +186,188 @@ export default function ProjectsPage() {
 
   return (
     <div className="space-y-6">
-      {health ? <PlatformStatusWidget health={health} /> : null}
-
       <PageHeader
-        kicker="Workspace"
+        kicker="Projects"
         title="Projects"
-        subtitle="Create, inspect, and operate project workspaces from one shared console."
-        actions={<Button onClick={() => setShowModal(true)}>+ New Project</Button>}
+        subtitle="Create projects, monitor setup status, and open project modules."
+        actions={(
+          <>
+            <Button
+              size="sm"
+              variant="secondary"
+              className={`min-w-[6rem] px-[10px] shadow-none ${PROJECT_PAGE_ACTION_TEXT_CLASS} ${PROJECT_GHOST_HOVER_CLASS}`}
+              style={PROJECT_COMPACT_BUTTON_STYLE}
+              onClick={() => setShowModal(true)}
+            >
+              Templates
+            </Button>
+            <Button
+              size="sm"
+              className={`min-w-[6.8rem] px-[10px] shadow-none ${PROJECT_PAGE_ACTION_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}
+              style={PROJECT_COMPACT_BUTTON_STYLE}
+              onClick={() => setShowModal(true)}
+            >
+              New project
+            </Button>
+          </>
+        )}
       />
+
+      {health ? <PlatformStatusWidget health={health} projectCount={projects.length} /> : null}
 
       {projects.length === 0 ? (
         <ProjectsEmptyState onCreateProject={() => setShowModal(true)} />
       ) : (
-        <Surface className="space-y-5">
-          <TableToolbar
-            leading={(
+        <section className="grid gap-4 xl:grid-cols-[minmax(0,1.72fr)_21rem]">
+          <Surface padding="compact" className="space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="text-sm font-medium text-[var(--text-primary)]">Project operations</p>
-                <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                  Scan status, owner, and feedback signals, then jump into the exact workspace you need.
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                  Projects
+                </p>
+                <h2 className="mt-1 text-[1.05rem] font-semibold tracking-[-0.03em] text-[var(--text-primary)]">
+                  All projects
+                </h2>
+                <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
+                  Review setup status, compare activity, and open project modules from one operations list.
                 </p>
               </div>
-            )}
-            trailing={(
-              <>
-                <Chip tone="neutral">{filteredProjects.length} project{filteredProjects.length === 1 ? "" : "s"}</Chip>
-                <Chip tone="neutral">{activeProjectCount} active</Chip>
-                <Chip tone={attentionCount > 0 ? "warning" : "success"}>{attentionCount} need attention</Chip>
-              </>
-            )}
-          >
-            <SearchField
-              label="Search"
-              placeholder="Search by project, PM, or id"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setPage(1);
-              }}
-            />
-            <SelectField
-              label="Status"
-              value={statusFilter}
-              onChange={(event) => {
-                setStatusFilter(event.target.value as ProjectStatusFilter);
-                setPage(1);
-              }}
-              options={[
-                { value: "all", label: "All statuses" },
-                { value: "active", label: "Active" },
-                { value: "paused", label: "Paused" },
-                { value: "archived", label: "Archived" },
-              ]}
-            />
-            <div className="flex items-end">
-              <Button
-                variant="secondary"
-                disabled={query.length === 0 && statusFilter === "all"}
-                onClick={() => {
-                  setQuery("");
-                  setStatusFilter("all");
-                  setPage(1);
-                }}
-              >
-                Clear filters
-              </Button>
-            </div>
-          </TableToolbar>
-
-          {filteredProjects.length === 0 ? (
-            <EmptyState
-              title="No matching projects"
-              description="No projects match the current search or status filters. Clear the filters to get back to the full operations list."
-              actions={(
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex h-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[11px] text-[0.84rem] font-medium leading-[1.2] text-[var(--text-primary)] shadow-[var(--dashboard-shadow-soft)]">
+                  {filteredProjects.length} project{filteredProjects.length === 1 ? "" : "s"}
+                </span>
                 <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setQuery("");
-                    setStatusFilter("all");
+                  size="sm"
+                  className={`min-w-[6.9rem] px-[10px] ${PROJECT_PAGE_ACTION_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}
+                  style={PROJECT_COMPACT_BUTTON_STYLE}
+                  onClick={() => setShowModal(true)}
+                >
+                  New project
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-3">
+              <ProjectsMiniKpi label="Ready for pairing" value={String(readyForPairingCount)} />
+              <ProjectsMiniKpi label="Active agents" value={String(activeAgentCount)} />
+              <ProjectsMiniKpi label="Negative today" value={String(totalNegatives)} />
+            </div>
+
+            <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex flex-1 flex-wrap gap-2">
+                <SearchField
+                  label="Search projects"
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
                     setPage(1);
                   }}
+                  placeholder="Search project name or project ID"
+                  controlSize="sm"
+                  hideLabel
+                  containerClassName="min-w-[14rem] flex-1"
+                />
+                <SelectField
+                  label="Project status"
+                  value={statusFilter}
+                  onChange={(event) => {
+                    setStatusFilter(event.target.value as ProjectStatusFilter);
+                    setPage(1);
+                  }}
+                  options={[
+                    { value: "all", label: "Status: all" },
+                    { value: "active", label: "Status: active" },
+                    { value: "paused", label: "Status: paused" },
+                    { value: "archived", label: "Status: archived" },
+                  ]}
+                  controlSize="sm"
+                  hideLabel
+                  containerClassName="min-w-[11rem]"
                 >
-                  Reset filters
-                </Button>
-              )}
-            />
-          ) : (
-            <>
-              <ProjectOperationsTable projects={pagedProjects} />
-              <TablePagination
-                page={page}
-                pageSize={PAGE_SIZE}
-                total={filteredProjects.length}
-                itemLabel="projects"
-                onPageChange={setPage}
+                </SelectField>
+                <SelectField
+                  label="Keeper status"
+                  value={keeperFilter}
+                  onChange={(event) => {
+                    setKeeperFilter(event.target.value as KeeperFilter);
+                    setPage(1);
+                  }}
+                  options={[
+                    { value: "all", label: "Keeper: all" },
+                    { value: "active", label: "Keeper: active" },
+                    { value: "needs_setup", label: "Keeper: needs setup" },
+                  ]}
+                  controlSize="sm"
+                  hideLabel
+                  containerClassName="min-w-[12rem]"
+                >
+                </SelectField>
+              </div>
+              <p className="text-sm text-[var(--text-tertiary)]">Sorted by recent activity</p>
+            </div>
+
+            {filteredProjects.length === 0 ? (
+              <EmptyState
+                title="No matching projects"
+                description="No projects match the current search or filter state. Clear the filters to get back to the full operations list."
+                actions={(
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setQuery("");
+                      setStatusFilter("all");
+                      setKeeperFilter("all");
+                      setPage(1);
+                    }}
+                  >
+                    Reset filters
+                  </Button>
+                )}
               />
-            </>
-          )}
-        </Surface>
+            ) : (
+              <>
+                <ProjectOperationsTable projects={pagedProjects} />
+                <TablePagination
+                  page={page}
+                  pageSize={PAGE_SIZE}
+                  total={filteredProjects.length}
+                  itemLabel="projects"
+                  onPageChange={setPage}
+                />
+              </>
+            )}
+          </Surface>
+
+          <div className="space-y-4">
+            {health ? (
+              <ProjectsHealthPanel
+                health={health}
+                projectCount={projects.length}
+                activeProjectCount={activeProjectCount}
+                activeAgentCount={activeAgentCount}
+                attentionCount={attentionCount}
+              />
+            ) : null}
+
+            <ProjectsNextStepsPanel />
+          </div>
+        </section>
       )}
 
-      <NewProjectModal open={showModal} onClose={() => setShowModal(false)} />
+      <NewProjectModal
+        open={showModal}
+        onClose={closeModal}
+        templateOptions={templateOptions}
+        templateName={templateName}
+        setTemplateName={setTemplateName}
+        projectName={projectName}
+        setProjectName={setProjectName}
+        keywordsRaw={keywordsRaw}
+        setKeywordsRaw={setKeywordsRaw}
+        formError={formError}
+        isPending={createProject.isPending}
+        onSubmit={handleCreateProject}
+      />
     </div>
   );
 }
@@ -207,30 +377,30 @@ function ProjectsEmptyState({ onCreateProject }: { onCreateProject: () => void }
     <div className="space-y-6">
       <EmptyState
         title="Create your first project"
-        description="Your dashboard account is ready. Most teams start here: create a project, open Local Chat, and run one Keeper plus Scout loop without any external IM credentials."
-        actions={<Button onClick={onCreateProject}>+ New Project</Button>}
+        description="Create a project to configure channels, review activity, and open project modules."
+        actions={<Button onClick={onCreateProject} className={`${PROJECT_DEFAULT_BUTTON_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}>New project</Button>}
       />
 
       <div className="grid gap-4 md:grid-cols-3">
         <OnboardingStep
           step="1"
           title="Name the project"
-          description="Create the workspace that Keeper, Scouts, runs, and audit history will belong to."
+          description="Set the project name and confirm the initial project details."
         />
         <OnboardingStep
           step="2"
           title="Open Local Chat"
-          description="Send the first Keeper message in the dashboard and create a zero-dependency Scout room."
+          description="Start a Keeper conversation and open a Scout room for initial validation."
         />
         <OnboardingStep
           step="3"
-          title="Add Feishu later"
-          description="Feishu remains optional until you want real external messaging beyond Local Chat."
+          title="Configure Feishu when needed"
+          description="Add external messaging channels when the project is ready for broader use."
         />
       </div>
 
       <p className="text-center text-xs text-[var(--text-tertiary)]">
-        You will land on the new project&apos;s setup page right after creation.
+        After creation, the project opens directly in its setup view.
       </p>
     </div>
   );
@@ -258,145 +428,314 @@ function OnboardingStep({
   );
 }
 
-function PlatformStatusWidget({ health }: { health: PlatformHealth }) {
+function PlatformStatusWidget({
+  health,
+  projectCount,
+}: {
+  health: PlatformHealth;
+  projectCount: number;
+}) {
   const isOk = health.status === "ok";
-  const dbOk = health.db === "healthy";
 
   return (
-    <Surface tone="tint" padding="compact" className="flex flex-wrap items-center gap-4 sm:gap-6">
-      <span className="text-sm font-semibold text-[var(--text-primary)]">Platform Status</span>
-      <StatusBadge label={isOk ? "Healthy" : "Degraded"} tone={isOk ? "success" : "warning"} />
-      <span className="text-sm text-[var(--text-secondary)]">
-        DB: <span className={dbOk ? "text-emerald-700" : "text-rose-700"}>{health.db}</span>
-      </span>
-      <span className="text-sm text-[var(--text-secondary)]">
-        Active agents: <span className="font-medium text-[var(--text-primary)]">{health.agents.active}</span>
-      </span>
+    <Surface tone="tint" padding="compact" className="space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="max-w-3xl">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            Platform status
+          </p>
+          <h2 className="mt-1 text-base font-semibold text-[var(--text-primary)]">
+            {isOk ? "Healthy platform" : "Platform requires review"}
+          </h2>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            DB {health.db}, Keeper and Scout runtimes online, and {projectCount} project{projectCount === 1 ? "" : "s"} available.
+          </p>
+        </div>
+        <StatusBadge label={isOk ? "Healthy" : "Needs review"} tone={isOk ? "success" : "warning"} />
+      </div>
     </Surface>
   );
 }
 
-function NewProjectModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const router = useRouter();
-  const queryClient = useQueryClient();
-  const [projectName, setProjectName] = useState("");
-  const [keywordsRaw, setKeywordsRaw] = useState("");
-  const [templateName, setTemplateName] = useState<string | null>(null);
-  const [formError, setFormError] = useState("");
+function ProjectsHealthPanel({
+  health,
+  projectCount,
+  activeProjectCount,
+  activeAgentCount,
+  attentionCount,
+}: {
+  health: PlatformHealth;
+  projectCount: number;
+  activeProjectCount: number;
+  activeAgentCount: number;
+  attentionCount: number;
+}) {
+  const isOk = health.status === "ok";
 
-  const { data: templates = [] } = useQuery({
-    queryKey: ["templates"],
-    queryFn: () => templatesApi.list(),
-  });
+  return (
+    <Surface padding="compact" className="space-y-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            Platform status
+          </p>
+          <h3 className="mt-1 text-[1rem] font-semibold text-[var(--text-primary)]">Current health</h3>
+        </div>
+        <StatusBadge label={isOk ? "Healthy" : "Needs review"} tone={isOk ? "success" : "warning"} />
+      </div>
 
-  function resetAndClose() {
-    setFormError("");
-    setProjectName("");
-    setKeywordsRaw("");
-    setTemplateName(null);
-    onClose();
-  }
+      <div className="grid grid-cols-3 gap-3">
+        <ProjectsMiniKpi label="DB" value={health.db} compact />
+        <ProjectsMiniKpi label="Active agents" value={String(activeAgentCount)} compact />
+        <ProjectsMiniKpi label="Projects" value={String(projectCount)} compact />
+      </div>
 
-  const create = useMutation({
-    mutationFn: () =>
-      projectsApi.create({
-        project_name: projectName.trim(),
-        keywords: keywordsRaw
-          .split(",")
-          .map((keyword) => keyword.trim())
-          .filter(Boolean),
-        template_name: templateName,
-      }),
-    onSuccess: (project) => {
-      void queryClient.invalidateQueries({ queryKey: ["projects"] });
-      resetAndClose();
-      router.push(`/projects/${project.project_id}?setup=created`);
-    },
-    onError: (err) => {
-      setFormError(
-        err instanceof ApiError ? err.message : "Failed to create project. Please try again.",
-      );
-    },
-  });
+      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+        <span>{activeProjectCount} active</span>
+        <span className="text-[var(--border-strong)]">/</span>
+        <span>{attentionCount} need attention</span>
+      </div>
+    </Surface>
+  );
+}
 
-  function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!projectName.trim()) {
-      return;
-    }
-    setFormError("");
-    create.mutate();
-  }
+function ProjectsNextStepsPanel() {
+  return (
+    <Surface padding="compact" className="space-y-4">
+      <div>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+          Setup checklist
+        </p>
+        <h3 className="mt-1 text-[1rem] font-semibold text-[var(--text-primary)]">After project creation</h3>
+        <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
+          Use this checklist to move a new project from creation to active operations.
+        </p>
+      </div>
 
+      <div className="space-y-3">
+        <ProjectStepCard
+          step="1"
+          title="Confirm project basics"
+          description="Set the project name, verify ownership, and check the initial project state."
+        />
+        <ProjectStepCard
+          step="2"
+          title="Configure channels"
+          description="Open project settings, add Feishu channels if needed, and designate one Keeper channel."
+        />
+        <ProjectStepCard
+          step="3"
+          title="Pair Keeper"
+          description="Generate the project-specific pairing command and complete the Keeper connection."
+        />
+      </div>
+    </Surface>
+  );
+}
+
+function ProjectStepCard({
+  step,
+  title,
+  description,
+}: {
+  step: string;
+  title: string;
+  description: string;
+}) {
+  return (
+    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
+      <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+        {step}
+      </div>
+      <div className="mt-1.5 text-sm font-semibold text-[var(--text-primary)]">{title}</div>
+      <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">{description}</p>
+    </div>
+  );
+}
+
+function ProjectsMiniKpi({
+  label,
+  value,
+  compact = false,
+}: {
+  label: string;
+  value: string;
+  compact?: boolean;
+}) {
+  return (
+    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
+      <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+        {label}
+      </div>
+      <div className={compact ? "mt-2 text-[1.05rem] font-semibold text-[var(--text-primary)]" : "mt-2 text-[1.2rem] font-semibold text-[var(--text-primary)]"}>
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function NewProjectModal({
+  open,
+  onClose,
+  templateOptions,
+  templateName,
+  setTemplateName,
+  projectName,
+  setProjectName,
+  keywordsRaw,
+  setKeywordsRaw,
+  formError,
+  isPending,
+  onSubmit,
+}: {
+  open: boolean;
+  onClose: () => void;
+  templateOptions: { value: string; label: string }[];
+  templateName: string | null;
+  setTemplateName: (value: string | null) => void;
+  projectName: string;
+  setProjectName: (value: string) => void;
+  keywordsRaw: string;
+  setKeywordsRaw: (value: string) => void;
+  formError: string;
+  isPending: boolean;
+  onSubmit: (event?: React.FormEvent) => void;
+}) {
   return (
     <Modal
       open={open}
       title="New Project"
-      description="Create the workspace that Keeper, Scouts, runs, and audit history will belong to."
-      onClose={resetAndClose}
+      description="Create a project for settings, sessions, runs, and ongoing operations."
+      onClose={onClose}
       footer={(
         <>
-          <Button variant="secondary" onClick={resetAndClose} disabled={create.isPending}>
+          <Button
+            variant="secondary"
+            onClick={onClose}
+            disabled={isPending}
+            className={`${PROJECT_DEFAULT_BUTTON_TEXT_CLASS} ${PROJECT_GHOST_HOVER_CLASS}`}
+          >
             Cancel
           </Button>
-          <Button type="submit" form="create-project-form" disabled={create.isPending || !projectName.trim()}>
-            {create.isPending ? "Creating..." : "Create Project"}
+          <Button
+            type="submit"
+            form="create-project-form"
+            disabled={isPending || !projectName.trim()}
+            className={`${PROJECT_DEFAULT_BUTTON_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}
+          >
+            {isPending ? "Creating..." : "Create Project"}
           </Button>
         </>
       )}
     >
       {formError ? (
-        <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+        <div className="mb-4 rounded-[1rem] border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
           {formError}
         </div>
       ) : null}
 
-      <form id="create-project-form" onSubmit={handleSubmit} className="space-y-4">
-        <SelectField
-          id="project-template"
-          label="Template"
-          value={templateName ?? ""}
-          onChange={(event) => setTemplateName(event.target.value || null)}
-          options={[
-            { value: "", label: "Custom - start from scratch" },
-            ...templates.map((template) => ({
-              value: template.key,
-              label: `${template.name}${template.description ? ` - ${template.description}` : ""}`,
-            })),
-          ]}
+      <form id="create-project-form" onSubmit={onSubmit} className="space-y-4">
+        <ProjectCreateFields
+          templateOptions={templateOptions}
+          templateName={templateName}
+          setTemplateName={setTemplateName}
+          projectName={projectName}
+          setProjectName={setProjectName}
+          keywordsRaw={keywordsRaw}
+          setKeywordsRaw={setKeywordsRaw}
+          autoFocus
         />
-
-        <label className="block">
-          <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">
-            Project Name <span className="text-rose-500">*</span>
-          </span>
-          <input
-            id="project-name"
-            type="text"
-            value={projectName}
-            onChange={(event) => setProjectName(event.target.value)}
-            placeholder="e.g. Xiaomi Auto Sentiment Monitor"
-            required
-            autoFocus
-            className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)] focus:outline-none"
-          />
-        </label>
-
-        <label className="block">
-          <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">
-            Keywords
-            <span className="ml-1 text-xs text-[var(--text-tertiary)]">(comma-separated, optional)</span>
-          </span>
-          <input
-            id="project-keywords"
-            type="text"
-            value={keywordsRaw}
-            onChange={(event) => setKeywordsRaw(event.target.value)}
-            placeholder="e.g. brake failure, quality issue, recall"
-            className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)] focus:outline-none"
-          />
-        </label>
       </form>
     </Modal>
   );
+}
+
+function ProjectCreateFields({
+  templateOptions,
+  templateName,
+  setTemplateName,
+  projectName,
+  setProjectName,
+  keywordsRaw,
+  setKeywordsRaw,
+  compact = false,
+  autoFocus = false,
+}: {
+  templateOptions: { value: string; label: string }[];
+  templateName: string | null;
+  setTemplateName: (value: string | null) => void;
+  projectName: string;
+  setProjectName: (value: string) => void;
+  keywordsRaw: string;
+  setKeywordsRaw: (value: string) => void;
+  compact?: boolean;
+  autoFocus?: boolean;
+}) {
+  const fieldClassName = compact
+    ? "w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
+    : "w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none";
+
+  return (
+    <>
+      <label className="block">
+        <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+          Template
+        </span>
+        <select
+          value={templateName ?? ""}
+          onChange={(event) => setTemplateName(event.target.value || null)}
+          className={fieldClassName}
+        >
+          {templateOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="block">
+        <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+          Project name
+        </span>
+        <input
+          type="text"
+          value={projectName}
+          onChange={(event) => setProjectName(event.target.value)}
+          placeholder="Release Sentinel"
+          autoFocus={autoFocus}
+          className={fieldClassName}
+        />
+      </label>
+
+      <label className="block">
+        <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+          Keywords
+        </span>
+        <input
+          type="text"
+          value={keywordsRaw}
+          onChange={(event) => setKeywordsRaw(event.target.value)}
+          placeholder="launch issue, regression, escalation"
+          className={fieldClassName}
+        />
+      </label>
+    </>
+  );
+}
+
+function countEstimatedActiveAgents(project: ProjectSummary) {
+  let count = 0;
+
+  if (project.keeper_status === "active") {
+    count += 1;
+  }
+
+  count += project.scout_count;
+
+  if (project.forager_status === "running") {
+    count += 1;
+  }
+
+  return count;
 }
