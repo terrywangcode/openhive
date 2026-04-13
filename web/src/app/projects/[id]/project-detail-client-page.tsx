@@ -9,7 +9,7 @@ import { ChangeDiff } from "@/components/change-diff";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { useE2eMocks } from "@/lib/e2e-mocks";
-import { loadSampleWorkspace } from "@/lib/sample-workspace-loader";
+import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -37,7 +37,7 @@ export default function ProjectDetailPage() {
   const projectId = params.id as string;
   const { language } = useDashboardLanguage();
   const e2eMocks = useE2eMocks();
-  const sampleWorkspace = loadSampleWorkspace(projectId, language);
+  const { sampleWorkspace } = useSampleWorkspaceState(projectId, language);
   const [pairingCode, setPairingCode] = useState<KeeperPairingCodeInfo | null>(null);
   const [pairingError, setPairingError] = useState<string | null>(null);
   const [pairingCopyState, setPairingCopyState] = useState<"idle" | "copied" | "error">("idle");

@@ -4,14 +4,14 @@ import { useParams } from "next/navigation";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageLoader } from "@/components/ui/page-loader";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
-import { loadSampleWorkspace } from "@/lib/sample-workspace-loader";
+import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { SampleReviewPageContent } from "../sample-workspace-sections";
 
 export default function ProjectReviewPage() {
   const params = useParams();
   const projectId = params.id as string;
   const { language } = useDashboardLanguage();
-  const sampleWorkspace = loadSampleWorkspace(projectId, language);
+  const { sampleWorkspace, reviewDecision, setReviewDecision } = useSampleWorkspaceState(projectId, language);
 
   if (sampleWorkspace == null) {
     return (
@@ -36,6 +36,8 @@ export default function ProjectReviewPage() {
       projectId={projectId}
       sampleWorkspace={sampleWorkspace}
       language={language}
+      reviewDecision={reviewDecision}
+      setReviewDecision={setReviewDecision}
     />
   );
 }

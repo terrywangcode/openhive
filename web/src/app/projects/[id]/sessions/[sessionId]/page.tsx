@@ -12,7 +12,7 @@ import { Surface } from "@/components/ui/surface";
 import { projectsApi } from "@/lib/api";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { getSampleRunDetailById, getSampleSessionById } from "@/lib/sample-workspace";
-import { loadSampleWorkspace } from "@/lib/sample-workspace-loader";
+import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 
 export default function SessionDetailPage() {
   const params = useParams();
@@ -21,7 +21,7 @@ export default function SessionDetailPage() {
   const projectId = params.id as string;
   const sessionId = params.sessionId as string;
   const { language } = useDashboardLanguage();
-  const sampleWorkspace = loadSampleWorkspace(projectId, language);
+  const { sampleWorkspace } = useSampleWorkspaceState(projectId, language);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
 

@@ -5,7 +5,11 @@ import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { adminApi, ApiError, projectsApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { useE2eMocks } from "@/lib/e2e-mocks";
+import { getSampleWorkspaceCatalog } from "@/lib/i18n/sample-workspace-catalogs";
+import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
+import { isSampleProjectId } from "@/lib/sample-workspace-loader";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -92,6 +96,8 @@ function AuditPageStateful({
   agentParam: string | null;
 }) {
   const e2eMocks = useE2eMocks();
+  const { language } = useDashboardLanguage();
+  const sampleCopy = getSampleWorkspaceCatalog(language);
   const { user } = useAuth();
   const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
   const isAdmin = effectiveUser?.role === "admin";
@@ -125,6 +131,9 @@ function AuditPageStateful({
     if (projectId) {
       return projectId;
     }
+    if (projectIdParam && isSampleProjectId(projectIdParam)) {
+      return projectIdParam;
+    }
     if (!projects || projects.length === 0) {
       return "";
     }
@@ -133,6 +142,7 @@ function AuditPageStateful({
     }
     return projects[0]?.project_id ?? "";
   }, [projectId, projectIdParam, projects, scope]);
+  const { sampleWorkspace } = useSampleWorkspaceState(effectiveProjectId, language);
   const canQuery = platformMode || !!effectiveProjectId;
 
   const changesQuery = useQuery({
@@ -172,10 +182,10 @@ function AuditPageStateful({
         dateTo || undefined,
       );
     },
-    enabled: canQuery,
+    enabled: canQuery && !sampleWorkspace,
   });
 
-  const changes = changesQuery.data ?? [];
+  const changes = sampleWorkspace?.auditEntries ?? changesQuery.data ?? [];
   const selectedChange = changes.find((change) => change.change_id === selectedChangeId) ?? changes[0] ?? null;
   const activeChangeId = selectedChange?.change_id ?? null;
   const paginationTotal = changes.length < PAGE_SIZE ? offset + changes.length : offset + PAGE_SIZE + 1;
@@ -186,7 +196,8 @@ function AuditPageStateful({
       value: project.project_id,
       label: project.project_name,
     })),
-  ], [projects]);
+    ...(sampleWorkspace ? [{ value: sampleWorkspace.project.project_id, label: sampleWorkspace.project.project_name }] : []),
+  ], [projects, sampleWorkspace]);
 
   const changeTypeOptions = useMemo<SelectOption[]>(() => [
     { value: "", label: "All types" },
@@ -350,6 +361,29 @@ function AuditPageStateful({
         subtitle="Review project changes and platform-level events from one dedicated governance surface."
         actions={isAdmin ? <Tabs value={scope} options={SCOPE_TABS} onChange={handleScopeChange} ariaLabel="Audit scope" /> : undefined}
       />
+
+      {sampleWorkspace ? (
+        <Surface tone="tint" padding="compact" className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone="accent">{sampleCopy.ui.sampleBadge}</Chip>
+            <Chip tone={sampleWorkspace.review.status === "approved" ? "success" : sampleWorkspace.review.status === "rejected" ? "danger" : "warning"}>
+              {sampleWorkspace.review.status === "approved"
+                ? sampleCopy.ui.reviewStatusApproved
+                : sampleWorkspace.review.status === "rejected"
+                  ? sampleCopy.ui.reviewStatusRejected
+                  : sampleCopy.ui.reviewStatusPending}
+            </Chip>
+          </div>
+          <p className="text-sm leading-6 text-[var(--text-secondary)]">
+            {sampleWorkspace.review.successNotice ?? sampleWorkspace.review.rationale}
+          </p>
+          <div>
+            <ActionLink href={`/projects/${sampleWorkspace.project.project_id}/review`} variant="subtle">
+              {sampleCopy.ui.openReview}
+            </ActionLink>
+          </div>
+        </Surface>
+      ) : null}
 
       <Surface tone="tint" padding="compact" className="space-y-4">
         <div>

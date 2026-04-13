@@ -1,5 +1,6 @@
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { ActionLink } from "@/components/ui/action-link";
+import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
 import {
@@ -82,7 +83,9 @@ export function SampleProjectOverview({
         <Surface className="space-y-4">
           <div className="flex items-start justify-between gap-3">
             <SectionHeading title={copy.ui.pendingSectionTitle} description={copy.ui.pendingSectionDescription} />
-            <Chip tone="warning">{getReviewStatusLabel(sampleWorkspace.review.status, language)}</Chip>
+            <Chip tone={sampleWorkspace.review.status === "approved" ? "success" : sampleWorkspace.review.status === "rejected" ? "danger" : "warning"}>
+              {getReviewStatusLabel(sampleWorkspace.review.status, language)}
+            </Chip>
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             <InfoBlock label={copy.ui.pendingReasonLabel} value={sampleWorkspace.review.rationale} />
@@ -91,6 +94,11 @@ export function SampleProjectOverview({
             <InfoBlock label={copy.ui.pendingBeforeLabel} value={sampleWorkspace.review.beforeSummary} />
           </div>
           <InfoBlock label={copy.ui.pendingAfterLabel} value={sampleWorkspace.review.afterSummary} />
+          {sampleWorkspace.review.successNotice ? (
+            <Surface tone="muted" padding="compact" className="shadow-none">
+              <p className="text-sm text-[var(--text-secondary)]">{sampleWorkspace.review.successNotice}</p>
+            </Surface>
+          ) : null}
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">{copy.ui.consequencesLabel}</p>
             <div className="mt-3 space-y-2">
@@ -278,10 +286,14 @@ export function SampleReviewPageContent({
   projectId,
   sampleWorkspace,
   language,
+  reviewDecision,
+  setReviewDecision,
 }: {
   projectId: string;
   sampleWorkspace: SampleWorkspaceFixture;
   language: SampleWorkspaceLanguageCode;
+  reviewDecision: SampleWorkspaceFixture["review"]["status"];
+  setReviewDecision: (decision: SampleWorkspaceFixture["review"]["status"]) => void;
 }) {
   const copy = getSampleWorkspaceCatalog(language);
 
@@ -300,7 +312,9 @@ export function SampleReviewPageContent({
       )}
     >
       <Surface tone="tint" className="space-y-3">
-        <Chip tone="warning">{copy.ui.reviewStatusPending}</Chip>
+        <Chip tone={reviewDecision === "approved" ? "success" : reviewDecision === "rejected" ? "danger" : "warning"}>
+          {getReviewStatusLabel(sampleWorkspace.review.status, language)}
+        </Chip>
         <h2 className="text-lg font-semibold text-[var(--text-primary)]">{copy.ui.reviewBannerTitle}</h2>
         <p className="text-sm leading-6 text-[var(--text-secondary)]">{copy.ui.reviewBannerDescription}</p>
       </Surface>
@@ -308,7 +322,9 @@ export function SampleReviewPageContent({
       <Surface className="space-y-4">
         <div className="flex items-start justify-between gap-3">
           <SectionHeading title={copy.ui.reviewInspectorTitle} description={sampleWorkspace.review.title} />
-          <Chip tone="warning">{getReviewStatusLabel(sampleWorkspace.review.status, language)}</Chip>
+          <Chip tone={reviewDecision === "approved" ? "success" : reviewDecision === "rejected" ? "danger" : "warning"}>
+            {getReviewStatusLabel(sampleWorkspace.review.status, language)}
+          </Chip>
         </div>
         <div className="grid gap-3 md:grid-cols-2">
           <InfoBlock label={copy.ui.pendingReasonLabel} value={sampleWorkspace.review.rationale} />
@@ -317,6 +333,22 @@ export function SampleReviewPageContent({
           <InfoBlock label={copy.ui.pendingBeforeLabel} value={sampleWorkspace.review.beforeSummary} />
         </div>
         <InfoBlock label={copy.ui.pendingAfterLabel} value={sampleWorkspace.review.afterSummary} />
+        {sampleWorkspace.review.successNotice ? (
+          <Surface tone="muted" padding="compact" className="shadow-none">
+            <p className="text-sm text-[var(--text-secondary)]">{sampleWorkspace.review.successNotice}</p>
+          </Surface>
+        ) : null}
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => setReviewDecision("approved")} disabled={reviewDecision === "approved"}>
+            {copy.ui.reviewApproveAction}
+          </Button>
+          <Button variant="secondary" onClick={() => setReviewDecision("rejected")} disabled={reviewDecision === "rejected"}>
+            {copy.ui.reviewRejectAction}
+          </Button>
+          <Button variant="secondary" onClick={() => setReviewDecision("pending")} disabled={reviewDecision === "pending"}>
+            {copy.ui.reviewResetAction}
+          </Button>
+        </div>
       </Surface>
 
       <section className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
@@ -342,9 +374,11 @@ export function SampleReviewPageContent({
               </div>
             ))}
           </div>
-          <Surface tone="muted" padding="compact" className="shadow-none">
-            <p className="text-sm text-[var(--text-secondary)]">{copy.ui.reviewActionHint}</p>
-          </Surface>
+          {reviewDecision === "pending" ? (
+            <Surface tone="muted" padding="compact" className="shadow-none">
+              <p className="text-sm text-[var(--text-secondary)]">{copy.ui.reviewActionHint}</p>
+            </Surface>
+          ) : null}
         </Surface>
       </section>
     </ProjectWorkspaceShell>

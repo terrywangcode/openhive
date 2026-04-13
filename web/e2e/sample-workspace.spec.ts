@@ -41,16 +41,35 @@ test.describe("Sample workspace", () => {
     await expect(page.getByText("Session Transcript")).toBeVisible({ timeout: 10000 });
   });
 
-  test("exposes the read-only sample review surface with linked evidence", async ({ page }) => {
+  test("approves the sample change and updates overview plus audit feedback", async ({ page }) => {
     await loginAs(page);
     await page.goto(`/projects/${sampleProjectId}/review`);
 
     await expect(page.getByRole("heading", { name: "Project-scoped review" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Tighten escalation threshold for safety complaints")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("link", { name: "Open audit" }).first()).toHaveAttribute(
-      "href",
-      `/audit?scope=project&projectId=${sampleProjectId}`,
-    );
-    await expect(page.getByText(/Approve and reject actions arrive in the next sample-review issue/i)).toBeVisible({ timeout: 10000 });
+    await page.getByRole("button", { name: "Approve sample change" }).click();
+
+    await expect(page.getByText("Approved. The sample now shows a governed project rollout path.")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Approved").first()).toBeVisible({ timeout: 10000 });
+
+    await page.goto(`/projects/${sampleProjectId}`);
+    await expect(page.getByText("Review approved")).toBeVisible({ timeout: 10000 });
+
+    await page.goto(`/audit?scope=project&projectId=${sampleProjectId}`);
+    await expect(page.getByText("Approved. The sample now shows a governed project rollout path.")).toBeVisible({ timeout: 10000 });
+  });
+
+  test("rejects the sample change without leaving the guided review flow", async ({ page }) => {
+    await loginAs(page);
+    await page.goto(`/projects/${sampleProjectId}/review`);
+
+    await page.getByRole("button", { name: "Reject sample change" }).click();
+
+    await expect(page.getByText("Rejected. The sample now shows that operators can stop a project change before rollout.")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Rejected").first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("button", { name: "Reset sample state" })).toBeVisible({ timeout: 10000 });
+
+    await page.goto(`/audit?scope=project&projectId=${sampleProjectId}`);
+    await expect(page.getByText("Rejected. The sample now shows that operators can stop a project change before rollout.")).toBeVisible({ timeout: 10000 });
   });
 });

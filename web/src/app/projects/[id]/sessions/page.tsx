@@ -17,7 +17,7 @@ import { TableToolbar } from "@/components/ui/table-toolbar";
 import { projectsApi } from "@/lib/api";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { getSampleSessionListItems, SAMPLE_AUDIT_PATH } from "@/lib/sample-workspace";
-import { loadSampleWorkspace } from "@/lib/sample-workspace-loader";
+import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { SampleSessionsIntro } from "../sample-workspace-sections";
 import type { ConversationSessionListItem } from "@/types/api";
 
@@ -35,7 +35,7 @@ export default function ProjectSessionsPage() {
   const queryClient = useQueryClient();
   const projectId = params.id as string;
   const { language } = useDashboardLanguage();
-  const sampleWorkspace = loadSampleWorkspace(projectId, language);
+  const { sampleWorkspace } = useSampleWorkspaceState(projectId, language);
   const [source, setSource] = useState<string>("");
   const [agentId, setAgentId] = useState<string>("");
   const [draft, setDraft] = useState("");

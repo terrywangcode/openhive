@@ -17,7 +17,7 @@ import { TableToolbar } from "@/components/ui/table-toolbar";
 import { projectsApi } from "@/lib/api";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { getSampleRuns } from "@/lib/sample-workspace";
-import { loadSampleWorkspace } from "@/lib/sample-workspace-loader";
+import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { SampleRunsIntro } from "../sample-workspace-sections";
 import type { AgentRunListItem } from "@/types/api";
 
@@ -32,7 +32,7 @@ export default function ProjectRunsPage() {
   const params = useParams();
   const projectId = params.id as string;
   const { language } = useDashboardLanguage();
-  const sampleWorkspace = loadSampleWorkspace(projectId, language);
+  const { sampleWorkspace } = useSampleWorkspaceState(projectId, language);
   const [agentId, setAgentId] = useState("");
   const [status, setStatus] = useState("");
 
