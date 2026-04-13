@@ -1,8 +1,10 @@
 export const sampleWorkspaceCatalogs = {
   en: {
     projectName: "Customer Signal Monitor",
+    projectNameSuggestion: "Customer Signal Monitor Pilot",
     templateName: "Customer Signal Monitor",
     templateDescription: "Guided sample for project-shaped first-run evaluation.",
+    templateKeywords: ["customer safety", "complaint triage", "escalation review"],
     previewOperatorName: "Preview Operator",
     scouts: {
       client: {
@@ -102,6 +104,10 @@ export const sampleWorkspaceCatalogs = {
     ui: {
       sampleBadge: "Guided sample workspace",
       sampleNote: "This first-run sample is fixture-backed on purpose, so you can understand the product before any external setup.",
+      createFromSample: "Create from this sample",
+      conversionTitle: "Turn the sample into a real project",
+      conversionDescription: "Open the standard project-create flow with this sample's template, suggested name, and starter keywords already filled in.",
+      conversionFollowup: "External channels stay optional after creation. Start in Local Chat first, then connect Feishu or other integrations only when you need them.",
       openRuns: "Open runs",
       openSessions: "Open sessions",
       openReview: "Open review",
@@ -162,8 +168,10 @@ export const sampleWorkspaceCatalogs = {
   },
   "zh-CN": {
     projectName: "客户信号监控",
+    projectNameSuggestion: "客户信号监控试运行",
     templateName: "客户信号监控",
     templateDescription: "用于首轮评估的引导式示例项目。",
+    templateKeywords: ["客户安全", "投诉分诊", "升级评审"],
     previewOperatorName: "预览操作员",
     scouts: {
       client: {
@@ -263,6 +271,10 @@ export const sampleWorkspaceCatalogs = {
     ui: {
       sampleBadge: "引导式示例工作区",
       sampleNote: "这个首轮体验示例刻意采用前端夹具数据，以便你在接入外部系统前先理解产品。",
+      createFromSample: "基于此示例创建项目",
+      conversionTitle: "把这个示例转换成真实项目",
+      conversionDescription: "打开标准的新建项目流程，并自动带入这个示例的模板、建议项目名和起始关键词。",
+      conversionFollowup: "项目创建后，外部渠道仍然是可选的后续工作。先用本地聊天验证流程，再在需要时接入飞书或其他集成。",
       openRuns: "打开运行记录",
       openSessions: "打开会话",
       openReview: "打开评审",

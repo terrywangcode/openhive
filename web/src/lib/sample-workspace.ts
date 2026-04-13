@@ -13,6 +13,7 @@ import {
   type SampleWorkspaceLanguageCode,
 } from "@/lib/i18n/sample-workspace-catalogs";
 import type {
+  SampleProjectCreateDraft,
   SampleReviewDecision,
   SampleWorkspaceFixture,
   SampleWorkspaceId,
@@ -21,6 +22,9 @@ import type {
 export const SAMPLE_WORKSPACE_ID: SampleWorkspaceId = "customer-signal-monitor";
 export const SAMPLE_PROJECT_ID = "sample-customer-signal-monitor";
 export const SAMPLE_TEMPLATE_KEY = "sample_customer_signal_monitor";
+export const SAMPLE_CREATE_SOURCE = "sample";
+export const SAMPLE_CREATE_SOURCE_PARAM = "source";
+export const SAMPLE_CREATE_SAMPLE_PROJECT_PARAM = "sampleProjectId";
 export const SAMPLE_REVIEW_PATH = `/projects/${SAMPLE_PROJECT_ID}/review`;
 export const SAMPLE_AUDIT_PATH = `/audit?scope=project&projectId=${SAMPLE_PROJECT_ID}`;
 
@@ -692,6 +696,43 @@ export function getSampleProjectSummary(
     today_negative_count: workspace.metrics.data_points.at(-1)?.value ?? 0,
     pending_feedback_count: workspace.auditEntries.filter((entry) => entry.status === "pending").length,
     created_at: workspace.project.created_at,
+  };
+}
+
+export function buildSampleProjectCreateHref(
+  sampleProjectId: string = SAMPLE_PROJECT_ID,
+): string {
+  const params = new URLSearchParams({
+    [SAMPLE_CREATE_SOURCE_PARAM]: SAMPLE_CREATE_SOURCE,
+    [SAMPLE_CREATE_SAMPLE_PROJECT_PARAM]: sampleProjectId,
+  });
+  return `/projects?${params.toString()}`;
+}
+
+export function isSampleProjectCreateSource(
+  source: string | null,
+  sampleProjectId: string | null,
+): boolean {
+  return source === SAMPLE_CREATE_SOURCE && sampleProjectId === SAMPLE_PROJECT_ID;
+}
+
+export function getSampleProjectCreateDraft(
+  language: SampleWorkspaceLanguageCode = "en",
+  workspace: SampleWorkspaceFixture = buildSampleWorkspace(language),
+): SampleProjectCreateDraft {
+  const copy = getSampleWorkspaceCatalog(language);
+  const template = workspace.templates.find((item) => item.key === SAMPLE_TEMPLATE_KEY) ?? {
+    key: SAMPLE_TEMPLATE_KEY,
+    name: copy.templateName,
+    description: copy.templateDescription,
+  };
+
+  return {
+    sourceProjectId: workspace.project.project_id,
+    template,
+    projectName: copy.projectNameSuggestion,
+    keywords: [...copy.templateKeywords],
+    href: buildSampleProjectCreateHref(workspace.project.project_id),
   };
 }
 

@@ -72,3 +72,11 @@ export type SampleWorkspaceFixture = {
   narrative: SampleNarrative;
   review: SampleReviewState;
 };
+
+export type SampleProjectCreateDraft = {
+  sourceProjectId: string;
+  template: TemplateInfo;
+  projectName: string;
+  keywords: string[];
+  href: string;
+};

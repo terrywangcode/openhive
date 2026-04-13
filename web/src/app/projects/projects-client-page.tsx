@@ -3,7 +3,7 @@
 import type { CSSProperties } from "react";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ApiError, platformApi, projectsApi, templatesApi } from "@/lib/api";
 import { ProjectOperationsTable } from "@/components/project-operations-table";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,14 @@ import { Surface } from "@/components/ui/surface";
 import { TablePagination } from "@/components/ui/table-pagination";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { useE2eMocks } from "@/lib/e2e-mocks";
-import type { PlatformHealth, ProjectSummary } from "@/types/api";
+import {
+  getSampleProjectCreateDraft,
+  isSampleProjectCreateSource,
+  SAMPLE_CREATE_SAMPLE_PROJECT_PARAM,
+  SAMPLE_CREATE_SOURCE_PARAM,
+} from "@/lib/sample-workspace";
+import type { SampleProjectCreateDraft } from "@/lib/sample-workspace-types";
+import type { PlatformHealth, ProjectSummary, TemplateInfo } from "@/types/api";
 
 const E2E_PLATFORM_HEALTH: PlatformHealth = {
   status: "ok",
@@ -42,13 +49,15 @@ const PROJECT_COMPACT_BUTTON_STYLE: CSSProperties = {
 
 type ProjectStatusFilter = "all" | ProjectSummary["status"];
 type KeeperFilter = "all" | "active" | "needs_setup";
+type ProjectCreateSource = "manual" | "sample";
 
 export default function ProjectsPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-  const { t } = useDashboardLanguage();
+  const { language, t } = useDashboardLanguage();
   const e2eMocks = useE2eMocks();
-  const [showModal, setShowModal] = useState(false);
+  const [manualModalOpen, setManualModalOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ProjectStatusFilter>("all");
   const [keeperFilter, setKeeperFilter] = useState<KeeperFilter>("all");
@@ -89,7 +98,28 @@ export default function ProjectsPage() {
   const isPending = e2eMocks ? false : projectsQuery.isPending;
   const error = e2eMocks ? null : projectsQuery.error;
   const health = e2eMocks ? E2E_PLATFORM_HEALTH : healthQuery.data;
-  const templates = templatesQuery.data ?? [];
+  const templates = useMemo(() => templatesQuery.data ?? [], [templatesQuery.data]);
+  const sampleCreateDraft = useMemo<SampleProjectCreateDraft | null>(() => {
+    if (!isSampleProjectCreateSource(
+      searchParams.get(SAMPLE_CREATE_SOURCE_PARAM),
+      searchParams.get(SAMPLE_CREATE_SAMPLE_PROJECT_PARAM),
+    )) {
+      return null;
+    }
+
+    return getSampleProjectCreateDraft(language);
+  }, [language, searchParams]);
+  const createSource: ProjectCreateSource = sampleCreateDraft ? "sample" : "manual";
+  const showModal = manualModalOpen || sampleCreateDraft != null;
+  const effectiveProjectName = sampleCreateDraft && projectName.length === 0
+    ? sampleCreateDraft.projectName
+    : projectName;
+  const effectiveKeywordsRaw = sampleCreateDraft && keywordsRaw.length === 0
+    ? sampleCreateDraft.keywords.join(", ")
+    : keywordsRaw;
+  const effectiveTemplateName = sampleCreateDraft && templateName == null
+    ? sampleCreateDraft.template.key
+    : templateName;
 
   const filteredProjects = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -119,9 +149,19 @@ export default function ProjectsPage() {
   const attentionCount = projects.filter(
     (project) => (project.pending_feedback_count ?? 0) > 0 || (project.today_negative_count ?? 0) > 0,
   ).length;
+  const availableTemplates = useMemo<TemplateInfo[]>(() => {
+    if (!sampleCreateDraft) {
+      return templates;
+    }
+
+    return templates.some((template) => template.key === sampleCreateDraft.template.key)
+      ? templates
+      : [sampleCreateDraft.template, ...templates];
+  }, [sampleCreateDraft, templates]);
+
   const templateOptions = [
     { value: "", label: t("projects.templateCustom") },
-    ...templates.map((template) => ({
+    ...availableTemplates.map((template) => ({
       value: template.key,
       label: `${template.name}${template.description ? ` - ${template.description}` : ""}`,
     })),
@@ -134,26 +174,37 @@ export default function ProjectsPage() {
     setTemplateName(null);
   };
 
+  const openManualProjectModal = () => {
+    if (sampleCreateDraft) {
+      void router.replace("/projects");
+    }
+    resetCreationDraft();
+    setManualModalOpen(true);
+  };
+
   const closeModal = () => {
-    setShowModal(false);
+    setManualModalOpen(false);
+    if (sampleCreateDraft) {
+      void router.replace("/projects");
+    }
     resetCreationDraft();
   };
 
   const createProject = useMutation({
     mutationFn: () =>
       projectsApi.create({
-        project_name: projectName.trim(),
-        keywords: keywordsRaw
+        project_name: effectiveProjectName.trim(),
+        keywords: effectiveKeywordsRaw
           .split(",")
           .map((keyword) => keyword.trim())
           .filter(Boolean),
-        template_name: templateName,
+        template_name: effectiveTemplateName,
       }),
     onSuccess: (project) => {
       void queryClient.invalidateQueries({ queryKey: ["projects"] });
-      setShowModal(false);
+      setManualModalOpen(false);
       resetCreationDraft();
-      router.push(`/projects/${project.project_id}?setup=created`);
+      router.push(`/projects/${project.project_id}?setup=created${createSource === "sample" ? "&source=sample" : ""}`);
     },
     onError: (err) => {
       setFormError(
@@ -164,7 +215,7 @@ export default function ProjectsPage() {
 
   const handleCreateProject = (event?: React.FormEvent) => {
     event?.preventDefault();
-    if (!projectName.trim()) {
+    if (!effectiveProjectName.trim()) {
       setFormError(t("projects.errors.nameRequired"));
       return;
     }
@@ -204,7 +255,7 @@ export default function ProjectsPage() {
               variant="secondary"
               className={`min-w-[6rem] px-[10px] shadow-none ${PROJECT_PAGE_ACTION_TEXT_CLASS} ${PROJECT_GHOST_HOVER_CLASS}`}
               style={PROJECT_COMPACT_BUTTON_STYLE}
-              onClick={() => setShowModal(true)}
+              onClick={openManualProjectModal}
             >
               {t("projects.templates")}
             </Button>
@@ -212,7 +263,7 @@ export default function ProjectsPage() {
               size="sm"
               className={`min-w-[6.8rem] px-[10px] shadow-none ${PROJECT_PAGE_ACTION_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}
               style={PROJECT_COMPACT_BUTTON_STYLE}
-              onClick={() => setShowModal(true)}
+              onClick={openManualProjectModal}
             >
               {t("projects.newProject")}
             </Button>
@@ -227,7 +278,7 @@ export default function ProjectsPage() {
         {health ? <PlatformStatusWidget health={health} projectCount={projects.length} /> : null}
 
       {projects.length === 0 ? (
-        <ProjectsEmptyState onCreateProject={() => setShowModal(true)} />
+        <ProjectsEmptyState onCreateProject={openManualProjectModal} />
       ) : (
         <section className="grid gap-4 xl:grid-cols-[minmax(0,1.72fr)_21rem]">
           <Surface padding="compact" className="space-y-4">
@@ -251,7 +302,7 @@ export default function ProjectsPage() {
                   size="sm"
                   className={`min-w-[6.9rem] px-[10px] ${PROJECT_PAGE_ACTION_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}
                   style={PROJECT_COMPACT_BUTTON_STYLE}
-                  onClick={() => setShowModal(true)}
+                  onClick={openManualProjectModal}
                 >
                   {t("projects.newProject")}
                 </Button>
@@ -369,15 +420,17 @@ export default function ProjectsPage() {
         open={showModal}
         onClose={closeModal}
         templateOptions={templateOptions}
-        templateName={templateName}
+        templateName={effectiveTemplateName}
         setTemplateName={setTemplateName}
-        projectName={projectName}
+        projectName={effectiveProjectName}
         setProjectName={setProjectName}
-        keywordsRaw={keywordsRaw}
+        keywordsRaw={effectiveKeywordsRaw}
         setKeywordsRaw={setKeywordsRaw}
+        createSource={createSource}
         formError={formError}
         isPending={createProject.isPending}
         onSubmit={handleCreateProject}
+        sampleCreateDraft={sampleCreateDraft}
       />
       </DashboardErrorBoundary>
     </div>
@@ -606,9 +659,11 @@ function NewProjectModal({
   setProjectName,
   keywordsRaw,
   setKeywordsRaw,
+  createSource,
   formError,
   isPending,
   onSubmit,
+  sampleCreateDraft,
 }: {
   open: boolean;
   onClose: () => void;
@@ -619,17 +674,19 @@ function NewProjectModal({
   setProjectName: (value: string) => void;
   keywordsRaw: string;
   setKeywordsRaw: (value: string) => void;
+  createSource: ProjectCreateSource;
   formError: string;
   isPending: boolean;
   onSubmit: (event?: React.FormEvent) => void;
+  sampleCreateDraft: SampleProjectCreateDraft | null;
 }) {
   const { t } = useDashboardLanguage();
 
   return (
     <Modal
       open={open}
-      title={t("projects.modalTitle")}
-      description={t("projects.modalDescription")}
+      title={createSource === "sample" ? t("projects.sampleCreateTitle") : t("projects.modalTitle")}
+      description={createSource === "sample" ? t("projects.sampleCreateDescription", { sampleName: sampleCreateDraft?.template.name ?? "" }) : t("projects.modalDescription")}
       onClose={onClose}
       footer={(
         <>
@@ -656,6 +713,15 @@ function NewProjectModal({
         <div className="mb-4 rounded-[1rem] border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
           {formError}
         </div>
+      ) : null}
+
+      {createSource === "sample" && sampleCreateDraft ? (
+        <Surface tone="tint" padding="compact" className="mb-4 space-y-2 shadow-none">
+          <p className="text-sm font-medium text-[var(--text-primary)]">{sampleCreateDraft.template.name}</p>
+          <p className="text-sm leading-6 text-[var(--text-secondary)]">
+            {t("projects.sampleCreateDescription", { sampleName: sampleCreateDraft.template.name })}
+          </p>
+        </Surface>
       ) : null}
 
       <form id="create-project-form" onSubmit={onSubmit} className="space-y-4">

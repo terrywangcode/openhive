@@ -74,6 +74,7 @@ export default function ProjectDetailPage() {
   const feedback = sampleWorkspace ? [] : (e2eMocks ? e2eMocks.mockFeedback : feedbackQuery.data);
   const channels = sampleWorkspace ? [] : (e2eMocks ? [] : channelsQuery.data);
   const isNewlyCreated = searchParams.get("setup") === "created";
+  const createdFromSample = searchParams.get("source") === "sample";
   const hasChannels = Boolean(channels && channels.length > 0);
 
   const createPairingCode = useMutation({
@@ -210,7 +211,7 @@ export default function ProjectDetailPage() {
         </>
       )}
     >
-      {isNewlyCreated ? <ProjectCreatedNotice projectId={projectId} /> : null}
+      {isNewlyCreated ? <ProjectCreatedNotice projectId={projectId} createdFromSample={createdFromSample} /> : null}
 
       <ProjectSetupChecklist projectId={projectId} hasChannels={hasChannels} />
 
@@ -381,19 +382,29 @@ function ChannelSetupBanner({ projectId }: { projectId: string }) {
   );
 }
 
-function ProjectCreatedNotice({ projectId }: { projectId: string }) {
+function ProjectCreatedNotice({
+  projectId,
+  createdFromSample,
+}: {
+  projectId: string;
+  createdFromSample: boolean;
+}) {
+  const { t } = useDashboardLanguage();
+
   return (
     <Surface padding="compact" className="border-emerald-200 bg-emerald-50 shadow-none">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-emerald-900">Project created</h2>
+          <h2 className="text-lg font-semibold text-emerald-900">
+            {createdFromSample ? t("projects.sampleCreatedTitle") : t("projects.createdTitle")}
+          </h2>
           <p className="mt-1 text-sm text-emerald-800">
-            Start in Local Chat to validate the project setup, then configure project channels when needed.
+            {createdFromSample ? t("projects.sampleCreatedDescription") : t("projects.createdDescription")}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent">Open Local Chat</ActionLink>
-          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">Open settings</ActionLink>
+          <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent">{t("projects.createdLocalChat")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("projects.createdSettings")}</ActionLink>
         </div>
       </div>
     </Surface>

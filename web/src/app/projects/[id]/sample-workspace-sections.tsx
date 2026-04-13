@@ -7,6 +7,7 @@ import {
   getSampleAuditSnapshot,
   getSampleHighlightedRun,
   getSampleHighlightedSession,
+  getSampleProjectCreateDraft,
   SAMPLE_AUDIT_PATH,
   SAMPLE_REVIEW_PATH,
 } from "@/lib/sample-workspace";
@@ -28,6 +29,7 @@ export function SampleProjectOverview({
 }) {
   const copy = getSampleWorkspaceCatalog(language);
   const auditSnapshot = getSampleAuditSnapshot(sampleWorkspace);
+  const createDraft = getSampleProjectCreateDraft(language, sampleWorkspace);
 
   return (
     <ProjectWorkspaceShell
@@ -37,7 +39,8 @@ export function SampleProjectOverview({
       subtitle={copy.ui.overviewSubtitle}
       actions={(
         <>
-          <ActionLink href={SAMPLE_REVIEW_PATH} variant="accent">{copy.ui.openReview}</ActionLink>
+          <ActionLink href={createDraft.href} variant="accent">{copy.ui.createFromSample}</ActionLink>
+          <ActionLink href={SAMPLE_REVIEW_PATH} variant="subtle">{copy.ui.openReview}</ActionLink>
           <ActionLink href={`/projects/${projectId}/runs`} variant="subtle">{copy.ui.openRuns}</ActionLink>
           <ActionLink href={SAMPLE_AUDIT_PATH} variant="subtle">{copy.ui.openAudit}</ActionLink>
         </>
@@ -171,6 +174,8 @@ export function SampleProjectOverview({
           ))}
         </div>
       </Surface>
+
+      <SampleConversionSurface sampleWorkspace={sampleWorkspace} language={language} />
     </ProjectWorkspaceShell>
   );
 }
@@ -296,6 +301,7 @@ export function SampleReviewPageContent({
   setReviewDecision: (decision: SampleWorkspaceFixture["review"]["status"]) => void;
 }) {
   const copy = getSampleWorkspaceCatalog(language);
+  const createDraft = getSampleProjectCreateDraft(language, sampleWorkspace);
 
   return (
     <ProjectWorkspaceShell
@@ -305,9 +311,10 @@ export function SampleReviewPageContent({
       subtitle={copy.ui.reviewSubtitle}
       actions={(
         <>
+          <ActionLink href={createDraft.href} variant="accent">{copy.ui.createFromSample}</ActionLink>
           <ActionLink href={`/projects/${projectId}/runs/${sampleWorkspace.review.linkedRunId}`} variant="subtle">{copy.ui.openRuns}</ActionLink>
           <ActionLink href={`/projects/${projectId}/sessions/${sampleWorkspace.review.linkedSessionId}`} variant="subtle">{copy.ui.openSessions}</ActionLink>
-          <ActionLink href={SAMPLE_AUDIT_PATH} variant="accent">{copy.ui.openAudit}</ActionLink>
+          <ActionLink href={SAMPLE_AUDIT_PATH} variant="subtle">{copy.ui.openAudit}</ActionLink>
         </>
       )}
     >
@@ -381,7 +388,36 @@ export function SampleReviewPageContent({
           ) : null}
         </Surface>
       </section>
+
+      <SampleConversionSurface sampleWorkspace={sampleWorkspace} language={language} />
     </ProjectWorkspaceShell>
+  );
+}
+
+function SampleConversionSurface({
+  sampleWorkspace,
+  language,
+}: {
+  sampleWorkspace: SampleWorkspaceFixture;
+  language: SampleWorkspaceLanguageCode;
+}) {
+  const copy = getSampleWorkspaceCatalog(language);
+  const createDraft = getSampleProjectCreateDraft(language, sampleWorkspace);
+
+  return (
+    <Surface tone="tint" className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="max-w-3xl">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            {copy.ui.createFromSample}
+          </p>
+          <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{copy.ui.conversionTitle}</h2>
+          <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">{copy.ui.conversionDescription}</p>
+          <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">{copy.ui.conversionFollowup}</p>
+        </div>
+        <ActionLink href={createDraft.href} variant="accent">{copy.ui.createFromSample}</ActionLink>
+      </div>
+    </Surface>
   );
 }
 

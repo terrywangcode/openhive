@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   applySampleReviewDecision,
+  buildSampleProjectCreateHref,
   getSampleAuditSnapshot,
   getSampleHighlightedRun,
   getSampleHighlightedRunDetail,
   getSampleHighlightedSession,
+  getSampleProjectCreateDraft,
   getSampleProjectSummary,
+  isSampleProjectCreateSource,
   SAMPLE_PROJECT_ID,
   SAMPLE_REVIEW_PATH,
   SAMPLE_TEMPLATE_KEY,
@@ -86,6 +89,31 @@ describe("sample workspace loader", () => {
     expect(localized?.project.project_name).toBe("客户信号监控");
     expect(localized?.review.title).toBe("收紧安全投诉的升级阈值");
     expect(localized?.narrative.headline).toBe("通过一个项目看懂 OpenHive 如何运行与治理");
+  });
+});
+
+describe("sample project creation draft", () => {
+  it("builds a reusable create-project draft from the sample fixture", () => {
+    const draft = getSampleProjectCreateDraft();
+
+    expect(draft.sourceProjectId).toBe(SAMPLE_PROJECT_ID);
+    expect(draft.template.key).toBe(SAMPLE_TEMPLATE_KEY);
+    expect(draft.projectName).toBe("Customer Signal Monitor Pilot");
+    expect(draft.keywords).toEqual(["customer safety", "complaint triage", "escalation review"]);
+    expect(draft.href).toBe(buildSampleProjectCreateHref(SAMPLE_PROJECT_ID));
+  });
+
+  it("keeps the create-project draft localized for other dashboard languages", () => {
+    const draft = getSampleProjectCreateDraft("zh-CN");
+
+    expect(draft.projectName).toBe("客户信号监控试运行");
+    expect(draft.keywords).toEqual(["客户安全", "投诉分诊", "升级评审"]);
+  });
+
+  it("recognizes the sample create-project route marker", () => {
+    expect(isSampleProjectCreateSource("sample", SAMPLE_PROJECT_ID)).toBe(true);
+    expect(isSampleProjectCreateSource("sample", "proj-001")).toBe(false);
+    expect(isSampleProjectCreateSource(null, SAMPLE_PROJECT_ID)).toBe(false);
   });
 });
 

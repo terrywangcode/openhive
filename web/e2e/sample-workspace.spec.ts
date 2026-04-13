@@ -41,6 +41,26 @@ test.describe("Sample workspace", () => {
     await expect(page.getByText("Session Transcript")).toBeVisible({ timeout: 10000 });
   });
 
+  test("bridges the sample into the real project-create flow with prefilled inputs", async ({ page }) => {
+    await loginAs(page);
+    await page.goto(`/projects/${sampleProjectId}`);
+
+    await page.getByRole("link", { name: "Create from this sample" }).first().click();
+
+    await expect(page).toHaveURL(/\/projects\?source=sample&sampleProjectId=sample-customer-signal-monitor/);
+    await expect(page.getByRole("heading", { name: "Create from guided sample" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByLabel(/Project name/i)).toHaveValue("Customer Signal Monitor Pilot");
+    await expect(page.getByLabel(/Template/i)).toHaveValue("sample_customer_signal_monitor");
+    await expect(page.getByLabel(/Keywords/i)).toHaveValue("customer safety, complaint triage, escalation review");
+    await expect(page.getByText(/Connected channels stay optional follow-up work/i).first()).toBeVisible({ timeout: 10000 });
+
+    await page.getByRole("button", { name: "Create project" }).click();
+
+    await expect(page).toHaveURL(/\/projects\/proj-001\?setup=created&source=sample/);
+    await expect(page.getByRole("heading", { name: "Sample converted into a project" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Validate it in Local Chat first/i)).toBeVisible({ timeout: 10000 });
+  });
+
   test("approves the sample change and updates overview plus audit feedback", async ({ page }) => {
     await loginAs(page);
     await page.goto(`/projects/${sampleProjectId}/review`);
