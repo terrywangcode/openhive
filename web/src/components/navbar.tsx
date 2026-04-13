@@ -1,5 +1,10 @@
 import type { CurrentUser } from "@/types/api";
 import type { ComponentType, SVGProps } from "react";
+import {
+  translateDashboardText,
+  type DashboardLanguageCode,
+  type DashboardTranslationKey,
+} from "@/lib/dashboard-language";
 
 export type DashboardIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -22,6 +27,16 @@ export type DashboardNavSection = {
 export type DashboardRouteContext = {
   label: string;
   subtitle: string;
+};
+
+type DashboardNavItemDefinition = Omit<DashboardNavItem, "label" | "description"> & {
+  labelKey: DashboardTranslationKey;
+  descriptionKey: DashboardTranslationKey;
+};
+
+type DashboardNavSectionDefinition = Omit<DashboardNavSection, "label" | "items"> & {
+  labelKey: DashboardTranslationKey;
+  items: DashboardNavItemDefinition[];
 };
 
 function FolderIcon(props: SVGProps<SVGSVGElement>) {
@@ -87,29 +102,29 @@ function ExtensionIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-const NAV_SECTIONS: DashboardNavSection[] = [
+const NAV_SECTIONS: DashboardNavSectionDefinition[] = [
   {
     id: "operate",
-    label: "Operate",
+    labelKey: "app.operate",
     items: [
       {
         href: "/projects",
-        label: "Projects",
-        description: "Projects, local chat, sessions, runs, and settings.",
+        labelKey: "route.projects",
+        descriptionKey: "route.projectsSubtitle",
         icon: FolderIcon,
         match: (pathname) => pathname === "/projects" || pathname.startsWith("/projects/"),
       },
       {
         href: "/usage",
-        label: "Usage",
-        description: "Token accounting and usage summaries.",
+        labelKey: "route.usage",
+        descriptionKey: "route.usageSubtitle",
         icon: ChartIcon,
         match: (pathname) => pathname === "/usage" || pathname.startsWith("/usage/"),
       },
       {
         href: "/audit",
-        label: "Audit",
-        description: "Project and platform change history.",
+        labelKey: "route.audit",
+        descriptionKey: "route.auditSubtitle",
         icon: AuditIcon,
         match: (pathname) => pathname === "/audit" || pathname.startsWith("/audit/"),
       },
@@ -117,26 +132,26 @@ const NAV_SECTIONS: DashboardNavSection[] = [
   },
   {
     id: "manage",
-    label: "Manage",
+    labelKey: "app.manage",
     items: [
       {
         href: "/settings",
-        label: "Settings",
-        description: "Account preferences and security.",
+        labelKey: "route.settings",
+        descriptionKey: "route.settingsSubtitle",
         icon: SettingsIcon,
         match: (pathname) => pathname === "/settings" || pathname.startsWith("/settings/"),
       },
       {
         href: "/extensions",
-        label: "Extensions",
-        description: "Catalog, governance, and instance extension controls.",
+        labelKey: "route.extensions",
+        descriptionKey: "route.extensionsSubtitle",
         icon: ExtensionIcon,
         match: (pathname) => pathname === "/extensions" || pathname.startsWith("/extensions/"),
       },
       {
         href: "/admin",
-        label: "Admin",
-        description: "Platform control and Queen monitor.",
+        labelKey: "route.admin",
+        descriptionKey: "route.adminSubtitle",
         icon: ShieldIcon,
         adminOnly: true,
         match: (pathname) => pathname === "/admin" || pathname.startsWith("/admin/"),
@@ -145,15 +160,21 @@ const NAV_SECTIONS: DashboardNavSection[] = [
   },
 ];
 
-export function getDashboardNavSections(user: CurrentUser | null): DashboardNavSection[] {
+export function getDashboardNavSections(
+  user: CurrentUser | null,
+  language: DashboardLanguageCode = "en",
+): DashboardNavSection[] {
   const isAdmin = user?.role === "admin";
 
   return NAV_SECTIONS.map((section) => ({
     ...section,
+    label: translateDashboardText(language, section.labelKey),
     items: section.items
       .filter((item) => !item.adminOnly || isAdmin)
       .map((item) => ({
         ...item,
+        label: translateDashboardText(language, item.labelKey),
+        description: translateDashboardText(language, item.descriptionKey),
         count: item.href === "/projects" && user ? String(user.projects.length) : item.count,
       })),
   })).filter((section) => section.items.length > 0);
@@ -163,57 +184,60 @@ export function isAuthenticationRoute(pathname: string): boolean {
   return pathname === "/login" || pathname === "/activate" || pathname.startsWith("/activate/");
 }
 
-export function getRouteContext(pathname: string): DashboardRouteContext {
+export function getRouteContext(
+  pathname: string,
+  language: DashboardLanguageCode = "en",
+): DashboardRouteContext {
   if (pathname.startsWith("/projects/") && pathname.includes("/local-chat")) {
     return {
-      label: "Local Chat",
-      subtitle: "Zero-dependency Keeper and Scout collaboration inside the dashboard.",
+      label: translateDashboardText(language, "route.localChat"),
+      subtitle: translateDashboardText(language, "route.localChatSubtitle"),
     };
   }
   if (pathname.startsWith("/projects/")) {
     return {
-      label: "Project Workspace",
-      subtitle: "Project agents, sessions, prompt review, runs, and setup flows.",
+      label: translateDashboardText(language, "route.projectWorkspace"),
+      subtitle: translateDashboardText(language, "route.projectWorkspaceSubtitle"),
     };
   }
   if (pathname.startsWith("/projects")) {
     return {
-      label: "Projects",
-      subtitle: "Create, inspect, and operate project workspaces from one shared console.",
+      label: translateDashboardText(language, "route.projects"),
+      subtitle: translateDashboardText(language, "route.projectsSubtitle"),
     };
   }
   if (pathname.startsWith("/extensions")) {
     return {
-      label: "Extensions",
-      subtitle: "Review catalog sources, installed packages, and capability expansion paths.",
+      label: translateDashboardText(language, "route.extensions"),
+      subtitle: translateDashboardText(language, "route.extensionsSubtitle"),
     };
   }
   if (pathname.startsWith("/usage")) {
     return {
-      label: "Usage",
-      subtitle: "Track token usage and cost-adjacent operational signals.",
+      label: translateDashboardText(language, "route.usage"),
+      subtitle: translateDashboardText(language, "route.usageSubtitle"),
     };
   }
   if (pathname.startsWith("/audit")) {
     return {
-      label: "Audit",
-      subtitle: "Inspect project and platform history with one operational record view.",
+      label: translateDashboardText(language, "route.audit"),
+      subtitle: translateDashboardText(language, "route.auditSubtitle"),
     };
   }
   if (pathname.startsWith("/settings")) {
     return {
-      label: "Settings",
-      subtitle: "Manage account-level preferences and security defaults.",
+      label: translateDashboardText(language, "route.settings"),
+      subtitle: translateDashboardText(language, "route.settingsSubtitle"),
     };
   }
   if (pathname.startsWith("/admin")) {
     return {
-      label: "Admin",
-      subtitle: "Operate platform-level users, admission, and Queen monitor workflows.",
+      label: translateDashboardText(language, "route.admin"),
+      subtitle: translateDashboardText(language, "route.adminSubtitle"),
     };
   }
   return {
-    label: "Dashboard",
-    subtitle: "Authenticated management console for OpenHive platform operations.",
+    label: translateDashboardText(language, "route.dashboard"),
+    subtitle: translateDashboardText(language, "route.dashboardSubtitle"),
   };
 }

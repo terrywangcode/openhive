@@ -8,12 +8,7 @@ import {
   isAuthenticationRoute,
 } from "@/components/navbar";
 import { useAuth } from "@/lib/auth-context";
-import {
-  DASHBOARD_LANGUAGE_CHANGED_EVENT,
-  applyDashboardLanguageToDocument,
-  readDashboardLanguagePreference,
-  resolveDashboardLanguage,
-} from "@/lib/dashboard-language";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { PageCanvas } from "./page-canvas";
 import { PlatformAppbar } from "./platform-appbar";
 import { SidebarNav } from "./sidebar-nav";
@@ -23,6 +18,7 @@ const SIDEBAR_PREFERENCE_KEY = "openhive.dashboard.sidebar.collapsed";
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
   const { user, isLoading, logout } = useAuth();
+  const { language } = useDashboardLanguage();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [hasLoadedPreference, setHasLoadedPreference] = useState(false);
 
@@ -51,29 +47,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }, [hasLoadedPreference, isCollapsed]);
 
-  useEffect(() => {
-    const syncLanguagePreference = () => {
-      try {
-        const preference = readDashboardLanguagePreference(window.localStorage);
-        const resolved = resolveDashboardLanguage(preference, window.navigator.languages);
-        applyDashboardLanguageToDocument(document.documentElement, resolved);
-      } catch {
-        // Ignore browser storage and document access failures so shell rendering stays resilient.
-      }
-    };
-
-    syncLanguagePreference();
-    window.addEventListener("storage", syncLanguagePreference);
-    window.addEventListener(DASHBOARD_LANGUAGE_CHANGED_EVENT, syncLanguagePreference as EventListener);
-
-    return () => {
-      window.removeEventListener("storage", syncLanguagePreference);
-      window.removeEventListener(DASHBOARD_LANGUAGE_CHANGED_EVENT, syncLanguagePreference as EventListener);
-    };
-  }, []);
-
-  const navSections = useMemo(() => getDashboardNavSections(user), [user]);
-  const routeContext = useMemo(() => getRouteContext(pathname), [pathname]);
+  const navSections = useMemo(() => getDashboardNavSections(user, language), [language, user]);
+  const routeContext = useMemo(() => getRouteContext(pathname, language), [language, pathname]);
 
   if (isAuthenticationRoute(pathname)) {
     return <main className="flex-1">{children}</main>;

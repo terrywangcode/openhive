@@ -3,16 +3,17 @@
 import { useMemo, useState } from "react";
 import type { DashboardRouteContext } from "@/components/navbar";
 import type { CurrentUser } from "@/types/api";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { Button } from "./button";
 
-function roleLabel(role: CurrentUser["role"] | undefined): string {
+function roleLabel(role: CurrentUser["role"] | undefined, accountLabel: string, adminLabel: string, pmLabel: string): string {
   if (role === "admin") {
-    return "Admin";
+    return adminLabel;
   }
   if (role === "pm") {
-    return "PM";
+    return pmLabel;
   }
-  return "Account";
+  return accountLabel;
 }
 
 function getInitials(username: string): string {
@@ -44,6 +45,7 @@ export function PlatformAppbar({
   onLogout: () => Promise<void>;
 }) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const { t } = useDashboardLanguage();
   const initials = useMemo(() => (user ? getInitials(user.username) : "OH"), [user]);
 
   async function handleLogout() {
@@ -59,9 +61,9 @@ export function PlatformAppbar({
     <header data-testid="platform-appbar" className="bg-[var(--surface-app)]">
       <div className="flex flex-col gap-3 px-4 pb-3 pt-3 sm:px-5 lg:flex-row lg:items-center lg:justify-between lg:px-6 xl:px-8">
         <div className="flex items-center gap-3 text-[0.9rem] font-semibold">
-          <span className="text-[var(--text-primary)]">Personal</span>
+          <span className="text-[var(--text-primary)]">{t("app.personal")}</span>
           <span className="text-[var(--text-tertiary)]">/</span>
-          <span className="text-[var(--text-secondary)]">OpenHive Platform</span>
+          <span className="text-[var(--text-secondary)]">{t("app.platform")}</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-4 lg:justify-end">
@@ -73,11 +75,11 @@ export function PlatformAppbar({
               <div className="absolute right-0 top-[calc(100%+10px)] w-56 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3 shadow-[var(--dashboard-shadow-raised)]">
                 <p className="truncate text-sm font-semibold text-[var(--text-primary)]">{user.username}</p>
                 <p className="mt-1 text-[0.68rem] uppercase tracking-[0.08em] text-[var(--text-tertiary)]">
-                  {roleLabel(user.role)}
+                  {roleLabel(user.role, t("app.account"), t("app.admin"), t("app.pm"))}
                 </p>
                 <div className="mt-3 rounded-[10px] bg-[var(--surface-panel-muted)] px-3 py-2">
                   <p className="text-[0.68rem] uppercase tracking-[0.08em] text-[var(--text-tertiary)]">
-                    Current section
+                    {t("app.currentSection")}
                   </p>
                   <p className="mt-1 text-sm font-medium text-[var(--text-primary)]">{routeContext.label}</p>
                 </div>
@@ -90,7 +92,7 @@ export function PlatformAppbar({
                   size="sm"
                   className="mt-3 w-full"
                 >
-                  {isLoggingOut ? "Signing out..." : "Sign out"}
+                  {isLoggingOut ? t("app.signingOut") : t("app.signOut")}
                 </Button>
               </div>
             </details>

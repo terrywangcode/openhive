@@ -4,14 +4,16 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, authApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import {
   DASHBOARD_LANGUAGE_OPTIONS,
   dispatchDashboardLanguageChanged,
-  getDashboardLanguageLabel,
-  getDashboardLanguageSourceLabel,
+  getDashboardLanguageLabelForUi,
+  getDashboardLanguageSourceLabelForUi,
   readDashboardLanguagePreference,
   resolveDashboardLanguage,
   type DashboardLanguagePreference,
+  type DashboardLanguageCode,
   writeDashboardLanguagePreference,
 } from "@/lib/dashboard-language";
 import { Button } from "@/components/ui/button";
@@ -22,6 +24,7 @@ import { TextField } from "@/components/ui/text-field";
 
 export default function SettingsPage() {
   const { user, isLoading } = useAuth();
+  const { language, t } = useDashboardLanguage();
   const router = useRouter();
 
   const [currentPassword, setCurrentPassword] = useState("");
@@ -61,7 +64,7 @@ export default function SettingsPage() {
   if (isLoading || !languageReady) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--text-secondary)]">Loading settings...</div>
+        <div className="text-[var(--text-secondary)]">{t("settings.loading")}</div>
       </div>
     );
   }
@@ -76,11 +79,11 @@ export default function SettingsPage() {
     setPasswordSuccess(false);
 
     if (newPassword !== confirmPassword) {
-      setPasswordError("New passwords do not match.");
+      setPasswordError(language === "zh-CN" ? "两次输入的新密码不一致。" : "New passwords do not match.");
       return;
     }
     if (newPassword.length < 8) {
-      setPasswordError("New password must be at least 8 characters.");
+      setPasswordError(language === "zh-CN" ? "新密码至少需要 8 个字符。" : "New password must be at least 8 characters.");
       return;
     }
 
@@ -96,9 +99,9 @@ export default function SettingsPage() {
       setConfirmPassword("");
     } catch (error) {
       if (error instanceof ApiError && error.status === 400) {
-        setPasswordError("Current password is incorrect.");
+        setPasswordError(language === "zh-CN" ? "当前密码不正确。" : "Current password is incorrect.");
       } else {
-        setPasswordError("Failed to change password. Please try again.");
+        setPasswordError(language === "zh-CN" ? "修改密码失败，请重试。" : "Failed to change password. Please try again.");
       }
     } finally {
       setSubmittingPassword(false);
@@ -106,49 +109,55 @@ export default function SettingsPage() {
   }
 
   function handleLanguageSave() {
+    const savedUiLanguage = languagePreference === "system" ? resolvedLanguage.effective : languagePreference;
+
     try {
       writeDashboardLanguagePreference(window.localStorage, languagePreference);
       dispatchDashboardLanguageChanged(window);
       setLanguageNotice(
         languagePreference === "system"
-          ? "Dashboard language now follows your browser default."
-          : `${getDashboardLanguageLabel(languagePreference)} is now saved for this dashboard.`,
+          ? getLanguageSystemNotice(savedUiLanguage)
+          : getLanguageSavedNotice(savedUiLanguage, languagePreference),
       );
     } catch {
-      setLanguageNotice("Failed to save the language preference in this browser.");
+      setLanguageNotice(
+        savedUiLanguage === "zh-CN"
+          ? "无法在当前浏览器中保存语言偏好。"
+          : "Failed to save the language preference in this browser.",
+      );
     }
   }
 
   return (
     <div data-testid="settings-page-container" className="space-y-6">
       <PageHeader
-        kicker="Settings"
-        title="Settings"
-        subtitle="Account-level security settings for the currently signed-in dashboard user."
+        kicker={t("settings.kicker")}
+        title={t("settings.title")}
+        subtitle={t("settings.subtitle")}
       />
 
       <div className="grid gap-6 xl:grid-cols-[1.08fr_0.72fr]">
         <Surface className="space-y-5">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-              Account
-            </p>
-            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">
-              Signed in as {user.username} ({user.role})
-            </h2>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Password changes are account-level only in the current dashboard.
-            </p>
-          </div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              {t("settings.account")}
+              </p>
+              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">
+              {formatSignedInHeadline(language, user.username, user.role)}
+              </h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              {t("settings.accountDescription")}
+              </p>
+            </div>
 
           {passwordSuccess ? (
-            <Notice tone="success">Password changed successfully.</Notice>
+            <Notice tone="success">{t("settings.passwordChanged")}</Notice>
           ) : null}
           {passwordError ? <Notice tone="danger">{passwordError}</Notice> : null}
 
           <form onSubmit={handlePasswordSubmit} className="space-y-4">
             <TextField
-              label="Current password"
+              label={t("settings.currentPassword")}
               type="password"
               value={currentPassword}
               onChange={(event) => setCurrentPassword(event.target.value)}
@@ -156,16 +165,16 @@ export default function SettingsPage() {
               required
             />
             <TextField
-              label="New password"
+              label={t("settings.newPassword")}
               type="password"
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
               autoComplete="new-password"
-              helperText="Use at least 8 characters."
+              helperText={t("settings.newPasswordHelper")}
               required
             />
             <TextField
-              label="Confirm new password"
+              label={t("settings.confirmPassword")}
               type="password"
               value={confirmPassword}
               onChange={(event) => setConfirmPassword(event.target.value)}
@@ -174,10 +183,10 @@ export default function SettingsPage() {
             />
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <p className="text-xs text-[var(--text-tertiary)]">
-                This updates the password for your dashboard sign-in only.
+                {t("settings.passwordFootnote")}
               </p>
               <Button type="submit" disabled={submittingPassword}>
-                {submittingPassword ? "Changing password..." : "Change password"}
+                {submittingPassword ? t("settings.changingPassword") : t("settings.changePassword")}
               </Button>
             </div>
           </form>
@@ -187,38 +196,43 @@ export default function SettingsPage() {
           <Surface className="space-y-5">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                Preferences
+                {t("settings.preferences")}
               </p>
-              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Language</h2>
+              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("settings.languageTitle")}</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Choose the dashboard language for this browser.
+                {t("settings.languageDescription")}
               </p>
             </div>
 
             {languageNotice ? <Notice tone="success">{languageNotice}</Notice> : null}
 
             <SelectField
-              label="Display language"
+              label={t("settings.displayLanguage")}
               value={languagePreference}
               onChange={(event) => {
                 setLanguagePreference(event.target.value as DashboardLanguagePreference);
                 setLanguageNotice(null);
               }}
-              options={DASHBOARD_LANGUAGE_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+              options={DASHBOARD_LANGUAGE_OPTIONS.map((option) => ({
+                value: option.value,
+                label: getDashboardLanguageLabelForUi(option.value, language),
+              }))}
             />
 
             <p className="text-sm leading-6 text-[var(--text-secondary)]">
-              On first visit we default to your browser language. After you choose one, we keep
-              that preference here.
+              {language === "zh-CN"
+                ? "首次访问时默认跟随浏览器语言。只要你做出明确选择，我们就会在这里持续保存。"
+                : "On first visit we default to your browser language. After you choose one, we keep that preference here."}
             </p>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-[var(--text-tertiary)]">
-                Effective language: {getDashboardLanguageLabel(resolvedLanguage.effective)} · Preference source:{" "}
-                {getDashboardLanguageSourceLabel(resolvedLanguage.source)}
+                {t("settings.effectiveLanguage")}:{" "}
+                {getDashboardLanguageLabelForUi(resolvedLanguage.effective, language)} · {t("settings.preferenceSource")}:{" "}
+                {getDashboardLanguageSourceLabelForUi(resolvedLanguage.source, language)}
               </p>
               <Button type="button" variant="secondary" onClick={handleLanguageSave}>
-                Save language preference
+                {t("settings.saveLanguagePreference")}
               </Button>
             </div>
           </Surface>
@@ -226,20 +240,20 @@ export default function SettingsPage() {
           <Surface className="space-y-4">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                Notes
+                {t("settings.notes")}
               </p>
-              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Current scope</h2>
+              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("settings.scopeTitle")}</h2>
             </div>
             <div className="space-y-3">
               <ScopeNoteItem
-                badge="Account"
-                title="No workspace-wide controls here"
-                description="Organization defaults and project controls live elsewhere in the real dashboard."
+                badge={t("settings.accountScopeBadge")}
+                title={t("settings.accountScopeTitle")}
+                description={t("settings.accountScopeDescription")}
               />
               <ScopeNoteItem
-                badge="Auth"
-                title="Cookie-based session"
-                description="Account settings stay focused on user security, not platform configuration."
+                badge={t("settings.authScopeBadge")}
+                title={t("settings.authScopeTitle")}
+                description={t("settings.authScopeDescription")}
               />
             </div>
           </Surface>
@@ -247,6 +261,33 @@ export default function SettingsPage() {
       </div>
     </div>
   );
+}
+
+function formatSignedInHeadline(language: DashboardLanguageCode, username: string, role: string) {
+  if (language === "zh-CN") {
+    return `当前登录：${username}（${role}）`;
+  }
+
+  return `Signed in as ${username} (${role})`;
+}
+
+function getLanguageSavedNotice(
+  language: DashboardLanguageCode,
+  preference: Exclude<DashboardLanguagePreference, "system">,
+) {
+  if (language === "zh-CN") {
+    return `已将 ${getDashboardLanguageLabelForUi(preference, language)} 保存为当前控制台语言。`;
+  }
+
+  return `${getDashboardLanguageLabelForUi(preference, language)} is now saved for this dashboard.`;
+}
+
+function getLanguageSystemNotice(language: DashboardLanguageCode) {
+  if (language === "zh-CN") {
+    return "控制台语言现在会跟随浏览器默认语言。";
+  }
+
+  return "Dashboard language now follows your browser default.";
 }
 
 function Notice({ children, tone }: { children: string; tone: "success" | "danger" }) {

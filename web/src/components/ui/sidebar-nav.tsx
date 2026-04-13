@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { DashboardNavItem, DashboardNavSection } from "@/components/navbar";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import type { CurrentUser } from "@/types/api";
 
 function flattenSections(sections: DashboardNavSection[]): DashboardNavItem[] {
@@ -101,6 +102,7 @@ export function SidebarNav({
   onToggleCollapsed: () => void;
 }) {
   void user;
+  const { t } = useDashboardLanguage();
 
   const mobileItems = flattenSections(sections);
   const showDesktopLabels = !isCollapsed;
@@ -122,7 +124,7 @@ export function SidebarNav({
             </div>
           </Link>
           <div className="text-right">
-            <p className="text-xs font-medium text-[var(--text-primary)]">OpenHive Platform</p>
+            <p className="text-xs font-medium text-[var(--text-primary)]">{t("app.platform")}</p>
             <p className="text-[0.74rem] text-[var(--text-secondary)]">{routeLabel}</p>
           </div>
         </div>
@@ -171,7 +173,7 @@ export function SidebarNav({
           <button
             type="button"
             onClick={onToggleCollapsed}
-            aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={isCollapsed ? t("app.sidebarExpand") : t("app.sidebarCollapse")}
             className={[
               "grid h-[34px] w-[34px] shrink-0 cursor-pointer place-items-center rounded-[10px] bg-transparent text-[var(--text-secondary)] transition hover:bg-[#ebede8] hover:text-[var(--text-primary)]",
               showDesktopLabels ? "hidden xl:grid" : "xl:grid",

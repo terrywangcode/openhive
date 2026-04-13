@@ -15,6 +15,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Surface } from "@/components/ui/surface";
 import { TablePagination } from "@/components/ui/table-pagination";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import type { PlatformHealth, ProjectSummary } from "@/types/api";
 
@@ -43,6 +44,7 @@ type KeeperFilter = "all" | "active" | "needs_setup";
 export default function ProjectsPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { language, t } = useDashboardLanguage();
   const e2eMocks = useE2eMocks();
   const [showModal, setShowModal] = useState(false);
   const [query, setQuery] = useState("");
@@ -116,7 +118,7 @@ export default function ProjectsPage() {
     (project) => (project.pending_feedback_count ?? 0) > 0 || (project.today_negative_count ?? 0) > 0,
   ).length;
   const templateOptions = [
-    { value: "", label: "Custom - start from scratch" },
+    { value: "", label: t("projects.templateCustom") },
     ...templates.map((template) => ({
       value: template.key,
       label: `${template.name}${template.description ? ` - ${template.description}` : ""}`,
@@ -153,7 +155,9 @@ export default function ProjectsPage() {
     },
     onError: (err) => {
       setFormError(
-        err instanceof ApiError ? err.message : "Failed to create project. Please try again.",
+        err instanceof ApiError ? err.message : (
+          language === "zh-CN" ? "创建项目失败，请重试。" : "Failed to create project. Please try again."
+        ),
       );
     },
   });
@@ -161,7 +165,7 @@ export default function ProjectsPage() {
   const handleCreateProject = (event?: React.FormEvent) => {
     event?.preventDefault();
     if (!projectName.trim()) {
-      setFormError("Project name is required.");
+      setFormError(language === "zh-CN" ? "项目名称为必填项。" : "Project name is required.");
       return;
     }
     setFormError("");
@@ -171,7 +175,9 @@ export default function ProjectsPage() {
   if (isPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--text-secondary)]">Loading projects...</div>
+        <div className="text-[var(--text-secondary)]">
+          {language === "zh-CN" ? "正在加载项目..." : "Loading projects..."}
+        </div>
       </div>
     );
   }
@@ -179,7 +185,9 @@ export default function ProjectsPage() {
   if (error) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--danger-primary)]">Failed to load projects. Please try again.</div>
+        <div className="text-[var(--danger-primary)]">
+          {language === "zh-CN" ? "加载项目失败，请重试。" : "Failed to load projects. Please try again."}
+        </div>
       </div>
     );
   }
@@ -187,9 +195,9 @@ export default function ProjectsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="Projects"
-        title="Projects"
-        subtitle="Create projects, monitor setup status, and open project modules."
+        kicker={t("projects.kicker")}
+        title={t("projects.title")}
+        subtitle={t("projects.subtitle")}
         actions={(
           <>
             <Button
@@ -199,7 +207,7 @@ export default function ProjectsPage() {
               style={PROJECT_COMPACT_BUTTON_STYLE}
               onClick={() => setShowModal(true)}
             >
-              Templates
+              {t("projects.templates")}
             </Button>
             <Button
               size="sm"
@@ -207,7 +215,7 @@ export default function ProjectsPage() {
               style={PROJECT_COMPACT_BUTTON_STYLE}
               onClick={() => setShowModal(true)}
             >
-              New project
+              {t("projects.newProject")}
             </Button>
           </>
         )}
@@ -223,18 +231,18 @@ export default function ProjectsPage() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                  Projects
+                  {t("projects.sectionKicker")}
                 </p>
                 <h2 className="mt-1 text-[1.05rem] font-semibold tracking-[-0.03em] text-[var(--text-primary)]">
-                  All projects
+                  {t("projects.sectionTitle")}
                 </h2>
                 <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
-                  Review setup status, compare activity, and open project modules from one operations list.
+                  {t("projects.sectionDescription")}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex h-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[11px] text-[0.84rem] font-medium leading-[1.2] text-[var(--text-primary)] shadow-[var(--dashboard-shadow-soft)]">
-                  {filteredProjects.length} project{filteredProjects.length === 1 ? "" : "s"}
+                  {formatProjectCountLabel(language, filteredProjects.length)}
                 </span>
                 <Button
                   size="sm"
@@ -242,27 +250,27 @@ export default function ProjectsPage() {
                   style={PROJECT_COMPACT_BUTTON_STYLE}
                   onClick={() => setShowModal(true)}
                 >
-                  New project
+                  {t("projects.newProject")}
                 </Button>
               </div>
             </div>
 
             <div className="grid gap-3 md:grid-cols-3">
-              <ProjectsMiniKpi label="Ready for pairing" value={String(readyForPairingCount)} />
-              <ProjectsMiniKpi label="Active agents" value={String(activeAgentCount)} />
-              <ProjectsMiniKpi label="Negative today" value={String(totalNegatives)} />
+              <ProjectsMiniKpi label={t("projects.readyForPairing")} value={String(readyForPairingCount)} />
+              <ProjectsMiniKpi label={t("projects.activeAgents")} value={String(activeAgentCount)} />
+              <ProjectsMiniKpi label={t("projects.negativeToday")} value={String(totalNegatives)} />
             </div>
 
             <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex flex-1 flex-wrap gap-2">
                 <SearchField
-                  label="Search projects"
+                  label={t("projects.searchProjects")}
                   value={query}
                   onChange={(event) => {
                     setQuery(event.target.value);
                     setPage(1);
                   }}
-                  placeholder="Search project name or project ID"
+                  placeholder={t("projects.searchPlaceholder")}
                   controlSize="sm"
                   hideLabel
                   containerClassName="min-w-[14rem] flex-1"
@@ -275,10 +283,10 @@ export default function ProjectsPage() {
                     setPage(1);
                   }}
                   options={[
-                    { value: "all", label: "Status: all" },
-                    { value: "active", label: "Status: active" },
-                    { value: "paused", label: "Status: paused" },
-                    { value: "archived", label: "Status: archived" },
+                    { value: "all", label: t("projects.filterStatusAll") },
+                    { value: "active", label: t("projects.filterStatusActive") },
+                    { value: "paused", label: t("projects.filterStatusPaused") },
+                    { value: "archived", label: t("projects.filterStatusArchived") },
                   ]}
                   controlSize="sm"
                   hideLabel
@@ -293,9 +301,9 @@ export default function ProjectsPage() {
                     setPage(1);
                   }}
                   options={[
-                    { value: "all", label: "Keeper: all" },
-                    { value: "active", label: "Keeper: active" },
-                    { value: "needs_setup", label: "Keeper: needs setup" },
+                    { value: "all", label: t("projects.filterKeeperAll") },
+                    { value: "active", label: t("projects.filterKeeperActive") },
+                    { value: "needs_setup", label: t("projects.filterKeeperNeedsSetup") },
                   ]}
                   controlSize="sm"
                   hideLabel
@@ -303,13 +311,13 @@ export default function ProjectsPage() {
                 >
                 </SelectField>
               </div>
-              <p className="text-sm text-[var(--text-tertiary)]">Sorted by recent activity</p>
+              <p className="text-sm text-[var(--text-tertiary)]">{t("projects.sortedByRecentActivity")}</p>
             </div>
 
             {filteredProjects.length === 0 ? (
               <EmptyState
-                title="No matching projects"
-                description="No projects match the current search or filter state. Clear the filters to get back to the full operations list."
+                title={t("projects.noMatchingTitle")}
+                description={t("projects.noMatchingDescription")}
                 actions={(
                   <Button
                     variant="secondary"
@@ -320,7 +328,7 @@ export default function ProjectsPage() {
                       setPage(1);
                     }}
                   >
-                    Reset filters
+                    {t("projects.resetFilters")}
                   </Button>
                 )}
               />
@@ -331,7 +339,7 @@ export default function ProjectsPage() {
                   page={page}
                   pageSize={PAGE_SIZE}
                   total={filteredProjects.length}
-                  itemLabel="projects"
+                  itemLabel={language === "zh-CN" ? "个项目" : "projects"}
                   onPageChange={setPage}
                 />
               </>
@@ -373,34 +381,40 @@ export default function ProjectsPage() {
 }
 
 function ProjectsEmptyState({ onCreateProject }: { onCreateProject: () => void }) {
+  const { t } = useDashboardLanguage();
+
   return (
     <div className="space-y-6">
       <EmptyState
-        title="Create your first project"
-        description="Create a project to configure channels, review activity, and open project modules."
-        actions={<Button onClick={onCreateProject} className={`${PROJECT_DEFAULT_BUTTON_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}>New project</Button>}
+        title={t("projects.emptyTitle")}
+        description={t("projects.emptyDescription")}
+        actions={(
+          <Button onClick={onCreateProject} className={`${PROJECT_DEFAULT_BUTTON_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}>
+            {t("projects.newProject")}
+          </Button>
+        )}
       />
 
       <div className="grid gap-4 md:grid-cols-3">
         <OnboardingStep
           step="1"
-          title="Name the project"
-          description="Set the project name and confirm the initial project details."
+          title={t("projects.onboardingOneTitle")}
+          description={t("projects.onboardingOneDescription")}
         />
         <OnboardingStep
           step="2"
-          title="Open Local Chat"
-          description="Start a Keeper conversation and open a Scout room for initial validation."
+          title={t("projects.onboardingTwoTitle")}
+          description={t("projects.onboardingTwoDescription")}
         />
         <OnboardingStep
           step="3"
-          title="Configure Feishu when needed"
-          description="Add external messaging channels when the project is ready for broader use."
+          title={t("projects.onboardingThreeTitle")}
+          description={t("projects.onboardingThreeDescription")}
         />
       </div>
 
       <p className="text-center text-xs text-[var(--text-tertiary)]">
-        After creation, the project opens directly in its setup view.
+        {t("projects.afterCreationFootnote")}
       </p>
     </div>
   );
@@ -435,6 +449,7 @@ function PlatformStatusWidget({
   health: PlatformHealth;
   projectCount: number;
 }) {
+  const { language, t } = useDashboardLanguage();
   const isOk = health.status === "ok";
 
   return (
@@ -442,16 +457,16 @@ function PlatformStatusWidget({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-            Platform status
+            {t("projects.platformStatus")}
           </p>
           <h2 className="mt-1 text-base font-semibold text-[var(--text-primary)]">
-            {isOk ? "Healthy platform" : "Platform requires review"}
+            {isOk ? t("projects.healthyPlatform") : t("projects.platformRequiresReview")}
           </h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            DB {health.db}, Keeper and Scout runtimes online, and {projectCount} project{projectCount === 1 ? "" : "s"} available.
+            {formatPlatformStatusDescription(language, health.db, projectCount)}
           </p>
         </div>
-        <StatusBadge label={isOk ? "Healthy" : "Needs review"} tone={isOk ? "success" : "warning"} />
+        <StatusBadge label={isOk ? t("projects.healthy") : t("projects.needsReview")} tone={isOk ? "success" : "warning"} />
       </div>
     </Surface>
   );
@@ -470,6 +485,7 @@ function ProjectsHealthPanel({
   activeAgentCount: number;
   attentionCount: number;
 }) {
+  const { language, t } = useDashboardLanguage();
   const isOk = health.status === "ok";
 
   return (
@@ -477,56 +493,58 @@ function ProjectsHealthPanel({
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-            Platform status
+            {t("projects.platformStatus")}
           </p>
-          <h3 className="mt-1 text-[1rem] font-semibold text-[var(--text-primary)]">Current health</h3>
+          <h3 className="mt-1 text-[1rem] font-semibold text-[var(--text-primary)]">{t("projects.currentHealth")}</h3>
         </div>
-        <StatusBadge label={isOk ? "Healthy" : "Needs review"} tone={isOk ? "success" : "warning"} />
+        <StatusBadge label={isOk ? t("projects.healthy") : t("projects.needsReview")} tone={isOk ? "success" : "warning"} />
       </div>
 
       <div className="grid grid-cols-3 gap-3">
         <ProjectsMiniKpi label="DB" value={health.db} compact />
-        <ProjectsMiniKpi label="Active agents" value={String(activeAgentCount)} compact />
-        <ProjectsMiniKpi label="Projects" value={String(projectCount)} compact />
+        <ProjectsMiniKpi label={t("projects.activeAgents")} value={String(activeAgentCount)} compact />
+        <ProjectsMiniKpi label={t("route.projects")} value={String(projectCount)} compact />
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
-        <span>{activeProjectCount} active</span>
+        <span>{formatActiveProjectSummary(language, activeProjectCount)}</span>
         <span className="text-[var(--border-strong)]">/</span>
-        <span>{attentionCount} need attention</span>
+        <span>{formatAttentionSummary(language, attentionCount)}</span>
       </div>
     </Surface>
   );
 }
 
 function ProjectsNextStepsPanel() {
+  const { t } = useDashboardLanguage();
+
   return (
     <Surface padding="compact" className="space-y-4">
       <div>
         <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-          Setup checklist
+          {t("projects.setupChecklist")}
         </p>
-        <h3 className="mt-1 text-[1rem] font-semibold text-[var(--text-primary)]">After project creation</h3>
+        <h3 className="mt-1 text-[1rem] font-semibold text-[var(--text-primary)]">{t("projects.afterProjectCreation")}</h3>
         <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
-          Use this checklist to move a new project from creation to active operations.
+          {t("projects.setupChecklistDescription")}
         </p>
       </div>
 
       <div className="space-y-3">
         <ProjectStepCard
           step="1"
-          title="Confirm project basics"
-          description="Set the project name, verify ownership, and check the initial project state."
+          title={t("projects.stepOneTitle")}
+          description={t("projects.stepOneDescription")}
         />
         <ProjectStepCard
           step="2"
-          title="Configure channels"
-          description="Open project settings, add Feishu channels if needed, and designate one Keeper channel."
+          title={t("projects.stepTwoTitle")}
+          description={t("projects.stepTwoDescription")}
         />
         <ProjectStepCard
           step="3"
-          title="Pair Keeper"
-          description="Generate the project-specific pairing command and complete the Keeper connection."
+          title={t("projects.stepThreeTitle")}
+          description={t("projects.stepThreeDescription")}
         />
       </div>
     </Surface>
@@ -601,11 +619,13 @@ function NewProjectModal({
   isPending: boolean;
   onSubmit: (event?: React.FormEvent) => void;
 }) {
+  const { t } = useDashboardLanguage();
+
   return (
     <Modal
       open={open}
-      title="New Project"
-      description="Create a project for settings, sessions, runs, and ongoing operations."
+      title={t("projects.modalTitle")}
+      description={t("projects.modalDescription")}
       onClose={onClose}
       footer={(
         <>
@@ -615,7 +635,7 @@ function NewProjectModal({
             disabled={isPending}
             className={`${PROJECT_DEFAULT_BUTTON_TEXT_CLASS} ${PROJECT_GHOST_HOVER_CLASS}`}
           >
-            Cancel
+            {t("projects.cancel")}
           </Button>
           <Button
             type="submit"
@@ -623,7 +643,7 @@ function NewProjectModal({
             disabled={isPending || !projectName.trim()}
             className={`${PROJECT_DEFAULT_BUTTON_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}
           >
-            {isPending ? "Creating..." : "Create Project"}
+            {isPending ? t("projects.creating") : t("projects.createProject")}
           </Button>
         </>
       )}
@@ -671,6 +691,7 @@ function ProjectCreateFields({
   compact?: boolean;
   autoFocus?: boolean;
 }) {
+  const { t } = useDashboardLanguage();
   const fieldClassName = compact
     ? "w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
     : "w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none";
@@ -679,7 +700,7 @@ function ProjectCreateFields({
     <>
       <label className="block">
         <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
-          Template
+          {t("projects.template")}
         </span>
         <select
           value={templateName ?? ""}
@@ -696,13 +717,13 @@ function ProjectCreateFields({
 
       <label className="block">
         <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
-          Project name
+          {t("projects.projectName")}
         </span>
         <input
           type="text"
           value={projectName}
           onChange={(event) => setProjectName(event.target.value)}
-          placeholder="Release Sentinel"
+          placeholder={t("projects.projectNamePlaceholder")}
           autoFocus={autoFocus}
           className={fieldClassName}
         />
@@ -710,13 +731,13 @@ function ProjectCreateFields({
 
       <label className="block">
         <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
-          Keywords
+          {t("projects.keywords")}
         </span>
         <input
           type="text"
           value={keywordsRaw}
           onChange={(event) => setKeywordsRaw(event.target.value)}
-          placeholder="launch issue, regression, escalation"
+          placeholder={t("projects.keywordsPlaceholder")}
           className={fieldClassName}
         />
       </label>
@@ -738,4 +759,36 @@ function countEstimatedActiveAgents(project: ProjectSummary) {
   }
 
   return count;
+}
+
+function formatProjectCountLabel(language: "en" | "zh-CN", count: number) {
+  if (language === "zh-CN") {
+    return `${count} 个项目`;
+  }
+
+  return `${count} project${count === 1 ? "" : "s"}`;
+}
+
+function formatPlatformStatusDescription(language: "en" | "zh-CN", db: string, projectCount: number) {
+  if (language === "zh-CN") {
+    return `数据库 ${db}，Keeper 与 Scout 运行时在线，当前可用 ${projectCount} 个项目。`;
+  }
+
+  return `DB ${db}, Keeper and Scout runtimes online, and ${projectCount} project${projectCount === 1 ? "" : "s"} available.`;
+}
+
+function formatActiveProjectSummary(language: "en" | "zh-CN", count: number) {
+  if (language === "zh-CN") {
+    return `${count} 个活跃项目`;
+  }
+
+  return `${count} active`;
+}
+
+function formatAttentionSummary(language: "en" | "zh-CN", count: number) {
+  if (language === "zh-CN") {
+    return `${count} 个需要关注`;
+  }
+
+  return `${count} need attention`;
 }

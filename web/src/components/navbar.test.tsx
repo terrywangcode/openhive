@@ -26,7 +26,7 @@ describe("dashboard navigation helpers", () => {
 
     expect(sectionLabels).toEqual(["Operate", "Manage"]);
     expect(labels).not.toContain("Admin");
-    expect(labels).not.toContain("Extensions");
+    expect(labels).toContain("Extensions");
   });
 
   it("shows the admin navigation item for admins", () => {
@@ -54,6 +54,17 @@ describe("dashboard navigation helpers", () => {
     expect(getRouteContext("/projects/proj-001/runs/run-001")).toEqual({
       label: "Project Workspace",
       subtitle: "Project agents, sessions, prompt review, runs, and setup flows.",
+    });
+  });
+
+  it("translates shared navigation and route context labels when the dashboard language changes", () => {
+    const sections = getDashboardNavSections(pmUser, "zh-CN");
+
+    expect(sections.map((section) => section.label)).toEqual(["运营", "管理"]);
+    expect(sections[0]?.items.map((item) => item.label)).toContain("项目");
+    expect(getRouteContext("/settings", "zh-CN")).toEqual({
+      label: "设置",
+      subtitle: "管理账户级偏好与安全默认值。",
     });
   });
 });

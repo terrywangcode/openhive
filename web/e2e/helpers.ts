@@ -117,12 +117,13 @@ export async function mockApi(
     ...overrides,
     mockChannels: overrides?.mockChannels ?? mockChannels,
   };
+  const serializedMockPayload = JSON.stringify(mockPayload);
 
   await page.context().addInitScript(
-    (payload: E2eMocks) => {
-      window.__OPENHIVE_E2E_MOCKS__ = payload;
+    (payload: string) => {
+      window.__OPENHIVE_E2E_MOCKS__ = JSON.parse(payload) as E2eMocks;
     },
-    mockPayload,
+    serializedMockPayload,
   );
 
   await page.route("**/api/**", async (route) => {

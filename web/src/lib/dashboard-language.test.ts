@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   applyDashboardLanguageToDocument,
+  getDashboardLanguageLabelForUi,
+  getDashboardLanguageSourceLabelForUi,
   readDashboardLanguagePreference,
   resolveDashboardLanguage,
+  translateDashboardText,
   writeDashboardLanguagePreference,
 } from "@/lib/dashboard-language";
 
@@ -55,5 +58,15 @@ describe("dashboard language helpers", () => {
     expect(root.lang).toBe("zh-CN");
     expect(root.dataset.dashboardLanguage).toBe("zh-CN");
     expect(root.dataset.dashboardLanguageSource).toBe("browser");
+  });
+
+  it("returns translated option and source labels for the current UI language", () => {
+    expect(getDashboardLanguageLabelForUi("system", "zh-CN")).toBe("跟随浏览器默认语言");
+    expect(getDashboardLanguageSourceLabelForUi("browser", "zh-CN")).toBe("浏览器默认值");
+  });
+
+  it("looks up translated dashboard copy by key", () => {
+    expect(translateDashboardText("zh-CN", "route.projects")).toBe("项目");
+    expect(translateDashboardText("en", "settings.languageTitle")).toBe("Language");
   });
 });

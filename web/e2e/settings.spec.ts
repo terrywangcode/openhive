@@ -17,25 +17,34 @@ test.describe("Settings page", () => {
     await expect(page.getByText("Loading settings...")).not.toBeVisible({ timeout: 15000 });
 
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "Account security" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "Dashboard language" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "Localization policy" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Language preference lives here in Settings/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: /Signed in as/i })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Language" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Current scope" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/On first visit we default to your browser language/i)).toBeVisible({ timeout: 10000 });
   });
 
   test("persists an explicit dashboard language selection", async ({ page }) => {
     await page.goto("/settings");
     await expect(page.getByText("Loading settings...")).not.toBeVisible({ timeout: 15000 });
 
-    await page.getByLabel("Dashboard language").selectOption("zh-CN");
+    await page.getByLabel("Display language").selectOption("zh-CN");
     await page.getByRole("button", { name: "Save language preference" }).click();
 
-    await expect(page.getByText(/Simplified Chinese is now saved/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/已将 简体中文 保存为当前控制台语言/i)).toBeVisible({ timeout: 10000 });
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+    await expect(page.getByText("个人")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "设置" })).toBeVisible({ timeout: 10000 });
+
+    await page.goto("/projects");
+    await expect(page.getByRole("heading", { name: "项目" }).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("link", { name: "项目" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("button", { name: "新建项目" }).first()).toBeVisible({ timeout: 10000 });
 
     await page.reload();
-    await expect(page.getByText("Loading settings...")).not.toBeVisible({ timeout: 15000 });
-    await expect(page.getByLabel("Dashboard language")).toHaveValue("zh-CN");
+    await expect(page.getByText("正在加载项目...")).not.toBeVisible({ timeout: 15000 });
+    await page.goto("/settings");
+    await expect(page.getByText("正在加载设置...")).not.toBeVisible({ timeout: 15000 });
+    await expect(page.getByLabel("显示语言")).toHaveValue("zh-CN");
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
   });
 });
