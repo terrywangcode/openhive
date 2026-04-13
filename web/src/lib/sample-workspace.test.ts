@@ -79,6 +79,14 @@ describe("sample workspace loader", () => {
     expect(reloaded?.review.status).toBe("pending");
     expect(loadSampleWorkspace("proj-001")).toBeNull();
   });
+
+  it("can resolve the sample fixture through the catalog-driven language path", () => {
+    const localized = loadSampleWorkspace(SAMPLE_PROJECT_ID, "zh-CN");
+
+    expect(localized?.project.project_name).toBe("客户信号监控");
+    expect(localized?.review.title).toBe("收紧安全投诉的升级阈值");
+    expect(localized?.narrative.headline).toBe("通过一个项目看懂 OpenHive 如何运行与治理");
+  });
 });
 
 describe("sample review decisions", () => {
@@ -114,5 +122,16 @@ describe("sample review decisions", () => {
     expect(reset.review.status).toBe("pending");
     expect(reset.auditEntries[0]?.change_id).toBe("change-sample-threshold-update");
     expect(reset.project.recent_changes[0]?.change_id).toBe("change-sample-threshold-update");
+  });
+
+  it("uses localized review copy when a decision is applied in another dashboard language", () => {
+    const localized = loadSampleWorkspace(SAMPLE_PROJECT_ID, "zh-CN");
+    expect(localized).not.toBeNull();
+
+    const approved = applySampleReviewDecision(localized!, "approved", "zh-CN");
+
+    expect(approved.review.successNotice).toBe("已批准。示例现在展示了一个受治理的项目发布路径。");
+    expect(approved.auditEntries[0]?.description).toBe("预览操作员已批准安全升级阈值调整。");
+    expect(approved.narrative.recentActivity[0]?.title).toBe("评审已批准");
   });
 });

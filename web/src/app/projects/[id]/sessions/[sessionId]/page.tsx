@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConversationTranscript } from "@/components/conversation-transcript";
 import { RunDetailPanel } from "@/components/run-detail";
@@ -10,6 +10,9 @@ import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Surface } from "@/components/ui/surface";
 import { projectsApi } from "@/lib/api";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { getSampleRunDetailById, getSampleSessionById } from "@/lib/sample-workspace";
+import { loadSampleWorkspace } from "@/lib/sample-workspace-loader";
 
 export default function SessionDetailPage() {
   const params = useParams();
@@ -17,33 +20,41 @@ export default function SessionDetailPage() {
   const queryClient = useQueryClient();
   const projectId = params.id as string;
   const sessionId = params.sessionId as string;
+  const { language } = useDashboardLanguage();
+  const sampleWorkspace = loadSampleWorkspace(projectId, language);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
 
   const { data: session, isPending, error } = useQuery({
     queryKey: ["project-session", projectId, sessionId],
     queryFn: () => projectsApi.getSession(projectId, sessionId),
+    enabled: !sampleWorkspace,
   });
 
-  const runIds = useMemo(() => {
-    if (!session) return [];
-    return Array.from(
+  const effectiveSession = sampleWorkspace ? getSampleSessionById(sessionId, sampleWorkspace) : session;
+
+  const runIds = effectiveSession
+    ? Array.from(
       new Set(
-        session.messages
+        effectiveSession.messages
           .map((message) => message.run_id)
           .filter((runId): runId is string => Boolean(runId)),
       ),
-    );
-  }, [session]);
+    )
+    : [];
 
   const effectiveRunId = selectedRunId ?? runIds[0] ?? null;
-  const isWebDirectSession = session?.source === "web_direct";
+  const isWebDirectSession = effectiveSession?.source === "web_direct";
 
   const { data: run } = useQuery({
     queryKey: ["project-run", projectId, effectiveRunId],
     queryFn: () => projectsApi.getRun(projectId, effectiveRunId as string),
-    enabled: Boolean(effectiveRunId),
+    enabled: Boolean(effectiveRunId) && !sampleWorkspace,
   });
+
+  const effectiveRun = sampleWorkspace && effectiveRunId
+    ? getSampleRunDetailById(effectiveRunId, sampleWorkspace)
+    : run;
 
   const sendMessage = useMutation({
     mutationFn: async (contentText: string) => {
@@ -69,7 +80,7 @@ export default function SessionDetailPage() {
     },
   });
 
-  if (isPending) {
+  if (!sampleWorkspace && isPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--text-secondary)]">Loading session...</div>
@@ -77,7 +88,7 @@ export default function SessionDetailPage() {
     );
   }
 
-  if (error || !session) {
+  if (error || !effectiveSession) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--danger-primary)]">Failed to load session.</div>
@@ -95,19 +106,20 @@ export default function SessionDetailPage() {
         <PageHeader
           kicker="Project Workspace"
           title="Session Transcript"
-          subtitle={`${session.agent_role} conversation for ${session.agent_id}.`}
+          subtitle={`${effectiveSession.agent_role} conversation for ${effectiveSession.agent_id}.`}
         />
 
         <Surface tone="tint" padding="compact" className="shadow-none">
           <p className="text-sm text-[var(--text-secondary)]">
-            Review the full session record, then continue the Keeper conversation here when the
-            session supports it.
+            {sampleWorkspace
+              ? "Review the full sample transcript, then follow the linked run and review surfaces for the rest of the story."
+              : "Review the full session record, then continue the Keeper conversation here when the session supports it."}
           </p>
         </Surface>
 
-        <ConversationTranscript messages={session.messages} projectId={projectId} />
+        <ConversationTranscript messages={effectiveSession.messages} projectId={projectId} />
 
-        {session.agent_role === "keeper" ? (
+        {effectiveSession.agent_role === "keeper" && !sampleWorkspace ? (
           <Surface className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -162,21 +174,21 @@ export default function SessionDetailPage() {
         <Surface className="space-y-4">
           <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Session</div>
           <dl className="grid gap-3 text-sm">
-            <InfoRow label="Agent" value={session.agent_id} mono />
-            <InfoRow label="Role" value={session.agent_role} />
-            <InfoRow label="Source" value={session.source} />
-            <InfoRow label="Status" value={session.status} />
-            <InfoRow label="Counterparty" value={session.counterparty_name ?? session.counterparty_id ?? "-"} />
-            <InfoRow label="Messages" value={String(session.message_count)} />
-            <InfoRow label="Started" value={new Date(session.started_at).toLocaleString()} />
-            <InfoRow label="Last active" value={new Date(session.last_message_at).toLocaleString()} />
-            <InfoRow label="Last trace" value={session.last_trace_id ?? "-"} mono />
+            <InfoRow label="Agent" value={effectiveSession.agent_id} mono />
+            <InfoRow label="Role" value={effectiveSession.agent_role} />
+            <InfoRow label="Source" value={effectiveSession.source} />
+            <InfoRow label="Status" value={effectiveSession.status} />
+            <InfoRow label="Counterparty" value={effectiveSession.counterparty_name ?? effectiveSession.counterparty_id ?? "-"} />
+            <InfoRow label="Messages" value={String(effectiveSession.message_count)} />
+            <InfoRow label="Started" value={new Date(effectiveSession.started_at).toLocaleString()} />
+            <InfoRow label="Last active" value={new Date(effectiveSession.last_message_at).toLocaleString()} />
+            <InfoRow label="Last trace" value={effectiveSession.last_trace_id ?? "-"} mono />
             <InfoRow label="Runs" value={String(runIds.length)} />
           </dl>
         </Surface>
 
         <RunDetailPanel
-          run={run ?? null}
+          run={effectiveRun ?? null}
           selectedRunId={effectiveRunId}
           onSelectRun={setSelectedRunId}
           runIds={runIds}

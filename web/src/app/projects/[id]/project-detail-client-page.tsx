@@ -7,13 +7,16 @@ import { channelsApi, projectsApi } from "@/lib/api";
 import { AgentCard, AgentStatusBadge } from "@/components/agent-status";
 import { ChangeDiff } from "@/components/change-diff";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { useE2eMocks } from "@/lib/e2e-mocks";
+import { loadSampleWorkspace } from "@/lib/sample-workspace-loader";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Surface } from "@/components/ui/surface";
+import { SampleProjectOverview } from "./sample-workspace-sections";
 import type { FeedbackRecord, KeeperPairingCodeInfo, ScoutInfo } from "@/types/api";
 
 const FEEDBACK_SEVERITY_TONE: Record<FeedbackRecord["severity"], "danger" | "warning" | "neutral"> = {
@@ -32,7 +35,9 @@ export default function ProjectDetailPage() {
   const params = useParams();
   const searchParams = useSearchParams();
   const projectId = params.id as string;
+  const { language } = useDashboardLanguage();
   const e2eMocks = useE2eMocks();
+  const sampleWorkspace = loadSampleWorkspace(projectId, language);
   const [pairingCode, setPairingCode] = useState<KeeperPairingCodeInfo | null>(null);
   const [pairingError, setPairingError] = useState<string | null>(null);
   const [pairingCopyState, setPairingCopyState] = useState<"idle" | "copied" | "error">("idle");
@@ -40,34 +45,34 @@ export default function ProjectDetailPage() {
   const projectQuery = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => projectsApi.get(projectId),
-    enabled: !e2eMocks,
+    enabled: !e2eMocks && !sampleWorkspace,
     refetchInterval: 30_000,
   });
 
   const changesQuery = useQuery({
     queryKey: ["changes", projectId],
     queryFn: () => projectsApi.getChanges(projectId, 10),
-    enabled: !e2eMocks && !!projectQuery.data,
+    enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data,
   });
 
   const feedbackQuery = useQuery({
     queryKey: ["feedback", projectId],
     queryFn: () => projectsApi.getFeedback(projectId, "pending", 10),
-    enabled: !e2eMocks && !!projectQuery.data,
+    enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data,
   });
 
   const channelsQuery = useQuery({
     queryKey: ["project-channels", projectId],
     queryFn: () => channelsApi.list(projectId),
-    enabled: !e2eMocks && !!projectQuery.data,
+    enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data,
   });
 
-  const project = e2eMocks ? e2eMocks.mockProjectDetail : projectQuery.data;
+  const project = sampleWorkspace?.project ?? (e2eMocks ? e2eMocks.mockProjectDetail : projectQuery.data);
   const projectPending = e2eMocks ? false : projectQuery.isPending;
   const projectError = e2eMocks ? null : projectQuery.error;
-  const changes = e2eMocks ? e2eMocks.mockChanges : changesQuery.data;
-  const feedback = e2eMocks ? e2eMocks.mockFeedback : feedbackQuery.data;
-  const channels = e2eMocks ? [] : channelsQuery.data;
+  const changes = sampleWorkspace?.auditEntries ?? (e2eMocks ? e2eMocks.mockChanges : changesQuery.data);
+  const feedback = sampleWorkspace ? [] : (e2eMocks ? e2eMocks.mockFeedback : feedbackQuery.data);
+  const channels = sampleWorkspace ? [] : (e2eMocks ? [] : channelsQuery.data);
   const isNewlyCreated = searchParams.get("setup") === "created";
   const hasChannels = Boolean(channels && channels.length > 0);
 
@@ -161,6 +166,16 @@ export default function ProjectDetailPage() {
           <ActionLink href="/projects">Back to Projects</ActionLink>
         </div>
       </div>
+    );
+  }
+
+  if (sampleWorkspace) {
+    return (
+      <SampleProjectOverview
+        projectId={projectId}
+        sampleWorkspace={sampleWorkspace}
+        language={language}
+      />
     );
   }
 

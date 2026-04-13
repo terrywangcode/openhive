@@ -7,18 +7,26 @@ import { ActionLink } from "@/components/ui/action-link";
 import { PageHeader } from "@/components/ui/page-header";
 import { Surface } from "@/components/ui/surface";
 import { projectsApi } from "@/lib/api";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { getSampleRunDetailById } from "@/lib/sample-workspace";
+import { loadSampleWorkspace } from "@/lib/sample-workspace-loader";
 
 export default function ProjectRunDetailPage() {
   const params = useParams();
   const projectId = params.id as string;
   const runId = params.runId as string;
+  const { language } = useDashboardLanguage();
+  const sampleWorkspace = loadSampleWorkspace(projectId, language);
 
   const { data: run, isPending, error } = useQuery({
     queryKey: ["project-run", projectId, runId],
     queryFn: () => projectsApi.getRun(projectId, runId),
+    enabled: !sampleWorkspace,
   });
 
-  if (isPending) {
+  const effectiveRun = sampleWorkspace ? getSampleRunDetailById(runId, sampleWorkspace) : run;
+
+  if (!sampleWorkspace && isPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--text-secondary)]">Loading run...</div>
@@ -26,7 +34,7 @@ export default function ProjectRunDetailPage() {
     );
   }
 
-  if (error || !run) {
+  if (error || !effectiveRun) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--danger-primary)]">Failed to load run.</div>
@@ -43,21 +51,22 @@ export default function ProjectRunDetailPage() {
       <PageHeader
         kicker="Project Workspace"
         title="Run Detail"
-        subtitle={`${run.agent_id} · ${run.started_at ? new Date(run.started_at).toLocaleString() : run.run_id}`}
+        subtitle={`${effectiveRun.agent_id} · ${effectiveRun.started_at ? new Date(effectiveRun.started_at).toLocaleString() : effectiveRun.run_id}`}
       />
 
       <Surface tone="tint" padding="compact" className="shadow-none">
         <p className="text-sm text-[var(--text-secondary)]">
-          Inspect one run in depth without leaving the shared dashboard shell. The detail panel below
-          reuses the same operational grammar as the rest of the project workspace.
+          {sampleWorkspace
+            ? "This run belongs to the guided sample workspace and stays linked to the sample review path."
+            : "Inspect one run in depth without leaving the shared dashboard shell. The detail panel below reuses the same operational grammar as the rest of the project workspace."}
         </p>
       </Surface>
 
       <RunDetailPanel
-        run={run}
-        selectedRunId={run.run_id}
+        run={effectiveRun}
+        selectedRunId={effectiveRun.run_id}
         onSelectRun={() => {}}
-        runIds={[run.run_id]}
+        runIds={[effectiveRun.run_id]}
       />
     </div>
   );

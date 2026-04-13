@@ -15,6 +15,10 @@ import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { TableToolbar } from "@/components/ui/table-toolbar";
 import { projectsApi } from "@/lib/api";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { getSampleSessionListItems, SAMPLE_AUDIT_PATH } from "@/lib/sample-workspace";
+import { loadSampleWorkspace } from "@/lib/sample-workspace-loader";
+import { SampleSessionsIntro } from "../sample-workspace-sections";
 import type { ConversationSessionListItem } from "@/types/api";
 
 const SESSION_SOURCE_OPTIONS = [
@@ -30,6 +34,8 @@ export default function ProjectSessionsPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const projectId = params.id as string;
+  const { language } = useDashboardLanguage();
+  const sampleWorkspace = loadSampleWorkspace(projectId, language);
   const [source, setSource] = useState<string>("");
   const [agentId, setAgentId] = useState<string>("");
   const [draft, setDraft] = useState("");
@@ -37,6 +43,7 @@ export default function ProjectSessionsPage() {
   const { data: project, isPending: projectPending, error: projectError } = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => projectsApi.get(projectId),
+    enabled: !sampleWorkspace,
   });
 
   const { data: sessions, isPending: sessionsPending, error: sessionsError } = useQuery({
@@ -47,6 +54,7 @@ export default function ProjectSessionsPage() {
         agentId: agentId || undefined,
         limit: 100,
       }),
+    enabled: !sampleWorkspace,
   });
 
   const startKeeperChat = useMutation({
@@ -58,6 +66,14 @@ export default function ProjectSessionsPage() {
       router.push(`/projects/${projectId}/sessions/${session.session_id}`);
     },
   });
+
+  const effectiveProject = sampleWorkspace?.project ?? project;
+  const effectiveSessions = sampleWorkspace
+    ? getSampleSessionListItems(sampleWorkspace).filter((session) => (
+      (source.length === 0 || session.source === source)
+      && (agentId.length === 0 || session.agent_id === agentId)
+    ))
+    : sessions;
 
   const sessionColumns = useMemo<DataTableColumn<ConversationSessionListItem>[]>(
     () => [
@@ -122,7 +138,7 @@ export default function ProjectSessionsPage() {
     [projectId],
   );
 
-  if (projectPending || sessionsPending) {
+  if ((!sampleWorkspace && projectPending) || (!sampleWorkspace && sessionsPending)) {
     return (
       <PageLoader
         title="Loading project sessions"
@@ -131,7 +147,7 @@ export default function ProjectSessionsPage() {
     );
   }
 
-  if (projectError || sessionsError || !project) {
+  if (projectError || sessionsError || !effectiveProject) {
     return (
       <EmptyState
         title="Failed to load sessions"
@@ -143,27 +159,36 @@ export default function ProjectSessionsPage() {
 
   const agentOptions = [
     { value: "", label: "All agents" },
-    ...project.agents.map((agent) => ({
+    ...effectiveProject.agents.map((agent) => ({
       value: agent.agent_id,
       label: `${formatSessionRole(agent.agent_type)} · ${agent.agent_id}`,
     })),
   ];
-  const totalSessions = sessions?.length ?? 0;
-  const localSessions = sessions?.filter((session) => session.source.startsWith("web_")).length ?? 0;
+  const totalSessions = effectiveSessions?.length ?? 0;
+  const localSessions = effectiveSessions?.filter((session) => session.source.startsWith("web_")).length ?? 0;
 
   return (
     <ProjectWorkspaceShell
-      project={project}
+      project={effectiveProject}
       projectId={projectId}
-      title={project.project_name}
-      subtitle="Review Keeper and Scout session records, then open the exact conversation you need."
-      actions={<ActionLink href={`/projects/${projectId}/local-chat`}>Open Local Chat</ActionLink>}
+      title={effectiveProject.project_name}
+      subtitle={sampleWorkspace
+        ? "Review the conversations that led to the sample change proposal."
+        : "Review Keeper and Scout session records, then open the exact conversation you need."}
+      actions={sampleWorkspace ? <ActionLink href={SAMPLE_AUDIT_PATH}>Open audit</ActionLink> : <ActionLink href={`/projects/${projectId}/local-chat`}>Open Local Chat</ActionLink>}
     >
       <DashboardErrorBoundary
         title="Sessions surface unavailable"
         description="A session widget failed while rendering. Try again to restore this project view."
         resetKey={`${projectId}:${source}:${agentId}`}
       >
+      {sampleWorkspace ? (
+        <SampleSessionsIntro
+          sampleWorkspace={sampleWorkspace}
+          language={language}
+          filteredSessions={effectiveSessions ?? []}
+        />
+      ) : (
       <Surface tone="tint" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-3xl">
@@ -203,6 +228,7 @@ export default function ProjectSessionsPage() {
           </div>
         </form>
       </Surface>
+      )}
 
       <Surface className="space-y-5">
         <TableToolbar
@@ -250,7 +276,7 @@ export default function ProjectSessionsPage() {
           </div>
         </TableToolbar>
 
-        {!sessions || sessions.length === 0 ? (
+        {!effectiveSessions || effectiveSessions.length === 0 ? (
           <EmptyState
             title="No stored sessions yet"
             description="New Keeper and Scout sessions appear here automatically after Local Chat or connected-channel activity begins."
@@ -259,7 +285,7 @@ export default function ProjectSessionsPage() {
           <DataTable
             ariaLabel="Project sessions"
             columns={sessionColumns}
-            rows={sessions}
+            rows={effectiveSessions}
             getRowKey={(session) => session.session_id}
           />
         )}

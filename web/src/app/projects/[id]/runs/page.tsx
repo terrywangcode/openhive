@@ -15,6 +15,10 @@ import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { TableToolbar } from "@/components/ui/table-toolbar";
 import { projectsApi } from "@/lib/api";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { getSampleRuns } from "@/lib/sample-workspace";
+import { loadSampleWorkspace } from "@/lib/sample-workspace-loader";
+import { SampleRunsIntro } from "../sample-workspace-sections";
 import type { AgentRunListItem } from "@/types/api";
 
 const RUN_STATUS_OPTIONS = [
@@ -27,12 +31,15 @@ const RUN_STATUS_OPTIONS = [
 export default function ProjectRunsPage() {
   const params = useParams();
   const projectId = params.id as string;
+  const { language } = useDashboardLanguage();
+  const sampleWorkspace = loadSampleWorkspace(projectId, language);
   const [agentId, setAgentId] = useState("");
   const [status, setStatus] = useState("");
 
   const { data: project, isPending: projectPending, error: projectError } = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => projectsApi.get(projectId),
+    enabled: !sampleWorkspace,
   });
 
   const { data: runs, isPending: runsPending, error: runsError } = useQuery({
@@ -43,7 +50,16 @@ export default function ProjectRunsPage() {
         status: status || undefined,
         limit: 100,
       }),
+    enabled: !sampleWorkspace,
   });
+
+  const effectiveProject = sampleWorkspace?.project ?? project;
+  const effectiveRuns = sampleWorkspace
+    ? getSampleRuns(sampleWorkspace).filter((run) => (
+      (agentId.length === 0 || run.agent_id === agentId)
+      && (status.length === 0 || run.status === status)
+    ))
+    : runs;
 
   const runColumns = useMemo<DataTableColumn<AgentRunListItem>[]>(
     () => [
@@ -112,7 +128,7 @@ export default function ProjectRunsPage() {
     [projectId],
   );
 
-  if (projectPending || runsPending) {
+  if ((!sampleWorkspace && projectPending) || (!sampleWorkspace && runsPending)) {
     return (
       <PageLoader
         title="Loading run history"
@@ -121,7 +137,7 @@ export default function ProjectRunsPage() {
     );
   }
 
-  if (projectError || runsError || !project) {
+  if (projectError || runsError || !effectiveProject) {
     return (
       <EmptyState
         title="Failed to load runs"
@@ -133,28 +149,38 @@ export default function ProjectRunsPage() {
 
   const agentOptions = [
     { value: "", label: "All agents" },
-    ...project.agents.map((agent) => ({
+    ...effectiveProject.agents.map((agent) => ({
       value: agent.agent_id,
       label: `${formatRole(agent.agent_type)} · ${agent.agent_id}`,
     })),
   ];
-  const totalRuns = runs?.length ?? 0;
-  const completedRuns = runs?.filter((run) => run.status === "completed").length ?? 0;
-  const runningRuns = runs?.filter((run) => run.status === "running").length ?? 0;
-  const totalTokens = runs?.reduce((sum, run) => sum + run.total_input_tokens + run.total_output_tokens, 0) ?? 0;
+  const totalRuns = effectiveRuns?.length ?? 0;
+  const completedRuns = effectiveRuns?.filter((run) => run.status === "completed").length ?? 0;
+  const runningRuns = effectiveRuns?.filter((run) => run.status === "running").length ?? 0;
+  const totalTokens = effectiveRuns?.reduce((sum, run) => sum + run.total_input_tokens + run.total_output_tokens, 0) ?? 0;
 
   return (
     <ProjectWorkspaceShell
-      project={project}
+      project={effectiveProject}
       projectId={projectId}
-      title={project.project_name}
-      subtitle="Inspect project run history, token totals, and linked trace details from one view."
+      title={effectiveProject.project_name}
+      subtitle={sampleWorkspace
+        ? "Trace the sample evidence trail before you move into review and audit."
+        : "Inspect project run history, token totals, and linked trace details from one view."}
+      actions={sampleWorkspace ? <ActionLink href="/audit?scope=project&projectId=sample-customer-signal-monitor">Open audit</ActionLink> : undefined}
     >
       <DashboardErrorBoundary
         title="Run history unavailable"
         description="A run-history widget failed while rendering. Try again to recover this project view."
         resetKey={`${projectId}:${agentId}:${status}`}
       >
+      {sampleWorkspace ? (
+        <SampleRunsIntro
+          sampleWorkspace={sampleWorkspace}
+          language={language}
+          filteredRuns={effectiveRuns ?? []}
+        />
+      ) : null}
       <section className="grid gap-4 md:grid-cols-4">
         <MetricCard label="Runs" value={String(totalRuns)} helper="Current filtered window" />
         <MetricCard label="Completed" value={String(completedRuns)} helper="Finished successfully" />
@@ -208,7 +234,7 @@ export default function ProjectRunsPage() {
           </div>
         </TableToolbar>
 
-        {!runs || runs.length === 0 ? (
+        {!effectiveRuns || effectiveRuns.length === 0 ? (
           <EmptyState
             title="No runs found"
             description="Run records appear here after this project generates execution history."
@@ -217,7 +243,7 @@ export default function ProjectRunsPage() {
           <DataTable
             ariaLabel="Project runs"
             columns={runColumns}
-            rows={runs}
+            rows={effectiveRuns}
             getRowKey={(run) => run.run_id}
           />
         )}
