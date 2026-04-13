@@ -22,7 +22,7 @@ const routes = [
     name: "prompt review",
     path: "/projects/proj-001/prompts",
     tab: "Prompt Review",
-    heading: "Prompt review workspace",
+    heading: "Prompt review",
     assertion: "Prompt decisions",
     assertionKind: "text",
   },
@@ -54,7 +54,7 @@ test.describe("Project workspace routes", () => {
       await expect(canvas.getByRole("link", { name: route.tab })).toHaveAttribute("aria-current", "page", {
         timeout: 10000,
       });
-      await expect(canvas.getByText("Workspace", { exact: true })).toBeVisible({ timeout: 10000 });
+      await expect(canvas.getByText("Project workspace", { exact: true })).toBeVisible({ timeout: 10000 });
       await expect(canvas.getByText("Recent changes", { exact: true })).toBeVisible({ timeout: 10000 });
       await expect(canvas.getByRole("heading", { name: route.heading })).toBeVisible({ timeout: 10000 });
       if (route.assertionKind === "heading") {

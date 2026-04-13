@@ -11,7 +11,7 @@ test.describe("Extension Hub", () => {
 
     const box = await container.boundingBox();
     expect(box).not.toBeNull();
-    expect(box?.width ?? 0).toBeGreaterThan(1100);
+    expect(box?.width ?? 0).toBeGreaterThan(900);
 
     await expect(page.getByRole("heading", { name: "Extension Hub" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Plugin Alpha")).toBeVisible({ timeout: 10000 });

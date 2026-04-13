@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
+import { DashboardErrorBoundary } from "@/components/ui/error-boundary";
+import { PageLoader } from "@/components/ui/page-loader";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { TableToolbar } from "@/components/ui/table-toolbar";
@@ -122,17 +124,20 @@ export default function ProjectSessionsPage() {
 
   if (projectPending || sessionsPending) {
     return (
-      <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--text-secondary)]">Loading sessions...</div>
-      </div>
+      <PageLoader
+        title="Loading project sessions"
+        description="Preparing Keeper and Scout conversation history for this project."
+      />
     );
   }
 
   if (projectError || sessionsError || !project) {
     return (
-      <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--danger-primary)]">Failed to load sessions.</div>
-      </div>
+      <EmptyState
+        title="Failed to load sessions"
+        description="Project conversation history could not be loaded."
+        tone="danger"
+      />
     );
   }
 
@@ -154,6 +159,11 @@ export default function ProjectSessionsPage() {
       subtitle="Review Keeper and Scout session records, then open the exact conversation you need."
       actions={<ActionLink href={`/projects/${projectId}/local-chat`}>Open Local Chat</ActionLink>}
     >
+      <DashboardErrorBoundary
+        title="Sessions surface unavailable"
+        description="A session widget failed while rendering. Try again to restore this project view."
+        resetKey={`${projectId}:${source}:${agentId}`}
+      >
       <Surface tone="tint" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-3xl">
@@ -254,6 +264,7 @@ export default function ProjectSessionsPage() {
           />
         )}
       </Surface>
+      </DashboardErrorBoundary>
     </ProjectWorkspaceShell>
   );
 }

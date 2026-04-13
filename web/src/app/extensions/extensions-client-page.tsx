@@ -29,7 +29,9 @@ import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
+import { DashboardErrorBoundary } from "@/components/ui/error-boundary";
 import { PageHeader } from "@/components/ui/page-header";
+import { PageLoader } from "@/components/ui/page-loader";
 import { SearchField } from "@/components/ui/search-field";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
@@ -130,9 +132,10 @@ export default function ExtensionsClientPage() {
 
   if (effectiveLoading || !effectiveUser) {
     return (
-      <div className="flex min-h-64 items-center justify-center">
-        <div className="text-sm text-[var(--text-secondary)]">Loading Extension Hub...</div>
-      </div>
+      <PageLoader
+        title="Loading Extension Hub"
+        description="Preparing the extension catalog, installed state, and source health."
+      />
     );
   }
 
@@ -150,6 +153,11 @@ export default function ExtensionsClientPage() {
         actions={<ActionLink href="/audit" variant="subtle" className="px-3">Open audit log</ActionLink>}
       />
 
+      <DashboardErrorBoundary
+        title="Extension Hub unavailable"
+        description="A catalog widget failed while rendering. Try again to recover the dashboard view."
+        resetKey={`${typeFilter}:${sourceFilter}:${trustFilter}:${searchQuery}`}
+      >
       <Surface tone="tint" padding="compact" className="space-y-4">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
@@ -244,10 +252,19 @@ export default function ExtensionsClientPage() {
         </TableToolbar>
       </Surface>
 
-      <ExtensionActionError error={(actionError ?? (loadError as Error | null))} />
+      <ExtensionActionError error={actionError} />
 
       {isPending ? (
-        <Surface className="py-10 text-sm text-[var(--text-secondary)]">Loading catalog...</Surface>
+        <PageLoader
+          title="Loading extension catalog"
+          description="Merging catalog entries, installed packages, and source status for this instance."
+        />
+      ) : loadError ? (
+        <EmptyState
+          title="Failed to load Extension Hub"
+          description={loadError instanceof ApiError ? loadError.message : "The extension catalog is temporarily unavailable."}
+          tone="danger"
+        />
       ) : entries.length === 0 ? (
         <EmptyState
           title="No extensions match these filters"
@@ -341,6 +358,7 @@ export default function ExtensionsClientPage() {
           </div>
         </ExtensionSection>
       </div>
+      </DashboardErrorBoundary>
     </div>
   );
 }

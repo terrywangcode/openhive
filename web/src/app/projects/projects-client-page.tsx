@@ -8,8 +8,10 @@ import { ApiError, platformApi, projectsApi, templatesApi } from "@/lib/api";
 import { ProjectOperationsTable } from "@/components/project-operations-table";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { DashboardErrorBoundary } from "@/components/ui/error-boundary";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
+import { PageLoader } from "@/components/ui/page-loader";
 import { SearchField } from "@/components/ui/search-field";
 import { SelectField } from "@/components/ui/select-field";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -44,7 +46,7 @@ type KeeperFilter = "all" | "active" | "needs_setup";
 export default function ProjectsPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { language, t } = useDashboardLanguage();
+  const { t } = useDashboardLanguage();
   const e2eMocks = useE2eMocks();
   const [showModal, setShowModal] = useState(false);
   const [query, setQuery] = useState("");
@@ -155,9 +157,7 @@ export default function ProjectsPage() {
     },
     onError: (err) => {
       setFormError(
-        err instanceof ApiError ? err.message : (
-          language === "zh-CN" ? "创建项目失败，请重试。" : "Failed to create project. Please try again."
-        ),
+        err instanceof ApiError ? err.message : t("projects.errors.createFailed"),
       );
     },
   });
@@ -165,7 +165,7 @@ export default function ProjectsPage() {
   const handleCreateProject = (event?: React.FormEvent) => {
     event?.preventDefault();
     if (!projectName.trim()) {
-      setFormError(language === "zh-CN" ? "项目名称为必填项。" : "Project name is required.");
+      setFormError(t("projects.errors.nameRequired"));
       return;
     }
     setFormError("");
@@ -174,21 +174,20 @@ export default function ProjectsPage() {
 
   if (isPending) {
     return (
-      <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--text-secondary)]">
-          {language === "zh-CN" ? "正在加载项目..." : "Loading projects..."}
-        </div>
-      </div>
+      <PageLoader
+        title={t("projects.loadingTitle")}
+        description={t("projects.loadingDescription")}
+      />
     );
   }
 
   if (error) {
     return (
-      <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--danger-primary)]">
-          {language === "zh-CN" ? "加载项目失败，请重试。" : "Failed to load projects. Please try again."}
-        </div>
-      </div>
+      <EmptyState
+        title={t("projects.loadErrorTitle")}
+        description={t("projects.loadErrorDescription")}
+        tone="danger"
+      />
     );
   }
 
@@ -221,7 +220,11 @@ export default function ProjectsPage() {
         )}
       />
 
-      {health ? <PlatformStatusWidget health={health} projectCount={projects.length} /> : null}
+      <DashboardErrorBoundary
+        title={t("projects.surfaceUnavailableTitle")}
+        description={t("projects.surfaceUnavailableDescription")}
+      >
+        {health ? <PlatformStatusWidget health={health} projectCount={projects.length} /> : null}
 
       {projects.length === 0 ? (
         <ProjectsEmptyState onCreateProject={() => setShowModal(true)} />
@@ -242,7 +245,7 @@ export default function ProjectsPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex h-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[11px] text-[0.84rem] font-medium leading-[1.2] text-[var(--text-primary)] shadow-[var(--dashboard-shadow-soft)]">
-                  {formatProjectCountLabel(language, filteredProjects.length)}
+                  {formatProjectCountLabel(t, filteredProjects.length)}
                 </span>
                 <Button
                   size="sm"
@@ -339,7 +342,7 @@ export default function ProjectsPage() {
                   page={page}
                   pageSize={PAGE_SIZE}
                   total={filteredProjects.length}
-                  itemLabel={language === "zh-CN" ? "个项目" : "projects"}
+                  itemLabel={t("projects.paginationItemLabel")}
                   onPageChange={setPage}
                 />
               </>
@@ -376,6 +379,7 @@ export default function ProjectsPage() {
         isPending={createProject.isPending}
         onSubmit={handleCreateProject}
       />
+      </DashboardErrorBoundary>
     </div>
   );
 }
@@ -449,7 +453,7 @@ function PlatformStatusWidget({
   health: PlatformHealth;
   projectCount: number;
 }) {
-  const { language, t } = useDashboardLanguage();
+  const { t } = useDashboardLanguage();
   const isOk = health.status === "ok";
 
   return (
@@ -463,7 +467,7 @@ function PlatformStatusWidget({
             {isOk ? t("projects.healthyPlatform") : t("projects.platformRequiresReview")}
           </h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            {formatPlatformStatusDescription(language, health.db, projectCount)}
+            {formatPlatformStatusDescription(t, projectCount, health.db)}
           </p>
         </div>
         <StatusBadge label={isOk ? t("projects.healthy") : t("projects.needsReview")} tone={isOk ? "success" : "warning"} />
@@ -485,7 +489,7 @@ function ProjectsHealthPanel({
   activeAgentCount: number;
   attentionCount: number;
 }) {
-  const { language, t } = useDashboardLanguage();
+  const { t } = useDashboardLanguage();
   const isOk = health.status === "ok";
 
   return (
@@ -507,9 +511,9 @@ function ProjectsHealthPanel({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
-        <span>{formatActiveProjectSummary(language, activeProjectCount)}</span>
+        <span>{formatActiveProjectSummary(t, activeProjectCount)}</span>
         <span className="text-[var(--border-strong)]">/</span>
-        <span>{formatAttentionSummary(language, attentionCount)}</span>
+        <span>{formatAttentionSummary(t, attentionCount)}</span>
       </div>
     </Surface>
   );
@@ -761,34 +765,29 @@ function countEstimatedActiveAgents(project: ProjectSummary) {
   return count;
 }
 
-function formatProjectCountLabel(language: "en" | "zh-CN", count: number) {
-  if (language === "zh-CN") {
-    return `${count} 个项目`;
+function formatProjectCountLabel(t: ReturnType<typeof useDashboardLanguage>["t"], count: number) {
+  if (count === 1) {
+    return t("projects.projectCountSingular", { count });
   }
 
-  return `${count} project${count === 1 ? "" : "s"}`;
+  return t("projects.projectCountPlural", { count });
 }
 
-function formatPlatformStatusDescription(language: "en" | "zh-CN", db: string, projectCount: number) {
-  if (language === "zh-CN") {
-    return `数据库 ${db}，Keeper 与 Scout 运行时在线，当前可用 ${projectCount} 个项目。`;
-  }
-
-  return `DB ${db}, Keeper and Scout runtimes online, and ${projectCount} project${projectCount === 1 ? "" : "s"} available.`;
+function formatPlatformStatusDescription(
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+  projectCount: number,
+  db: string,
+) {
+  return t("projects.platformStatusDescription", {
+    db,
+    projectCountLabel: formatProjectCountLabel(t, projectCount),
+  });
 }
 
-function formatActiveProjectSummary(language: "en" | "zh-CN", count: number) {
-  if (language === "zh-CN") {
-    return `${count} 个活跃项目`;
-  }
-
-  return `${count} active`;
+function formatActiveProjectSummary(t: ReturnType<typeof useDashboardLanguage>["t"], count: number) {
+  return t("projects.activeSummary", { count });
 }
 
-function formatAttentionSummary(language: "en" | "zh-CN", count: number) {
-  if (language === "zh-CN") {
-    return `${count} 个需要关注`;
-  }
-
-  return `${count} need attention`;
+function formatAttentionSummary(t: ReturnType<typeof useDashboardLanguage>["t"], count: number) {
+  return t("projects.attentionSummary", { count });
 }

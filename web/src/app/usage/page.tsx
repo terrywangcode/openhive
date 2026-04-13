@@ -6,8 +6,10 @@ import { TrendChart } from "@/components/trend-chart";
 import { Button } from "@/components/ui/button";
 import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
+import { DashboardErrorBoundary } from "@/components/ui/error-boundary";
 import { MetricCard } from "@/components/ui/metric-card";
 import { PageHeader } from "@/components/ui/page-header";
+import { PageLoader } from "@/components/ui/page-loader";
 import { Surface } from "@/components/ui/surface";
 import { Tabs, type TabOption } from "@/components/ui/tabs";
 import { projectsApi } from "@/lib/api";
@@ -122,17 +124,20 @@ export default function UsageOverviewPage() {
 
   if (isPending) {
     return (
-      <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--text-secondary)]">Loading usage...</div>
-      </div>
+      <PageLoader
+        title="Loading usage overview"
+        description="Preparing account-level token totals, charts, and project rollups."
+      />
     );
   }
 
   if (dailyUsageError || projectUsageError) {
     return (
-      <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--danger-primary)]">Failed to load usage.</div>
-      </div>
+      <EmptyState
+        title="Failed to load usage"
+        description="Usage metrics could not be loaded for the selected time window."
+        tone="danger"
+      />
     );
   }
 
@@ -181,6 +186,11 @@ export default function UsageOverviewPage() {
         actions={<Tabs value={days} options={DAY_TABS} onChange={setDays} ariaLabel="Usage window" />}
       />
 
+      <DashboardErrorBoundary
+        title="Usage surface unavailable"
+        description="A usage widget failed while rendering. Try again to recover this page section."
+        resetKey={days}
+      >
       <Surface tone="tint" padding="compact" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -308,6 +318,7 @@ export default function UsageOverviewPage() {
           )}
         </Surface>
       </section>
+      </DashboardErrorBoundary>
     </div>
   );
 }

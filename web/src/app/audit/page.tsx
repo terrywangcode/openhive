@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { adminApi, ApiError, projectsApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -10,7 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
+import { DashboardErrorBoundary } from "@/components/ui/error-boundary";
 import { PageHeader } from "@/components/ui/page-header";
+import { PageLoader } from "@/components/ui/page-loader";
 import { SelectField, type SelectOption } from "@/components/ui/select-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Surface } from "@/components/ui/surface";
@@ -63,26 +66,58 @@ const STATUS_TONES: Record<ChangeRecord["status"], "success" | "warning" | "dang
   suppressed: "neutral",
 };
 
-function getSearchParam(param: string): string | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  return new URLSearchParams(window.location.search).get(param);
+export default function AuditPage() {
+  return (
+    <Suspense
+      fallback={(
+        <PageLoader
+          title="Loading audit records"
+          description="Preparing change history, filters, and the inspector panel for the selected scope."
+        />
+      )}
+    >
+      <AuditPageContent />
+    </Suspense>
+  );
 }
 
-export default function AuditPage() {
+function AuditPageContent() {
+  const searchParams = useSearchParams();
+  const scopeParam = searchParams.get("scope");
+  const projectIdParam = searchParams.get("projectId");
+  const agentParam = searchParams.get("agent");
+
+  return (
+    <AuditPageStateful
+      key={`${scopeParam ?? ""}:${projectIdParam ?? ""}:${agentParam ?? ""}`}
+      scopeParam={scopeParam}
+      projectIdParam={projectIdParam}
+      agentParam={agentParam}
+    />
+  );
+}
+
+function AuditPageStateful({
+  scopeParam,
+  projectIdParam,
+  agentParam,
+}: {
+  scopeParam: string | null;
+  projectIdParam: string | null;
+  agentParam: string | null;
+}) {
   const e2eMocks = useE2eMocks();
   const { user } = useAuth();
   const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
   const isAdmin = effectiveUser?.role === "admin";
 
   const [scope, setScope] = useState<AuditScope>(() => (
-    getSearchParam("scope") === "platform" ? "platform" : "project"
+    scopeParam === "platform" ? "platform" : "project"
   ));
-  const [projectId, setProjectId] = useState(() => getSearchParam("projectId") ?? "");
+  const [projectId, setProjectId] = useState(() => projectIdParam ?? "");
   const [changeType, setChangeType] = useState("");
   const [agentId, setAgentId] = useState(() => (
-    getSearchParam("agent") === QUEEN_AGENT_ID ? QUEEN_AGENT_ID : ""
+    agentParam === QUEEN_AGENT_ID ? QUEEN_AGENT_ID : ""
   ));
   const [triggeredBy, setTriggeredBy] = useState("");
   const [dateFrom, setDateFrom] = useState("");
@@ -98,28 +133,28 @@ export default function AuditPage() {
   });
 
   const platformMode = scope === "platform" && isAdmin;
-  const canQuery = platformMode || !!projectId;
-
-  useEffect(() => {
-    if (scope !== "project" || projectId || !projects || projects.length === 0) {
-      return;
+  const effectiveProjectId = useMemo(() => {
+    if (scope !== "project") {
+      return "";
     }
-
-    const projectIdFromUrl = getSearchParam("projectId");
-    const fallbackProjectId = projectIdFromUrl && projects.some((project) => project.project_id === projectIdFromUrl)
-      ? projectIdFromUrl
-      : projects[0]?.project_id;
-
-    if (fallbackProjectId) {
-      setProjectId(fallbackProjectId);
+    if (projectId) {
+      return projectId;
     }
-  }, [projectId, projects, scope]);
+    if (!projects || projects.length === 0) {
+      return "";
+    }
+    if (projectIdParam && projects.some((project) => project.project_id === projectIdParam)) {
+      return projectIdParam;
+    }
+    return projects[0]?.project_id ?? "";
+  }, [projectId, projectIdParam, projects, scope]);
+  const canQuery = platformMode || !!effectiveProjectId;
 
   const changesQuery = useQuery({
     queryKey: [
       "audit",
       scope,
-      projectId,
+      effectiveProjectId,
       changeType,
       agentId,
       triggeredBy,
@@ -138,11 +173,11 @@ export default function AuditPage() {
           dateTo: dateTo || undefined,
         });
       }
-      if (!projectId) {
+      if (!effectiveProjectId) {
         return Promise.resolve([] as ChangeRecord[]);
       }
       return projectsApi.getChanges(
-        projectId,
+        effectiveProjectId,
         PAGE_SIZE,
         offset,
         changeType || undefined,
@@ -316,7 +351,7 @@ export default function AuditPage() {
     setPage(1);
   };
 
-  const hasActiveFilters = Boolean(projectId || changeType || agentId || triggeredBy || dateFrom || dateTo);
+  const hasActiveFilters = Boolean(effectiveProjectId || changeType || agentId || triggeredBy || dateFrom || dateTo);
   const resultSummary = platformMode
     ? "Showing platform-level Queen events and remediation history. Select a row to inspect its exact payload and linked run."
     : "Showing project-scoped changes and reviewable diffs. Select a row to inspect the change details."
@@ -355,7 +390,7 @@ export default function AuditPage() {
               <SelectField
                 label="Project"
                 options={projectOptions}
-                value={projectId}
+                value={effectiveProjectId}
                 controlSize="sm"
                 onChange={(event) => {
                   setProjectId(event.target.value);
@@ -427,73 +462,80 @@ export default function AuditPage() {
         </div>
       </Surface>
 
-      {!canQuery ? (
-        <EmptyState
-          title={platformMode ? "Choose platform filters" : "Start with a project"}
-          description={emptyDescription}
-        />
-      ) : changesQuery.isPending ? (
-        <Surface>
-          <div className="py-12 text-center text-sm text-[var(--text-secondary)]">Loading changes...</div>
-        </Surface>
-      ) : changesQuery.error ? (
-        <EmptyState
-          title="Failed to load audit log"
-          description={changesQuery.error instanceof ApiError && changesQuery.error.status === 403
-            ? "Access denied. Admin access is required for platform events."
-            : "The audit service could not load records for the selected filters."}
-          tone="danger"
-        />
-      ) : changes.length === 0 ? (
-        <EmptyState
-          title="No matching changes"
-          description="No changes found for the selected filters. Try widening the date range or clearing one of the filters."
-        />
-      ) : (
-        <section className="space-y-4">
-          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.6fr)] 2xl:grid-cols-[minmax(0,1.34fr)_minmax(19rem,0.66fr)]">
-            <Surface className="min-w-0 space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-semibold text-[var(--text-primary)]">Audit records</h2>
-                  <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                    {resultSummary}
-                  </p>
+      <DashboardErrorBoundary
+        title="Audit surface unavailable"
+        description="An audit widget failed while rendering. Try again to recover the history view."
+        resetKey={`${scope}:${effectiveProjectId}:${changeType}:${agentId}:${triggeredBy}:${dateFrom}:${dateTo}:${page}`}
+      >
+        {!canQuery ? (
+          <EmptyState
+            title={platformMode ? "Choose platform filters" : "Start with a project"}
+            description={emptyDescription}
+          />
+        ) : changesQuery.isPending ? (
+          <PageLoader
+            title="Loading audit records"
+            description="Preparing change history, filters, and the inspector panel for the selected scope."
+          />
+        ) : changesQuery.error ? (
+          <EmptyState
+            title="Failed to load audit log"
+            description={changesQuery.error instanceof ApiError && changesQuery.error.status === 403
+              ? "Access denied. Admin access is required for platform events."
+              : "The audit service could not load records for the selected filters."}
+            tone="danger"
+          />
+        ) : changes.length === 0 ? (
+          <EmptyState
+            title="No matching changes"
+            description="No changes found for the selected filters. Try widening the date range or clearing one of the filters."
+          />
+        ) : (
+          <section className="space-y-4">
+            <div className="grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.6fr)] 2xl:grid-cols-[minmax(0,1.34fr)_minmax(19rem,0.66fr)]">
+              <Surface className="min-w-0 space-y-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-semibold text-[var(--text-primary)]">Audit records</h2>
+                    <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                      {resultSummary}
+                    </p>
+                  </div>
+                  <Chip tone="neutral">Inspector ready</Chip>
                 </div>
-                <Chip tone="neutral">Inspector ready</Chip>
-              </div>
-              <AuditMobileRecordList
-                changes={changes}
-                activeChangeId={activeChangeId}
-                onSelect={(change) => setSelectedChangeId(change.change_id)}
-              />
-              <div className="hidden md:block">
-                <DataTable
-                  ariaLabel="Audit records"
-                  columns={tableColumns}
-                  rows={changes}
-                  getRowKey={(change) => change.change_id}
-                  onRowClick={(change) => setSelectedChangeId(change.change_id)}
-                  isRowActive={(change) => activeChangeId === change.change_id}
-                  density="compact"
+                <AuditMobileRecordList
+                  changes={changes}
+                  activeChangeId={activeChangeId}
+                  onSelect={(change) => setSelectedChangeId(change.change_id)}
                 />
-              </div>
-              <TablePagination
-                page={page}
-                pageSize={PAGE_SIZE}
-                total={paginationTotal}
-                itemLabel="changes"
-                onPageChange={(nextPage) => {
-                  setSelectedChangeId(null);
-                  setPage(nextPage);
-                }}
-              />
-            </Surface>
+                <div className="hidden md:block">
+                  <DataTable
+                    ariaLabel="Audit records"
+                    columns={tableColumns}
+                    rows={changes}
+                    getRowKey={(change) => change.change_id}
+                    onRowClick={(change) => setSelectedChangeId(change.change_id)}
+                    isRowActive={(change) => activeChangeId === change.change_id}
+                    density="compact"
+                  />
+                </div>
+                <TablePagination
+                  page={page}
+                  pageSize={PAGE_SIZE}
+                  total={paginationTotal}
+                  itemLabel="changes"
+                  onPageChange={(nextPage) => {
+                    setSelectedChangeId(null);
+                    setPage(nextPage);
+                  }}
+                />
+              </Surface>
 
-            <AuditInspectorPanel change={selectedChange} />
-          </div>
-        </section>
-      )}
+              <AuditInspectorPanel change={selectedChange} />
+            </div>
+          </section>
+        )}
+      </DashboardErrorBoundary>
     </div>
   );
 }

@@ -12,8 +12,8 @@ import {
   getDashboardLanguageSourceLabelForUi,
   readDashboardLanguagePreference,
   resolveDashboardLanguage,
+  translateDashboardText,
   type DashboardLanguagePreference,
-  type DashboardLanguageCode,
   writeDashboardLanguagePreference,
 } from "@/lib/dashboard-language";
 import { Button } from "@/components/ui/button";
@@ -79,11 +79,11 @@ export default function SettingsPage() {
     setPasswordSuccess(false);
 
     if (newPassword !== confirmPassword) {
-      setPasswordError(language === "zh-CN" ? "两次输入的新密码不一致。" : "New passwords do not match.");
+      setPasswordError(t("settings.errors.passwordMismatch"));
       return;
     }
     if (newPassword.length < 8) {
-      setPasswordError(language === "zh-CN" ? "新密码至少需要 8 个字符。" : "New password must be at least 8 characters.");
+      setPasswordError(t("settings.errors.passwordMinLength"));
       return;
     }
 
@@ -99,9 +99,9 @@ export default function SettingsPage() {
       setConfirmPassword("");
     } catch (error) {
       if (error instanceof ApiError && error.status === 400) {
-        setPasswordError(language === "zh-CN" ? "当前密码不正确。" : "Current password is incorrect.");
+        setPasswordError(t("settings.errors.currentPasswordIncorrect"));
       } else {
-        setPasswordError(language === "zh-CN" ? "修改密码失败，请重试。" : "Failed to change password. Please try again.");
+        setPasswordError(t("settings.errors.passwordChangeFailed"));
       }
     } finally {
       setSubmittingPassword(false);
@@ -116,15 +116,13 @@ export default function SettingsPage() {
       dispatchDashboardLanguageChanged(window);
       setLanguageNotice(
         languagePreference === "system"
-          ? getLanguageSystemNotice(savedUiLanguage)
-          : getLanguageSavedNotice(savedUiLanguage, languagePreference),
+          ? translateDashboardText(savedUiLanguage, "settings.languageNotice.followBrowser")
+          : translateDashboardText(savedUiLanguage, "settings.languageNotice.saved", {
+            language: getDashboardLanguageLabelForUi(languagePreference, savedUiLanguage),
+          }),
       );
     } catch {
-      setLanguageNotice(
-        savedUiLanguage === "zh-CN"
-          ? "无法在当前浏览器中保存语言偏好。"
-          : "Failed to save the language preference in this browser.",
-      );
+      setLanguageNotice(translateDashboardText(language, "settings.languageNotice.saveFailed"));
     }
   }
 
@@ -139,16 +137,16 @@ export default function SettingsPage() {
       <div className="grid gap-6 xl:grid-cols-[1.08fr_0.72fr]">
         <Surface className="space-y-5">
           <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
               {t("settings.account")}
-              </p>
-              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">
-              {formatSignedInHeadline(language, user.username, user.role)}
-              </h2>
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            </p>
+            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">
+              {t("settings.signedInAs", { username: user.username, role: user.role })}
+            </h2>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
               {t("settings.accountDescription")}
-              </p>
-            </div>
+            </p>
+          </div>
 
           {passwordSuccess ? (
             <Notice tone="success">{t("settings.passwordChanged")}</Notice>
@@ -220,9 +218,7 @@ export default function SettingsPage() {
             />
 
             <p className="text-sm leading-6 text-[var(--text-secondary)]">
-              {language === "zh-CN"
-                ? "首次访问时默认跟随浏览器语言。只要你做出明确选择，我们就会在这里持续保存。"
-                : "On first visit we default to your browser language. After you choose one, we keep that preference here."}
+              {t("settings.languageHint")}
             </p>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -261,33 +257,6 @@ export default function SettingsPage() {
       </div>
     </div>
   );
-}
-
-function formatSignedInHeadline(language: DashboardLanguageCode, username: string, role: string) {
-  if (language === "zh-CN") {
-    return `当前登录：${username}（${role}）`;
-  }
-
-  return `Signed in as ${username} (${role})`;
-}
-
-function getLanguageSavedNotice(
-  language: DashboardLanguageCode,
-  preference: Exclude<DashboardLanguagePreference, "system">,
-) {
-  if (language === "zh-CN") {
-    return `已将 ${getDashboardLanguageLabelForUi(preference, language)} 保存为当前控制台语言。`;
-  }
-
-  return `${getDashboardLanguageLabelForUi(preference, language)} is now saved for this dashboard.`;
-}
-
-function getLanguageSystemNotice(language: DashboardLanguageCode) {
-  if (language === "zh-CN") {
-    return "控制台语言现在会跟随浏览器默认语言。";
-  }
-
-  return "Dashboard language now follows your browser default.";
 }
 
 function Notice({ children, tone }: { children: string; tone: "success" | "danger" }) {

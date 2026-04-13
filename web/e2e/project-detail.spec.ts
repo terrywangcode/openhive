@@ -25,7 +25,7 @@ test.describe("Project detail page", () => {
     await page.goto("/projects/proj-001");
     await expect(page.getByText("Loading project…")).not.toBeVisible({ timeout: 15000 });
 
-    await expect(page.getByRole("heading", { name: /Negative Trend/i })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Setup checklist" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Recent Changes" })).toBeVisible({ timeout: 10000 });
   });
 
@@ -50,7 +50,7 @@ test.describe("Project detail page", () => {
     await runDetailLink.click();
 
     await expect(page).toHaveURL(/\/admin\?queenRun=queen-run-001/);
-    await expect(page.getByRole("button", { name: "Hide recent runs" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Session Runs")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Run Detail")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("queen-run-001").first()).toBeVisible({ timeout: 10000 });
   });
@@ -60,7 +60,7 @@ test.describe("Project detail page", () => {
     await page.goto("/projects/proj-001");
     await expect(page.getByText("Loading project…")).not.toBeVisible({ timeout: 15000 });
 
-    await expect(page.getByText(/different from the platform invite code used with GatewayBot/i)).toBeVisible({
+    await expect(page.getByText(/separate from platform-level account activation/i)).toBeVisible({
       timeout: 10000,
     });
   });
@@ -70,11 +70,11 @@ test.describe("Project detail page", () => {
     await page.goto("/projects/proj-001");
     await expect(page.getByText("Loading project…")).not.toBeVisible({ timeout: 15000 });
 
-    await expect(page.getByRole("heading", { name: "Recommended setup order" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/start in Local Chat first/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Setup checklist" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Move from local validation to connected messaging/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Open Local Chat" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Create a Scout room" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("Feishu bot access is not configured yet.")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("link", { name: "Open Feishu Settings" }).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Configure project channels" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("link", { name: "Open Settings" }).first()).toBeVisible({ timeout: 10000 });
   });
 });

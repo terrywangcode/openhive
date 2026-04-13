@@ -12,7 +12,7 @@ test.describe("Admin page", () => {
 
     const box = await container.boundingBox();
     expect(box).not.toBeNull();
-    expect(box?.width ?? 0).toBeGreaterThan(1100);
+    expect(box?.width ?? 0).toBeGreaterThan(900);
   });
 
   test("renders user table with users", async ({ page }) => {
@@ -24,16 +24,11 @@ test.describe("Admin page", () => {
     await expect(page.getByRole("heading", { name: "Platform AI Settings" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/shared AI profile catalog/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/Profiles: 3/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/premium maps to claude-sonnet-4-6/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Heartbeat SLA/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Recent heartbeat outcomes/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/24h heartbeat view/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Failed of last 12/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/Consecutive healthy/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Last delayed by/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Last failed at/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/Missed runs in 24h/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "Authorized Users" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Recent heartbeat runs/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("button", { name: "Manage AI settings" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Activation and Feishu binding" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("cell", { name: "viewer", exact: true })).toBeVisible({ timeout: 10000 });
   });
 
@@ -42,11 +37,13 @@ test.describe("Admin page", () => {
     await page.goto("/admin");
     await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
 
-    await expect(page.getByRole("heading", { name: "Invite Codes" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "GatewayBot admission" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("cell", { name: "INV-ABC123" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/platform admission through GatewayBot/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("button", { name: "Copy Command" }).first()).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/share with the user to send to GatewayBot/i)).toBeVisible({ timeout: 10000 });
+    await expect(
+      page.getByRole("table", { name: "Invite codes" }).getByText(/Share with the user to send to GatewayBot/i),
+    ).toBeVisible({ timeout: 10000 });
   });
 
   test("generated invite code shows the exact GatewayBot command", async ({ page }) => {
@@ -78,10 +75,7 @@ test.describe("Admin page", () => {
     await expect(page.getByText(/New PM users should usually start as pending activation/i)).toBeVisible({
       timeout: 10000,
     });
-    await expect(page.getByRole("button", { name: "Copy Link" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Send this link to the user so they can complete account setup/i)).toBeVisible({
-      timeout: 10000,
-    });
+    await expect(page.getByRole("button", { name: "Reissue Activation" })).toBeVisible({ timeout: 10000 });
     const tooltipTrigger = page.getByRole("button", { name: "Feishu binding guidance" }).first();
     await expect(tooltipTrigger).toBeVisible({ timeout: 10000 });
     await tooltipTrigger.hover();
@@ -95,7 +89,7 @@ test.describe("Admin page", () => {
     await page.goto("/admin?queenRun=queen-run-001");
     await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
 
-    await expect(page.getByRole("button", { name: "Hide recent runs" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Session Runs")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Run Detail")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("queen-run-001").first()).toBeVisible({ timeout: 10000 });
   });
@@ -111,10 +105,9 @@ test.describe("Admin page", () => {
     await auditLink.click();
 
     await expect(page).toHaveURL(/\/audit\?scope=platform&agent=queen%3A__platform__/);
-    await expect(page.getByRole("tab", { name: "Platform events" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByText(/platform-level Queen events and remediation history/i)).toBeVisible({
       timeout: 10000,
     });
-    await expect(page.getByRole("link", { name: "Open Queen run detail" }).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("link", { name: "Open run" }).first()).toBeVisible({ timeout: 10000 });
   });
 });

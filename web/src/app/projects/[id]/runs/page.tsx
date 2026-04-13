@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
+import { DashboardErrorBoundary } from "@/components/ui/error-boundary";
+import { PageLoader } from "@/components/ui/page-loader";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { TableToolbar } from "@/components/ui/table-toolbar";
@@ -112,17 +114,20 @@ export default function ProjectRunsPage() {
 
   if (projectPending || runsPending) {
     return (
-      <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--text-secondary)]">Loading runs...</div>
-      </div>
+      <PageLoader
+        title="Loading run history"
+        description="Preparing run records, status summaries, and trace links for this project."
+      />
     );
   }
 
   if (projectError || runsError || !project) {
     return (
-      <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--danger-primary)]">Failed to load runs.</div>
-      </div>
+      <EmptyState
+        title="Failed to load runs"
+        description="Project run history could not be loaded."
+        tone="danger"
+      />
     );
   }
 
@@ -145,6 +150,11 @@ export default function ProjectRunsPage() {
       title={project.project_name}
       subtitle="Inspect project run history, token totals, and linked trace details from one view."
     >
+      <DashboardErrorBoundary
+        title="Run history unavailable"
+        description="A run-history widget failed while rendering. Try again to recover this project view."
+        resetKey={`${projectId}:${agentId}:${status}`}
+      >
       <section className="grid gap-4 md:grid-cols-4">
         <MetricCard label="Runs" value={String(totalRuns)} helper="Current filtered window" />
         <MetricCard label="Completed" value={String(completedRuns)} helper="Finished successfully" />
@@ -212,6 +222,7 @@ export default function ProjectRunsPage() {
           />
         )}
       </Surface>
+      </DashboardErrorBoundary>
     </ProjectWorkspaceShell>
   );
 }

@@ -69,4 +69,10 @@ describe("dashboard language helpers", () => {
     expect(translateDashboardText("zh-CN", "route.projects")).toBe("项目");
     expect(translateDashboardText("en", "settings.languageTitle")).toBe("Language");
   });
+
+  it("interpolates placeholder values in translated copy", () => {
+    expect(
+      translateDashboardText("en", "settings.signedInAs", { username: "terry", role: "pm" }),
+    ).toBe("Signed in as terry (pm)");
+  });
 });

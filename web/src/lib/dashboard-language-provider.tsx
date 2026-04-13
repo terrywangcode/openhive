@@ -16,13 +16,14 @@ import {
   translateDashboardText,
   type DashboardLanguageCode,
   type DashboardTranslationKey,
+  type DashboardTranslationValues,
   type ResolvedDashboardLanguage,
 } from "@/lib/dashboard-language";
 
 type DashboardLanguageContextValue = {
   language: DashboardLanguageCode;
   resolvedLanguage: ResolvedDashboardLanguage;
-  t: (key: DashboardTranslationKey) => string;
+  t: (key: DashboardTranslationKey, values?: DashboardTranslationValues) => string;
 };
 
 const DEFAULT_RESOLVED_LANGUAGE: ResolvedDashboardLanguage = {
@@ -34,7 +35,7 @@ const DEFAULT_RESOLVED_LANGUAGE: ResolvedDashboardLanguage = {
 const DashboardLanguageContext = createContext<DashboardLanguageContextValue>({
   language: "en",
   resolvedLanguage: DEFAULT_RESOLVED_LANGUAGE,
-  t: (key) => translateDashboardText("en", key),
+  t: (key, values) => translateDashboardText("en", key, values),
 });
 
 export function DashboardLanguageProvider({ children }: { children: ReactNode }) {
@@ -67,7 +68,7 @@ export function DashboardLanguageProvider({ children }: { children: ReactNode })
     () => ({
       language: resolvedLanguage.effective,
       resolvedLanguage,
-      t: (key) => translateDashboardText(resolvedLanguage.effective, key),
+      t: (key, values) => translateDashboardText(resolvedLanguage.effective, key, values),
     }),
     [resolvedLanguage],
   );

@@ -7,7 +7,8 @@ test.describe("Local Chat page", () => {
     await page.goto("/projects/proj-001/local-chat");
 
     await expect(page.getByRole("heading", { name: "Local Chat" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Run one Keeper plus Scout loop/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Start with Keeper DM, open Scout rooms/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Plan the work first/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Keeper DM" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Scout Rooms" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("link", { name: "Open session detail" }).first()).toBeVisible({ timeout: 10000 });
@@ -18,14 +19,14 @@ test.describe("Local Chat page", () => {
     await page.goto("/projects/proj-001/local-chat");
 
     await page.getByLabel("Room name").fill("Ops Review");
-    await page.getByRole("button", { name: "Create Scout room" }).click();
+    await page.getByRole("button", { name: "Create Scout Room" }).click();
 
     await expect(page.getByRole("button", { name: "Ops Review" })).toBeVisible({ timeout: 10000 });
 
     await page.getByRole("button", { name: "Ops Review" }).click();
     await page.getByLabel("Sender").selectOption("alice");
     await page.getByPlaceholder(/Post a room message/i).fill("Please summarize the top launch risks.");
-    await page.getByRole("button", { name: "Send room message" }).click();
+    await page.getByRole("button", { name: "Send Room Message" }).click();
 
     await expect(page.getByText("Please summarize the top launch risks.", { exact: true })).toBeVisible({
       timeout: 10000,
