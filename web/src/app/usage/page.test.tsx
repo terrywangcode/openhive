@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { UsageDailyMobileList, UsageProjectMobileList } from "./page";
+import { UsageDailyMobileList, UsageProjectMobileList } from "./usage-mobile-lists";
 import type { TokenUsageDayRow, TokenUsageScopeRow } from "@/types/api";
 
 const dailyRows: TokenUsageDayRow[] = [

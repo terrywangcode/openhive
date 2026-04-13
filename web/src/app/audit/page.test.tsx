@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { AuditInspectorPanel, AuditMobileRecordList } from "./page";
+import { AuditInspectorPanel, AuditMobileRecordList } from "./audit-records";
 import type { ChangeRecord } from "@/types/api";
 
 const baseChange: ChangeRecord = {
