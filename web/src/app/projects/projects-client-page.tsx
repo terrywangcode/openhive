@@ -22,6 +22,7 @@ import { useE2eMocks } from "@/lib/e2e-mocks";
 import {
   getSampleProjectCreateDraft,
   isSampleProjectCreateSource,
+  SAMPLE_PROJECT_ID,
   SAMPLE_CREATE_SAMPLE_PROJECT_PARAM,
   SAMPLE_CREATE_SOURCE_PARAM,
 } from "@/lib/sample-workspace";
@@ -182,6 +183,10 @@ export default function ProjectsPage() {
     setManualModalOpen(true);
   };
 
+  const openSampleWorkspace = () => {
+    void router.push(`/projects/${SAMPLE_PROJECT_ID}`);
+  };
+
   const closeModal = () => {
     setManualModalOpen(false);
     if (sampleCreateDraft) {
@@ -278,7 +283,10 @@ export default function ProjectsPage() {
         {health ? <PlatformStatusWidget health={health} projectCount={projects.length} /> : null}
 
       {projects.length === 0 ? (
-        <ProjectsEmptyState onCreateProject={openManualProjectModal} />
+        <ProjectsFirstRunWelcome
+          onOpenSample={openSampleWorkspace}
+          onCreateProject={openManualProjectModal}
+        />
       ) : (
         <section className="grid gap-4 xl:grid-cols-[minmax(0,1.72fr)_21rem]">
           <Surface padding="compact" className="space-y-4">
@@ -437,63 +445,87 @@ export default function ProjectsPage() {
   );
 }
 
-function ProjectsEmptyState({ onCreateProject }: { onCreateProject: () => void }) {
+export function ProjectsFirstRunWelcome({
+  onOpenSample,
+  onCreateProject,
+}: {
+  onOpenSample: () => void;
+  onCreateProject: () => void;
+}) {
   const { t } = useDashboardLanguage();
 
   return (
     <div className="space-y-6">
-      <EmptyState
-        title={t("projects.emptyTitle")}
-        description={t("projects.emptyDescription")}
-        actions={(
-          <Button onClick={onCreateProject} className={`${PROJECT_DEFAULT_BUTTON_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}>
-            {t("projects.newProject")}
-          </Button>
-        )}
-      />
+      <Surface tone="tint" padding="compact" className="space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-3xl space-y-3">
+            <span className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              {t("projects.firstRunBadge")}
+            </span>
+            <div className="space-y-2">
+              <h2 className="text-[1.4rem] font-semibold tracking-[-0.04em] text-[var(--text-primary)]">
+                {t("projects.firstRunTitle")}
+              </h2>
+              <p className="max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
+                {t("projects.firstRunDescription")}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              onClick={onOpenSample}
+              className={`${PROJECT_DEFAULT_BUTTON_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}
+            >
+              {t("projects.firstRunPrimaryAction")}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={onCreateProject}
+              className={`${PROJECT_DEFAULT_BUTTON_TEXT_CLASS} ${PROJECT_GHOST_HOVER_CLASS}`}
+            >
+              {t("projects.firstRunSecondaryAction")}
+            </Button>
+          </div>
+        </div>
+
+        <p className="text-sm leading-6 text-[var(--text-secondary)]">
+          {t("projects.firstRunFootnote")}
+        </p>
+      </Surface>
 
       <div className="grid gap-4 md:grid-cols-3">
-        <OnboardingStep
-          step="1"
-          title={t("projects.onboardingOneTitle")}
-          description={t("projects.onboardingOneDescription")}
+        <WelcomePillar
+          title={t("projects.firstRunTemplatesTitle")}
+          description={t("projects.firstRunTemplatesDescription")}
         />
-        <OnboardingStep
-          step="2"
-          title={t("projects.onboardingTwoTitle")}
-          description={t("projects.onboardingTwoDescription")}
+        <WelcomePillar
+          title={t("projects.firstRunOperationsTitle")}
+          description={t("projects.firstRunOperationsDescription")}
         />
-        <OnboardingStep
-          step="3"
-          title={t("projects.onboardingThreeTitle")}
-          description={t("projects.onboardingThreeDescription")}
+        <WelcomePillar
+          title={t("projects.firstRunGovernanceTitle")}
+          description={t("projects.firstRunGovernanceDescription")}
         />
       </div>
 
       <p className="text-center text-xs text-[var(--text-tertiary)]">
-        {t("projects.afterCreationFootnote")}
+        {t("projects.firstRunAfterSample")}
       </p>
     </div>
   );
 }
 
-function OnboardingStep({
-  step,
+function WelcomePillar({
   title,
   description,
 }: {
-  step: string;
   title: string;
   description: string;
 }) {
   return (
     <Surface tone="muted" padding="compact" className="text-left shadow-none">
-      <div className="flex items-center gap-3">
-        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--text-primary)] text-sm font-semibold text-white">
-          {step}
-        </div>
-        <h3 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h3>
-      </div>
+      <h3 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h3>
       <p className="mt-3 text-sm leading-6 text-[var(--text-secondary)]">{description}</p>
     </Surface>
   );

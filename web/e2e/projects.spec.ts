@@ -10,14 +10,18 @@ test.describe("Projects list", () => {
     });
     await page.goto("/projects");
 
-    await expect(page.getByRole("heading", { name: "Create your first project" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Create a project to configure channels, review activity/i)).toBeVisible({
+    await expect(page.getByText("First-run path")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Start with a guided sample workspace" })).toBeVisible({
       timeout: 10000,
     });
-    await expect(page.getByRole("heading", { name: "Open Local Chat" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "Configure Feishu when needed" })).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Template-led entry" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Operational walkthrough" })).toBeVisible({
       timeout: 10000,
     });
+    await expect(page.getByRole("heading", { name: "Governed review" })).toBeVisible({ timeout: 10000 });
+
+    await page.getByRole("button", { name: "Open guided sample" }).click();
+    await expect(page).toHaveURL("/projects/sample-customer-signal-monitor");
   });
 
   test("renders project rows with explicit actions", async ({ page }) => {
