@@ -202,7 +202,7 @@ export default function SettingsPage() {
           </form>
         </Surface>
 
-        <div className="space-y-6">
+        <div>
           <Surface className="space-y-5">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
@@ -252,27 +252,6 @@ export default function SettingsPage() {
               </Button>
             </div>
           </Surface>
-
-          <Surface className="space-y-4">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                {t("settings.notes")}
-              </p>
-              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("settings.scopeTitle")}</h2>
-            </div>
-            <div className="space-y-3">
-              <ScopeNoteItem
-                badge={t("settings.accountScopeBadge")}
-                title={t("settings.accountScopeTitle")}
-                description={t("settings.accountScopeDescription")}
-              />
-              <ScopeNoteItem
-                badge={t("settings.authScopeBadge")}
-                title={t("settings.authScopeTitle")}
-                description={t("settings.authScopeDescription")}
-              />
-            </div>
-          </Surface>
         </div>
       </div>
     </div>
@@ -286,26 +265,4 @@ function Notice({ children, tone }: { children: string; tone: "success" | "dange
   };
 
   return <div className={`rounded-[1rem] border px-4 py-3 text-sm ${toneClasses[tone]}`}>{children}</div>;
-}
-
-function ScopeNoteItem({
-  badge,
-  title,
-  description,
-}: {
-  badge: string;
-  title: string;
-  description: string;
-}) {
-  return (
-    <div className="flex gap-3 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
-      <span className="inline-flex h-fit rounded-full bg-[var(--surface-panel)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)]">
-        {badge}
-      </span>
-      <div>
-        <p className="text-sm font-medium text-[var(--text-primary)]">{title}</p>
-        <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">{description}</p>
-      </div>
-    </div>
-  );
 }
