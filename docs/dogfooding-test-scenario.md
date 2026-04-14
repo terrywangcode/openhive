@@ -274,7 +274,8 @@ Turn 4: tool_call → send_message("已收到 Issue #342，分类为 P1 bug (ski
 **Assertions**:
 - `feedback_queue`: 4 rows total (3 pre-seeded + 1 new), newest has `feedback_type="issue_report"`
 - `agent_run_events`: `skill_subprocess_started` + `skill_subprocess_completed` for `issue-triager`
-- Scout's `MEMORY.md` unchanged (no write-back for Scout memory in this turn)
+- Scout's `MEMORY.md` unchanged during the live turn; durable Scout write-back
+  only happens on agent release
 - `send_message` mock records the correct group_id
 
 ---

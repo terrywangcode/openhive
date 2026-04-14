@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import re
 import uuid
 from dataclasses import dataclass
@@ -24,6 +25,51 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger("hive.agent.memory")
 _MEMORY_ENTRY_LINE_RE = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+")
+_SCOUT_MANAGED_BLOCK_START = "<!-- scout-durable-memory:start -->"
+_SCOUT_MANAGED_BLOCK_END = "<!-- scout-durable-memory:end -->"
+_SCOUT_MEMORY_ITEM_RE = re.compile(r"^- \[(?P<fact_key>[^\]]+)\]\s+(?P<summary>.+)$")
+_SCOUT_MEMORY_BUCKET_ORDER = (
+    "duplicate_guards",
+    "reusable_answers",
+    "continuity_notes",
+)
+_SCOUT_MEMORY_BUCKET_TITLES = {
+    "duplicate_guards": "Duplicate Guards",
+    "reusable_answers": "Reusable Answers",
+    "continuity_notes": "Continuity Notes",
+}
+_SCOUT_MEMORY_BUCKET_LIMITS = {
+    "duplicate_guards": 4,
+    "reusable_answers": 4,
+    "continuity_notes": 3,
+}
+_SCOUT_MEMORY_BUCKET_ALIASES = {
+    "duplicate": "duplicate_guards",
+    "duplicates": "duplicate_guards",
+    "duplicate_guard": "duplicate_guards",
+    "duplicate_guards": "duplicate_guards",
+    "open_thread": "duplicate_guards",
+    "open_threads": "duplicate_guards",
+    "faq": "reusable_answers",
+    "faq_answer": "reusable_answers",
+    "faq_answers": "reusable_answers",
+    "reusable_answer": "reusable_answers",
+    "reusable_answers": "reusable_answers",
+    "continuity": "continuity_notes",
+    "continuity_note": "continuity_notes",
+    "continuity_notes": "continuity_notes",
+    "customer_risk": "continuity_notes",
+    "risk": "continuity_notes",
+}
+_SCOUT_FACT_KEY_RE = re.compile(r"[^a-z0-9._-]+")
+
+
+@dataclass(frozen=True, slots=True)
+class ScoutDurableMemoryEntry:
+    bucket: str
+    fact_key: str
+    summary: str
+    evidence: str = ""
 
 
 @dataclass(slots=True)
@@ -324,7 +370,7 @@ class MemorySystem:
         """Persist memory after a conversation turn.
 
         Keeper (compact_enabled): writes a one-line summary to today's date log.
-        Scout: no-op in MVP (group memory updated manually by Keeper via create_scout).
+        Scout: still skips per-turn writes; durable writeback happens on release.
         """
         if self.memory_policy.compact_enabled:
             await self._write_date_log(input_msg, response)
@@ -426,6 +472,10 @@ class MemorySystem:
         if self._llm_client is None:
             return
 
+        if self._is_scout_memory():
+            await self._save_scout_memory_on_release(recent_messages)
+            return
+
         conversation_text = "\n".join(
             f"[{m['role']}] {str(m.get('content', ''))[:400]}"
             for m in recent_messages[-20:]
@@ -469,6 +519,75 @@ class MemorySystem:
         except Exception as exc:
             logger.warning("memory.save_on_release_failed", error=str(exc))
 
+    async def _save_scout_memory_on_release(self, recent_messages: list[dict]) -> None:
+        try:
+            entries = await self._extract_scout_memory_entries(recent_messages)
+            if not entries:
+                return
+
+            today_log = self._today_log_path()
+            log_block = "\n".join(
+                f"- [{entry.bucket}/{entry.fact_key}] {entry.summary}"
+                for entry in entries
+            )
+            await self._append_document(today_log, f"\n<!-- save_on_release -->\n{log_block}\n")
+            await self._merge_scout_memory(entries)
+            await self._persist_scout_memory_entries(
+                entries,
+                storage_path=today_log,
+                provenance=self._extract_provenance(recent_messages),
+            )
+            logger.info(
+                "memory.scout_save_on_release_done",
+                log=str(today_log),
+                entry_count=len(entries),
+            )
+        except Exception as exc:
+            logger.warning("memory.save_on_release_failed", error=str(exc))
+
+    async def _extract_scout_memory_entries(
+        self,
+        recent_messages: list[dict],
+    ) -> list[ScoutDurableMemoryEntry]:
+        conversation_text = "\n".join(
+            f"[{m['role']}] {str(m.get('content', ''))[:400]}"
+            for m in recent_messages[-20:]
+            if m.get("content")
+        )
+        resp = await self._llm_client.chat(
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        "You maintain bounded durable memory for one Scout group assistant.\n"
+                        "Extract only facts that should survive a cold start and help with "
+                        "multi-day group continuity.\n"
+                        "Allowed buckets:\n"
+                        "- duplicate_guards: already-triaged or already-handled items that "
+                        "should prevent duplicate work\n"
+                        "- reusable_answers: durable answers or integration facts worth reusing\n"
+                        "- continuity_notes: recurring follow-up context, customer-risk "
+                        "signals, or stable next-step context\n\n"
+                        "Rules:\n"
+                        "- Keep only facts likely to remain useful for the next few days or longer\n"
+                        "- Preserve identifiers exactly as written: issue IDs, customer names, "
+                        "usernames, URLs, and file paths\n"
+                        "- Do NOT include greetings, transient status, one-off debugging steps, or speculative ideas\n"
+                        "- Return compact JSON only with this schema:\n"
+                        '{"entries":[{"bucket":"duplicate_guards|reusable_answers|'
+                        'continuity_notes","fact_key":"stable-ascii-key","summary":'
+                        '"one-sentence durable fact","evidence":"short optional '
+                        'provenance note"}]}\n'
+                        '- Use at most 6 entries total and keep each "summary" under 220 characters\n'
+                        '- "fact_key" must be lowercase ASCII and stable across repeated mentions of the same fact\n'
+                        'Reply exactly {"entries":[]} if nothing should persist.'
+                    ),
+                },
+                {"role": "user", "content": conversation_text},
+            ]
+        )
+        return self._parse_scout_memory_entries(resp.text)
+
     @staticmethod
     def _split_memory_entries(text: str) -> list[str]:
         entries: list[str] = []
@@ -506,6 +625,229 @@ class MemorySystem:
             trace_ids=_collect("_trace_id"),
             message_count=len(recent_messages),
         )
+
+    def _parse_scout_memory_entries(self, text: str) -> list[ScoutDurableMemoryEntry]:
+        payload = self._load_json_payload(text)
+        if payload is None:
+            logger.warning("memory.scout_writeback_parse_failed", preview=text[:200])
+            return []
+
+        raw_entries = payload.get("entries")
+        if not isinstance(raw_entries, list):
+            return []
+
+        parsed: list[ScoutDurableMemoryEntry] = []
+        seen_keys: set[tuple[str, str]] = set()
+        for raw_entry in raw_entries:
+            if not isinstance(raw_entry, dict):
+                continue
+            bucket = self._normalize_scout_bucket(raw_entry.get("bucket"))
+            summary = self._normalize_scout_summary(raw_entry.get("summary"))
+            if bucket is None or not summary:
+                continue
+            fact_key = self._normalize_scout_fact_key(
+                raw_entry.get("fact_key"),
+                fallback_text=f"{bucket}:{summary}",
+            )
+            dedupe_key = (bucket, fact_key)
+            if dedupe_key in seen_keys:
+                continue
+            seen_keys.add(dedupe_key)
+            evidence = self._normalize_scout_summary(raw_entry.get("evidence"), max_chars=160)
+            parsed.append(
+                ScoutDurableMemoryEntry(
+                    bucket=bucket,
+                    fact_key=fact_key,
+                    summary=summary,
+                    evidence=evidence,
+                )
+            )
+
+        return parsed
+
+    @staticmethod
+    def _load_json_payload(text: str) -> dict[str, object] | None:
+        stripped = text.strip()
+        candidates = [stripped]
+        fenced_match = re.search(r"```(?:json)?\s*(\{.*\})\s*```", stripped, flags=re.DOTALL)
+        if fenced_match:
+            candidates.insert(0, fenced_match.group(1))
+        brace_start = stripped.find("{")
+        brace_end = stripped.rfind("}")
+        if brace_start != -1 and brace_end > brace_start:
+            candidates.append(stripped[brace_start:brace_end + 1])
+
+        for candidate in candidates:
+            if not candidate:
+                continue
+            try:
+                loaded = json.loads(candidate)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(loaded, dict):
+                return loaded
+        return None
+
+    @staticmethod
+    def _normalize_scout_bucket(value: object) -> str | None:
+        if not isinstance(value, str):
+            return None
+        normalized = value.strip().lower().replace(" ", "_")
+        return _SCOUT_MEMORY_BUCKET_ALIASES.get(normalized)
+
+    @staticmethod
+    def _normalize_scout_summary(value: object, *, max_chars: int = 220) -> str:
+        if not isinstance(value, str):
+            return ""
+        collapsed = " ".join(value.split())
+        if len(collapsed) <= max_chars:
+            return collapsed
+        return f"{collapsed[: max_chars - 1].rstrip()}…"
+
+    @staticmethod
+    def _normalize_scout_fact_key(value: object, *, fallback_text: str) -> str:
+        candidate = str(value).strip().lower() if value else ""
+        candidate = candidate.replace(" ", "-")
+        candidate = _SCOUT_FACT_KEY_RE.sub("-", candidate).strip("-.")
+        if candidate:
+            return candidate[:48]
+        fallback_hash = hashlib.sha256(fallback_text.encode("utf-8")).hexdigest()[:12]
+        return f"fact-{fallback_hash}"
+
+    def _is_scout_memory(self) -> bool:
+        return self._scope is not None and self._scope.group_id is not None
+
+    async def _merge_scout_memory(self, new_entries: list[ScoutDurableMemoryEntry]) -> None:
+        if not new_entries:
+            return
+
+        existing_content = self._read_file(self.path)
+        prefix, existing_entries, suffix = self._split_scout_memory_document(existing_content)
+        merged_entries = self._merge_scout_memory_entries(existing_entries, new_entries)
+        managed_block = self._render_scout_managed_block(merged_entries)
+        next_content = prefix.rstrip()
+        if next_content:
+            next_content = f"{next_content}\n\n{managed_block}"
+        else:
+            next_content = managed_block
+        if suffix.strip():
+            next_content = f"{next_content}\n\n{suffix.lstrip()}"
+        await self._write_document(self.path, f"{next_content.rstrip()}\n")
+
+    @staticmethod
+    def _split_scout_memory_document(
+        content: str,
+    ) -> tuple[str, dict[str, list[ScoutDurableMemoryEntry]], str]:
+        if _SCOUT_MANAGED_BLOCK_START not in content or _SCOUT_MANAGED_BLOCK_END not in content:
+            return content, {bucket: [] for bucket in _SCOUT_MEMORY_BUCKET_ORDER}, ""
+
+        prefix, remainder = content.split(_SCOUT_MANAGED_BLOCK_START, maxsplit=1)
+        managed_body, suffix = remainder.split(_SCOUT_MANAGED_BLOCK_END, maxsplit=1)
+        return prefix, MemorySystem._parse_scout_managed_entries(managed_body), suffix
+
+    @staticmethod
+    def _parse_scout_managed_entries(content: str) -> dict[str, list[ScoutDurableMemoryEntry]]:
+        entries_by_bucket = {bucket: [] for bucket in _SCOUT_MEMORY_BUCKET_ORDER}
+        current_bucket: str | None = None
+        for raw_line in content.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith(">") or line.startswith("## "):
+                continue
+            if line.startswith("### "):
+                heading = line.removeprefix("### ").strip()
+                for bucket, title in _SCOUT_MEMORY_BUCKET_TITLES.items():
+                    if heading == title:
+                        current_bucket = bucket
+                        break
+                else:
+                    current_bucket = None
+                continue
+            if current_bucket is None:
+                continue
+            match = _SCOUT_MEMORY_ITEM_RE.match(line)
+            if not match:
+                continue
+            entries_by_bucket[current_bucket].append(
+                ScoutDurableMemoryEntry(
+                    bucket=current_bucket,
+                    fact_key=match.group("fact_key").strip(),
+                    summary=match.group("summary").strip(),
+                )
+            )
+        return entries_by_bucket
+
+    @staticmethod
+    def _merge_scout_memory_entries(
+        existing_entries: dict[str, list[ScoutDurableMemoryEntry]],
+        new_entries: list[ScoutDurableMemoryEntry],
+    ) -> dict[str, list[ScoutDurableMemoryEntry]]:
+        merged = {bucket: list(existing_entries.get(bucket, [])) for bucket in _SCOUT_MEMORY_BUCKET_ORDER}
+        for bucket in _SCOUT_MEMORY_BUCKET_ORDER:
+            incoming = [entry for entry in new_entries if entry.bucket == bucket]
+            if not incoming:
+                continue
+            entry_by_key = {entry.fact_key: entry for entry in incoming}
+            ordered_keys = [entry.fact_key for entry in incoming]
+            for entry in merged[bucket]:
+                if entry.fact_key in entry_by_key:
+                    continue
+                entry_by_key[entry.fact_key] = entry
+                ordered_keys.append(entry.fact_key)
+            limit = _SCOUT_MEMORY_BUCKET_LIMITS[bucket]
+            merged[bucket] = [entry_by_key[key] for key in ordered_keys[:limit]]
+        return merged
+
+    @staticmethod
+    def _render_scout_managed_block(entries_by_bucket: dict[str, list[ScoutDurableMemoryEntry]]) -> str:
+        parts = [
+            _SCOUT_MANAGED_BLOCK_START,
+            "## Scout Durable Memory",
+            "> Runtime-managed durable facts promoted from prior Scout sessions.",
+        ]
+        for bucket in _SCOUT_MEMORY_BUCKET_ORDER:
+            entries = entries_by_bucket.get(bucket, [])
+            if not entries:
+                continue
+            parts.append(f"### {_SCOUT_MEMORY_BUCKET_TITLES[bucket]}")
+            parts.extend(f"- [{entry.fact_key}] {entry.summary}" for entry in entries)
+        parts.append(_SCOUT_MANAGED_BLOCK_END)
+        return "\n".join(parts)
+
+    async def _persist_scout_memory_entries(
+        self,
+        entries: list[ScoutDurableMemoryEntry],
+        *,
+        storage_path: Path,
+        provenance: MemoryEntryProvenance,
+    ) -> None:
+        if not entries or self._scope is None or self._session_factory is None:
+            return
+
+        db = ScopedDB(self._scope, self._session_factory)
+        for index, entry in enumerate(entries):
+            await db.insert(
+                "agent_memory_entries",
+                id=uuid.uuid4().hex,
+                agent_id=self._scope.agent_id,
+                run_id=provenance.run_ids[-1] if provenance.run_ids else None,
+                session_id=provenance.session_ids[-1] if provenance.session_ids else None,
+                trace_id=provenance.trace_ids[-1] if provenance.trace_ids else "",
+                source_event="save_on_release",
+                storage_path=str(storage_path),
+                content_text=entry.summary,
+                content_hash=hashlib.sha256(entry.summary.encode("utf-8")).hexdigest(),
+                extra={
+                    "entry_index": index,
+                    "entry_count": len(entries),
+                    "message_count": provenance.message_count,
+                    "source_run_ids": list(provenance.run_ids),
+                    "source_session_ids": list(provenance.session_ids),
+                    "source_trace_ids": list(provenance.trace_ids),
+                    "memory_bucket": entry.bucket,
+                    "fact_key": entry.fact_key,
+                    "evidence": entry.evidence,
+                },
+            )
 
     async def _persist_memory_entries(
         self,
@@ -709,6 +1051,13 @@ class MemorySystem:
             await asyncio.to_thread(self.store.append_text, path, content)
         else:
             self.store.append_text(path, content)
+        await self.store.persist_pending()
+
+    async def _write_document(self, path: Path, content: str) -> None:
+        if isinstance(self.store, FileMemoryStore):
+            await asyncio.to_thread(self.store.write_text, path, content)
+        else:
+            self.store.write_text(path, content)
         await self.store.persist_pending()
 
     def _exists(self, path: Path) -> bool:

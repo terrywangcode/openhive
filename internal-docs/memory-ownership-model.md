@@ -123,6 +123,8 @@ Current mechanism:
 
 - pre-compaction durable-memory flush
 - `save_on_release()`
+- Scout release-time promotion writes bounded group continuity facts into the
+  runtime-managed block inside the group's `MEMORY.md`
 - durable project log appends in `memory/YYYY-MM-DD.md`
 - optional compaction back into `MEMORY.md`
 
