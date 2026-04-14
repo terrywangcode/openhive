@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from hive.errors import NotFoundError
-from hive.skills.registry import SkillRegistry
+from hive.skills.registry import SkillRegistry, SkillSearchLayer
 
 
 def _make_skill(root: Path, name: str, version: str = "1.0.0") -> Path:
@@ -35,15 +35,16 @@ def _make_skill_versioned(root: Path, name: str, dir_suffix: str, version: str) 
 
 
 # ---------------------------------------------------------------------------
-# load_all returns (name, version) keyed dict
+# load_all returns (name, version, provenance) keyed dict
 # ---------------------------------------------------------------------------
 
+
 def test_load_all_uses_version_key(tmp_path):
-    """load_all() keys results by (name, version) tuple."""
+    """load_all() keys results by (name, version, provenance) tuple."""
     _make_skill(tmp_path, "my-skill", version="1.0.0")
     registry = SkillRegistry(skills_root=tmp_path)
     skills = registry.load_all()
-    assert ("my-skill", "1.0.0") in skills
+    assert ("my-skill", "1.0.0", "builtin") in skills
 
 
 def test_load_all_multi_version_coexistence(tmp_path):
@@ -52,13 +53,14 @@ def test_load_all_multi_version_coexistence(tmp_path):
     _make_skill_versioned(tmp_path, "my-skill", "v2", "2.0.0")
     registry = SkillRegistry(skills_root=tmp_path)
     registry.load_all()
-    assert ("my-skill", "1.0.0") in registry._cache
-    assert ("my-skill", "2.0.0") in registry._cache
+    assert ("my-skill", "1.0.0", "builtin") in registry._cache
+    assert ("my-skill", "2.0.0", "builtin") in registry._cache
 
 
 # ---------------------------------------------------------------------------
 # get() with version parameter
 # ---------------------------------------------------------------------------
+
 
 def test_get_with_exact_version(tmp_path):
     """get(name, version='x.y.z') returns the skill at that exact version."""
@@ -102,6 +104,7 @@ def test_get_default_version_is_latest(tmp_path):
 # list_names returns unique names (no version duplicates)
 # ---------------------------------------------------------------------------
 
+
 def test_list_names_deduplicates_versions(tmp_path):
     """list_names() returns each skill name once, even when multi-versioned."""
     _make_skill_versioned(tmp_path, "shared-skill", "v1", "1.0.0")
@@ -111,3 +114,37 @@ def test_list_names_deduplicates_versions(tmp_path):
     names = registry.list_names()
     assert names.count("shared-skill") == 1
     assert "other-skill" in names
+
+
+def test_get_can_resolve_project_local_skill_by_provenance(tmp_path):
+    builtin_root = tmp_path / "builtin"
+    project_root = tmp_path / "project" / "skills" / "promoted"
+    _make_skill_versioned(builtin_root, "shared-skill", "builtin", "1.0.0")
+    _make_skill_versioned(project_root, "shared-skill", "local", "1.0.0")
+
+    registry = SkillRegistry(
+        search_layers=(
+            SkillSearchLayer(root=project_root, provenance="project-local"),
+            SkillSearchLayer(root=builtin_root, provenance="builtin"),
+        )
+    )
+
+    assert registry.get("shared-skill", version="1.0.0", provenance="builtin").provenance == "builtin"
+    assert registry.get("shared-skill", version="1.0.0", provenance="project-local").provenance == "project-local"
+
+
+def test_get_prefers_project_local_layer_when_versions_match(tmp_path):
+    builtin_root = tmp_path / "builtin"
+    project_root = tmp_path / "project" / "skills" / "promoted"
+    _make_skill_versioned(builtin_root, "shared-skill", "builtin", "1.0.0")
+    _make_skill_versioned(project_root, "shared-skill", "local", "1.0.0")
+
+    registry = SkillRegistry(
+        search_layers=(
+            SkillSearchLayer(root=project_root, provenance="project-local"),
+            SkillSearchLayer(root=builtin_root, provenance="builtin"),
+        )
+    )
+
+    meta = registry.get("shared-skill", version="1.0.0")
+    assert meta.provenance == "project-local"

@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from hive.agent.scope import AgentScope
+from hive.skills.assignments import SkillAssignment, normalize_skill_assignments
 
 
 @dataclass
@@ -73,7 +74,7 @@ class AgentConfig:
     memory_config: MemoryConfig  # Memory configuration
     llm: LLMConfig  # LLM configuration
     tools: list[str]  # Allowed tool names
-    skills: list[str] = field(default_factory=list)  # Installed skills (Scout)
+    skills: list[SkillAssignment] = field(default_factory=list)  # Installed skills (Scout)
     rate_limits: RateLimitConfig | None = None  # Per-project rate limits
     profile_name: str | None = None
     llm_source: str | None = None
@@ -232,9 +233,7 @@ def build_scout_config(
         Falls back to group_id for backwards compatibility.
     """
     scout_cfg = group_config.get("scout", {})
-    installed_skills: list[str] = [
-        s["name"] if isinstance(s, dict) else s for s in group_config.get("installed_skills", [])
-    ]
+    installed_skills = normalize_skill_assignments(group_config.get("installed_skills", []))
     # Use group UUID as the unique agent identifier when available.
     # This allows multiple Scouts in the same Feishu group (different channels).
     agent_id = f"scout:{project_id}:{group_uuid or group_id}"

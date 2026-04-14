@@ -8,6 +8,7 @@ import yaml
 
 from hive.agent.scope import AgentScope
 from hive.agent.tools.keeper_tools import InstallSkillTool
+from hive.skills.registry import SkillRegistry
 
 
 def _scope() -> AgentScope:
@@ -52,12 +53,21 @@ async def test_install_skill_updates_registry_skill_list(tmp_path):
 
     # Create skill in skills_root so rglob finds it
     skill_dir = skills_root / "data-query-basic"
-    skill_dir.mkdir()
+    (skill_dir / "scripts").mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: data-query-basic\nversion: 1.0.0\ndescription: x\nskill_type: handler\n---\n",
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
 
     tool = InstallSkillTool(scope=scope, workspace=workspace)
 
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
-        await tool.execute(group_id="oc_g1", skill_name="data-query-basic")
+        with patch(
+            "hive.agent.tools.keeper_tools.SkillRegistry.for_project",
+            return_value=SkillRegistry(skills_root=skills_root),
+        ):
+            await tool.execute(group_id="oc_g1", skill_name="data-query-basic")
 
     content = registry.read_text(encoding="utf-8")
     assert "data-query-basic" in content
@@ -78,22 +88,33 @@ async def test_install_skill_with_config_overrides_stores_dict(tmp_path):
     (group_dir / "config.yaml").write_text(yaml.dump(group_config), encoding="utf-8")
 
     # Create skill
-    (skills_root / "intent-classifier").mkdir()
+    skill_dir = skills_root / "intent-classifier"
+    (skill_dir / "scripts").mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: intent-classifier\nversion: 1.0.0\ndescription: x\nskill_type: handler\n---\n",
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
 
     tool = InstallSkillTool(scope=scope, workspace=workspace)
 
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
-        await tool.execute(
-            group_id="oc_g2",
-            skill_name="intent-classifier",
-            config_overrides={"llm_model": "claude-haiku-4-5-20251001"},
-        )
+        with patch(
+            "hive.agent.tools.keeper_tools.SkillRegistry.for_project",
+            return_value=SkillRegistry(skills_root=skills_root),
+        ):
+            await tool.execute(
+                group_id="oc_g2",
+                skill_name="intent-classifier",
+                config_overrides={"llm_model": "claude-haiku-4-5-20251001"},
+            )
 
     config = yaml.safe_load((group_dir / "config.yaml").read_text())
     installed = config["installed_skills"]
     assert any(
         isinstance(s, dict)
         and s["name"] == "intent-classifier"
+        and s["source"] == "builtin"
         and s["config"]["llm_model"] == "claude-haiku-4-5-20251001"
         for s in installed
     )

@@ -280,6 +280,9 @@ class ChangeApplicationEngine:
             skill_entry: dict[str, Any] = {"name": skill_name}
             if isinstance(version, str) and version:
                 skill_entry["version"] = version
+            source = instruction.get("source")
+            if isinstance(source, str) and source in {"builtin", "project-local"}:
+                skill_entry["source"] = source
             config_overrides = instruction.get("config_overrides")
             if isinstance(config_overrides, dict) and config_overrides:
                 skill_entry["config"] = config_overrides
@@ -296,6 +299,9 @@ class ChangeApplicationEngine:
                 updated_entry["version"] = version
             else:
                 raise ChangeApplicationError("Skill upgrade proposal is missing a version.")
+            source = instruction.get("source")
+            if isinstance(source, str) and source in {"builtin", "project-local"}:
+                updated_entry["source"] = source
             config_overrides = instruction.get("config_overrides")
             if isinstance(config_overrides, dict):
                 updated_entry["config"] = config_overrides

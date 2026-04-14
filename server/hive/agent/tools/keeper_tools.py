@@ -24,6 +24,7 @@ import yaml
 
 from hive.agent.tools.base import Tool, register_tool
 from hive.db.scoped import ScopedDB
+from hive.errors import NotFoundError
 from hive.governance.change_control import GovernedChangeService
 from hive.plugins.base import ChangeProposal
 from hive.plugins.evolution.sentiment import SentimentEvolutionPlugin
@@ -31,6 +32,7 @@ from hive.security.command_executor import (
     CommandExecutionError,
     ControlledCommandExecutor,
 )
+from hive.skills.registry import SkillMeta, SkillRegistry
 
 logger = structlog.get_logger("hive.agent.tools.keeper")
 
@@ -83,6 +85,23 @@ def _read_skill_version(skill_dir: Path, skill_name: str, requested: str | None)
     except Exception:
         pass
     return "1.0.0"
+
+
+def _resolve_installable_skill(
+    *,
+    project_root: Path,
+    skill_name: str,
+    version: str | None,
+    source: str | None,
+) -> SkillMeta | None:
+    """Resolve one installable skill from builtin or project-local layers."""
+    registry = SkillRegistry.for_project(project_root)
+    requested_version = version or "latest"
+    provenance = source if source in {"builtin", "project-local"} else None
+    try:
+        return registry.get(skill_name, version=requested_version, provenance=provenance)
+    except NotFoundError:
+        return None
 
 
 def _sandbox_base_url() -> str:
@@ -628,6 +647,11 @@ class InstallSkillTool(Tool):
                     "type": "string",
                     "description": "Skill version to pin (e.g. '1.2.0'). Omit to pin the latest available version.",
                 },
+                "source": {
+                    "type": "string",
+                    "enum": ["builtin", "project-local"],
+                    "description": "Optional skill source. Use 'project-local' for promoted project skills.",
+                },
                 "config_overrides": {
                     "type": "object",
                     "description": "Optional skill configuration overrides",
@@ -641,16 +665,21 @@ class InstallSkillTool(Tool):
         group_id: str,
         skill_name: str,
         version: str | None = None,
+        source: str | None = None,
         config_overrides: dict | None = None,
         **_: Any,
     ) -> str:
         project_id = self.scope.project_id
         proj_dir = _project_dir(project_id, self._workspace)
 
-        # 1. Verify skill exists in skills/ directory
-        skills_root = proj_dir.parent.parent / "skills"
-        skill_dirs = list(skills_root.rglob(skill_name)) if skills_root.exists() else []
-        if not skill_dirs:
+        # 1. Resolve the skill from builtin or project-local promoted layers.
+        skill_meta = _resolve_installable_skill(
+            project_root=proj_dir,
+            skill_name=skill_name,
+            version=version,
+            source=source,
+        )
+        if skill_meta is None:
             return (
                 f"Skill '{skill_name}' not found in the skills library. Available skills: check the skills/ directory."
             )
@@ -658,7 +687,7 @@ class InstallSkillTool(Tool):
         # 1b. Security scan before installation
         from hive.security.skill_scanner import Severity, scan_skill
 
-        skill_dir = skill_dirs[0]
+        skill_dir = skill_meta.script_path.parent.parent
         # Check if skill declares network_access via SKILL.md
         _network = False
         _skill_md = skill_dir / "SKILL.md" if skill_dir.is_dir() else skill_dir
@@ -695,7 +724,7 @@ class InstallSkillTool(Tool):
             logger.info("keeper_tool.install_skill.proceeding_with_warning", skill=skill_name)
 
         # 2. Read SKILL.md to resolve actual version
-        resolved_version = _read_skill_version(skill_dirs[0], skill_name, version)
+        resolved_version = _read_skill_version(skill_dir, skill_name, version) if version else skill_meta.version
 
         # 3. Update groups/{group_id}/config.yaml
         group_config_path = proj_dir / "groups" / group_id / "config.yaml"
@@ -710,7 +739,11 @@ class InstallSkillTool(Tool):
         if skill_name in existing_names:
             return f"Skill '{skill_name}' is already installed in group {group_id}."
 
-        skill_entry: dict = {"name": skill_name, "version": resolved_version}
+        skill_entry: dict[str, Any] = {
+            "name": skill_name,
+            "version": resolved_version,
+            "source": skill_meta.provenance,
+        }
         if config_overrides:
             skill_entry["config"] = config_overrides
         installed.append(skill_entry)

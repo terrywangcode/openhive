@@ -1,6 +1,5 @@
 """Tests for AgentConfig factory functions."""
 
-
 from hive.agent.ai_settings import (
     build_default_platform_ai_settings,
     llm_config_from_effective_settings,
@@ -63,8 +62,10 @@ def test_build_scout_config():
     assert cfg.scope.project_id == "test_proj"
     assert cfg.scope.group_id == "oc_group_001"
     assert cfg.memory_config.compact_enabled is False
-    assert "intent-classifier-hybrid" in cfg.skills
-    assert "data-query-basic" in cfg.skills
+    assert cfg.skills[0].name == "intent-classifier-hybrid"
+    assert cfg.skills[0].version == "latest"
+    assert cfg.skills[0].source == "builtin"
+    assert cfg.skills[1].name == "data-query-basic"
     assert cfg.llm.model == "qwen3-max"
     assert cfg.profile_name == "scout_default"
     assert cfg.rate_limits is not None

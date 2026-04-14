@@ -8,6 +8,7 @@ import yaml
 
 from hive.agent.scope import AgentScope
 from hive.agent.tools.keeper_tools import InstallSkillTool, UpgradeSkillTool
+from hive.skills.registry import SkillRegistry
 
 
 def _scope(project_id: str = "test_proj") -> AgentScope:
@@ -29,10 +30,11 @@ def _make_skill_dir(tmp_path: Path, skill_name: str, version: str = "1.0.0") -> 
     skill_dir = tmp_path / skill_name
     skill_dir.mkdir(parents=True, exist_ok=True)
     (skill_dir / "SKILL.md").write_text(
-        f"---\nname: {skill_name}\nversion: {version}\ndescription: x\n"
-        f"skill_type: handler\n---\n",
+        f"---\nname: {skill_name}\nversion: {version}\ndescription: x\nskill_type: handler\n---\n",
         encoding="utf-8",
     )
+    (skill_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    (skill_dir / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
     return skill_dir
 
 
@@ -52,6 +54,7 @@ def _make_group_config(proj_dir: Path, group_id: str) -> Path:
 # install_skill — version pinning
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_install_skill_pins_version(tmp_path):
     """install_skill stores version dict entry when skill has a version in SKILL.md."""
@@ -60,11 +63,14 @@ async def test_install_skill_pins_version(tmp_path):
     group_dir = _make_group_config(proj_dir, "oc_g1")
 
     # Create skill directory under tmp_path (returned by mock rglob)
-    skill_dir = _make_skill_dir(tmp_path, "intent-classifier", "1.2.0")
+    _make_skill_dir(tmp_path, "intent-classifier", "1.2.0")
 
     tool = InstallSkillTool(scope=scope, workspace=tmp_path)
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
-        with patch.object(Path, "rglob", return_value=[skill_dir]):
+        with patch(
+            "hive.agent.tools.keeper_tools.SkillRegistry.for_project",
+            return_value=SkillRegistry(skills_root=tmp_path),
+        ):
             result = await tool.execute(
                 group_id="oc_g1",
                 skill_name="intent-classifier",
@@ -75,6 +81,7 @@ async def test_install_skill_pins_version(tmp_path):
     assert isinstance(skill_entry, dict)
     assert skill_entry["name"] == "intent-classifier"
     assert skill_entry["version"] == "1.2.0"
+    assert skill_entry["source"] == "builtin"
     assert "installed" in result.lower() or "intent" in result
 
 
@@ -85,11 +92,14 @@ async def test_install_skill_respects_explicit_version(tmp_path):
     proj_dir = tmp_path / "test_proj"
     group_dir = _make_group_config(proj_dir, "oc_g1")
 
-    skill_dir = _make_skill_dir(tmp_path, "intent-classifier", "1.0.0")
+    _make_skill_dir(tmp_path, "intent-classifier", "1.0.0")
 
     tool = InstallSkillTool(scope=scope, workspace=tmp_path)
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
-        with patch.object(Path, "rglob", return_value=[skill_dir]):
+        with patch(
+            "hive.agent.tools.keeper_tools.SkillRegistry.for_project",
+            return_value=SkillRegistry(skills_root=tmp_path),
+        ):
             await tool.execute(
                 group_id="oc_g1",
                 skill_name="intent-classifier",
@@ -99,11 +109,40 @@ async def test_install_skill_respects_explicit_version(tmp_path):
     updated = yaml.safe_load((group_dir / "config.yaml").read_text())
     skill_entry = updated["installed_skills"][0]
     assert skill_entry["version"] == "1.0.0"
+    assert skill_entry["source"] == "builtin"
+
+
+@pytest.mark.asyncio
+async def test_install_skill_can_pin_project_local_promoted_skill(tmp_path):
+    scope = _scope()
+    proj_dir = tmp_path / "test_proj"
+    group_dir = _make_group_config(proj_dir, "oc_g1")
+    promoted_dir = proj_dir / "skills" / "promoted" / "intent-classifier"
+    (promoted_dir / "scripts").mkdir(parents=True)
+    (promoted_dir / "SKILL.md").write_text(
+        "---\nname: intent-classifier\nversion: 3.0.0\ndescription: local\nskill_type: handler\n---\n",
+        encoding="utf-8",
+    )
+    (promoted_dir / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
+
+    tool = InstallSkillTool(scope=scope, workspace=tmp_path)
+    with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
+        await tool.execute(
+            group_id="oc_g1",
+            skill_name="intent-classifier",
+            source="project-local",
+        )
+
+    updated = yaml.safe_load((group_dir / "config.yaml").read_text())
+    skill_entry = updated["installed_skills"][0]
+    assert skill_entry["version"] == "3.0.0"
+    assert skill_entry["source"] == "project-local"
 
 
 # ---------------------------------------------------------------------------
 # upgrade_skill — updates version in config.yaml
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_upgrade_skill_updates_version(tmp_path):

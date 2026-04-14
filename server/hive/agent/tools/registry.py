@@ -13,6 +13,7 @@ import json
 import re
 import time
 from collections.abc import Iterable
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import structlog
@@ -35,6 +36,7 @@ from hive.capabilities import (
 )
 from hive.db.scoped import ScopedDB
 from hive.security.skill_call_validator import SkillCallValidator
+from hive.skills.assignments import SkillAssignment, normalize_skill_assignments
 from hive.skills.registry import SkillMeta, SkillRegistry
 from hive.tracing import span
 
@@ -99,7 +101,7 @@ class ToolRegistry:
         feishu_client=None,
         runtime_policy: RuntimePolicy | None = None,
         runtime_event_sink=None,
-        skills: list[str] | None = None,
+        skills: list[SkillAssignment] | None = None,
     ):
         self.scope = scope
         self.notification = notification  # NotificationPlugin | None
@@ -108,8 +110,10 @@ class ToolRegistry:
         self._runtime_policy = runtime_policy or build_runtime_policy(role=scope.agent_id.split(":", 1)[0])
         self._notify_pm_tools = frozenset(self._runtime_policy.tools.notify_pm_tools)
         self._runtime_event_sink = runtime_event_sink
-        self._installed_skill_names = list(skills or [])
-        self._skill_registry = SkillRegistry() if self._installed_skill_names else None
+        self._installed_skills = normalize_skill_assignments(skills)
+        self._installed_skill_names = [assignment.name for assignment in self._installed_skills]
+        project_root = Path("projects") / scope.project_id
+        self._skill_registry = SkillRegistry.for_project(project_root) if self._installed_skill_names else None
         self._tools: dict[str, Tool] = {}
         self._tool_order: list[str] = []
         self._exposed_tool_names: set[str] = set()
@@ -127,6 +131,7 @@ class ToolRegistry:
                     pool=pool,
                     feishu_client=feishu_client,
                     runtime_event_sink=runtime_event_sink,
+                    installed_skills=self._installed_skills,
                 )
                 self._tool_order.append(name)
             else:

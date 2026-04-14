@@ -1,16 +1,20 @@
-"""SkillRegistry — loads SKILL.md metadata and resolves skill script paths.
+"""SkillRegistry -- layered skill lookup for builtin and project-local skills.
 
-Skills are discovered from the skills/ directory at the server root.
-The registry is shared by Scout (interactive) and Forager (pipeline) callers.
+Skills are discovered from one or more roots. By default the registry scans the
+builtin ``server/skills`` tree. Project-aware runtimes can add a project-local
+``projects/<id>/skills/promoted`` layer so the same skill name can exist in both
+places while staying source-aware at execution time.
 
 Version handling
 ----------------
-Each SKILL.md declares a ``version`` field (semver).  Multiple directories
-may declare the same skill name with different versions — they coexist in the
-cache keyed by ``(name, version)``.
+Each SKILL.md declares a ``version`` field (semver). Multiple directories may
+declare the same skill name with different versions -- and even the same version
+from different provenances -- so the cache is keyed by ``(name, version,
+provenance)``.
 
-``get(name)``              → returns the highest semver available ("latest")
-``get(name, version=X)``   → returns exactly that version, or NotFoundError
+``get(name)``                               -> highest version using layer order
+``get(name, version=X)``                    -> exact version using layer order
+``get(name, version=X, provenance=Y)``      -> exact source/version lookup
 """
 
 from __future__ import annotations
@@ -28,8 +32,17 @@ from hive.errors import NotFoundError, SkillError
 
 logger = structlog.get_logger("hive.skills.registry")
 
-# Regex to extract YAML frontmatter from SKILL.md
 _FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---", re.DOTALL)
+_DEFAULT_PROVENANCE = "builtin"
+_PROJECT_LOCAL_PROVENANCE = "project-local"
+
+
+@dataclass(frozen=True)
+class SkillSearchLayer:
+    """One filesystem layer participating in skill resolution."""
+
+    root: Path
+    provenance: str
 
 
 @dataclass
@@ -39,14 +52,14 @@ class SkillMeta:
     name: str
     version: str
     description: str
-    skill_type: str                          # classifier | detector | handler | core
-    script_path: Path                         # absolute path to scripts/run.py
+    skill_type: str
+    script_path: Path
     metadata_version: int = 1
     config_schema: dict = field(default_factory=dict)
     pipeline_stage: str | None = None
     compatible_group_types: list[str] = field(default_factory=lambda: ["internal", "client"])
     trigger_intent: str = "*"
-    network_access: bool = False              # True → skip unshare --net isolation
+    network_access: bool = False
     required_credentials: list[str] = field(default_factory=list)
     required_tools: list[str] = field(default_factory=list)
     timeout_seconds: int | None = None
@@ -56,7 +69,7 @@ class SkillMeta:
     produces_artifacts: bool = False
     artifact_types: list[str] = field(default_factory=list)
     capabilities: list[str] = field(default_factory=list)
-    provenance: str = "local"
+    provenance: str = _DEFAULT_PROVENANCE
 
     def effective_timeout_seconds(self, default_timeout: int) -> int:
         """Return the configured timeout hint or the pipeline default."""
@@ -64,127 +77,156 @@ class SkillMeta:
 
 
 class SkillRegistry:
-    """Discovers and loads skill metadata from the skills/ directory.
+    """Discover and resolve versioned skills across ordered search layers."""
 
-    Skills are NOT imported — they are always run as subprocesses.
+    def __init__(
+        self,
+        skills_root: Path | None = None,
+        *,
+        search_layers: tuple[SkillSearchLayer, ...] | None = None,
+    ):
+        builtin_root = skills_root or self._default_builtin_root()
+        self._layers = search_layers or (SkillSearchLayer(root=builtin_root, provenance=_DEFAULT_PROVENANCE),)
+        self._priority_by_provenance = {layer.provenance: index for index, layer in enumerate(self._layers)}
+        self._cache: dict[tuple[str, str, str], SkillMeta] = {}
 
-    The internal cache is keyed by ``(name, version)`` to support multiple
-    versions of the same skill coexisting on disk.
-    """
+    @classmethod
+    def for_project(
+        cls,
+        project_root: Path,
+        *,
+        builtin_root: Path | None = None,
+    ) -> SkillRegistry:
+        """Return a registry that resolves project-local promoted skills first."""
+        builtin = builtin_root or (project_root.parent.parent / "skills")
+        return cls(
+            search_layers=(
+                SkillSearchLayer(root=project_root / "skills" / "promoted", provenance=_PROJECT_LOCAL_PROVENANCE),
+                SkillSearchLayer(root=builtin, provenance=_DEFAULT_PROVENANCE),
+            )
+        )
 
-    def __init__(self, skills_root: Path | None = None):
-        # Default: server/skills/ (sibling of hive/)
-        self._root = skills_root or (Path(__file__).parent.parent.parent / "skills")
-        self._cache: dict[tuple[str, str], SkillMeta] = {}
-
-    def load_all(self) -> dict[tuple[str, str], SkillMeta]:
-        """Scan the skills root and load all SKILL.md files.
-
-        Returns:
-            Mapping of ``(name, version)`` → SkillMeta.
-        """
+    def load_all(self) -> dict[tuple[str, str, str], SkillMeta]:
+        """Scan all configured roots and populate the cache."""
         self._cache.clear()
-        if not self._root.exists():
-            logger.warning("skills.root_missing", path=str(self._root))
-            return {}
-
-        for skill_md in self._root.rglob("SKILL.md"):
-            try:
-                meta = self._parse_skill_md(skill_md)
-                self._cache[(meta.name, meta.version)] = meta
-                logger.debug("skills.loaded", name=meta.name, version=meta.version, type=meta.skill_type)
-            except Exception as exc:
-                logger.warning("skills.load_failed", path=str(skill_md), error=str(exc))
+        for layer in self._layers:
+            self._scan_layer(layer, replace_existing=True)
 
         logger.info("skills.registry_loaded", count=len(self._cache))
         return self._cache
 
-    def get(self, skill_name: str, version: str = "latest") -> SkillMeta:
-        """Return SkillMeta for *skill_name* at *version*.
-
-        Args:
-            skill_name: Skill name as declared in SKILL.md.
-            version: Exact semver string, or ``"latest"`` (default) to resolve
-                     the highest available version.
-
-        Raises:
-            NotFoundError: if the skill (or requested version) is not found.
-        """
-        # Populate cache lazily on first access
+    def get(
+        self,
+        skill_name: str,
+        version: str = "latest",
+        *,
+        provenance: str | None = None,
+    ) -> SkillMeta:
+        """Return SkillMeta for one skill, version, and optional provenance."""
         if not self._cache:
             self._lazy_scan()
 
         if version == "latest":
-            return self._resolve_latest(skill_name)
+            return self._resolve_latest(skill_name, provenance=provenance)
 
-        key = (skill_name, version)
-        if key in self._cache:
-            return self._cache[key]
+        match = self._resolve_exact(skill_name, version, provenance=provenance)
+        if match is not None:
+            return match
 
-        # Not found in cache — do a fresh lazy scan in case new skills appeared
-        if self._root.exists():
-            for skill_md in self._root.rglob("SKILL.md"):
-                try:
-                    meta = self._parse_skill_md(skill_md)
-                    self._cache[(meta.name, meta.version)] = meta
-                    if meta.name == skill_name and meta.version == version:
-                        return meta
-                except Exception:
-                    pass
+        self._lazy_scan(force=True)
+        match = self._resolve_exact(skill_name, version, provenance=provenance)
+        if match is not None:
+            return match
 
-        raise NotFoundError(f"Skill not found: {skill_name!r} version={version!r}")
+        raise NotFoundError(f"Skill not found: {skill_name!r} version={version!r} provenance={provenance!r}")
 
     def list_names(self) -> list[str]:
-        """Return unique skill names (triggers a full scan if cache is empty)."""
+        """Return unique skill names across all configured roots."""
         if not self._cache:
             self.load_all()
         seen: set[str] = set()
-        result: list[str] = []
-        for name, _ver in self._cache:
+        names: list[str] = []
+        for name, _, _ in self._cache:
             if name not in seen:
                 seen.add(name)
-                result.append(name)
-        return result
+                names.append(name)
+        return names
 
     @classmethod
     def parse_skill_file(cls, skill_md_path: Path) -> SkillMeta:
         """Parse one SKILL.md file without scanning an entire root."""
-        return cls(skills_root=skill_md_path.parent)._parse_skill_md(skill_md_path)
+        return cls(skills_root=skill_md_path.parent)._parse_skill_md(skill_md_path, provenance=_DEFAULT_PROVENANCE)
 
-    # ------------------------------------------------------------------
-    # Internal
-    # ------------------------------------------------------------------
+    @staticmethod
+    def _default_builtin_root() -> Path:
+        return Path(__file__).parent.parent.parent / "skills"
 
-    def _lazy_scan(self) -> None:
-        """Scan disk without clearing existing cache entries."""
-        if not self._root.exists():
+    def _lazy_scan(self, *, force: bool = False) -> None:
+        if self._cache and not force:
             return
-        for skill_md in self._root.rglob("SKILL.md"):
-            try:
-                meta = self._parse_skill_md(skill_md)
-                self._cache.setdefault((meta.name, meta.version), meta)
-            except Exception:
-                pass
+        for layer in self._layers:
+            self._scan_layer(layer, replace_existing=False)
 
-    def _resolve_latest(self, skill_name: str) -> SkillMeta:
-        """Return the SkillMeta with the highest semver for *skill_name*."""
+    def _scan_layer(self, layer: SkillSearchLayer, *, replace_existing: bool) -> None:
+        if not layer.root.exists():
+            logger.debug("skills.root_missing", path=str(layer.root), provenance=layer.provenance)
+            return
+
+        for skill_md in layer.root.rglob("SKILL.md"):
+            try:
+                meta = self._parse_skill_md(skill_md, provenance=layer.provenance)
+                cache_key = (meta.name, meta.version, meta.provenance)
+                if replace_existing:
+                    self._cache[cache_key] = meta
+                else:
+                    self._cache.setdefault(cache_key, meta)
+                logger.debug(
+                    "skills.loaded",
+                    name=meta.name,
+                    version=meta.version,
+                    provenance=meta.provenance,
+                    type=meta.skill_type,
+                )
+            except Exception as exc:
+                logger.warning("skills.load_failed", path=str(skill_md), error=str(exc))
+
+    def _resolve_exact(self, skill_name: str, version: str, *, provenance: str | None) -> SkillMeta | None:
         candidates = [
-            meta for (name, _ver), meta in self._cache.items()
+            meta
+            for (name, cached_version, cached_provenance), meta in self._cache.items()
             if name == skill_name
+            and cached_version == version
+            and (provenance is None or cached_provenance == provenance)
+        ]
+        if not candidates:
+            return None
+        return self._pick_preferred_candidate(candidates)
+
+    def _resolve_latest(self, skill_name: str, *, provenance: str | None) -> SkillMeta:
+        candidates = [
+            meta
+            for (name, _, cached_provenance), meta in self._cache.items()
+            if name == skill_name and (provenance is None or cached_provenance == provenance)
         ]
         if not candidates:
             raise NotFoundError(f"Skill not found: {skill_name!r}")
 
-        def _sort_key(m: SkillMeta) -> Version:
+        def _sort_key(meta: SkillMeta) -> tuple[Version, int]:
             try:
-                return Version(m.version)
+                parsed = Version(meta.version)
             except Exception:
-                return Version("0.0.0")
+                parsed = Version("0.0.0")
+            return parsed, -self._priority_by_provenance.get(meta.provenance, len(self._layers))
 
         return max(candidates, key=_sort_key)
 
-    def _parse_skill_md(self, skill_md_path: Path) -> SkillMeta:
-        """Parse YAML frontmatter from a SKILL.md file."""
+    def _pick_preferred_candidate(self, candidates: list[SkillMeta]) -> SkillMeta:
+        return min(
+            candidates,
+            key=lambda meta: self._priority_by_provenance.get(meta.provenance, len(self._layers)),
+        )
+
+    def _parse_skill_md(self, skill_md_path: Path, *, provenance: str) -> SkillMeta:
         content = skill_md_path.read_text(encoding="utf-8")
         match = _FRONTMATTER_RE.match(content)
         if not match:
@@ -206,7 +248,7 @@ class SkillRegistry:
         preferred_model = self._parse_optional_string(data, "preferred_model")
         artifact_types = self._parse_string_list(data, "artifact_types")
         capabilities = self._parse_string_list(data, "capabilities")
-        provenance = self._parse_optional_string(data, "provenance") or "local"
+        declared_provenance = self._parse_optional_string(data, "provenance")
 
         return SkillMeta(
             name=name,
@@ -229,7 +271,7 @@ class SkillRegistry:
             produces_artifacts=bool(data.get("produces_artifacts", False)),
             artifact_types=artifact_types,
             capabilities=capabilities,
-            provenance=provenance,
+            provenance=declared_provenance or provenance,
         )
 
     @staticmethod

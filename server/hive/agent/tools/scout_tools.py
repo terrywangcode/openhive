@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextvars
 import json
+from pathlib import Path
 from typing import Any
 
 import structlog
@@ -15,20 +16,25 @@ import structlog
 from hive.agent.memory_search import HybridMemorySearch
 from hive.agent.tools.base import Tool, register_tool
 from hive.db.scoped import ScopedDB
+from hive.skills.assignments import (
+    SkillAssignment,
+    find_skill_assignment,
+    merge_assignment_input,
+    normalize_skill_assignments,
+)
 
 logger = structlog.get_logger("hive.agent.tools.scout")
 
 # Per-task flag: True when send_message fired at least once in this asyncio Task.
 # asyncio.create_task() copies the current context, so each Scout task gets its
 # own False default — no explicit reset required and no shared-state race condition.
-send_message_fired: contextvars.ContextVar[bool] = contextvars.ContextVar(
-    "hive.send_message_fired", default=False
-)
+send_message_fired: contextvars.ContextVar[bool] = contextvars.ContextVar("hive.send_message_fired", default=False)
 
 
 # ---------------------------------------------------------------------------
 # run_skill
 # ---------------------------------------------------------------------------
+
 
 @register_tool
 class RunSkillTool(Tool):
@@ -40,10 +46,20 @@ class RunSkillTool(Tool):
         "Use this for intent classification, data queries, feedback detection, etc."
     )
 
-    def __init__(self, scope, pipeline=None, runtime_event_sink=None, **kwargs):
+    def __init__(
+        self,
+        scope,
+        pipeline=None,
+        runtime_event_sink=None,
+        installed_skills: list[SkillAssignment] | None = None,
+        workspace: Path | None = None,
+        **kwargs,
+    ):
         self.scope = scope
         self._pipeline = pipeline  # SkillPipeline injected at construction; lazily created if None
         self._runtime_event_sink = runtime_event_sink
+        self._installed_skills = normalize_skill_assignments(installed_skills)
+        self._workspace = workspace or Path("projects")
 
     def parameters_schema(self) -> dict:
         return {
@@ -62,17 +78,32 @@ class RunSkillTool(Tool):
         }
 
     async def execute(self, skill_name: str, input_data: dict, tool_use_id: str | None = None, **_: Any) -> str:
+        assignment = find_skill_assignment(self._installed_skills, skill_name)
+        effective_input = merge_assignment_input(assignment, input_data)
         if self._pipeline is None:
             from hive.skills.pipeline import SkillPipeline
-            self._pipeline = SkillPipeline(event_sink=self._runtime_event_sink)
+            from hive.skills.registry import SkillRegistry
+
+            project_root = self._workspace / self.scope.project_id
+            self._pipeline = SkillPipeline(
+                registry=SkillRegistry.for_project(project_root),
+                event_sink=self._runtime_event_sink,
+            )
         elif hasattr(self._pipeline, "bind_event_sink"):
             self._pipeline.bind_event_sink(self._runtime_event_sink)
 
+        run_kwargs: dict[str, Any] = {
+            "skill_name": skill_name,
+            "input_data": effective_input,
+            "scope": self.scope,
+            "tool_use_id": tool_use_id,
+        }
+        if assignment is not None:
+            run_kwargs["version"] = assignment.version
+            run_kwargs["provenance"] = assignment.source
+
         result = await self._pipeline.run_skill(
-            skill_name=skill_name,
-            input_data=input_data,
-            scope=self.scope,
-            tool_use_id=tool_use_id,
+            **run_kwargs,
         )
         return json.dumps(result, ensure_ascii=False)
 
@@ -80,6 +111,7 @@ class RunSkillTool(Tool):
 # ---------------------------------------------------------------------------
 # send_message
 # ---------------------------------------------------------------------------
+
 
 @register_tool
 class SendMessageTool(Tool):
@@ -134,6 +166,7 @@ class SendMessageTool(Tool):
 # ---------------------------------------------------------------------------
 # write_feedback
 # ---------------------------------------------------------------------------
+
 
 @register_tool
 class WriteFeedbackTool(Tool):
@@ -206,10 +239,7 @@ class WriteFeedbackTool(Tool):
                 group_id=self.scope.group_id,
                 feedback_type=feedback_type,
             )
-            return (
-                f"Feedback recorded (type: {feedback_type}, severity: {severity}). "
-                "Keeper will review it."
-            )
+            return f"Feedback recorded (type: {feedback_type}, severity: {severity}). Keeper will review it."
         except Exception as exc:
             logger.error("write_feedback.failed", error=str(exc))
             return f"Failed to record feedback: {exc}"
@@ -257,6 +287,4 @@ class RecallMemoryTool(Tool):
         results = await self._search.search(query, top_k=top_k)
         if not results:
             return "No matching long-term memory found."
-        return "\n\n".join(
-            f"[{item.source_file}] {item.chunk_text}" for item in results
-        )
+        return "\n\n".join(f"[{item.source_file}] {item.chunk_text}" for item in results)

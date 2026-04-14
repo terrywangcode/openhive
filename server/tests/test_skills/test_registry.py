@@ -25,13 +25,14 @@ def _make_skill(root: Path, name: str, skill_type: str = "handler") -> Path:
 # load_all
 # ---------------------------------------------------------------------------
 
+
 def test_load_all_discovers_skills(tmp_path):
     _make_skill(tmp_path, "skill-a")
     _make_skill(tmp_path, "skill-b", skill_type="classifier")
     registry = SkillRegistry(skills_root=tmp_path)
     skills = registry.load_all()
-    assert ("skill-a", "1.0.0") in skills
-    assert ("skill-b", "1.0.0") in skills
+    assert ("skill-a", "1.0.0", "builtin") in skills
+    assert ("skill-b", "1.0.0", "builtin") in skills
 
 
 def test_load_all_returns_empty_for_missing_root(tmp_path):
@@ -49,7 +50,7 @@ def test_load_all_skips_skill_with_missing_script(tmp_path):
     # no scripts/run.py
     registry = SkillRegistry(skills_root=tmp_path)
     skills = registry.load_all()
-    assert "bad-skill" not in skills
+    assert not any(key[0] == "bad-skill" for key in skills)
 
 
 def test_load_all_skips_skill_without_frontmatter(tmp_path):
@@ -59,12 +60,13 @@ def test_load_all_skips_skill_without_frontmatter(tmp_path):
     (skill_dir / "scripts" / "run.py").write_text("", encoding="utf-8")
     registry = SkillRegistry(skills_root=tmp_path)
     registry.load_all()
-    assert "no-frontmatter" not in registry._cache
+    assert not any(key[0] == "no-frontmatter" for key in registry._cache)
 
 
 # ---------------------------------------------------------------------------
 # get
 # ---------------------------------------------------------------------------
+
 
 def test_get_returns_skill_meta(tmp_path):
     _make_skill(tmp_path, "my-skill")
@@ -92,6 +94,7 @@ def test_get_caches_result(tmp_path):
 # ---------------------------------------------------------------------------
 # Metadata parsing
 # ---------------------------------------------------------------------------
+
 
 def test_parses_config_schema(tmp_path):
     skill_dir = tmp_path / "schema-skill"

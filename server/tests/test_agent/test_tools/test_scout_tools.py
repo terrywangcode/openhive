@@ -1,6 +1,7 @@
 """Tests for Scout tools — run_skill, send_message, write_feedback."""
 
 import json
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -22,8 +23,10 @@ def _scope() -> AgentScope:
 # TOOL_REGISTRY registration
 # ---------------------------------------------------------------------------
 
+
 def test_scout_tools_registered():
     import hive.agent.tools.scout_tools  # noqa: F401
+
     assert "run_skill" in TOOL_REGISTRY
     assert "send_message" in TOOL_REGISTRY
     assert "write_feedback" in TOOL_REGISTRY
@@ -31,6 +34,7 @@ def test_scout_tools_registered():
 
 def test_scout_tools_schema_valid():
     import hive.agent.tools.scout_tools  # noqa: F401
+
     scope = _scope()
     for name in ("run_skill", "send_message", "write_feedback"):
         instance = TOOL_REGISTRY[name](scope=scope)
@@ -42,22 +46,36 @@ def test_scout_tools_schema_valid():
 # RunSkillTool
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_run_skill_delegates_to_pipeline():
     scope = _scope()
     pipeline_mock = MagicMock()
     pipeline_mock.run_skill = AsyncMock(return_value={"reply": "23 items", "error": None})
 
-    tool = RunSkillTool(scope=scope, pipeline=pipeline_mock)
+    tool = RunSkillTool(
+        scope=scope,
+        pipeline=pipeline_mock,
+        installed_skills=[
+            {
+                "name": "data-query-basic",
+                "version": "2.1.0",
+                "source": "project-local",
+                "config": {"threshold": 0.8},
+            }
+        ],
+    )
     result = await tool.execute(
         skill_name="data-query-basic",
-        input_data={"message": "今天多少条"},
+        input_data={"message": "今天多少条", "config": {"mode": "fast"}},
     )
 
     pipeline_mock.run_skill.assert_called_once_with(
         skill_name="data-query-basic",
-        input_data={"message": "今天多少条"},
+        input_data={"message": "今天多少条", "config": {"threshold": 0.8, "mode": "fast"}},
         scope=scope,
+        version="2.1.0",
+        provenance="project-local",
         tool_use_id=None,
     )
     parsed = json.loads(result)
@@ -84,9 +102,46 @@ async def test_run_skill_lazy_creates_pipeline():
     assert tool._pipeline is not None
 
 
+@pytest.mark.asyncio
+async def test_run_skill_executes_project_local_promoted_skill(tmp_path: Path):
+    project_root = tmp_path / "test_proj"
+    promoted_dir = project_root / "skills" / "promoted" / "data-cleaner"
+    (promoted_dir / "scripts").mkdir(parents=True)
+    (promoted_dir / "SKILL.md").write_text(
+        "---\nname: data-cleaner\nversion: 3.0.0\ndescription: local\nskill_type: handler\n---\n",
+        encoding="utf-8",
+    )
+    (promoted_dir / "scripts" / "run.py").write_text(
+        "import json, sys\n"
+        "payload = json.loads(sys.stdin.read())\n"
+        "print(json.dumps({'version': '3.0.0', 'config': payload.get('config', {}), 'error': None}))\n",
+        encoding="utf-8",
+    )
+
+    tool = RunSkillTool(
+        scope=_scope(),
+        installed_skills=[
+            {
+                "name": "data-cleaner",
+                "version": "3.0.0",
+                "source": "project-local",
+                "config": {"threshold": 0.9},
+            }
+        ],
+        workspace=tmp_path,
+    )
+
+    result = await tool.execute(skill_name="data-cleaner", input_data={"message": "clean this"})
+
+    payload = json.loads(result)
+    assert payload["version"] == "3.0.0"
+    assert payload["config"]["threshold"] == 0.9
+
+
 # ---------------------------------------------------------------------------
 # SendMessageTool
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_send_message_calls_feishu():
@@ -131,6 +186,7 @@ async def test_send_message_feishu_error_returns_error_string():
 # ---------------------------------------------------------------------------
 # WriteFeedbackTool
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_write_feedback_inserts_to_db():

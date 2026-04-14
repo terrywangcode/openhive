@@ -136,6 +136,7 @@ class SkillPipeline:
         input_data: dict,
         scope=None,
         version: str = "latest",
+        provenance: str | None = None,
         tool_use_id: str | None = None,
     ) -> dict[str, Any]:
         """Run a single skill directly (used by RunSkillTool).
@@ -145,11 +146,13 @@ class SkillPipeline:
             input_data: Raw input dict (passed directly to the script).
             scope: AgentScope (unused in MVP, reserved for sandbox checks).
             version: Pinned version to run, defaults to ``"latest"``.
+            provenance: Optional source filter such as ``"builtin"`` or
+                ``"project-local"``.
 
         Returns:
             The parsed JSON output from the skill script.
         """
-        meta = self.registry.get(skill_name, version=version)
+        meta = self.registry.get(skill_name, version=version, provenance=provenance)
         await self._emit_event("skill_scheduled", self._base_event_payload(meta=meta, tool_use_id=tool_use_id))
         return await self._run_step(meta, input_data, tool_use_id=tool_use_id)
 
@@ -217,9 +220,7 @@ class SkillPipeline:
                             "error": err_msg[:200],
                         },
                     )
-                    return {
-                        "error": f"Skill '{meta.name}' exited with code {snapshot.exit_code}: {err_msg[:100]}"
-                    }
+                    return {"error": f"Skill '{meta.name}' exited with code {snapshot.exit_code}: {err_msg[:100]}"}
 
                 raw = snapshot.stdout.strip()
                 if not raw:

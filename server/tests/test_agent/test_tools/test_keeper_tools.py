@@ -1,6 +1,5 @@
 """Tests for Keeper tools — create_scout, install_skill, update_config, etc."""
 
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -16,6 +15,7 @@ from hive.agent.tools.keeper_tools import (
     UpdateConfigTool,
 )
 from hive.plugins.base import ChangeProposal
+from hive.skills.registry import SkillRegistry
 
 
 def _scope(project_id: str = "test_proj") -> AgentScope:
@@ -191,13 +191,21 @@ async def test_install_skill_updates_config(tmp_path):
     (group_dir / "config.yaml").write_text(yaml.dump(config), encoding="utf-8")
 
     # Create a skills directory entry
-    skill_dir = tmp_path.parent / "skills" / "classifiers" / "intent-classifier-hybrid"
-    skill_dir.mkdir(parents=True, exist_ok=True)
+    skill_dir = tmp_path / "intent-classifier-hybrid"
+    (skill_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: intent-classifier-hybrid\nversion: 1.0.0\ndescription: x\nskill_type: handler\n---\n",
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
 
     tool = InstallSkillTool(scope=scope, workspace=tmp_path)
 
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc1234"):
-        with patch.object(Path, "rglob", return_value=[skill_dir]):
+        with patch(
+            "hive.agent.tools.keeper_tools.SkillRegistry.for_project",
+            return_value=SkillRegistry(skills_root=tmp_path),
+        ):
             result = await tool.execute(
                 group_id="oc_g1",
                 skill_name="intent-classifier-hybrid",
@@ -220,9 +228,19 @@ async def test_install_skill_prevents_duplicate(tmp_path):
         "installed_skills": ["intent-classifier-hybrid"],
     }
     (group_dir / "config.yaml").write_text(yaml.dump(config), encoding="utf-8")
+    skill_dir = tmp_path / "intent-classifier-hybrid"
+    (skill_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: intent-classifier-hybrid\nversion: 1.0.0\ndescription: x\nskill_type: handler\n---\n",
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
 
     tool = InstallSkillTool(scope=scope, workspace=tmp_path)
-    with patch.object(Path, "rglob", return_value=[tmp_path]):
+    with patch(
+        "hive.agent.tools.keeper_tools.SkillRegistry.for_project",
+        return_value=SkillRegistry(skills_root=tmp_path),
+    ):
         result = await tool.execute(group_id="oc_g1", skill_name="intent-classifier-hybrid")
 
     assert "already installed" in result
@@ -232,7 +250,10 @@ async def test_install_skill_prevents_duplicate(tmp_path):
 async def test_install_skill_missing_group(tmp_path):
     scope = _scope()
     tool = InstallSkillTool(scope=scope, workspace=tmp_path)
-    with patch.object(Path, "rglob", return_value=[tmp_path]):
+    with patch(
+        "hive.agent.tools.keeper_tools.SkillRegistry.for_project",
+        return_value=SkillRegistry(skills_root=tmp_path),
+    ):
         result = await tool.execute(group_id="nonexistent", skill_name="some-skill")
     assert "not found" in result.lower() or "Create" in result
 

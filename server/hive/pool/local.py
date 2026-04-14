@@ -18,6 +18,7 @@ from hive.agent.config import AgentConfig
 from hive.agent.runtime import HiveAgent
 from hive.errors import CredentialUnavailableError, NotFoundError, PoolError
 from hive.pool.base import AgentPool, ChildAgentTaskStatus
+from hive.skills.assignments import SkillAssignment
 
 if TYPE_CHECKING:
     from hive.gateway.credential_proxy import CredentialProxy
@@ -105,8 +106,7 @@ class LocalAgentPool(AgentPool):
                     api_key = self._credential_proxy.resolve_sync(env_key)
                 except Exception as exc:
                     raise CredentialUnavailableError(
-                        f"Cannot resolve LLM API key {env_key!r} for agent "
-                        f"{config.agent_id!r}: {exc}"
+                        f"Cannot resolve LLM API key {env_key!r} for agent {config.agent_id!r}: {exc}"
                     ) from exc
 
             agent = HiveAgent(
@@ -147,13 +147,9 @@ class LocalAgentPool(AgentPool):
                 return
 
             try:
-                await agent.memory.save_on_release(
-                    recent_messages=getattr(agent, "_session_messages", None)
-                )
+                await agent.memory.save_on_release(recent_messages=getattr(agent, "_session_messages", None))
             except Exception as exc:
-                logger.error(
-                    "pool.release_memory_error", agent_id=agent_id, error=str(exc)
-                )
+                logger.error("pool.release_memory_error", agent_id=agent_id, error=str(exc))
 
             if self._credential_proxy:
                 self._credential_proxy.unregister_agent(agent_id)
@@ -233,9 +229,7 @@ class LocalAgentPool(AgentPool):
             record.updated_at = time.time()
             record.last_input = input_msg
             record.idle_event.clear()
-        await record.queue.put(
-            _ChildInput(input_msg=input_msg, sender=sender, session_id=session_id)
-        )
+        await record.queue.put(_ChildInput(input_msg=input_msg, sender=sender, session_id=session_id))
         return self._snapshot_child_task(record)
 
     async def wait_for_result(
@@ -307,11 +301,7 @@ class LocalAgentPool(AgentPool):
         while True:
             await asyncio.sleep(60)
             now = time.time()
-            to_release = [
-                aid
-                for aid, agent in self.active.items()
-                if now - agent._last_active > self.IDLE_TIMEOUT
-            ]
+            to_release = [aid for aid, agent in self.active.items() if now - agent._last_active > self.IDLE_TIMEOUT]
             for aid in to_release:
                 logger.info("pool.idle_release", agent_id=aid)
                 await self.release(aid)
@@ -321,10 +311,7 @@ class LocalAgentPool(AgentPool):
         deadline = time.time() + 30
         while len(self.active) >= self.MAX_ACTIVE:
             if time.time() > deadline:
-                raise PoolError(
-                    f"Agent pool at capacity ({self.MAX_ACTIVE} active agents). "
-                    "Try again later."
-                )
+                raise PoolError(f"Agent pool at capacity ({self.MAX_ACTIVE} active agents). Try again later.")
             await asyncio.sleep(0.5)
 
     # ------------------------------------------------------------------
@@ -344,9 +331,7 @@ class LocalAgentPool(AgentPool):
             from hive.db.models import AgentCheckpoint
 
             async with self._session_factory() as session:
-                result = await session.execute(
-                    select(AgentCheckpoint).where(AgentCheckpoint.agent_id == agent_id)
-                )
+                result = await session.execute(select(AgentCheckpoint).where(AgentCheckpoint.agent_id == agent_id))
                 row = result.scalars().first()
                 if row is None:
                     return None
@@ -374,7 +359,7 @@ class LocalAgentPool(AgentPool):
         # Default: empty (no credential access)
         return set()
 
-    def _get_skill_credentials(self, skills: list[str]) -> set[str]:
+    def _get_skill_credentials(self, skills: list[SkillAssignment]) -> set[str]:
         """Collect credential keys required by the installed skills.
 
         In MVP we allow the common LLM key; Phase 2 reads SKILL.md's

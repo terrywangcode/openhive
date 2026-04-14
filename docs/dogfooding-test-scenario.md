@@ -708,6 +708,7 @@ projects/openhive-internal/
 
   groups/oc_github_001/config.yaml:
     □ issue-triager version == "1.1.0"
+    □ issue-triager source == "project-local"
 ```
 
 ### Cross-Agent Consistency

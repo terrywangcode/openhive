@@ -181,7 +181,7 @@ to production, installed on a Scout.
 | 2 | `evaluate_draft("data-cleaner")` | `SecurityScanner` runs, `.evaluation.json` written |
 | 3 | Evaluation passes (risk=LOW) | `promotion_ready=True` |
 | 4 | `promote_draft("data-cleaner")` | `promoted/data-cleaner/` created, fingerprint verified |
-| 5 | `install_skill(group_id, "data-cleaner")` | Scout config updated with new skill |
+| 5 | `install_skill(group_id, "data-cleaner", source="project-local")` | Scout config stores pinned `{name, version, source}` assignment |
 | 6 | Scout calls `run_skill("data-cleaner", ...)` | New skill executes successfully |
 
 **Error variant**: Tamper `scripts/run.py` after evaluation → `promote_draft`
