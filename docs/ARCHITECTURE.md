@@ -16,6 +16,7 @@ For current platform direction and public terminology, also read:
 - [`docs/EXTENSIONS.md`](EXTENSIONS.md)
 - [`docs/CHANNELS.md`](CHANNELS.md)
 - [`docs/DOC-ALIGNMENT.md`](DOC-ALIGNMENT.md)
+- [`docs/runtime-contracts.md`](runtime-contracts.md)
 
 ## System Shape
 
@@ -153,6 +154,23 @@ The key boundary is:
 The public contract described here is the supported OpenHive contract today.
 Do not assume compatibility with memory-file conventions from other agent
 systems unless this repo documents them explicitly.
+
+### Extending memory-like surfaces
+
+Before adding any new memory-like file or prompt surface, classify it first:
+
+- project-shared durable memory
+- runtime-managed continuity state
+- operator personalization or setup metadata
+
+New surfaces are not part of the supported contract until their ownership,
+write path, prompt-injection behavior, and durability are documented.
+
+## Runtime Contract Layer
+
+For prompt assembly, compaction, hook design, and future memory-surface
+expansion, use [`docs/runtime-contracts.md`](runtime-contracts.md) as the
+runtime contract reference.
 
 ## Architecture Review Checklist
 

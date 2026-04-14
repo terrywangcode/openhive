@@ -1,0 +1,121 @@
+# OpenHive Runtime Contracts
+
+This document captures the runtime contract layer that guides the next phase of
+OpenHive agent work.
+
+It focuses on three areas:
+
+- context governance
+- runtime hooks
+- classification of new memory-like surfaces
+
+Use this together with [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) when changing
+prompt assembly, memory, compaction, or response-handling behavior.
+
+## 1. Context governance pipeline
+
+OpenHive does not treat all context material as one interchangeable history
+blob.
+
+The runtime governs five material classes differently:
+
+1. prompt contract
+2. durable memory layers
+3. retrieved semantic memory
+4. recent dialogue
+5. tool-result artifacts
+
+The intended runtime order is:
+
+1. assemble role prompt and runtime context
+2. load durable memory layers
+3. optionally attach retrieved semantic memory
+4. fit recent messages into the current budget
+5. execute tools
+6. microcompact bulky tool outputs before they become ordinary history
+7. refresh session scratch at safe turn boundaries
+8. flush durable facts before lossy compaction when pressure is high
+9. compact old dialogue in stages only when needed
+
+### Protected surfaces
+
+- role prompt and runtime context are protected and must not be summarized away
+- durable memory is budgeted, but it is still a protected contract surface
+- session scratch is continuity state and must not silently become
+  project-durable memory
+
+### Compaction order
+
+- tool results are the first compaction target
+- dialogue compaction is a late-stage control
+- chunking is preferred over one monolithic summary when history grows large
+- compaction must preserve identifiers, pending work, constraints, file paths,
+  URLs, and decision history
+
+### Observability requirements
+
+The runtime contract expects bounded events to expose at least:
+
+- whether semantic recall ran
+- which memory layers were loaded
+- how many messages were trimmed pre-call
+- how many tool results were microcompacted
+- whether durable-memory flush ran
+- whether compaction used chunking or fallback
+
+## 2. Runtime hook contract
+
+OpenHive already has tool lifecycle hooks, but the next runtime phase needs a
+stable contract beyond tool execution alone.
+
+### Hook families
+
+| Hook family | Purpose | Default failure mode |
+| --- | --- | --- |
+| Prompt hooks | prompt metadata collection, retrieval-budget decisions, prompt policy warnings | fail open |
+| Compaction hooks | compaction tracing, fallback instrumentation, context-governance review | fail open |
+| Tool hooks | reuse and normalize existing tool lifecycle reporting | keep existing tool semantics; policy hooks may fail closed |
+| Response hooks | final response validation, duplicate-message suppression, channel-output guards | fail open unless explicitly configured as governance-critical |
+
+### Payload rules
+
+Hook payloads must be typed and bounded.
+
+They should include stable identifiers such as:
+
+- `project_id`
+- `agent_id`
+- `trace_id`
+- `run_id`
+
+They should not rely on loose unbounded dict blobs or pass full raw prompts and
+full raw tool outputs through every callback by default.
+
+### Ownership rules
+
+- runtime owns invocation order
+- tools may participate, but do not define the hook bus contract
+- policy and observability consumers must not mutate core runtime state unless
+  the hook contract explicitly allows it
+
+## 3. Memory-like surface classification
+
+OpenHive must not adopt new memory-like files from external agent systems
+without classification first.
+
+Every new memory-like surface must be placed into one of these buckets:
+
+1. project-shared durable memory
+2. runtime-managed continuity state
+3. operator personalization or setup metadata
+
+Before a new file surface is added, the design must answer:
+
+- who owns it
+- who may write it
+- whether it is injected into prompts
+- whether it is durable across runs
+- whether it may contain private or sensitive data
+
+If those answers are unclear, the surface is not ready to become part of the
+supported OpenHive contract.
