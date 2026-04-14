@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from hive.agent.memory_search import HybridMemorySearch
+from hive.agent.memory_search import HybridMemorySearch, TextEmbedder
 from hive.agent.scope import AgentScope
 
 
@@ -99,3 +99,26 @@ def test_schedule_reindex_runs_in_background(tmp_path):
         service.schedule_reindex()
 
     create_task.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_text_embedder_uses_fallback_without_reading_settings():
+    embedder = TextEmbedder()
+
+    first = await embedder.embed("release note memory")
+    second = await embedder.embed("release note memory")
+
+    assert first == second
+    assert len(first) == 1536
+
+
+@pytest.mark.asyncio
+async def test_text_embedder_uses_injected_client_when_available():
+    client = AsyncMock()
+    client.embed.return_value = [0.25, 0.75]
+    embedder = TextEmbedder(client=client)
+
+    result = await embedder.embed("important memory")
+
+    assert result == [0.25, 0.75]
+    client.embed.assert_awaited_once_with("important memory")

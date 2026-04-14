@@ -14,12 +14,11 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Protocol
 
-import openai
 import structlog
 
 from hive.agent.scope import AgentScope
-from hive.config import get_settings
 from hive.db.scoped import ScopedDB
 
 logger = structlog.get_logger("hive.agent.memory_search")
@@ -35,6 +34,12 @@ class MemorySearchResult:
     score: float
 
 
+class EmbeddingClient(Protocol):
+    """Trusted embedding client interface for optional remote embeddings."""
+
+    async def embed(self, text: str) -> list[float]: ...
+
+
 class HybridMemorySearch:
     """Persisted chunk index plus hybrid ranking for one scope."""
 
@@ -45,11 +50,12 @@ class HybridMemorySearch:
         scope: AgentScope,
         session_factory=None,
         workspace: Path | None = None,
+        embedder: TextEmbedder | None = None,
     ) -> None:
         self.scope = scope
         self.db = ScopedDB(scope, session_factory)
         self._workspace = workspace or Path("projects")
-        self._embedder = TextEmbedder()
+        self._embedder = embedder or TextEmbedder()
 
     async def search(self, query: str, top_k: int = 5) -> list[MemorySearchResult]:
         query_embedding = await self._embedder.embed(query)
@@ -186,23 +192,17 @@ def _embed_text(text: str, dimensions: int = 1536) -> list[float]:
 
 
 class TextEmbedder:
-    """Embed text with OpenAI when configured, else use deterministic fallback."""
+    """Embed text via an injected trusted client or deterministic fallback."""
 
-    def __init__(self) -> None:
-        settings = get_settings()
-        self._client: openai.AsyncOpenAI | None = None
-        if settings.openai_api_key:
-            self._client = openai.AsyncOpenAI(api_key=settings.openai_api_key)
+    def __init__(self, client: EmbeddingClient | None = None) -> None:
+        self._client = client
 
     async def embed(self, text: str) -> list[float]:
         if self._client is None:
             return _embed_text(text)
         try:
-            response = await self._client.embeddings.create(
-                model="text-embedding-3-small",
-                input=text,
-            )
-            return [float(value) for value in response.data[0].embedding]
+            values = await self._client.embed(text)
+            return [float(value) for value in values]
         except Exception as exc:
             logger.warning("memory_search.embed_fallback", error=str(exc))
             return _embed_text(text)
