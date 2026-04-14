@@ -1,0 +1,296 @@
+"""Scenario 4 — Keeper creates a Dev Task, reviews, and applies the patch.
+
+Layer 1: Direct tool.execute() tests with mocked httpx for sandbox API.
+Layer 2: agent.run() script validation for the full dev task lifecycle.
+"""
+
+from __future__ import annotations
+
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
+import pytest
+
+from hive.agent.scope import AgentScope
+from hive.agent.tools.keeper_tools import (
+    ApplyDevTaskPatchTool,
+    GetDevTaskStatusTool,
+    StartDevTaskTool,
+)
+
+from .conftest import text_response, tool_response
+
+
+def _scope(project_id: str = "test_proj") -> AgentScope:
+    return AgentScope(project_id=project_id, agent_id=f"keeper:{project_id}")
+
+
+def _mock_httpx_response(
+    *,
+    status_code: int = 200,
+    json_data: dict | None = None,
+    text: str = "",
+):
+    """Return a mock httpx.Response with required methods."""
+    response = MagicMock()
+    response.status_code = status_code
+    response.text = text
+    response.json = MagicMock(return_value=json_data or {})
+    if status_code >= 400:
+        response.raise_for_status = MagicMock(
+            side_effect=httpx.HTTPStatusError(
+                "error", request=MagicMock(), response=response,
+            )
+        )
+    else:
+        response.raise_for_status = MagicMock(return_value=None)
+    return response
+
+
+def _mock_httpx_client(response):
+    """Return a context manager that yields a mock AsyncClient."""
+    client = MagicMock()
+    client.post = AsyncMock(return_value=response)
+    client.get = AsyncMock(return_value=response)
+    ctx = MagicMock()
+    ctx.__aenter__ = AsyncMock(return_value=client)
+    ctx.__aexit__ = AsyncMock(return_value=None)
+    return ctx, client
+
+
+# ---------------------------------------------------------------------------
+# Layer 1 — StartDevTaskTool
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+class TestStartDevTaskTool:
+    """Direct tool.execute() tests for StartDevTaskTool with mocked httpx."""
+
+    async def test_start_dev_task_posts_to_sandbox(self):
+        scope = _scope()
+        tool = StartDevTaskTool(scope=scope)
+
+        task_response = _mock_httpx_response(
+            status_code=200,
+            json_data={
+                "id": "dt-001",
+                "status": "pending",
+                "backend": "codex",
+                "task_type": "modify_project_asset",
+            },
+        )
+        ctx, client = _mock_httpx_client(task_response)
+
+        with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=ctx):
+            result = await tool.execute(
+                requested_by="auto-keeper",
+                prompt="Fix the bug in router.py",
+                target_paths=["server/hive/gateway/router.py"],
+                acceptance_criteria=["tests pass"],
+                backend="codex",
+                network_mode="disabled",
+            )
+
+        client.post.assert_awaited_once()
+        call_args = client.post.call_args
+        assert "/dev-tasks" in call_args[0][0]
+        payload = call_args[1]["json"]
+        assert payload["requested_by"] == "auto-keeper"
+        assert payload["prompt"] == "Fix the bug in router.py"
+        assert payload["network_mode"] == "disabled"
+        assert "dt-001" in result
+
+    async def test_start_dev_task_sandbox_unavailable(self):
+        """ConnectionError from httpx should return graceful message."""
+        scope = _scope()
+        tool = StartDevTaskTool(scope=scope)
+
+        client = MagicMock()
+        client.post = AsyncMock(side_effect=httpx.ConnectError("connection refused"))
+        ctx = MagicMock()
+        ctx.__aenter__ = AsyncMock(return_value=client)
+        ctx.__aexit__ = AsyncMock(return_value=None)
+
+        with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=ctx):
+            result = await tool.execute(
+                requested_by="auto-keeper",
+                prompt="Fix bug",
+            )
+
+        assert "sandbox unavailable" in result.lower() or "failed" in result.lower()
+
+    async def test_start_dev_task_sandbox_error_status(self):
+        """500 response should return error message."""
+        scope = _scope()
+        tool = StartDevTaskTool(scope=scope)
+
+        error_response = _mock_httpx_response(
+            status_code=500,
+            text="Internal Server Error",
+        )
+        ctx, _ = _mock_httpx_client(error_response)
+
+        with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=ctx):
+            result = await tool.execute(
+                requested_by="auto-keeper",
+                prompt="Fix bug",
+            )
+
+        assert "500" in result or "failed" in result.lower()
+
+
+# ---------------------------------------------------------------------------
+# Layer 1 — GetDevTaskStatusTool
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+class TestGetDevTaskStatusTool:
+    """Direct tool.execute() tests for GetDevTaskStatusTool."""
+
+    async def test_get_dev_task_status_returns_summary(self):
+        scope = _scope()
+        tool = GetDevTaskStatusTool(scope=scope)
+
+        status_response = _mock_httpx_response(
+            status_code=200,
+            json_data={
+                "id": "dt-001",
+                "status": "running",
+                "backend": "codex",
+                "task_type": "modify_project_asset",
+            },
+        )
+        ctx, _ = _mock_httpx_client(status_response)
+
+        with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=ctx):
+            result = await tool.execute(task_id="dt-001")
+
+        assert "dt-001" in result
+        assert "running" in result.lower()
+
+    async def test_get_dev_task_status_awaiting_approval_includes_diff(self):
+        """Status awaiting_approval should include diff review details."""
+        scope = _scope()
+        tool = GetDevTaskStatusTool(scope=scope)
+
+        status_response = _mock_httpx_response(
+            status_code=200,
+            json_data={
+                "id": "dt-001",
+                "status": "awaiting_approval",
+                "backend": "codex",
+                "task_type": "modify_project_asset",
+                "patch_manifest": {"changed_files": ["router.py", "test_router.py"]},
+                "test_summary": {"summary": "2 passed, 0 failed"},
+            },
+        )
+        ctx, _ = _mock_httpx_client(status_response)
+
+        with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=ctx):
+            result = await tool.execute(task_id="dt-001")
+
+        assert "router.py" in result
+        assert "2 passed" in result or "test" in result.lower()
+
+
+# ---------------------------------------------------------------------------
+# Layer 1 — ApplyDevTaskPatchTool
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+class TestApplyDevTaskPatchTool:
+    """Direct tool.execute() tests for ApplyDevTaskPatchTool."""
+
+    async def test_apply_dev_task_patch_approved(self):
+        scope = _scope()
+        tool = ApplyDevTaskPatchTool(scope=scope)
+
+        apply_response = _mock_httpx_response(
+            status_code=200,
+            json_data={
+                "id": "dt-001",
+                "status": "applied",
+                "backend": "codex",
+                "task_type": "modify_project_asset",
+            },
+        )
+        ctx, client = _mock_httpx_client(apply_response)
+
+        with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=ctx):
+            result = await tool.execute(task_id="dt-001", approved=True, comment="LGTM")
+
+        payload = client.post.call_args[1]["json"]
+        assert payload["approved"] is True
+        assert payload["comment"] == "LGTM"
+        assert "dt-001" in result
+        assert "applied" in result.lower()
+
+    async def test_apply_dev_task_patch_rejected(self):
+        scope = _scope()
+        tool = ApplyDevTaskPatchTool(scope=scope)
+
+        reject_response = _mock_httpx_response(
+            status_code=200,
+            json_data={
+                "id": "dt-001",
+                "status": "rejected",
+                "backend": "codex",
+                "task_type": "modify_project_asset",
+            },
+        )
+        ctx, client = _mock_httpx_client(reject_response)
+
+        with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=ctx):
+            result = await tool.execute(task_id="dt-001", approved=False, comment="Too risky")
+
+        payload = client.post.call_args[1]["json"]
+        assert payload["approved"] is False
+        assert "rejected" in result.lower()
+
+
+# ---------------------------------------------------------------------------
+# Layer 2 — agent.run() script validation
+# ---------------------------------------------------------------------------
+
+
+def _dev_task_full_script():
+    return [
+        tool_response(("start_dev_task", {
+            "requested_by": "auto-keeper",
+            "prompt": "Fix SkillRegistry path resolution",
+            "target_paths": ["server/hive/skills/registry.py"],
+            "acceptance_criteria": ["tests pass"],
+            "backend": "codex",
+            "network_mode": "disabled",
+        })),
+        tool_response(("get_dev_task_status", {"task_id": "dt-001"})),
+        tool_response(("get_dev_task_status", {"task_id": "dt-001"})),
+        tool_response(("notify_pm", {"message": "Dev Task dt-001 ready."})),
+        tool_response(("apply_dev_task_patch", {"task_id": "dt-001", "approved": True, "comment": "LGTM"})),
+        text_response("Patch applied. Fix complete."),
+    ]
+
+
+@pytest.mark.asyncio
+class TestDevTaskLifecycleIntegration:
+    """Full dev task lifecycle via LLM-scripted agent.run()."""
+
+    async def test_dev_task_tool_sequence(self, agent_factory):
+        agent, provider = agent_factory(
+            role="keeper",
+            tools=["start_dev_task", "get_dev_task_status", "apply_dev_task_patch", "notify_pm"],
+            llm_script=_dev_task_full_script(),
+        )
+
+        with patch.object(agent.tools, "schemas", return_value=[]), \
+             patch.object(agent.tools, "execute_envelopes", new=AsyncMock(return_value=[])):
+            await agent.run("Fix the skill path bug")
+
+        tool_names = [tc.name for resp in provider.script if resp.tool_calls for tc in resp.tool_calls]
+        assert tool_names == [
+            "start_dev_task", "get_dev_task_status", "get_dev_task_status",
+            "notify_pm", "apply_dev_task_patch",
+        ]
