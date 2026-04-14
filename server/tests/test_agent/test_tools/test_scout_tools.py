@@ -83,12 +83,34 @@ async def test_run_skill_delegates_to_pipeline():
 
 
 @pytest.mark.asyncio
+async def test_run_skill_rejects_uninstalled_skill_without_starting_pipeline():
+    scope = _scope()
+    pipeline_mock = MagicMock()
+    pipeline_mock.run_skill = AsyncMock()
+
+    tool = RunSkillTool(scope=scope, pipeline=pipeline_mock, installed_skills=[])
+
+    result = await tool.execute(
+        skill_name="data-query-basic",
+        input_data={"message": "today"},
+    )
+
+    pipeline_mock.run_skill.assert_not_called()
+    assert "Policy denied" in result
+    assert "not installed" in result
+
+
+@pytest.mark.asyncio
 async def test_run_skill_lazy_creates_pipeline():
     """When no pipeline is injected, execute() creates a SkillPipeline on first call."""
     from unittest.mock import patch
 
     scope = _scope()
-    tool = RunSkillTool(scope=scope, pipeline=None)
+    tool = RunSkillTool(
+        scope=scope,
+        pipeline=None,
+        installed_skills=[{"name": "x", "version": "1.0.0"}],
+    )
     assert tool._pipeline is None
 
     fake_pipeline = MagicMock()

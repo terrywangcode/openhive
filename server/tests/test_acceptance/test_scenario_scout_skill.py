@@ -142,7 +142,11 @@ class TestRunSkillTool:
         tool = RunSkillTool(
             scope=scope,
             workspace=tmp_path,
-            installed_skills=None,
+            installed_skills=[{
+                "name": "issue-triager",
+                "version": "1.0.0",
+                "source": "project-local",
+            }],
         )
 
         result = await tool.execute(
@@ -183,6 +187,11 @@ class TestRunSkillTool:
             scope=scope,
             pipeline=pipeline,
             workspace=tmp_path,
+            installed_skills=[{
+                "name": "slow-skill",
+                "version": "1.0.0",
+                "source": "project-local",
+            }],
         )
 
         # Should timeout and raise, or return an error
@@ -195,6 +204,22 @@ class TestRunSkillTool:
             assert "timeout" in result.lower() or "error" in result.lower()
         except Exception as exc:
             assert "timeout" in str(exc).lower() or "timed out" in str(exc).lower()
+
+    async def test_run_skill_refuses_uninstalled_skill(self, tmp_path: Path):
+        scope = _scout_scope()
+        project_root = tmp_path / "test_proj"
+        project_root.mkdir(parents=True)
+        install_skill_stub(project_root, "issue-triager")
+
+        tool = RunSkillTool(scope=scope, workspace=tmp_path, installed_skills=[])
+
+        result = await tool.execute(
+            skill_name="issue-triager",
+            input_data={"message": "test input", "context": {}},
+        )
+
+        assert "Policy denied" in result
+        assert "not installed" in result
 
 
 # ---------------------------------------------------------------------------
@@ -243,6 +268,11 @@ class TestScoutIssueTriageIntegration:
             project_id=project_id,
             group_id=group_id,
             tools=["run_skill", "write_feedback", "send_message"],
+            installed_skills=[{
+                "name": "issue-triager",
+                "version": "1.0.0",
+                "source": "project-local",
+            }],
             llm_script=script,
         )
 

@@ -33,6 +33,7 @@ from hive.agent.memory_search import _embed_text
 from hive.agent.providers.base import LLMProvider, LLMResponse, TokenUsage, ToolCall
 from hive.agent.runtime import HiveAgent
 from hive.agent.scope import AgentScope
+from hive.skills.assignments import normalize_skill_assignments
 
 # ---------------------------------------------------------------------------
 # 1. ScriptedLLMProvider
@@ -187,6 +188,7 @@ def agent_factory(tmp_path: Path, mock_session_factory):
         group_id: str | None = None,
         system_prompt: str = "You are a test agent.",
         tools: list[str] | None = None,
+        installed_skills: list[object] | None = None,
         llm_script: list[LLMResponse] | None = None,
         compact_enabled: bool = False,
         max_turns: int = 20,
@@ -220,6 +222,7 @@ def agent_factory(tmp_path: Path, mock_session_factory):
             ),
             llm=LLMConfig(model="qwen3-max"),
             tools=tools or [],
+            skills=normalize_skill_assignments(installed_skills),
             max_turns=max_turns,
             delegation=delegation or DelegationConfig(),
         )

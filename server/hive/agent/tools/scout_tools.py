@@ -79,6 +79,12 @@ class RunSkillTool(Tool):
 
     async def execute(self, skill_name: str, input_data: dict, tool_use_id: str | None = None, **_: Any) -> str:
         assignment = find_skill_assignment(self._installed_skills, skill_name)
+        if assignment is None:
+            return (
+                f"Policy denied: skill '{skill_name}' is not installed for this Scout. "
+                "Ask Keeper to install and assign it before running."
+            )
+
         effective_input = merge_assignment_input(assignment, input_data)
         if self._pipeline is None:
             from hive.skills.pipeline import SkillPipeline

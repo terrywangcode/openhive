@@ -51,6 +51,14 @@ def _scout_scope(
     )
 
 
+def _project_local_assignment(skill_name: str, version: str = "1.0.0") -> dict[str, str]:
+    return {
+        "name": skill_name,
+        "version": version,
+        "source": "project-local",
+    }
+
+
 # =========================================================================
 # Layer 1 — Tool chain tests (direct tool.execute)
 # =========================================================================
@@ -69,7 +77,11 @@ class TestMondayToolChain:
         install_skill_stub(project_root, "issue-triager")
 
         # 1. Run issue-triager skill
-        run_tool = RunSkillTool(scope=scope, workspace=tmp_path)
+        run_tool = RunSkillTool(
+            scope=scope,
+            workspace=tmp_path,
+            installed_skills=[_project_local_assignment("issue-triager")],
+        )
         result = await run_tool.execute(
             skill_name="issue-triager",
             input_data={"message": "skill install fails", "context": {"title": "Issue #342"}},
@@ -129,7 +141,14 @@ class TestThursdayToolChain:
         install_skill_stub(project_root, "usage-analyzer")
         install_skill_stub(project_root, "churn-detector")
 
-        run_tool = RunSkillTool(scope=scope, workspace=tmp_path)
+        run_tool = RunSkillTool(
+            scope=scope,
+            workspace=tmp_path,
+            installed_skills=[
+                _project_local_assignment("usage-analyzer"),
+                _project_local_assignment("churn-detector"),
+            ],
+        )
 
         # Run usage-analyzer
         result1 = await run_tool.execute(
@@ -163,7 +182,11 @@ class TestFridayToolChain:
 
         # Dev-team Scout: incident-responder
         scope_dev = _scout_scope(group_id="oc_devteam_001")
-        tool_dev = RunSkillTool(scope=scope_dev, workspace=tmp_path)
+        tool_dev = RunSkillTool(
+            scope=scope_dev,
+            workspace=tmp_path,
+            installed_skills=[_project_local_assignment("incident-responder")],
+        )
         result = await tool_dev.execute(
             skill_name="incident-responder",
             input_data={"message": "DB connection pool exhausted"},
@@ -172,7 +195,11 @@ class TestFridayToolChain:
 
         # Community Scout: faq-responder
         scope_comm = _scout_scope(group_id="oc_community_001")
-        tool_comm = RunSkillTool(scope=scope_comm, workspace=tmp_path)
+        tool_comm = RunSkillTool(
+            scope=scope_comm,
+            workspace=tmp_path,
+            installed_skills=[_project_local_assignment("faq-responder")],
+        )
         result = await tool_comm.execute(
             skill_name="faq-responder",
             input_data={"message": "Is there a current outage?", "context": {"incident": "P0 DB pool"}},
@@ -260,6 +287,7 @@ class TestDogfoodingIntegration:
             project_id=project_id,
             group_id=group_id,
             tools=["run_skill", "write_feedback", "send_message"],
+            installed_skills=[_project_local_assignment("issue-triager")],
             llm_script=script,
         )
 

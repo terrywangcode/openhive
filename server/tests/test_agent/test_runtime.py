@@ -826,11 +826,17 @@ async def test_runtime_records_skill_lifecycle_events_in_run_spine(tmp_path):
             scope=None,
             tool_use_id: str | None = None,
             version: str = "latest",
+            provenance: str = "builtin",
         ):
             assert self.event_sink is not None
             await self.event_sink(
                 "skill_scheduled",
-                {"skill_name": skill_name, "tool_use_id": tool_use_id, "version": version},
+                {
+                    "skill_name": skill_name,
+                    "tool_use_id": tool_use_id,
+                    "version": version,
+                    "provenance": provenance,
+                },
             )
             await self.event_sink(
                 "skill_subprocess_completed",
@@ -861,6 +867,7 @@ async def test_runtime_records_skill_lifecycle_events_in_run_spine(tmp_path):
             scope=config.scope,
             pipeline=fake_pipeline,
             runtime_event_sink=agent._record_skill_runtime_event,
+            installed_skills=[{"name": "intent-classifier", "version": "1.0.0"}],
         )
     }
     agent.tools = registry
