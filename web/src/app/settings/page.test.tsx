@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isLanguagePreferenceDirty, isPasswordFormDirty } from "./page";
+import { isLanguagePreferenceDirty, isPasswordFormDirty } from "./state";
 
 describe("settings action state helpers", () => {
   it("treats the password form as pristine when all fields are empty", () => {

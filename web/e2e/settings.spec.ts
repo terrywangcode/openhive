@@ -28,7 +28,7 @@ test.describe("Settings page", () => {
     await expect(page.getByText("Loading settings...")).not.toBeVisible({ timeout: 15000 });
 
     await page.getByLabel("Display language").selectOption("zh-CN");
-    await page.getByRole("button", { name: "Save language preference" }).click();
+    await page.getByTestId("settings-save-language").click();
 
     await expect(page.getByText(/已将 简体中文 保存为当前控制台语言/i)).toBeVisible({ timeout: 10000 });
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");

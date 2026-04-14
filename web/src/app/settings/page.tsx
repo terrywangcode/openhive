@@ -21,6 +21,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { TextField } from "@/components/ui/text-field";
+import { isLanguagePreferenceDirty, isPasswordFormDirty } from "./state";
 
 export default function SettingsPage() {
   const { user, isLoading } = useAuth();
@@ -242,6 +243,7 @@ export default function SettingsPage() {
               </p>
               <Button
                 type="button"
+                data-testid="settings-save-language"
                 variant={languagePreferenceDirty ? "primary" : "secondary"}
                 disabled={!languagePreferenceDirty}
                 onClick={handleLanguageSave}
@@ -275,17 +277,6 @@ export default function SettingsPage() {
       </div>
     </div>
   );
-}
-
-export function isPasswordFormDirty(currentPassword: string, newPassword: string, confirmPassword: string) {
-  return currentPassword.length > 0 || newPassword.length > 0 || confirmPassword.length > 0;
-}
-
-export function isLanguagePreferenceDirty(
-  currentPreference: DashboardLanguagePreference,
-  savedPreference: DashboardLanguagePreference,
-) {
-  return currentPreference !== savedPreference;
 }
 
 function Notice({ children, tone }: { children: string; tone: "success" | "danger" }) {
