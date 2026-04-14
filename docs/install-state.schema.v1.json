@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openhive.dev/schemas/install-state.schema.v1.json",
+  "title": "OpenHive install-state.json v1",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "version",
+    "installed",
+    "ui_language",
+    "install_mode",
+    "database_mode",
+    "created_at",
+    "updated_at",
+    "app_env_file",
+    "dashboard_url",
+    "api_url",
+    "features",
+    "ports",
+    "paths",
+    "managed_resources",
+    "external_resources",
+    "integrations"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "installed": {
+      "type": "boolean"
+    },
+    "ui_language": {
+      "type": "string",
+      "enum": ["zh", "en", "ja"]
+    },
+    "install_mode": {
+      "type": "string",
+      "enum": [
+        "preview_local",
+        "docker_quickstart",
+        "existing_postgres",
+        "remote_postgres"
+      ]
+    },
+    "database_mode": {
+      "type": "string",
+      "enum": [
+        "docker_postgres",
+        "existing_postgres",
+        "remote_postgres"
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "app_env_file": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dashboard_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "api_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "features": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["llm_configured", "feishu_configured"],
+      "properties": {
+        "llm_configured": {
+          "type": "boolean"
+        },
+        "feishu_configured": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ports": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["dashboard", "api", "postgres"],
+      "properties": {
+        "dashboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "api": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "postgres": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
+    "paths": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["repo_root", "projects_dir", "backup_dir"],
+      "properties": {
+        "repo_root": {
+          "type": "string",
+          "minLength": 1
+        },
+        "projects_dir": {
+          "type": "string",
+          "minLength": 1
+        },
+        "backup_dir": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "managed_resources": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["docker_services", "docker_volumes", "local_files", "local_dirs"],
+      "properties": {
+        "docker_services": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "docker_volumes": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "local_files": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "local_dirs": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "external_resources": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["postgres_managed_by_openhive", "postgres_label"],
+      "properties": {
+        "postgres_managed_by_openhive": {
+          "type": "boolean"
+        },
+        "postgres_label": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "integrations": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["llm_provider", "feishu_enabled"],
+      "properties": {
+        "llm_provider": {
+          "type": ["string", "null"],
+          "enum": ["anthropic", "openai", "deepseek", "qwen", null]
+        },
+        "feishu_enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "install_fingerprint": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "platform": {
+          "type": "string"
+        },
+        "cli_generation": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "install_mode": { "const": "preview_local" }
+        },
+        "required": ["install_mode"]
+      },
+      "then": {
+        "properties": {
+          "database_mode": { "const": "docker_postgres" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "install_mode": { "const": "docker_quickstart" }
+        },
+        "required": ["install_mode"]
+      },
+      "then": {
+        "properties": {
+          "database_mode": { "const": "docker_postgres" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "install_mode": { "const": "existing_postgres" }
+        },
+        "required": ["install_mode"]
+      },
+      "then": {
+        "properties": {
+          "database_mode": { "const": "existing_postgres" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "install_mode": { "const": "remote_postgres" }
+        },
+        "required": ["install_mode"]
+      },
+      "then": {
+        "properties": {
+          "database_mode": { "const": "remote_postgres" }
+        }
+      }
+    }
+  ]
+}
