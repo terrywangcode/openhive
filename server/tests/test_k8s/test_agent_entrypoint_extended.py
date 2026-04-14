@@ -1,0 +1,93 @@
+"""L4 — Extended agent container entrypoint tests.
+
+Tests beyond the basic 3 in test_container/test_agent_entrypoint.py:
+- Agent run with delegation payload
+- Agent healthz with runtime_ready=true
+- Run endpoint returns 503 when no runtime configured
+- Flush-memory returns 503 when no runtime configured
+"""
+
+from __future__ import annotations
+
+from unittest.mock import AsyncMock, MagicMock
+
+from fastapi.testclient import TestClient
+
+from hive.container.agent_entrypoint import create_app
+
+
+def _mock_runtime(reply: str = "ok") -> MagicMock:
+    runtime = MagicMock()
+    runtime.run = AsyncMock(return_value=reply)
+    runtime.memory = MagicMock()
+    runtime.memory.save_on_release = AsyncMock()
+    return runtime
+
+
+class TestAgentHealthzExtended:
+    """Extended healthz tests."""
+
+    def test_healthz_runtime_ready_true_when_agent_injected(self):
+        runtime = _mock_runtime()
+        client = TestClient(create_app(agent_runtime=runtime))
+
+        response = client.get("/healthz")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["runtime_ready"] is True
+        assert body["role"] == "agent"
+
+    def test_healthz_includes_workspace_from_env(self, monkeypatch):
+        monkeypatch.setenv("HIVE_WORKSPACE", "/data/config")
+        client = TestClient(create_app())
+
+        response = client.get("/healthz")
+
+        assert response.json()["workspace"] == "/data/config"
+
+
+class TestAgentRunExtended:
+    """Extended run endpoint tests."""
+
+    def test_run_with_delegation_payload(self):
+        runtime = _mock_runtime("delegated result")
+        client = TestClient(create_app(agent_runtime=runtime))
+
+        response = client.post("/run", json={
+            "input_msg": "hello",
+            "sender": "keeper:test",
+            "session_id": "sess-1",
+            "delegation": {
+                "parent_agent_id": "keeper:test",
+                "parent_run_id": "run-abc",
+                "child_task_id": "task-123",
+                "target_kind": "worker_profile",
+                "target_ref": "general_worker",
+            },
+        })
+
+        assert response.status_code == 200
+        assert response.json()["reply"] == "delegated result"
+        # Verify delegation was passed to runtime.run
+        call_kwargs = runtime.run.call_args
+        delegation = call_kwargs.kwargs.get("delegation")
+        assert delegation is not None
+        assert delegation.parent_agent_id == "keeper:test"
+        assert delegation.child_task_id == "task-123"
+
+    def test_run_returns_503_when_no_runtime(self):
+        client = TestClient(create_app())
+
+        response = client.post("/run", json={
+            "input_msg": "hello",
+        })
+
+        assert response.status_code == 503
+
+    def test_flush_memory_returns_503_when_no_runtime(self):
+        client = TestClient(create_app())
+
+        response = client.post("/flush-memory")
+
+        assert response.status_code == 503

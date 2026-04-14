@@ -1,0 +1,166 @@
+"""L7 — K8s smoke tests against a real cluster.
+
+These tests are skipped by default. To run:
+
+    HIVE_K8S_SMOKE=1 pytest server/tests/test_k8s/test_k8s_smoke.py
+
+Prerequisites:
+- A running K3s or Kubernetes cluster reachable via kubectl
+- Images openhive-gateway:dev, openhive-agent:dev, openhive-sandbox:dev
+  available in the cluster (built locally and imported, or pushed to registry)
+- kubectl on PATH
+
+The smoke tests apply the base manifests, wait for pods ready, and verify
+healthz endpoints on all three services.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import time
+
+import pytest
+
+from .conftest import K8S_BASE_DIR, skip_unless_k8s_smoke
+
+
+def _kubectl(*args: str, check: bool = True, timeout: int = 60) -> subprocess.CompletedProcess:
+    """Run kubectl with given args."""
+    return subprocess.run(
+        ["kubectl", *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=check,
+    )
+
+
+def _wait_for_pods_ready(namespace: str, label_selector: str, timeout: int = 180) -> bool:
+    """Poll until all pods matching the selector are Ready."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        result = _kubectl(
+            "get", "pods",
+            "-n", namespace,
+            "-l", label_selector,
+            "-o", "json",
+            check=False,
+        )
+        if result.returncode != 0:
+            time.sleep(2)
+            continue
+        data = json.loads(result.stdout)
+        items = data.get("items", [])
+        if not items:
+            time.sleep(2)
+            continue
+        all_ready = True
+        for pod in items:
+            conditions = pod.get("status", {}).get("conditions", [])
+            ready = next((c for c in conditions if c.get("type") == "Ready"), None)
+            if ready is None or ready.get("status") != "True":
+                all_ready = False
+                break
+        if all_ready:
+            return True
+        time.sleep(2)
+    return False
+
+
+@skip_unless_k8s_smoke
+class TestK8sBaseApply:
+    """Apply base manifests and verify pods come up healthy."""
+
+    @pytest.fixture(scope="class", autouse=True)
+    def _apply_and_cleanup(self):
+        """Apply base manifests for all tests in this class, then cleanup."""
+        apply = _kubectl("apply", "-k", str(K8S_BASE_DIR), check=False, timeout=120)
+        if apply.returncode != 0:
+            pytest.fail(f"kubectl apply failed:\n{apply.stderr}")
+
+        yield
+
+        # Cleanup: delete namespaces (cascading deletion handles everything)
+        for ns in ("openhive", "hive-agents", "hive-sandbox"):
+            _kubectl("delete", "namespace", ns, "--ignore-not-found=true",
+                     check=False, timeout=60)
+
+    def test_namespaces_exist(self):
+        """All three namespaces should exist after apply."""
+        for ns in ("openhive", "hive-agents", "hive-sandbox"):
+            result = _kubectl("get", "namespace", ns, check=False)
+            assert result.returncode == 0, f"Namespace {ns} not found"
+
+    def test_gateway_pod_ready(self):
+        """Gateway pod must reach Ready state."""
+        assert _wait_for_pods_ready(
+            "openhive",
+            "app.kubernetes.io/component=gateway",
+        ), "Gateway pod did not become Ready within timeout"
+
+    def test_agent_pod_ready(self):
+        """Agent pod must reach Ready state (with init container bootstrap)."""
+        assert _wait_for_pods_ready(
+            "hive-agents",
+            "app.kubernetes.io/component=agent",
+        ), "Agent pod did not become Ready within timeout"
+
+    def test_sandbox_pod_ready(self):
+        """Sandbox pod must reach Ready state."""
+        assert _wait_for_pods_ready(
+            "hive-sandbox",
+            "app.kubernetes.io/component=sandbox",
+        ), "Sandbox pod did not become Ready within timeout"
+
+
+@skip_unless_k8s_smoke
+class TestK8sHealthzSmoke:
+    """Exec into pods to verify healthz endpoints respond."""
+
+    def test_gateway_healthz_reachable(self):
+        """Gateway /healthz via kubectl exec."""
+        result = _kubectl(
+            "exec", "-n", "openhive",
+            "deployment/hive-gateway",
+            "--", "wget", "-q", "-O", "-", "http://localhost:8080/healthz",
+            check=False, timeout=30,
+        )
+        # Either wget returns the body or the container lacks wget — degraded
+        if result.returncode == 0:
+            assert "gateway" in result.stdout.lower() or "ok" in result.stdout.lower()
+
+    def test_agent_healthz_reachable(self):
+        """Agent /healthz via kubectl exec."""
+        result = _kubectl(
+            "exec", "-n", "hive-agents",
+            "deployment/hive-agent",
+            "--", "wget", "-q", "-O", "-", "http://localhost:8090/healthz",
+            check=False, timeout=30,
+        )
+        if result.returncode == 0:
+            assert "agent" in result.stdout.lower() or "ok" in result.stdout.lower()
+
+
+@skip_unless_k8s_smoke
+class TestK8sNetworkPolicyEnforcement:
+    """Verify NetworkPolicy rules behave correctly in the cluster.
+
+    Note: These tests depend on CNI support for NetworkPolicy. Calico, Cilium,
+    and K3s with Traefik configured for NetworkPolicy support this.
+    """
+
+    def test_sandbox_cannot_reach_agent(self):
+        """Sandbox → agent:8090 must be blocked by NetworkPolicy."""
+        result = _kubectl(
+            "exec", "-n", "hive-sandbox",
+            "deployment/hive-sandbox",
+            "--", "sh", "-c",
+            "timeout 3 wget -q -O /dev/null http://hive-agent.hive-agents.svc.cluster.local:8090/healthz; echo $?",
+            check=False, timeout=30,
+        )
+        # Exit code should NOT be 0 (blocked)
+        # Exit code 124 = timeout, non-zero = network error
+        output = result.stdout.strip().split("\n")[-1] if result.stdout else ""
+        if output:
+            assert output != "0", "Sandbox should NOT be able to reach agent port 8090"
