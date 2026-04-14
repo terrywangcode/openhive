@@ -9,15 +9,12 @@ These tests verify that tools respect scope boundaries:
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock
-
 import pytest
 
 from hive.agent.scope import AgentScope
 from hive.agent.tools.scout_tools import SendMessageTool, WriteFeedbackTool
 
 from .conftest import StatefulDBMock, text_response
-
 
 # ---------------------------------------------------------------------------
 # Scope boundary tests

@@ -10,9 +10,6 @@ Parses every YAML in deploy/k8s/base/, validates schema invariants:
 
 from __future__ import annotations
 
-from pathlib import Path
-
-import pytest
 import yaml
 
 from .conftest import K8S_BASE_DIR

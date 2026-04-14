@@ -252,6 +252,48 @@ export default function SettingsPage() {
               </Button>
             </div>
           </Surface>
+
+          <Surface className="mt-6 space-y-5">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                {t("settings.preferences")}
+              </p>
+              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("settings.currentScopeTitle")}</h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                {t("settings.currentScopeDescription")}
+              </p>
+            </div>
+
+            <div className="space-y-3 text-sm text-[var(--text-secondary)]">
+              <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-4 py-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                  {t("settings.roleLabel")}
+                </p>
+                <p className="mt-2 text-sm font-medium text-[var(--text-primary)]">{user.role}</p>
+              </div>
+
+              <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-4 py-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                  {t("route.projects")}
+                </p>
+                <p className="mt-2 text-sm font-medium text-[var(--text-primary)]">
+                  {translateDashboardText(language, "settings.workspaceCount", {
+                    count: user.projects.length,
+                  })}
+                </p>
+                <ul className="mt-3 flex flex-wrap gap-2">
+                  {user.projects.map((projectId) => (
+                    <li
+                      key={projectId}
+                      className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 py-1 text-xs font-medium text-[var(--text-primary)]"
+                    >
+                      {projectId}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </Surface>
         </div>
       </div>
     </div>

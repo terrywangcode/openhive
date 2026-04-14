@@ -29,6 +29,7 @@ import pytest
 import yaml
 
 from hive.agent.config import AgentConfig, DelegationConfig, LLMConfig, MemoryConfig
+from hive.agent.memory_search import _embed_text
 from hive.agent.providers.base import LLMProvider, LLMResponse, TokenUsage, ToolCall
 from hive.agent.runtime import HiveAgent
 from hive.agent.scope import AgentScope
@@ -234,6 +235,9 @@ def agent_factory(tmp_path: Path, mock_session_factory):
                 session_factory=mock_session_factory,
                 pool=pool,
             )
+        memory_search = agent.memory._get_memory_search()
+        if memory_search is not None:
+            memory_search._embedder.embed = AsyncMock(side_effect=lambda text: _embed_text(text))
 
         return agent, provider
 

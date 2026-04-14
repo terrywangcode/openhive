@@ -287,7 +287,6 @@ class TestOverflowDetection:
         with trimmed messages. We simulate this by having the first LLM call
         raise an overflow error and the second succeed.
         """
-        from hive.agent.providers.base import LLMResponse, TokenUsage
 
         agent, provider = agent_factory(
             role="keeper",

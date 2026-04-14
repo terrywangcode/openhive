@@ -19,7 +19,6 @@ from hive.agent.scope import AgentScope
 from hive.container.agent_entrypoint import create_app
 from hive.pool.container import (
     AgentContainerRecord,
-    AgentRuntimeClient,
     RemoteAgentHandle,
     RemoteMemoryHandle,
 )

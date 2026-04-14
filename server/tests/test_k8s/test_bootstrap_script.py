@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import subprocess
 
-import pytest
-
 from .conftest import BOOTSTRAP_SCRIPT, skip_if_no_sh
 
 
@@ -93,7 +91,6 @@ class TestBootstrapScript:
 
         _run_bootstrap(str(source), str(target), "v1")
         content_after_first = (target / "file.txt").read_text()
-        version_after_first = (target / ".version").read_text()
 
         _run_bootstrap(str(source), str(target), "v2")
         # File should still have v1 content (not overwritten)

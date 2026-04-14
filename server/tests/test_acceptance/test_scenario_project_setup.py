@@ -9,7 +9,7 @@ Layer 2: agent.run() with real ToolRegistry dispatching to real tool.execute().
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import yaml
@@ -24,7 +24,7 @@ from hive.agent.tools.keeper_tools import (
 )
 from hive.skills.registry import SkillRegistry
 
-from .conftest import StatefulDBMock, install_skill_stub, text_response, tool_response
+from .conftest import install_skill_stub, text_response, tool_response
 
 
 def _scope(project_id: str = "test_proj") -> AgentScope:
@@ -419,7 +419,7 @@ class TestUpdateConfigTool:
 
         tool = UpdateConfigTool(scope=scope, workspace=tmp_path)
         with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
-            result = await tool.execute(
+            await tool.execute(
                 key_path="monitoring.db_pool.alert_threshold",
                 value=0.8,
                 reason="Post-incident: add DB pool threshold",

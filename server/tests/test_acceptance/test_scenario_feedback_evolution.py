@@ -20,7 +20,7 @@ from hive.agent.tools.keeper_tools import (
 )
 from hive.plugins.base import ChangeProposal
 
-from .conftest import StatefulDBMock, text_response, tool_response
+from .conftest import text_response, tool_response
 
 
 def _scope(project_id: str = "test_proj") -> AgentScope:
@@ -101,9 +101,27 @@ class TestProposeFeedbackChangesTool:
 
         tool = ProposeFeedbackChangesTool(scope=scope, evolution_plugin=plugin)
         feedback_rows = [
-            {"id": 11, "raw_content": "Message A", "feedback_type": "miss", "processed": False, "created_at": "2026-04-13T08:00:00Z"},
-            {"id": 12, "raw_content": "Message B", "feedback_type": "miss", "processed": False, "created_at": "2026-04-13T08:05:00Z"},
-            {"id": 13, "raw_content": "Message C", "feedback_type": "miss", "processed": False, "created_at": "2026-04-13T08:10:00Z"},
+            {
+                "id": 11,
+                "raw_content": "Message A",
+                "feedback_type": "miss",
+                "processed": False,
+                "created_at": "2026-04-13T08:00:00Z",
+            },
+            {
+                "id": 12,
+                "raw_content": "Message B",
+                "feedback_type": "miss",
+                "processed": False,
+                "created_at": "2026-04-13T08:05:00Z",
+            },
+            {
+                "id": 13,
+                "raw_content": "Message C",
+                "feedback_type": "miss",
+                "processed": False,
+                "created_at": "2026-04-13T08:10:00Z",
+            },
         ]
         tool.db.query = AsyncMock(side_effect=[feedback_rows, []])
         tool.db.insert = AsyncMock(return_value={"id": 101})
