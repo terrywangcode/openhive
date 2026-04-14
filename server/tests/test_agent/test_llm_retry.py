@@ -92,6 +92,18 @@ def test_llm_client_fallback_preserves_provider_autodetect_when_unset() -> None:
     assert fallback_cfg.provider is None
 
 
+def test_llm_client_uses_relay_provider_without_creating_direct_provider() -> None:
+    cfg = LLMConfig(model="qwen3-max", fallback_model="deepseek-chat")
+    relay_client = AsyncMock()
+
+    with patch("hive.agent.llm.create_provider") as create_provider_mock:
+        client = LLMClient(cfg, relay_client=relay_client)
+
+    assert client.provider.__class__.__name__ == "RelayProvider"
+    assert client._fallback_provider is not None
+    create_provider_mock.assert_not_called()
+
+
 # ---------------------------------------------------------------------------
 # _is_retryable
 # ---------------------------------------------------------------------------

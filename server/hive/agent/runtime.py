@@ -112,6 +112,7 @@ class HiveAgent:
         self,
         config: AgentConfig,
         api_key: str | None = None,
+        llm_relay=None,
         notification=None,
         session_factory=None,
         pool=None,
@@ -128,6 +129,7 @@ class HiveAgent:
         self.llm = LLMClient(
             config.llm,
             api_key=api_key,
+            relay_client=llm_relay,
             rate_limit_backend=rate_limit_backend,
             rate_limit_config=self._build_llm_rate_limit_config(config.rate_limits),
             rate_limit_key_prefix=self.scope.project_id,

@@ -163,6 +163,25 @@ async def test_get_or_create_threads_rate_limit_backend():
 
 
 @pytest.mark.asyncio
+async def test_get_or_create_uses_relay_without_passing_api_key():
+    proxy = MagicMock()
+    proxy.resolve_sync.return_value = "llm-key"
+    pool = LocalAgentPool(credential_proxy=proxy)
+
+    with patch("hive.pool.local.HiveAgent") as mock_agent:
+        instance = MagicMock()
+        instance.memory = MagicMock()
+        instance.memory.save_on_release = AsyncMock()
+        instance._last_active = time.time()
+        mock_agent.return_value = instance
+
+        await pool.get_or_create(_config())
+
+    assert mock_agent.call_args.kwargs["api_key"] is None
+    assert mock_agent.call_args.kwargs["llm_relay"] is not None
+
+
+@pytest.mark.asyncio
 async def test_get_or_create_registers_builtin_skill_credentials(tmp_path):
     workspace = tmp_path / "projects"
     workspace.mkdir()

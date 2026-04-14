@@ -17,9 +17,18 @@ import structlog
 from hive.agent.providers import MODEL_REGISTRY, create_provider
 from hive.agent.providers.base import LLMResponse, TokenUsage
 from hive.db.queries import record_llm_usage
-from hive.errors import AuthorizationError
+from hive.errors import AuthorizationError, CredentialUnavailableError
 
 logger = structlog.get_logger("hive.gateway.dev_task_relay")
+
+_PROVIDER_ENV_MAP: dict[str, str] = {
+    "claude": "ANTHROPIC",
+    "anthropic": "ANTHROPIC",
+    "gpt": "OPENAI",
+    "openai": "OPENAI",
+    "deepseek": "DEEPSEEK",
+    "qwen": "QWEN",
+}
 
 
 def _naive_utc_now() -> datetime:
@@ -221,6 +230,76 @@ class DevTaskRelayService:
                 cache_write_tokens=usage.cache_write_tokens,
             )
             await session.commit()
+
+
+class GatewayAgentRelayService:
+    """Resolve provider credentials in the gateway and proxy one agent chat request."""
+
+    def __init__(self, credential_proxy) -> None:
+        self._credential_proxy = credential_proxy
+
+    def ensure_model_available(self, model: str) -> None:
+        self._resolve_api_key(model)
+
+    async def relay_chat(
+        self,
+        *,
+        agent_id: str,
+        project_id: str,
+        model: str,
+        messages: list[dict[str, Any]],
+        max_tokens: int,
+        temperature: float = 0.3,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> LLMResponse:
+        provider = create_provider(model, api_key=self._resolve_api_key(model))
+        return await provider.chat(
+            messages,
+            tools=tools,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+
+    def _resolve_api_key(self, model: str) -> str | None:
+        provider_name = MODEL_REGISTRY.get(model, {}).get("provider", model.split("/")[0])
+        env_key = f"{_PROVIDER_ENV_MAP.get(provider_name, 'ANTHROPIC')}_API_KEY"
+        try:
+            return self._credential_proxy.resolve_sync(env_key)
+        except Exception as exc:
+            raise CredentialUnavailableError(
+                f"Cannot resolve relay model credential {env_key!r} for {model!r}: {exc}"
+            ) from exc
+
+
+@dataclass(frozen=True)
+class AgentRelayClient:
+    """Bound relay client carrying the stable agent/project identity."""
+
+    service: GatewayAgentRelayService
+    agent_id: str
+    project_id: str
+
+    def ensure_model_available(self, model: str) -> None:
+        self.service.ensure_model_available(model)
+
+    async def chat(
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, Any]],
+        max_tokens: int,
+        temperature: float = 0.3,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> LLMResponse:
+        return await self.service.relay_chat(
+            agent_id=self.agent_id,
+            project_id=self.project_id,
+            model=model,
+            messages=messages,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            tools=tools,
+        )
 
 
 def serialize_relay_response(response: LLMResponse) -> dict[str, Any]:

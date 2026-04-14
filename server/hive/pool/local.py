@@ -17,7 +17,7 @@ import structlog
 
 from hive.agent.config import AgentConfig
 from hive.agent.runtime import HiveAgent
-from hive.errors import CredentialUnavailableError, NotFoundError, PoolError
+from hive.errors import NotFoundError, PoolError
 from hive.pool.base import AgentPool, ChildAgentTaskStatus, DelegationContext
 
 if TYPE_CHECKING:
@@ -76,6 +76,11 @@ class LocalAgentPool(AgentPool):
         self._session_factory = session_factory
         self._rate_limit_backend = rate_limit_backend
         self._workspace = workspace or Path("projects")
+        self._llm_relay_service = None
+        if credential_proxy is not None:
+            from hive.gateway.dev_task_relay import GatewayAgentRelayService
+
+            self._llm_relay_service = GatewayAgentRelayService(credential_proxy)
         self._cleanup_task: asyncio.Task | None = None
         self._child_tasks: dict[str, _ChildTaskRecord] = {}
 
@@ -97,24 +102,23 @@ class LocalAgentPool(AgentPool):
             if len(self.active) >= self.MAX_ACTIVE:
                 await self._wait_for_slot()
 
-            # Resolve API key via CredentialProxy (Gateway is the trusted context)
-            api_key: str | None = None
-            if self._credential_proxy:
-                from hive.agent.providers import MODEL_REGISTRY
+            llm_relay = None
+            if self._llm_relay_service is not None:
+                from hive.gateway.dev_task_relay import AgentRelayClient
 
-                model_info = MODEL_REGISTRY.get(config.llm.model, {})
-                provider = model_info.get("provider", config.llm.model.split("/")[0])
-                env_key = f"{_PROVIDER_ENV_MAP.get(provider, 'ANTHROPIC')}_API_KEY"
-                try:
-                    api_key = self._credential_proxy.resolve_sync(env_key)
-                except Exception as exc:
-                    raise CredentialUnavailableError(
-                        f"Cannot resolve LLM API key {env_key!r} for agent {config.agent_id!r}: {exc}"
-                    ) from exc
+                llm_relay = AgentRelayClient(
+                    service=self._llm_relay_service,
+                    agent_id=config.agent_id,
+                    project_id=config.scope.project_id,
+                )
+                llm_relay.ensure_model_available(config.llm.model)
+                if config.llm.fallback_model:
+                    llm_relay.ensure_model_available(config.llm.fallback_model)
 
             agent = HiveAgent(
                 config,
-                api_key=api_key,
+                api_key=None,
+                llm_relay=llm_relay,
                 session_factory=self._session_factory,
                 pool=self,
                 rate_limit_backend=self._rate_limit_backend,
@@ -479,14 +483,3 @@ class LocalAgentPool(AgentPool):
             last_output=record.last_output,
             last_error=record.last_error,
         )
-
-
-# Provider name → env var prefix mapping
-_PROVIDER_ENV_MAP: dict[str, str] = {
-    "claude": "ANTHROPIC",
-    "anthropic": "ANTHROPIC",
-    "gpt": "OPENAI",
-    "openai": "OPENAI",
-    "deepseek": "DEEPSEEK",
-    "qwen": "QWEN",
-}

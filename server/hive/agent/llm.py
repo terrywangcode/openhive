@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+from typing import TYPE_CHECKING
 
 import structlog
 
@@ -21,6 +22,9 @@ from hive.agent.providers import create_provider
 from hive.agent.providers.base import LLMProvider, LLMResponse
 from hive.errors import ProviderError, RateLimitError
 from hive.tracing import span
+
+if TYPE_CHECKING:
+    from hive.agent.providers.relay import RelayChatClient
 
 logger = structlog.get_logger("hive.agent.llm")
 
@@ -54,24 +58,33 @@ class LLMClient:
         self,
         config: LLMConfig,
         api_key: str | None = None,
+        relay_client: RelayChatClient | None = None,
         rate_limit_backend: object | None = None,
         rate_limit_config: object | None = None,
         rate_limit_key_prefix: str = "",
     ):
         self.config = config
         self._api_key = api_key
-        self.provider: LLMProvider = create_provider(config, api_key=api_key)
-        self._fallback_provider: LLMProvider | None = (
-            create_provider(
-                LLMConfig(
-                    model=config.fallback_model,
-                    provider=config.provider,
-                ),
-                api_key=api_key,
+        if relay_client is None:
+            self.provider = create_provider(config, api_key=api_key)
+            self._fallback_provider = (
+                create_provider(
+                    LLMConfig(
+                        model=config.fallback_model,
+                        provider=config.provider,
+                    ),
+                    api_key=api_key,
+                )
+                if config.fallback_model
+                else None
             )
-            if config.fallback_model
-            else None
-        )
+        else:
+            from hive.agent.providers.relay import RelayProvider
+
+            self.provider = RelayProvider(config.model, relay_client)
+            self._fallback_provider = (
+                RelayProvider(config.fallback_model, relay_client) if config.fallback_model else None
+            )
         self._rate_backend = rate_limit_backend
         self._rate_config = rate_limit_config
         self._rate_key_prefix = rate_limit_key_prefix
