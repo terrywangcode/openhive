@@ -42,6 +42,9 @@ class PromptAssemblyMetadata:
     token_counts: dict[str, int]
     runtime_context_chars: int
     restored_message_count: int
+    auto_recall_fired: bool = False
+    auto_recall_sources: list[str] = field(default_factory=list)
+    auto_recall_query: str = ""
 
 
 @dataclass(slots=True)
@@ -69,6 +72,12 @@ class PromptAssembler:
         invocation_source: str = "human",
     ) -> PromptAssemblyResult:
         memory_layers = await memory_system.load_layers()
+        retrieved_memory_layer, auto_recall_sources, auto_recall_query = await self._build_retrieved_memory_layer(
+            memory_system=memory_system,
+            input_msg=input_msg,
+            restored_messages=restored_messages or [],
+            existing_memory_layers=memory_layers,
+        )
         runtime_context = RuntimeContext(
             current_date=date.today().isoformat(),
             invocation_source=invocation_source,
@@ -96,6 +105,8 @@ class PromptAssembler:
             )
             for layer in memory_layers
         ]
+        if retrieved_memory_layer is not None:
+            memory_prompt_layers.append(retrieved_memory_layer)
         system_layers = [role_layer, runtime_layer, *memory_prompt_layers]
         system_prompt = "\n\n".join(layer.content for layer in system_layers if layer.content)
         user_content = f"[From: {sender}] {input_msg}" if sender else input_msg
@@ -110,6 +121,9 @@ class PromptAssembler:
             token_counts=token_counts,
             runtime_context_chars=len(runtime_layer.content),
             restored_message_count=len(restored_messages or []),
+            auto_recall_fired=retrieved_memory_layer is not None,
+            auto_recall_sources=auto_recall_sources,
+            auto_recall_query=auto_recall_query,
         )
         return PromptAssemblyResult(
             system_prompt=system_prompt,
@@ -120,3 +134,73 @@ class PromptAssembler:
 
     def _count_text_tokens(self, text: str) -> int:
         return self.llm.count_tokens([{"role": "system", "content": text}])
+
+    async def _build_retrieved_memory_layer(
+        self,
+        *,
+        memory_system: MemorySystem,
+        input_msg: str,
+        restored_messages: list[dict],
+        existing_memory_layers,
+    ) -> tuple[PromptLayer | None, list[str], str]:
+        policy = memory_system.memory_policy
+        query = input_msg.strip()
+        if not policy.auto_recall_enabled or not query:
+            return None, [], ""
+        if len(query) < policy.auto_recall_min_query_chars and not restored_messages:
+            return None, [], ""
+
+        remaining_budget = max(
+            memory_system.config.max_tokens - sum(layer.token_cost for layer in existing_memory_layers),
+            0,
+        )
+        layer_budget = min(policy.auto_recall_max_tokens, remaining_budget)
+        if layer_budget <= 0:
+            return None, [], ""
+
+        results = await memory_system.search_relevant_memory(
+            query,
+            top_k=policy.auto_recall_top_k,
+        )
+        if not results or results[0].score < policy.auto_recall_min_score:
+            return None, [], ""
+
+        selected_lines: list[str] = []
+        selected_sources: list[str] = []
+        for result in results:
+            snippet = self._normalize_retrieved_snippet(
+                result.chunk_text,
+                max_chars=policy.auto_recall_snippet_max_chars,
+            )
+            if not snippet:
+                continue
+            candidate_line = f"- [{result.source_file}] {snippet}"
+            candidate_content = "## Retrieved Memory\n" + "\n".join([*selected_lines, candidate_line])
+            if self._count_text_tokens(candidate_content) > layer_budget:
+                if selected_lines:
+                    break
+                continue
+            selected_lines.append(candidate_line)
+            selected_sources.append(result.source_file)
+
+        if not selected_lines:
+            return None, [], ""
+
+        content = "## Retrieved Memory\n" + "\n".join(selected_lines)
+        return (
+            PromptLayer(
+                name="retrieved_memory",
+                role="system",
+                content=content,
+                token_count=self._count_text_tokens(content),
+            ),
+            selected_sources,
+            query,
+        )
+
+    @staticmethod
+    def _normalize_retrieved_snippet(text: str, *, max_chars: int) -> str:
+        collapsed = " ".join(text.split())
+        if len(collapsed) <= max_chars:
+            return collapsed
+        return f"{collapsed[: max_chars - 1].rstrip()}…"

@@ -262,6 +262,9 @@ class HiveAgent:
                     "token_counts": prompt_result.metadata.token_counts,
                     "runtime_context_chars": prompt_result.metadata.runtime_context_chars,
                     "restored_message_count": prompt_result.metadata.restored_message_count,
+                    "auto_recall_fired": prompt_result.metadata.auto_recall_fired,
+                    "auto_recall_sources": prompt_result.metadata.auto_recall_sources,
+                    "auto_recall_query": prompt_result.metadata.auto_recall_query,
                 },
             )
 

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
+from hive.agent.memory_search import MemorySearchResult
 from hive.agent.providers.base import LLMResponse, TokenUsage
 from hive.agent.runtime import HiveAgent
 from hive.agent.scope import AgentScope
@@ -329,6 +330,40 @@ async def test_run_marks_scheduler_invocation_source(tmp_path):
         await agent.run("scheduled task", sender="Scheduler")
 
     assert captured_runs[0]["invocation_source"] == "scheduler"
+
+
+@pytest.mark.asyncio
+async def test_run_records_auto_recall_metadata_in_prompt_event(tmp_path):
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    agent.db._session_factory = _session_factory()
+
+    inserts: list[tuple[str, dict]] = []
+
+    async def fake_insert(table: str, **kwargs):
+        inserts.append((table, kwargs))
+        return kwargs
+
+    agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.update_one = AsyncMock()  # type: ignore[method-assign]
+    agent.memory.search_relevant_memory = AsyncMock(
+        return_value=[
+            MemorySearchResult(
+                source_file="memory/2026-04-14.md",
+                chunk_text="Issue #342 already triaged and linked to the skill-path fix.",
+                score=0.91,
+            )
+        ]
+    )
+
+    with patch.object(agent.llm, "chat", new=AsyncMock(return_value=_llm_response("done"))):
+        await agent.run("Issue #342 status?", sender="Alice")
+
+    event_rows = [kwargs for table, kwargs in inserts if table == "agent_run_events"]
+    prompt_event = next(row for row in event_rows if row["event_type"] == "prompt_assembled")
+    assert prompt_event["payload"]["auto_recall_fired"] is True
+    assert prompt_event["payload"]["auto_recall_sources"] == ["memory/2026-04-14.md"]
+    assert prompt_event["payload"]["auto_recall_query"] == "Issue #342 status?"
 
 
 @pytest.mark.asyncio

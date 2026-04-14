@@ -42,6 +42,12 @@ class MemoryRuntimePolicy:
     session_scratch_max_tokens: int = 300
     session_scratch_min_messages: int = 6
     session_scratch_message_delta: int = 4
+    auto_recall_enabled: bool = True
+    auto_recall_top_k: int = 3
+    auto_recall_max_tokens: int = 220
+    auto_recall_min_query_chars: int = 8
+    auto_recall_min_score: float = 0.45
+    auto_recall_snippet_max_chars: int = 220
 
 
 @dataclass(frozen=True, slots=True)

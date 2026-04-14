@@ -20,6 +20,7 @@ from hive.agent.runtime_policy import MemoryRuntimePolicy, RuntimePolicy, build_
 from hive.db.scoped import ScopedDB
 
 if TYPE_CHECKING:
+    from hive.agent.memory_search import HybridMemorySearch, MemorySearchResult
     from hive.agent.providers.base import LLMResponse
     from hive.agent.scope import AgentScope
 
@@ -272,6 +273,7 @@ class MemorySystem:
         self._session_scratch = ""
         self._persisted_session_summary = ""
         self._session_scratch_message_count = 0
+        self._memory_search: HybridMemorySearch | None = None
 
     def load_session_scratch(self) -> str:
         """Return the current in-memory session scratch summary."""
@@ -907,6 +909,42 @@ class MemorySystem:
         )
         await self._compact_memory_md(content)
         return True
+
+    async def search_relevant_memory(
+        self,
+        query: str,
+        *,
+        top_k: int,
+    ) -> list[MemorySearchResult]:
+        if self._scope is None or self._session_factory is None:
+            return []
+        search = self._get_memory_search()
+        if search is None:
+            return []
+        try:
+            return await search.search(query, top_k=top_k)
+        except Exception as exc:
+            logger.warning("memory.auto_recall_search_failed", error=str(exc))
+            return []
+
+    def _get_memory_search(self) -> HybridMemorySearch | None:
+        if self._scope is None or self._session_factory is None:
+            return None
+        if self._memory_search is None:
+            from hive.agent.memory_search import HybridMemorySearch
+
+            self._memory_search = HybridMemorySearch(
+                self._scope,
+                session_factory=self._session_factory,
+                workspace=self._memory_workspace_root(),
+            )
+        return self._memory_search
+
+    def _memory_workspace_root(self) -> Path:
+        for ancestor in (self.project_dir, *self.project_dir.parents):
+            if ancestor.name == "projects":
+                return ancestor
+        return self.project_dir.parent
 
     async def _compact_memory_md(self, content: str) -> None:
         """Invoke the LLM to compress MEMORY.md to its key facts.

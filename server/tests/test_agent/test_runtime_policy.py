@@ -40,3 +40,6 @@ def test_build_runtime_policy_exposes_loader_order_and_tool_policy():
     )
     assert "start_dev_task" in policy.tools.notify_pm_tools
     assert policy.tools.microcompact_max_chars == 1200
+    assert policy.memory.auto_recall_enabled is True
+    assert policy.memory.auto_recall_top_k == 3
+    assert policy.memory.auto_recall_max_tokens == 220
