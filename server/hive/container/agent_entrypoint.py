@@ -14,7 +14,20 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
 
 if TYPE_CHECKING:
+    from hive.pool.base import DelegationContext
     from hive.pool.base import ManagedAgent
+
+
+class AgentDelegationPayload(BaseModel):
+    """One optional parent-child delegation payload."""
+
+    parent_agent_id: str
+    parent_run_id: str
+    child_task_id: str
+    target_kind: str
+    target_ref: str
+    parent_tool_use_id: str | None = None
+    profile_name: str | None = None
 
 
 class AgentRunRequest(BaseModel):
@@ -23,6 +36,7 @@ class AgentRunRequest(BaseModel):
     input_msg: str
     sender: str | None = None
     session_id: str | None = None
+    delegation: AgentDelegationPayload | None = None
 
 
 class AgentRunResponse(BaseModel):
@@ -69,10 +83,16 @@ def create_app(*, agent_runtime: ManagedAgent | None = None) -> FastAPI:
     ) -> AgentRunResponse:
         if runtime is None:
             raise HTTPException(status_code=503, detail="Agent runtime is not configured.")
+        delegation = None
+        if request.delegation is not None:
+            from hive.pool.base import DelegationContext
+
+            delegation = DelegationContext(**request.delegation.model_dump())
         reply = await runtime.run(
             request.input_msg,
             sender=request.sender,
             session_id=request.session_id,
+            delegation=delegation,
         )
         return AgentRunResponse(reply=reply)
 

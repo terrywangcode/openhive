@@ -52,6 +52,10 @@ _TOOL_TO_CHANGE_TYPE: dict[str, str] = {
     "get_dev_task_status": "manual",
     "apply_dev_task_patch": "manual",
     "create_scout": "skill_update",
+    "delegate_task": "manual",
+    "wait_for_delegation": "manual",
+    "list_delegations": "manual",
+    "close_delegation": "manual",
     "upsert_draft": "skill_update",
     "evaluate_draft": "skill_update",
     "promote_draft": "skill_update",
@@ -78,6 +82,10 @@ class ToolRegistry:
     NOTIFY_PM_TOOLS: frozenset[str] = frozenset(
         {
             "create_scout",
+            "delegate_task",
+            "wait_for_delegation",
+            "list_delegations",
+            "close_delegation",
             "upsert_draft",
             "evaluate_draft",
             "promote_draft",
@@ -329,7 +337,7 @@ class ToolRegistry:
                 )
             )
             async with span("tool.execute", tool_name=call.name):
-                extra_kwargs = {"tool_use_id": call.id} if call.name == "run_skill" else {}
+                extra_kwargs = {"tool_use_id": call.id} if call.name in {"run_skill", "delegate_task"} else {}
                 output = await tool.execute(**call.arguments, **extra_kwargs)
             envelope = ToolExecutionEnvelope(
                 tool_use_id=call.id,

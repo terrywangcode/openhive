@@ -9,6 +9,7 @@ from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
 from hive.agent.scope import AgentScope
 from hive.errors import PoolError
 from hive.pool.local import LocalAgentPool
+from hive.pool.base import DelegationContext
 
 
 def _config(agent_id: str = "keeper:test", role: str = "keeper") -> AgentConfig:
@@ -145,6 +146,14 @@ async def test_child_agent_lifecycle_runs_inputs_and_closes():
             parent_agent_id="keeper:parent",
             config=_config("worker:child", role="worker"),
             initial_input="first",
+            delegation=DelegationContext(
+                parent_agent_id="keeper:parent",
+                parent_run_id="run_parent",
+                child_task_id="",
+                target_kind="worker_profile",
+                target_ref="explorer",
+                profile_name="explorer",
+            ),
         )
 
         first = await pool.wait_for_result(child_status.task_id, timeout_seconds=1)
@@ -163,6 +172,9 @@ async def test_child_agent_lifecycle_runs_inputs_and_closes():
 
         await pool.close_child(child_status.task_id)
 
+    first_call = child.run.await_args_list[0]
+    assert first_call.kwargs["delegation"] is not None
+    assert first_call.kwargs["delegation"].child_task_id == child_status.task_id
     child.memory.save_on_release.assert_awaited_once()
     assert "worker:child" not in pool.active
 

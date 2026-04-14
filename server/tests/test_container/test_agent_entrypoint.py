@@ -32,7 +32,7 @@ def test_run_endpoint_executes_injected_agent() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"reply": "hello back"}
-    runtime.run.assert_awaited_once_with("hello", sender="Alice", session_id="sess-1")
+    runtime.run.assert_awaited_once_with("hello", sender="Alice", session_id="sess-1", delegation=None)
 
 
 def test_flush_memory_calls_remote_release_hook() -> None:

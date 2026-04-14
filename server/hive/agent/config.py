@@ -153,6 +153,10 @@ def build_keeper_config(
             "get_dev_task_status",
             "apply_dev_task_patch",
             "create_scout",
+            "delegate_task",
+            "wait_for_delegation",
+            "list_delegations",
+            "close_delegation",
             "upsert_draft",
             "evaluate_draft",
             "promote_draft",
@@ -171,6 +175,11 @@ def build_keeper_config(
         rate_limits=_build_rate_limits(project_config),
         profile_name=profile_name or "keeper_default",
         llm_source=llm_source,
+        delegation=DelegationConfig(
+            allow_child_agents=True,
+            max_child_depth=1,
+            scheduling_mode="serial",
+        ),
     )
 
 

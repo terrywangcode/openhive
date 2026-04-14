@@ -208,7 +208,7 @@ Quick summary of the 20 steps:
 | Mon AM | Queen health check, Keeper weekly planning | Queen, Keeper |
 | Mon PM | GitHub issue arrives, triaged by Scout | github-maintainer Scout |
 | Tue AM | Keeper processes feedback, creates dev task | Keeper |
-| Wed PM | Changelog generation, cross-Scout delegation | Keeper → marketing Scout |
+| Wed PM | Changelog generation, cross-Scout delegation via Keeper child-agent tools | Keeper → marketing Scout |
 | Thu | Customer health check, at-risk detection | customer-success Scout |
 | Fri | Production incident, multi-Scout coordination | dev-team, community, marketing Scouts |
 | Sun | Weekly reflection, skill evolution & upgrade | Keeper, evolution plugin |

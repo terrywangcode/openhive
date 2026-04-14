@@ -10,6 +10,7 @@ from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
 from hive.agent.providers.base import LLMResponse, TokenUsage
 from hive.agent.runtime import HiveAgent
 from hive.agent.scope import AgentScope
+from hive.pool.base import DelegationContext
 
 
 def _empty_execute_result() -> MagicMock:
@@ -328,6 +329,43 @@ async def test_run_marks_scheduler_invocation_source(tmp_path):
         await agent.run("scheduled task", sender="Scheduler")
 
     assert captured_runs[0]["invocation_source"] == "scheduler"
+
+
+@pytest.mark.asyncio
+async def test_run_records_delegation_lineage_on_child_run(tmp_path):
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    agent.db._session_factory = _session_factory()
+
+    inserts: list[tuple[str, dict]] = []
+
+    async def fake_insert(table: str, **kwargs):
+        inserts.append((table, kwargs))
+        return kwargs
+
+    agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.update_one = AsyncMock()  # type: ignore[method-assign]
+
+    delegation = DelegationContext(
+        parent_agent_id="keeper:test",
+        parent_run_id="run_parent",
+        child_task_id="child_task_1",
+        target_kind="worker_profile",
+        target_ref="explorer",
+        parent_tool_use_id="tool_123",
+        profile_name="explorer",
+    )
+
+    with patch.object(agent.llm, "chat", new=AsyncMock(return_value=_llm_response("done"))):
+        await agent.run("delegated task", sender="keeper:test", delegation=delegation)
+
+    run_row = next(kwargs for table, kwargs in inserts if table == "agent_runs")
+    run_started = next(
+        kwargs for table, kwargs in inserts if table == "agent_run_events" and kwargs["event_type"] == "run_started"
+    )
+
+    assert run_row["invocation_source"] == "delegated"
+    assert run_started["payload"]["delegation"] == delegation.to_payload()
 
 
 @pytest.mark.asyncio

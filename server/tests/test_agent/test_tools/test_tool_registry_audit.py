@@ -87,9 +87,37 @@ async def test_after_tool_call_writes_agent_changes_for_notify_pm_tools():
 
 def test_skill_evolution_keeper_tools_are_audited_as_notify_pm_tools():
     registry = ToolRegistry(tool_names=[], scope=_scope())
-    assert {"upsert_draft", "evaluate_draft", "promote_draft", "upgrade_skill"}.issubset(
-        registry.NOTIFY_PM_TOOLS
+    assert {
+        "delegate_task",
+        "wait_for_delegation",
+        "list_delegations",
+        "close_delegation",
+        "upsert_draft",
+        "evaluate_draft",
+        "promote_draft",
+        "upgrade_skill",
+    }.issubset(registry.NOTIFY_PM_TOOLS)
+
+
+@pytest.mark.asyncio
+async def test_after_tool_call_audits_delegation_tools_via_runtime_policy_notify_set():
+    scope = _scope()
+    factory = _fake_session_factory()
+    registry = ToolRegistry(tool_names=[], scope=scope, session_factory=factory)
+
+    call = _make_tool_call("delegate_task", {"task": "Draft changelog", "worker_profile": "explorer"})
+    result = {"role": "tool", "content": "Delegation completed: task_id=task_1."}
+
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
+        mock_db_instance = AsyncMock()
+        mock_scoped_db_cls.return_value = mock_db_instance
+
+        await registry._after_tool_call(call, result)
+
+    changes_call = next(
+        c for c in mock_db_instance.insert.call_args_list if c.args[0] == "agent_changes"
     )
+    assert "delegate_task" in changes_call.kwargs["description"]
 
 
 @pytest.mark.asyncio

@@ -52,10 +52,18 @@ class ToolRuntimePolicy:
         default_factory=lambda: frozenset(
             {
                 "create_scout",
+                "delegate_task",
+                "wait_for_delegation",
+                "list_delegations",
+                "close_delegation",
                 "start_dev_task",
                 "get_dev_task_status",
                 "apply_dev_task_patch",
+                "upsert_draft",
+                "evaluate_draft",
+                "promote_draft",
                 "install_skill",
+                "upgrade_skill",
                 "deploy_forager",
                 "update_config",
                 "approve_change",

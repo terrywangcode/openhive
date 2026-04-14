@@ -26,6 +26,7 @@ class ManagedAgent(Protocol):
         *,
         sender: str | None = None,
         session_id: str | None = None,
+        delegation: DelegationContext | None = None,
     ) -> str:
         """Execute one agent turn and return the response text."""
         ...
@@ -46,6 +47,33 @@ class ChildAgentTaskStatus:
     last_input: str | None = None
     last_output: str | None = None
     last_error: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DelegationContext:
+    """Bounded lineage metadata threaded from one parent run into one child run."""
+
+    parent_agent_id: str
+    parent_run_id: str
+    child_task_id: str
+    target_kind: str
+    target_ref: str
+    parent_tool_use_id: str | None = None
+    profile_name: str | None = None
+
+    def to_payload(self) -> dict[str, str]:
+        payload = {
+            "parent_agent_id": self.parent_agent_id,
+            "parent_run_id": self.parent_run_id,
+            "child_task_id": self.child_task_id,
+            "target_kind": self.target_kind,
+            "target_ref": self.target_ref,
+        }
+        if self.parent_tool_use_id:
+            payload["parent_tool_use_id"] = self.parent_tool_use_id
+        if self.profile_name:
+            payload["profile_name"] = self.profile_name
+        return payload
 
 
 class AgentPool(ABC):
@@ -75,6 +103,7 @@ class AgentPool(ABC):
         initial_input: str | None = None,
         sender: str | None = None,
         session_id: str | None = None,
+        delegation: DelegationContext | None = None,
     ) -> ChildAgentTaskStatus:
         """Create one child agent task and optionally enqueue its first input."""
         ...

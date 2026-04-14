@@ -30,6 +30,10 @@ def test_all_keeper_tools_registered():
 
     expected = {
         "create_scout",
+        "delegate_task",
+        "wait_for_delegation",
+        "list_delegations",
+        "close_delegation",
         "upsert_draft",
         "evaluate_draft",
         "promote_draft",
@@ -52,6 +56,10 @@ def test_each_tool_has_valid_schema():
 
     tool_names = [
         "create_scout",
+        "delegate_task",
+        "wait_for_delegation",
+        "list_delegations",
+        "close_delegation",
         "upsert_draft",
         "evaluate_draft",
         "promote_draft",

@@ -35,6 +35,7 @@ from hive.agent.tools.registry import ToolRegistry
 from hive.db.queries import get_agent_session_summary, upsert_agent_session_summary
 from hive.db.scoped import ScopedDB
 from hive.errors import HiveError
+from hive.pool.base import DelegationContext
 from hive.tracing import (
     clear_run_id,
     drain_span_collector,
@@ -155,12 +156,14 @@ class HiveAgent:
         self._active_run_event_sequence: int = 0
         self._active_run_finished: bool = False
         self._active_session_id: str | None = None
+        self._active_delegation: DelegationContext | None = None
 
     async def run(
         self,
         input_msg: str,
         sender: str | None = None,
         session_id: str | None = None,
+        delegation: DelegationContext | None = None,
     ) -> str:
         """Core agent loop shared by all roles.
 
@@ -188,6 +191,7 @@ class HiveAgent:
         self._active_run_event_sequence = 0
         self._active_run_finished = False
         self._active_session_id = session_id
+        self._active_delegation = delegation
         set_run_id(run_id)
 
         logger.info(
@@ -222,12 +226,13 @@ class HiveAgent:
             self._active_run_id = ""
             self._active_run_finished = False
             self._active_session_id = None
+            self._active_delegation = None
 
         return result
 
     async def _run_inner(self, input_msg: str, sender: str | None) -> str:
         """Core agent loop body, wrapped by run() for span collection."""
-        invocation_source = self._infer_invocation_source(sender)
+        invocation_source = self._infer_invocation_source(sender, delegation=self._active_delegation)
         await self._start_run_record(input_msg, sender, invocation_source)
         await self._hydrate_session_summary()
         async with span(
@@ -795,7 +800,14 @@ class HiveAgent:
         """True if the agent has not been active for longer than the idle timeout (15 min)."""
         return time.time() - self._last_active > 900
 
-    def _infer_invocation_source(self, sender: str | None) -> str:
+    def _infer_invocation_source(
+        self,
+        sender: str | None,
+        *,
+        delegation: DelegationContext | None = None,
+    ) -> str:
+        if delegation is not None:
+            return "delegated"
         return "scheduler" if sender == "Scheduler" else "human"
 
     async def _start_run_record(
@@ -817,11 +829,13 @@ class HiveAgent:
             input_preview=input_msg[:500],
             status="running",
         )
-        await self._record_run_event(
-            "run",
-            "run_started",
-            {"sender": sender, "invocation_source": invocation_source},
-        )
+        payload: dict[str, object] = {
+            "sender": sender,
+            "invocation_source": invocation_source,
+        }
+        if self._active_delegation is not None:
+            payload["delegation"] = self._active_delegation.to_payload()
+        await self._record_run_event("run", "run_started", payload)
 
     async def _finish_run_record(
         self,

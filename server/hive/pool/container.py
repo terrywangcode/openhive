@@ -19,7 +19,7 @@ import structlog
 
 from hive.agent.config import AgentConfig
 from hive.errors import NotFoundError, PoolError
-from hive.pool.base import AgentPool, ChildAgentTaskStatus, ManagedAgent
+from hive.pool.base import AgentPool, ChildAgentTaskStatus, DelegationContext, ManagedAgent
 
 logger = structlog.get_logger("hive.pool.container")
 
@@ -41,6 +41,7 @@ class _ChildTaskRecord:
     updated_at: float
     queue: asyncio.Queue[_ChildInput | None]
     idle_event: asyncio.Event
+    delegation: DelegationContext | None = None
     worker_task: asyncio.Task | None = None
     pending_messages: int = 0
     status: str = "idle"
@@ -105,12 +106,15 @@ class AgentRuntimeClient:
         input_msg: str,
         sender: str | None = None,
         session_id: str | None = None,
+        delegation: DelegationContext | None = None,
     ) -> str:
         payload = {
             "input_msg": input_msg,
             "sender": sender,
             "session_id": session_id,
         }
+        if delegation is not None:
+            payload["delegation"] = delegation.to_payload()
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.post(f"{self._base_url}/run", json=payload)
             response.raise_for_status()
@@ -171,12 +175,14 @@ class RemoteAgentHandle:
         *,
         sender: str | None = None,
         session_id: str | None = None,
+        delegation: DelegationContext | None = None,
     ) -> str:
         self.touch()
         return await self._client.run(
             input_msg=input_msg,
             sender=sender,
             session_id=session_id,
+            delegation=delegation,
         )
 
 
@@ -279,6 +285,7 @@ class ContainerAgentPool(AgentPool):
         initial_input: str | None = None,
         sender: str | None = None,
         session_id: str | None = None,
+        delegation: DelegationContext | None = None,
     ) -> ChildAgentTaskStatus:
         parent = await self._require_parent_agent(parent_agent_id)
         self._ensure_child_scope(parent.config, config)
@@ -288,6 +295,17 @@ class ContainerAgentPool(AgentPool):
         idle_event = asyncio.Event()
         if initial_input is None:
             idle_event.set()
+        record_delegation = delegation
+        if delegation is not None and delegation.child_task_id != task_id:
+            record_delegation = DelegationContext(
+                parent_agent_id=delegation.parent_agent_id,
+                parent_run_id=delegation.parent_run_id,
+                child_task_id=task_id,
+                target_kind=delegation.target_kind,
+                target_ref=delegation.target_ref,
+                parent_tool_use_id=delegation.parent_tool_use_id,
+                profile_name=delegation.profile_name,
+            )
         record = _ChildTaskRecord(
             task_id=task_id,
             parent_agent_id=parent_agent_id,
@@ -297,6 +315,7 @@ class ContainerAgentPool(AgentPool):
             updated_at=now,
             queue=asyncio.Queue(),
             idle_event=idle_event,
+            delegation=record_delegation,
         )
         if initial_input is not None:
             record.pending_messages = 1
@@ -485,6 +504,7 @@ class ContainerAgentPool(AgentPool):
                     item.input_msg,
                     sender=item.sender,
                     session_id=item.session_id,
+                    delegation=record.delegation,
                 )
             except Exception as exc:
                 async with self._lock:

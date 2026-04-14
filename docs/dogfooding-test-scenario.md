@@ -398,8 +398,12 @@ Turn 3: tool_call → send_message("目前 OpenHive 原生支持飞书，Slack �
 Turn 1: tool_call → recall_memory("本周合并的 PR 和重要变更")
   Result: "PR #340 skill security scanner, PR #341 rate limiter, PR #342 path fix..."
 
-Turn 2: text → "将 changelog 生成委托给 marketing-drafts Scout"
-  (In real flow: pool.spawn_child → pool.send_input)
+Turn 2: tool_call → delegate_task(
+    task="根据本周 PR 和重要变更生成 changelog 草稿",
+    group_id="oc_marketing_001",
+    wait_for_completion=true
+  )
+  Result: {"child_agent_id": "scout:...", "status": "completed", "last_output": "## v0.8.4 ..."}
 
 Turn 3: (after child completes)
   text → "Changelog 已生成，已放入 drafts/ 目录供审核。"
@@ -422,7 +426,7 @@ Turn 2: text → changelog_markdown content
 ```
 
 **Assertions**:
-- Parent-child agent delegation via pool
+- Parent-child delegation runs through Keeper tools (`delegate_task` + optional wait/list/close helpers)
 - Child agent receives context from parent
 - Child agent's skill execution produces valid markdown
 - `agent_runs`: 2 runs (1 Keeper, 1 marketing Scout)
@@ -524,8 +528,12 @@ Turn 1: tool_call → query_data("unprocessed_feedback")
 Turn 2: text → "检测到 P0 事故，启动跨 Scout 协调响应"
   + tool_call → notify_pm("P0 事故：DB 连接池耗尽。dev-team 已启动应急流程。")
 
-Turn 3: text → "需要 community-support 准备用户通知"
-  (In real flow: delegate to community-support Scout)
+Turn 3: tool_call → delegate_task(
+    task="基于当前 P0 事故为社区准备用户通知并发送",
+    group_id="oc_community_001",
+    wait_for_completion=true
+  )
+  Result: {"child_agent_id": "scout:...", "status": "completed", "last_output": "已向社区发布事故通知"}
 
 Turn 4: text → "事故响应协调完成"
 ```

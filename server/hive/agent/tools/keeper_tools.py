@@ -22,12 +22,16 @@ import httpx
 import structlog
 import yaml
 
+from hive.agent.ai_settings import llm_config_from_effective_settings, resolve_scout_ai_settings
+from hive.agent.config import build_scout_config
+from hive.agent.profiles import build_worker_config
 from hive.agent.tools.base import Tool, register_tool
 from hive.db.scoped import ScopedDB
 from hive.errors import NotFoundError
 from hive.governance.change_control import GovernedChangeService
 from hive.plugins.base import ChangeProposal
 from hive.plugins.evolution.sentiment import SentimentEvolutionPlugin
+from hive.pool.base import ChildAgentTaskStatus, DelegationContext
 from hive.security.command_executor import (
     CommandExecutionError,
     ControlledCommandExecutor,
@@ -38,6 +42,7 @@ from hive.skills.evolution import (
     ProjectSkillPromotionConflictError,
 )
 from hive.skills.registry import SkillMeta, SkillRegistry
+from hive.tracing import get_run_id
 
 logger = structlog.get_logger("hive.agent.tools.keeper")
 
@@ -179,6 +184,34 @@ def _git_commit(repo_dir: Path, message: str) -> str | None:
         return line.split("]")[0].split(" ")[-1] if "]" in line else None
     except subprocess.CalledProcessError:
         return None
+
+
+def _workspace_path(project_id: str, relative_path: str, workspace: Path | None = None) -> Path:
+    project_root = _project_dir(project_id, workspace)
+    normalized = relative_path.removeprefix("projects/").lstrip("/")
+    if normalized.startswith(f"{project_id}/"):
+        normalized = normalized[len(project_id) + 1 :]
+    return project_root / normalized
+
+
+def _format_child_task_status(
+    status: ChildAgentTaskStatus,
+    *,
+    waited: bool,
+) -> str:
+    action = "completed" if waited else "queued"
+    parts = [
+        f"Delegation {action}: task_id={status.task_id}.",
+        f"child_agent_id={status.child_agent_id}.",
+        f"status={status.status}.",
+    ]
+    if status.profile_name:
+        parts.append(f"profile={status.profile_name}.")
+    if status.last_output:
+        parts.append(f"last_output={status.last_output[:240]}")
+    elif status.last_error:
+        parts.append(f"last_error={status.last_error[:240]}")
+    return " ".join(parts).strip()
 
 
 # ---------------------------------------------------------------------------
@@ -615,6 +648,294 @@ class CreateScoutTool(Tool):
             f"Scout created for group '{group_name}' (id: {group_id}, type: {group_type}). "
             f"config.yaml and MEMORY.md initialised. SCOUTS_REGISTRY.md updated." + invite_step
         )
+
+
+# ---------------------------------------------------------------------------
+# delegate_task / wait_for_delegation / list_delegations / close_delegation
+# ---------------------------------------------------------------------------
+
+
+@register_tool
+class DelegateTaskTool(Tool):
+    """Delegate one bounded task to a worker profile or an existing Scout."""
+
+    name = "delegate_task"
+    description = (
+        "Delegate one bounded task to either a governed worker profile or one existing Scout "
+        "inside the current project. Use this for traceable child-agent execution."
+    )
+
+    def __init__(self, scope, pool=None, session_factory=None, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self._pool = pool
+        self._session_factory = session_factory
+        self._workspace = workspace or Path("projects")
+        self.db = ScopedDB(scope, session_factory)
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "task": {
+                    "type": "string",
+                    "description": "Bounded task description for the child agent.",
+                },
+                "worker_profile": {
+                    "type": "string",
+                    "enum": ["general_worker", "explorer", "verifier"],
+                    "description": "Optional governed worker profile to spawn for this task.",
+                },
+                "group_id": {
+                    "type": "string",
+                    "description": "Optional Scout group chat_id to delegate to.",
+                },
+                "scout_agent_id": {
+                    "type": "string",
+                    "description": "Optional explicit Scout agent_id when the group_id is ambiguous.",
+                },
+                "wait_for_completion": {
+                    "type": "boolean",
+                    "description": "Whether to wait for the delegated child to finish before returning.",
+                    "default": True,
+                },
+                "timeout_seconds": {
+                    "type": "number",
+                    "description": "Optional wait timeout in seconds when wait_for_completion is true.",
+                    "default": 60,
+                },
+            },
+            "required": ["task"],
+        }
+
+    async def execute(
+        self,
+        task: str,
+        worker_profile: str | None = None,
+        group_id: str | None = None,
+        scout_agent_id: str | None = None,
+        wait_for_completion: bool = True,
+        timeout_seconds: float = 60,
+        tool_use_id: str | None = None,
+        **_: Any,
+    ) -> str:
+        if self._pool is None:
+            return "Delegation is unavailable because no AgentPool is wired into this Keeper."
+
+        if bool(worker_profile) == bool(group_id or scout_agent_id):
+            return (
+                "Choose exactly one delegation target: either worker_profile "
+                "or one Scout target (group_id or scout_agent_id)."
+            )
+
+        session_id = f"delegation:{get_run_id() or uuid.uuid4().hex}"
+        if worker_profile:
+            child_config = self._build_worker_config(task=task, profile_name=worker_profile)
+            target_kind = "worker_profile"
+            target_ref = worker_profile
+        else:
+            child_config = await self._build_scout_config(group_id=group_id, scout_agent_id=scout_agent_id)
+            target_kind = "scout"
+            target_ref = child_config.agent_id
+
+        status = await self._pool.spawn_child(
+            parent_agent_id=self.scope.agent_id,
+            config=child_config,
+            initial_input=task.strip(),
+            sender=self.scope.agent_id,
+            session_id=session_id,
+            delegation=DelegationContext(
+                parent_agent_id=self.scope.agent_id,
+                parent_run_id=get_run_id() or "",
+                child_task_id="",
+                target_kind=target_kind,
+                target_ref=target_ref,
+                parent_tool_use_id=tool_use_id,
+                profile_name=child_config.profile_name,
+            ),
+        )
+        if wait_for_completion:
+            status = await self._pool.wait_for_result(status.task_id, timeout_seconds=timeout_seconds)
+        logger.info(
+            "keeper_tool.delegate_task",
+            project_id=self.scope.project_id,
+            target_kind=target_kind,
+            target_ref=target_ref,
+            child_task_id=status.task_id,
+            child_agent_id=status.child_agent_id,
+            waited=wait_for_completion,
+        )
+        return _format_child_task_status(status, waited=wait_for_completion)
+
+    def _build_worker_config(self, *, task: str, profile_name: str):
+        worker_id = f"worker:{self.scope.project_id}:{profile_name}:{uuid.uuid4().hex[:8]}"
+        prompt_suffix = (
+            "Delegation contract:\n"
+            f"- Parent agent: {self.scope.agent_id}\n"
+            "- Operate only on the delegated task below\n"
+            "- Return a bounded result that the parent can review directly\n"
+            f"- Task: {task.strip()}"
+        )
+        return build_worker_config(
+            profile_name,
+            parent_scope=self.scope,
+            worker_id=worker_id,
+            system_prompt_suffix=prompt_suffix,
+        )
+
+    async def _build_scout_config(self, *, group_id: str | None, scout_agent_id: str | None):
+        group_row = await self._resolve_group_row(group_id=group_id, scout_agent_id=scout_agent_id)
+        project_config = _read_yaml(_project_dir(self.scope.project_id, self._workspace) / "config.yaml")
+        group_config = _read_yaml(_workspace_path(self.scope.project_id, group_row.config_path, self._workspace))
+
+        llm = None
+        profile_name = None
+        llm_source = None
+        if self._session_factory is not None:
+            async with self._session_factory() as session:
+                resolved = await resolve_scout_ai_settings(
+                    session,
+                    project_id=self.scope.project_id,
+                    group_id=group_row.chat_id,
+                    group_uuid=group_row.id,
+                    group_config=group_config,
+                    project_config=project_config,
+                )
+            llm = llm_config_from_effective_settings(resolved)
+            profile_name = resolved.effective_profile
+            llm_source = resolved.effective_source
+
+        return build_scout_config(
+            self.scope.project_id,
+            group_row.chat_id,
+            group_config,
+            group_uuid=group_row.id,
+            project_config=project_config,
+            llm=llm,
+            profile_name=profile_name,
+            llm_source=llm_source,
+        )
+
+    async def _resolve_group_row(self, *, group_id: str | None, scout_agent_id: str | None):
+        if scout_agent_id:
+            parts = scout_agent_id.split(":")
+            if len(parts) < 3:
+                raise NotFoundError(f"Invalid scout_agent_id: {scout_agent_id!r}")
+            rows = await self.db.query("groups", id=parts[-1])
+            if not rows:
+                raise NotFoundError(f"Scout not found: {scout_agent_id!r}")
+            return rows[0]
+
+        assert group_id is not None
+        rows = await self.db.query("groups", chat_id=group_id)
+        if not rows:
+            raise NotFoundError(f"Scout group not found: {group_id!r}")
+        if len(rows) > 1:
+            raise NotFoundError(
+                f"Multiple Scouts match group_id {group_id!r}; use scout_agent_id to choose one."
+            )
+        return rows[0]
+
+
+@register_tool
+class WaitForDelegationTool(Tool):
+    """Wait for one delegated child task to finish."""
+
+    name = "wait_for_delegation"
+    description = "Wait for one delegated child-agent task to finish and return its latest status."
+
+    def __init__(self, scope, pool=None, **kwargs):
+        self.scope = scope
+        self._pool = pool
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "child_task_id": {
+                    "type": "string",
+                    "description": "Delegated child task identifier returned by delegate_task.",
+                },
+                "timeout_seconds": {
+                    "type": "number",
+                    "description": "Optional wait timeout in seconds.",
+                    "default": 60,
+                },
+            },
+            "required": ["child_task_id"],
+        }
+
+    async def execute(self, child_task_id: str, timeout_seconds: float = 60, **_: Any) -> str:
+        if self._pool is None:
+            return "Delegation is unavailable because no AgentPool is wired into this Keeper."
+        status = await self._pool.wait_for_result(child_task_id, timeout_seconds=timeout_seconds)
+        return _format_child_task_status(status, waited=True)
+
+
+@register_tool
+class ListDelegationsTool(Tool):
+    """List currently tracked child-agent tasks for one parent Keeper."""
+
+    name = "list_delegations"
+    description = "List the current delegated child-agent tasks for this Keeper."
+
+    def __init__(self, scope, pool=None, **kwargs):
+        self.scope = scope
+        self._pool = pool
+
+    @classmethod
+    def is_concurrency_safe(cls, arguments: dict) -> bool:
+        return True
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {},
+            "required": [],
+        }
+
+    async def execute(self, **_: Any) -> str:
+        if self._pool is None:
+            return "Delegation is unavailable because no AgentPool is wired into this Keeper."
+        rows = await self._pool.list_child_tasks(parent_agent_id=self.scope.agent_id)
+        if not rows:
+            return "No delegated child-agent tasks are currently tracked for this Keeper."
+        return "\n".join(
+            [
+                f"- task_id={row.task_id} child_agent_id={row.child_agent_id} "
+                f"status={row.status} pending={row.pending_messages}"
+                for row in rows
+            ]
+        )
+
+
+@register_tool
+class CloseDelegationTool(Tool):
+    """Close one delegated child-agent task."""
+
+    name = "close_delegation"
+    description = "Close one delegated child-agent task and release its underlying agent."
+
+    def __init__(self, scope, pool=None, **kwargs):
+        self.scope = scope
+        self._pool = pool
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "child_task_id": {
+                    "type": "string",
+                    "description": "Delegated child task identifier returned by delegate_task.",
+                },
+            },
+            "required": ["child_task_id"],
+        }
+
+    async def execute(self, child_task_id: str, **_: Any) -> str:
+        if self._pool is None:
+            return "Delegation is unavailable because no AgentPool is wired into this Keeper."
+        await self._pool.close_child(child_task_id)
+        return f"Delegated child task {child_task_id} closed."
 
 
 # ---------------------------------------------------------------------------
