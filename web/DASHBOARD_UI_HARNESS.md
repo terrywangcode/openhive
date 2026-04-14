@@ -192,6 +192,12 @@ Target hierarchy:
   primitives; avoid page-local button dialects.
 - Sidebar toggles and other chrome controls need the same hover/background
   affordance as primary in-page controls.
+- Save and submit actions should reflect form state; pristine forms should not
+  use the same visual emphasis as dirty forms.
+- When a form becomes dirty, the explicit save action may promote from
+  secondary to primary to signal pending unsaved work.
+- For preference flows that support live preview plus explicit persistence, the
+  UI must distinguish “previewed” from “saved”.
 
 ## 9. Localization Rules
 
@@ -200,6 +206,8 @@ Target hierarchy:
 - On first visit, dashboard language may follow browser locale if supported.
 - Once the user explicitly chooses a language, persist that preference.
 - New copy should be added in a way that can scale beyond two languages.
+- Dashboard language may preview immediately on selection, but persistent
+  preference still requires an explicit saved state.
 
 ## 10. Responsive Rules
 
@@ -270,6 +278,8 @@ Before considering a dashboard UI task done, verify:
 - Does typography match the compact management-console hierarchy?
 - Does table/list density match Projects, Usage, Audit, and Admin?
 - Does hover and click behavior clearly communicate interactivity?
+- Do save and submit controls correctly reflect pristine versus dirty form
+  state?
 - Does localization behavior follow the `Settings`-owned preference model?
 - Does responsive behavior preserve the approved shell logic?
 - Do long identifiers and audit-style payloads wrap without creating horizontal

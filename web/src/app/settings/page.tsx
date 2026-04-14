@@ -24,7 +24,7 @@ import { TextField } from "@/components/ui/text-field";
 
 export default function SettingsPage() {
   const { user, isLoading } = useAuth();
-  const { language, t } = useDashboardLanguage();
+  const { language, t, applyLanguagePreference } = useDashboardLanguage();
   const router = useRouter();
 
   const [currentPassword, setCurrentPassword] = useState("");
@@ -35,6 +35,7 @@ export default function SettingsPage() {
   const [submittingPassword, setSubmittingPassword] = useState(false);
 
   const [languagePreference, setLanguagePreference] = useState<DashboardLanguagePreference>("system");
+  const [savedLanguagePreference, setSavedLanguagePreference] = useState<DashboardLanguagePreference>("system");
   const [languageReady, setLanguageReady] = useState(false);
   const [languageNotice, setLanguageNotice] = useState<string | null>(null);
 
@@ -46,9 +47,12 @@ export default function SettingsPage() {
 
   useEffect(() => {
     try {
-      setLanguagePreference(readDashboardLanguagePreference(window.localStorage));
+      const savedPreference = readDashboardLanguagePreference(window.localStorage);
+      setLanguagePreference(savedPreference);
+      setSavedLanguagePreference(savedPreference);
     } catch {
       setLanguagePreference("system");
+      setSavedLanguagePreference("system");
     } finally {
       setLanguageReady(true);
     }
@@ -60,6 +64,8 @@ export default function SettingsPage() {
     }
     return resolveDashboardLanguage(languagePreference, window.navigator.languages);
   }, [languagePreference]);
+  const passwordFormDirty = isPasswordFormDirty(currentPassword, newPassword, confirmPassword);
+  const languagePreferenceDirty = isLanguagePreferenceDirty(languagePreference, savedLanguagePreference);
 
   if (isLoading || !languageReady) {
     return (
@@ -113,6 +119,7 @@ export default function SettingsPage() {
 
     try {
       writeDashboardLanguagePreference(window.localStorage, languagePreference);
+      setSavedLanguagePreference(languagePreference);
       dispatchDashboardLanguageChanged(window);
       setLanguageNotice(
         languagePreference === "system"
@@ -183,7 +190,11 @@ export default function SettingsPage() {
               <p className="text-xs text-[var(--text-tertiary)]">
                 {t("settings.passwordFootnote")}
               </p>
-              <Button type="submit" disabled={submittingPassword}>
+              <Button
+                type="submit"
+                variant={passwordFormDirty ? "primary" : "secondary"}
+                disabled={submittingPassword || !passwordFormDirty}
+              >
                 {submittingPassword ? t("settings.changingPassword") : t("settings.changePassword")}
               </Button>
             </div>
@@ -208,7 +219,9 @@ export default function SettingsPage() {
               label={t("settings.displayLanguage")}
               value={languagePreference}
               onChange={(event) => {
-                setLanguagePreference(event.target.value as DashboardLanguagePreference);
+                const nextPreference = event.target.value as DashboardLanguagePreference;
+                setLanguagePreference(nextPreference);
+                applyLanguagePreference(nextPreference);
                 setLanguageNotice(null);
               }}
               options={DASHBOARD_LANGUAGE_OPTIONS.map((option) => ({
@@ -227,7 +240,12 @@ export default function SettingsPage() {
                 {getDashboardLanguageLabelForUi(resolvedLanguage.effective, language)} · {t("settings.preferenceSource")}:{" "}
                 {getDashboardLanguageSourceLabelForUi(resolvedLanguage.source, language)}
               </p>
-              <Button type="button" variant="secondary" onClick={handleLanguageSave}>
+              <Button
+                type="button"
+                variant={languagePreferenceDirty ? "primary" : "secondary"}
+                disabled={!languagePreferenceDirty}
+                onClick={handleLanguageSave}
+              >
                 {t("settings.saveLanguagePreference")}
               </Button>
             </div>
@@ -257,6 +275,17 @@ export default function SettingsPage() {
       </div>
     </div>
   );
+}
+
+export function isPasswordFormDirty(currentPassword: string, newPassword: string, confirmPassword: string) {
+  return currentPassword.length > 0 || newPassword.length > 0 || confirmPassword.length > 0;
+}
+
+export function isLanguagePreferenceDirty(
+  currentPreference: DashboardLanguagePreference,
+  savedPreference: DashboardLanguagePreference,
+) {
+  return currentPreference !== savedPreference;
 }
 
 function Notice({ children, tone }: { children: string; tone: "success" | "danger" }) {

@@ -24,6 +24,7 @@ type DashboardLanguageContextValue = {
   language: DashboardLanguageCode;
   resolvedLanguage: ResolvedDashboardLanguage;
   t: (key: DashboardTranslationKey, values?: DashboardTranslationValues) => string;
+  applyLanguagePreference: (preference: ResolvedDashboardLanguage["preference"]) => void;
 };
 
 const DEFAULT_RESOLVED_LANGUAGE: ResolvedDashboardLanguage = {
@@ -36,18 +37,23 @@ const DashboardLanguageContext = createContext<DashboardLanguageContextValue>({
   language: "en",
   resolvedLanguage: DEFAULT_RESOLVED_LANGUAGE,
   t: (key, values) => translateDashboardText("en", key, values),
+  applyLanguagePreference: () => {},
 });
 
 export function DashboardLanguageProvider({ children }: { children: ReactNode }) {
   const [resolvedLanguage, setResolvedLanguage] = useState<ResolvedDashboardLanguage>(DEFAULT_RESOLVED_LANGUAGE);
 
   useEffect(() => {
+    const applyResolvedLanguage = (preference: ResolvedDashboardLanguage["preference"]) => {
+      const nextResolvedLanguage = resolveDashboardLanguage(preference, window.navigator.languages);
+      applyDashboardLanguageToDocument(document.documentElement, nextResolvedLanguage);
+      setResolvedLanguage(nextResolvedLanguage);
+    };
+
     const syncLanguagePreference = () => {
       try {
         const preference = readDashboardLanguagePreference(window.localStorage);
-        const nextResolvedLanguage = resolveDashboardLanguage(preference, window.navigator.languages);
-        applyDashboardLanguageToDocument(document.documentElement, nextResolvedLanguage);
-        setResolvedLanguage(nextResolvedLanguage);
+        applyResolvedLanguage(preference);
       } catch {
         applyDashboardLanguageToDocument(document.documentElement, DEFAULT_RESOLVED_LANGUAGE);
         setResolvedLanguage(DEFAULT_RESOLVED_LANGUAGE);
@@ -69,6 +75,15 @@ export function DashboardLanguageProvider({ children }: { children: ReactNode })
       language: resolvedLanguage.effective,
       resolvedLanguage,
       t: (key, values) => translateDashboardText(resolvedLanguage.effective, key, values),
+      applyLanguagePreference: (preference) => {
+        if (typeof window === "undefined") {
+          return;
+        }
+
+        const nextResolvedLanguage = resolveDashboardLanguage(preference, window.navigator.languages);
+        applyDashboardLanguageToDocument(document.documentElement, nextResolvedLanguage);
+        setResolvedLanguage(nextResolvedLanguage);
+      },
     }),
     [resolvedLanguage],
   );

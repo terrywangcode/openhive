@@ -67,6 +67,9 @@ page-specific visual dialects.
   screens should use a mobile card/list fallback when needed.
 - Prefer explicit action buttons over passive placeholder text in action
   columns.
+- Let save/submit buttons reflect form state: pristine forms should stay
+  low-emphasis or disabled, and dirty forms may promote the explicit save
+  action to primary.
 - Keep dashboard copy scenario-agnostic; remove business-specific demo modules,
   sector labels, and vertical-specific language from core surfaces.
 - First-class dashboard modules should have a real navigation entry; contextual
@@ -77,6 +80,8 @@ page-specific visual dialects.
   - stacked shell only at smaller widths
 - If repeated UI fixes emerge from parity work, fold them back into shared
   primitives and the harness instead of patching multiple pages independently.
+- For live-preview preference flows such as language, distinguish immediate UI
+  preview from explicit persistence.
 
 ## Preferred Implementation Path For Dashboard UI
 
