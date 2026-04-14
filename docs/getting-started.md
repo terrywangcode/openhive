@@ -11,6 +11,8 @@ This path is the current OpenHive install mode `preview_local`.
 It is intentionally different from a future packaged `docker_quickstart`.
 See [`docs/installation-modes.md`](installation-modes.md) for the install-mode
 matrix and ownership boundaries.
+See [`docs/env-ownership.md`](env-ownership.md) for the managed `.env` subset
+that future installer flows may own while preserving unrelated operator keys.
 
 ## Prerequisites
 
@@ -46,6 +48,10 @@ git clone https://github.com/your-org/openhive.git
 cd openhive
 cp .env.example .env
 ```
+
+For the current preview you still edit `.env` manually. That manual workflow is
+temporary preview guidance, not a claim that future installer commands may
+rewrite every key in the file.
 
 Edit `.env` with at least:
 

@@ -167,6 +167,7 @@ See **[`docs/installation-modes.md`](docs/installation-modes.md)** for why the c
 
 See **[docs/getting-started.md](docs/getting-started.md)** for the full setup guide with troubleshooting.
 That guide describes the supported `preview_local` path, not a packaged `docker_quickstart`.
+See **[`docs/env-ownership.md`](docs/env-ownership.md)** for the planned managed `.env` boundary used by future installer flows.
 
 ### Prerequisites
 
@@ -182,6 +183,10 @@ git clone https://github.com/your-org/openhive.git
 cd openhive
 cp .env.example .env   # then edit with your values
 ```
+
+For the current `preview_local` path you edit `.env` manually. Future installer
+flows should only manage the documented OpenHive-owned subset and preserve
+unrelated operator keys; see [`docs/env-ownership.md`](docs/env-ownership.md).
 
 Key `.env` variables:
 
