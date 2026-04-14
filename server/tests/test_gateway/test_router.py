@@ -268,6 +268,32 @@ async def test_telegram_private_message_fails_closed_before_feishu_binding_looku
 
 
 @pytest.mark.asyncio
+async def test_dingtalk_private_message_uses_provider_aware_binding_lookup(deps):
+    deps["auth"].is_authorized = AsyncMock(return_value=True)
+    msg = InboundMessage(
+        provider="dingtalk",
+        conversation_kind=ConversationKind.DIRECT,
+        conversation_id="cid_private_dt_1",
+        message_id="dt_1",
+        sender_id="staff_alice",
+        sender_display_name="Alice",
+        text="hello",
+        raw_payload={"session_webhook": "https://example.com/private-webhook"},
+    )
+
+    with patch("hive.gateway.router.queries") as mock_queries:
+        mock_queries.list_project_pm_bindings_for_external_identity = AsyncMock(return_value=[])
+        await route_message(msg, **deps)
+
+    mock_queries.list_project_pm_bindings_for_external_identity.assert_awaited_once_with(
+        deps["session_factory"].return_value.__aenter__.return_value,
+        provider="dingtalk",
+        external_user_id="staff_alice",
+    )
+    deps["gateway_bot"].handle.assert_called_once_with(msg)
+
+
+@pytest.mark.asyncio
 async def test_group_message_drops_when_binding_app_id_does_not_match(deps):
     with patch("hive.gateway.router.queries") as mock_queries:
         group = _group_row()

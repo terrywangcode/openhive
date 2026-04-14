@@ -59,9 +59,10 @@ _UNAUTHORIZED_MSG = (
     "If not, please contact the platform administrator to get access."
 )
 _DIRECT_PROVIDER_UNSUPPORTED_MSG = (
-    "Direct Keeper and GatewayBot chats are currently supported only on Feishu. "
-    "This provider is supported only for registered group routing right now."
+    "Direct Keeper and GatewayBot chats are not enabled for this provider yet. "
+    "This provider currently supports registered group routing only."
 )
+_SUPPORTED_DIRECT_PROVIDERS = {"feishu", "dingtalk"}
 
 
 def _is_manual_session_reset(text: str) -> bool:
@@ -154,7 +155,7 @@ async def _route_private(
     provider_identity = ProviderIdentity.from_inbound(msg)
     sender_name = msg.sender_name
 
-    if msg.provider != "feishu":
+    if msg.provider not in _SUPPORTED_DIRECT_PROVIDERS:
         logger.info("router.private_provider_not_supported", provider=msg.provider, sender_id=msg.sender_id)
         await feishu.reply(msg, _DIRECT_PROVIDER_UNSUPPORTED_MSG)
         return
@@ -212,7 +213,7 @@ async def _route_private(
         )
         await feishu.send_text(
             msg.chat_id,
-            "This Feishu account is paired with multiple projects. "
+            "This external account is paired with multiple projects. "
             "Please use the dedicated Keeper bot for the specific project instead of the global bot.",
         )
         return

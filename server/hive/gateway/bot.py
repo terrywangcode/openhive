@@ -9,6 +9,7 @@ Design constraints:
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 import structlog
@@ -39,12 +40,22 @@ class GatewayBot:
         pool: AgentPool,
         auth: AuthChecker | None = None,
         feishu: IMAdapter | None = None,
+        im_adapters: Mapping[str, IMAdapter] | None = None,
         session_factory=None,
     ):
         self.pool = pool
         self.auth = auth
         self.feishu = feishu
+        self._im_adapters = dict(im_adapters or {})
+        if feishu is not None and "feishu" not in self._im_adapters:
+            self._im_adapters["feishu"] = feishu
         self._session_factory = session_factory
+
+    def _adapter_for(self, msg: InboundMessage) -> IMAdapter:
+        adapter = self._im_adapters.get(msg.provider) or self.feishu
+        if adapter is None:
+            raise RuntimeError(f"No IM adapter is configured for provider {msg.provider!r}.")
+        return adapter
 
     def _detect_intent(self, text: str) -> str:
         """Return the intent label for *text* using rule matching (no LLM)."""
@@ -88,9 +99,10 @@ class GatewayBot:
 
         code = match.group(1)
         result = await self.auth.redeem_invite_code(ProviderIdentity.from_inbound(msg), code)
+        adapter = self._adapter_for(msg)
         if result is not None:
             if result.status == "pending_activation" and result.activation_url:
-                await self.feishu.reply(
+                await adapter.reply(
                     msg,
                     "Invite code verified successfully. Your platform access is ready.\n\n"
                     "Next step:\n"
@@ -101,7 +113,7 @@ class GatewayBot:
                     "Keeper pairing happens later on each project page.",
                 )
                 return True
-            await self.feishu.reply(
+            await adapter.reply(
                 msg,
                 "Invite code verified successfully. Your account is already active.\n\n"
                 f"Go to the Dashboard: {result.dashboard_url}\n"
@@ -109,7 +121,7 @@ class GatewayBot:
                 "- Reply with 'help' to see usage instructions",
             )
         else:
-            await self.feishu.reply(
+            await adapter.reply(
                 msg,
                 "Invalid or expired invite code. Please contact the administrator for a new code.",
             )
@@ -130,7 +142,7 @@ class GatewayBot:
 
     async def _send_activation_reminder(self, msg: InboundMessage) -> None:
         """Nudge invite-redeemed users to finish dashboard activation first."""
-        await self.feishu.reply(
+        await self._adapter_for(msg).reply(
             msg,
             "Finish activating your Dashboard account before using platform setup commands.\n\n"
             "If you redeemed an invite code recently, use the activation link from GatewayBot. "
@@ -141,14 +153,14 @@ class GatewayBot:
 
     async def _send_project_creation_redirect(self, msg: InboundMessage) -> None:
         """Redirect project creation requests to the Dashboard."""
-        await self.feishu.reply(
+        await self._adapter_for(msg).reply(
             msg,
             "Create new projects in the OpenHive Dashboard.\n\n"
             "Recommended path:\n"
             "- Log in to the Dashboard\n"
             "- Open Projects\n"
             "- Click New Project\n"
-            "- After creation, configure Feishu settings and pair with Keeper from the project page\n\n"
+            "- After creation, configure your messaging channels and pair with Keeper from the project page\n\n"
             "GatewayBot stays focused on admission, lightweight help, and navigation.",
         )
 
@@ -172,41 +184,41 @@ class GatewayBot:
             )
 
         if not project:
-            await self.feishu.reply(
+            await self._adapter_for(msg).reply(
                 msg,
                 "You don't have any projects yet.\n\n"
                 "Recommended next step: log in to the Dashboard and create your first project there.",
             )
             return
 
-        await self.feishu.reply(msg, f"Your project:\n- {project.name} ({project.status})")
+        await self._adapter_for(msg).reply(msg, f"Your project:\n- {project.name} ({project.status})")
 
     async def _send_help(self, msg: InboundMessage) -> None:
         if await self._is_pending_activation(msg):
-            await self.feishu.reply(
+            await self._adapter_for(msg).reply(
                 msg,
                 "OpenHive usage guide:\n\n"
                 "- GatewayBot: platform admission and navigation\n"
                 "- Dashboard: account activation, project setup, and management\n"
                 "- Keeper: project-level conversations after pairing\n"
-                "- Scout: group-level assistance in registered Feishu groups\n\n"
+                "- Scout: group-level assistance in registered project groups\n\n"
                 "Next step for you: finish Dashboard activation using the link from your invite confirmation. "
                 "If you already have a Dashboard account, choose the existing-account option there.",
             )
             return
 
-        await self.feishu.reply(
+        await self._adapter_for(msg).reply(
             msg,
             "OpenHive usage guide:\n\n"
-            "- Dashboard: create projects, configure Feishu settings, manage channels and Scouts, and review runs\n"
+            "- Dashboard: create projects, configure messaging channels, manage Scouts, and review runs\n"
             "- GatewayBot: platform onboarding, navigation, and lightweight help\n"
             "- Keeper: project-level PM bot after pairing\n"
-            "- Scout: group assistant inside registered Feishu groups\n\n"
+            "- Scout: group assistant inside registered project groups\n\n"
             "Useful commands here:\n"
             "- 'my projects' — View existing projects\n"
             "- 'help' — Show this help message\n\n"
             "Recommended setup path: activate your account, log in to the Dashboard, create a project there, "
-            "configure Feishu settings, then generate a Keeper pairing code from the project page.\n\n"
+            "configure project messaging channels, then generate a Keeper pairing code from the project page.\n\n"
             "Already have a Dashboard account? Use the activation link to bind this admission to your "
             "existing account instead of creating another one.",
         )
@@ -216,7 +228,7 @@ class GatewayBot:
             await self._send_activation_reminder(msg)
             return
 
-        await self.feishu.reply(
+        await self._adapter_for(msg).reply(
             msg,
             "I'm the OpenHive platform assistant.\n\n"
             "I can help you:\n"

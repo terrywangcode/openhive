@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+
+from hive.gateway.dingtalk import DingTalkIMAdapter, DingTalkWebhookCache
 
 # hive.main imports lark_oapi transitively — skip tests if it is not installed
 try:
@@ -240,4 +243,65 @@ async def test_recover_telegram_message_uses_telegram_adapter(tmp_path):
         await asyncio.sleep(0)
 
     telegram_client.send_text.assert_awaited_once_with("-100200", "telegram reply")
+    mock_q.mark_inbox_done.assert_awaited_once()
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_recover_dingtalk_message_uses_cached_session_webhook(tmp_path: Path):
+    rows = [
+        _make_keeper_row(
+            provider="dingtalk",
+            source="dingtalk_private",
+            message_source_id="dt_77",
+            chat_id="cid_private_dt_1",
+            sender_id="staff_alice",
+            sender_name="Alice",
+        )
+    ]
+    session_factory = _make_session_factory(rows)
+
+    agent_mock = MagicMock()
+    agent_mock.run = AsyncMock(return_value="dingtalk reply")
+
+    pool = MagicMock()
+    pool.get_or_create = AsyncMock(return_value=agent_mock)
+
+    dingtalk_transport = AsyncMock()
+    cache_path = tmp_path / "dingtalk-session-webhooks.json"
+    dingtalk_adapter = DingTalkIMAdapter(
+        dingtalk_transport,
+        provider_app_id="ding_app_123",
+        webhook_cache=DingTalkWebhookCache(storage_path=cache_path),
+    )
+    await dingtalk_adapter.parse_inbound(
+        {
+            "msgId": "dt_seed",
+            "conversationType": "1",
+            "conversationId": "cid_private_dt_1",
+            "senderStaffId": "staff_alice",
+            "senderNick": "Alice",
+            "sessionWebhook": "https://example.com/private-webhook",
+            "text": {"content": "seed"},
+        }
+    )
+
+    with (
+        patch("hive.main.queries") as mock_q,
+        patch("hive.main.load_project_config", return_value={}),
+        patch("hive.main.build_keeper_config", return_value=MagicMock()),
+    ):
+        mock_q.get_pending_inbox_messages = AsyncMock(return_value=rows)
+        mock_q.mark_inbox_done = AsyncMock()
+        mock_q.mark_inbox_failed = AsyncMock()
+
+        await _recover_pending_messages(
+            session_factory=session_factory,
+            pool=pool,
+            workspace=tmp_path,
+            im_adapters={"dingtalk": dingtalk_adapter},
+        )
+        await asyncio.sleep(0)
+
+    dingtalk_transport.send_text.assert_awaited_once_with("https://example.com/private-webhook", "dingtalk reply")
     mock_q.mark_inbox_done.assert_awaited_once()

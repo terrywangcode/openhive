@@ -35,6 +35,12 @@ class HiveSettings(BaseSettings):
     telegram_webhook_secret: str = Field(default="", alias="TELEGRAM_WEBHOOK_SECRET")
     telegram_api_base_url: str = Field(default="https://api.telegram.org", alias="TELEGRAM_API_BASE_URL")
 
+    # DingTalk
+    dingtalk_client_id: str = Field(default="", alias="DINGTALK_CLIENT_ID")
+    dingtalk_client_secret: str = Field(default="", alias="DINGTALK_CLIENT_SECRET")
+    dingtalk_webhook_cache_ttl_seconds: int = Field(default=900, alias="DINGTALK_WEBHOOK_CACHE_TTL_SECONDS")
+    dingtalk_require_mention: bool = Field(default=False, alias="DINGTALK_REQUIRE_MENTION")
+
     # Hive runtime
     hive_workspace: Path = Field(default=Path("/data/hive"), alias="HIVE_WORKSPACE")
     hive_max_active_agents: int = Field(default=20, alias="HIVE_MAX_ACTIVE_AGENTS")

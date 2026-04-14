@@ -53,6 +53,8 @@ from hive.forager.manager import ForagerManager
 from hive.gateway.auth import AuthChecker
 from hive.gateway.bot import GatewayBot
 from hive.gateway.credential_proxy import CredentialProxy
+from hive.gateway.dingtalk import DingTalkIMAdapter
+from hive.gateway.dingtalk_ws import stop_ws_client as stop_dingtalk_ws_client
 from hive.gateway.feishu import FeishuIMAdapter
 from hive.gateway.feishu_ws import stop_ws_client
 from hive.gateway.project_ws import ProjectWSManager
@@ -315,14 +317,25 @@ async def _lifespan(app: FastAPI):
             bot_token=settings.telegram_bot_token,
             api_base_url=settings.telegram_api_base_url,
         )
+    dingtalk_client = None
+    if settings.dingtalk_client_id and settings.dingtalk_client_secret:
+        dingtalk_client = DingTalkIMAdapter.from_credentials(
+            client_id=settings.dingtalk_client_id,
+            client_secret=settings.dingtalk_client_secret,
+            webhook_cache_ttl_seconds=settings.dingtalk_webhook_cache_ttl_seconds,
+            webhook_cache_path=workspace / "__platform__" / "dingtalk_session_webhooks.json",
+        )
     im_adapters = {"feishu": feishu_client}
     if telegram_client is not None:
         im_adapters["telegram"] = telegram_client
+    if dingtalk_client is not None:
+        im_adapters["dingtalk"] = dingtalk_client
     auth = AuthChecker(session_factory, dashboard_base_url=settings.dashboard_base_url)
     gateway_bot = GatewayBot(
         pool=pool,
         auth=auth,
         feishu=feishu_client,
+        im_adapters=im_adapters,
         session_factory=session_factory,
     )
 
@@ -360,6 +373,7 @@ async def _lifespan(app: FastAPI):
         auth=auth,
         feishu_client=feishu_client,
         telegram_client=telegram_client,
+        dingtalk_client=dingtalk_client,
         session_factory=session_factory,
         workspace=workspace,
         extension_marketplace_service=app.state.extension_marketplace_service,
@@ -382,6 +396,22 @@ async def _lifespan(app: FastAPI):
     else:
         logger.info("main.global_feishu_ws_skipped", reason="placeholder credentials")
     app.state.global_feishu_ws_client = global_ws_client
+
+    dingtalk_ws_client = None
+    if dingtalk_client is not None:
+        dingtalk_ws_client = _start_dingtalk_ws(
+            settings=settings,
+            pool=pool,
+            gateway_bot=gateway_bot,
+            auth=auth,
+            dingtalk_client=dingtalk_client,
+            session_factory=session_factory,
+            workspace=workspace,
+            bot_limiter=bot_limiter,
+        )
+    else:
+        logger.info("main.global_dingtalk_ws_skipped", reason="credentials_not_configured")
+    app.state.global_dingtalk_ws_client = dingtalk_ws_client
 
     # Start per-project Feishu WebSocket connections
     project_ws_manager = ProjectWSManager(
@@ -450,6 +480,7 @@ async def _lifespan(app: FastAPI):
 
     project_ws_manager.stop_all()
     stop_ws_client(getattr(app.state, "global_feishu_ws_client", None))
+    stop_dingtalk_ws_client(getattr(app.state, "global_dingtalk_ws_client", None))
     await scheduler.stop()
     await pool.stop()
     await engine.dispose()
@@ -519,6 +550,45 @@ def _start_feishu_ws(
     return start_ws_client(
         app_id=settings.feishu_app_id,
         app_secret=settings.feishu_app_secret,
+        handler=event_handler,
+    )
+
+
+def _start_dingtalk_ws(
+    *, settings, pool, gateway_bot, auth, dingtalk_client, session_factory, workspace, bot_limiter=None
+) -> object | None:
+    """Build event handlers and start the DingTalk Stream client."""
+    from hive.gateway.dingtalk_ws import build_event_handler, start_ws_client
+    from hive.gateway.router import route_message
+
+    loop = asyncio.get_running_loop()
+
+    async def on_message(msg):
+        from hive.tracing import generate_trace_id, set_trace_id
+
+        structlog.contextvars.clear_contextvars()
+        set_trace_id(generate_trace_id())
+        await route_message(
+            msg=msg,
+            pool=pool,
+            gateway_bot=gateway_bot,
+            auth=auth,
+            feishu=dingtalk_client,
+            session_factory=session_factory,
+            workspace=workspace,
+            rate_limiter=bot_limiter,
+        )
+
+    event_handler = build_event_handler(
+        adapter=dingtalk_client,
+        on_message=on_message,
+        loop=loop,
+        require_mention=settings.dingtalk_require_mention,
+    )
+
+    return start_ws_client(
+        client_id=settings.dingtalk_client_id,
+        client_secret=settings.dingtalk_client_secret,
         handler=event_handler,
     )
 
