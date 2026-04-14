@@ -1,0 +1,176 @@
+"""Tests for the local separated-process agent runtime backend."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from textwrap import dedent
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
+from hive.agent.scope import AgentScope
+from hive.container.agent_runtime_bootstrap import encode_agent_config
+from hive.container.local_agent_runtime import LocalSubprocessAgentRuntime
+
+
+def _config() -> AgentConfig:
+    return AgentConfig(
+        agent_id="keeper:test",
+        role="keeper",
+        system_prompt="Reply with the gateway relay result.",
+        scope=AgentScope(project_id="proj_test", agent_id="keeper:test"),
+        memory_config=MemoryConfig(path="projects/proj_test/MEMORY.md"),
+        llm=LLMConfig(model="qwen3-max"),
+        tools=[],
+    )
+
+
+@pytest.mark.asyncio
+async def test_local_subprocess_runtime_builds_agent_env_and_returns_record(tmp_path: Path) -> None:
+    process = MagicMock(spec=subprocess.Popen)
+    process.pid = 43210
+    process.poll.return_value = None
+    runtime = LocalSubprocessAgentRuntime(
+        gateway_url="http://gateway.test",
+        internal_secret="internal-secret",
+        workspace_root=tmp_path,
+        repo_root=Path(__file__).resolve().parents[3],
+        python_executable=sys.executable,
+        base_env={"PATH": os.environ.get("PATH", "")},
+    )
+
+    with (
+        patch("hive.container.local_agent_runtime.subprocess.Popen", return_value=process) as popen,
+        patch("hive.container.local_agent_runtime._find_free_port", return_value=18090),
+        patch.object(runtime, "_wait_until_ready", new=AsyncMock()) as wait_until_ready,
+    ):
+        record = await runtime.ensure_agent(_config())
+
+    assert record.agent_id == "keeper:test"
+    assert record.container_id == "proc-43210"
+    assert record.owner_id == "gateway"
+    popen_env = popen.call_args.kwargs["env"]
+    assert popen_env["HIVE_GATEWAY_URL"] == "http://gateway.test"
+    assert popen_env["HIVE_INTERNAL_SECRET"] == "internal-secret"
+    assert popen_env["HIVE_WORKSPACE"] == str(tmp_path)
+    assert json.loads(popen_env["HIVE_AGENT_CONFIG_JSON"])["agent_id"] == "keeper:test"
+    wait_until_ready.assert_awaited_once_with(record.base_url)
+
+
+@pytest.mark.asyncio
+async def test_local_subprocess_runtime_close_stops_running_processes(tmp_path: Path) -> None:
+    process = MagicMock(spec=subprocess.Popen)
+    process.pid = 43210
+    process.poll.side_effect = [None, 0]
+    process.wait.return_value = 0
+    runtime = LocalSubprocessAgentRuntime(
+        gateway_url="http://gateway.test",
+        internal_secret="internal-secret",
+        workspace_root=tmp_path,
+        repo_root=Path(__file__).resolve().parents[3],
+        python_executable=sys.executable,
+        base_env={"PATH": os.environ.get("PATH", "")},
+    )
+
+    with (
+        patch("hive.container.local_agent_runtime.subprocess.Popen", return_value=process),
+        patch("hive.container.local_agent_runtime._find_free_port", return_value=18091),
+        patch.object(runtime, "_wait_until_ready", new=AsyncMock()),
+    ):
+        record = await runtime.ensure_agent(_config())
+
+    await runtime.close()
+
+    process.terminate.assert_called_once()
+    assert record.container_id == "proc-43210"
+
+
+def test_isolated_agent_runtime_smoke_runs_in_subprocess_without_vendor_env(tmp_path: Path) -> None:
+    script = tmp_path / "isolated_runtime_smoke.py"
+    script.write_text(
+        dedent(
+            """
+            import asyncio
+            import json
+            import os
+            from unittest.mock import AsyncMock, patch
+
+            from hive.container.agent_runtime_bootstrap import build_agent_runtime_from_env
+
+
+            async def main() -> None:
+                gateway_client = AsyncMock()
+                gateway_client.issue_task_token.return_value = {
+                    "token": "issued-token",
+                    "task_id": "keeper:test",
+                    "project_id": "proj_test",
+                    "backend": "agent-runtime",
+                    "allowed_models": ["qwen3-max"],
+                    "max_requests": 200,
+                    "max_input_tokens": 400000,
+                    "max_output_tokens": 100000,
+                    "expires_at": "2099-01-01T00:00:00",
+                }
+                gateway_client.chat.return_value = {
+                    "text": "isolated runtime reply",
+                    "tool_calls": [],
+                    "usage": {"input_tokens": 3, "output_tokens": 4},
+                    "stop_reason": "stop",
+                    "raw": {"source": "mock-gateway"},
+                }
+                with patch("hive.container.agent_runtime_bootstrap.GatewayRelayClient", return_value=gateway_client):
+                    runtime, engine = build_agent_runtime_from_env()
+                    reply = await runtime.run("hello from smoke")
+                    if engine is not None:
+                        await engine.dispose()
+                payload = {
+                    "reply": reply,
+                    "issue_task_token_calls": gateway_client.issue_task_token.await_count,
+                    "chat_calls": gateway_client.chat.await_count,
+                    "vendor_env_present": any(
+                        os.getenv(key)
+                        for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "QWEN_API_KEY")
+                    ),
+                }
+                print(json.dumps(payload))
+
+
+            asyncio.run(main())
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    env = os.environ.copy()
+    for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "QWEN_API_KEY"):
+        env.pop(key, None)
+    env["HIVE_AGENT_CONFIG_JSON"] = encode_agent_config(_config())
+    env["HIVE_WORKSPACE"] = str(tmp_path)
+    env["HIVE_GATEWAY_URL"] = "http://gateway.test"
+    env["HIVE_INTERNAL_SECRET"] = "internal-secret"
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(Path(__file__).resolve().parents[3]),
+            str(Path(__file__).resolve().parents[3] / "server"),
+            env.get("PYTHONPATH", ""),
+        ]
+    ).strip(os.pathsep)
+
+    result = subprocess.run(
+        [sys.executable, str(script)],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+
+    payload = json.loads(result.stdout.strip().splitlines()[-1])
+    assert payload["reply"] == "isolated runtime reply"
+    assert payload["issue_task_token_calls"] == 1
+    assert payload["chat_calls"] == 1
+    assert payload["vendor_env_present"] is False

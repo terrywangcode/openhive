@@ -115,6 +115,12 @@ All OpenHive runtime containers share these rules:
 - Config bootstrap must copy default files into the writable config volume
   without overwriting operator edits.
 - The agent process must read its writable workspace from `HIVE_WORKSPACE`.
+- When `HIVE_AGENT_CONFIG_JSON` is supplied, the entrypoint must bootstrap one
+  real `HiveAgent` runtime inside the container and expose it through the
+  existing `/run` and `/flush-memory` HTTP contract.
+- The isolated runtime must route model calls back through `HIVE_GATEWAY_URL`
+  using the gateway relay flow. It must not require a long-lived vendor API key
+  in the agent container environment.
 
 **Health contract**
 
@@ -147,10 +153,13 @@ All OpenHive runtime containers share these rules:
 **Required environment**
 
 - `HIVE_WORKSPACE`
+- `HIVE_AGENT_CONFIG_JSON` for the real isolated-runtime mode
+- `HIVE_GATEWAY_URL` so the agent runtime can reach the gateway relay
+- `HIVE_INTERNAL_SECRET` for local relay-token issuance until a narrower
+  per-agent token bootstrap path lands
 - Any per-agent runtime metadata supplied by the future pool implementation
-- Long-lived vendor API secrets should not be injected into agent containers;
-  the target contract is gateway relay or similarly scoped short-lived
-  credentials instead
+- Long-lived vendor API secrets must not be injected into agent containers; the
+  supported isolated mode uses the gateway relay instead
 
 ### 3. Sandbox Container
 

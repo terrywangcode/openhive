@@ -14,9 +14,13 @@ The baseline adds:
 
 It does not yet implement `ContainerAgentPool`. The Agent and Sandbox images
 are intended to make the runtime surfaces deployable and probeable while
-container orchestration work lands. The sandbox deployment also carries the
-experimental dev-task API used by the governed workspace-task lane, but that
-lane is not yet a fully supported `preview_local` operator workflow.
+container orchestration work lands. The Agent image can now bootstrap one real
+isolated agent runtime when `HIVE_AGENT_CONFIG_JSON`, `HIVE_GATEWAY_URL`, and
+`HIVE_INTERNAL_SECRET` are provided, but the base manifest still runs the
+health-only baseline until per-agent lifecycle wiring lands. The sandbox
+deployment also carries the experimental dev-task API used by the governed
+workspace-task lane, but that lane is not yet a fully supported
+`preview_local` operator workflow.
 
 For the role-by-role runtime contract behind these manifests, see
 [`docs/container-runtime-contracts.md`](container-runtime-contracts.md).

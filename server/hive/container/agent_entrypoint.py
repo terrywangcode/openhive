@@ -8,12 +8,15 @@ runtime contract to target.
 from __future__ import annotations
 
 import os
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
 
 if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncEngine
+
     from hive.pool.base import ManagedAgent
 
 
@@ -61,10 +64,26 @@ class AgentFlushMemoryResponse(BaseModel):
 
 def create_app(*, agent_runtime: ManagedAgent | None = None) -> FastAPI:
     """Create the agent-runtime API with an optional injected managed agent."""
-    app = FastAPI(title="OpenHive Agent Runtime", redirect_slashes=False)
+    runtime = agent_runtime
+    runtime_engine: AsyncEngine | None = None
+    if runtime is None:
+        from hive.container.agent_runtime_bootstrap import build_agent_runtime_from_env
+
+        runtime, runtime_engine = build_agent_runtime_from_env()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.agent_runtime = runtime
+        try:
+            yield
+        finally:
+            if runtime_engine is not None:
+                await runtime_engine.dispose()
+
+    app = FastAPI(title="OpenHive Agent Runtime", redirect_slashes=False, lifespan=lifespan)
 
     def get_agent_runtime() -> ManagedAgent | None:
-        return agent_runtime
+        return runtime
 
     @app.get("/healthz", response_model=AgentHealthResponse)
     async def healthz(runtime: ManagedAgent | None = Depends(get_agent_runtime)) -> AgentHealthResponse:

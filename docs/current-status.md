@@ -92,8 +92,9 @@ treated as hardening work, not as roadmap theory.
   the gateway and passes the resulting plaintext key into the local agent
   runtime
 - this means the strict gateway-only vendor-secret residency rule is already
-  true for relay-backed sandbox flows, but not yet for the default in-process
-  agent LLM path
+  true for relay-backed sandbox flows, and a separate-process agent runtime
+  path now exists for isolated execution, but not yet for the default
+  `preview_local` in-process agent LLM path
 
 ### 6. Least-privilege credential enforcement gap
 

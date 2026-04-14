@@ -12,16 +12,30 @@ import asyncio
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Protocol
 
 import httpx
 import structlog
 
 from hive.agent.config import AgentConfig
 from hive.errors import NotFoundError, PoolError
+from hive.pool import runtime_contracts as _runtime_contracts
 from hive.pool.base import AgentPool, ChildAgentTaskStatus, DelegationContext, ManagedAgent
 
 logger = structlog.get_logger("hive.pool.container")
+
+AgentContainerRecord = _runtime_contracts.AgentContainerRecord
+AgentContainerRuntime = _runtime_contracts.AgentContainerRuntime
+ContainerReconcileResult = _runtime_contracts.ContainerReconcileResult
+
+__all__ = [
+    "AgentContainerRecord",
+    "AgentContainerRuntime",
+    "AgentRuntimeClient",
+    "ContainerAgentPool",
+    "ContainerReconcileResult",
+    "RemoteAgentHandle",
+    "RemoteMemoryHandle",
+]
 
 
 @dataclass(slots=True)
@@ -49,42 +63,6 @@ class _ChildTaskRecord:
     last_output: str | None = None
     last_error: str | None = None
     closed: bool = False
-
-
-@dataclass(frozen=True)
-class AgentContainerRecord:
-    """Runtime metadata for one containerized agent instance."""
-
-    agent_id: str
-    container_id: str
-    base_url: str
-    status: str
-    owner_id: str | None = None
-
-
-@dataclass(frozen=True)
-class ContainerReconcileResult:
-    """One reconciliation decision for a container-backed agent runtime."""
-
-    agent_id: str
-    container_id: str
-    status: str
-    owner_id: str | None
-    action: str
-    reason: str
-
-
-class AgentContainerRuntime(Protocol):
-    """Lifecycle backend for containerized agents."""
-
-    async def ensure_agent(self, config: AgentConfig) -> AgentContainerRecord:
-        """Create or reuse the container that should host one agent."""
-
-    async def stop_agent(self, *, agent_id: str, container_id: str) -> None:
-        """Stop and clean up one agent container."""
-
-    async def list_agents(self) -> list[AgentContainerRecord]:
-        """Return the backend's current view of managed agent containers."""
 
 
 class AgentRuntimeClient:

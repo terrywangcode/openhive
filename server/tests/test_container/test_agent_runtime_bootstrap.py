@@ -1,0 +1,61 @@
+"""Tests for separated agent runtime bootstrap helpers."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import patch
+
+from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
+from hive.agent.scope import AgentScope
+from hive.container.agent_runtime_bootstrap import (
+    build_agent_runtime_from_env,
+    decode_agent_config,
+    encode_agent_config,
+)
+
+
+def _config() -> AgentConfig:
+    return AgentConfig(
+        agent_id="keeper:test",
+        role="keeper",
+        system_prompt="You are a test agent.",
+        scope=AgentScope(project_id="test", agent_id="keeper:test"),
+        memory_config=MemoryConfig(path="projects/test/MEMORY.md"),
+        llm=LLMConfig(model="qwen3-max", fallback_model="gpt-4.1-mini"),
+        tools=[],
+    )
+
+
+def test_encode_decode_agent_config_resolves_workspace_relative_memory_path(tmp_path: Path) -> None:
+    encoded = encode_agent_config(_config())
+
+    decoded = decode_agent_config(encoded, workspace_root=tmp_path)
+
+    assert decoded.agent_id == "keeper:test"
+    assert decoded.llm.model == "qwen3-max"
+    assert decoded.llm.fallback_model == "gpt-4.1-mini"
+    assert decoded.memory_config.path == str(tmp_path / "projects/test/MEMORY.md")
+
+
+def test_build_agent_runtime_from_env_uses_relay_without_plaintext_api_key(monkeypatch) -> None:
+    monkeypatch.setenv("HIVE_AGENT_CONFIG_JSON", encode_agent_config(_config()))
+    monkeypatch.setenv("HIVE_WORKSPACE", "/tmp/agent-workspace")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    with patch("hive.container.agent_runtime_bootstrap.HiveAgent") as mock_agent:
+        runtime, engine = build_agent_runtime_from_env()
+
+    assert runtime is mock_agent.return_value
+    assert engine is None
+    assert mock_agent.call_args.kwargs["api_key"] is None
+    assert mock_agent.call_args.kwargs["llm_relay"] is not None
+    assert mock_agent.call_args.kwargs["session_factory"] is None
+
+
+def test_build_agent_runtime_from_env_returns_none_without_config(monkeypatch) -> None:
+    monkeypatch.delenv("HIVE_AGENT_CONFIG_JSON", raising=False)
+
+    runtime, engine = build_agent_runtime_from_env()
+
+    assert runtime is None
+    assert engine is None
