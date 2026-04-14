@@ -277,11 +277,13 @@ async def _handle_private(
                 return
 
             keeper_binding = None
-            if pm_binding.feishu_user_id:
+            bound_provider = pm_binding.provider or ("feishu" if pm_binding.feishu_user_id else None)
+            bound_actor_id = pm_binding.external_user_id or pm_binding.feishu_user_id
+            if bound_provider and bound_actor_id:
                 keeper_binding = EndpointBinding.for_keeper(
                     project_id=project_id,
-                    actor_id=pm_binding.feishu_user_id,
-                    provider=provider_identity.provider,
+                    actor_id=bound_actor_id,
+                    provider=bound_provider,
                     provider_app_id=provider_identity.provider_app_id,
                 )
 
@@ -296,7 +298,8 @@ async def _handle_private(
                         "project_ws.private_sender_rejected",
                         project_id=project_id,
                         sender_id=msg.sender_id,
-                        expected_feishu_user_id=keeper_binding.actor_id,
+                        expected_actor_id=keeper_binding.actor_id,
+                        expected_provider=keeper_binding.provider,
                     )
                     return
             else:
@@ -338,9 +341,21 @@ async def _handle_private(
                     )
                     return
 
-                pm_binding.feishu_user_id = provider_identity.actor_id
-                code_row.used_by_feishu_user_id = provider_identity.actor_id
-                code_row.used_at = datetime.now().replace(tzinfo=None)
+                paired_at = datetime.now().replace(tzinfo=None)
+                await queries.bind_project_pm_external_identity(
+                    _s,
+                    project_id=project_id,
+                    username=pm_binding.username,
+                    provider=provider_identity.provider,
+                    external_user_id=provider_identity.actor_id,
+                )
+                await queries.mark_keeper_pairing_code_used(
+                    _s,
+                    row=code_row,
+                    provider=provider_identity.provider,
+                    external_user_id=provider_identity.actor_id,
+                    used_at=paired_at,
+                )
                 await _s.commit()
                 await feishu.send_text(
                     msg.chat_id,
@@ -351,7 +366,8 @@ async def _handle_private(
                     "project_ws.private_paired",
                     project_id=project_id,
                     username=pm_binding.username,
-                    feishu_user_id=provider_identity.actor_id,
+                    provider=provider_identity.provider,
+                    external_user_id=provider_identity.actor_id,
                 )
                 return
 

@@ -33,8 +33,7 @@ def test_group_model_has_feishu_app_id_column():
 
     col = _col(Group, "feishu_app_id")
     assert col is not None, (
-        "Group model is missing 'feishu_app_id' column. "
-        "Add it per issue #39-c and create migration 0005."
+        "Group model is missing 'feishu_app_id' column. Add it per issue #39-c and create migration 0005."
     )
     assert col.nullable, "feishu_app_id must be nullable (existing groups lack this field)"
 
@@ -100,29 +99,41 @@ def test_agent_session_summary_model_has_persisted_continuity_fields():
     from hive.db.models import AgentSessionSummary
 
     for name in ["session_id", "project_id", "agent_id", "summary_text", "message_count", "refreshed_at"]:
-        assert _col(AgentSessionSummary, name) is not None, (
-            f"AgentSessionSummary is missing required field {name!r}."
-        )
+        assert _col(AgentSessionSummary, name) is not None, f"AgentSessionSummary is missing required field {name!r}."
 
 
-def test_keeper_pairing_code_model_has_expiry_and_usage_fields():
-    """keeper_pairing_codes must support one-time secure bot pairing."""
+def test_keeper_pairing_code_model_has_provider_aware_usage_fields():
+    """keeper_pairing_codes must support one-time secure bot pairing per provider."""
     from hive.db.models import KeeperPairingCode
 
-    for name in ["project_id", "username", "used_by_feishu_user_id", "used_at", "expires_at"]:
-        assert _col(KeeperPairingCode, name) is not None, (
-            f"KeeperPairingCode is missing required field {name!r}."
+    for name in [
+        "project_id",
+        "username",
+        "used_by_feishu_user_id",
+        "used_by_provider",
+        "used_by_external_user_id",
+        "used_at",
+        "expires_at",
+    ]:
+        assert _col(KeeperPairingCode, name) is not None, f"KeeperPairingCode is missing required field {name!r}."
+
+
+def test_platform_authorized_user_model_has_provider_aware_external_identity_fields():
+    """platform_authorized_users must support provider-aware external identity bindings."""
+    from hive.db.models import PlatformAuthorizedUser
+
+    for name in ["feishu_user_id", "external_identity_provider", "external_user_id"]:
+        assert _col(PlatformAuthorizedUser, name) is not None, (
+            f"PlatformAuthorizedUser is missing required field {name!r}."
         )
 
 
-def test_project_pm_binding_model_has_project_scoped_feishu_binding():
+def test_project_pm_binding_model_has_project_scoped_provider_aware_binding():
     """project_pm_bindings must store Keeper pairing per project, not globally."""
     from hive.db.models import ProjectPmBinding
 
-    for name in ["project_id", "username", "feishu_user_id", "updated_at"]:
-        assert _col(ProjectPmBinding, name) is not None, (
-            f"ProjectPmBinding is missing required field {name!r}."
-        )
+    for name in ["project_id", "username", "feishu_user_id", "provider", "external_user_id", "updated_at"]:
+        assert _col(ProjectPmBinding, name) is not None, f"ProjectPmBinding is missing required field {name!r}."
 
 
 def test_extension_assignment_model_has_required_fields():
@@ -139,9 +150,7 @@ def test_extension_assignment_model_has_required_fields():
         "assigned_by",
         "assigned_at",
     ]:
-        assert _col(ExtensionAssignment, name) is not None, (
-            f"ExtensionAssignment is missing required field {name!r}."
-        )
+        assert _col(ExtensionAssignment, name) is not None, f"ExtensionAssignment is missing required field {name!r}."
 
 
 def test_capability_bundle_assignment_model_has_required_fields():
@@ -192,9 +201,7 @@ def test_dev_task_event_model_has_required_fields():
     from hive.db.models import DevTaskEvent
 
     for name in ["task_id", "project_id", "event_type", "payload", "created_at"]:
-        assert _col(DevTaskEvent, name) is not None, (
-            f"DevTaskEvent is missing required field {name!r}."
-        )
+        assert _col(DevTaskEvent, name) is not None, f"DevTaskEvent is missing required field {name!r}."
 
 
 def test_sandbox_run_model_has_persisted_runtime_fields():
@@ -250,9 +257,7 @@ def test_agent_run_models_have_execution_spine_fields():
         assert _col(AgentRun, name) is not None, f"AgentRun is missing required field {name!r}."
 
     for name in ["run_id", "sequence_no", "category", "event_type", "payload"]:
-        assert _col(AgentRunEvent, name) is not None, (
-            f"AgentRunEvent is missing required field {name!r}."
-        )
+        assert _col(AgentRunEvent, name) is not None, f"AgentRunEvent is missing required field {name!r}."
 
     assert _col(ExecutionSpan, "run_id") is not None
     for name in ["run_id", "session_id", "cache_read_tokens", "cache_write_tokens"]:
@@ -271,9 +276,7 @@ def test_agent_run_models_have_execution_spine_fields():
         "error_count",
         "estimated_cost_usd",
     ]:
-        assert _col(TokenUsageRollup, name) is not None, (
-            f"TokenUsageRollup is missing required field {name!r}."
-        )
+        assert _col(TokenUsageRollup, name) is not None, f"TokenUsageRollup is missing required field {name!r}."
 
     for name in [
         "run_id",
@@ -291,9 +294,7 @@ def test_agent_run_models_have_execution_spine_fields():
         "content_sha256",
         "metadata",
     ]:
-        assert _col(ToolArtifact, name) is not None, (
-            f"ToolArtifact is missing required field {name!r}."
-        )
+        assert _col(ToolArtifact, name) is not None, f"ToolArtifact is missing required field {name!r}."
 
     for name in [
         "project_id",
@@ -307,6 +308,4 @@ def test_agent_run_models_have_execution_spine_fields():
         "content_hash",
         "metadata",
     ]:
-        assert _col(AgentMemoryEntry, name) is not None, (
-            f"AgentMemoryEntry is missing required field {name!r}."
-        )
+        assert _col(AgentMemoryEntry, name) is not None, f"AgentMemoryEntry is missing required field {name!r}."

@@ -16,7 +16,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import select
 
 from hive.channels import ProviderIdentity
 from hive.db import queries
@@ -70,6 +69,8 @@ class AuthChecker:
         """
         from hive.gateway.password import hash_password
 
+        provider_identity = ProviderIdentity(provider="feishu", actor_id=feishu_user_id)
+
         async with self._session_factory() as session:
             invite = await queries.get_invite_code(session, code)
 
@@ -86,11 +87,11 @@ class AuthChecker:
                 logger.info("auth.invite_code_expired", code=code)
                 return None
 
-            # Check if user already exists
-            existing = await session.execute(
-                select(PlatformAuthorizedUser).where(PlatformAuthorizedUser.feishu_user_id == feishu_user_id)
+            user = await queries.get_authorized_user_by_external_identity(
+                session,
+                provider=provider_identity.provider,
+                external_user_id=provider_identity.actor_id,
             )
-            user = existing.scalars().first()
             if user:
                 logger.info(
                     "auth.invite_user_already_exists",
@@ -132,6 +133,8 @@ class AuthChecker:
                 username=feishu_user_id,
                 password_hash=hash_password(feishu_user_id),  # placeholder, admin should reset
                 feishu_user_id=feishu_user_id,
+                external_identity_provider=provider_identity.provider,
+                external_user_id=provider_identity.actor_id,
                 role="pm",
                 status="pending_activation",
                 activation_token=activation_token,

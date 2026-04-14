@@ -647,6 +647,8 @@ async def test_project_ws_private_message_rejects_sender_not_bound_to_project_pm
     pm_binding = MagicMock()
     pm_binding.username = "pm_bob"
     pm_binding.feishu_user_id = "ou_pm_bob"
+    pm_binding.provider = "feishu"
+    pm_binding.external_user_id = "ou_pm_bob"
 
     with patch("hive.gateway.project_ws.queries.get_project_pm_binding", AsyncMock(return_value=(project, pm_binding))):
         await _handle_private(
@@ -689,6 +691,8 @@ async def test_project_ws_private_pair_command_binds_feishu_user():
     pm_binding = MagicMock()
     pm_binding.username = "pm_bob"
     pm_binding.feishu_user_id = None
+    pm_binding.provider = None
+    pm_binding.external_user_id = None
 
     code_row = MagicMock()
     code_row.username = "pm_bob"
@@ -709,7 +713,11 @@ async def test_project_ws_private_pair_command_binds_feishu_user():
         )
 
     assert pm_binding.feishu_user_id == "ou_pm_bob_real"
+    assert pm_binding.provider == "feishu"
+    assert pm_binding.external_user_id == "ou_pm_bob_real"
     assert code_row.used_by_feishu_user_id == "ou_pm_bob_real"
+    assert code_row.used_by_provider == "feishu"
+    assert code_row.used_by_external_user_id == "ou_pm_bob_real"
     session.commit.assert_awaited_once()
     pool.get_or_create.assert_not_called()
     feishu.send_text.assert_awaited_once()

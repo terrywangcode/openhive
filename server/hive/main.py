@@ -146,6 +146,8 @@ async def _bootstrap_admin(
                 role="admin",
                 status="active",
                 feishu_user_id=feishu_user_id or None,
+                external_identity_provider="feishu" if feishu_user_id else None,
+                external_user_id=feishu_user_id or None,
             )
         )
         await session.commit()

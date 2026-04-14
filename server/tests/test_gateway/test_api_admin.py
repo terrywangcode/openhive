@@ -18,11 +18,14 @@ from hive.gateway.api.admin import (
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _make_user(username: str = "ou_pm1", role: str = "pm"):
     u = MagicMock()
     u.username = username
     u.name = None
     u.feishu_user_id = None
+    u.external_identity_provider = None
+    u.external_user_id = None
     u.role = role
     u.status = "active"
     u.activation_expires_at = None
@@ -102,6 +105,7 @@ def _scalar_result(items: list):
 def _async_gen(session):
     async def dep():
         yield session
+
     return dep
 
 
@@ -122,6 +126,7 @@ def _build_app(role: str = "admin") -> tuple[FastAPI, AsyncMock]:
 # ---------------------------------------------------------------------------
 # Authorization enforcement
 # ---------------------------------------------------------------------------
+
 
 def test_list_users_rejects_non_admin():
     """Non-admin user gets 403."""
@@ -242,6 +247,7 @@ def test_update_ai_settings_persists_singleton_row():
 # list_users
 # ---------------------------------------------------------------------------
 
+
 def test_list_users_returns_authorized_users():
     """Admin gets list of all authorized users."""
     user = _make_user()
@@ -284,6 +290,7 @@ def test_list_users_empty_when_no_users():
 # ---------------------------------------------------------------------------
 # add_user
 # ---------------------------------------------------------------------------
+
 
 def test_add_user_success():
     """Admin can add a new user in pending activation state by default."""
@@ -442,6 +449,8 @@ def test_update_user_feishu_binding_success():
 
     assert resp.status_code == 200
     assert resp.json()["feishu_user_id"] == "ou_pm_bob_real"
+    assert user.external_identity_provider == "feishu"
+    assert user.external_user_id == "ou_pm_bob_real"
 
 
 def test_update_user_feishu_binding_rejects_duplicate_binding():
@@ -467,6 +476,7 @@ def test_update_user_feishu_binding_rejects_duplicate_binding():
 # ---------------------------------------------------------------------------
 # list_invite_codes
 # ---------------------------------------------------------------------------
+
 
 def test_list_invite_codes_returns_active_code():
     """Admin sees active invite codes."""
@@ -500,6 +510,7 @@ def test_list_invite_codes_expired_status():
 # ---------------------------------------------------------------------------
 # create_invite_code
 # ---------------------------------------------------------------------------
+
 
 def test_create_invite_code_success():
     """Admin can generate a new invite code."""
@@ -647,10 +658,12 @@ def test_get_queen_monitor_status_returns_summary():
         _scalar_result([latest_run]),
         _scalar_result([_make_change(), _make_change(diff_content="event=platform_health_alert")]),
     ]
-    app.state.test_pool.list_agents = AsyncMock(return_value=[
-        {"agent_id": "queen:__platform__", "role": "queen", "idle_seconds": 0, "is_idle": False},
-        {"agent_id": "keeper:proj1", "role": "keeper", "idle_seconds": 2200, "is_idle": True},
-    ])
+    app.state.test_pool.list_agents = AsyncMock(
+        return_value=[
+            {"agent_id": "queen:__platform__", "role": "queen", "idle_seconds": 0, "is_idle": False},
+            {"agent_id": "keeper:proj1", "role": "keeper", "idle_seconds": 2200, "is_idle": True},
+        ]
+    )
 
     client = TestClient(app)
     resp = client.get("/api/admin/platform/queen/status")
@@ -687,9 +700,11 @@ def test_get_queen_monitor_status_reports_delay_window():
         _scalar_result([delayed_run]),
         _scalar_result([]),
     ]
-    app.state.test_pool.list_agents = AsyncMock(return_value=[
-        {"agent_id": "queen:__platform__", "role": "queen", "idle_seconds": 0, "is_idle": False},
-    ])
+    app.state.test_pool.list_agents = AsyncMock(
+        return_value=[
+            {"agent_id": "queen:__platform__", "role": "queen", "idle_seconds": 0, "is_idle": False},
+        ]
+    )
 
     client = TestClient(app)
     resp = client.get("/api/admin/platform/queen/status")

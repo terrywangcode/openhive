@@ -78,6 +78,7 @@ async def test_redeem_invite_code_success():
 
     with patch("hive.gateway.auth.queries") as q:
         q.get_invite_code = AsyncMock(return_value=invite)
+        q.get_authorized_user_by_external_identity = AsyncMock(return_value=None)
         result = await auth.redeem_invite_code("ou_new_user", "CODE123")
 
     assert result is not None

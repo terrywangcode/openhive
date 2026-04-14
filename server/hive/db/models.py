@@ -328,6 +328,8 @@ class PlatformAuthorizedUser(Base):
     role = Column(String(20), nullable=False, default="pm")  # pm | admin
     status = Column(String(32), nullable=False, default="active")  # pending_activation | active | disabled
     feishu_user_id = Column(String(128), nullable=True)  # optional, for bot binding
+    external_identity_provider = Column(String(64), nullable=True)
+    external_user_id = Column(String(160), nullable=True)
     activation_token = Column(String(128), nullable=True)
     activation_expires_at = Column(DateTime, nullable=True)
     invited_by = Column(String(128), nullable=True)
@@ -335,6 +337,11 @@ class PlatformAuthorizedUser(Base):
 
     __table_args__ = (
         UniqueConstraint("username", name="uq_auth_users_username"),
+        UniqueConstraint(
+            "external_identity_provider",
+            "external_user_id",
+            name="uq_auth_users_external_identity",
+        ),
         Index("idx_auth_users_activation_token", "activation_token"),
     )
 
@@ -421,6 +428,8 @@ class KeeperPairingCode(Base):
     username = Column(String(128), nullable=False)
     created_by = Column(String(128), nullable=False)
     used_by_feishu_user_id = Column(String(128), nullable=True)
+    used_by_provider = Column(String(64), nullable=True)
+    used_by_external_user_id = Column(String(160), nullable=True)
     used_at = Column(DateTime, nullable=True)
     expires_at = Column(DateTime, nullable=False)
     created_at = Column(DateTime, server_default=func.now())
@@ -428,6 +437,7 @@ class KeeperPairingCode(Base):
     __table_args__ = (
         Index("idx_keeper_pairing_project_created", "project_id", "created_at"),
         Index("idx_keeper_pairing_username_created", "username", "created_at"),
+        Index("idx_keeper_pairing_used_identity", "used_by_provider", "used_by_external_user_id"),
     )
 
 
@@ -437,12 +447,15 @@ class ProjectPmBinding(Base):
     project_id = Column(String(64), ForeignKey("projects.id"), primary_key=True)
     username = Column(String(128), nullable=False)
     feishu_user_id = Column(String(128), nullable=True)
+    provider = Column(String(64), nullable=True)
+    external_user_id = Column(String(160), nullable=True)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
     __table_args__ = (
         Index("idx_project_pm_bindings_username", "username"),
         Index("idx_project_pm_bindings_feishu", "feishu_user_id"),
+        Index("idx_project_pm_bindings_identity", "provider", "external_user_id"),
     )
 
 

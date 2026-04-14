@@ -14,7 +14,7 @@ from decimal import Decimal
 
 import structlog
 from packages.shared.api_types import FlatMap
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, false, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -56,6 +56,10 @@ _MODEL_PRICING_USD_PER_MILLION: dict[str, tuple[Decimal, Decimal]] = {
 }
 
 
+class ExternalIdentityConflictError(RuntimeError):
+    """Raised when one external identity is already bound to another account."""
+
+
 def _naive_utc_now() -> datetime:
     """Return the current UTC time without tzinfo for naive DB timestamp columns."""
     return datetime.now(UTC).replace(tzinfo=None)
@@ -69,6 +73,16 @@ def _token_usage_since(days: int) -> datetime:
 def _token_bucket_start(created_at: datetime | None) -> datetime:
     effective = created_at or _naive_utc_now()
     return effective.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _normalize_identity_parts(*, provider: str, external_user_id: str) -> tuple[str, str]:
+    normalized_provider = provider.strip()
+    normalized_user_id = external_user_id.strip()
+    if not normalized_provider:
+        raise ValueError("Provider must not be empty.")
+    if not normalized_user_id:
+        raise ValueError("External user ID must not be empty.")
+    return normalized_provider, normalized_user_id
 
 
 async def _get_project_account_scope_id(
@@ -124,8 +138,17 @@ async def get_project_by_pm_user(session: AsyncSession, user_id: str) -> Project
         return project
 
     # Current canonical path: Feishu user_id -> platform username -> project owner row.
+    normalized_user_id = user_id.strip()
     user_result = await session.execute(
-        select(PlatformAuthorizedUser.username).where(PlatformAuthorizedUser.feishu_user_id == user_id)
+        select(PlatformAuthorizedUser.username).where(
+            or_(
+                PlatformAuthorizedUser.feishu_user_id == normalized_user_id,
+                and_(
+                    PlatformAuthorizedUser.external_identity_provider == "feishu",
+                    PlatformAuthorizedUser.external_user_id == normalized_user_id,
+                ),
+            )
+        )
     )
     username = user_result.scalar_one_or_none()
     if not username:
@@ -139,11 +162,104 @@ async def get_project_by_pm_user(session: AsyncSession, user_id: str) -> Project
     return result2.scalars().first()
 
 
+async def get_authorized_user_by_external_identity(
+    session: AsyncSession,
+    *,
+    provider: str,
+    external_user_id: str,
+) -> PlatformAuthorizedUser | None:
+    """Return one platform user by provider-scoped external identity."""
+    normalized_provider, normalized_user_id = _normalize_identity_parts(
+        provider=provider,
+        external_user_id=external_user_id,
+    )
+    stmt = select(PlatformAuthorizedUser).where(
+        PlatformAuthorizedUser.external_identity_provider == normalized_provider,
+        PlatformAuthorizedUser.external_user_id == normalized_user_id,
+    )
+    result = await session.execute(stmt)
+    user = result.scalars().first()
+    if user is not None or normalized_provider != "feishu":
+        return user
+
+    legacy_stmt = select(PlatformAuthorizedUser).where(PlatformAuthorizedUser.feishu_user_id == normalized_user_id)
+    legacy_result = await session.execute(legacy_stmt)
+    return legacy_result.scalars().first()
+
+
+async def bind_authorized_user_external_identity(
+    session: AsyncSession,
+    *,
+    user: PlatformAuthorizedUser,
+    provider: str,
+    external_user_id: str,
+) -> PlatformAuthorizedUser:
+    """Bind one provider-scoped external identity to one platform user."""
+    normalized_provider, normalized_user_id = _normalize_identity_parts(
+        provider=provider,
+        external_user_id=external_user_id,
+    )
+    duplicate_stmt = select(PlatformAuthorizedUser).where(
+        PlatformAuthorizedUser.username != user.username,
+        or_(
+            and_(
+                PlatformAuthorizedUser.external_identity_provider == normalized_provider,
+                PlatformAuthorizedUser.external_user_id == normalized_user_id,
+            ),
+            PlatformAuthorizedUser.feishu_user_id == normalized_user_id if normalized_provider == "feishu" else false(),
+        ),
+    )
+    duplicate_result = await session.execute(duplicate_stmt)
+    if duplicate_result.scalars().first() is not None:
+        raise ExternalIdentityConflictError(
+            f"External identity {normalized_provider}:{normalized_user_id} is already bound to another account."
+        )
+
+    user.external_identity_provider = normalized_provider
+    user.external_user_id = normalized_user_id
+    if normalized_provider == "feishu":
+        user.feishu_user_id = normalized_user_id
+    await session.flush()
+    return user
+
+
 async def get_authorized_user(session: AsyncSession, feishu_user_id: str) -> PlatformAuthorizedUser | None:
     """Return the platform-authorized user record by Feishu user ID, or None."""
-    stmt = select(PlatformAuthorizedUser).where(PlatformAuthorizedUser.feishu_user_id == feishu_user_id)
+    return await get_authorized_user_by_external_identity(
+        session,
+        provider="feishu",
+        external_user_id=feishu_user_id,
+    )
+
+
+async def has_project_pm_binding_for_external_identity(
+    session: AsyncSession,
+    *,
+    provider: str,
+    external_user_id: str,
+) -> bool:
+    """Return True when any active project is bound to this external identity."""
+    normalized_provider, normalized_user_id = _normalize_identity_parts(
+        provider=provider,
+        external_user_id=external_user_id,
+    )
+    stmt = (
+        select(ProjectPmBinding.project_id)
+        .join(Project, Project.id == ProjectPmBinding.project_id)
+        .where(
+            or_(
+                and_(
+                    ProjectPmBinding.provider == normalized_provider,
+                    ProjectPmBinding.external_user_id == normalized_user_id,
+                ),
+                ProjectPmBinding.feishu_user_id == normalized_user_id if normalized_provider == "feishu" else false(),
+            ),
+            Project.status == "active",
+        )
+        .limit(1)
+    )
     result = await session.execute(stmt)
-    return result.scalars().first()
+    return result.first() is not None
 
 
 async def has_project_pm_binding(
@@ -151,17 +267,11 @@ async def has_project_pm_binding(
     feishu_user_id: str,
 ) -> bool:
     """Return True when any active project is bound to this Feishu user."""
-    stmt = (
-        select(ProjectPmBinding.project_id)
-        .join(Project, Project.id == ProjectPmBinding.project_id)
-        .where(
-            ProjectPmBinding.feishu_user_id == feishu_user_id,
-            Project.status == "active",
-        )
-        .limit(1)
+    return await has_project_pm_binding_for_external_identity(
+        session,
+        provider="feishu",
+        external_user_id=feishu_user_id,
     )
-    result = await session.execute(stmt)
-    return result.first() is not None
 
 
 async def get_project_pm_binding(
@@ -171,7 +281,7 @@ async def get_project_pm_binding(
     """Return the project row and its project-scoped PM binding, if any.
 
     ``projects.pm_user_id`` is the owner's platform username. The matching
-    Feishu account, once paired, lives in ``project_pm_bindings.feishu_user_id``.
+    provider-aware PM binding lives in ``project_pm_bindings``.
     """
     stmt = select(Project).where(Project.id == project_id, Project.status == "active")
     result = await session.execute(stmt)
@@ -188,6 +298,32 @@ async def get_project_pm_binding(
     return project, binding
 
 
+async def bind_project_pm_external_identity(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    username: str,
+    provider: str,
+    external_user_id: str,
+) -> ProjectPmBinding:
+    """Bind one project's PM slot to a provider-scoped external identity."""
+    normalized_provider, normalized_user_id = _normalize_identity_parts(
+        provider=provider,
+        external_user_id=external_user_id,
+    )
+    _project, binding = await get_project_pm_binding(session, project_id)
+    if binding is None:
+        raise ValueError(f"Project {project_id!r} has no PM binding row.")
+
+    binding.username = username
+    binding.provider = normalized_provider
+    binding.external_user_id = normalized_user_id
+    if normalized_provider == "feishu":
+        binding.feishu_user_id = normalized_user_id
+    await session.flush()
+    return binding
+
+
 async def get_project_pm_feishu_user_id(
     session: AsyncSession,
     *,
@@ -195,9 +331,12 @@ async def get_project_pm_feishu_user_id(
 ) -> str | None:
     """Return the project-bound PM Feishu user ID, if one exists."""
     _, binding = await get_project_pm_binding(session, project_id)
-    if binding is None or not binding.feishu_user_id:
+    if binding is None:
         return None
-    normalized = binding.feishu_user_id.strip()
+    candidate = binding.external_user_id if binding.provider == "feishu" else binding.feishu_user_id
+    if not candidate:
+        return None
+    normalized = candidate.strip()
     return normalized or None
 
 
@@ -230,17 +369,84 @@ async def create_keeper_pairing_code(
     return row
 
 
+async def mark_keeper_pairing_code_used(
+    session: AsyncSession,
+    *,
+    row: KeeperPairingCode,
+    provider: str,
+    external_user_id: str,
+    used_at: datetime,
+) -> KeeperPairingCode:
+    """Persist provider-aware consumption metadata for one pairing code."""
+    normalized_provider, normalized_user_id = _normalize_identity_parts(
+        provider=provider,
+        external_user_id=external_user_id,
+    )
+    row.used_by_provider = normalized_provider
+    row.used_by_external_user_id = normalized_user_id
+    if normalized_provider == "feishu":
+        row.used_by_feishu_user_id = normalized_user_id
+    row.used_at = used_at
+    await session.flush()
+    return row
+
+
+async def list_projects_for_pm_external_identity(
+    session: AsyncSession,
+    *,
+    provider: str,
+    external_user_id: str,
+) -> list[Project]:
+    """Return active projects bound to one provider-aware PM identity."""
+    bindings = await list_project_pm_bindings_for_external_identity(
+        session,
+        provider=provider,
+        external_user_id=external_user_id,
+    )
+    return [project for project, _binding in bindings]
+
+
 async def list_projects_for_pm_feishu_user(
     session: AsyncSession,
     *,
     feishu_user_id: str,
 ) -> list[Project]:
     """Return active projects bound to a Feishu user via project-scoped Keeper pairing."""
-    bindings = await list_project_pm_bindings_for_feishu_user(
+    return await list_projects_for_pm_external_identity(
         session,
-        feishu_user_id=feishu_user_id,
+        provider="feishu",
+        external_user_id=feishu_user_id,
     )
-    return [project for project, _binding in bindings]
+
+
+async def list_project_pm_bindings_for_external_identity(
+    session: AsyncSession,
+    *,
+    provider: str,
+    external_user_id: str,
+) -> list[tuple[Project, ProjectPmBinding]]:
+    """Return active projects together with their explicit PM binding rows."""
+    normalized_provider, normalized_user_id = _normalize_identity_parts(
+        provider=provider,
+        external_user_id=external_user_id,
+    )
+    stmt = (
+        select(Project, ProjectPmBinding)
+        .join(ProjectPmBinding, ProjectPmBinding.project_id == Project.id)
+        .where(
+            or_(
+                and_(
+                    ProjectPmBinding.provider == normalized_provider,
+                    ProjectPmBinding.external_user_id == normalized_user_id,
+                ),
+                ProjectPmBinding.feishu_user_id == normalized_user_id if normalized_provider == "feishu" else false(),
+            ),
+            Project.status == "active",
+        )
+        .order_by(Project.created_at.desc())
+    )
+    result = await session.execute(stmt)
+    return [(project, binding) for project, binding in result.all()]
 
 
 async def list_project_pm_bindings_for_feishu_user(
@@ -249,17 +455,11 @@ async def list_project_pm_bindings_for_feishu_user(
     feishu_user_id: str,
 ) -> list[tuple[Project, ProjectPmBinding]]:
     """Return active projects together with their explicit PM binding rows."""
-    stmt = (
-        select(Project, ProjectPmBinding)
-        .join(ProjectPmBinding, ProjectPmBinding.project_id == Project.id)
-        .where(
-            ProjectPmBinding.feishu_user_id == feishu_user_id,
-            Project.status == "active",
-        )
-        .order_by(Project.created_at.desc())
+    return await list_project_pm_bindings_for_external_identity(
+        session,
+        provider="feishu",
+        external_user_id=feishu_user_id,
     )
-    result = await session.execute(stmt)
-    return [(project, binding) for project, binding in result.all()]
 
 
 async def get_keeper_pairing_code(

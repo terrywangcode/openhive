@@ -24,6 +24,7 @@ from packages.shared.api_types import (
 )
 from sqlalchemy import select
 
+from hive.db import queries
 from hive.db.models import PlatformAuthorizedUser, Project
 from hive.gateway.middleware import encode_session_token
 from hive.gateway.password import hash_password, verify_password
@@ -115,10 +116,7 @@ async def get_activation_status(
         )
 
     if db_user.status == "pending_activation":
-        if (
-            db_user.activation_expires_at is None
-            or db_user.activation_expires_at < _utc_now_naive()
-        ):
+        if db_user.activation_expires_at is None or db_user.activation_expires_at < _utc_now_naive():
             return ActivationStatusResponse(
                 status="invalid_or_expired",
                 message="Activation link is invalid or has expired.",
@@ -211,18 +209,21 @@ async def bind_existing_account(
     if existing_user.status != "active":
         raise HTTPException(status_code=409, detail="Only active accounts can accept a new binding")
 
-    if (
-        pending_user.feishu_user_id
-        and existing_user.feishu_user_id
-        and pending_user.feishu_user_id != existing_user.feishu_user_id
-    ):
-        raise HTTPException(
-            status_code=409,
-            detail="This Feishu identity is already bound to another account",
-        )
-
-    if pending_user.feishu_user_id:
-        existing_user.feishu_user_id = pending_user.feishu_user_id
+    pending_provider = pending_user.external_identity_provider or ("feishu" if pending_user.feishu_user_id else None)
+    pending_external_user_id = pending_user.external_user_id or pending_user.feishu_user_id
+    if pending_provider and pending_external_user_id:
+        try:
+            await queries.bind_authorized_user_external_identity(
+                session,
+                user=existing_user,
+                provider=pending_provider,
+                external_user_id=pending_external_user_id,
+            )
+        except queries.ExternalIdentityConflictError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="This Feishu identity is already bound to another account",
+            ) from exc
     if pending_user.activation_token:
         existing_user.activation_token = pending_user.activation_token
         existing_user.activation_expires_at = None
@@ -277,9 +278,7 @@ async def change_password(
 ):
     """Change the current user's password after verifying the existing one."""
     result = await session.execute(
-        select(PlatformAuthorizedUser).where(
-            PlatformAuthorizedUser.username == current_user["user_id"]
-        )
+        select(PlatformAuthorizedUser).where(PlatformAuthorizedUser.username == current_user["user_id"])
     )
     db_user = result.scalar_one_or_none()
 

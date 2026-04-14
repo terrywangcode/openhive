@@ -36,7 +36,15 @@ from sqlalchemy import select
 from hive.agent.ai_settings import get_platform_ai_settings, list_ai_model_catalog, upsert_platform_ai_settings
 from hive.agent.config import QUEEN_AGENT_ID, QUEEN_PROJECT_ID
 from hive.db.models import AgentChange, AgentRun, InviteCode, PlatformAuthorizedUser
-from hive.db.queries import get_agent_run, get_run_spans, get_trace_spans, list_agent_run_events, list_agent_runs
+from hive.db.queries import (
+    ExternalIdentityConflictError,
+    bind_authorized_user_external_identity,
+    get_agent_run,
+    get_run_spans,
+    get_trace_spans,
+    list_agent_run_events,
+    list_agent_runs,
+)
 from hive.errors import ConfigError
 from hive.gateway.api.projects import _extract_change_links
 from hive.gateway.password import hash_password
@@ -380,17 +388,20 @@ async def update_user_feishu_binding(
 
     normalized_feishu_user_id = request.feishu_user_id.strip() if request.feishu_user_id else None
     if normalized_feishu_user_id:
-        duplicate = await session.execute(
-            select(PlatformAuthorizedUser).where(
-                PlatformAuthorizedUser.feishu_user_id == normalized_feishu_user_id,
-                PlatformAuthorizedUser.username != username,
+        try:
+            await bind_authorized_user_external_identity(
+                session,
+                user=db_user,
+                provider="feishu",
+                external_user_id=normalized_feishu_user_id,
             )
-        )
-        existing = duplicate.scalars().first()
-        if existing is not None:
+        except ExternalIdentityConflictError:
             raise HTTPException(status_code=409, detail="Feishu user ID is already bound to another account")
-
-    db_user.feishu_user_id = normalized_feishu_user_id
+        db_user.feishu_user_id = normalized_feishu_user_id
+    else:
+        db_user.feishu_user_id = None
+        db_user.external_identity_provider = None
+        db_user.external_user_id = None
     await session.commit()
     await session.refresh(db_user)
 

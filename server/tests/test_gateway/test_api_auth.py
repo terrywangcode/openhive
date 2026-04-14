@@ -24,6 +24,7 @@ from hive.gateway.password import hash_password, verify_password
 # Session token utilities
 # ---------------------------------------------------------------------------
 
+
 def test_encode_decode_roundtrip():
     """Encoded token decodes back to original values."""
     secret = "test-secret"
@@ -83,6 +84,7 @@ def test_decode_rejects_malformed_token():
 # Password hashing
 # ---------------------------------------------------------------------------
 
+
 def test_hash_and_verify_password():
     """Password can be hashed and verified."""
     hashed = hash_password("secret123")
@@ -105,6 +107,7 @@ def test_verify_malformed_hash():
 # /api/auth/me
 # ---------------------------------------------------------------------------
 
+
 def _row_result(rows: list):
     result = MagicMock()
     result.all.return_value = rows
@@ -114,6 +117,7 @@ def _row_result(rows: list):
 def _async_gen(session):
     async def dep():
         yield session
+
     return dep
 
 
@@ -182,6 +186,7 @@ def test_get_me_admin_gets_all_projects():
 # /api/auth/login
 # ---------------------------------------------------------------------------
 
+
 def _mock_db_user(username: str = "alice", password: str = "secret123", role: str = "pm"):
     """Create a mock PlatformAuthorizedUser."""
     user = MagicMock()
@@ -189,6 +194,9 @@ def _mock_db_user(username: str = "alice", password: str = "secret123", role: st
     user.password_hash = hash_password(password)
     user.role = role
     user.status = "active"
+    user.feishu_user_id = None
+    user.external_identity_provider = None
+    user.external_user_id = None
     user.activation_token = None
     user.activation_expires_at = None
     return user
@@ -281,6 +289,7 @@ def test_login_pending_activation_user_gets_403():
 # /api/auth/password (change password)
 # ---------------------------------------------------------------------------
 
+
 def test_change_password_success():
     """Valid current password + new password → 200."""
     session = AsyncMock()
@@ -345,6 +354,7 @@ def test_change_password_too_short():
 # ---------------------------------------------------------------------------
 # /api/auth/activate
 # ---------------------------------------------------------------------------
+
 
 def test_activate_account_success():
     """Valid token activates the user and updates credentials."""
@@ -524,7 +534,9 @@ def test_bind_existing_account_success():
     pending_result.scalar_one_or_none.return_value = pending_user
     active_result = MagicMock()
     active_result.scalar_one_or_none.return_value = active_user
-    session.execute = AsyncMock(side_effect=[pending_result, active_result])
+    duplicate_result = MagicMock()
+    duplicate_result.scalars.return_value.first.return_value = None
+    session.execute = AsyncMock(side_effect=[pending_result, active_result, duplicate_result])
     session.delete = AsyncMock()
     session.commit = AsyncMock()
 
@@ -545,6 +557,8 @@ def test_bind_existing_account_success():
     assert resp.status_code == 200
     assert resp.json()["username"] == "alice"
     assert active_user.feishu_user_id == "ou_real_user"
+    assert active_user.external_identity_provider == "feishu"
+    assert active_user.external_user_id == "ou_real_user"
     assert active_user.activation_token == "token-123"
     session.delete.assert_awaited_once_with(pending_user)
 
@@ -592,11 +606,15 @@ def test_bind_existing_account_rejects_feishu_conflict():
 
     active_user = _mock_db_user("alice", "existing_password_123", "pm")
     active_user.feishu_user_id = "ou_other"
+    active_user.external_identity_provider = "feishu"
+    active_user.external_user_id = "ou_other"
     pending_result = MagicMock()
     pending_result.scalar_one_or_none.return_value = pending_user
     active_result = MagicMock()
     active_result.scalar_one_or_none.return_value = active_user
-    session.execute = AsyncMock(side_effect=[pending_result, active_result])
+    duplicate_result = MagicMock()
+    duplicate_result.scalars.return_value.first.return_value = MagicMock()
+    session.execute = AsyncMock(side_effect=[pending_result, active_result, duplicate_result])
 
     app = FastAPI()
     app.include_router(router)
@@ -619,6 +637,7 @@ def test_bind_existing_account_rejects_feishu_conflict():
 # /api/auth/logout
 # ---------------------------------------------------------------------------
 
+
 def test_logout_clears_session_cookie():
     """POST /api/auth/logout clears session and returns JSON."""
     app = FastAPI()
@@ -633,6 +652,7 @@ def test_logout_clears_session_cookie():
 # ---------------------------------------------------------------------------
 # make_get_current_user dependency
 # ---------------------------------------------------------------------------
+
 
 def _make_protected_app(secret: str) -> FastAPI:
     """Build a minimal app that uses make_get_current_user as a dependency."""
