@@ -68,6 +68,10 @@ Rules:
 - Sidebar behavior must be consistent across modules.
 - Collapsed state should persist.
 - Collapsed-state interaction must not trigger flicker or temporary expansion.
+- Sidebar stays fixed while the right-side app bar and page body scroll together.
+- Avoid detached inner nav bars that remain fixed while adjacent content scrolls.
+- Main content should use the available viewport width on large screens unless a
+  narrower max-width is required by the content type itself.
 
 ## 4. Navigation Rules
 
@@ -77,6 +81,12 @@ Rules:
 - Navigation labels, icons, and hover behavior must align across pages.
 - At tablet widths, prefer a compact icon rail instead of prematurely stacking
   the entire shell vertically.
+- First-class dashboard modules such as Projects, Usage, Audit, Settings,
+  Extensions, and Admin should have an explicit sidebar entry.
+- Deep detail routes may use contextual entry points, but they should still
+  offer a clear way back to their parent surface.
+- Project child routes should be discoverable either through workspace tabs or
+  through a clearly intentional contextual action; avoid orphaned subpages.
 
 ## 5. Layout Rules
 
@@ -105,6 +115,13 @@ Rules:
 - Primary content uses bordered white or near-white surfaces.
 - Surface spacing and header spacing should stay consistent.
 - Avoid inventing new panel treatments for each page.
+- Prefer one compact card rhythm: rounded corners, subtle borders, restrained
+  shadows, and neutral fills.
+- Mixed two-column layouts must degrade cleanly; do not let secondary inspector
+  panes squeeze primary content into unreadable widths.
+- When an inspector or detail panel contains long system text, the body should
+  own the full available width and badges should not steal reading width on
+  tablet-sized layouts.
 
 ### Tables and lists
 
@@ -117,6 +134,15 @@ Rules:
 - Shared selected-row and hover treatment
 - Shared pagination placement
 - Shared empty-state treatment
+- Long IDs, trace values, project IDs, and monospace fields must wrap instead
+  of forcing horizontal overflow.
+- Do not rely on truncation for operationally important identifiers if a wrapped
+  layout is feasible.
+- Dense desktop tables should use explicit action buttons or links, not passive
+  placeholder text such as "Select row".
+- If a table cannot remain readable on smaller screens, provide a shared mobile
+  card/list fallback instead of shipping a horizontal scrollbar as the primary
+  experience.
 
 Do not create a custom table pattern for a single page unless it becomes a new
 shared primitive.
@@ -128,6 +154,11 @@ shared primitive.
 - Keep metadata and helper text understated but readable.
 - Avoid oversized hero typography in authenticated pages.
 - Use monospaced text only for IDs, codes, and system strings.
+- Long event payloads or audit/change descriptions should use compact headings
+  plus subordinate detail text, not oversized headline treatment.
+- Business copy must stay scenario-agnostic; do not ship business-specific demo
+  modules, sample sectors, or vertical-specific terminology in the core
+  dashboard.
 
 Target hierarchy:
 
@@ -155,6 +186,12 @@ Target hierarchy:
   a decorative flourish.
 - Modals should use the same surface, spacing, and action-row logic as the rest
   of the dashboard.
+- Primary dark buttons must keep sufficient contrast, including white text when
+  using dark fills.
+- Button size, corner radius, icon size, and spacing should come from shared
+  primitives; avoid page-local button dialects.
+- Sidebar toggles and other chrome controls need the same hover/background
+  affordance as primary in-page controls.
 
 ## 9. Localization Rules
 
@@ -179,6 +216,11 @@ Rules:
 - Table rows may stack on small screens, but the interaction grammar should stay
   recognizable.
 - Responsive exceptions should be shared, not page-specific.
+- Audit inspectors, project summaries, admin actions, and other text-heavy
+  panels should prefer wrapping and stacking over clipping or overflow.
+- If a page introduces a mobile card fallback for one operational list, reuse
+  the same structural grammar on related dashboard pages when the content shape
+  is similar.
 
 ## 11. Implementation Rules
 
@@ -206,6 +248,17 @@ Preferred shared primitives include:
 - `TableToolbar`
 - `TablePagination`
 - `Modal`
+- `SearchField`
+- `SelectField`
+- shared field-size tokens in `field-styles`
+
+When a repeated rule emerges from bug-fixing, fold it back into a shared
+primitive instead of patching multiple pages independently. Examples include:
+
+- button size and icon rhythm
+- long-text wrapping for data cells and inspector fields
+- mobile card fallbacks for wide tables
+- shell scroll behavior and sticky workspace navigation
 
 ## 12. Review Checklist
 
@@ -219,6 +272,14 @@ Before considering a dashboard UI task done, verify:
 - Does hover and click behavior clearly communicate interactivity?
 - Does localization behavior follow the `Settings`-owned preference model?
 - Does responsive behavior preserve the approved shell logic?
+- Do long identifiers and audit-style payloads wrap without creating horizontal
+  scrollbars?
+- If the page is first-class, does it have a real navigation entry and an
+  obvious return path?
+- Has scenario-specific or demo-specific wording been removed from the core
+  product surface?
+- If a new responsive pattern was introduced, was it tested or codified as a
+  shared primitive?
 
 ## 13. Escalation Rule
 

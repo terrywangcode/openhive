@@ -53,6 +53,8 @@ page-specific visual dialects.
   table/list rhythm across dashboard pages.
 - Keep typography compact and restrained; do not introduce marketing-style hero
   treatments into authenticated pages.
+- Keep shell behavior consistent: the sidebar stays fixed while the right-side
+  app bar and page body scroll together.
 - Keep color mostly neutral; use semantic warning and danger states sparingly.
 - Put language preference in `Settings`; do not add a persistent app-bar
   language toggle for authenticated dashboard pages.
@@ -60,10 +62,21 @@ page-specific visual dialects.
   browser locale, but an explicit user choice must persist.
 - Do not make a full table row clickable unless that is the real primary
   interaction; prefer explicit links or buttons.
+- Do not ship dense operational tables that depend on horizontal scrolling for
+  primary usability; long IDs and system strings should wrap, and smaller
+  screens should use a mobile card/list fallback when needed.
+- Prefer explicit action buttons over passive placeholder text in action
+  columns.
+- Keep dashboard copy scenario-agnostic; remove business-specific demo modules,
+  sector labels, and vertical-specific language from core surfaces.
+- First-class dashboard modules should have a real navigation entry; contextual
+  detail pages should still expose a clear return path.
 - Tooltip behavior should appear for truncated content, not as decoration.
 - Responsive behavior should preserve the approved shell logic:
   - compact sidebar rail at tablet widths
   - stacked shell only at smaller widths
+- If repeated UI fixes emerge from parity work, fold them back into shared
+  primitives and the harness instead of patching multiple pages independently.
 
 ## Preferred Implementation Path For Dashboard UI
 
