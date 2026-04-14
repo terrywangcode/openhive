@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
+from hive.agent.context import CompactionMetadata
 from hive.agent.memory_search import MemorySearchResult
 from hive.agent.providers.base import LLMResponse, TokenUsage
 from hive.agent.runtime import HiveAgent
@@ -161,9 +162,7 @@ async def test_run_stops_after_max_turns_and_raises(tmp_path):
         nonlocal call_count
         call_count += 1
         # Always return tool calls so the loop never terminates naturally
-        return _llm_response(
-            "", tool_calls=[ToolCall(id=f"id_{call_count}", name="noop", arguments={})]
-        )
+        return _llm_response("", tool_calls=[ToolCall(id=f"id_{call_count}", name="noop", arguments={})])
 
     with patch.object(agent.llm, "chat", new=mock_chat):
         with pytest.raises(HiveError, match="no response"):
@@ -213,9 +212,7 @@ async def test_memory_saved_even_when_run_raises_hive_error(tmp_path):
     async def mock_chat(messages, tools=None):
         nonlocal call_count
         call_count += 1
-        return _llm_response(
-            "partial", tool_calls=[ToolCall(id=f"id_{call_count}", name="noop", arguments={})]
-        )
+        return _llm_response("partial", tool_calls=[ToolCall(id=f"id_{call_count}", name="noop", arguments={})])
 
     with patch.object(agent.llm, "chat", new=mock_chat):
         with pytest.raises(HiveError):
@@ -364,6 +361,68 @@ async def test_run_records_auto_recall_metadata_in_prompt_event(tmp_path):
     assert prompt_event["payload"]["auto_recall_fired"] is True
     assert prompt_event["payload"]["auto_recall_sources"] == ["memory/2026-04-14.md"]
     assert prompt_event["payload"]["auto_recall_query"] == "Issue #342 status?"
+
+
+@pytest.mark.asyncio
+async def test_run_records_context_compaction_strategy_metadata(tmp_path):
+    from hive.agent.providers.base import ToolCall
+    from hive.agent.tools.orchestration import ToolExecutionEnvelope
+    from hive.agent.tools.registry import ToolRegistry
+
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    agent.db._session_factory = _session_factory()
+
+    inserts: list[tuple[str, dict]] = []
+
+    async def fake_insert(table: str, **kwargs):
+        inserts.append((table, kwargs))
+        return kwargs
+
+    agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.update_one = AsyncMock()  # type: ignore[method-assign]
+
+    registry_mock = MagicMock(spec=ToolRegistry)
+    registry_mock.schemas.return_value = []
+    registry_mock.execute_envelopes = AsyncMock(
+        return_value=[ToolExecutionEnvelope(tool_use_id="call_1", tool_name="noop", content="done")]
+    )
+    agent.tools = registry_mock
+
+    async def fake_compact(system_prompt, messages, threshold=0.75, memory_system=None):
+        agent.context_mgr.last_compaction_metadata = CompactionMetadata(
+            triggered=True,
+            usage_ratio=0.91,
+            split_strategy="chunked_dialogue",
+            chunk_count=3,
+            fallback_used=True,
+            fallback_chunk_count=1,
+            old_message_count=4,
+            recent_message_count=len(messages),
+            old_dialogue_count=3,
+            old_tool_result_count=1,
+        )
+        return messages
+
+    llm_responses = [
+        _llm_response("", tool_calls=[ToolCall(id="call_1", name="noop", arguments={})]),
+        _llm_response("done"),
+    ]
+
+    with (
+        patch.object(agent.llm, "chat", new=AsyncMock(side_effect=llm_responses)),
+        patch.object(agent.context_mgr, "compact_if_needed", side_effect=fake_compact),
+    ):
+        await agent.run("compact this", sender="Alice")
+
+    event_rows = [kwargs for table, kwargs in inserts if table == "agent_run_events"]
+    compaction_event = next(row for row in event_rows if row["event_type"] == "context_compaction")
+
+    assert compaction_event["payload"]["split_strategy"] == "chunked_dialogue"
+    assert compaction_event["payload"]["chunk_count"] == 3
+    assert compaction_event["payload"]["fallback_used"] is True
+    assert compaction_event["payload"]["fallback_chunk_count"] == 1
+    assert compaction_event["payload"]["usage_ratio"] == 0.91
 
 
 @pytest.mark.asyncio
@@ -639,8 +698,7 @@ async def test_runtime_microcompacts_large_tool_output_before_next_llm_call(tmp_
                 tool_use_id="call_1",
                 tool_name="query_data",
                 content="\n".join(
-                    ["/tmp/result.txt", "https://example.com/data"]
-                    + [f"line {idx}" for idx in range(120)]
+                    ["/tmp/result.txt", "https://example.com/data"] + [f"line {idx}" for idx in range(120)]
                 ),
             )
         ]
@@ -657,9 +715,7 @@ async def test_runtime_microcompacts_large_tool_output_before_next_llm_call(tmp_
         if call_count == 1:
             return _llm_response(
                 "",
-                tool_calls=[
-                    ToolCall(id="call_1", name="query_data", arguments={"query_type": "recent_changes"})
-                ],
+                tool_calls=[ToolCall(id="call_1", name="query_data", arguments={"query_type": "recent_changes"})],
             )
         return _llm_response("done")
 
@@ -840,9 +896,7 @@ async def test_runtime_records_skill_lifecycle_events_in_run_spine(tmp_path):
         await agent.run("classify this")
 
     skill_events = [
-        kwargs
-        for table, kwargs in inserts
-        if table == "agent_run_events" and kwargs.get("category") == "skill"
+        kwargs for table, kwargs in inserts if table == "agent_run_events" and kwargs.get("category") == "skill"
     ]
     assert [event["event_type"] for event in skill_events] == [
         "skill_scheduled",

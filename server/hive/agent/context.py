@@ -18,11 +18,49 @@ logger = structlog.get_logger("hive.agent.context")
 # Backwards-compatible alias for the shared context safety margin.
 SAFETY_MARGIN: float = ContextRuntimePolicy().token_safety_margin
 
+
 @dataclass(slots=True)
 class ContextLayers:
     protected: list[dict]
     recent_dialogue: list[dict]
     recent_tool_results: list[dict]
+
+
+@dataclass(slots=True)
+class DialogueCompactionResult:
+    summary: str
+    split_strategy: str
+    chunk_count: int
+    fallback_used: bool
+    fallback_chunk_count: int
+
+
+@dataclass(slots=True)
+class CompactionMetadata:
+    triggered: bool
+    usage_ratio: float
+    split_strategy: str
+    chunk_count: int
+    fallback_used: bool
+    fallback_chunk_count: int
+    old_message_count: int
+    recent_message_count: int
+    old_dialogue_count: int
+    old_tool_result_count: int
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "usage_ratio": self.usage_ratio,
+            "split_strategy": self.split_strategy,
+            "chunk_count": self.chunk_count,
+            "fallback_used": self.fallback_used,
+            "fallback_chunk_count": self.fallback_chunk_count,
+            "old_message_count": self.old_message_count,
+            "recent_message_count": self.recent_message_count,
+            "old_dialogue_count": self.old_dialogue_count,
+            "old_tool_result_count": self.old_tool_result_count,
+            "triggered": self.triggered,
+        }
 
 
 class ContextManager:
@@ -46,12 +84,22 @@ class ContextManager:
         self.policy: ContextRuntimePolicy = self.runtime_policy.context
         # Reserve output budget, then shrink for mixed-language token-estimation error.
         self.max_input_tokens = int(
-            llm_client.context_window
-            * (1 - self.policy.output_token_reserve_ratio)
-            / self.policy.token_safety_margin
+            llm_client.context_window * (1 - self.policy.output_token_reserve_ratio) / self.policy.token_safety_margin
         )
         # Track whether flush has already run in the current compaction cycle
         self._flush_done_for_current_compaction: bool = False
+        self.last_compaction_metadata = CompactionMetadata(
+            triggered=False,
+            usage_ratio=0.0,
+            split_strategy="none",
+            chunk_count=0,
+            fallback_used=False,
+            fallback_chunk_count=0,
+            old_message_count=0,
+            recent_message_count=0,
+            old_dialogue_count=0,
+            old_tool_result_count=0,
+        )
 
     def fit_messages(self, system_prompt: str, messages: list[dict]) -> list[dict]:
         """Trim ``messages`` so that system_prompt + messages fit within budget.
@@ -77,7 +125,7 @@ class ContextManager:
             )
             return messages[-1:]
 
-        history = messages[:-self.policy.protected_message_count]
+        history = messages[: -self.policy.protected_message_count]
         dialogue_history = [msg for msg in history if msg.get("role") != "tool"]
         tool_history = [msg for msg in history if msg.get("role") == "tool"]
 
@@ -116,14 +164,24 @@ class ContextManager:
                 extracting durable facts to memory/YYYY-MM-DD.md so they survive
                 the lossy compaction step.
         """
-        total = self.llm.count_tokens(
-            [{"role": "system", "content": system_prompt}] + messages
-        )
+        total = self.llm.count_tokens([{"role": "system", "content": system_prompt}] + messages)
         usage_ratio = total / self.max_input_tokens
 
         if not self.policy.compaction_required(usage_ratio, threshold=threshold):
             # Usage is back under threshold — a new compaction cycle can start.
             self._flush_done_for_current_compaction = False
+            self.last_compaction_metadata = CompactionMetadata(
+                triggered=False,
+                usage_ratio=round(usage_ratio, 3),
+                split_strategy="none",
+                chunk_count=0,
+                fallback_used=False,
+                fallback_chunk_count=0,
+                old_message_count=0,
+                recent_message_count=len(messages),
+                old_dialogue_count=0,
+                old_tool_result_count=0,
+            )
             return messages
 
         split_point = max(int(len(messages) * self.policy.dialogue_split_ratio), 2)
@@ -151,12 +209,13 @@ class ContextManager:
             self._flush_done_for_current_compaction = True
 
         summary_messages: list[dict] = []
+        dialogue_result: DialogueCompactionResult | None = None
         async with span("context.compact"):
             if old_dialogue:
-                summary = await self._summarize(old_dialogue)
+                dialogue_result = await self._summarize_dialogue_staged(old_dialogue)
                 summary_messages.extend(
                     [
-                        {"role": "user", "content": f"[Conversation history summary]\n{summary}"},
+                        {"role": "user", "content": f"[Conversation history summary]\n{dialogue_result.summary}"},
                         {
                             "role": "assistant",
                             "content": "Understood, I have reviewed the prior conversation.",
@@ -171,6 +230,19 @@ class ContextManager:
                 }
             )
         # _flush_done_for_current_compaction stays True until ratio drops below threshold
+
+        self.last_compaction_metadata = CompactionMetadata(
+            triggered=True,
+            usage_ratio=round(usage_ratio, 3),
+            split_strategy=dialogue_result.split_strategy if dialogue_result is not None else "tool_history_only",
+            chunk_count=dialogue_result.chunk_count if dialogue_result is not None else 0,
+            fallback_used=dialogue_result.fallback_used if dialogue_result is not None else False,
+            fallback_chunk_count=dialogue_result.fallback_chunk_count if dialogue_result is not None else 0,
+            old_message_count=len(old_messages),
+            recent_message_count=len(recent_messages),
+            old_dialogue_count=len(old_dialogue),
+            old_tool_result_count=len(old_tool_results),
+        )
 
         return self._repair_tool_call_sequences(summary_messages + recent_messages)
 
@@ -188,9 +260,7 @@ class ContextManager:
             return
 
         conversation_text = "\n".join(
-            f"[{m['role']}] {str(m.get('content', ''))[:400]}"
-            for m in messages
-            if m.get("content")
+            f"[{m['role']}] {str(m.get('content', ''))[:400]}" for m in messages if m.get("content")
         )
         try:
             resp = await memory_system._llm_client.chat(
@@ -225,9 +295,7 @@ class ContextManager:
     async def _summarize(self, messages: list[dict]) -> str:
         """Ask the LLM to produce a compact summary of ``messages``."""
         conversation_text = "\n".join(
-            f"[{m['role']}] {str(m.get('content', ''))[:500]}"
-            for m in messages
-            if m.get("content")
+            f"[{m['role']}] {str(m.get('content', ''))[:500]}" for m in messages if m.get("content")
         )
         resp = await self.llm.chat(
             [
@@ -249,6 +317,108 @@ class ContextManager:
             ]
         )
         return resp.text
+
+    async def _summarize_dialogue_staged(self, messages: list[dict]) -> DialogueCompactionResult:
+        """Summarize dialogue in one pass or in bounded chunks with fallback."""
+        chunk_size = max(self.policy.dialogue_chunk_message_count, 1)
+        if len(messages) <= chunk_size:
+            try:
+                summary = await self._summarize(messages)
+                return DialogueCompactionResult(
+                    summary=summary,
+                    split_strategy="single_pass",
+                    chunk_count=1,
+                    fallback_used=False,
+                    fallback_chunk_count=0,
+                )
+            except Exception as exc:
+                logger.warning("context.compact_single_pass_fallback", error=str(exc))
+                return DialogueCompactionResult(
+                    summary=self._fallback_dialogue_summary(messages),
+                    split_strategy="single_pass_fallback",
+                    chunk_count=1,
+                    fallback_used=True,
+                    fallback_chunk_count=1,
+                )
+
+        chunks = [messages[index : index + chunk_size] for index in range(0, len(messages), chunk_size)]
+        chunk_summaries: list[str] = []
+        fallback_chunk_count = 0
+
+        for chunk_index, chunk in enumerate(chunks, start=1):
+            try:
+                chunk_summary = await self._summarize(chunk)
+            except Exception as exc:
+                fallback_chunk_count += 1
+                logger.warning(
+                    "context.compact_chunk_fallback",
+                    chunk_index=chunk_index,
+                    error=str(exc),
+                )
+                chunk_summary = self._fallback_dialogue_summary(chunk)
+            chunk_summaries.append(f"[Chunk {chunk_index}]\n{chunk_summary}")
+
+        try:
+            final_summary = await self._summarize_chunk_summaries(chunk_summaries)
+            return DialogueCompactionResult(
+                summary=final_summary,
+                split_strategy="chunked_dialogue",
+                chunk_count=len(chunks),
+                fallback_used=fallback_chunk_count > 0,
+                fallback_chunk_count=fallback_chunk_count,
+            )
+        except Exception as exc:
+            logger.warning("context.compact_final_fallback", error=str(exc))
+            return DialogueCompactionResult(
+                summary=self._fallback_chunk_synthesis(chunk_summaries),
+                split_strategy="chunked_dialogue_fallback",
+                chunk_count=len(chunks),
+                fallback_used=True,
+                fallback_chunk_count=max(fallback_chunk_count, 1),
+            )
+
+    async def _summarize_chunk_summaries(self, chunk_summaries: list[str]) -> str:
+        """Synthesize chunk summaries into one final bounded summary."""
+        joined_summaries = "\n\n".join(chunk_summaries)
+        resp = await self.llm.chat(
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a conversation summariser. Combine the chunk summaries below into one "
+                        "compact bullet summary.\n"
+                        "Must keep: key decisions, configuration changes, action items, user preferences.\n"
+                        "Must keep: opaque identifiers exactly as written — project IDs, group IDs, user IDs, "
+                        "commit hashes, file paths, URLs, task IDs, and other state references.\n"
+                        "Output format: bullet list, one sentence each."
+                    ),
+                },
+                {"role": "user", "content": joined_summaries},
+            ]
+        )
+        return resp.text
+
+    def _fallback_dialogue_summary(self, messages: list[dict]) -> str:
+        """Return a deterministic bounded summary when LLM summarization fails."""
+        bullets = ["- [Fallback summary] Preserved recent dialogue excerpts because summarization failed."]
+        limit = self.policy.fallback_summary_message_count
+        max_chars = self.policy.fallback_summary_max_chars
+
+        for message in messages[-limit:]:
+            content = " ".join(str(message.get("content", "")).split())
+            if not content:
+                continue
+            bullets.append(f"- {message.get('role', 'unknown')}: {content[:max_chars]}")
+
+        return "\n".join(bullets)
+
+    def _fallback_chunk_synthesis(self, chunk_summaries: list[str]) -> str:
+        """Collapse chunk summaries deterministically when final synthesis fails."""
+        bullets = ["- [Fallback summary] Combined chunk summaries directly because final synthesis failed."]
+        for chunk_summary in chunk_summaries:
+            flattened = " ".join(chunk_summary.split())
+            bullets.append(f"- {flattened[: self.policy.fallback_summary_max_chars]}")
+        return "\n".join(bullets)
 
     def _compact_tool_history(self, messages: list[dict]) -> str:
         """Return a deterministic summary of older tool activity."""
@@ -310,11 +480,7 @@ class ContextManager:
                     tool_result_ids.add(tool_use_id)
                 cursor += 1
 
-            expected_ids = {
-                tc["id"]
-                for tc in tool_calls
-                if isinstance(tc, dict) and isinstance(tc.get("id"), str)
-            }
+            expected_ids = {tc["id"] for tc in tool_calls if isinstance(tc, dict) and isinstance(tc.get("id"), str)}
             if expected_ids and expected_ids.issubset(tool_result_ids):
                 repaired.append(msg)
                 repaired.extend(tool_results)
@@ -325,7 +491,5 @@ class ContextManager:
 
     def estimate_usage_ratio(self, system_prompt: str, messages: list[dict]) -> float:
         """Return current token usage as a fraction of the allowed input budget."""
-        total = self.llm.count_tokens(
-            [{"role": "system", "content": system_prompt}] + messages
-        )
+        total = self.llm.count_tokens([{"role": "system", "content": system_prompt}] + messages)
         return total / self.max_input_tokens

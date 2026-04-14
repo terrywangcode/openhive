@@ -17,6 +17,9 @@ class ContextRuntimePolicy:
     protected_message_count: int = 4
     compaction_threshold: float = 0.75
     dialogue_split_ratio: float = 0.6
+    dialogue_chunk_message_count: int = 8
+    fallback_summary_message_count: int = 6
+    fallback_summary_max_chars: int = 220
     flush_durable_memory_before_compaction: bool = True
 
     def compaction_required(self, usage_ratio: float, *, threshold: float | None = None) -> bool:

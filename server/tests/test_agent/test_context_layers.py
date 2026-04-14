@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -130,3 +131,82 @@ async def test_compact_if_needed_drops_partial_tool_bundle_in_recent_messages():
     assert not any(msg.get("tool_calls") for msg in result)
     assert not any(msg.get("role") == "tool" for msg in result)
     assert {"role": "user", "content": "recent user"} in result
+
+
+@pytest.mark.asyncio
+async def test_compact_if_needed_chunks_large_dialogue_before_final_summary():
+    llm = _make_llm(context_window=200_000)
+    ctx = ContextManager(llm)
+    ctx.policy = replace(ctx.policy, dialogue_chunk_message_count=2)
+    ctx.llm.count_tokens = MagicMock(return_value=ctx.max_input_tokens + 1)
+    messages = [
+        {"role": "user", "content": "older user 1"},
+        {"role": "assistant", "content": "older assistant 1"},
+        {"role": "user", "content": "older user 2"},
+        {"role": "assistant", "content": "older assistant 2"},
+        {"role": "user", "content": "older user 3"},
+        {"role": "assistant", "content": "older assistant 3"},
+        {"role": "user", "content": "recent user"},
+        {"role": "assistant", "content": "recent assistant"},
+    ]
+
+    with (
+        patch.object(
+            ctx,
+            "_summarize",
+            new_callable=AsyncMock,
+            side_effect=["chunk a", "chunk b"],
+        ) as mock_sum,
+        patch.object(
+            ctx,
+            "_summarize_chunk_summaries",
+            new_callable=AsyncMock,
+            return_value="- final summary",
+        ) as mock_final,
+    ):
+        result = await ctx.compact_if_needed("system", messages)
+
+    assert mock_sum.await_count == 2
+    assert mock_final.await_count == 1
+    assert any("[Conversation history summary]" in str(msg.get("content", "")) for msg in result)
+    assert ctx.last_compaction_metadata.split_strategy == "chunked_dialogue"
+    assert ctx.last_compaction_metadata.chunk_count == 2
+    assert ctx.last_compaction_metadata.fallback_used is False
+
+
+@pytest.mark.asyncio
+async def test_compact_if_needed_uses_fallback_when_chunk_summary_fails():
+    llm = _make_llm(context_window=200_000)
+    ctx = ContextManager(llm)
+    ctx.policy = replace(ctx.policy, dialogue_chunk_message_count=2)
+    ctx.llm.count_tokens = MagicMock(return_value=ctx.max_input_tokens + 1)
+    messages = [
+        {"role": "user", "content": "older user 1 with /tmp/file.txt"},
+        {"role": "assistant", "content": "older assistant 1"},
+        {"role": "user", "content": "older user 2 referencing task-42"},
+        {"role": "assistant", "content": "older assistant 2"},
+        {"role": "user", "content": "recent user"},
+        {"role": "assistant", "content": "recent assistant"},
+    ]
+
+    with (
+        patch.object(
+            ctx,
+            "_summarize",
+            new_callable=AsyncMock,
+            side_effect=[RuntimeError("boom"), "chunk b"],
+        ) as mock_sum,
+        patch.object(
+            ctx,
+            "_summarize_chunk_summaries",
+            new_callable=AsyncMock,
+            return_value="- final summary",
+        ) as mock_final,
+    ):
+        result = await ctx.compact_if_needed("system", messages)
+
+    assert mock_sum.await_count == 2
+    assert mock_final.await_count == 1
+    assert ctx.last_compaction_metadata.fallback_used is True
+    assert ctx.last_compaction_metadata.fallback_chunk_count == 1
+    assert any("[Conversation history summary]" in str(msg.get("content", "")) for msg in result)

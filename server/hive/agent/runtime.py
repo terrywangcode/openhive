@@ -476,9 +476,8 @@ class HiveAgent:
 
                 # Mid-loop context compaction (passes memory_system so pre-compaction flush fires)
                 pre_compaction_count = len(messages)
-                messages = await self.context_mgr.compact_if_needed(
-                    system_prompt, messages, memory_system=self.memory
-                )
+                messages = await self.context_mgr.compact_if_needed(system_prompt, messages, memory_system=self.memory)
+                compaction_metadata = self.context_mgr.last_compaction_metadata.to_payload()
                 await self._record_run_event(
                     "context",
                     "context_compaction",
@@ -486,6 +485,7 @@ class HiveAgent:
                         "before_count": pre_compaction_count,
                         "after_count": len(messages),
                         "compacted": len(messages) < pre_compaction_count,
+                        **compaction_metadata,
                     },
                 )
 
@@ -555,9 +555,7 @@ class HiveAgent:
                 duration_ms=int((time.time() - session_start) * 1000),
                 error_message="no_response",
             )
-            raise HiveError(
-                f"Agent {self.config.agent_id!r} produced no response after {max_turns} turns"
-            )
+            raise HiveError(f"Agent {self.config.agent_id!r} produced no response after {max_turns} turns")
 
     # -------------------------------------------------------------------------
     # Helpers
@@ -735,8 +733,7 @@ class HiveAgent:
             execution_context = str(original.metadata.get("execution_context", "tool"))
             execution_name = str(original.metadata.get("execution_name", original.tool_name))
             reference_line = (
-                f"[Full output persisted as artifact {artifact_id}"
-                f" for {execution_context}:{execution_name}.]"
+                f"[Full output persisted as artifact {artifact_id} for {execution_context}:{execution_name}.]"
             )
             summary_text = f"{compacted.content}\n{reference_line}"
             raw_size_chars = original.raw_size_chars or len(original.content)
