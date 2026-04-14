@@ -105,6 +105,14 @@ class TestDeployments:
         assert len(pvc_volumes) >= 1
         assert pvc_volumes[0]["persistentVolumeClaim"]["claimName"] == "agent-config-pvc"
 
+    def test_agent_deployment_does_not_inject_vendor_api_keys(self):
+        deployments = _manifests_by_kind("Deployment")
+        agent = [doc for _, doc in deployments if doc["metadata"]["name"] == "hive-agent"][0]
+        container = agent["spec"]["template"]["spec"]["containers"][0]
+        env_names = {item.get("name") for item in container.get("env", [])}
+        forbidden = {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "QWEN_API_KEY"}
+        assert env_names.isdisjoint(forbidden)
+
     def test_sandbox_deployment_readonly_root(self):
         deployments = _manifests_by_kind("Deployment")
         sandbox = [doc for _, doc in deployments if doc["metadata"]["name"] == "hive-sandbox"]
@@ -200,3 +208,17 @@ class TestNetworkPolicies:
                     if port_spec.get("port") == 53:
                         dns_found = True
             assert dns_found, f"DNS not allowed in {doc['metadata']['name']}"
+
+    def test_agent_policy_has_no_external_ipblock_egress(self):
+        """Agent isolation should not allow broad direct vendor egress."""
+        policies = _manifests_by_kind("NetworkPolicy")
+        agent_pol = [doc for _, doc in policies if doc["metadata"]["namespace"] == "hive-agents"]
+        assert len(agent_pol) >= 1
+        egress = agent_pol[0]["spec"].get("egress", [])
+        ipblocks = [
+            peer["ipBlock"]
+            for rule in egress
+            for peer in rule.get("to", [])
+            if "ipBlock" in peer
+        ]
+        assert ipblocks == []

@@ -50,6 +50,9 @@ Before cutting `0.9.0-preview`, verify all of the following:
   - relay-backed sandbox model access keeps vendor secrets in the gateway
   - the in-process `LocalAgentPool` path is not yet described as a completed
     gateway-only vendor-secret boundary
+  - the isolated runtime proof path stays referenced explicitly in
+    `docs/credential-isolation-validation-plan.md` and
+    `docs/release-acceptance-test-plan.md`
 - first-run smoke test succeeds:
   - copy `.env.example` to `.env`
   - `docker compose up -d postgres`

@@ -18,13 +18,21 @@ from hive.container.agent_runtime_bootstrap import encode_agent_config
 from hive.container.local_agent_runtime import LocalSubprocessAgentRuntime
 
 
-def _config() -> AgentConfig:
+def _config(*, role: str = "keeper") -> AgentConfig:
+    if role == "scout":
+        agent_id = "scout:proj_test:group-1"
+        scope = AgentScope(project_id="proj_test", group_id="group-1", agent_id=agent_id)
+        memory_path = "projects/proj_test/groups/group-1/MEMORY.md"
+    else:
+        agent_id = "keeper:test"
+        scope = AgentScope(project_id="proj_test", agent_id=agent_id)
+        memory_path = "projects/proj_test/MEMORY.md"
     return AgentConfig(
-        agent_id="keeper:test",
-        role="keeper",
+        agent_id=agent_id,
+        role=role,
         system_prompt="Reply with the gateway relay result.",
-        scope=AgentScope(project_id="proj_test", agent_id="keeper:test"),
-        memory_config=MemoryConfig(path="projects/proj_test/MEMORY.md"),
+        scope=scope,
+        memory_config=MemoryConfig(path=memory_path),
         llm=LLMConfig(model="qwen3-max"),
         tools=[],
     )
@@ -90,7 +98,11 @@ async def test_local_subprocess_runtime_close_stops_running_processes(tmp_path: 
     assert record.container_id == "proc-43210"
 
 
-def test_isolated_agent_runtime_smoke_runs_in_subprocess_without_vendor_env(tmp_path: Path) -> None:
+@pytest.mark.parametrize("role", ["keeper", "scout"])
+def test_isolated_agent_runtime_smoke_runs_in_subprocess_without_vendor_env(
+    tmp_path: Path,
+    role: str,
+) -> None:
     script = tmp_path / "isolated_runtime_smoke.py"
     script.write_text(
         dedent(
@@ -123,7 +135,10 @@ def test_isolated_agent_runtime_smoke_runs_in_subprocess_without_vendor_env(tmp_
                     "stop_reason": "stop",
                     "raw": {"source": "mock-gateway"},
                 }
-                with patch("hive.container.agent_runtime_bootstrap.GatewayRelayClient", return_value=gateway_client):
+                with (
+                    patch("hive.container.agent_runtime_bootstrap.GatewayRelayClient", return_value=gateway_client),
+                    patch("hive.agent.llm.create_provider", side_effect=RuntimeError("direct provider forbidden")),
+                ):
                     runtime, engine = build_agent_runtime_from_env()
                     reply = await runtime.run("hello from smoke")
                     if engine is not None:
@@ -147,9 +162,11 @@ def test_isolated_agent_runtime_smoke_runs_in_subprocess_without_vendor_env(tmp_
     )
 
     env = os.environ.copy()
+    fake_vendor_key = "sk-should-not-leak-123"
+    env["QWEN_API_KEY"] = fake_vendor_key
     for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "QWEN_API_KEY"):
         env.pop(key, None)
-    env["HIVE_AGENT_CONFIG_JSON"] = encode_agent_config(_config())
+    env["HIVE_AGENT_CONFIG_JSON"] = encode_agent_config(_config(role=role))
     env["HIVE_WORKSPACE"] = str(tmp_path)
     env["HIVE_GATEWAY_URL"] = "http://gateway.test"
     env["HIVE_INTERNAL_SECRET"] = "internal-secret"
@@ -174,3 +191,5 @@ def test_isolated_agent_runtime_smoke_runs_in_subprocess_without_vendor_env(tmp_
     assert payload["issue_task_token_calls"] == 1
     assert payload["chat_calls"] == 1
     assert payload["vendor_env_present"] is False
+    assert fake_vendor_key not in result.stdout
+    assert fake_vendor_key not in result.stderr

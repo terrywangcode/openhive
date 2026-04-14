@@ -268,7 +268,9 @@ the April 14, 2026 repository review.
 | E2E | Full privileged lifecycle | `server/tests/test_acceptance/test_scenario_skill_lifecycle.py` | Draft -> evaluate -> promote -> install -> execute is green end to end |
 | Integration | Scout least-privilege credential set | pool + skill metadata tests | Installed skill `required_credentials` drive the allowed key set; no hardcoded provider-key fallback remains |
 | Integration | Agent-side auxiliary secret reads | `server/tests/test_agent/test_memory_search.py` and related runtime tests | No cloud secret is read directly from settings inside agent-only helper paths |
-| E2E | Gateway-only vendor-secret residency | separated agent runtime + relay-backed model call | Model call succeeds without long-lived vendor keys in agent env/process memory |
+| Integration | Isolated runtime relay bootstrap | `server/tests/test_container/test_agent_runtime_bootstrap.py` | Separated agent runtimes rebuild with `api_key=None` and a gateway relay client instead of direct provider keys |
+| E2E | Gateway-only vendor-secret residency | `server/tests/test_container/test_local_agent_runtime.py` | Keeper and Scout succeed in a separated subprocess without long-lived vendor keys in agent env/process memory |
+| Smoke | Relay bypass and deployment boundary | `server/tests/test_k8s/test_manifests.py` | Agent manifests inject no vendor API keys and do not declare broad external egress |
 | Smoke | Preview messaging truthfulness | `README.md` + preview docs review | Docs no longer claim completed secret isolation for the in-process preview path |
 | E2E | Registry bypass prevention | `server/tests/test_acceptance/test_scenario_scout_skill.py` | Registry-discoverable but uninstalled skills are denied |
 

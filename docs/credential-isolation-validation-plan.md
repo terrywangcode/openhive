@@ -62,6 +62,7 @@ Suggested anchors:
 - `server/tests/test_gateway/test_dev_task_relay.py`
 - `server/tests/test_pool/test_local_pool.py`
 - `server/tests/test_agent/test_memory_search.py`
+- `server/tests/test_container/test_agent_runtime_bootstrap.py`
 
 ### 2. Integration
 
@@ -75,6 +76,7 @@ Suggested anchors:
 
 - `server/tests/test_gateway/test_main_lifespan.py`
 - `server/tests/test_pool/test_local_pool.py`
+- `server/tests/test_container/test_local_agent_runtime.py`
 - new runtime relay integration coverage under `server/tests/test_runtime/`
 
 ### 3. End-To-End
@@ -103,6 +105,7 @@ Suggested anchors:
 - `docs/preview-release-checklist.md`
 - `server/tests/test_k8s/test_manifests.py`
 - `server/tests/test_k8s/test_k8s_smoke.py`
+- `server/tests/test_container/test_local_agent_runtime.py`
 
 ## Proposed Test Matrix
 
