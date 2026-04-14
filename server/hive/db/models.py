@@ -665,7 +665,10 @@ class MessageInbox(Base):
     __tablename__ = "message_inbox"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    feishu_message_id = Column(String(128), nullable=False)
+    feishu_message_id = Column(String(128), nullable=True)
+    provider = Column(String(64), nullable=False, default="feishu")
+    source = Column(String(64), nullable=True)
+    message_source_id = Column(String(160), nullable=False)
     chat_id = Column(String(128), nullable=False)
     sender_id = Column(String(128), nullable=True)
     sender_name = Column(String(128), nullable=True)
@@ -680,7 +683,7 @@ class MessageInbox(Base):
     completed_at = Column(DateTime, nullable=True)
 
     __table_args__ = (
-        UniqueConstraint("feishu_message_id", name="uq_inbox_feishu_message_id"),
+        UniqueConstraint("provider", "message_source_id", name="uq_inbox_provider_message_source"),
         Index("idx_inbox_state_created", "state", "created_at"),
         Index("idx_inbox_project", "project_id", "state"),
     )

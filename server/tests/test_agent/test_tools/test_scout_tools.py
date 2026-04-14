@@ -165,6 +165,18 @@ async def test_send_message_without_client_logs_only():
 
 
 @pytest.mark.asyncio
+async def test_send_message_accepts_provider_neutral_im_adapter():
+    scope = _scope()
+    adapter = MagicMock()
+    adapter.send_text = AsyncMock()
+
+    tool = SendMessageTool(scope=scope, im_adapter=adapter)
+    await tool.execute(text="Hello from adapter")
+
+    adapter.send_text.assert_awaited_once_with("oc_group_001", "Hello from adapter")
+
+
+@pytest.mark.asyncio
 async def test_send_message_no_group_id_returns_error():
     scope = AgentScope(project_id="proj", agent_id="scout:proj:none")  # no group_id
     tool = SendMessageTool(scope=scope)

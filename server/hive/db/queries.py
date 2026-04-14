@@ -1891,7 +1891,9 @@ async def get_account_token_usage(
 async def insert_inbox_message(
     session: AsyncSession,
     *,
-    feishu_message_id: str,
+    message_source_id: str,
+    provider: str = "feishu",
+    source: str | None = None,
     chat_id: str,
     sender_id: str | None,
     sender_name: str | None,
@@ -1901,9 +1903,16 @@ async def insert_inbox_message(
     project_id: str,
     group_id: str | None,
 ) -> MessageInbox | None:
-    """Insert a new inbox row and return it, or None on duplicate feishu_message_id."""
+    """Insert a new inbox row and return it, or None on duplicate provider/message id."""
+    normalized_provider = provider.strip() or "feishu"
+    normalized_message_source_id = message_source_id.strip()
+    if not normalized_message_source_id:
+        raise ValueError("message_source_id must not be empty.")
     row = MessageInbox(
-        feishu_message_id=feishu_message_id,
+        feishu_message_id=normalized_message_source_id if normalized_provider == "feishu" else None,
+        provider=normalized_provider,
+        source=source.strip() if isinstance(source, str) and source.strip() else None,
+        message_source_id=normalized_message_source_id,
         chat_id=chat_id,
         sender_id=sender_id,
         sender_name=sender_name,

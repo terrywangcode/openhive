@@ -10,6 +10,7 @@ import pytest
 # hive.main imports lark_oapi transitively — skip tests if it is not installed
 try:
     from hive.main import _recover_pending_messages
+
     _HAS_LARK = True
 except ImportError:
     _HAS_LARK = False
@@ -22,6 +23,9 @@ def _make_keeper_row(**overrides) -> MagicMock:
     row = MagicMock()
     row.id = 1
     row.feishu_message_id = "om_k001"
+    row.provider = "feishu"
+    row.source = "feishu_private"
+    row.message_source_id = "om_k001"
     row.chat_id = "p2p_alice"
     row.sender_id = "ou_alice"
     row.sender_name = "Alice"
@@ -39,6 +43,9 @@ def _make_scout_row(**overrides) -> MagicMock:
     row = MagicMock()
     row.id = 2
     row.feishu_message_id = "om_s001"
+    row.provider = "feishu"
+    row.source = "feishu_group"
+    row.message_source_id = "om_s001"
     row.chat_id = "oc_group"
     row.sender_id = "ou_bob"
     row.sender_name = "Bob"
@@ -89,7 +96,7 @@ async def test_recover_keeper_message(tmp_path):
             session_factory=session_factory,
             pool=pool,
             workspace=tmp_path,
-            feishu_client=feishu_client,
+            im_adapters={"feishu": feishu_client},
         )
         await asyncio.sleep(0)
 
@@ -127,7 +134,7 @@ async def test_recover_scout_message(tmp_path):
             session_factory=session_factory,
             pool=pool,
             workspace=tmp_path,
-            feishu_client=feishu_client,
+            im_adapters={"feishu": feishu_client},
         )
         await asyncio.sleep(0)
 
@@ -153,7 +160,7 @@ async def test_recover_no_pending_messages(tmp_path):
             session_factory=session_factory,
             pool=pool,
             workspace=tmp_path,
-            feishu_client=feishu_client,
+            im_adapters={"feishu": feishu_client},
         )
         await asyncio.sleep(0)
 
@@ -190,7 +197,7 @@ async def test_recover_marks_failed_on_exception(tmp_path):
             session_factory=session_factory,
             pool=pool,
             workspace=tmp_path,
-            feishu_client=feishu_client,
+            im_adapters={"feishu": feishu_client},
         )
         await asyncio.sleep(0)
 
@@ -198,3 +205,39 @@ async def test_recover_marks_failed_on_exception(tmp_path):
     mock_q.mark_inbox_failed.assert_awaited_once()
     error_arg = str(mock_q.mark_inbox_failed.call_args)
     assert "crash" in error_arg
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_recover_telegram_message_uses_telegram_adapter(tmp_path):
+    rows = [_make_scout_row(provider="telegram", source="telegram_group", message_source_id="7", chat_id="-100200")]
+    session_factory = _make_session_factory(rows)
+
+    agent_mock = MagicMock()
+    agent_mock.run = AsyncMock(return_value="telegram reply")
+
+    pool = MagicMock()
+    pool.get_or_create = AsyncMock(return_value=agent_mock)
+
+    telegram_client = MagicMock()
+    telegram_client.send_text = AsyncMock()
+
+    with (
+        patch("hive.main.queries") as mock_q,
+        patch("hive.main.load_group_config", return_value={}),
+        patch("hive.main.build_scout_config", return_value=MagicMock()),
+    ):
+        mock_q.get_pending_inbox_messages = AsyncMock(return_value=rows)
+        mock_q.mark_inbox_done = AsyncMock()
+        mock_q.mark_inbox_failed = AsyncMock()
+
+        await _recover_pending_messages(
+            session_factory=session_factory,
+            pool=pool,
+            workspace=tmp_path,
+            im_adapters={"telegram": telegram_client},
+        )
+        await asyncio.sleep(0)
+
+    telegram_client.send_text.assert_awaited_once_with("-100200", "telegram reply")
+    mock_q.mark_inbox_done.assert_awaited_once()

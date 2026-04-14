@@ -94,6 +94,14 @@ def test_conversation_message_model_has_trace_and_source_id():
     assert _col(ConversationMessage, "message_source_id") is not None
 
 
+def test_message_inbox_model_has_provider_neutral_identity_fields():
+    """message_inbox must track provider-aware message identity for replay and dedup."""
+    from hive.db.models import MessageInbox
+
+    for name in ["feishu_message_id", "provider", "source", "message_source_id"]:
+        assert _col(MessageInbox, name) is not None, f"MessageInbox is missing required field {name!r}."
+
+
 def test_agent_session_summary_model_has_persisted_continuity_fields():
     """agent_session_summaries must be distinct from checkpoints and durable memory."""
     from hive.db.models import AgentSessionSummary

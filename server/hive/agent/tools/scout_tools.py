@@ -126,9 +126,9 @@ class SendMessageTool(Tool):
         "do NOT call this tool for that."
     )
 
-    def __init__(self, scope, feishu_client=None, **kwargs):
+    def __init__(self, scope, feishu_client=None, im_adapter=None, **kwargs):
         self.scope = scope
-        self._feishu = feishu_client  # FeishuClient injected; no-op stub if None
+        self._im_adapter = im_adapter or feishu_client  # IMAdapter injected; no-op stub if None
 
     def parameters_schema(self) -> dict:
         return {
@@ -147,12 +147,12 @@ class SendMessageTool(Tool):
         if group_id is None:
             return "Error: Scout scope has no group_id — cannot send message."
 
-        if self._feishu is None:
+        if self._im_adapter is None:
             logger.info("send_message.no_client", group_id=group_id, preview=text[:80])
-            result: str = f"[no Feishu client — message logged]: {text}"
+            result: str = f"[no IM adapter — message logged]: {text}"
         else:
             try:
-                await self._feishu.send_text(group_id, text)
+                await self._im_adapter.send_text(group_id, text)
                 logger.info("send_message.sent", group_id=group_id, length=len(text))
                 result = f"Message sent to group {group_id}."
             except Exception as exc:

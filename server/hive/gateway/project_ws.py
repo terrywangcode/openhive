@@ -403,7 +403,9 @@ async def _handle_private(
         async with session_factory() as _s:
             _row = await queries.insert_inbox_message(
                 _s,
-                feishu_message_id=msg.message_id,
+                message_source_id=msg.message_id,
+                provider=msg.provider,
+                source=msg.conversation_source,
                 chat_id=msg.chat_id,
                 sender_id=msg.sender_id,
                 sender_name=msg.sender_name,
@@ -544,7 +546,7 @@ async def _handle_group(
     """Route a group message to the Scout identified by (chat_id, app_id).
 
     Adds a typing reaction while the Scout is thinking, sends the reply back
-    to the group, and injects the feishu_client into the send_message tool
+    to the group, and injects the active IM adapter into the send_message tool
     so the Scout can also proactively call send_message.
 
     Deduplication: prevent duplicate handling when both global WS and project
@@ -626,7 +628,9 @@ async def _handle_group(
         async with session_factory() as _s:
             _row = await queries.insert_inbox_message(
                 _s,
-                feishu_message_id=msg.message_id,
+                message_source_id=msg.message_id,
+                provider=msg.provider,
+                source=msg.conversation_source,
                 chat_id=msg.chat_id,
                 sender_id=msg.sender_id,
                 sender_name=msg.sender_name,
@@ -667,9 +671,9 @@ async def _handle_group(
         await _s.commit()
         conversation_id = conversation.id
 
-    # Inject the feishu_client into send_message tool so Scout can reply proactively.
+    # Inject the active IM adapter into send_message so Scout can send follow-up messages.
     if scout.tools and "send_message" in scout.tools._tools:
-        scout.tools._tools["send_message"]._feishu = feishu
+        scout.tools._tools["send_message"]._im_adapter = feishu
 
     async def _run_scout() -> None:
         reaction_id = await feishu.add_reaction(msg.message_id)

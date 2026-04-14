@@ -158,11 +158,11 @@ async def _recover_pending_messages(
     session_factory,
     pool,
     workspace,
-    feishu_client,
+    im_adapters,
 ) -> None:
     """Re-dispatch any inbox rows that were still pending at last shutdown.
 
-    Called once at startup after all WS connections are established.  Each
+    Called once at startup after all provider adapters are available. Each
     pending row is replayed as a background task so startup is not blocked.
     Errors are logged per-row and never crash the platform.
     """
@@ -178,6 +178,14 @@ async def _recover_pending_messages(
 
         async def _replay(r=row) -> None:
             try:
+                provider = getattr(r, "provider", None) or ""
+                if not provider and getattr(r, "source", None):
+                    provider = str(r.source).split("_", 1)[0]
+                normalized_provider = provider or "feishu"
+                adapter = im_adapters.get(normalized_provider)
+                if adapter is None:
+                    raise RuntimeError(f"No IM adapter configured for provider {normalized_provider!r}.")
+
                 if r.role == "keeper":
                     project_config = load_project_config(r.project_id, workspace=workspace)
                     async with session_factory() as _s:
@@ -196,7 +204,7 @@ async def _recover_pending_messages(
                     agent = await pool.get_or_create(config)
                     reply = await agent.run(r.text, sender=r.sender_name or "")
                     if reply:
-                        await feishu_client.send_text(r.chat_id, reply)
+                        await adapter.send_text(r.chat_id, reply)
                 elif r.role == "scout":
                     group_config = load_group_config(r.project_id, r.chat_id, workspace=workspace)
                     try:
@@ -225,7 +233,7 @@ async def _recover_pending_messages(
                     agent = await pool.get_or_create(config)
                     reply = await agent.run(r.text, sender=r.sender_name or "")
                     if reply:
-                        await feishu_client.send_text(r.chat_id, reply)
+                        await adapter.send_text(r.chat_id, reply)
                 else:
                     logger.warning("main.recovery_unknown_role", inbox_id=r.id, role=r.role)
                     return
@@ -307,6 +315,9 @@ async def _lifespan(app: FastAPI):
             bot_token=settings.telegram_bot_token,
             api_base_url=settings.telegram_api_base_url,
         )
+    im_adapters = {"feishu": feishu_client}
+    if telegram_client is not None:
+        im_adapters["telegram"] = telegram_client
     auth = AuthChecker(session_factory, dashboard_base_url=settings.dashboard_base_url)
     gateway_bot = GatewayBot(
         pool=pool,
@@ -396,7 +407,7 @@ async def _lifespan(app: FastAPI):
             session_factory=session_factory,
             pool=pool,
             workspace=workspace,
-            feishu_client=feishu_client,
+            im_adapters=im_adapters,
         )
     except Exception as exc:
         logger.warning("main.recovery_failed", error=str(exc))

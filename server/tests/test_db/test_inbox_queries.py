@@ -26,7 +26,9 @@ def _make_session() -> AsyncMock:
 
 def _inbox_kwargs(**overrides) -> dict:
     defaults = dict(
-        feishu_message_id="om_001",
+        message_source_id="om_001",
+        provider="feishu",
+        source="feishu_group",
         chat_id="oc_group",
         sender_id="ou_alice",
         sender_name="Alice",
@@ -47,6 +49,8 @@ async def test_insert_inbox_message_returns_row():
 
     assert row is not None
     assert row.feishu_message_id == "om_001"
+    assert row.message_source_id == "om_001"
+    assert row.provider == "feishu"
     assert row.role == "scout"
     assert row.project_id == "proj_1"
     session.add.assert_called_once_with(row)
@@ -62,6 +66,26 @@ async def test_insert_inbox_message_duplicate_returns_none():
 
     assert row is None
     session.rollback.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_insert_inbox_message_telegram_keeps_canonical_provider_fields():
+    session = _make_session()
+
+    row = await insert_inbox_message(
+        session,
+        **_inbox_kwargs(
+            provider="telegram",
+            source="telegram_group",
+            message_source_id="7",
+        ),
+    )
+
+    assert row is not None
+    assert row.provider == "telegram"
+    assert row.source == "telegram_group"
+    assert row.message_source_id == "7"
+    assert row.feishu_message_id is None
 
 
 @pytest.mark.asyncio

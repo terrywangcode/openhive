@@ -257,7 +257,9 @@ async def _route_private(
             async with session_factory() as _s:
                 _row = await queries.insert_inbox_message(
                     _s,
-                    feishu_message_id=msg.message_id,
+                    message_source_id=msg.message_id,
+                    provider=msg.provider,
+                    source=msg.conversation_source,
                     chat_id=msg.chat_id,
                     sender_id=msg.sender_id,
                     sender_name=sender_name,
@@ -544,7 +546,9 @@ async def _route_group(
         async with session_factory() as _s:
             _row = await queries.insert_inbox_message(
                 _s,
-                feishu_message_id=msg.message_id,
+                message_source_id=msg.message_id,
+                provider=msg.provider,
+                source=msg.conversation_source,
                 chat_id=msg.chat_id,
                 sender_id=msg.sender_id,
                 sender_name=msg.sender_name,
@@ -585,11 +589,11 @@ async def _route_group(
         await _s.commit()
         conversation_id = conversation.id
 
-    # Inject the feishu_client into send_message tool so Scout can reply proactively.
+    # Inject the active IM adapter into send_message so Scout can send follow-up messages.
     _send_msg_tool = None
     if scout.tools and "send_message" in scout.tools._tools:
         _send_msg_tool = scout.tools._tools["send_message"]
-        _send_msg_tool._feishu = feishu
+        _send_msg_tool._im_adapter = feishu
 
     async def _run_scout() -> None:
         send_flag_token = send_message_fired.set(False)

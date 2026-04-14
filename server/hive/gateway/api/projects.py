@@ -2019,8 +2019,8 @@ async def _run_scout_local_room_turn(
     previous_client = None
     if scout.tools and "send_message" in scout.tools._tools:
         send_tool = scout.tools._tools["send_message"]
-        previous_client = getattr(send_tool, "_feishu", None)
-        send_tool._feishu = buffered_messenger
+        previous_client = getattr(send_tool, "_im_adapter", None)
+        send_tool._im_adapter = buffered_messenger
 
     send_flag_token = send_message_fired.set(False)
     error_reply: str | None = None
@@ -2039,7 +2039,7 @@ async def _run_scout_local_room_turn(
     finally:
         send_message_fired.reset(send_flag_token)
         if send_tool is not None:
-            send_tool._feishu = previous_client
+            send_tool._im_adapter = previous_client
 
     await bind_trace_llm_usage_to_session(
         session,
