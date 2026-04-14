@@ -7,6 +7,11 @@ This guide follows the supported preview path:
 - dashboard from source with `npm`
 - optional Feishu setup after the core dashboard flow works
 
+This path is the current OpenHive install mode `preview_local`.
+It is intentionally different from a future packaged `docker_quickstart`.
+See [`docs/installation-modes.md`](installation-modes.md) for the install-mode
+matrix and ownership boundaries.
+
 ## Prerequisites
 
 | Tool | Version | Purpose |
@@ -16,6 +21,21 @@ This guide follows the supported preview path:
 | Docker | 20+ | PostgreSQL |
 | uv | latest | Python package manager (`pip install uv`) |
 | Feishu App | — | Optional bot messaging and channel routing |
+
+---
+
+## Install-mode note
+
+For the current preview:
+
+- OpenHive manages the documented repo-local config surfaces and the local
+  PostgreSQL compose service definition
+- you still run the backend and dashboard from source
+- external PostgreSQL modes are not part of the supported public preview path
+- contributor-only `source_dev` variations are outside this guide
+
+If you need a different ownership model, treat this guide as the preview
+baseline and not as a general installer reference.
 
 ---
 
