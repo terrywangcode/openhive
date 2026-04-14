@@ -24,6 +24,13 @@ import structlog
 from hive.agent.config import AgentConfig
 from hive.agent.config import RateLimitConfig as AgentRateLimitConfig
 from hive.agent.context import ContextManager
+from hive.agent.hooks import (
+    CompactionHookPayload,
+    HookContext,
+    HookManager,
+    PromptHookPayload,
+    ResponseHookPayload,
+)
 from hive.agent.llm import LLMClient
 from hive.agent.memory import MemorySystem
 from hive.agent.prompt_assembler import PromptAssembler
@@ -134,6 +141,7 @@ class HiveAgent:
         )
         self.prompt_assembler = PromptAssembler(self.llm)
         self.context_mgr = ContextManager(self.llm, runtime_policy=self.runtime_policy)
+        self.hooks = HookManager()
         self.tools: ToolRegistry | None = (
             ToolRegistry(
                 config.tools,
@@ -143,6 +151,8 @@ class HiveAgent:
                 pool=pool,
                 runtime_policy=self.runtime_policy,
                 runtime_event_sink=self._record_skill_runtime_event,
+                hook_manager=self.hooks,
+                hook_context_provider=self._build_hook_context,
                 skills=config.skills,
             )
             if config.tools
@@ -243,6 +253,15 @@ class HiveAgent:
             invocation_source=invocation_source,
         ):
             # Phase 1: Context Assembly
+            await self._emit_hook(
+                "before_prompt_assemble",
+                PromptHookPayload(
+                    context=self._build_hook_context(),
+                    input_preview=input_msg[:200],
+                    sender=sender,
+                    role=self.config.role,
+                ),
+            )
             prompt_result = await self.prompt_assembler.assemble(
                 role_prompt=self.config.system_prompt,
                 memory_system=self.memory,
@@ -266,6 +285,18 @@ class HiveAgent:
                     "auto_recall_sources": prompt_result.metadata.auto_recall_sources,
                     "auto_recall_query": prompt_result.metadata.auto_recall_query,
                 },
+            )
+            await self._emit_hook(
+                "after_prompt_assemble",
+                PromptHookPayload(
+                    context=self._build_hook_context(),
+                    input_preview=input_msg[:200],
+                    sender=sender,
+                    role=self.config.role,
+                    system_layer_names=tuple(prompt_result.metadata.system_layer_names),
+                    message_count=len(messages),
+                    auto_recall_fired=prompt_result.metadata.auto_recall_fired,
+                ),
             )
 
             # Phase 2: Agent Loop
@@ -476,8 +507,43 @@ class HiveAgent:
 
                 # Mid-loop context compaction (passes memory_system so pre-compaction flush fires)
                 pre_compaction_count = len(messages)
+                pre_compaction_usage = round(self.context_mgr.estimate_usage_ratio(system_prompt, messages), 3)
+                await self._emit_hook(
+                    "before_context_compaction",
+                    CompactionHookPayload(
+                        context=self._build_hook_context(),
+                        before_count=pre_compaction_count,
+                        after_count=pre_compaction_count,
+                        usage_ratio=pre_compaction_usage,
+                        split_strategy="pending",
+                        chunk_count=0,
+                        fallback_used=False,
+                        fallback_chunk_count=0,
+                        old_message_count=0,
+                        recent_message_count=pre_compaction_count,
+                        old_dialogue_count=0,
+                        old_tool_result_count=0,
+                    ),
+                )
                 messages = await self.context_mgr.compact_if_needed(system_prompt, messages, memory_system=self.memory)
                 compaction_metadata = self.context_mgr.last_compaction_metadata.to_payload()
+                await self._emit_hook(
+                    "after_context_compaction",
+                    CompactionHookPayload(
+                        context=self._build_hook_context(),
+                        before_count=pre_compaction_count,
+                        after_count=len(messages),
+                        usage_ratio=float(compaction_metadata["usage_ratio"]),
+                        split_strategy=str(compaction_metadata["split_strategy"]),
+                        chunk_count=int(compaction_metadata["chunk_count"]),
+                        fallback_used=bool(compaction_metadata["fallback_used"]),
+                        fallback_chunk_count=int(compaction_metadata["fallback_chunk_count"]),
+                        old_message_count=int(compaction_metadata["old_message_count"]),
+                        recent_message_count=int(compaction_metadata["recent_message_count"]),
+                        old_dialogue_count=int(compaction_metadata["old_dialogue_count"]),
+                        old_tool_result_count=int(compaction_metadata["old_tool_result_count"]),
+                    ),
+                )
                 await self._record_run_event(
                     "context",
                     "context_compaction",
@@ -545,6 +611,16 @@ class HiveAgent:
                     tool_calls=tool_calls,
                     duration_ms=duration_ms,
                 )
+                await self._emit_hook(
+                    "before_response_emit",
+                    ResponseHookPayload(
+                        context=self._build_hook_context(),
+                        turn=turn,
+                        text_preview=(resp.text or "")[:200],
+                        has_tool_calls=bool(resp.tool_calls),
+                        stop_reason=resp.stop_reason,
+                    ),
+                )
                 return resp.text
 
             await self._finish_run_record(
@@ -556,6 +632,27 @@ class HiveAgent:
                 error_message="no_response",
             )
             raise HiveError(f"Agent {self.config.agent_id!r} produced no response after {max_turns} turns")
+
+    def _build_hook_context(self) -> HookContext:
+        return HookContext(
+            project_id=self.scope.project_id,
+            agent_id=self.config.agent_id,
+            trace_id=get_trace_id(),
+            run_id=get_run_id(),
+        )
+
+    async def _emit_hook(self, hook_name: str, payload: object) -> None:
+        dispatch = await self.hooks.emit(hook_name, payload)
+        if dispatch.callback_count == 0 and dispatch.failure_count == 0:
+            return
+        await self._record_run_event(
+            "hook",
+            "hook_dispatch",
+            {
+                **dispatch.to_payload(),
+                "phase": hook_name,
+            },
+        )
 
     # -------------------------------------------------------------------------
     # Helpers

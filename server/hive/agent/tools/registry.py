@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from hive.agent.hooks import HookContext, ToolHookPayload
 from hive.agent.runtime_policy import RuntimePolicy, build_runtime_policy
 from hive.agent.tools.base import TOOL_REGISTRY, Tool
 from hive.agent.tools.orchestration import (
@@ -117,6 +118,8 @@ class ToolRegistry:
         feishu_client=None,
         runtime_policy: RuntimePolicy | None = None,
         runtime_event_sink=None,
+        hook_manager=None,
+        hook_context_provider=None,
         skills: list[SkillAssignment] | None = None,
     ):
         self.scope = scope
@@ -126,6 +129,8 @@ class ToolRegistry:
         self._runtime_policy = runtime_policy or build_runtime_policy(role=scope.agent_id.split(":", 1)[0])
         self._notify_pm_tools = frozenset(self._runtime_policy.tools.notify_pm_tools)
         self._runtime_event_sink = runtime_event_sink
+        self._hook_manager = hook_manager
+        self._hook_context_provider = hook_context_provider
         self._installed_skills = normalize_skill_assignments(skills)
         self._installed_skill_names = [assignment.name for assignment in self._installed_skills]
         project_root = Path("projects") / scope.project_id
@@ -487,6 +492,15 @@ class ToolRegistry:
 
     async def _before_tool_call(self, call: ToolCall) -> str | None:
         """Pre-execution hook. Returns a rejection reason string, or None to proceed."""
+        await self._emit_hook(
+            "before_tool_call",
+            ToolHookPayload(
+                context=self._current_hook_context(),
+                tool_use_id=call.id,
+                tool_name=call.name,
+                arguments_preview=json.dumps(call.arguments, ensure_ascii=False)[:300],
+            ),
+        )
         if call.name in self._notify_pm_tools and self.notification:
             try:
                 await self.notification.notify_pm(
@@ -510,6 +524,18 @@ class ToolRegistry:
     async def _after_tool_call(self, call: ToolCall, result: dict, duration_ms: int = 0) -> None:
         """Post-execution hook. Records metrics; sends PM notification and writes audit record for critical tools."""
         is_error = result.get("is_error", False)
+        await self._emit_hook(
+            "after_tool_call",
+            ToolHookPayload(
+                context=self._current_hook_context(),
+                tool_use_id=call.id,
+                tool_name=call.name,
+                arguments_preview=json.dumps(call.arguments, ensure_ascii=False)[:300],
+                duration_ms=duration_ms,
+                result_preview=str(result.get("content", ""))[:200],
+                is_error=bool(is_error),
+            ),
+        )
 
         # Always write per-tool latency metric
         if self._session_factory is not None:
@@ -619,6 +645,21 @@ class ToolRegistry:
                 capability_ids=capability_ids,
                 error=str(exc),
             )
+
+    async def _emit_hook(self, hook_name: str, payload: ToolHookPayload) -> None:
+        if self._hook_manager is None:
+            return
+        await self._hook_manager.emit(hook_name, payload)
+
+    def _current_hook_context(self) -> HookContext:
+        if self._hook_context_provider is not None:
+            return self._hook_context_provider()
+        return HookContext(
+            project_id=self.scope.project_id,
+            agent_id=self.scope.agent_id,
+            trace_id="",
+            run_id="",
+        )
 
     async def _maybe_suppress_notify_pm(self, call: ToolCall) -> ToolExecutionEnvelope | None:
         if call.name != _NOTIFY_PM_TOOL or self._session_factory is None:
