@@ -110,7 +110,7 @@ from hive.db.queries import (
     list_traces,
     map_run_ids_for_trace_ids,
 )
-from hive.errors import ConfigError
+from hive.errors import ConfigError, NotFoundError
 from hive.skills.evolution import (
     ProjectSkillDraftNotFoundError,
     ProjectSkillEvolutionService,
@@ -3023,29 +3023,25 @@ async def scan_skill_security(
     await _get_project_for_user(project_id, current_user, session)
 
     from hive.security.skill_scanner import scan_skill
+    from hive.skills.registry import SkillRegistry
 
-    skills_root = workspace / ".." / "skills"
-    if not skills_root.exists():
-        skills_root = Path("skills")
+    project_root = workspace / project_id
+    draft_dir = project_root / "skills" / "drafts" / skill_name
+    if draft_dir.exists():
+        skill_dir = draft_dir
+        metadata = SkillRegistry.parse_skill_file(draft_dir / "SKILL.md")
+    else:
+        registry = SkillRegistry.for_project(project_root)
+        try:
+            metadata = registry.get(skill_name)
+        except NotFoundError as exc:
+            raise HTTPException(status_code=404, detail=f"Skill '{skill_name}' not found") from exc
+        skill_dir = metadata.script_path.parent.parent
 
-    skill_dirs = list(skills_root.rglob(skill_name)) if skills_root.exists() else []
-    if not skill_dirs:
+    if not skill_dir.exists():
         raise HTTPException(status_code=404, detail=f"Skill '{skill_name}' not found")
 
-    skill_dir = skill_dirs[0]
-
-    # Check network_access from SKILL.md
-    network_access = False
-    skill_md = skill_dir / "SKILL.md" if skill_dir.is_dir() else skill_dir
-    if skill_md.exists():
-        try:
-            raw = skill_md.read_text(encoding="utf-8")
-            if "network_access: true" in raw or "network_access: True" in raw:
-                network_access = True
-        except Exception:
-            pass
-
-    report = scan_skill(skill_dir, network_access=network_access)
+    report = scan_skill(skill_dir, network_access=metadata.network_access)
     return ProjectSkillSecurityScanInfo(
         skill_name=report.skill_name,
         risk_level=report.risk_level.value,
