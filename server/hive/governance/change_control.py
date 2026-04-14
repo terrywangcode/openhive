@@ -1,0 +1,592 @@
+"""Governed change review and application helpers."""
+
+from __future__ import annotations
+
+import subprocess
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+import structlog
+import yaml
+
+from hive.agent.scope import AgentScope
+from hive.db.scoped import ScopedDB
+from hive.skills.evolution import ProjectSkillEvolutionService
+
+logger = structlog.get_logger("hive.governance.change_control")
+
+_CONFIG_PATH = "config.yaml"
+_DEFAULT_THRESHOLD_PATH = "business_config.classification.confidence_threshold"
+
+
+class ChangeApplicationError(Exception):
+    """Raised when a governed proposal cannot be applied safely."""
+
+
+@dataclass(frozen=True)
+class ChangeApplicationResult:
+    """Outcome of applying one governed change proposal."""
+
+    status: Literal["applied", "failed"]
+    affected_paths: tuple[str, ...]
+    commit_hash: str | None = None
+    details: dict[str, Any] | None = None
+    error_detail: str | None = None
+
+
+@dataclass(frozen=True)
+class ChangeReviewResult:
+    """Outcome of reviewing one proposal row."""
+
+    change_id: int
+    status: Literal["rejected", "applied", "failed", "noop"]
+    message: str
+    commit_hash: str | None = None
+    affected_paths: tuple[str, ...] = ()
+
+
+class ChangeApplicationEngine:
+    """Apply persisted change proposals inside one project workspace."""
+
+    def __init__(self, *, project_id: str, workspace: Path | None = None) -> None:
+        self.project_id = project_id
+        self._workspace = workspace or Path("projects")
+
+    def apply(
+        self,
+        *,
+        change_id: int,
+        change_type: str,
+        description: str,
+        proposal_metadata: dict[str, Any] | None,
+    ) -> ChangeApplicationResult:
+        metadata = proposal_metadata if isinstance(proposal_metadata, dict) else {}
+        instruction = self._resolve_instruction(change_type=change_type, metadata=metadata)
+        if change_type == "config_update":
+            return self._apply_config_update(
+                change_id=change_id,
+                description=description,
+                instruction=instruction,
+            )
+        if change_type == "prompt_update":
+            return self._apply_prompt_update(
+                change_id=change_id,
+                description=description,
+                instruction=instruction,
+            )
+        if change_type == "skill_update":
+            return self._apply_skill_update(
+                change_id=change_id,
+                description=description,
+                instruction=instruction,
+            )
+        raise ChangeApplicationError(f"Unsupported proposal change_type {change_type!r}. Manual follow-up is required.")
+
+    def _resolve_instruction(
+        self,
+        *,
+        change_type: str,
+        metadata: dict[str, Any],
+    ) -> dict[str, Any]:
+        application = metadata.get("application")
+        if isinstance(application, dict):
+            return dict(application)
+
+        trigger = metadata.get("trigger")
+        if change_type == "config_update" and trigger == "miss_reports":
+            return {
+                "type": "config_update",
+                "key_path": _DEFAULT_THRESHOLD_PATH,
+                "delta": -0.05,
+                "minimum": 0.0,
+                "maximum": 1.0,
+            }
+        if change_type == "config_update" and trigger == "false_positives":
+            return {
+                "type": "config_update",
+                "key_path": _DEFAULT_THRESHOLD_PATH,
+                "delta": 0.05,
+                "minimum": 0.0,
+                "maximum": 1.0,
+            }
+        if change_type == "prompt_update" and trigger == "high_severity":
+            count = metadata.get("count", "unknown")
+            source_feedback_ids = metadata.get("source_feedback_ids", [])
+            suffix = ""
+            if isinstance(source_feedback_ids, list) and source_feedback_ids:
+                suffix = f"\n- Source feedback ids: {', '.join(str(item) for item in source_feedback_ids)}"
+            return {
+                "type": "prompt_update",
+                "path": "HEARTBEAT.md",
+                "mode": "append",
+                "content": (
+                    "\n## Governance follow-up\n"
+                    f"- Review {count} high-severity feedback item(s) before the next heartbeat.{suffix}\n"
+                ),
+            }
+        raise ChangeApplicationError(f"Proposal metadata for {change_type!r} is missing application instructions.")
+
+    def _apply_config_update(
+        self,
+        *,
+        change_id: int,
+        description: str,
+        instruction: dict[str, Any],
+    ) -> ChangeApplicationResult:
+        key_path = instruction.get("key_path")
+        if not isinstance(key_path, str) or not key_path:
+            raise ChangeApplicationError("Config proposal is missing a valid key_path.")
+
+        config_path = self._project_dir / _CONFIG_PATH
+        if not config_path.exists():
+            raise ChangeApplicationError(f"{_CONFIG_PATH} not found for project {self.project_id}.")
+
+        config = _read_yaml(config_path)
+        old_value = _get_nested_value(config, key_path)
+        if "delta" in instruction:
+            if not isinstance(old_value, (int, float)):
+                raise ChangeApplicationError(
+                    f"Cannot apply numeric delta to config path {key_path!r}: current value is {old_value!r}."
+                )
+            new_value = float(old_value) + float(instruction["delta"])
+            minimum = instruction.get("minimum")
+            maximum = instruction.get("maximum")
+            if isinstance(minimum, (int, float)):
+                new_value = max(float(minimum), new_value)
+            if isinstance(maximum, (int, float)):
+                new_value = min(float(maximum), new_value)
+            new_value = round(new_value, 6)
+        elif "value" in instruction:
+            new_value = instruction["value"]
+        else:
+            raise ChangeApplicationError(f"Config proposal for {key_path!r} must provide either `value` or `delta`.")
+
+        _set_nested_value(config, key_path, new_value)
+        _write_yaml(config_path, config)
+        commit_hash = _git_commit_paths(
+            self._project_dir,
+            f"governance: apply change #{change_id} ({description})",
+            (config_path,),
+        )
+        return ChangeApplicationResult(
+            status="applied",
+            affected_paths=(_CONFIG_PATH,),
+            commit_hash=commit_hash,
+            details={
+                "change_type": "config_update",
+                "key_path": key_path,
+                "old_value": old_value,
+                "new_value": new_value,
+            },
+        )
+
+    def _apply_prompt_update(
+        self,
+        *,
+        change_id: int,
+        description: str,
+        instruction: dict[str, Any],
+    ) -> ChangeApplicationResult:
+        relative_path = instruction.get("path")
+        content = instruction.get("content")
+        if not isinstance(relative_path, str) or not relative_path:
+            raise ChangeApplicationError("Prompt proposal is missing a valid path.")
+        if not isinstance(content, str):
+            raise ChangeApplicationError("Prompt proposal is missing text content.")
+
+        prompt_path = self._project_dir / relative_path
+        mode = instruction.get("mode", "replace")
+        existing = prompt_path.read_text(encoding="utf-8") if prompt_path.exists() else ""
+        if mode == "append":
+            separator = "" if not existing or existing.endswith("\n") else "\n"
+            updated = f"{existing}{separator}{content}"
+        elif mode == "prepend":
+            separator = "" if not existing or content.endswith("\n") else "\n"
+            updated = f"{content}{separator}{existing}"
+        elif mode == "replace":
+            updated = content
+        else:
+            raise ChangeApplicationError(f"Unsupported prompt update mode {mode!r}.")
+
+        prompt_path.parent.mkdir(parents=True, exist_ok=True)
+        prompt_path.write_text(updated, encoding="utf-8")
+        commit_hash = _git_commit_paths(
+            self._project_dir,
+            f"governance: apply change #{change_id} ({description})",
+            (prompt_path,),
+        )
+        return ChangeApplicationResult(
+            status="applied",
+            affected_paths=(relative_path,),
+            commit_hash=commit_hash,
+            details={
+                "change_type": "prompt_update",
+                "path": relative_path,
+                "mode": mode,
+            },
+        )
+
+    def _apply_skill_update(
+        self,
+        *,
+        change_id: int,
+        description: str,
+        instruction: dict[str, Any],
+    ) -> ChangeApplicationResult:
+        action = instruction.get("action", "upgrade")
+        if action == "promote_draft":
+            skill_name = instruction.get("skill_name")
+            if not isinstance(skill_name, str) or not skill_name:
+                raise ChangeApplicationError("Skill promotion proposal is missing a skill_name.")
+            promotion = ProjectSkillEvolutionService(self._project_dir).promote_draft(skill_name)
+            promoted_path = self._project_dir / promotion.promoted_path
+            commit_hash = _git_commit_paths(
+                self._project_dir,
+                f"governance: apply change #{change_id} ({description})",
+                (promoted_path,),
+            )
+            return ChangeApplicationResult(
+                status="applied",
+                affected_paths=(promotion.promoted_path,),
+                commit_hash=commit_hash,
+                details={
+                    "change_type": "skill_update",
+                    "action": action,
+                    "skill_name": skill_name,
+                },
+            )
+
+        group_id = instruction.get("group_id")
+        skill_name = instruction.get("skill_name")
+        if not isinstance(group_id, str) or not group_id:
+            raise ChangeApplicationError("Skill proposal is missing a target group_id.")
+        if not isinstance(skill_name, str) or not skill_name:
+            raise ChangeApplicationError("Skill proposal is missing a skill_name.")
+
+        group_config_path = self._project_dir / "groups" / group_id / "config.yaml"
+        if not group_config_path.exists():
+            raise ChangeApplicationError(f"Group config not found for {group_id!r}.")
+
+        config = _read_yaml(group_config_path)
+        installed_skills = list(config.get("installed_skills", []))
+        entry_index = _find_skill_index(installed_skills, skill_name)
+        version = instruction.get("version")
+
+        if action == "install":
+            if entry_index is not None:
+                raise ChangeApplicationError(f"Skill {skill_name!r} is already installed in group {group_id!r}.")
+            skill_entry: dict[str, Any] = {"name": skill_name}
+            if isinstance(version, str) and version:
+                skill_entry["version"] = version
+            config_overrides = instruction.get("config_overrides")
+            if isinstance(config_overrides, dict) and config_overrides:
+                skill_entry["config"] = config_overrides
+            installed_skills.append(skill_entry)
+        elif action == "upgrade":
+            if entry_index is None:
+                raise ChangeApplicationError(f"Skill {skill_name!r} is not installed in group {group_id!r}.")
+            current_entry = installed_skills[entry_index]
+            if isinstance(current_entry, dict):
+                updated_entry = dict(current_entry)
+            else:
+                updated_entry = {"name": skill_name}
+            if isinstance(version, str) and version:
+                updated_entry["version"] = version
+            else:
+                raise ChangeApplicationError("Skill upgrade proposal is missing a version.")
+            config_overrides = instruction.get("config_overrides")
+            if isinstance(config_overrides, dict):
+                updated_entry["config"] = config_overrides
+            installed_skills[entry_index] = updated_entry
+        else:
+            raise ChangeApplicationError(f"Unsupported skill update action {action!r}.")
+
+        config["installed_skills"] = installed_skills
+        _write_yaml(group_config_path, config)
+        relative_path = group_config_path.relative_to(self._project_dir).as_posix()
+        commit_hash = _git_commit_paths(
+            self._project_dir,
+            f"governance: apply change #{change_id} ({description})",
+            (group_config_path,),
+        )
+        return ChangeApplicationResult(
+            status="applied",
+            affected_paths=(relative_path,),
+            commit_hash=commit_hash,
+            details={
+                "change_type": "skill_update",
+                "action": action,
+                "group_id": group_id,
+                "skill_name": skill_name,
+                "version": version,
+            },
+        )
+
+    @property
+    def _project_dir(self) -> Path:
+        return self._workspace / self.project_id
+
+
+class GovernedChangeService:
+    """Coordinate review-state transitions and real proposal application."""
+
+    def __init__(
+        self,
+        *,
+        project_id: str,
+        session_factory=None,
+        workspace: Path | None = None,
+        scope: AgentScope | None = None,
+    ) -> None:
+        self.scope = scope or AgentScope(project_id=project_id, agent_id=f"governance:{project_id}")
+        self.db = ScopedDB(self.scope, session_factory)
+        self._engine = ChangeApplicationEngine(project_id=project_id, workspace=workspace)
+
+    async def review_change(
+        self,
+        *,
+        change_id: int,
+        approved: bool,
+        approved_by: str,
+        comment: str | None = None,
+    ) -> ChangeReviewResult:
+        row = await self.db.get_by_id("agent_changes", change_id)
+        if row is None:
+            return ChangeReviewResult(
+                change_id=change_id,
+                status="noop",
+                message=f"Change #{change_id} was not found.",
+            )
+
+        existing_status = str(row.get("status") or "pending")
+        if approved:
+            if existing_status not in {"pending", "failed"}:
+                return ChangeReviewResult(
+                    change_id=change_id,
+                    status="noop",
+                    message=f"Change #{change_id} is already {existing_status}.",
+                )
+            return await self._apply_change(
+                row=row,
+                change_id=change_id,
+                approved_by=approved_by,
+                comment=comment,
+            )
+
+        if existing_status == "rejected":
+            return ChangeReviewResult(
+                change_id=change_id,
+                status="noop",
+                message=f"Change #{change_id} is already rejected.",
+            )
+
+        metadata = _merge_review_metadata(
+            row.get("proposal_metadata"),
+            approved=False,
+            approved_by=approved_by,
+            comment=comment,
+        )
+        await self.db.update_one(
+            "agent_changes",
+            change_id,
+            status="rejected",
+            approved_by=approved_by,
+            proposal_metadata=metadata,
+        )
+        return ChangeReviewResult(
+            change_id=change_id,
+            status="rejected",
+            message=f"Change #{change_id} rejected." + (f" PM comment: {comment}" if comment else ""),
+        )
+
+    async def _apply_change(
+        self,
+        *,
+        row: dict[str, Any],
+        change_id: int,
+        approved_by: str,
+        comment: str | None,
+    ) -> ChangeReviewResult:
+        metadata = _merge_review_metadata(
+            row.get("proposal_metadata"),
+            approved=True,
+            approved_by=approved_by,
+            comment=comment,
+        )
+        await self.db.update_one(
+            "agent_changes",
+            change_id,
+            status="approved",
+            approved_by=approved_by,
+            proposal_metadata=metadata,
+        )
+
+        description = str(row.get("description") or f"change #{change_id}")
+        change_type = str(row.get("change_type") or "")
+        try:
+            result = self._engine.apply(
+                change_id=change_id,
+                change_type=change_type,
+                description=description,
+                proposal_metadata=metadata,
+            )
+        except Exception as exc:
+            failed_metadata = _merge_application_metadata(
+                metadata,
+                status="failed",
+                error_detail=str(exc),
+                applied_at=None,
+                affected_paths=[],
+                commit_hash=None,
+            )
+            await self.db.update_one(
+                "agent_changes",
+                change_id,
+                status="failed",
+                approved_by=approved_by,
+                proposal_metadata=failed_metadata,
+            )
+            logger.warning(
+                "governance.change_application_failed",
+                project_id=self.scope.project_id,
+                change_id=change_id,
+                error=str(exc),
+            )
+            return ChangeReviewResult(
+                change_id=change_id,
+                status="failed",
+                message=f"Change #{change_id} approval recorded, but application failed: {exc}",
+            )
+
+        applied_metadata = _merge_application_metadata(
+            metadata,
+            status="applied",
+            error_detail=None,
+            applied_at=datetime.now(UTC).isoformat(),
+            affected_paths=list(result.affected_paths),
+            commit_hash=result.commit_hash,
+            details=result.details or {},
+        )
+        await self.db.update_one(
+            "agent_changes",
+            change_id,
+            status="applied",
+            approved_by=approved_by,
+            git_commit_hash=result.commit_hash,
+            proposal_metadata=applied_metadata,
+        )
+        message = f"Change #{change_id} approved and applied."
+        if result.commit_hash:
+            message += f" Commit: {result.commit_hash}."
+        if comment:
+            message += f" PM comment: {comment}"
+        return ChangeReviewResult(
+            change_id=change_id,
+            status="applied",
+            message=message,
+            commit_hash=result.commit_hash,
+            affected_paths=result.affected_paths,
+        )
+
+
+def _read_yaml(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    with path.open(encoding="utf-8") as handle:
+        return yaml.safe_load(handle) or {}
+
+
+def _write_yaml(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+def _get_nested_value(data: dict[str, Any], key_path: str) -> Any:
+    node: Any = data
+    for key in key_path.split("."):
+        if not isinstance(node, dict):
+            return None
+        node = node.get(key)
+    return node
+
+
+def _set_nested_value(data: dict[str, Any], key_path: str, value: Any) -> None:
+    keys = key_path.split(".")
+    node: dict[str, Any] = data
+    for key in keys[:-1]:
+        child = node.get(key)
+        if not isinstance(child, dict):
+            child = {}
+            node[key] = child
+        node = child
+    node[keys[-1]] = value
+
+
+def _find_skill_index(installed_skills: list[Any], skill_name: str) -> int | None:
+    for index, entry in enumerate(installed_skills):
+        if isinstance(entry, dict) and entry.get("name") == skill_name:
+            return index
+        if entry == skill_name:
+            return index
+    return None
+
+
+def _merge_review_metadata(
+    proposal_metadata: Any,
+    *,
+    approved: bool,
+    approved_by: str,
+    comment: str | None,
+) -> dict[str, Any]:
+    metadata = dict(proposal_metadata) if isinstance(proposal_metadata, dict) else {}
+    metadata["review"] = {
+        "decision": "approved" if approved else "rejected",
+        "approved_by": approved_by,
+        "comment": comment,
+        "reviewed_at": datetime.now(UTC).isoformat(),
+    }
+    return metadata
+
+
+def _merge_application_metadata(
+    proposal_metadata: Any,
+    **updates: Any,
+) -> dict[str, Any]:
+    metadata = dict(proposal_metadata) if isinstance(proposal_metadata, dict) else {}
+    application_value = metadata.get("application")
+    application = dict(application_value) if isinstance(application_value, dict) else {}
+    application.update(updates)
+    metadata["application"] = application
+    return metadata
+
+
+def _git_commit_paths(repo_dir: Path, message: str, paths: tuple[Path, ...]) -> str | None:
+    relative_paths = [
+        path.relative_to(repo_dir).as_posix() if path.is_absolute() else path.as_posix() for path in paths
+    ]
+    try:
+        subprocess.run(
+            ["git", "add", "--", *relative_paths],
+            cwd=repo_dir,
+            check=True,
+            capture_output=True,
+        )
+        result = subprocess.run(
+            ["git", "commit", "-m", message],
+            cwd=repo_dir,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.CalledProcessError:
+        return None
+
+    line = result.stdout.strip().splitlines()[0] if result.stdout.strip() else ""
+    if line.startswith("[") and "]" in line:
+        prefix = line.split("]", 1)[0].strip("[")
+        parts = prefix.split()
+        if len(parts) >= 2:
+            return parts[-1]
+    return None

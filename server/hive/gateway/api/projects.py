@@ -233,8 +233,24 @@ def _serialize_optional_json_map(value: object) -> dict[str, object] | None:
     return value if isinstance(value, dict) else None
 
 
+def _serialize_applied_at(value: object) -> datetime | None:
+    if not isinstance(value, dict):
+        return None
+    application = value.get("application")
+    if not isinstance(application, dict):
+        return None
+    applied_at = application.get("applied_at")
+    if not isinstance(applied_at, str) or not applied_at:
+        return None
+    try:
+        return datetime.fromisoformat(applied_at)
+    except ValueError:
+        return None
+
+
 def _serialize_change(change: AgentChange) -> ChangeRecord:
     related_run_id, related_trace_id = _extract_change_links(change.diff_content)
+    proposal_metadata = _serialize_optional_json_map(getattr(change, "proposal_metadata", None))
     return ChangeRecord(
         change_id=str(change.id),
         project_id=change.project_id,
@@ -247,12 +263,12 @@ def _serialize_change(change: AgentChange) -> ChangeRecord:
         proposal_risk_level=_serialize_proposal_risk_level(getattr(change, "proposal_risk_level", None)),
         proposal_auto_apply=_serialize_optional_bool(getattr(change, "proposal_auto_apply", None)),
         proposal_application_safe=_serialize_optional_bool(getattr(change, "proposal_application_safe", None)),
-        proposal_metadata=_serialize_optional_json_map(getattr(change, "proposal_metadata", None)),
+        proposal_metadata=proposal_metadata,
         shadow_test_result=_serialize_optional_json_map(getattr(change, "shadow_test_result", None)),
         related_run_id=related_run_id,
         related_trace_id=related_trace_id,
         created_at=change.created_at,
-        applied_at=None,
+        applied_at=_serialize_applied_at(proposal_metadata),
     )
 
 

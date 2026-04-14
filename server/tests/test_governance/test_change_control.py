@@ -1,0 +1,243 @@
+"""Tests for governed proposal review and application."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+import yaml
+
+from hive.governance.change_control import ChangeApplicationEngine, GovernedChangeService
+
+
+def _init_git_repo(project_root: Path) -> None:
+    subprocess.run(["git", "init"], cwd=project_root, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "config", "user.email", "openhive-tests@example.com"],
+        cwd=project_root,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "OpenHive Tests"],
+        cwd=project_root,
+        check=True,
+        capture_output=True,
+    )
+
+
+def _commit_all(project_root: Path, message: str) -> None:
+    subprocess.run(["git", "add", "-A"], cwd=project_root, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", message],
+        cwd=project_root,
+        check=True,
+        capture_output=True,
+    )
+
+
+def _write_project_config(project_root: Path, *, threshold: float = 0.7) -> None:
+    config = {
+        "business_config": {
+            "classification": {
+                "confidence_threshold": threshold,
+            }
+        }
+    }
+    (project_root / "config.yaml").write_text(
+        yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.asyncio
+async def test_review_change_applies_legacy_config_proposal_and_records_commit(tmp_path: Path) -> None:
+    project_root = tmp_path / "proj1"
+    project_root.mkdir(parents=True)
+    _write_project_config(project_root, threshold=0.7)
+    _init_git_repo(project_root)
+    _commit_all(project_root, "init")
+
+    service = GovernedChangeService(project_id="proj1", workspace=tmp_path)
+    service.db.get_by_id = AsyncMock(
+        return_value={
+            "id": 7,
+            "status": "pending",
+            "change_type": "config_update",
+            "description": "Lower classifier threshold after repeated miss reports.",
+            "proposal_metadata": {
+                "trigger": "miss_reports",
+                "source_feedback_ids": [11, 12, 13],
+            },
+        }
+    )
+    service.db.update_one = AsyncMock(return_value=None)
+
+    result = await service.review_change(
+        change_id=7,
+        approved=True,
+        approved_by="keeper:proj1",
+        comment="LGTM",
+    )
+
+    updated = yaml.safe_load((project_root / "config.yaml").read_text(encoding="utf-8"))
+    assert updated["business_config"]["classification"]["confidence_threshold"] == 0.65
+    assert result.status == "applied"
+    assert result.commit_hash is not None
+    assert result.affected_paths == ("config.yaml",)
+
+    assert service.db.update_one.await_count == 2
+    approved_call = service.db.update_one.await_args_list[0]
+    applied_call = service.db.update_one.await_args_list[1]
+    assert approved_call.kwargs["status"] == "approved"
+    assert applied_call.kwargs["status"] == "applied"
+    assert applied_call.kwargs["git_commit_hash"] == result.commit_hash
+    assert applied_call.kwargs["proposal_metadata"]["review"]["decision"] == "approved"
+    assert applied_call.kwargs["proposal_metadata"]["application"]["status"] == "applied"
+    assert applied_call.kwargs["proposal_metadata"]["application"]["details"]["new_value"] == 0.65
+
+
+@pytest.mark.asyncio
+async def test_review_change_rejects_without_side_effects(tmp_path: Path) -> None:
+    project_root = tmp_path / "proj1"
+    project_root.mkdir(parents=True)
+    _write_project_config(project_root, threshold=0.7)
+
+    service = GovernedChangeService(project_id="proj1", workspace=tmp_path)
+    service.db.get_by_id = AsyncMock(
+        return_value={
+            "id": 8,
+            "status": "pending",
+            "change_type": "config_update",
+            "description": "Raise classifier threshold after false positives.",
+            "proposal_metadata": {"trigger": "false_positives"},
+        }
+    )
+    service.db.update_one = AsyncMock(return_value=None)
+
+    result = await service.review_change(
+        change_id=8,
+        approved=False,
+        approved_by="keeper:proj1",
+        comment="Not this week",
+    )
+
+    updated = yaml.safe_load((project_root / "config.yaml").read_text(encoding="utf-8"))
+    assert updated["business_config"]["classification"]["confidence_threshold"] == 0.7
+    assert result.status == "rejected"
+    service.db.update_one.assert_awaited_once()
+    assert service.db.update_one.await_args.kwargs["status"] == "rejected"
+
+
+def test_change_application_engine_updates_prompt_file_from_structured_metadata(tmp_path: Path) -> None:
+    project_root = tmp_path / "proj1"
+    project_root.mkdir(parents=True)
+    heartbeat = project_root / "HEARTBEAT.md"
+    heartbeat.write_text("# Existing checklist\n", encoding="utf-8")
+    _init_git_repo(project_root)
+    _commit_all(project_root, "init")
+
+    engine = ChangeApplicationEngine(project_id="proj1", workspace=tmp_path)
+    result = engine.apply(
+        change_id=9,
+        change_type="prompt_update",
+        description="Add a governance reminder to the heartbeat prompt.",
+        proposal_metadata={
+            "application": {
+                "type": "prompt_update",
+                "path": "HEARTBEAT.md",
+                "mode": "append",
+                "content": "- Review the last high-severity feedback batch.\n",
+            }
+        },
+    )
+
+    content = heartbeat.read_text(encoding="utf-8")
+    assert "Review the last high-severity feedback batch." in content
+    assert result.status == "applied"
+    assert result.commit_hash is not None
+    assert result.affected_paths == ("HEARTBEAT.md",)
+
+
+def test_change_application_engine_upgrades_group_skill_version(tmp_path: Path) -> None:
+    project_root = tmp_path / "proj1"
+    group_dir = project_root / "groups" / "group-a"
+    group_dir.mkdir(parents=True)
+    (group_dir / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "installed_skills": [
+                    {"name": "intent-classifier", "version": "1.0.0"},
+                ]
+            },
+            allow_unicode=True,
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    _init_git_repo(project_root)
+    _commit_all(project_root, "init")
+
+    engine = ChangeApplicationEngine(project_id="proj1", workspace=tmp_path)
+    result = engine.apply(
+        change_id=10,
+        change_type="skill_update",
+        description="Upgrade the intent classifier skill after review.",
+        proposal_metadata={
+            "application": {
+                "type": "skill_update",
+                "action": "upgrade",
+                "group_id": "group-a",
+                "skill_name": "intent-classifier",
+                "version": "1.1.0",
+            }
+        },
+    )
+
+    config = yaml.safe_load((group_dir / "config.yaml").read_text(encoding="utf-8"))
+    assert config["installed_skills"][0]["version"] == "1.1.0"
+    assert result.status == "applied"
+    assert result.commit_hash is not None
+    assert result.affected_paths == ("groups/group-a/config.yaml",)
+
+
+@pytest.mark.asyncio
+async def test_review_change_marks_failed_when_application_errors(tmp_path: Path) -> None:
+    project_root = tmp_path / "proj1"
+    project_root.mkdir(parents=True)
+    _init_git_repo(project_root)
+
+    service = GovernedChangeService(project_id="proj1", workspace=tmp_path)
+    service.db.get_by_id = AsyncMock(
+        return_value={
+            "id": 11,
+            "status": "pending",
+            "change_type": "skill_update",
+            "description": "Upgrade a missing skill.",
+            "proposal_metadata": {
+                "application": {
+                    "type": "skill_update",
+                    "action": "upgrade",
+                    "group_id": "missing-group",
+                    "skill_name": "intent-classifier",
+                    "version": "1.1.0",
+                }
+            },
+        }
+    )
+    service.db.update_one = AsyncMock(return_value=None)
+
+    result = await service.review_change(
+        change_id=11,
+        approved=True,
+        approved_by="keeper:proj1",
+    )
+
+    assert result.status == "failed"
+    assert "failed" in result.message.lower()
+    assert service.db.update_one.await_count == 2
+    assert service.db.update_one.await_args_list[0].kwargs["status"] == "approved"
+    assert service.db.update_one.await_args_list[1].kwargs["status"] == "failed"
+    assert service.db.update_one.await_args_list[1].kwargs["proposal_metadata"]["application"]["error_detail"]

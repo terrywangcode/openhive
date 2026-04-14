@@ -1,7 +1,7 @@
 """Tests for Feishu interactive card builders, card handlers, and callback route."""
 
 from datetime import datetime
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -16,6 +16,7 @@ from hive.gateway.feishu_cards import (
 # ---------------------------------------------------------------------------
 # build_alert_card
 # ---------------------------------------------------------------------------
+
 
 def test_alert_card_structure():
     card = build_alert_card(
@@ -79,6 +80,7 @@ def test_alert_card_truncates_keywords_to_5():
 # build_daily_report_card
 # ---------------------------------------------------------------------------
 
+
 def test_daily_report_card_structure():
     card = build_daily_report_card(
         project_id="proj1",
@@ -131,6 +133,7 @@ def test_daily_report_card_view_project_action():
 # build_approval_card
 # ---------------------------------------------------------------------------
 
+
 def test_approval_card_structure():
     card = build_approval_card(
         project_id="proj1",
@@ -172,7 +175,7 @@ def test_approval_card_no_diff_skips_diff_element():
         change_id="1",
         change_type="manual",
         description="desc",
-        diff_summary="",   # empty — no diff div
+        diff_summary="",  # empty — no diff div
     )
     # Without diff: div + hr + action = 3 elements
     assert len(card["elements"]) == 3
@@ -186,9 +189,12 @@ def test_approval_card_change_type_labels():
         ("manual", "手动变更"),
     ]:
         card = build_approval_card(
-            project_id="p", project_name="P",
-            change_id="1", change_type=change_type,
-            description="d", diff_summary="",
+            project_id="p",
+            project_name="P",
+            change_id="1",
+            change_type=change_type,
+            description="d",
+            diff_summary="",
         )
         content = card["elements"][0]["text"]["content"]
         assert expected_label in content, f"Expected '{expected_label}' for {change_type}"
@@ -197,6 +203,7 @@ def test_approval_card_change_type_labels():
 # ---------------------------------------------------------------------------
 # card_handlers — handle_mark_feedback
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_handle_mark_feedback_marks_rows_processed():
@@ -252,73 +259,63 @@ async def test_handle_mark_feedback_empty_list_commits_nothing():
 # card_handlers — handle_change_approval
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_handle_change_approval_approve():
-    """Approved change → status='approved', approved_by set."""
+    """Approved change delegates to the governed review service."""
     from hive.gateway.card_handlers import handle_change_approval
 
-    session = AsyncMock()
-    session.execute = AsyncMock()
-    session.commit = AsyncMock()
+    with patch("hive.gateway.card_handlers.GovernedChangeService") as service_cls:
+        service = service_cls.return_value
+        service.review_change = AsyncMock()
 
-    from contextlib import asynccontextmanager
+        await handle_change_approval(
+            project_id="proj1",
+            change_id="42",
+            approved=True,
+            operator_id="ou_pm1",
+            pool=MagicMock(),
+            session_factory=MagicMock(),
+            workspace=None,
+        )
 
-    @asynccontextmanager
-    async def session_factory():
-        yield session
-
-    await handle_change_approval(
-        project_id="proj1",
-        change_id="42",
+    service.review_change.assert_awaited_once_with(
+        change_id=42,
         approved=True,
-        operator_id="ou_pm1",
-        pool=MagicMock(),
-        session_factory=session_factory,
-        workspace=None,
+        approved_by="ou_pm1",
     )
-
-    session.execute.assert_called_once()
-    session.commit.assert_called_once()
-    # Verify the UPDATE used status='approved'
-    call_args = session.execute.call_args[0][0]
-    compiled = str(call_args.compile(compile_kwargs={"literal_binds": True}))
-    assert "approved" in compiled
 
 
 @pytest.mark.asyncio
 async def test_handle_change_approval_reject():
-    """Rejected change → status='rejected'."""
+    """Rejected change delegates to the governed review service."""
     from hive.gateway.card_handlers import handle_change_approval
 
-    session = AsyncMock()
-    session.execute = AsyncMock()
-    session.commit = AsyncMock()
+    with patch("hive.gateway.card_handlers.GovernedChangeService") as service_cls:
+        service = service_cls.return_value
+        service.review_change = AsyncMock()
 
-    from contextlib import asynccontextmanager
+        await handle_change_approval(
+            project_id="proj1",
+            change_id="7",
+            approved=False,
+            operator_id="ou_pm1",
+            pool=MagicMock(),
+            session_factory=MagicMock(),
+            workspace=None,
+        )
 
-    @asynccontextmanager
-    async def session_factory():
-        yield session
-
-    await handle_change_approval(
-        project_id="proj1",
-        change_id="7",
+    service.review_change.assert_awaited_once_with(
+        change_id=7,
         approved=False,
-        operator_id="ou_pm1",
-        pool=MagicMock(),
-        session_factory=session_factory,
-        workspace=None,
+        approved_by="ou_pm1",
     )
-
-    session.execute.assert_called_once()
-    call_args = session.execute.call_args[0][0]
-    compiled = str(call_args.compile(compile_kwargs={"literal_binds": True}))
-    assert "rejected" in compiled
 
 
 # ---------------------------------------------------------------------------
 # feishu.py — send_card_message
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_send_card_message_posts_interactive_type():
@@ -364,6 +361,7 @@ async def test_send_card_message_posts_interactive_type():
 # projects.py changes endpoint — new filters
 # ---------------------------------------------------------------------------
 
+
 def _make_project_for_changes():
     p = MagicMock()
     p.id = "proj1"
@@ -391,6 +389,7 @@ def _make_change_obj(change_type="config_update", triggered_by="keeper"):
 def _async_gen_changes(session):
     async def dep():
         yield session
+
     return dep
 
 
@@ -490,6 +489,7 @@ def test_changes_endpoint_combined_filters():
 # Card callback route
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture()
 def card_app():
     """Minimal FastAPI app that wires only the card callback route from main.py."""
@@ -517,6 +517,7 @@ def card_app():
             payload = await request.json()
         except Exception as exc:
             from fastapi import HTTPException
+
             raise HTTPException(status_code=400, detail="Invalid JSON") from exc
 
         action_value = payload.get("action", {}).get("value", {})
@@ -628,17 +629,9 @@ def test_create_app_registers_card_callback_route():
         session_factory=MagicMock(),
     )
 
-    route_paths = {
-        (r.path, frozenset(r.methods or []))
-        for r in app.routes
-        if hasattr(r, "methods")
-    }
-    assert any(
-        path == "/webhook/feishu/card" and "POST" in methods
-        for (path, methods) in route_paths
-    ), (
-        "POST /webhook/feishu/card not found in app routes. "
-        "Add it to create_app() in hive/gateway/app.py."
+    route_paths = {(r.path, frozenset(r.methods or [])) for r in app.routes if hasattr(r, "methods")}
+    assert any(path == "/webhook/feishu/card" and "POST" in methods for (path, methods) in route_paths), (
+        "POST /webhook/feishu/card not found in app routes. Add it to create_app() in hive/gateway/app.py."
     )
 
 

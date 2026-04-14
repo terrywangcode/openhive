@@ -431,6 +431,10 @@ async def test_get_project_changes_serializes_structured_proposal_fields():
     change.proposal_metadata = {
         "trigger": "miss_reports",
         "source_feedback_ids": [11, 12, 13],
+        "application": {
+            "status": "applied",
+            "applied_at": "2026-04-13T10:00:00+00:00",
+        },
     }
     change.shadow_test_result = {"passed": True, "report": "ok", "confidence": 0.9}
 
@@ -456,6 +460,7 @@ async def test_get_project_changes_serializes_structured_proposal_fields():
     assert data[0]["proposal_application_safe"] is True
     assert data[0]["proposal_metadata"]["trigger"] == "miss_reports"
     assert data[0]["shadow_test_result"]["passed"] is True
+    assert data[0]["applied_at"] == "2026-04-13T10:00:00Z"
 
 
 # ---------------------------------------------------------------------------

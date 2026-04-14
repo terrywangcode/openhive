@@ -615,7 +615,8 @@ Turn 4: text → "本周总结：处理 8 条反馈，完成 2 个 dev task，1 
   + tool_call → notify_pm("进化建议：升级 issue-triager 技能，增加 skill-system 关键词权重")
 
 Turn 5: tool_call → approve_change(change_id=latest, approved=True, comment="agree")
-  Result: agent_changes status → "applied"
+  Result: agent_changes review metadata records approval, status → "applied",
+          config.yaml threshold changed, git_commit_hash recorded
 
 --- Skill upgrade sub-flow ---
 
@@ -635,7 +636,7 @@ Turn 8: (Keeper promotes and upgrades)
 
 **Assertions**:
 - `propose_feedback_changes` persisted at least 1 pending proposal row
-- `approve_change` changed status to `"applied"`
+- `approve_change` recorded review approval and applied the real config side effect
 - Skill version lifecycle: draft → evaluate → promote → upgrade
 - `skills/promoted/issue-triager/SKILL.md` version field is `"1.1.0"`
 - `groups/oc_github_001/config.yaml` skill version updated to `"1.1.0"`

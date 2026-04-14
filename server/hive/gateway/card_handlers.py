@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import structlog
 
+from hive.governance.change_control import GovernedChangeService
+
 logger = structlog.get_logger("hive.gateway.card_handlers")
 
 
@@ -24,11 +26,7 @@ async def handle_mark_feedback(
 
     async with session_factory() as session:
         for fid in feedback_ids:
-            await session.execute(
-                update(FeedbackQueue)
-                .where(FeedbackQueue.id == int(fid))
-                .values(processed=True)
-            )
+            await session.execute(update(FeedbackQueue).where(FeedbackQueue.id == int(fid)).values(processed=True))
         await session.commit()
 
     logger.info(
@@ -48,23 +46,21 @@ async def handle_change_approval(
     workspace,
 ) -> None:
     """Persist PM approval/rejection of a proposed change."""
-    from sqlalchemy import update
-
-    from hive.db.models import AgentChange
-
-    new_status = "approved" if approved else "rejected"
-
-    async with session_factory() as session:
-        await session.execute(
-            update(AgentChange)
-            .where(AgentChange.id == int(change_id))
-            .values(status=new_status, approved_by=operator_id)
-        )
-        await session.commit()
+    service = GovernedChangeService(
+        project_id=project_id,
+        session_factory=session_factory,
+        workspace=workspace,
+    )
+    result = await service.review_change(
+        change_id=int(change_id),
+        approved=approved,
+        approved_by=operator_id,
+    )
 
     logger.info(
         "card.change_decision",
         change_id=change_id,
         approved=approved,
         operator_id=operator_id,
+        status=result.status,
     )

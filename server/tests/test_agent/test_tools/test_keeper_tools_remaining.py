@@ -12,6 +12,7 @@ from hive.agent.tools.keeper_tools import (
     DeployForagerTool,
     GetForagerStatusTool,
 )
+from hive.governance.change_control import ChangeReviewResult
 
 
 def _scope(project_id: str = "test_proj") -> AgentScope:
@@ -143,12 +144,25 @@ async def test_deploy_forager_updates_scouts_registry(tmp_path):
 async def test_approve_change_updates_status_to_applied():
     scope = _scope()
     tool = ApproveChangeTool(scope=scope)
-    tool.db.update_one = AsyncMock(return_value=None)
+    tool._review_service.review_change = AsyncMock(
+        return_value=ChangeReviewResult(
+            change_id=42,
+            status="applied",
+            message="Change #42 approved and applied.",
+            commit_hash="abc1234",
+            affected_paths=("config.yaml",),
+        )
+    )
 
     result = await tool.execute(change_id=42, approved=True, comment="LGTM")
 
-    tool.db.update_one.assert_called_once_with("agent_changes", 42, status="applied", approved_by=scope.agent_id)
-    assert "approved" in result or "applied" in result
+    tool._review_service.review_change.assert_awaited_once_with(
+        change_id=42,
+        approved=True,
+        approved_by=scope.agent_id,
+        comment="LGTM",
+    )
+    assert "applied" in result
     assert "42" in result
 
 
@@ -156,11 +170,22 @@ async def test_approve_change_updates_status_to_applied():
 async def test_approve_change_updates_status_to_rejected():
     scope = _scope()
     tool = ApproveChangeTool(scope=scope)
-    tool.db.update_one = AsyncMock(return_value=None)
+    tool._review_service.review_change = AsyncMock(
+        return_value=ChangeReviewResult(
+            change_id=7,
+            status="rejected",
+            message="Change #7 rejected.",
+        )
+    )
 
     result = await tool.execute(change_id=7, approved=False)
 
-    tool.db.update_one.assert_called_once_with("agent_changes", 7, status="rejected", approved_by=scope.agent_id)
+    tool._review_service.review_change.assert_awaited_once_with(
+        change_id=7,
+        approved=False,
+        approved_by=scope.agent_id,
+        comment=None,
+    )
     assert "rejected" in result
     assert "7" in result
 
@@ -169,7 +194,7 @@ async def test_approve_change_updates_status_to_rejected():
 async def test_approve_change_handles_db_error():
     scope = _scope()
     tool = ApproveChangeTool(scope=scope)
-    tool.db.update_one = AsyncMock(side_effect=RuntimeError("DB unavailable"))
+    tool._review_service.review_change = AsyncMock(side_effect=RuntimeError("DB unavailable"))
 
     result = await tool.execute(change_id=99, approved=True)
     assert "Failed" in result or "99" in result
@@ -179,7 +204,13 @@ async def test_approve_change_handles_db_error():
 async def test_approve_change_includes_comment():
     scope = _scope()
     tool = ApproveChangeTool(scope=scope)
-    tool.db.update_one = AsyncMock(return_value=None)
+    tool._review_service.review_change = AsyncMock(
+        return_value=ChangeReviewResult(
+            change_id=1,
+            status="applied",
+            message="Change #1 approved and applied. PM comment: Approved after review",
+        )
+    )
 
     result = await tool.execute(change_id=1, approved=True, comment="Approved after review")
     assert "Approved after review" in result

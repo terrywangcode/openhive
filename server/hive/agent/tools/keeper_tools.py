@@ -24,6 +24,7 @@ import yaml
 
 from hive.agent.tools.base import Tool, register_tool
 from hive.db.scoped import ScopedDB
+from hive.governance.change_control import GovernedChangeService
 from hive.plugins.base import ChangeProposal
 from hive.plugins.evolution.sentiment import SentimentEvolutionPlugin
 from hive.security.command_executor import (
@@ -1041,13 +1042,20 @@ class ApproveChangeTool(Tool):
 
     name = "approve_change"
     description = (
-        "Approve or reject a pending change proposal. The PM reviews the proposal and decides whether to apply it."
+        "Approve or reject a pending change proposal. Approval applies the governed side effect "
+        "and records whether it succeeded or failed."
     )
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
         self.scope = scope
-        self.db = ScopedDB(scope, session_factory)
-        self._workspace = workspace or Path("projects")
+        self._review_service = GovernedChangeService(
+            project_id=scope.project_id,
+            session_factory=session_factory,
+            workspace=workspace,
+            scope=scope,
+        )
+        # Preserve direct access for tests that assert session_factory wiring on ScopedDB.
+        self.db = self._review_service.db
 
     def parameters_schema(self) -> dict:
         return {
@@ -1076,25 +1084,22 @@ class ApproveChangeTool(Tool):
         comment: str = "",
         **_: Any,
     ) -> str:
-        new_status = "applied" if approved else "rejected"
         try:
-            await self.db.update_one(
-                "agent_changes",
-                change_id,
-                status=new_status,
+            result = await self._review_service.review_change(
+                change_id=change_id,
+                approved=approved,
                 approved_by=self.scope.agent_id,
+                comment=comment or None,
             )
         except Exception as exc:
             return f"Failed to update change {change_id}: {exc}"
-
-        action = "approved and applied" if approved else "rejected"
         logger.info(
             "keeper_tool.approve_change",
             project_id=self.scope.project_id,
             change_id=change_id,
             approved=approved,
         )
-        return f"Change #{change_id} {action}." + (f" PM comment: {comment}" if comment else "")
+        return result.message
 
 
 # ---------------------------------------------------------------------------

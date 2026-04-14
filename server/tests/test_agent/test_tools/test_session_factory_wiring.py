@@ -21,6 +21,7 @@ from hive.agent.tools.keeper_tools import (
     QueryDataTool,
 )
 from hive.agent.tools.registry import ToolRegistry
+from hive.governance.change_control import ChangeReviewResult
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -208,11 +209,19 @@ async def test_approve_change_with_wired_factory():
     factory = _fake_session_factory()
 
     tool = ApproveChangeTool(scope=scope, session_factory=factory)
-    tool.db.update_one = AsyncMock(return_value=None)
+    tool._review_service.review_change = AsyncMock(
+        return_value=ChangeReviewResult(
+            change_id=42,
+            status="applied",
+            message="Change #42 approved and applied.",
+            commit_hash="abc1234",
+            affected_paths=("config.yaml",),
+        )
+    )
 
     result = await tool.execute(change_id=42, approved=True, comment="LGTM")
 
-    tool.db.update_one.assert_awaited_once()
+    tool._review_service.review_change.assert_awaited_once()
     assert "42" in result
     assert "approved" in result.lower() or "applied" in result.lower()
 
