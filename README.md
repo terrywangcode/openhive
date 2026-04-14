@@ -133,7 +133,8 @@ Hive (platform gateway)
 - **Supported path** — `preview_local`: local Docker PostgreSQL plus source-run backend and dashboard
 - **Core operator workflow** — log in to the Dashboard, create a project, inspect sessions/runs/traces, manage channels and Scouts
 - **Optional integration** — Feishu bot messaging and channel wiring when app credentials are provided
-- **Explicitly deferred** — sandbox control plane, provider-neutral runtime backends, multi-IM expansion, and v2 container orchestration work
+- **Experimental runtime surface** — the governed workspace-task sandbox exists in backend and K8s baseline form, but it is not yet a fully supported `preview_local` operator workflow
+- **Explicitly deferred** — hardened sandbox productization, provider-neutral sandbox backends, multi-IM expansion, and v2 container orchestration work
 
 See **[`docs/preview-release-checklist.md`](docs/preview-release-checklist.md)** for the release gate and the intentionally deferred backlog.
 See **[`docs/installation-modes.md`](docs/installation-modes.md)** for why the current preview path is not the same as a future packaged `docker_quickstart`.

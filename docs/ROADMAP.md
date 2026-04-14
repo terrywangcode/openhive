@@ -12,6 +12,7 @@ multi-channel model are all complete and proven in real usage.
 Related docs:
 
 - `docs/VERSIONING.md` for release semantics
+- `docs/current-status.md` for the current execution focus and gap snapshot
 - `docs/EXTENSIONS.md` for the extension model
 - `docs/MARKETPLACE.md` for the local/community marketplace split
 - `docs/MARKETPLACE-API.md` for the marketplace contract shape
@@ -20,6 +21,19 @@ Related docs:
 - `docs/ISSUE-DRAFTS.md` for copy-ready issue drafts
 - `docs/DOC-ALIGNMENT.md` for how to read older early-prototype documents
 - `docs/ARCHITECTURE.md` for the current architecture invariants
+
+## Status Snapshot
+
+This roadmap remains the directional planning document.
+
+For the latest execution status as of April 14, 2026:
+
+- the compressed preview sprint issue set `#177` through `#214` is complete
+- the current active issue stream has moved to Kubernetes productization,
+  deployment hardening, provider management, and runtime governance
+- the current gap-driven follow-up items are tracked in
+  `docs/current-status.md` and
+  `docs/issue-drafts/skill-governance-and-validation-gaps.md`
 
 ## Roadmap Principles
 

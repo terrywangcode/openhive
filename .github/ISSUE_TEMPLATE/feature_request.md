@@ -51,6 +51,26 @@ What other options were considered, and why are they less suitable?
 - success criteria
 - validation ideas or tests
 
+## Kubernetes scope check
+
+Complete this section only for `area:k8s` proposals.
+
+- Which focus outcome does this improve?
+  - [ ] official template usability
+  - [ ] internal dogfooding quality
+  - [ ] trust and governance foundations
+  - [ ] first-run deployment credibility
+  - [ ] design-partner adoption
+- Which real workflow or operator scenario is blocked until this lands?
+- Does this strengthen control-plane credibility, or only infrastructure surface area?
+- Does this keep the local preview path intact?
+- Is this on the real runtime path, or is it packaging/polish that can wait?
+- What architectural boundary must remain unchanged?
+  - [ ] `HiveAgent` remains the single runtime model
+  - [ ] upper layers still depend on `AgentPool`
+  - [ ] gateway remains control-plane oriented
+  - [ ] core runtime stays business-agnostic
+
 ## Notes
 
 Link related docs, issues, or screenshots here.

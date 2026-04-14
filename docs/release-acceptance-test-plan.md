@@ -8,6 +8,9 @@ Supplements the existing checklists:
 
 - `docs/e2e-test-checklist.md` — manual Feishu/Dashboard smoke test
 - `docs/preview-release-checklist.md` — 0.9.0-preview scope & gates
+- `docs/current-status.md` — current execution focus and hardening gaps
+- `docs/issue-drafts/skill-governance-and-validation-gaps.md` — issue-ready
+  follow-up work for the skill/runtime governance gaps
 
 ---
 
@@ -134,6 +137,10 @@ records feedback for Keeper.
 **Error variant**: Skill subprocess times out → `skill_subprocess_timed_out`
 event emitted, agent continues with error message.
 
+**Governance variant**: `run_skill` is attempted for a skill that is discoverable
+in the registry but missing from the Scout's installed assignment set → the call
+is rejected and no skill subprocess is started.
+
 ---
 
 ### Scenario 3 — Feedback-Driven Evolution Loop
@@ -173,7 +180,7 @@ process is needed.
 ### Scenario 5 — Skill Draft → Evaluate → Promote
 
 **Story**: Keeper writes a new skill, it passes security review, gets promoted
-to production, installed on a Scout.
+to production, installed on a Scout, and then executed successfully.
 
 Draft creation and evaluation are safe Keeper automations. Promotion and
 install/upgrade remain privileged Keeper mutations and must stay auditable in
@@ -185,11 +192,16 @@ run data and `agent_changes`.
 | 2 | `evaluate_draft("data-cleaner")` | `SecurityScanner` runs, `.evaluation.json` written |
 | 3 | Evaluation passes (risk=LOW) | `promotion_ready=True` |
 | 4 | `promote_draft("data-cleaner")` | `promoted/data-cleaner/` created, fingerprint verified |
-| 5 | `install_skill(group_id, "data-cleaner", source="project-local")` | Scout config stores pinned `{name, version, source}` assignment |
-| 6 | Scout calls `run_skill("data-cleaner", ...)` | New skill executes successfully |
+| 5 | `security-scan("data-cleaner")` | API resolves the promoted project-local skill and reports the expected risk level |
+| 6 | `install_skill(group_id, "data-cleaner", source="project-local")` | Scout config stores pinned `{name, version, source}` assignment |
+| 7 | Scout calls `run_skill("data-cleaner", ...)` | New skill executes successfully using the pinned assignment |
 
 **Error variant**: Tamper `scripts/run.py` after evaluation → `promote_draft`
 raises `ProjectSkillPromotionConflictError` (fingerprint mismatch).
+
+**Governance variant**: Call `run_skill("data-cleaner", ...)` before
+installation → execution is rejected because the skill is not yet installed for
+that Scout.
 
 ---
 
@@ -234,7 +246,23 @@ Quick summary of the 20 steps:
 
 ---
 
-## 5. Scope Isolation Tests
+## 5. Gap-Driven Regression Matrix
+
+These cases specifically target the governance and validation gaps found during
+the April 14, 2026 repository review.
+
+| Level | Target gap | Suggested test surface | Pass criteria |
+|-------|------------|------------------------|---------------|
+| Smoke | Project-local skill lifecycle | Manual API or dashboard flow | Draft, evaluate, scan, promote, install, and execute all succeed in sequence |
+| Integration | Installed-skill enforcement | `server/tests/test_agent/test_tools/test_scout_tools.py` | Uninstalled skills are rejected before subprocess launch |
+| Integration | Project-local security-scan routing | `server/tests/test_gateway/test_api_project_skills.py` | Draft and promoted skills resolve from the correct project tree |
+| Integration | Validation entry point | `python3 scripts/validate.py quick` | Canonical quick validation passes without local exceptions |
+| E2E | Full privileged lifecycle | `server/tests/test_acceptance/test_scenario_skill_lifecycle.py` | Draft -> evaluate -> promote -> install -> execute is green end to end |
+| E2E | Registry bypass prevention | `server/tests/test_acceptance/test_scenario_scout_skill.py` | Registry-discoverable but uninstalled skills are denied |
+
+---
+
+## 6. Scope Isolation Tests
 
 These run independently of the 6 scenarios and verify the most critical
 security invariant: **agents cannot access data outside their scope**.
@@ -249,7 +277,7 @@ security invariant: **agents cannot access data outside their scope**.
 
 ---
 
-## 6. Assertion Patterns
+## 7. Assertion Patterns
 
 Every scenario must verify across **three sources of truth**:
 

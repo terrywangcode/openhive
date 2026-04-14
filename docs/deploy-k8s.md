@@ -13,8 +13,10 @@ The baseline adds:
 - an init-container bootstrap flow that copies default agent config files into a PVC without overwriting local edits
 
 It does not yet implement `ContainerAgentPool`. The Agent and Sandbox images
-currently expose only `/healthz` so the manifests are deployable and probeable
-while container orchestration work lands.
+are intended to make the runtime surfaces deployable and probeable while
+container orchestration work lands. The sandbox deployment also carries the
+experimental dev-task API used by the governed workspace-task lane, but that
+lane is not yet a fully supported `preview_local` operator workflow.
 
 For the role-by-role runtime contract behind these manifests, see
 [`docs/container-runtime-contracts.md`](container-runtime-contracts.md).

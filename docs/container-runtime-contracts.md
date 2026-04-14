@@ -22,6 +22,14 @@ OpenHive currently has two containerization layers:
 This document describes the contract that operators should rely on now, while
 also identifying which responsibilities remain future work.
 
+For clarity:
+
+- the sandbox runtime surface exists in the codebase and Kubernetes baseline
+- the supported `preview_local` onboarding path is still backend + dashboard
+  from source
+- sandbox-backed dev-task workflows should currently be described as
+  experimental operator functionality rather than a preview-default path
+
 ## Common Contract Rules
 
 All OpenHive runtime containers share these rules:

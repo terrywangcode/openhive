@@ -116,7 +116,7 @@ def _resolve_installable_skill(
 
 def _sandbox_base_url() -> str:
     """Return the internal sandbox API base URL."""
-    return os.getenv("HIVE_SANDBOX_URL", "http://127.0.0.1:18081").rstrip("/")
+    return os.getenv("HIVE_SANDBOX_URL", "http://127.0.0.1:8091").rstrip("/")
 
 
 def _format_dev_task_summary(task: dict[str, Any]) -> str:

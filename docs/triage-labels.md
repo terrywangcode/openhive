@@ -13,6 +13,8 @@ Use this guide together with:
 
 - [`docs/maintainer-workflow.md`](maintainer-workflow.md)
 - [`docs/ISSUE-DRAFTS.md`](ISSUE-DRAFTS.md)
+- [`docs/kubernetes-scope-guardrail.md`](kubernetes-scope-guardrail.md) for
+  `area:k8s` triage and review rules
 - [`.github/ISSUE_TEMPLATE/bug_report.md`](../.github/ISSUE_TEMPLATE/bug_report.md)
 - [`.github/ISSUE_TEMPLATE/feature_request.md`](../.github/ISSUE_TEMPLATE/feature_request.md)
 
@@ -53,6 +55,8 @@ Area labels describe the subsystem or product surface involved.
   guides
 - `area:tooling` - CI, repo automation, linting, code generation, and dev
   workflow tooling
+- `area:k8s` - Kubernetes deployment, runtime backends, install packaging, and
+  operator-facing cluster readiness
 
 ## Type labels
 
@@ -128,6 +132,17 @@ Shipped preview hotfix:
 - `release-impact`
 - `needs-forward-port`
 
+Kubernetes productization task:
+
+- `type:feature`
+- `P0`
+- `area:k8s`
+- one product surface label when useful, such as `area:dashboard` or
+  `area:extensions`
+- `needs design` until the scope check in
+  [`docs/kubernetes-scope-guardrail.md`](kubernetes-scope-guardrail.md) is
+  answered
+
 ## First public label set
 
 If maintainers want the smallest useful initial set, start with:
@@ -142,6 +157,7 @@ If maintainers want the smallest useful initial set, start with:
   - `area:audit`
   - `area:docs`
   - `area:tooling`
+  - `area:k8s`
 - types:
   - `type:bug`
   - `type:feature`

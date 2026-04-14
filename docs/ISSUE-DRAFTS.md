@@ -23,6 +23,8 @@ Use this file when maintainers want to:
 - `docs/MARKETPLACE-API.md`
 - `docs/CHANNELS.md`
 - `docs/EXTENSIONS.md`
+- `docs/issue-drafts/kubernetes-productization.md`
+- `docs/kubernetes-scope-guardrail.md`
 
 ## Recommended Milestones
 
@@ -58,6 +60,7 @@ Use a consistent label system to keep issue triage fast.
 - `area:identity`
 - `area:audit`
 - `area:dashboard`
+- `area:k8s`
 
 ### Type Labels
 

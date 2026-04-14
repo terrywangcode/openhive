@@ -12,8 +12,27 @@ It assumes:
 Roadmap reference:
 
 - `docs/ROADMAP.md`
+- `docs/current-status.md`
 - `docs/IMPLEMENTATION-BACKLOG.md`
 - `docs/ISSUE-DRAFTS.md`
+
+## Status Snapshot
+
+This sprint plan records the compressed preview delivery structure that shaped
+the initial `0.x` build-out.
+
+Current status on April 14, 2026:
+
+- all sprint-scoped issues `#177` through `#214` are closed
+- preview-sprint implementation has effectively moved into follow-on hardening
+  and productization work
+- the currently open execution stream is concentrated in issues `#250` through
+  `#294`, especially provider management, channel hardening, and Kubernetes
+  deployment readiness
+
+Use `docs/current-status.md` for the live status summary and
+`docs/issue-drafts/skill-governance-and-validation-gaps.md` for the
+gap-driven follow-up work discovered after the preview sprint closed.
 
 ## Planning Rules
 

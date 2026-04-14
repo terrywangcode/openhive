@@ -1,8 +1,11 @@
-.PHONY: run test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate validate validate-full verify-api kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
+.PHONY: run run-sandbox test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate validate validate-full verify-api kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
 
 # === Backend ===
 run:
 	cd server && uv run uvicorn hive.main:app --reload --port 8080
+
+run-sandbox:
+	cd server && uv run uvicorn hive.container.sandbox_entrypoint:app --reload --port 8091
 
 test:
 	cd server && uv run pytest tests/ -v --tb=short -m "not integration"

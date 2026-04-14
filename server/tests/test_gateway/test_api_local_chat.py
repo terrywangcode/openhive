@@ -6,9 +6,9 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-import yaml
 
 from hive.agent.scope import AgentScope
 from hive.agent.tools.scout_tools import SendMessageTool

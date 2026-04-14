@@ -30,7 +30,8 @@ The release goal is:
 These remain valid backlog items, but they are not release blockers for
 `0.9.0-preview`:
 
-- sandbox runtime and execution architecture: `#100-104`, `#115-126`
+- hardened sandbox operator workflow and provider-neutral execution architecture:
+  `#100-104`, `#115-126`
 - prompt/memory/runtime-policy expansion: `#70`, `#72-79`, `#82`, `#85`, `#96-99`
 - v2 container orchestration and multi-IM expansion: `#83`, `#84`, `#86`, `#88`, `#89`
 - higher-order review and analytics UX: `#90`, `#95`
@@ -65,6 +66,7 @@ Use these phrases in release notes and repo copy:
 Avoid promising:
 
 - provider-neutral sandbox execution
+- a fully hardened sandbox operator workflow in `preview_local`
 - production-grade container orchestration
 - multi-IM support
 - complete v2 runtime architecture

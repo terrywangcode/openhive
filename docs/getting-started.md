@@ -72,6 +72,11 @@ HIVE_ADMIN_PASSWORD=change-me
 # Local source-based workspace
 HIVE_WORKSPACE=server
 
+# Optional / experimental sandbox for Keeper dev tasks
+HIVE_SANDBOX_URL=http://127.0.0.1:8091
+HIVE_INTERNAL_SECRET=dev-task-internal-secret
+# HIVE_SANDBOX_ALLOWLIST_DOMAINS=registry.npmjs.org,pypi.org
+
 # Optional Feishu integration
 # FEISHU_APP_ID=cli_xxxxxxxx
 # FEISHU_APP_SECRET=your_secret
@@ -131,6 +136,42 @@ Expected response:
 ```json
 {"status":"ok"}
 ```
+
+---
+
+## Optional: run the experimental sandbox
+
+If you want Keeper-driven dev-task workflows locally, start the sandbox API in a
+second terminal:
+
+```bash
+make run-sandbox
+```
+
+Or directly:
+
+```bash
+cd server
+uv run uvicorn hive.container.sandbox_entrypoint:app --reload --port 8091
+```
+
+Verify the sandbox:
+
+```bash
+curl http://localhost:8091/healthz
+```
+
+Expected response:
+
+```json
+{"status":"ok","role":"sandbox"}
+```
+
+Notes:
+
+- This sandbox lane is currently experimental in `preview_local`.
+- If you do not need Keeper dev-task workflows, you can skip this step.
+- `HIVE_SANDBOX_URL` should point at the sandbox API address shown above.
 
 ---
 

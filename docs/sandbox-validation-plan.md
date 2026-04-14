@@ -1,0 +1,132 @@
+# OpenHive Sandbox Validation Plan
+
+This document turns the current sandbox review into a concrete validation plan
+for the governed workspace-task lane.
+
+Use it together with:
+
+- `docs/container-runtime-contracts.md`
+- `docs/deploy-k8s.md`
+- `docs/release-acceptance-test-plan.md`
+- `server/tests/test_container/test_sandbox_api.py`
+- `server/tests/test_runtime/test_local_sandbox_backend.py`
+
+## Status Summary
+
+OpenHive already has meaningful sandbox coverage at the contract and backend
+layer, but the highest-risk gaps are still end-to-end:
+
+- local operator startup and configuration drift
+- the real coding-backend execution path
+- gateway relay enforcement versus direct vendor access
+- preview-facing product and dashboard behavior
+- Kubernetes task execution beyond `/healthz` and NetworkPolicy smoke checks
+
+## Test Layers
+
+### 1. Unit / Contract
+
+Purpose:
+
+- verify typed request and response contracts
+- verify path-bounding and mutation validation
+- verify relay token and budget logic
+- verify execution-profile and network-mode translation
+
+Current anchors:
+
+- `server/tests/test_container/test_sandbox_api.py`
+- `server/tests/test_gateway/test_dev_task_relay.py`
+- `server/tests/test_runtime/test_sandbox_policy_adapter.py`
+- `server/tests/test_agent/test_tools/test_dev_task_tools.py`
+
+### 2. Integration
+
+Purpose:
+
+- boot the sandbox app with real local runtime primitives
+- run a real task against a temp git repo
+- confirm artifact collection, status transitions, and patch approval
+
+Current anchors:
+
+- `server/tests/test_container/test_sandbox_command_api.py`
+- `server/tests/test_runtime/test_local_sandbox_backend.py`
+
+### 3. End-To-End
+
+Purpose:
+
+- exercise Keeper -> sandbox -> artifact review -> patch apply
+- verify gateway relay and sandbox process behavior together
+- cover the operator-visible workflow rather than isolated modules
+
+Current state:
+
+- largely missing for the real sandbox runtime
+- current acceptance docs still assume a fake adapter for Scenario 4
+
+### 4. Smoke / Deployment
+
+Purpose:
+
+- confirm sandbox startup, health, and connectivity assumptions in local and K8s environments
+- verify the deployable baseline beyond API unit tests
+
+Current anchors:
+
+- `server/tests/test_k8s/test_sandbox_entrypoint.py`
+- `server/tests/test_k8s/test_k8s_smoke.py`
+- `server/tests/test_k8s/test_manifests.py`
+
+## Proposed Test Matrix
+
+| ID | Layer | Scenario | Setup | Pass Criteria |
+| --- | --- | --- | --- | --- |
+| SV-01 | unit | Keeper defaults to the documented sandbox URL | no env override | tool uses `http://127.0.0.1:8091` |
+| SV-02 | unit | Unsupported backend is rejected consistently | API + runtime | `claude_code` is either fully wired or rejected at request validation |
+| SV-03 | unit | Workspace path escapes are rejected | temp workspace | read/list/write/patch all reject `..` escapes |
+| SV-04 | integration | Sandbox app creates a real task and reaches `awaiting_approval` | sandbox app + temp git repo | status goes `queued -> running -> awaiting_approval`, patch artifact exists |
+| SV-05 | integration | Approval applies patch to the intended workspace only | temp git repo | `git apply` succeeds and only approved files change |
+| SV-06 | integration | Rejection preserves workspace contents | temp git repo | task ends `rejected`, repo tree remains unchanged |
+| SV-07 | integration | Restart recovery preserves active task state | sandbox app restarted mid-task | polling resumes and task reaches a terminal state |
+| SV-08 | e2e | Keeper tool flow drives the real sandbox app | backend + sandbox + temp project | Keeper can create, poll, review, and apply one task end to end |
+| SV-09 | e2e | Relay-backed model usage leaves vendor secrets in gateway only | gateway + sandbox + mocked provider | sandbox uses token flow, not direct vendor key access |
+| SV-10 | e2e | Dashboard can display task status, events, artifacts, and approval actions | backend + sandbox + web | one operator can inspect and approve a task from UI |
+| SV-11 | smoke | Local startup doc flow works as written | `.env.example` + `make run` + `make run-sandbox` | backend and sandbox both answer `/healthz` and Keeper points at the running sandbox |
+| SV-12 | smoke | K8s baseline can execute one real sandbox task | K3s or Kubernetes | sandbox pod handles one task, emits events, and produces artifacts |
+| SV-13 | security | Local command API cannot be used as unrestricted shell | sandbox API | rejected commands and network modes fail closed |
+| SV-14 | security | Allowlisted network mode blocks non-allowlisted and vendor destinations | env allowlist | package installs require explicit approved registries and vendor APIs remain blocked |
+
+## Recommended Priority
+
+### P0
+
+- SV-02 unsupported-backend consistency
+- SV-04 real task lifecycle through `awaiting_approval`
+- SV-05 patch apply safety
+- SV-09 relay enforcement versus direct vendor access
+- SV-11 local startup doc flow
+
+### P1
+
+- SV-08 real Keeper -> sandbox end to end
+- SV-10 dashboard operator flow
+- SV-12 K8s real task smoke
+- SV-13 local command API hardening checks
+- SV-14 network allowlist enforcement
+
+### P2
+
+- broader restart, stale-heartbeat, and cancellation chaos cases
+- richer artifact lineage and observability assertions
+
+## Exit Criteria For “Preview-Usable” Sandbox
+
+Treat the sandbox lane as preview-usable only when all of the following are true:
+
+- local startup docs match real ports, env vars, and commands
+- one real coding task can run end to end in local development
+- gateway relay is proven for any model-backed sandbox path that should not hold vendor secrets
+- unsupported backends are not advertised as working options
+- dashboard and K8s smoke coverage include at least one real sandbox task, not only `/healthz`

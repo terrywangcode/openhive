@@ -19,6 +19,8 @@ Use this guide together with:
 - [`docs/contribution-workflow.md`](contribution-workflow.md) for branch and PR
   conventions
 - [`docs/triage-labels.md`](triage-labels.md) for the public label taxonomy
+- [`docs/kubernetes-scope-guardrail.md`](kubernetes-scope-guardrail.md) for
+  `area:k8s` scope checks and stop rules
 - [`docs/release-workflow.md`](release-workflow.md) for shipped-version fixes
 
 ## Maintainer roles
@@ -101,7 +103,7 @@ When a new issue arrives:
 Recommended labels for public operation:
 
 - area: `area:dashboard`, `area:channels`, `area:extensions`,
-  `area:workspace`, `area:sandbox`, `area:policy`, `area:audit`
+  `area:workspace`, `area:sandbox`, `area:policy`, `area:audit`, `area:k8s`
 - type: `type:bug`, `type:feature`, `type:docs`, `type:test`, `type:hardening`
 - priority: `P0`, `P1`, `P2`
 - contribution state: `good first issue`, `help wanted`, `needs design`,
@@ -113,6 +115,35 @@ Use these triage rules:
 - **`help wanted`**: contributor-friendly but may need some repo context
 - **`needs design`**: do not let implementation start before agreement
 - **`release-impact`**: affects shipped users or preview release quality
+
+For `area:k8s` issues:
+
+- require the Kubernetes scope check from
+  [`docs/kubernetes-scope-guardrail.md`](kubernetes-scope-guardrail.md)
+- confirm the issue improves at least one current focus outcome before adding
+  it to an active milestone
+- keep `area:k8s` paired with a concrete type and priority label
+
+## Kubernetes milestone review
+
+When a milestone contains `area:k8s` issues, run a lightweight anti-drift
+review during the normal roadmap and milestone pass.
+
+Review prompts:
+
+- Which active `area:k8s` issues improve official templates, dogfooding,
+  trust/governance, first-run credibility, or design-partner adoption?
+- Are any K8s issues mostly packaging or polish while runtime-critical gaps are
+  still open?
+- Is any K8s-specific behavior leaking into core runtime layers?
+- Has the local preview or dogfooding path become worse because of K8s work?
+- Are we still describing OpenHive primarily as a governed control plane rather
+  than cloud orchestration?
+
+Stop and re-scope before continuing the milestone if either of these is true:
+
+- no active `area:k8s` issue makes a real template or adoption workflow easier
+- current K8s work is making the local preview path worse
 
 ## Pull request intake SOP
 
@@ -294,6 +325,7 @@ easier to maintain:
 Use this condensed list during daily review:
 
 - triage new issues and PRs
+- run the K8s anti-drift review on active `area:k8s` milestone items
 - confirm branch target, title, description, and validation
 - wait for CI, then review scope before details
 - enforce architecture invariants and shared-contract discipline

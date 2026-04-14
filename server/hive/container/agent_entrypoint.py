@@ -14,7 +14,6 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
 
 if TYPE_CHECKING:
-    from hive.pool.base import DelegationContext
     from hive.pool.base import ManagedAgent
 
 

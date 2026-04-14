@@ -9,7 +9,12 @@ import pytest
 
 from hive.agent.config import build_keeper_config
 from hive.agent.scope import AgentScope
-from hive.agent.tools.keeper_tools import ApplyDevTaskPatchTool, GetDevTaskStatusTool, StartDevTaskTool
+from hive.agent.tools.keeper_tools import (
+    ApplyDevTaskPatchTool,
+    GetDevTaskStatusTool,
+    StartDevTaskTool,
+    _sandbox_base_url,
+)
 from hive.agent.tools.registry import ToolRegistry
 from hive.security.skill_call_validator import SkillCallValidator
 
@@ -34,6 +39,12 @@ def _fake_session_factory(mock_session: AsyncMock | None = None):
         yield mock_session
 
     return factory
+
+
+def test_sandbox_base_url_defaults_to_local_sandbox_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HIVE_SANDBOX_URL", raising=False)
+
+    assert _sandbox_base_url() == "http://127.0.0.1:8091"
 
 
 @pytest.mark.asyncio

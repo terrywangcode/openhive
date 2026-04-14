@@ -8,8 +8,8 @@ import pytest
 from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
 from hive.agent.scope import AgentScope
 from hive.errors import PoolError
-from hive.pool.local import LocalAgentPool
 from hive.pool.base import DelegationContext
+from hive.pool.local import LocalAgentPool
 
 
 def _config(agent_id: str = "keeper:test", role: str = "keeper") -> AgentConfig:

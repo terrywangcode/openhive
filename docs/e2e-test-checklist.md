@@ -78,6 +78,23 @@ Run after any significant change or before a release.
 - [ ] Session token expires after 7 days (check `exp` in token payload)
 - [ ] Logout clears session — subsequent requests return 401
 
+## 11. Project-Local Skill Governance Smoke
+
+- [ ] Create a draft skill through the project skill API or dashboard control
+- [ ] Evaluate the draft and confirm `.evaluation.json` is written under
+      `projects/<id>/skills/drafts/<skill_name>/`
+- [ ] Run the skill security scan for the same draft and confirm the report
+      resolves the project-local skill instead of a builtin skill with the same
+      name
+- [ ] Promote the draft and confirm the promoted copy exists under
+      `projects/<id>/skills/promoted/<skill_name>/`
+- [ ] Install the promoted skill into one Scout and confirm the Scout config
+      stores pinned `name`, `version`, and `source`
+- [ ] Attempt `run_skill` before installation on another Scout and confirm the
+      request is rejected
+- [ ] Execute the promoted skill after installation and confirm the Scout uses
+      the installed assignment successfully
+
 ---
 
 ## Automated API Smoke Tests
