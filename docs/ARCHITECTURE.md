@@ -40,6 +40,11 @@ contracts defined in `packages/shared/`.
 - Gateway flows are LLM-free. The one exception is the sandbox dev-task relay in
   `server/hive/gateway/dev_task_relay.py`, which proxies model access while
   keeping real vendor secrets in gateway memory.
+- The gateway-only secret boundary is the intended runtime contract. In the
+  current `preview_local` path, this is already true for relay-backed sandbox
+  model access, but the in-process `LocalAgentPool` path still injects resolved
+  provider keys into local agent runtimes and should not be documented as a
+  completed secret-isolation boundary.
 - Agent lifecycle orchestration goes through the `AgentPool` abstraction. Treat
   concrete pool implementations as composition-root details.
 - Shared contracts under `packages/shared/` must not depend on backend or

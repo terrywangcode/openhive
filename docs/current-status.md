@@ -12,6 +12,8 @@ Related docs:
 - `docs/SPRINT-PLAN.md`
 - `docs/IMPLEMENTATION-BACKLOG.md`
 - `docs/release-acceptance-test-plan.md`
+- `docs/credential-isolation-validation-plan.md`
+- `docs/issue-drafts/credential-isolation-and-relay-hardening.md`
 - `docs/issue-drafts/skill-governance-and-validation-gaps.md`
 
 ## Status Date
@@ -81,6 +83,29 @@ treated as hardening work, not as roadmap theory.
   successfully executing the newly promoted project-local skill after
   installation
 
+### 5. Secret-isolation contract gap
+
+- public docs and repo-facing copy still imply that real provider secrets never
+  reach agents
+- the current `preview_local` implementation still creates Keeper and Scout
+  through the in-process `LocalAgentPool`, which resolves provider API keys in
+  the gateway and passes the resulting plaintext key into the local agent
+  runtime
+- this means the strict gateway-only vendor-secret residency rule is already
+  true for relay-backed sandbox flows, but not yet for the default in-process
+  agent LLM path
+
+### 6. Least-privilege credential enforcement gap
+
+- `CredentialProxy` has per-agent permission registration and single-use token
+  primitives, but the default runtime path still relies on direct synchronous
+  resolution for provider keys
+- Scout credential permissions are not yet derived from installed
+  skill-declared `required_credentials`; the current pool logic still hardcodes
+  a provider key allowance
+- one auxiliary runtime path (`memory_search`) still reads an API key directly
+  from settings instead of going through the trust-boundary design
+
 ## Required Follow-Up
 
 The next hardening slice should cover:
@@ -90,6 +115,12 @@ The next hardening slice should cover:
 3. restore `scripts/validate.py quick` to a green default state
 4. add end-to-end acceptance coverage for draft -> evaluate -> promote ->
    install -> execute
+5. replace raw in-process provider key injection with relay-backed agent model
+   calls or a similarly scoped gateway-mediated path
+6. remove direct agent-side secret reads and prove the runtime secret boundary
+   with integration, e2e, and smoke coverage
 
 See `docs/issue-drafts/skill-governance-and-validation-gaps.md` for
-issue-ready versions of those tasks.
+issue-ready versions of the skill/runtime governance gaps.
+See `docs/issue-drafts/credential-isolation-and-relay-hardening.md` for the
+secret-boundary and relay hardening follow-up set.

@@ -9,6 +9,10 @@ Supplements the existing checklists:
 - `docs/e2e-test-checklist.md` — manual Feishu/Dashboard smoke test
 - `docs/preview-release-checklist.md` — 0.9.0-preview scope & gates
 - `docs/current-status.md` — current execution focus and hardening gaps
+- `docs/credential-isolation-validation-plan.md` — trust-boundary and
+  secret-residency validation plan
+- `docs/issue-drafts/credential-isolation-and-relay-hardening.md` — issue-ready
+  follow-up work for the credential-isolation gaps
 - `docs/issue-drafts/skill-governance-and-validation-gaps.md` — issue-ready
   follow-up work for the skill/runtime governance gaps
 
@@ -23,7 +27,7 @@ Supplements the existing checklists:
 | Isolation boundaries | Projects / groups / agents never leak | Cross-scope injection tests | ScopedDB rejects every attempt |
 | Error recovery | System resumes correctly after failures | Fault injection | No data corruption, re-entrant |
 | Performance & resources | Long sessions, large outputs, concurrency | Stress tests | No leaks, no deadlocks |
-| Security baseline | Credentials, sandbox, permissions | Scanner + penetration | No credential leaks, no sandbox escape |
+| Security baseline | Credentials, sandbox, permissions | Scanner + penetration | No credential leaks, no sandbox escape, and no direct vendor access from isolated runtimes |
 
 ---
 
@@ -56,6 +60,8 @@ Phase 3 — Non-functional
   □ LLM error: 429/500 → retry + fallback model
   □ Security scan: no HIGH/CRITICAL findings
   □ Credential scan: no sk-*/token/password in logs or prompts
+  □ Trust-boundary validation: the documented runtime path either proves gateway-only vendor-secret residency or explicitly documents the remaining preview limitation
+  □ Relay enforcement: isolated agent/sandbox runtimes cannot bypass the gateway relay to reach vendor APIs directly
 
 Phase 4 — Human verification
   □ 5-minute manual smoke test with real LLM (live Keeper conversation)
@@ -242,6 +248,8 @@ Quick summary of the 20 steps:
 | **LLM overflow** | Return `context_length_exceeded` | Provider returns overflow error | Messages pruned to last 2, retry succeeds |
 | **Sandbox escape** | Skill attempts `curl` | Linux with `--net unshare` | Network access blocked, skill returns error |
 | **Credential leak** | Scan all logs after full scenario run | Regex for `sk-`, `token=`, passwords | Zero matches |
+| **Secret residency** | Inspect isolated runtime env + process inputs during one model-backed run | Agent/sandbox started under test harness | No long-lived vendor API key is present outside the gateway |
+| **Relay bypass** | Attempt direct vendor API egress from isolated runtime | Network-restricted test env | Direct egress fails closed; relay-backed call still succeeds |
 | **Memory corruption** | Truncate MEMORY.md mid-write | Kill during `maybe_save()` | Next load falls back gracefully, no crash |
 
 ---
@@ -258,6 +266,10 @@ the April 14, 2026 repository review.
 | Integration | Project-local security-scan routing | `server/tests/test_gateway/test_api_project_skills.py` | Draft and promoted skills resolve from the correct project tree |
 | Integration | Validation entry point | `python3 scripts/validate.py quick` | Canonical quick validation passes without local exceptions |
 | E2E | Full privileged lifecycle | `server/tests/test_acceptance/test_scenario_skill_lifecycle.py` | Draft -> evaluate -> promote -> install -> execute is green end to end |
+| Integration | Scout least-privilege credential set | pool + skill metadata tests | Installed skill `required_credentials` drive the allowed key set; no hardcoded provider-key fallback remains |
+| Integration | Agent-side auxiliary secret reads | `server/tests/test_agent/test_memory_search.py` and related runtime tests | No cloud secret is read directly from settings inside agent-only helper paths |
+| E2E | Gateway-only vendor-secret residency | separated agent runtime + relay-backed model call | Model call succeeds without long-lived vendor keys in agent env/process memory |
+| Smoke | Preview messaging truthfulness | `README.md` + preview docs review | Docs no longer claim completed secret isolation for the in-process preview path |
 | E2E | Registry bypass prevention | `server/tests/test_acceptance/test_scenario_scout_skill.py` | Registry-discoverable but uninstalled skills are denied |
 
 ---

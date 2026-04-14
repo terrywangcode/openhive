@@ -29,6 +29,9 @@ For clarity:
   from source
 - sandbox-backed dev-task workflows should currently be described as
   experimental operator functionality rather than a preview-default path
+- the strict "gateway holds real vendor secrets, agent runtime does not" rule is
+  already implemented for relay-backed sandbox flows, but not yet for the
+  in-process `LocalAgentPool` path used by `preview_local`
 
 ## Common Contract Rules
 
@@ -81,7 +84,12 @@ All OpenHive runtime containers share these rules:
 **Isolation contract**
 
 - Namespace: `openhive`
-- Gateway is the only role allowed to hold real secrets in process memory.
+- Gateway is the intended long-term role that holds real vendor secrets in
+  process memory.
+- In the current source-based `preview_local` deployment, Keeper and Scout
+  often still run in the same process as the gateway via `LocalAgentPool`, so
+  this boundary is only fully enforced today for relay-backed sandbox model
+  access and encrypted-at-rest channel credentials.
 - Gateway may talk to DB, Agent runtime, Sandbox runtime, and approved IM / LLM upstreams.
 
 **Required environment**
@@ -139,7 +147,10 @@ All OpenHive runtime containers share these rules:
 **Required environment**
 
 - `HIVE_WORKSPACE`
-- Any per-agent runtime metadata and credentials supplied by the future pool implementation
+- Any per-agent runtime metadata supplied by the future pool implementation
+- Long-lived vendor API secrets should not be injected into agent containers;
+  the target contract is gateway relay or similarly scoped short-lived
+  credentials instead
 
 ### 3. Sandbox Container
 

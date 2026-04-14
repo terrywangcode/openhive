@@ -23,6 +23,7 @@ Use this file when maintainers want to:
 - `docs/MARKETPLACE-API.md`
 - `docs/CHANNELS.md`
 - `docs/EXTENSIONS.md`
+- `docs/issue-drafts/credential-isolation-and-relay-hardening.md`
 - `docs/issue-drafts/kubernetes-productization.md`
 - `docs/kubernetes-scope-guardrail.md`
 

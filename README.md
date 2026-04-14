@@ -96,7 +96,7 @@ Hive (platform gateway)
 - **Scope isolation** — all DB operations go through `ScopedDB`, which enforces `project_id`/`group_id` boundaries automatically.
 - **Skills are subprocesses** — each Skill runs as a sandboxed Python script; no direct DB access, no shared state.
 - **Gateway is LLM-free** — the platform entry point uses rule matching only; no LLM tokens are spent on routing.
-- **Secrets never reach agents** — the `CredentialProxy` issues one-time tokens; agents never hold API keys directly.
+- **Secrets are gateway-managed** — OpenHive already centralizes secret resolution, encrypted channel storage, and relay-backed sandbox model access, but the in-process `LocalAgentPool` path is not yet a complete gateway-only secret boundary for agent LLM calls.
 - **Governance before sprawl** — approvals, audit, rollout, rollback, and trusted extensions matter more than raw agent count.
 
 ---
@@ -134,6 +134,7 @@ Hive (platform gateway)
 - **Core operator workflow** — log in to the Dashboard, create a project, inspect sessions/runs/traces, manage channels and Scouts
 - **Optional integration** — Feishu bot messaging and channel wiring when app credentials are provided
 - **Experimental runtime surface** — the governed workspace-task sandbox exists in backend and K8s baseline form, but it is not yet a fully supported `preview_local` operator workflow
+- **Current trust-boundary limitation** — `preview_local` still runs Keeper and Scout via the in-process `LocalAgentPool`, so gateway-only vendor-secret residency is fully enforced today on relay-backed sandbox paths, not yet on the default in-process agent model path
 - **Explicitly deferred** — hardened sandbox productization, provider-neutral sandbox backends, multi-IM expansion, and v2 container orchestration work
 
 See **[`docs/preview-release-checklist.md`](docs/preview-release-checklist.md)** for the release gate and the intentionally deferred backlog.

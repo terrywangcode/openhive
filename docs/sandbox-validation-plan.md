@@ -22,6 +22,13 @@ layer, but the highest-risk gaps are still end-to-end:
 - preview-facing product and dashboard behavior
 - Kubernetes task execution beyond `/healthz` and NetworkPolicy smoke checks
 
+Important scope note:
+
+- this plan validates the sandbox lane and its relay-backed trust boundary
+- it does not by itself prove that the default Keeper/Scout runtime path keeps
+  vendor secrets out of agent memory; that broader gap is tracked separately in
+  `docs/credential-isolation-validation-plan.md`
+
 ## Test Layers
 
 ### 1. Unit / Contract
@@ -65,6 +72,8 @@ Current state:
 
 - largely missing for the real sandbox runtime
 - current acceptance docs still assume a fake adapter for Scenario 4
+- passing SV-09 would prove the sandbox relay path, not the whole platform-wide
+  Keeper/Scout secret boundary
 
 ### 4. Smoke / Deployment
 

@@ -45,6 +45,11 @@ Before cutting `0.9.0-preview`, verify all of the following:
 - `cd web && npm run build`
 - `README.md`, `docs/getting-started.md`, and `.env.example` all describe the same login/bootstrap flow
 - the source-based local path uses `HIVE_WORKSPACE=server`
+- preview docs describe the current secret boundary honestly:
+  - encrypted-at-rest channel secrets are shipped
+  - relay-backed sandbox model access keeps vendor secrets in the gateway
+  - the in-process `LocalAgentPool` path is not yet described as a completed
+    gateway-only vendor-secret boundary
 - first-run smoke test succeeds:
   - copy `.env.example` to `.env`
   - `docker compose up -d postgres`
@@ -67,6 +72,8 @@ Avoid promising:
 
 - provider-neutral sandbox execution
 - a fully hardened sandbox operator workflow in `preview_local`
+- gateway-only vendor-secret residency for the in-process `LocalAgentPool`
+  runtime before the relay/separated-runtime work lands
 - production-grade container orchestration
 - multi-IM support
 - complete v2 runtime architecture
