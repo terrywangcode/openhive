@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from hive.channels import ProviderIdentity
 from hive.gateway.bot import GatewayBot
 from hive.gateway.project_service import slugify
 
@@ -86,6 +87,8 @@ async def test_try_handle_invite_code_success(tmp_path):
     result = await bot.try_handle_invite_code(msg)
 
     assert result is True
+    provider_identity = bot.auth.redeem_invite_code.await_args.args[0]
+    assert provider_identity == ProviderIdentity(provider="feishu", actor_id="ou_alice")
     call_text = feishu.reply.call_args[0][1]
     assert "activate" in call_text.lower()
     assert "existing-account" in call_text.lower()

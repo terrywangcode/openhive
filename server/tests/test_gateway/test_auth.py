@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from hive.channels import ProviderIdentity
 from hive.gateway.auth import AuthChecker
 
 
@@ -26,7 +27,7 @@ async def test_is_authorized_via_feishu_user_id():
     auth = AuthChecker(_session_factory(session))
 
     with patch("hive.gateway.auth.queries") as q:
-        q.get_authorized_user = AsyncMock(return_value=auth_user)
+        q.get_authorized_user_by_external_identity = AsyncMock(return_value=auth_user)
         result = await auth.is_authorized("ou_pm_user")
 
     assert result is True
@@ -38,8 +39,8 @@ async def test_is_not_authorized_unknown_user():
     auth = AuthChecker(_session_factory(session))
 
     with patch("hive.gateway.auth.queries") as q:
-        q.get_authorized_user = AsyncMock(return_value=None)
-        q.has_project_pm_binding = AsyncMock(return_value=False)
+        q.get_authorized_user_by_external_identity = AsyncMock(return_value=None)
+        q.has_project_pm_binding_for_external_identity = AsyncMock(return_value=False)
         result = await auth.is_authorized("ou_unknown")
 
     assert result is False
@@ -51,11 +52,30 @@ async def test_is_authorized_via_project_pm_binding():
     auth = AuthChecker(_session_factory(session))
 
     with patch("hive.gateway.auth.queries") as q:
-        q.get_authorized_user = AsyncMock(return_value=None)
-        q.has_project_pm_binding = AsyncMock(return_value=True)
+        q.get_authorized_user_by_external_identity = AsyncMock(return_value=None)
+        q.has_project_pm_binding_for_external_identity = AsyncMock(return_value=True)
         result = await auth.is_authorized("ou_project_pm")
 
     assert result is True
+
+
+@pytest.mark.asyncio
+async def test_is_authorized_accepts_provider_identity_input():
+    session = MagicMock()
+    auth = AuthChecker(_session_factory(session))
+    identity = ProviderIdentity(provider="telegram", actor_id="tg_42")
+
+    with patch("hive.gateway.auth.queries") as q:
+        q.get_authorized_user_by_external_identity = AsyncMock(return_value=None)
+        q.has_project_pm_binding_for_external_identity = AsyncMock(return_value=True)
+        result = await auth.is_authorized(identity)
+
+    assert result is True
+    q.get_authorized_user_by_external_identity.assert_awaited_once_with(
+        session,
+        provider="telegram",
+        external_user_id="tg_42",
+    )
 
 
 @pytest.mark.asyncio
@@ -87,6 +107,33 @@ async def test_redeem_invite_code_success():
     assert invite.used_by == "ou_new_user"
     session.add.assert_called_once()
     session.commit.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_redeem_invite_code_accepts_provider_identity_input():
+    now = datetime.now(UTC).replace(tzinfo=None)
+    invite = MagicMock()
+    invite.used_by = None
+    invite.expires_at = now + timedelta(hours=1)
+    invite.created_by = "admin"
+
+    session = MagicMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+    auth = AuthChecker(_session_factory(session))
+
+    with patch("hive.gateway.auth.queries") as q:
+        q.get_invite_code = AsyncMock(return_value=invite)
+        q.get_authorized_user_by_external_identity = AsyncMock(return_value=None)
+        identity = ProviderIdentity(provider="telegram", actor_id="tg_007")
+        result = await auth.redeem_invite_code(identity, "CODE123")
+
+    assert result is not None
+    session.add.assert_called_once()
+    created_user = session.add.call_args.args[0]
+    assert created_user.external_identity_provider == "telegram"
+    assert created_user.external_user_id == "tg_007"
+    assert created_user.feishu_user_id is None
 
 
 @pytest.mark.asyncio

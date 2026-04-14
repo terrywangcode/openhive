@@ -12,6 +12,7 @@ from hive.db.queries import (
     bind_authorized_user_external_identity,
     bind_project_pm_external_identity,
     get_authorized_user_by_external_identity,
+    get_project_by_pm_external_identity,
     list_project_pm_bindings_for_external_identity,
     mark_keeper_pairing_code_used,
 )
@@ -127,6 +128,26 @@ async def test_bind_project_pm_external_identity_updates_provider_aware_fields()
     assert binding.external_user_id == "ou_pm_bob"
     assert binding.feishu_user_id == "ou_pm_bob"
     session.flush.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_get_project_by_pm_external_identity_resolves_platform_username():
+    session = _make_session()
+    user_lookup = MagicMock()
+    user_lookup.scalar_one_or_none.return_value = "pm_bob"
+    project = MagicMock()
+    project.id = "proj_1"
+    project_lookup = MagicMock()
+    project_lookup.scalars.return_value.first.return_value = project
+    session.execute.side_effect = [user_lookup, project_lookup]
+
+    result = await get_project_by_pm_external_identity(
+        session,
+        provider="telegram",
+        external_user_id="tg_pm_bob",
+    )
+
+    assert result is project
 
 
 @pytest.mark.asyncio

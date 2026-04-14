@@ -86,6 +86,8 @@ def _group_row(chat_id: str = "oc_group_001") -> MagicMock:
 def _project_binding_row(feishu_user_id: str = "ou_alice") -> MagicMock:
     binding = MagicMock()
     binding.feishu_user_id = feishu_user_id
+    binding.provider = "feishu"
+    binding.external_user_id = feishu_user_id
     return binding
 
 
@@ -147,10 +149,14 @@ async def test_authorized_user_without_project_goes_to_gateway_bot(deps):
     deps["auth"].is_authorized = AsyncMock(return_value=True)
 
     with patch("hive.gateway.router.queries") as mock_queries:
-        mock_queries.list_project_pm_bindings_for_feishu_user = AsyncMock(return_value=[])
+        mock_queries.list_project_pm_bindings_for_external_identity = AsyncMock(return_value=[])
         msg = _private_msg()
         await route_message(msg, **deps)
 
+    deps["auth"].is_authorized.assert_awaited_once()
+    provider_identity = deps["auth"].is_authorized.await_args.args[0]
+    assert provider_identity.provider == "feishu"
+    assert provider_identity.actor_id == "ou_alice"
     deps["gateway_bot"].handle.assert_called_once()
     routed_msg = deps["gateway_bot"].handle.call_args.args[0]
     assert isinstance(routed_msg, InboundMessage)
@@ -158,11 +164,27 @@ async def test_authorized_user_without_project_goes_to_gateway_bot(deps):
 
 
 @pytest.mark.asyncio
+async def test_private_route_uses_provider_aware_pm_binding_lookup(deps):
+    deps["auth"].is_authorized = AsyncMock(return_value=True)
+
+    with patch("hive.gateway.router.queries") as mock_queries:
+        mock_queries.list_project_pm_bindings_for_external_identity = AsyncMock(return_value=[])
+        msg = _private_msg(sender_id="ou_pm_bob")
+        await route_message(msg, **deps)
+
+    mock_queries.list_project_pm_bindings_for_external_identity.assert_awaited_once_with(
+        deps["session_factory"].return_value.__aenter__.return_value,
+        provider="feishu",
+        external_user_id="ou_pm_bob",
+    )
+
+
+@pytest.mark.asyncio
 async def test_gateway_bot_route_adds_and_removes_typing_reaction(deps):
     deps["auth"].is_authorized = AsyncMock(return_value=True)
 
     with patch("hive.gateway.router.queries") as mock_queries:
-        mock_queries.list_project_pm_bindings_for_feishu_user = AsyncMock(return_value=[])
+        mock_queries.list_project_pm_bindings_for_external_identity = AsyncMock(return_value=[])
         msg = _private_msg()
         await route_message(msg, **deps)
 
@@ -184,7 +206,7 @@ async def test_route_message_accepts_normalized_inbound_message(deps):
     )
 
     with patch("hive.gateway.router.queries") as mock_queries:
-        mock_queries.list_project_pm_bindings_for_feishu_user = AsyncMock(return_value=[])
+        mock_queries.list_project_pm_bindings_for_external_identity = AsyncMock(return_value=[])
         await route_message(msg, **deps)
 
     deps["gateway_bot"].handle.assert_called_once_with(msg)
@@ -200,7 +222,7 @@ async def test_authorized_user_with_multiple_projects_must_use_dedicated_keeper_
     proj_b.id = "proj_b"
 
     with patch("hive.gateway.router.queries") as mock_queries:
-        mock_queries.list_project_pm_bindings_for_feishu_user = AsyncMock(
+        mock_queries.list_project_pm_bindings_for_external_identity = AsyncMock(
             return_value=[
                 (proj_a, _project_binding_row()),
                 (proj_b, _project_binding_row()),
@@ -237,11 +259,11 @@ async def test_telegram_private_message_fails_closed_before_feishu_binding_looku
     )
 
     with patch("hive.gateway.router.queries") as mock_queries:
-        mock_queries.list_project_pm_bindings_for_feishu_user = AsyncMock()
+        mock_queries.list_project_pm_bindings_for_external_identity = AsyncMock()
         await route_message(msg, **deps)
 
     deps["feishu"].reply.assert_awaited_once()
-    mock_queries.list_project_pm_bindings_for_feishu_user.assert_not_called()
+    mock_queries.list_project_pm_bindings_for_external_identity.assert_not_called()
     deps["pool"].get_or_create.assert_not_called()
 
 
@@ -323,7 +345,7 @@ async def test_keeper_sends_fallback_when_reply_is_empty(deps):
         patch("hive.gateway.router.load_project_config", return_value={}),
         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
     ):
-        mock_queries.list_project_pm_bindings_for_feishu_user = AsyncMock(
+        mock_queries.list_project_pm_bindings_for_external_identity = AsyncMock(
             return_value=[(_project_row(), _project_binding_row())]
         )
         mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
@@ -353,7 +375,7 @@ async def test_keeper_sends_reply_when_agent_returns_text(deps):
         patch("hive.gateway.router.load_project_config", return_value={}),
         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
     ):
-        mock_queries.list_project_pm_bindings_for_feishu_user = AsyncMock(
+        mock_queries.list_project_pm_bindings_for_external_identity = AsyncMock(
             return_value=[(_project_row(), _project_binding_row())]
         )
         mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))

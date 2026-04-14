@@ -66,6 +66,8 @@ def _project_row() -> MagicMock:
 def _project_binding_row(feishu_user_id: str = "ou_alice") -> MagicMock:
     binding = MagicMock()
     binding.feishu_user_id = feishu_user_id
+    binding.provider = "feishu"
+    binding.external_user_id = feishu_user_id
     return binding
 
 
@@ -176,7 +178,7 @@ async def test_router_keeper_persists_before_dispatch(deps):
         patch("hive.gateway.router.load_project_config", return_value={}),
         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
     ):
-        mock_q.list_project_pm_bindings_for_feishu_user = AsyncMock(
+        mock_q.list_project_pm_bindings_for_external_identity = AsyncMock(
             return_value=[(_project_row(), _project_binding_row())]
         )
         mock_q.insert_inbox_message = _fake_insert
@@ -201,7 +203,7 @@ async def test_router_keeper_marks_done_after_success(deps):
         patch("hive.gateway.router.load_project_config", return_value={}),
         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
     ):
-        mock_q.list_project_pm_bindings_for_feishu_user = AsyncMock(
+        mock_q.list_project_pm_bindings_for_external_identity = AsyncMock(
             return_value=[(_project_row(), _project_binding_row())]
         )
         mock_q.insert_inbox_message = AsyncMock(return_value=inbox_row)
@@ -229,7 +231,7 @@ async def test_router_keeper_marks_failed_on_exception(deps):
         patch("hive.gateway.router.load_project_config", return_value={}),
         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
     ):
-        mock_q.list_project_pm_bindings_for_feishu_user = AsyncMock(
+        mock_q.list_project_pm_bindings_for_external_identity = AsyncMock(
             return_value=[(_project_row(), _project_binding_row())]
         )
         mock_q.insert_inbox_message = AsyncMock(return_value=inbox_row)
@@ -331,7 +333,7 @@ async def test_router_skips_wal_when_message_id_empty(deps):
         patch("hive.gateway.router.load_project_config", return_value={}),
         patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
     ):
-        mock_q.list_project_pm_bindings_for_feishu_user = AsyncMock(
+        mock_q.list_project_pm_bindings_for_external_identity = AsyncMock(
             return_value=[(_project_row(), _project_binding_row())]
         )
         mock_q.insert_inbox_message = AsyncMock()

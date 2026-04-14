@@ -2,7 +2,7 @@
 
 Routing logic:
   Private message:
-    1. AuthChecker.is_authorized() → reject unknown users with invite-code prompt
+    1. AuthChecker.is_authorized() on the provider-aware sender identity
     2. If bound to a project → route to Keeper
     3. Otherwise → route to GatewayBot (admission reminders / navigation / help)
   Group message:
@@ -151,6 +151,7 @@ async def _route_private(
     rate_limiter: GatewayRateLimiter | None = None,
 ) -> None:
     msg = _normalize_inbound(msg)
+    provider_identity = ProviderIdentity.from_inbound(msg)
     sender_name = msg.sender_name
 
     if msg.provider != "feishu":
@@ -169,7 +170,7 @@ async def _route_private(
         return
 
     # Step 1: Authorisation check
-    is_authed = await auth.is_authorized(msg.sender_id)
+    is_authed = await auth.is_authorized(provider_identity)
 
     if not is_authed:
         # Try invite code redemption first
@@ -179,11 +180,11 @@ async def _route_private(
         return
 
     # Step 2: Check project binding
-    provider_identity = ProviderIdentity.from_inbound(msg)
     async with session_factory() as session:
-        bound_routes = await queries.list_project_pm_bindings_for_feishu_user(
+        bound_routes = await queries.list_project_pm_bindings_for_external_identity(
             session,
-            feishu_user_id=provider_identity.actor_id,
+            provider=provider_identity.provider,
+            external_user_id=provider_identity.actor_id,
         )
 
     matched_projects = [
@@ -191,8 +192,8 @@ async def _route_private(
         for project, pm_binding in bound_routes
         if EndpointBinding.for_keeper(
             project_id=project.id,
-            actor_id=pm_binding.feishu_user_id,
-            provider=provider_identity.provider,
+            actor_id=pm_binding.external_user_id or pm_binding.feishu_user_id,
+            provider=pm_binding.provider or "feishu",
             provider_app_id=provider_identity.provider_app_id,
         ).matches_inbound(
             msg,

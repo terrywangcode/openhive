@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from hive.channels import ProviderIdentity
+
 if TYPE_CHECKING:
     from hive.gateway.auth import AuthChecker
     from hive.gateway.im_adapter import IMAdapter, InboundMessage
@@ -57,11 +59,10 @@ class GatewayBot:
     async def handle(self, msg: InboundMessage) -> None:
         """Route message to the appropriate handler."""
         text = msg.text.strip()
-        sender = msg.sender_id
 
         intent = self._detect_intent(text)
         if intent == "create_project":
-            if await self._is_pending_activation(sender):
+            if await self._is_pending_activation(msg):
                 await self._send_activation_reminder(msg)
                 return
             await self._send_project_creation_redirect(msg)
@@ -86,7 +87,7 @@ class GatewayBot:
             return False
 
         code = match.group(1)
-        result = await self.auth.redeem_invite_code(msg.sender_id, code)
+        result = await self.auth.redeem_invite_code(ProviderIdentity.from_inbound(msg), code)
         if result is not None:
             if result.status == "pending_activation" and result.activation_url:
                 await self.feishu.reply(
@@ -114,12 +115,17 @@ class GatewayBot:
             )
         return True
 
-    async def _is_pending_activation(self, sender_id: str) -> bool:
+    async def _is_pending_activation(self, msg: InboundMessage) -> bool:
         """Return True when the sender still needs to finish dashboard activation."""
         from hive.db import queries
 
+        provider_identity = ProviderIdentity.from_inbound(msg)
         async with self._session_factory() as session:
-            user = await queries.get_authorized_user(session, sender_id)
+            user = await queries.get_authorized_user_by_external_identity(
+                session,
+                provider=provider_identity.provider,
+                external_user_id=provider_identity.actor_id,
+            )
         return bool(user and user.status == "pending_activation")
 
     async def _send_activation_reminder(self, msg: InboundMessage) -> None:
@@ -153,12 +159,17 @@ class GatewayBot:
     async def _list_projects(self, msg: InboundMessage) -> None:
         from hive.db import queries
 
-        if await self._is_pending_activation(msg.sender_id):
+        if await self._is_pending_activation(msg):
             await self._send_activation_reminder(msg)
             return
 
+        provider_identity = ProviderIdentity.from_inbound(msg)
         async with self._session_factory() as session:
-            project = await queries.get_project_by_pm_user(session, msg.sender_id)
+            project = await queries.get_project_by_pm_external_identity(
+                session,
+                provider=provider_identity.provider,
+                external_user_id=provider_identity.actor_id,
+            )
 
         if not project:
             await self.feishu.reply(
@@ -168,12 +179,10 @@ class GatewayBot:
             )
             return
 
-        await self.feishu.reply(
-            msg, f"Your project:\n- {project.name} ({project.status})"
-        )
+        await self.feishu.reply(msg, f"Your project:\n- {project.name} ({project.status})")
 
     async def _send_help(self, msg: InboundMessage) -> None:
-        if await self._is_pending_activation(msg.sender_id):
+        if await self._is_pending_activation(msg):
             await self.feishu.reply(
                 msg,
                 "OpenHive usage guide:\n\n"
@@ -203,7 +212,7 @@ class GatewayBot:
         )
 
     async def _send_default(self, msg: InboundMessage) -> None:
-        if await self._is_pending_activation(msg.sender_id):
+        if await self._is_pending_activation(msg):
             await self._send_activation_reminder(msg)
             return
 

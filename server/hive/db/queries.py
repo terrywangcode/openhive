@@ -114,39 +114,37 @@ def estimate_usage_cost_usd(
     return input_cost + output_cost
 
 
-async def get_project_by_pm_user(session: AsyncSession, user_id: str) -> Project | None:
-    """Return the active project bound to a PM.
-
-    Canonical meaning:
-    - ``Project.pm_user_id`` stores the PM's platform username.
-
-    Compatibility path:
-    1. Direct match: ``Project.pm_user_id == user_id`` keeps older Feishu-created
-       rows working when they still store the Feishu user ID directly.
-    2. Indirect match via ``platform_authorized_users`` is the current path:
-       resolve ``feishu_user_id -> username`` and then look up the project by
-       ``Project.pm_user_id == username``.
-    """
-    # Direct match for legacy rows that still store a Feishu user ID in pm_user_id.
-    stmt = select(Project).where(
-        Project.pm_user_id == user_id,
-        Project.status == "active",
+async def get_project_by_pm_external_identity(
+    session: AsyncSession,
+    *,
+    provider: str,
+    external_user_id: str,
+) -> Project | None:
+    """Return one active project owned by the platform user bound to this identity."""
+    normalized_provider, normalized_user_id = _normalize_identity_parts(
+        provider=provider,
+        external_user_id=external_user_id,
     )
-    result = await session.execute(stmt)
-    project = result.scalars().first()
-    if project:
-        return project
+    if normalized_provider == "feishu":
+        stmt = select(Project).where(
+            Project.pm_user_id == normalized_user_id,
+            Project.status == "active",
+        )
+        result = await session.execute(stmt)
+        project = result.scalars().first()
+        if project:
+            return project
 
-    # Current canonical path: Feishu user_id -> platform username -> project owner row.
-    normalized_user_id = user_id.strip()
     user_result = await session.execute(
         select(PlatformAuthorizedUser.username).where(
             or_(
-                PlatformAuthorizedUser.feishu_user_id == normalized_user_id,
                 and_(
-                    PlatformAuthorizedUser.external_identity_provider == "feishu",
+                    PlatformAuthorizedUser.external_identity_provider == normalized_provider,
                     PlatformAuthorizedUser.external_user_id == normalized_user_id,
                 ),
+                PlatformAuthorizedUser.feishu_user_id == normalized_user_id
+                if normalized_provider == "feishu"
+                else false(),
             )
         )
     )
@@ -154,12 +152,26 @@ async def get_project_by_pm_user(session: AsyncSession, user_id: str) -> Project
     if not username:
         return None
 
-    stmt2 = select(Project).where(
-        Project.pm_user_id == username,
-        Project.status == "active",
+    project_result = await session.execute(
+        select(Project).where(
+            Project.pm_user_id == username,
+            Project.status == "active",
+        )
     )
-    result2 = await session.execute(stmt2)
-    return result2.scalars().first()
+    return project_result.scalars().first()
+
+
+async def get_project_by_pm_user(session: AsyncSession, user_id: str) -> Project | None:
+    """Return the active project bound to a Feishu PM user.
+
+    This compatibility wrapper preserves the older Feishu-only call sites while
+    the gateway moves to provider-aware identities.
+    """
+    return await get_project_by_pm_external_identity(
+        session,
+        provider="feishu",
+        external_user_id=user_id,
+    )
 
 
 async def get_authorized_user_by_external_identity(

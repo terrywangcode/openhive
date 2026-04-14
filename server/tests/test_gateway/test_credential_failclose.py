@@ -117,6 +117,8 @@ async def test_router_keeper_sends_user_message_on_credential_error():
     mock_project.id = "proj_fc"
     mock_binding = MagicMock()
     mock_binding.feishu_user_id = "ou_pm1"
+    mock_binding.provider = "feishu"
+    mock_binding.external_user_id = "ou_pm1"
 
     msg = MagicMock(spec=FeishuMessage)
     msg.chat_id = "p2p_chat"
@@ -128,7 +130,7 @@ async def test_router_keeper_sends_user_message_on_credential_error():
 
     with (
         patch(
-            "hive.gateway.router.queries.list_project_pm_bindings_for_feishu_user",
+            "hive.gateway.router.queries.list_project_pm_bindings_for_external_identity",
             AsyncMock(return_value=[(mock_project, mock_binding)]),
         ),
         patch("hive.gateway.router.load_project_config", return_value={}),
