@@ -306,6 +306,7 @@ async def _lifespan(app: FastAPI):
         credential_proxy=credential_proxy,
         session_factory=session_factory,
         rate_limit_backend=rate_limit_backend,
+        workspace=workspace,
     )
     feishu_client = FeishuIMAdapter.from_credentials(
         app_id=settings.feishu_app_id,

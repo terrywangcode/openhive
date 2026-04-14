@@ -10,6 +10,7 @@ import asyncio
 import time
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import structlog
@@ -18,7 +19,6 @@ from hive.agent.config import AgentConfig
 from hive.agent.runtime import HiveAgent
 from hive.errors import CredentialUnavailableError, NotFoundError, PoolError
 from hive.pool.base import AgentPool, ChildAgentTaskStatus, DelegationContext
-from hive.skills.assignments import SkillAssignment
 
 if TYPE_CHECKING:
     from hive.gateway.credential_proxy import CredentialProxy
@@ -68,12 +68,14 @@ class LocalAgentPool(AgentPool):
         credential_proxy: CredentialProxy | None = None,
         session_factory=None,
         rate_limit_backend=None,
+        workspace: Path | None = None,
     ):
         self.active: dict[str, HiveAgent] = {}
         self._lock = asyncio.Lock()
         self._credential_proxy = credential_proxy
         self._session_factory = session_factory
         self._rate_limit_backend = rate_limit_backend
+        self._workspace = workspace or Path("projects")
         self._cleanup_task: asyncio.Task | None = None
         self._child_tasks: dict[str, _ChildTaskRecord] = {}
 
@@ -369,18 +371,36 @@ class LocalAgentPool(AgentPool):
             return {"*"}
         if config.role == "scout":
             # Scout: only the credentials declared by installed skills
-            return self._get_skill_credentials(config.skills)
+            return self._get_skill_credentials(config)
         # Default: empty (no credential access)
         return set()
 
-    def _get_skill_credentials(self, skills: list[SkillAssignment]) -> set[str]:
-        """Collect credential keys required by the installed skills.
+    def _get_skill_credentials(self, config: AgentConfig) -> set[str]:
+        """Collect the union of skill-declared credentials for one Scout."""
+        from hive.skills.registry import SkillRegistry
 
-        In MVP we allow the common LLM key; Phase 2 reads SKILL.md's
-        ``required_credentials`` field and restricts access more precisely.
-        """
-        # MVP: Scout tools need the LLM key (haiku) for intent classification
-        return {"ANTHROPIC_API_KEY"}
+        project_root = self._workspace / config.scope.project_id
+        registry = SkillRegistry.for_project(project_root)
+        allowed: set[str] = set()
+        for assignment in config.skills:
+            try:
+                meta = registry.get(
+                    assignment.name,
+                    version=assignment.version,
+                    provenance=assignment.source,
+                )
+            except NotFoundError:
+                logger.warning(
+                    "pool.skill_credential_metadata_missing",
+                    agent_id=config.agent_id,
+                    project_id=config.scope.project_id,
+                    skill_name=assignment.name,
+                    version=assignment.version,
+                    provenance=assignment.source,
+                )
+                continue
+            allowed.update(meta.required_credentials)
+        return allowed
 
     async def _child_task_loop(self, task_id: str, agent: HiveAgent) -> None:
         while True:

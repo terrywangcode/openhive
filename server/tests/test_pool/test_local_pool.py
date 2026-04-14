@@ -1,6 +1,7 @@
 """Tests for LocalAgentPool — create/release lifecycle and idle cleanup."""
 
 import time
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -10,6 +11,7 @@ from hive.agent.scope import AgentScope
 from hive.errors import PoolError
 from hive.pool.base import DelegationContext
 from hive.pool.local import LocalAgentPool
+from hive.skills.assignments import SkillAssignment
 
 
 def _config(agent_id: str = "keeper:test", role: str = "keeper") -> AgentConfig:
@@ -21,6 +23,41 @@ def _config(agent_id: str = "keeper:test", role: str = "keeper") -> AgentConfig:
         memory_config=MemoryConfig(path="/tmp/test_MEMORY.md"),
         llm=LLMConfig(model="claude-sonnet-4-6"),
         tools=[],
+    )
+
+
+def _write_skill(
+    skills_root: Path,
+    skill_name: str,
+    *,
+    required_credentials: list[str],
+) -> None:
+    skill_root = skills_root / skill_name
+    scripts_dir = skill_root / "scripts"
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+    (skill_root / "SKILL.md").write_text(
+        (
+            "---\n"
+            f"name: {skill_name}\n"
+            "version: '1.0.0'\n"
+            f"required_credentials: {required_credentials!r}\n"
+            "---\n"
+        ),
+        encoding="utf-8",
+    )
+    (scripts_dir / "run.py").write_text('print("ok")\n', encoding="utf-8")
+
+
+def _scout_config(*, skills: list[SkillAssignment]) -> AgentConfig:
+    return AgentConfig(
+        agent_id="scout:test:group-1",
+        role="scout",
+        system_prompt="test",
+        scope=AgentScope(project_id="test", group_id="group-1", agent_id="scout:test:group-1"),
+        memory_config=MemoryConfig(path="/tmp/test_MEMORY.md"),
+        llm=LLMConfig(model="claude-sonnet-4-6"),
+        tools=[],
+        skills=skills,
     )
 
 
@@ -123,6 +160,99 @@ async def test_get_or_create_threads_rate_limit_backend():
         await pool.get_or_create(_config())
 
     assert mock_agent.call_args.kwargs["rate_limit_backend"] is backend
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_registers_builtin_skill_credentials(tmp_path):
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+    _write_skill(tmp_path / "skills", "builtin-skill", required_credentials=["SLACK_BOT_TOKEN", "NOTION_API_KEY"])
+    proxy = MagicMock()
+    pool = LocalAgentPool(credential_proxy=proxy, workspace=workspace)
+    config = _scout_config(
+        skills=[SkillAssignment(name="builtin-skill", version="1.0.0", source="builtin")]
+    )
+
+    with patch("hive.pool.local.HiveAgent") as mock_agent:
+        instance = MagicMock()
+        instance.memory = MagicMock()
+        instance.memory.save_on_release = AsyncMock()
+        instance._last_active = time.time()
+        mock_agent.return_value = instance
+        proxy.resolve_sync.return_value = "llm-key"
+
+        await pool.get_or_create(config)
+
+    proxy.register_agent.assert_called_once_with(
+        config.agent_id,
+        {"SLACK_BOT_TOKEN", "NOTION_API_KEY"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_registers_project_local_skill_credentials(tmp_path):
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+    _write_skill(
+        workspace / "test" / "skills" / "promoted",
+        "project-skill",
+        required_credentials=["DINGTALK_ACCESS_TOKEN"],
+    )
+    proxy = MagicMock()
+    pool = LocalAgentPool(credential_proxy=proxy, workspace=workspace)
+    config = _scout_config(
+        skills=[SkillAssignment(name="project-skill", version="1.0.0", source="project-local")]
+    )
+
+    with patch("hive.pool.local.HiveAgent") as mock_agent:
+        instance = MagicMock()
+        instance.memory = MagicMock()
+        instance.memory.save_on_release = AsyncMock()
+        instance._last_active = time.time()
+        mock_agent.return_value = instance
+        proxy.resolve_sync.return_value = "llm-key"
+
+        await pool.get_or_create(config)
+
+    proxy.register_agent.assert_called_once_with(
+        config.agent_id,
+        {"DINGTALK_ACCESS_TOKEN"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_registers_union_of_mixed_skill_credentials(tmp_path):
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+    _write_skill(tmp_path / "skills", "builtin-skill", required_credentials=["GITHUB_TOKEN"])
+    _write_skill(
+        workspace / "test" / "skills" / "promoted",
+        "project-skill",
+        required_credentials=["DINGTALK_APP_SECRET", "NOTION_API_KEY"],
+    )
+    proxy = MagicMock()
+    pool = LocalAgentPool(credential_proxy=proxy, workspace=workspace)
+    config = _scout_config(
+        skills=[
+            SkillAssignment(name="builtin-skill", version="1.0.0", source="builtin"),
+            SkillAssignment(name="project-skill", version="1.0.0", source="project-local"),
+        ]
+    )
+
+    with patch("hive.pool.local.HiveAgent") as mock_agent:
+        instance = MagicMock()
+        instance.memory = MagicMock()
+        instance.memory.save_on_release = AsyncMock()
+        instance._last_active = time.time()
+        mock_agent.return_value = instance
+        proxy.resolve_sync.return_value = "llm-key"
+
+        await pool.get_or_create(config)
+
+    proxy.register_agent.assert_called_once_with(
+        config.agent_id,
+        {"GITHUB_TOKEN", "DINGTALK_APP_SECRET", "NOTION_API_KEY"},
+    )
 
 
 @pytest.mark.asyncio
