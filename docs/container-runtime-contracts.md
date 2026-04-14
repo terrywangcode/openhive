@@ -29,9 +29,12 @@ For clarity:
   from source
 - sandbox-backed dev-task workflows should currently be described as
   experimental operator functionality rather than a preview-default path
-- the strict "gateway holds real vendor secrets, agent runtime does not" rule is
-  already implemented for relay-backed sandbox flows, but not yet for the
-  in-process `LocalAgentPool` path used by `preview_local`
+- the gateway relay and short-lived task-token contract exist for model-backed
+  isolated runtimes, but the current `codex` sandbox backend still runs the
+  local `codex exec` CLI directly as a governed subprocess
+- that means vendor-secret residency claims only apply to explicitly
+  relay-backed sandbox or agent runtimes, not to every current
+  `preview_local` dev-task execution path
 
 ## Common Contract Rules
 
@@ -204,6 +207,10 @@ All OpenHive runtime containers share these rules:
 - Sandbox containers may reach Gateway for control-plane interaction.
 - Sandbox containers must not talk directly to agent runtime.
 - External egress is deny-by-default and should only be opened through explicit allowlists.
+- The reusable `/commands` API is intentionally narrower than unrestricted shell
+  access: it only accepts governed argv-based commands, rejects shell
+  entrypoints and env overrides, and requires explicit allowlisted registries
+  for networked package-install flows.
 
 **Required environment**
 

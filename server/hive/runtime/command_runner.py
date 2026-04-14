@@ -6,9 +6,10 @@ import asyncio
 import inspect
 import json
 import os
-import shlex
 import signal
 import subprocess
+import threading
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -94,7 +95,8 @@ class CommandRunner:
         self._shell_bin = shell_bin
         self._active_processes: dict[str, subprocess.Popen[str]] = {}
         self._task_handles: dict[str, CommandRunHandle] = {}
-        self._completion_watchers: dict[str, asyncio.Task[None]] = {}
+        self._monitor_tasks: dict[str, threading.Thread] = {}
+        self._stdio_handles: dict[str, tuple[object | None, object, object]] = {}
 
     async def start(
         self,
@@ -116,14 +118,21 @@ class CommandRunner:
             timeout_seconds=spec.timeout_seconds or 0,
         ):
             self._prepare_paths(spec)
-            script = self._build_script(spec, command)
+            stdin_handle = open(spec.stdin_path, encoding="utf-8") if spec.stdin_path else None
+            stdout_handle = open(spec.stdout_path, "w", encoding="utf-8")
+            stderr_handle = open(spec.stderr_path, "w", encoding="utf-8")
             process = subprocess.Popen(
-                [self._shell_bin, "-lc", script],
+                command,
                 cwd=spec.cwd,
+                stdin=stdin_handle,
+                stdout=stdout_handle,
+                stderr=stderr_handle,
                 start_new_session=True,
                 text=True,
+                env=self._build_env(spec.env),
             )
             self._active_processes[run_id] = process
+            self._stdio_handles[run_id] = (stdin_handle, stdout_handle, stderr_handle)
             pid = process.pid
             Path(spec.pid_path).write_text(f"{pid}\n", encoding="utf-8")
             handle = CommandRunHandle(
@@ -139,8 +148,7 @@ class CommandRunner:
                 timeout_path=spec.timeout_path,
             )
             self._task_handles[run_id] = handle
-            if on_complete is not None:
-                self._register_completion_hook(run_id, on_complete)
+            self._start_monitor(run_id=run_id, handle=handle, spec=spec, on_complete=on_complete)
             return handle
 
     async def get_task(self, task_id: str) -> CommandRunSnapshot | None:
@@ -241,6 +249,9 @@ class CommandRunner:
         else:
             elapsed_ms = max(int((now - effective_started_at).total_seconds() * 1000), 0)
             is_running = pid is not None and self._pid_exists(pid)
+            monitor = self._monitor_tasks.get(handle.run_id)
+            if monitor is not None and monitor.is_alive():
+                is_running = True
             if not is_running and elapsed_ms < 2000 and not Path(handle.cancel_path).exists():
                 is_running = True
             snapshot = CommandRunSnapshot(
@@ -294,12 +305,17 @@ class CommandRunner:
                         os.kill(pid, signal.SIGTERM)
                     except ProcessLookupError:
                         continue
-            if not Path(handle.result_path).exists():
+            monitor = self._monitor_tasks.get(handle.run_id)
+            if monitor is None and not Path(handle.result_path).exists():
                 Path(handle.result_path).write_text(
                     '{"exit_code":null,"duration_ms":0,"timed_out":false,"interrupted":true}',
                     encoding="utf-8",
                 )
-            self._reap_process(handle.run_id)
+                self._reap_process(handle.run_id)
+            elif monitor is not None:
+                deadline = time.monotonic() + 2
+                while not Path(handle.result_path).exists() and monitor.is_alive() and time.monotonic() < deadline:
+                    await asyncio.sleep(0.05)
 
     @staticmethod
     def _normalize_command(command: list[str]) -> list[str]:
@@ -338,63 +354,6 @@ class CommandRunner:
             return ""
         return path.read_text(encoding="utf-8")
 
-    def _build_script(self, spec: CommandRunSpec, command: list[str]) -> str:
-        env_exports = "\n".join(
-            f"export {key}={shlex.quote(value)}"
-            for key, value in sorted(spec.env.items())
-        )
-        timeout_seconds = max(int(spec.timeout_seconds or 0), 0)
-        command_str = shlex.join(command)
-        cwd_str = shlex.quote(spec.cwd)
-        stdin_redirect = f" < {shlex.quote(spec.stdin_path)}" if spec.stdin_path else ""
-        stdout_str = shlex.quote(spec.stdout_path)
-        stderr_str = shlex.quote(spec.stderr_path)
-        result_str = shlex.quote(spec.result_path)
-        pid_str = shlex.quote(spec.pid_path)
-        cancel_str = shlex.quote(spec.cancel_path)
-        timeout_str = shlex.quote(spec.timeout_path)
-        return f"""
-set +e
-cd {cwd_str}
-{env_exports}
-start_ts=$(date +%s)
-{command_str}{stdin_redirect} > {stdout_str} 2> {stderr_str} &
-child=$!
-echo "$child" > {pid_str}
-if [ {timeout_seconds} -gt 0 ]; then
-  (
-    sleep {timeout_seconds}
-    if kill -0 "$child" 2>/dev/null; then
-      echo "1" > {timeout_str}
-      kill -TERM "$child" 2>/dev/null || true
-      sleep 2
-      kill -KILL "$child" 2>/dev/null || true
-    fi
-  ) &
-  watchdog=$!
-else
-  watchdog=""
-fi
-wait "$child"
-exit_code=$?
-if [ -n "$watchdog" ]; then
-  kill "$watchdog" 2>/dev/null || true
-  wait "$watchdog" 2>/dev/null || true
-fi
-end_ts=$(date +%s)
-timed_out=false
-interrupted=false
-if [ -f {timeout_str} ]; then
-  timed_out=true
-fi
-if [ -f {cancel_str} ]; then
-  interrupted=true
-fi
-cat > {result_str} <<EOF
-{{"exit_code":$exit_code,"duration_ms":$(((end_ts-start_ts)*1000)),"timed_out":$timed_out,"interrupted":$interrupted}}
-EOF
-"""
-
     def _reap_process(self, run_id: str) -> None:
         process = self._active_processes.get(run_id)
         if process is None:
@@ -402,31 +361,68 @@ EOF
         try:
             process.wait(timeout=0)
         except subprocess.TimeoutExpired:
-            # The shell wrapper is still unwinding; keep the handle so a later
+            # The child process is still unwinding; keep the handle so a later
             # snapshot or cancel can reap it without leaking a ResourceWarning.
             return
         self._active_processes.pop(run_id, None)
 
-    def _register_completion_hook(
+    def _start_monitor(
         self,
-        task_id: str,
-        callback: CommandCompletionCallback,
+        *,
+        run_id: str,
+        handle: CommandRunHandle,
+        spec: CommandRunSpec,
+        on_complete: CommandCompletionCallback | None,
     ) -> None:
-        existing = self._completion_watchers.get(task_id)
-        if existing is not None:
-            existing.cancel()
+        existing = self._monitor_tasks.get(run_id)
+        if existing is not None and existing.is_alive():
+            return
 
-        async def _watch() -> None:
-            snapshot = await self.wait_for_task(task_id)
-            if snapshot is None:
+        def _watch_process() -> None:
+            process = self._active_processes.get(run_id)
+            if process is None:
                 return
-            maybe_awaitable = callback(snapshot)
-            if inspect.isawaitable(maybe_awaitable):
-                await maybe_awaitable
+            finished_at = handle.started_at
+            timed_out = False
+            exit_code: int | None = None
+            try:
+                exit_code, finished_at, timed_out = self._wait_for_process(
+                    process,
+                    handle,
+                    spec.timeout_seconds,
+                )
+            finally:
+                self._close_stdio_handles(run_id)
+                interrupted = Path(handle.cancel_path).exists()
+                if timed_out:
+                    Path(handle.timeout_path).write_text("1\n", encoding="utf-8")
+                duration_ms = max(int((finished_at - handle.started_at).total_seconds() * 1000), 0)
+                if not Path(handle.result_path).exists():
+                    Path(handle.result_path).write_text(
+                        json.dumps(
+                            {
+                                "exit_code": exit_code,
+                                "duration_ms": duration_ms,
+                                "timed_out": timed_out,
+                                "interrupted": interrupted,
+                            },
+                            ensure_ascii=True,
+                        ),
+                        encoding="utf-8",
+                    )
+                self._reap_process(run_id)
+                self._monitor_tasks.pop(run_id, None)
 
-        watcher = asyncio.create_task(_watch())
-        watcher.add_done_callback(lambda _: self._completion_watchers.pop(task_id, None))
-        self._completion_watchers[task_id] = watcher
+            if on_complete is None:
+                return
+            snapshot = asyncio.run(self.snapshot(handle, started_at=handle.started_at))
+            maybe_awaitable = on_complete(snapshot)
+            if inspect.isawaitable(maybe_awaitable):
+                asyncio.run(maybe_awaitable)
+
+        watcher = threading.Thread(target=_watch_process, name=f"command-runner-{run_id}", daemon=True)
+        watcher.start()
+        self._monitor_tasks[run_id] = watcher
 
     @staticmethod
     def _read_pid(path: Path) -> int | None:
@@ -473,3 +469,65 @@ EOF
         if exit_code == 0:
             return "completed"
         return "failed"
+
+    @staticmethod
+    def _build_env(extra_env: dict[str, str]) -> dict[str, str]:
+        merged = dict(os.environ)
+        merged.update({str(key): str(value) for key, value in extra_env.items()})
+        return merged
+
+    def _close_stdio_handles(self, run_id: str) -> None:
+        handles = self._stdio_handles.pop(run_id, None)
+        if handles is None:
+            return
+        for handle in handles:
+            if handle is None:
+                continue
+            handle.close()
+
+    def _wait_for_process(
+        self,
+        process: subprocess.Popen[str],
+        handle: CommandRunHandle,
+        timeout_seconds: int | None,
+    ) -> tuple[int | None, datetime, bool]:
+        timeout = max(int(timeout_seconds or 0), 0)
+        timed_out = False
+        try:
+            if timeout > 0:
+                exit_code = process.wait(timeout=timeout)
+            else:
+                exit_code = process.wait()
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            self._terminate_process(process.pid)
+            try:
+                exit_code = process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self._kill_process(process.pid)
+                exit_code = process.wait()
+        return exit_code, _utc_now(), timed_out
+
+    @staticmethod
+    def _terminate_process(pid: int | None) -> None:
+        if pid is None:
+            return
+        try:
+            os.killpg(os.getpgid(pid), signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                return
+
+    @staticmethod
+    def _kill_process(pid: int | None) -> None:
+        if pid is None:
+            return
+        try:
+            os.killpg(os.getpgid(pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                return

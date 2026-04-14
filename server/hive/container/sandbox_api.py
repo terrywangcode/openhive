@@ -63,7 +63,7 @@ class DevTaskCreateRequest(BaseModel):
     project_id: str = Field(min_length=1, max_length=64)
     requested_by: str = Field(min_length=1, max_length=128)
     requested_via_agent_id: str = Field(min_length=1, max_length=128)
-    backend: Literal["codex", "claude_code"]
+    backend: Literal["codex"]
     task_type: str = Field(min_length=1, max_length=32)
     network_mode: Literal["disabled", "allowlisted"] = "disabled"
     recipe_id: str | None = Field(default=None, max_length=120)

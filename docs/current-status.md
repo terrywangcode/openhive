@@ -91,10 +91,14 @@ treated as hardening work, not as roadmap theory.
   through the in-process `LocalAgentPool`, which resolves provider API keys in
   the gateway and passes the resulting plaintext key into the local agent
   runtime
-- this means the strict gateway-only vendor-secret residency rule is already
-  true for relay-backed sandbox flows, and a separate-process agent runtime
-  path now exists for isolated execution, but not yet for the default
-  `preview_local` in-process agent LLM path
+- the sandbox lane now rejects unsupported backends plus shell-style command
+  entrypoints at the public API boundary, but the current `codex` dev-task
+  backend still runs the local CLI directly rather than through the gateway
+  relay
+- this means the strict gateway-only vendor-secret residency rule is true for
+  explicitly relay-backed isolated runtimes, and a separate-process agent
+  runtime path now exists for isolated execution, but not yet for the default
+  `preview_local` in-process agent LLM path or the current `codex` sandbox CLI
 
 ### 6. Least-privilege credential enforcement gap
 

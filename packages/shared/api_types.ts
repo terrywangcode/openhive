@@ -332,7 +332,7 @@ export interface DevTaskCreateRequest {
   project_id: string;
   requested_by: string;
   requested_via_agent_id: string;
-  backend: "codex" | "claude_code";
+  backend: "codex";
   task_type: string;
   network_mode?: "disabled" | "allowlisted";
   recipe_id?: string | null;

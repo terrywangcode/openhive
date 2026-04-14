@@ -24,7 +24,10 @@ layer, but the highest-risk gaps are still end-to-end:
 
 Important scope note:
 
-- this plan validates the sandbox lane and its relay-backed trust boundary
+- this plan validates the sandbox lane, its governed command surface, and any
+  explicitly relay-backed model path
+- the current `codex` backend is a governed CLI subprocess today, not yet the
+  relay-backed sandbox path
 - it does not by itself prove that the default Keeper/Scout runtime path keeps
   vendor secrets out of agent memory; that broader gap is tracked separately in
   `docs/credential-isolation-validation-plan.md`
@@ -72,8 +75,9 @@ Current state:
 
 - largely missing for the real sandbox runtime
 - current acceptance docs still assume a fake adapter for Scenario 4
-- passing SV-09 would prove the sandbox relay path, not the whole platform-wide
-  Keeper/Scout secret boundary
+- passing SV-09 would prove one explicitly relay-backed sandbox path, not the
+  current `codex` CLI backend or the whole platform-wide Keeper/Scout secret
+  boundary
 
 ### 4. Smoke / Deployment
 
@@ -100,7 +104,7 @@ Current anchors:
 | SV-06 | integration | Rejection preserves workspace contents | temp git repo | task ends `rejected`, repo tree remains unchanged |
 | SV-07 | integration | Restart recovery preserves active task state | sandbox app restarted mid-task | polling resumes and task reaches a terminal state |
 | SV-08 | e2e | Keeper tool flow drives the real sandbox app | backend + sandbox + temp project | Keeper can create, poll, review, and apply one task end to end |
-| SV-09 | e2e | Relay-backed model usage leaves vendor secrets in gateway only | gateway + sandbox + mocked provider | sandbox uses token flow, not direct vendor key access |
+| SV-09 | e2e | Relay-backed model usage leaves vendor secrets in gateway only | gateway + sandbox + mocked provider | the relay-backed sandbox adapter uses token flow, not direct vendor key access |
 | SV-10 | e2e | Dashboard can display task status, events, artifacts, and approval actions | backend + sandbox + web | one operator can inspect and approve a task from UI |
 | SV-11 | smoke | Local startup doc flow works as written | `.env.example` + `make run` + `make run-sandbox` | backend and sandbox both answer `/healthz` and Keeper points at the running sandbox |
 | SV-12 | smoke | K8s baseline can execute one real sandbox task | K3s or Kubernetes | sandbox pod handles one task, emits events, and produces artifacts |

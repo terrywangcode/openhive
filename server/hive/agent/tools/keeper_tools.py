@@ -242,7 +242,7 @@ class StartDevTaskTool(Tool):
                 },
                 "backend": {
                     "type": "string",
-                    "enum": ["codex", "claude_code"],
+                    "enum": ["codex"],
                     "description": "Coding backend to use inside sandbox.",
                     "default": "codex",
                 },

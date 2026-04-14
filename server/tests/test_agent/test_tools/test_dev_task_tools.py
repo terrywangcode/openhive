@@ -47,6 +47,14 @@ def test_sandbox_base_url_defaults_to_local_sandbox_port(monkeypatch: pytest.Mon
     assert _sandbox_base_url() == "http://127.0.0.1:8091"
 
 
+def test_start_dev_task_tool_only_advertises_codex_backend() -> None:
+    tool = StartDevTaskTool(scope=_scope())
+
+    backend_schema = tool.parameters_schema()["properties"]["backend"]
+
+    assert backend_schema["enum"] == ["codex"]
+
+
 @pytest.mark.asyncio
 async def test_start_dev_task_posts_to_sandbox():
     tool = StartDevTaskTool(scope=_scope())

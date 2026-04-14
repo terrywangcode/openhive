@@ -263,6 +263,27 @@ def test_post_dev_task_validation_failure():
     assert resp.status_code == 422
 
 
+def test_post_dev_task_rejects_unsupported_backend_at_public_boundary():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    client = _client(session)
+
+    resp = client.post(
+        "/dev-tasks",
+        headers={"X-Project-Id": "proj_1"},
+        json={
+            "project_id": "proj_1",
+            "requested_by": "pm_user",
+            "requested_via_agent_id": "keeper:proj_1",
+            "backend": "claude_code",
+            "task_type": "modify_skill",
+            "prompt": "Update the skill.",
+        },
+    )
+
+    assert resp.status_code == 422
+
+
 def test_get_dev_task_returns_task_with_latest_event():
     session = AsyncMock()
     session.commit = AsyncMock()

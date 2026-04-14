@@ -35,6 +35,15 @@ class CommandExecutionResult:
 
 
 @dataclass(frozen=True)
+class ValidatedCommandRequest:
+    """Validated command request ready for direct subprocess execution."""
+
+    argv: list[str]
+    cwd: Path
+    network_required: bool
+
+
+@dataclass(frozen=True)
 class _CommandSpec:
     allowed_subcommands: frozenset[str] | None = None
     allowed_flags: frozenset[str] = frozenset()
@@ -122,6 +131,13 @@ _COMMAND_SPECS: dict[str, _CommandSpec] = {
         allow_path_args=True,
         forbid_inline_code=True,
     ),
+    "python3": _CommandSpec(
+        allowed_subcommands=frozenset({"-m", "--version"}),
+        allowed_flags=frozenset(),
+        allow_package_args=True,
+        allow_path_args=True,
+        forbid_inline_code=True,
+    ),
     "node": _CommandSpec(
         allowed_subcommands=None,
         allowed_flags=frozenset(),
@@ -161,6 +177,41 @@ class ControlledCommandExecutor:
         workdir: str | None = None,
         timeout_seconds: int = 60,
     ) -> CommandExecutionResult:
+        validated = self.validate(
+            command=command,
+            args=args,
+            workdir=workdir,
+            timeout_seconds=timeout_seconds,
+        )
+        start = time.monotonic()
+        completed = subprocess.run(
+            args=validated.argv,
+            cwd=validated.cwd,
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            shell=False,
+            env=self._build_env(),
+        )
+        duration_ms = int((time.monotonic() - start) * 1000)
+        return CommandExecutionResult(
+            argv=validated.argv,
+            cwd=validated.cwd,
+            exit_code=completed.returncode,
+            stdout=self._truncate(completed.stdout),
+            stderr=self._truncate(completed.stderr),
+            duration_ms=duration_ms,
+            network_required=validated.network_required,
+        )
+
+    def validate(
+        self,
+        *,
+        command: str,
+        args: list[str] | None = None,
+        workdir: str | None = None,
+        timeout_seconds: int = 60,
+    ) -> ValidatedCommandRequest:
         argv = [command, *(args or [])]
         if not argv:
             raise CommandExecutionError("A command is required.")
@@ -175,37 +226,17 @@ class ControlledCommandExecutor:
         network_required = classification.network_required
         if network_required:
             self._validate_network_access(argv)
-
-        start = time.monotonic()
-        completed = subprocess.run(
-            args=argv,
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            timeout=timeout_seconds,
-            shell=False,
-            env=self._build_env(),
-        )
-        duration_ms = int((time.monotonic() - start) * 1000)
-        return CommandExecutionResult(
-            argv=argv,
-            cwd=cwd,
-            exit_code=completed.returncode,
-            stdout=self._truncate(completed.stdout),
-            stderr=self._truncate(completed.stderr),
-            duration_ms=duration_ms,
-            network_required=network_required,
-        )
+        return ValidatedCommandRequest(argv=argv, cwd=cwd, network_required=network_required)
 
     def _validate_argv(self, argv: list[str]) -> None:
-        command = argv[0]
-        if command in _DIRECTLY_BLOCKED_COMMANDS:
-            raise CommandExecutionError(f"Command {command!r} is not allowed.")
+        command_name = self._command_name(argv[0])
+        if command_name in _DIRECTLY_BLOCKED_COMMANDS:
+            raise CommandExecutionError(f"Command {command_name!r} is not allowed.")
 
-        spec = _COMMAND_SPECS.get(command)
+        spec = _COMMAND_SPECS.get(command_name)
         if spec is None:
             raise CommandExecutionError(
-                f"Command {command!r} is not allowlisted for Keeper project execution."
+                f"Command {command_name!r} is not allowlisted for Keeper project execution."
             )
 
         if spec.forbid_inline_code and any(arg in {"-c", "-e", "--eval"} for arg in argv[1:]):
@@ -218,16 +249,19 @@ class ControlledCommandExecutor:
             and subcommand not in spec.allowed_subcommands
         ):
             raise CommandExecutionError(
-                f"Unsupported {command} subcommand {subcommand!r}. Allowed: {sorted(spec.allowed_subcommands)}"
+                f"Unsupported {command_name} subcommand {subcommand!r}. Allowed: {sorted(spec.allowed_subcommands)}"
             )
 
-        self._validate_args(spec, argv)
+        self._validate_args(spec, argv, command_name=command_name)
 
-    def _validate_args(self, spec: _CommandSpec, argv: list[str]) -> None:
+    def _validate_args(self, spec: _CommandSpec, argv: list[str], *, command_name: str) -> None:
         skip_next = False
         for index, arg in enumerate(argv[1:], start=1):
             if skip_next:
                 skip_next = False
+                continue
+
+            if index == 1 and spec.allowed_subcommands is not None and arg in spec.allowed_subcommands:
                 continue
 
             if arg in {"-c", "-e", "--eval"}:
@@ -262,7 +296,7 @@ class ControlledCommandExecutor:
             if spec.allow_package_args and _is_safe_package_arg(arg):
                 continue
 
-            if not argv[0] == "date":
+            if command_name != "date":
                 raise CommandExecutionError(f"Argument {arg!r} is not allowed for this command.")
 
     def _resolve_workdir(self, workdir: str | None) -> Path:
@@ -302,12 +336,13 @@ class ControlledCommandExecutor:
 
     @staticmethod
     def _extract_network_destinations(argv: list[str]) -> list[str]:
-        spec = _COMMAND_SPECS[argv[0]]
+        command_name = ControlledCommandExecutor._command_name(argv[0])
+        spec = _COMMAND_SPECS[command_name]
         destinations: list[str] = []
         for index, arg in enumerate(argv[1:], start=1):
             if arg in spec.network_flag_values and index + 1 < len(argv):
                 destinations.append(argv[index + 1])
-            if argv[0] == "pip" and arg in {"--index-url", "--extra-index-url"} and index + 1 < len(argv):
+            if command_name == "pip" and arg in {"--index-url", "--extra-index-url"} and index + 1 < len(argv):
                 destinations.append(argv[index + 1])
         return destinations
 
@@ -341,3 +376,7 @@ class ControlledCommandExecutor:
         if result.stderr:
             lines.append(f"stderr:\n{result.stderr}")
         return "\n".join(lines)
+
+    @staticmethod
+    def _command_name(value: str) -> str:
+        return Path(value).name

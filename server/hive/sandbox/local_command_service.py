@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 from hive.runtime.command_runner import CommandRunHandle, CommandRunner, CommandRunSpec
+from hive.security.command_executor import CommandExecutionError, ControlledCommandExecutor
 
 CommandState = Literal["running", "completed", "failed", "cancelled"]
 
@@ -100,7 +101,16 @@ class SandboxLocalCommandService:
         network_mode: str = "disabled",
         command_id: str | None = None,
         layout: SandboxCommandLayout | None = None,
+        validate_governed_surface: bool = False,
     ) -> SandboxCommandStatus:
+        if validate_governed_surface:
+            self._validate_request(
+                command=command,
+                cwd=cwd,
+                env=env or {},
+                timeout_seconds=timeout_seconds,
+                network_mode=network_mode,
+            )
         effective_command_id = command_id or uuid.uuid4().hex
         effective_layout = layout or self._layout_for_command(effective_command_id)
         metadata = _CommandMetadata(
@@ -315,3 +325,27 @@ class SandboxLocalCommandService:
         if not path.exists():
             return ""
         return path.read_text(encoding="utf-8")
+
+    @staticmethod
+    def _validate_request(
+        *,
+        command: list[str],
+        cwd: str,
+        env: dict[str, str],
+        timeout_seconds: int | None,
+        network_mode: str,
+    ) -> None:
+        if env:
+            raise CommandExecutionError(
+                "Environment overrides are not supported by the governed sandbox command API."
+            )
+        executor = ControlledCommandExecutor(
+            project_root=Path(cwd),
+            network_mode=network_mode,
+        )
+        executor.validate(
+            command=str(command[0]),
+            args=[str(item) for item in command[1:]],
+            workdir=".",
+            timeout_seconds=timeout_seconds or 60,
+        )

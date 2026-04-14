@@ -6992,10 +6992,7 @@
           },
           "backend": {
             "type": "string",
-            "enum": [
-              "codex",
-              "claude_code"
-            ],
+            "const": "codex",
             "title": "Backend"
           },
           "task_type": {

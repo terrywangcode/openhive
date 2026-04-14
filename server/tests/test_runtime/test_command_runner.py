@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -205,3 +206,33 @@ async def test_command_runner_emits_spans_when_collector_is_active(tmp_path: Pat
     assert operations["sandbox.command.snapshot"].attributes["stdout_bytes"] >= len("traced")
     assert operations["sandbox.command.snapshot"].attributes["stderr_bytes"] == 0
     assert operations["sandbox.command.snapshot"].attributes["persisted_output"] is True
+
+
+@pytest.mark.asyncio
+async def test_command_runner_spawns_direct_argv_without_shell_wrapper(tmp_path: Path):
+    runner = CommandRunner()
+
+    class _FakeProcess:
+        def __init__(self) -> None:
+            self.pid = 12345
+
+        def wait(self, timeout=None) -> int:
+            return 0
+
+    with patch("hive.runtime.command_runner.subprocess.Popen", return_value=_FakeProcess()) as mock_popen:
+        handle = await runner.start(
+            CommandRunSpec(
+                task_id="argv_task",
+                command=["python3", "--version"],
+                cwd=str(tmp_path),
+                stdout_path=str(tmp_path / "stdout.log"),
+                stderr_path=str(tmp_path / "stderr.log"),
+                result_path=str(tmp_path / "result.json"),
+                pid_path=str(tmp_path / "pid"),
+                cancel_path=str(tmp_path / "cancel"),
+                timeout_path=str(tmp_path / "timeout"),
+            )
+        )
+
+    assert handle.run_id == "argv_task"
+    assert mock_popen.call_args.args[0] == ["python3", "--version"]

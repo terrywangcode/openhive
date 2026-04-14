@@ -39,9 +39,12 @@ def classify_by_rules(text: str, rules: dict) -> tuple[str, float, str]:
 def classify_by_llm(text: str, intents: list[str], model: str) -> tuple[str, float]:
     """Call the Anthropic API to classify intent. Returns (intent, confidence)."""
     try:
+        api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+        if not api_key:
+            return "unknown", 0.0
+
         import anthropic
 
-        api_key = os.environ.get("ANTHROPIC_API_KEY", "")
         client = anthropic.Anthropic(api_key=api_key)
 
         intents_str = ", ".join(intents)

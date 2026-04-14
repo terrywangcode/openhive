@@ -7,7 +7,12 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 
-from hive.sandbox.local_command_service import SandboxCommandLogs, SandboxCommandStatus, SandboxLocalCommandService
+from hive.sandbox.local_command_service import (
+    SandboxCommandLogs,
+    SandboxCommandStatus,
+    SandboxLocalCommandService,
+)
+from hive.security.command_executor import CommandExecutionError
 
 
 class SandboxCommandCreateRequest(BaseModel):
@@ -99,14 +104,18 @@ async def create_command(
 ) -> SandboxCommandInfo:
     if request.project_id != project_scope:
         raise HTTPException(status_code=403, detail="Project scope mismatch")
-    command = await command_service.create_command(
-        project_id=request.project_id,
-        command=request.command,
-        cwd=request.cwd,
-        env=request.env,
-        timeout_seconds=request.timeout_seconds,
-        network_mode=request.network_mode,
-    )
+    try:
+        command = await command_service.create_command(
+            project_id=request.project_id,
+            command=request.command,
+            cwd=request.cwd,
+            env=request.env,
+            timeout_seconds=request.timeout_seconds,
+            network_mode=request.network_mode,
+            validate_governed_surface=True,
+        )
+    except CommandExecutionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _serialize_status(command)
 
 
