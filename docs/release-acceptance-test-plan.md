@@ -175,6 +175,10 @@ process is needed.
 **Story**: Keeper writes a new skill, it passes security review, gets promoted
 to production, installed on a Scout.
 
+Draft creation and evaluation are safe Keeper automations. Promotion and
+install/upgrade remain privileged Keeper mutations and must stay auditable in
+run data and `agent_changes`.
+
 | Step | Agent action | Assertions |
 |------|-------------|------------|
 | 1 | `upsert_draft("data-cleaner", skill_md, script)` | `drafts/data-cleaner/SKILL.md` + `scripts/run.py` created |

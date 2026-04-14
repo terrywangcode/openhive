@@ -621,15 +621,15 @@ Turn 5: tool_call → approve_change(change_id=latest, approved=True, comment="a
 --- Skill upgrade sub-flow ---
 
 Turn 6: (Keeper drafts new skill version)
-  Side effect: upsert_draft("issue-triager", updated_skill_md, updated_script)
+  tool_call → upsert_draft("issue-triager", updated_skill_md, updated_script)
   Result: drafts/issue-triager/ updated
 
 Turn 7: (Keeper evaluates)
-  Side effect: evaluate_draft("issue-triager")
+  tool_call → evaluate_draft("issue-triager")
   Result: {"status": "ready", "risk_level": "LOW", "promotion_ready": true}
 
 Turn 8: (Keeper promotes and upgrades)
-  Side effect: promote_draft("issue-triager") → promoted/issue-triager/ updated
+  tool_call → promote_draft("issue-triager") → promoted/issue-triager/ updated
   tool_call → upgrade_skill("oc_github_001", "issue-triager", "1.1.0")
   + text → "issue-triager 已升级至 v1.1.0，本周进化完成。"
 ```

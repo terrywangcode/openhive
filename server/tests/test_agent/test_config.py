@@ -40,7 +40,11 @@ def test_build_keeper_config():
     assert cfg.memory_config.compact_enabled is True
     assert cfg.memory_config.path == "projects/test_proj/MEMORY.md"
     assert "create_scout" in cfg.tools
+    assert "upsert_draft" in cfg.tools
+    assert "evaluate_draft" in cfg.tools
+    assert "promote_draft" in cfg.tools
     assert "deploy_forager" in cfg.tools
+    assert "upgrade_skill" in cfg.tools
     assert cfg.llm.model == "qwen3-max"
     assert cfg.profile_name == "keeper_default"
     assert cfg.rate_limits is not None

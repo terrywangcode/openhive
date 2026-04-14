@@ -30,7 +30,11 @@ def test_all_keeper_tools_registered():
 
     expected = {
         "create_scout",
+        "upsert_draft",
+        "evaluate_draft",
+        "promote_draft",
         "install_skill",
+        "upgrade_skill",
         "deploy_forager",
         "update_config",
         "approve_change",
@@ -48,7 +52,11 @@ def test_each_tool_has_valid_schema():
 
     tool_names = [
         "create_scout",
+        "upsert_draft",
+        "evaluate_draft",
+        "promote_draft",
         "install_skill",
+        "upgrade_skill",
         "deploy_forager",
         "update_config",
         "approve_change",

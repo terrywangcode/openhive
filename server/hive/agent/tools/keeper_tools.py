@@ -32,6 +32,11 @@ from hive.security.command_executor import (
     CommandExecutionError,
     ControlledCommandExecutor,
 )
+from hive.skills.evolution import (
+    ProjectSkillDraftNotFoundError,
+    ProjectSkillEvolutionService,
+    ProjectSkillPromotionConflictError,
+)
 from hive.skills.registry import SkillMeta, SkillRegistry
 
 logger = structlog.get_logger("hive.agent.tools.keeper")
@@ -786,6 +791,188 @@ class InstallSkillTool(Tool):
             skill=skill_name,
         )
         return f"Skill '{skill_name}' installed into group {group_id}. config.yaml updated."
+
+
+# ---------------------------------------------------------------------------
+# upsert_draft
+# ---------------------------------------------------------------------------
+
+
+@register_tool
+class UpsertDraftTool(Tool):
+    """Create or update one project-local skill draft."""
+
+    name = "upsert_draft"
+    description = (
+        "Create or update one project-local skill draft inside the current project workspace. "
+        "Use this for safe draft iteration before evaluation and promotion."
+    )
+
+    def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self._workspace = workspace or Path("projects")
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "skill_name": {
+                    "type": "string",
+                    "description": "Draft skill name.",
+                },
+                "skill_markdown": {
+                    "type": "string",
+                    "description": "Full SKILL.md content with frontmatter.",
+                },
+                "script_content": {
+                    "type": "string",
+                    "description": "Python script content for scripts/run.py.",
+                },
+            },
+            "required": ["skill_name", "skill_markdown", "script_content"],
+        }
+
+    async def execute(
+        self,
+        skill_name: str,
+        skill_markdown: str,
+        script_content: str,
+        **_: Any,
+    ) -> str:
+        project_id = self.scope.project_id
+        proj_dir = _project_dir(project_id, self._workspace)
+        draft = ProjectSkillEvolutionService(proj_dir).upsert_draft(
+            skill_name=skill_name,
+            skill_markdown=skill_markdown,
+            script_content=script_content,
+        )
+        _git_commit(
+            proj_dir,
+            f"feat(skill): update draft {skill_name}",
+        )
+        logger.info(
+            "keeper_tool.upsert_draft",
+            project_id=project_id,
+            skill=skill_name,
+            draft_path=draft.draft_path,
+        )
+        return (
+            f"Draft skill '{skill_name}' saved at {draft.draft_path}. "
+            "This step is safe to automate; evaluate it before promotion."
+        )
+
+
+# ---------------------------------------------------------------------------
+# evaluate_draft
+# ---------------------------------------------------------------------------
+
+
+@register_tool
+class EvaluateDraftTool(Tool):
+    """Evaluate one project-local skill draft."""
+
+    name = "evaluate_draft"
+    description = (
+        "Evaluate one project-local skill draft with the governed security scan. "
+        "This is safe to automate and writes an auditable evaluation report."
+    )
+
+    def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self._workspace = workspace or Path("projects")
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "skill_name": {
+                    "type": "string",
+                    "description": "Draft skill name.",
+                },
+            },
+            "required": ["skill_name"],
+        }
+
+    async def execute(self, skill_name: str, **_: Any) -> str:
+        project_id = self.scope.project_id
+        proj_dir = _project_dir(project_id, self._workspace)
+        try:
+            evaluation = ProjectSkillEvolutionService(proj_dir).evaluate_draft(skill_name)
+        except ProjectSkillDraftNotFoundError as exc:
+            return str(exc)
+
+        _git_commit(
+            proj_dir,
+            f"chore(skill): evaluate draft {skill_name}",
+        )
+        logger.info(
+            "keeper_tool.evaluate_draft",
+            project_id=project_id,
+            skill=skill_name,
+            risk_level=evaluation.risk_level,
+            promotion_ready=evaluation.promotion_ready,
+        )
+        return (
+            f"Draft skill '{skill_name}' evaluated. "
+            f"Status: {evaluation.status}. Risk: {evaluation.risk_level}. "
+            f"Promotion ready: {str(evaluation.promotion_ready).lower()}."
+        )
+
+
+# ---------------------------------------------------------------------------
+# promote_draft
+# ---------------------------------------------------------------------------
+
+
+@register_tool
+class PromoteDraftTool(Tool):
+    """Promote one evaluated project-local skill draft."""
+
+    name = "promote_draft"
+    description = (
+        "Promote one passing project-local skill draft into the promoted skill slot. "
+        "Only call this after a ready evaluation; stale or blocked drafts are rejected."
+    )
+
+    def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self._workspace = workspace or Path("projects")
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "skill_name": {
+                    "type": "string",
+                    "description": "Draft skill name.",
+                },
+            },
+            "required": ["skill_name"],
+        }
+
+    async def execute(self, skill_name: str, **_: Any) -> str:
+        project_id = self.scope.project_id
+        proj_dir = _project_dir(project_id, self._workspace)
+        try:
+            promotion = ProjectSkillEvolutionService(proj_dir).promote_draft(skill_name)
+        except (ProjectSkillDraftNotFoundError, ProjectSkillPromotionConflictError) as exc:
+            return str(exc)
+
+        _git_commit(
+            proj_dir,
+            f"feat(skill): promote draft {skill_name}",
+        )
+        logger.info(
+            "keeper_tool.promote_draft",
+            project_id=project_id,
+            skill=skill_name,
+            promoted_path=promotion.promoted_path,
+            risk_level=promotion.risk_level,
+        )
+        return (
+            f"Draft skill '{skill_name}' promoted to {promotion.promoted_path}. "
+            f"Evaluated risk: {promotion.risk_level}."
+        )
 
 
 # ---------------------------------------------------------------------------

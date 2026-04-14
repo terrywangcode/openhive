@@ -16,11 +16,13 @@ BUILTIN_TOOL_CAPABILITY_IDS: dict[str, tuple[str, ...]] = {
     "check_platform_health": ("platform.health.read",),
     "create_scout": ("project.scout.manage",),
     "deploy_forager": ("project.pipeline.deploy",),
+    "evaluate_draft": ("project.skill.manage",),
     "get_dev_task_status": ("workspace.task.manage",),
     "get_forager_status": ("project.pipeline.deploy",),
     "install_skill": ("project.skill.manage",),
     "notify_pm": ("communication.pm.notify",),
     "propose_feedback_changes": ("governance.change.propose",),
+    "promote_draft": ("project.skill.manage",),
     "query_data": ("core.data.query",),
     "recall_memory": ("core.memory.recall",),
     "restart_keeper": ("platform.agent.restart",),
@@ -29,6 +31,7 @@ BUILTIN_TOOL_CAPABILITY_IDS: dict[str, tuple[str, ...]] = {
     "start_dev_task": ("workspace.task.manage",),
     "update_config": ("project.config.manage",),
     "upgrade_skill": ("project.skill.manage",),
+    "upsert_draft": ("project.skill.manage",),
     "write_feedback": ("feedback.queue.write",),
 }
 

@@ -85,6 +85,13 @@ async def test_after_tool_call_writes_agent_changes_for_notify_pm_tools():
     assert "create_scout" in kwargs.get("description", "")
 
 
+def test_skill_evolution_keeper_tools_are_audited_as_notify_pm_tools():
+    registry = ToolRegistry(tool_names=[], scope=_scope())
+    assert {"upsert_draft", "evaluate_draft", "promote_draft", "upgrade_skill"}.issubset(
+        registry.NOTIFY_PM_TOOLS
+    )
+
+
 @pytest.mark.asyncio
 async def test_after_tool_call_writes_capability_audit_for_capability_aware_tool():
     """Non-notify tools with capability bindings should still emit usage audit rows."""
