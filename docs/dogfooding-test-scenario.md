@@ -604,15 +604,15 @@ Turn 1: tool_call → query_data("feedback_count")
 Turn 2: tool_call → query_data("recent_changes")
   Result: [dt-001 applied, dt-002 applied, config update, health_alert, ...]
 
-Turn 3: text → "本周总结：处理 8 条反馈，完成 2 个 dev task，1 起 P0 事故..."
-  (Evolution plugin invoked internally)
-  ChangeProposal returned: {
+Turn 3: tool_call → propose_feedback_changes(limit=20)
+  Result: persisted pending proposal(s), including {
     change_type: "skill_update",
     description: "issue-triager 对 skill 类 bug 的分类准确率需提升",
     risk_level: "low"
   }
 
-Turn 4: tool_call → notify_pm("进化建议：升级 issue-triager 技能，增加 skill-system 关键词权重")
+Turn 4: text → "本周总结：处理 8 条反馈，完成 2 个 dev task，1 起 P0 事故..."
+  + tool_call → notify_pm("进化建议：升级 issue-triager 技能，增加 skill-system 关键词权重")
 
 Turn 5: tool_call → approve_change(change_id=latest, approved=True, comment="agree")
   Result: agent_changes status → "applied"
@@ -634,7 +634,7 @@ Turn 8: (Keeper promotes and upgrades)
 ```
 
 **Assertions**:
-- Evolution plugin produced at least 1 `ChangeProposal`
+- `propose_feedback_changes` persisted at least 1 pending proposal row
 - `approve_change` changed status to `"applied"`
 - Skill version lifecycle: draft → evaluate → promote → upgrade
 - `skills/promoted/issue-triager/SKILL.md` version field is `"1.1.0"`

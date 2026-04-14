@@ -22,6 +22,7 @@ _FAKE_WORKSPACE = Path("/tmp/test_workspace")
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _make_project(
     id: str = "proj1",
     name: str = "Test Project",
@@ -53,9 +54,9 @@ def _make_agent(
 
 def _make_group(id: str = "gc_group1", name: str = "Group 1", group_type: str = "internal", project_id: str = "proj1"):
     g = MagicMock()
-    g.id = "uuid_" + id          # UUID PK — different from chat_id
-    g.chat_id = id                # Feishu chat_id (was old PK)
-    g.channel_id = None          # must be str | None for Pydantic
+    g.id = "uuid_" + id  # UUID PK — different from chat_id
+    g.chat_id = id  # Feishu chat_id (was old PK)
+    g.channel_id = None  # must be str | None for Pydantic
     g.name = name
     g.group_type = group_type
     g.project_id = project_id
@@ -123,6 +124,7 @@ def _build_app(current_user: dict) -> TestClient:
 # list_projects
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_list_projects_pm_sees_own_projects():
     """PM only sees their own projects."""
@@ -132,9 +134,9 @@ async def test_list_projects_pm_sees_own_projects():
     session = AsyncMock()
     # project query
     session.execute.side_effect = [
-        _scalar_result([project]),   # list projects
-        _scalar_result([agent]),     # keeper query
-        _scalar_single(0),           # feedback count
+        _scalar_result([project]),  # list projects
+        _scalar_result([agent]),  # keeper query
+        _scalar_single(0),  # feedback count
     ]
     session.scalar = AsyncMock(side_effect=[1, 0])  # scout_count, pending_feedback
 
@@ -172,6 +174,7 @@ async def test_list_projects_returns_empty_for_pm_without_projects():
 # ---------------------------------------------------------------------------
 # get_project_detail
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_get_project_detail_404_for_missing_project():
@@ -223,10 +226,10 @@ async def test_get_project_detail_admin_can_access_any():
 
     session = AsyncMock()
     session.execute.side_effect = [
-        _scalar_result([project]),   # project lookup
-        _scalar_result([agent]),     # agents
-        _scalar_result([group]),     # scouts
-        _scalar_result([change]),    # changes
+        _scalar_result([project]),  # project lookup
+        _scalar_result([agent]),  # agents
+        _scalar_result([group]),  # scouts
+        _scalar_result([change]),  # changes
     ]
 
     app = FastAPI()
@@ -356,6 +359,7 @@ def test_get_project_run_detail_prefers_run_scoped_spans_for_empty_trace_id():
 # get_project_metrics
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_get_project_metrics_returns_empty_when_no_agents():
     """Metrics endpoint returns empty data points when project has no agents."""
@@ -363,8 +367,8 @@ async def test_get_project_metrics_returns_empty_when_no_agents():
 
     session = AsyncMock()
     session.execute.side_effect = [
-        _scalar_result([project]),   # project lookup
-        _row_result([]),             # agent_ids query → empty
+        _scalar_result([project]),  # project lookup
+        _row_result([]),  # agent_ids query → empty
     ]
 
     app = FastAPI()
@@ -384,6 +388,7 @@ async def test_get_project_metrics_returns_empty_when_no_agents():
 # ---------------------------------------------------------------------------
 # get_project_changes
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_get_project_changes_returns_change_records():
@@ -415,9 +420,48 @@ async def test_get_project_changes_returns_change_records():
     assert data[0]["applied_at"] is None
 
 
+@pytest.mark.asyncio
+async def test_get_project_changes_serializes_structured_proposal_fields():
+    """Changes endpoint exposes structured proposal metadata when present."""
+    project = _make_project()
+    change = _make_change(status="pending", description="Lower threshold after miss reports")
+    change.proposal_risk_level = "low"
+    change.proposal_auto_apply = False
+    change.proposal_application_safe = True
+    change.proposal_metadata = {
+        "trigger": "miss_reports",
+        "source_feedback_ids": [11, 12, 13],
+    }
+    change.shadow_test_result = {"passed": True, "report": "ok", "confidence": 0.9}
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/changes")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data[0]["proposal_risk_level"] == "low"
+    assert data[0]["proposal_auto_apply"] is False
+    assert data[0]["proposal_application_safe"] is True
+    assert data[0]["proposal_metadata"]["trigger"] == "miss_reports"
+    assert data[0]["shadow_test_result"]["passed"] is True
+
+
 # ---------------------------------------------------------------------------
 # get_project_feedback
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_get_project_feedback_maps_processed_to_status():
@@ -474,6 +518,7 @@ async def test_get_project_feedback_processed_maps_to_status():
 # list_projects — admin sees all
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_list_projects_admin_sees_all_projects():
     """Admin can see projects that don't belong to them."""
@@ -483,7 +528,7 @@ async def test_list_projects_admin_sees_all_projects():
     session = AsyncMock()
     session.execute.side_effect = [
         _scalar_result([other_pm_project]),  # list projects (no pm filter for admin)
-        _scalar_result([agent]),             # keeper query
+        _scalar_result([agent]),  # keeper query
     ]
     session.scalar = AsyncMock(side_effect=[0, 0])  # scout_count, pending_feedback
 
@@ -505,6 +550,7 @@ async def test_list_projects_admin_sees_all_projects():
 # ---------------------------------------------------------------------------
 # get_project_detail — PM accesses own project
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_get_project_detail_pm_can_access_own():
@@ -607,6 +653,7 @@ async def test_get_project_detail_accepts_suppressed_change_status():
 # get_project_metrics — with actual data
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_get_project_metrics_with_data():
     """Metrics endpoint aggregates values by date from AgentMetric records."""
@@ -626,8 +673,8 @@ async def test_get_project_metrics_with_data():
 
     session = AsyncMock()
     session.execute.side_effect = [
-        _scalar_result([project]),           # project lookup
-        _row_result([("keeper:proj1",)]),    # agent_ids
+        _scalar_result([project]),  # project lookup
+        _row_result([("keeper:proj1",)]),  # agent_ids
         _scalar_result([metric1, metric2]),  # metrics
     ]
 
@@ -643,15 +690,16 @@ async def test_get_project_metrics_with_data():
     assert resp.status_code == 200
     data = resp.json()
     assert data["metric_name"] == "negative_count"
-    assert len(data["data_points"]) == 1            # both on same date → aggregated
+    assert len(data["data_points"]) == 1  # both on same date → aggregated
     assert data["data_points"][0]["date"] == "2026-03-20"
-    assert data["data_points"][0]["value"] == 5     # 3 + 2
+    assert data["data_points"][0]["value"] == 5  # 3 + 2
     assert data["total"] == 5
 
 
 # ---------------------------------------------------------------------------
 # get_project_changes — type filter
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_get_project_changes_type_filter_applied():
@@ -710,6 +758,7 @@ async def test_get_project_changes_accepts_validator_triggered_rows():
 # get_project_feedback — status filter
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_get_project_feedback_only_pending_returned():
     """Filtering by status=pending only returns unprocessed feedback."""
@@ -747,7 +796,7 @@ async def test_get_project_detail_includes_stopped_keeper():
     session = AsyncMock()
     session.execute.side_effect = [
         _scalar_result([project]),  # list projects
-        _scalar_result([]),         # keeper → none
+        _scalar_result([]),  # keeper → none
     ]
     session.scalar = AsyncMock(side_effect=[0, 0])
 
@@ -941,6 +990,7 @@ def test_get_effective_agent_ai_settings_returns_group_override_source(tmp_path)
 # Mock helpers
 # ---------------------------------------------------------------------------
 
+
 def _scalar_result(items: list):
     """Mock execute() result that returns items via scalars().all()."""
     result = MagicMock()
@@ -967,6 +1017,8 @@ def _row_result(rows: list):
 
 def _async_gen(session):
     """Return a FastAPI dependency that yields the given session mock."""
+
     async def dep():
         yield session
+
     return dep

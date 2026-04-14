@@ -145,9 +145,9 @@ proposes changes → PM approves → config updated.
 |------|-------------|------------|
 | 1 | Pre-seed 5 "miss" feedback rows | `feedback_queue` has 5 rows, `processed=False` |
 | 2 | Scheduler wakes Keeper: "处理反馈队列" | Keeper calls `query_data("unprocessed_feedback")` |
-| 3 | LLM analyzes, invokes evolution plugin | `SentimentEvolutionPlugin.on_feedback_event()` → `ChangeProposal` list |
+| 3 | Keeper calls `propose_feedback_changes()` | pending proposal rows persisted with risk level, feedback context, and shadow-test result |
 | 4 | Keeper calls `notify_pm(proposal_summary)` | `NotificationPlugin.notify_pm()` called with correct message |
-| 5 | PM approves → `approve_change(id, True)` | `agent_changes` status → `"applied"` |
+| 5 | PM approves → `approve_change(id, True)` | pending proposal row advances through governed review |
 | 6 | Config change applied | `config.yaml` threshold value updated, git commit created |
 
 ---

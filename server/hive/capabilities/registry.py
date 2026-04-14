@@ -129,6 +129,14 @@ BUILTIN_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         tags=("feedback", "write"),
     ),
     CapabilitySpec(
+        id="governance.change.propose",
+        title="Propose governed changes",
+        description="Analyze governed inputs and persist reviewable change proposals for later PM action.",
+        kind=CapabilityKind.GOVERNANCE,
+        scope=CapabilityScope.PROJECT,
+        tags=("proposal", "review"),
+    ),
+    CapabilitySpec(
         id="governance.change.review",
         title="Review and approve changes",
         description="Approve or reject governed change proposals and dev-task patches.",

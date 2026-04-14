@@ -11,9 +11,11 @@ from hive.agent.tools.keeper_tools import (
     CreateScoutTool,
     InstallSkillTool,
     NotifyPmTool,
+    ProposeFeedbackChangesTool,
     QueryDataTool,
     UpdateConfigTool,
 )
+from hive.plugins.base import ChangeProposal
 
 
 def _scope(project_id: str = "test_proj") -> AgentScope:
@@ -24,6 +26,7 @@ def _scope(project_id: str = "test_proj") -> AgentScope:
 # CreateScoutTool
 # ---------------------------------------------------------------------------
 
+
 def _mock_db_new_group(tool, channel_id: str = "ch_001") -> None:
     """Set up ScopedDB mocks for a fresh create_scout (no existing records)."""
     tool.db.insert = AsyncMock(return_value={})
@@ -31,9 +34,9 @@ def _mock_db_new_group(tool, channel_id: str = "ch_001") -> None:
     # query("groups", chat_id=...) → empty list (no existing group)
     # query("agents", ...) → empty list (no existing agent)
     # query("project_channels") → single channel
-    tool.db.query = AsyncMock(side_effect=lambda table, **_: (
-        [] if table in ("groups", "agents") else [{"id": channel_id}]
-    ))
+    tool.db.query = AsyncMock(
+        side_effect=lambda table, **_: [] if table in ("groups", "agents") else [{"id": channel_id}]
+    )
 
 
 @pytest.mark.asyncio
@@ -149,7 +152,8 @@ async def test_create_scout_recovers_missing_agent_record(tmp_path):
         side_effect=lambda table, **_: (
             [{"id": "uuid_abc", "chat_id": "oc_group_001", "name": "内部群"}]
             if table == "groups"
-            else [] if table == "agents"
+            else []
+            if table == "agents"
             else [{"id": "ch_001"}]
         )
     )
@@ -170,6 +174,7 @@ async def test_create_scout_recovers_missing_agent_record(tmp_path):
 # ---------------------------------------------------------------------------
 # InstallSkillTool
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_install_skill_updates_config(tmp_path):
@@ -236,6 +241,7 @@ async def test_install_skill_missing_group(tmp_path):
 # UpdateConfigTool
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_update_config_sets_nested_key(tmp_path):
     scope = _scope()
@@ -269,14 +275,17 @@ async def test_update_config_missing_project(tmp_path):
 # QueryDataTool
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_query_data_feedback_count(tmp_path):
     scope = _scope()
     tool = QueryDataTool(scope=scope)
-    tool.db.query = AsyncMock(return_value=[
-        {"processed": False, "raw_content": "test feedback"},
-        {"processed": True, "raw_content": "handled"},
-    ])
+    tool.db.query = AsyncMock(
+        return_value=[
+            {"processed": False, "raw_content": "test feedback"},
+            {"processed": True, "raw_content": "handled"},
+        ]
+    )
 
     result = await tool.execute(query_type="feedback_count")
     assert "Total feedback: 2" in result
@@ -287,17 +296,106 @@ async def test_query_data_feedback_count(tmp_path):
 async def test_query_data_unprocessed(tmp_path):
     scope = _scope()
     tool = QueryDataTool(scope=scope)
-    tool.db.query = AsyncMock(return_value=[
-        {"processed": False, "raw_content": "negative feedback", "created_at": "2026-03-22"},
-    ])
+    tool.db.query = AsyncMock(
+        return_value=[
+            {"processed": False, "raw_content": "negative feedback", "created_at": "2026-03-22"},
+        ]
+    )
 
     result = await tool.execute(query_type="unprocessed_feedback")
     assert "negative feedback" in result
 
 
+@pytest.mark.asyncio
+async def test_propose_feedback_changes_persists_pending_proposals():
+    scope = _scope()
+    plugin = MagicMock()
+    plugin.on_feedback_event = AsyncMock(
+        return_value=[
+            ChangeProposal(
+                change_type="config_update",
+                description="Lower classifier threshold after repeated miss reports.",
+                diff_content="confidence_threshold: 0.80 -> 0.75",
+                risk_level="low",
+                auto_apply=False,
+                metadata={"trigger": "miss_reports", "sample_feedback": ["Message A"]},
+            )
+        ]
+    )
+    plugin.run_shadow_test = AsyncMock(
+        return_value={
+            "passed": True,
+            "report": "Shadow test passed.",
+            "confidence": 0.92,
+        }
+    )
+
+    tool = ProposeFeedbackChangesTool(scope=scope, evolution_plugin=plugin)
+    feedback_rows = [
+        {
+            "id": 11,
+            "raw_content": "Message A",
+            "feedback_type": "miss",
+            "processed": False,
+            "created_at": "2026-04-13T08:00:00Z",
+        },
+        {
+            "id": 12,
+            "raw_content": "Message B",
+            "feedback_type": "miss",
+            "processed": False,
+            "created_at": "2026-04-13T08:05:00Z",
+        },
+        {
+            "id": 13,
+            "raw_content": "Message C",
+            "feedback_type": "miss",
+            "processed": False,
+            "created_at": "2026-04-13T08:10:00Z",
+        },
+    ]
+    tool.db.query = AsyncMock(side_effect=[feedback_rows, []])
+    tool.db.insert = AsyncMock(return_value={"id": 101})
+    tool.db.update_one = AsyncMock(return_value=None)
+
+    result = await tool.execute(limit=20)
+
+    plugin.on_feedback_event.assert_awaited_once_with("test_proj", feedback_rows)
+    tool.db.insert.assert_awaited_once()
+    insert_kwargs = tool.db.insert.await_args.kwargs
+    assert insert_kwargs["status"] == "pending"
+    assert insert_kwargs["proposal_risk_level"] == "low"
+    assert insert_kwargs["proposal_application_safe"] is True
+    assert insert_kwargs["proposal_metadata"]["trigger"] == "miss_reports"
+    assert insert_kwargs["proposal_metadata"]["source_feedback_ids"] == [11, 12, 13]
+    assert "batch_signature" in insert_kwargs["proposal_metadata"]
+    assert insert_kwargs["shadow_test_result"]["passed"] is True
+    assert tool.db.update_one.await_count == 3
+    assert "persisted 1 proposal" in result
+
+
+@pytest.mark.asyncio
+async def test_propose_feedback_changes_returns_clear_message_when_batch_is_empty():
+    scope = _scope()
+    plugin = MagicMock()
+    plugin.on_feedback_event = AsyncMock(return_value=[])
+
+    tool = ProposeFeedbackChangesTool(scope=scope, evolution_plugin=plugin)
+    tool.db.query = AsyncMock(return_value=[])
+    tool.db.insert = AsyncMock(return_value={})
+    tool.db.update_one = AsyncMock(return_value=None)
+
+    result = await tool.execute()
+
+    assert result == "No feedback available for proposal analysis."
+    tool.db.insert.assert_not_awaited()
+    tool.db.update_one.assert_not_awaited()
+
+
 # ---------------------------------------------------------------------------
 # NotifyPmTool
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_notify_pm_with_plugin():

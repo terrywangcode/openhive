@@ -1,5 +1,4 @@
-"""Tests for untested Keeper tools: DeployForagerTool, ApproveChangeTool,
-GetForagerStatusTool, and TOOL_REGISTRY registration."""
+"""Tests for untested Keeper tools and TOOL_REGISTRY registration."""
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -20,8 +19,9 @@ def _scope(project_id: str = "test_proj") -> AgentScope:
 
 
 # ---------------------------------------------------------------------------
-# TOOL_REGISTRY — all 8 keeper tools must be registered
+# TOOL_REGISTRY — keeper tools must be registered
 # ---------------------------------------------------------------------------
+
 
 def test_all_keeper_tools_registered():
     # Import triggers registration via @register_tool
@@ -33,6 +33,7 @@ def test_all_keeper_tools_registered():
         "deploy_forager",
         "update_config",
         "approve_change",
+        "propose_feedback_changes",
         "query_data",
         "get_forager_status",
         "notify_pm",
@@ -45,9 +46,16 @@ def test_each_tool_has_valid_schema():
     import hive.agent.tools.keeper_tools  # noqa: F401
 
     tool_names = [
-        "create_scout", "install_skill", "deploy_forager",
-        "update_config", "approve_change", "query_data",
-        "get_forager_status", "notify_pm", "run_project_command",
+        "create_scout",
+        "install_skill",
+        "deploy_forager",
+        "update_config",
+        "approve_change",
+        "propose_feedback_changes",
+        "query_data",
+        "get_forager_status",
+        "notify_pm",
+        "run_project_command",
     ]
     scope = _scope()
     for name in tool_names:
@@ -61,6 +69,7 @@ def test_each_tool_has_valid_schema():
 # ---------------------------------------------------------------------------
 # DeployForagerTool
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_deploy_forager_writes_pipeline_yaml(tmp_path):
@@ -129,6 +138,7 @@ async def test_deploy_forager_updates_scouts_registry(tmp_path):
 # ApproveChangeTool
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_approve_change_updates_status_to_applied():
     scope = _scope()
@@ -137,9 +147,7 @@ async def test_approve_change_updates_status_to_applied():
 
     result = await tool.execute(change_id=42, approved=True, comment="LGTM")
 
-    tool.db.update_one.assert_called_once_with(
-        "agent_changes", 42, status="applied", approved_by=scope.agent_id
-    )
+    tool.db.update_one.assert_called_once_with("agent_changes", 42, status="applied", approved_by=scope.agent_id)
     assert "approved" in result or "applied" in result
     assert "42" in result
 
@@ -152,9 +160,7 @@ async def test_approve_change_updates_status_to_rejected():
 
     result = await tool.execute(change_id=7, approved=False)
 
-    tool.db.update_one.assert_called_once_with(
-        "agent_changes", 7, status="rejected", approved_by=scope.agent_id
-    )
+    tool.db.update_one.assert_called_once_with("agent_changes", 7, status="rejected", approved_by=scope.agent_id)
     assert "rejected" in result
     assert "7" in result
 
@@ -183,15 +189,18 @@ async def test_approve_change_includes_comment():
 # GetForagerStatusTool
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_get_forager_status_with_plugin():
     scope = _scope()
     plugin = MagicMock()
-    plugin.get_forager_status = AsyncMock(return_value={
-        "containers": [
-            {"name": "forager-test_proj-hourly", "status": "running", "id": "abc123"},
-        ]
-    })
+    plugin.get_forager_status = AsyncMock(
+        return_value={
+            "containers": [
+                {"name": "forager-test_proj-hourly", "status": "running", "id": "abc123"},
+            ]
+        }
+    )
     tool = GetForagerStatusTool(scope=scope, deployment_plugin=plugin)
 
     result = await tool.execute()
@@ -224,6 +233,7 @@ async def test_get_forager_status_no_containers():
 # ---------------------------------------------------------------------------
 # _git_commit helper
 # ---------------------------------------------------------------------------
+
 
 def test_git_commit_returns_none_when_not_a_git_repo(tmp_path):
     from hive.agent.tools.keeper_tools import _git_commit

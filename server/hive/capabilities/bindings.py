@@ -20,6 +20,7 @@ BUILTIN_TOOL_CAPABILITY_IDS: dict[str, tuple[str, ...]] = {
     "get_forager_status": ("project.pipeline.deploy",),
     "install_skill": ("project.skill.manage",),
     "notify_pm": ("communication.pm.notify",),
+    "propose_feedback_changes": ("governance.change.propose",),
     "query_data": ("core.data.query",),
     "recall_memory": ("core.memory.recall",),
     "restart_keeper": ("platform.agent.restart",),
@@ -65,9 +66,7 @@ def resolve_workspace_action_capability_ids(action_name: str) -> tuple[str, ...]
 
 def resolve_workspace_action_capability_specs(action_name: str) -> tuple[CapabilitySpec, ...]:
     """Resolve stable capability specs for one governed workspace action."""
-    return BUILTIN_CAPABILITY_REGISTRY.resolve_many(
-        resolve_workspace_action_capability_ids(action_name)
-    )
+    return BUILTIN_CAPABILITY_REGISTRY.resolve_many(resolve_workspace_action_capability_ids(action_name))
 
 
 def serialize_capability_specs(specs: Iterable[CapabilitySpec]) -> tuple[dict[str, object], ...]:

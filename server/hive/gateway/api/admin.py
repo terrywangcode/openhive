@@ -130,9 +130,7 @@ async def update_ai_settings(
             change_type="config_update",
             description="Updated platform AI settings",
             diff_content=(
-                f"scope=platform_ai_settings\n"
-                f"default_profile={request.default_profile}\n"
-                f"updated_by={admin['user_id']}"
+                f"scope=platform_ai_settings\ndefault_profile={request.default_profile}\nupdated_by={admin['user_id']}"
             ),
             triggered_by="system",
             approved_by=admin["user_id"],
@@ -155,11 +153,30 @@ def _serialize_change(change) -> ChangeRecord:
         triggered_by=change.triggered_by or "system",
         status=change.status or "applied",
         diff_content=change.diff_content,
+        proposal_risk_level=_serialize_proposal_risk_level(getattr(change, "proposal_risk_level", None)),
+        proposal_auto_apply=_serialize_optional_bool(getattr(change, "proposal_auto_apply", None)),
+        proposal_application_safe=_serialize_optional_bool(getattr(change, "proposal_application_safe", None)),
+        proposal_metadata=_serialize_optional_json_map(getattr(change, "proposal_metadata", None)),
+        shadow_test_result=_serialize_optional_json_map(getattr(change, "shadow_test_result", None)),
         related_run_id=related_run_id,
         related_trace_id=related_trace_id,
         created_at=change.created_at,
         applied_at=None,
     )
+
+
+def _serialize_proposal_risk_level(value: object) -> str | None:
+    if value in {"low", "medium", "high"}:
+        return str(value)
+    return None
+
+
+def _serialize_optional_bool(value: object) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _serialize_optional_json_map(value: object) -> dict[str, object] | None:
+    return value if isinstance(value, dict) else None
 
 
 def _next_queen_run(now: datetime) -> datetime:
@@ -209,8 +226,7 @@ def _count_missed_runs_last_24h(runs: list, *, now: datetime) -> int:
         bucketed_hours.add(hour_bucket)
 
     expected_hours = {
-        (now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=offset))
-        for offset in range(24)
+        (now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=offset)) for offset in range(24)
     }
     return len(expected_hours - bucketed_hours)
 
@@ -225,10 +241,7 @@ async def list_users(
     result = await session.execute(stmt)
     users = result.scalars().all()
 
-    return [
-        _serialize_authorized_user(user)
-        for user in users
-    ]
+    return [_serialize_authorized_user(user) for user in users]
 
 
 @router.post("/users", response_model=AddUserResponse)
@@ -247,9 +260,7 @@ async def add_user(
         raise HTTPException(status_code=422, detail="Username must be at least 3 characters")
 
     # Check if user already exists
-    stmt = select(PlatformAuthorizedUser).where(
-        PlatformAuthorizedUser.username == normalized_username
-    )
+    stmt = select(PlatformAuthorizedUser).where(PlatformAuthorizedUser.username == normalized_username)
     result = await session.execute(stmt)
     existing = result.scalars().first()
 
@@ -282,9 +293,7 @@ async def add_user(
             activation_expires_at=activation_expires_at,
             invited_by=admin["user_id"],
         )
-        activation_url = (
-            f"{dashboard_base_url.rstrip('/')}/activate?token={activation_token}"
-        )
+        activation_url = f"{dashboard_base_url.rstrip('/')}/activate?token={activation_token}"
 
     session.add(user)
     await session.commit()
@@ -311,11 +320,7 @@ async def reissue_user_activation(
     dashboard_base_url: str = Depends(get_dashboard_base_url),
 ):
     """Generate a fresh activation link for a pending user."""
-    result = await session.execute(
-        select(PlatformAuthorizedUser).where(
-            PlatformAuthorizedUser.username == username
-        )
-    )
+    result = await session.execute(select(PlatformAuthorizedUser).where(PlatformAuthorizedUser.username == username))
     db_user = result.scalars().first()
     if db_user is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -330,9 +335,7 @@ async def reissue_user_activation(
     await session.commit()
     await session.refresh(db_user)
 
-    activation_url = (
-        f"{dashboard_base_url.rstrip('/')}/activate?token={db_user.activation_token}"
-    )
+    activation_url = f"{dashboard_base_url.rstrip('/')}/activate?token={db_user.activation_token}"
     logger.info(
         "admin.user_activation_reissued",
         username=username,
@@ -354,11 +357,7 @@ async def update_user_feishu_binding(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Set or clear the Feishu user binding for a platform user."""
-    result = await session.execute(
-        select(PlatformAuthorizedUser).where(
-            PlatformAuthorizedUser.username == username
-        )
-    )
+    result = await session.execute(select(PlatformAuthorizedUser).where(PlatformAuthorizedUser.username == username))
     db_user = result.scalars().first()
     if db_user is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -406,11 +405,7 @@ async def reset_user_password(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Reset another user's password (admin only, no current password required)."""
-    result = await session.execute(
-        select(PlatformAuthorizedUser).where(
-            PlatformAuthorizedUser.username == username
-        )
-    )
+    result = await session.execute(select(PlatformAuthorizedUser).where(PlatformAuthorizedUser.username == username))
     db_user = result.scalars().first()
     if db_user is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -524,9 +519,7 @@ async def get_queen_monitor_status(
         .order_by(AgentChange.created_at.desc())
     )
     recent_changes = list(change_result.scalars().all())
-    restart_actions = [
-        change for change in recent_changes if "restart_keeper" in (change.diff_content or "")
-    ]
+    restart_actions = [change for change in recent_changes if "restart_keeper" in (change.diff_content or "")]
     failed_runs_last_12 = sum(1 for run in runs[:12] if run.status == "failed")
     consecutive_healthy_runs = _count_consecutive_healthy_runs(runs)
     last_non_healthy = next((run for run in runs if run.status != "completed"), None)
@@ -617,9 +610,7 @@ async def get_queen_run_detail(
 
     events = await list_agent_run_events(session, project_id=QUEEN_PROJECT_ID, run_id=run_id)
     span_rows = await get_run_spans(session, project_id=QUEEN_PROJECT_ID, run_id=run_id)
-    if run.trace_id and (
-        not span_rows or any(getattr(span, "run_id", run_id) != run.id for span in span_rows)
-    ):
+    if run.trace_id and (not span_rows or any(getattr(span, "run_id", run_id) != run.id for span in span_rows)):
         span_rows = await get_trace_spans(session, project_id=QUEEN_PROJECT_ID, trace_id=run.trace_id)
 
     return AgentRunDetail(

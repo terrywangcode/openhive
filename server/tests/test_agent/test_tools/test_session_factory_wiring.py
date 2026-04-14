@@ -17,6 +17,7 @@ from hive.agent.scope import AgentScope
 from hive.agent.tools.keeper_tools import (
     ApproveChangeTool,
     CreateScoutTool,
+    ProposeFeedbackChangesTool,
     QueryDataTool,
 )
 from hive.agent.tools.registry import ToolRegistry
@@ -76,12 +77,12 @@ def test_tool_registry_with_session_factory_wires_tools():
     factory = _fake_session_factory()
 
     registry = ToolRegistry(
-        tool_names=["create_scout", "query_data", "approve_change"],
+        tool_names=["create_scout", "query_data", "approve_change", "propose_feedback_changes"],
         scope=scope,
         session_factory=factory,
     )
 
-    for name in ("create_scout", "query_data", "approve_change"):
+    for name in ("create_scout", "query_data", "approve_change", "propose_feedback_changes"):
         tool = registry._tools.get(name)
         assert tool is not None, f"Tool {name!r} not found in registry"
         assert tool.db._session_factory is factory, (  # type: ignore[union-attr]
@@ -131,9 +132,7 @@ async def test_create_scout_db_insert_succeeds_with_wired_factory(tmp_path):
     tool.db.insert = AsyncMock(return_value={})
     tool.db.get_by_id = AsyncMock(return_value=None)
     # query("groups", chat_id=...) → no existing group; query("project_channels") → one channel
-    tool.db.query = AsyncMock(side_effect=lambda table, **_: (
-        [] if table == "groups" else [{"id": "ch_default"}]
-    ))
+    tool.db.query = AsyncMock(side_effect=lambda table, **_: [] if table == "groups" else [{"id": "ch_default"}])
 
     result = await tool.execute(
         group_id="oc_123",
@@ -165,11 +164,15 @@ async def test_create_scout_return_includes_bot_invite_instructions(tmp_path):
     tool.db.insert = AsyncMock(return_value={})
     tool.db.get_by_id = AsyncMock(return_value=None)
     # Return channel with feishu_app_id so the tool can include it in the reply
-    tool.db.query = AsyncMock(side_effect=lambda table, **_: (
-        [] if table == "groups"
-        else [] if table == "agents"
-        else [{"id": "ch_x", "feishu_app_id": "cli_testapp123"}]
-    ))
+    tool.db.query = AsyncMock(
+        side_effect=lambda table, **_: (
+            []
+            if table == "groups"
+            else []
+            if table == "agents"
+            else [{"id": "ch_x", "feishu_app_id": "cli_testapp123"}]
+        )
+    )
 
     result = await tool.execute(
         group_id="oc_grptest",
@@ -178,9 +181,7 @@ async def test_create_scout_return_includes_bot_invite_instructions(tmp_path):
         role_description="Test scout.",
     )
 
-    assert "cli_testapp123" in result, (
-        f"Expected feishu_app_id 'cli_testapp123' in return message, got: {result!r}"
-    )
+    assert "cli_testapp123" in result, f"Expected feishu_app_id 'cli_testapp123' in return message, got: {result!r}"
     assert "oc_grptest" in result or "invite" in result.lower(), (
         f"Expected group chat_id or invite instructions in return message, got: {result!r}"
     )
@@ -214,3 +215,20 @@ async def test_approve_change_with_wired_factory():
     tool.db.update_one.assert_awaited_once()
     assert "42" in result
     assert "approved" in result.lower() or "applied" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_propose_feedback_changes_with_wired_factory():
+    """propose_feedback_changes tool runs without RuntimeError when session_factory is wired."""
+    scope = _scope()
+    factory = _fake_session_factory()
+
+    tool = ProposeFeedbackChangesTool(scope=scope, session_factory=factory)
+    tool.db.query = AsyncMock(return_value=[])
+    tool.db.insert = AsyncMock(return_value={})
+    tool.db.update_one = AsyncMock(return_value=None)
+
+    result = await tool.execute()
+
+    assert result == "No feedback available for proposal analysis."
+    tool.db.insert.assert_not_awaited()

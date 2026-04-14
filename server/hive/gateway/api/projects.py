@@ -219,6 +219,43 @@ def _extract_change_links(diff_content: str | None) -> tuple[str | None, str | N
     return run_id, trace_id
 
 
+def _serialize_proposal_risk_level(value: object) -> str | None:
+    if value in {"low", "medium", "high"}:
+        return str(value)
+    return None
+
+
+def _serialize_optional_bool(value: object) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _serialize_optional_json_map(value: object) -> dict[str, object] | None:
+    return value if isinstance(value, dict) else None
+
+
+def _serialize_change(change: AgentChange) -> ChangeRecord:
+    related_run_id, related_trace_id = _extract_change_links(change.diff_content)
+    return ChangeRecord(
+        change_id=str(change.id),
+        project_id=change.project_id,
+        agent_id=change.agent_id,
+        change_type=change.change_type,
+        description=change.description or "",
+        triggered_by=change.triggered_by or "system",
+        status=change.status or "applied",
+        diff_content=change.diff_content,
+        proposal_risk_level=_serialize_proposal_risk_level(getattr(change, "proposal_risk_level", None)),
+        proposal_auto_apply=_serialize_optional_bool(getattr(change, "proposal_auto_apply", None)),
+        proposal_application_safe=_serialize_optional_bool(getattr(change, "proposal_application_safe", None)),
+        proposal_metadata=_serialize_optional_json_map(getattr(change, "proposal_metadata", None)),
+        shadow_test_result=_serialize_optional_json_map(getattr(change, "shadow_test_result", None)),
+        related_run_id=related_run_id,
+        related_trace_id=related_trace_id,
+        created_at=change.created_at,
+        applied_at=None,
+    )
+
+
 def _public_conversation_source(source: str) -> str:
     """Normalize legacy transcript source aliases for dashboard responses."""
     return "web_direct" if source == "web" else source
@@ -386,10 +423,7 @@ async def list_templates(workspace: Path = Depends(get_workspace)):
 
     templates_root = workspace.parent / "templates"
     templates = load_templates(templates_root)
-    return [
-        TemplateInfo(key=key, name=tmpl.name, description=tmpl.description)
-        for key, tmpl in templates.items()
-    ]
+    return [TemplateInfo(key=key, name=tmpl.name, description=tmpl.description) for key, tmpl in templates.items()]
 
 
 @router.get("", response_model=list[ProjectSummary])
@@ -460,11 +494,7 @@ async def get_account_token_usage_view(
 ):
     """Return daily token usage aggregated across all projects visible to the current user."""
     if current_user["role"] == "admin":
-        stmt = (
-            select(Project.pm_user_id)
-            .where(Project.status == "active", Project.pm_user_id.is_not(None))
-            .distinct()
-        )
+        stmt = select(Project.pm_user_id).where(Project.status == "active", Project.pm_user_id.is_not(None)).distinct()
         result = await session.execute(stmt)
         account_ids = [row[0] for row in result.all() if row[0]]
     else:
@@ -566,9 +596,7 @@ async def get_project_detail(
     if role != "admin" and project.pm_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    agents_result = await session.execute(
-        select(Agent).where(Agent.project_id == project_id)
-    )
+    agents_result = await session.execute(select(Agent).where(Agent.project_id == project_id))
     agents = agents_result.scalars().all()
 
     agent_statuses = [
@@ -582,9 +610,7 @@ async def get_project_detail(
         for agent in agents
     ]
 
-    scouts_result = await session.execute(
-        select(Group).where(Group.project_id == project_id)
-    )
+    scouts_result = await session.execute(select(Group).where(Group.project_id == project_id))
     scouts = scouts_result.scalars().all()
 
     # Defensive: synthesize AgentStatus for any scout whose agents-table record is
@@ -624,17 +650,19 @@ async def get_project_detail(
     for scout in scouts:
         cfg = _read_group_config(scout.config_path, workspace)
         raw_skills: list = cfg.get("installed_skills", [])
-        scout_infos.append(ScoutInfo(
-            agent_id=f"scout:{project_id}:{scout.id}",
-            group_id=scout.chat_id,
-            group_name=scout.name or scout.chat_id,
-            group_type=scout.group_type,
-            status="active",
-            installed_skills=[s["name"] if isinstance(s, dict) else str(s) for s in raw_skills],
-            channel_id=scout.channel_id,
-            role_description=cfg.get("scout", {}).get("role"),
-            created_at=scout.created_at,
-        ))
+        scout_infos.append(
+            ScoutInfo(
+                agent_id=f"scout:{project_id}:{scout.id}",
+                group_id=scout.chat_id,
+                group_name=scout.name or scout.chat_id,
+                group_type=scout.group_type,
+                status="active",
+                installed_skills=[s["name"] if isinstance(s, dict) else str(s) for s in raw_skills],
+                channel_id=scout.channel_id,
+                role_description=cfg.get("scout", {}).get("role"),
+                created_at=scout.created_at,
+            )
+        )
 
     changes_result = await session.execute(
         select(AgentChange)
@@ -644,23 +672,7 @@ async def get_project_detail(
     )
     changes = changes_result.scalars().all()
 
-    change_records = [
-        ChangeRecord(
-            change_id=str(change.id),
-            project_id=change.project_id,
-            agent_id=change.agent_id,
-            change_type=change.change_type,
-            description=change.description or "",
-            triggered_by=change.triggered_by or "system",
-            status=change.status or "applied",
-            diff_content=change.diff_content,
-            related_run_id=_extract_change_links(change.diff_content)[0],
-            related_trace_id=_extract_change_links(change.diff_content)[1],
-            created_at=change.created_at,
-            applied_at=None,
-        )
-        for change in changes
-    ]
+    change_records = [_serialize_change(change) for change in changes]
 
     return ProjectDetail(
         project_id=project.id,
@@ -695,9 +707,7 @@ async def get_project_metrics(
     if role != "admin" and project.pm_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    agent_ids_result = await session.execute(
-        select(Agent.id).where(Agent.project_id == project_id)
-    )
+    agent_ids_result = await session.execute(select(Agent.id).where(Agent.project_id == project_id))
     agent_ids = [row[0] for row in agent_ids_result.all()]
 
     if not agent_ids:
@@ -719,19 +729,10 @@ async def get_project_metrics(
     for metric in metrics:
         date_str = metric.created_at.date().isoformat()
         raw = metric.value
-        num = (
-            int(raw)
-            if isinstance(raw, (int, float))
-            else int(raw.get("count", 0))
-            if isinstance(raw, dict)
-            else 0
-        )
+        num = int(raw) if isinstance(raw, (int, float)) else int(raw.get("count", 0)) if isinstance(raw, dict) else 0
         data_by_date[date_str] = data_by_date.get(date_str, 0) + num
 
-    data_points = [
-        MetricsDataPoint(date=date, value=value)
-        for date, value in sorted(data_by_date.items())
-    ]
+    data_points = [MetricsDataPoint(date=date, value=value) for date, value in sorted(data_by_date.items())]
 
     return MetricsData(
         metric_name=metric_name,
@@ -784,26 +785,7 @@ async def get_project_changes(
     changes_result = await session.execute(stmt)
     changes = changes_result.scalars().all()
 
-    records: list[ChangeRecord] = []
-    for change in changes:
-        related_run_id, related_trace_id = _extract_change_links(change.diff_content)
-        records.append(
-            ChangeRecord(
-                change_id=str(change.id),
-                project_id=change.project_id,
-                agent_id=change.agent_id,
-                change_type=change.change_type,
-                description=change.description or "",
-                triggered_by=change.triggered_by or "system",
-                status=change.status or "applied",
-                diff_content=change.diff_content,
-                related_run_id=related_run_id,
-                related_trace_id=related_trace_id,
-                created_at=change.created_at,
-                applied_at=None,
-            )
-        )
-    return records
+    return [_serialize_change(change) for change in changes]
 
 
 @router.get("/{project_id}/changes/{change_id}", response_model=ChangeRecord)
@@ -834,21 +816,7 @@ async def get_project_change_detail(
     if not change:
         raise HTTPException(status_code=404, detail="Change not found")
 
-    related_run_id, related_trace_id = _extract_change_links(change.diff_content)
-    return ChangeRecord(
-        change_id=str(change.id),
-        project_id=change.project_id,
-        agent_id=change.agent_id,
-        change_type=change.change_type,
-        description=change.description or "",
-        triggered_by=change.triggered_by or "system",
-        status=change.status or "applied",
-        diff_content=change.diff_content,
-        related_run_id=related_run_id,
-        related_trace_id=related_trace_id,
-        created_at=change.created_at,
-        applied_at=None,
-    )
+    return _serialize_change(change)
 
 
 @router.get("/{project_id}/feedback", response_model=list[FeedbackRecord])
@@ -1064,8 +1032,7 @@ def _write_prompt_test_review_audit_event(
             agent_id="gateway:prompt-tests",
             change_type="prompt_test_review",
             description=(
-                f"{decision.capitalize()} prompt test {row.id!r} for project {project.id!r} "
-                f"after explicit review."
+                f"{decision.capitalize()} prompt test {row.id!r} for project {project.id!r} after explicit review."
             ),
             diff_content=json.dumps(
                 {
@@ -1135,9 +1102,7 @@ def _write_project_skill_evolution_audit_event(
 # ============================================================================
 
 
-async def _get_project_for_user(
-    project_id: str, current_user: dict, session: AsyncSession
-) -> Project:
+async def _get_project_for_user(project_id: str, current_user: dict, session: AsyncSession) -> Project:
     """Fetch a project and verify the caller has access. Raises 404/403 if not."""
     result = await session.execute(select(Project).where(Project.id == project_id))
     project = result.scalars().first()
@@ -1148,9 +1113,7 @@ async def _get_project_for_user(
     return project
 
 
-async def _get_channel_for_project(
-    channel_id: str, project_id: str, session: AsyncSession
-) -> ProjectChannel:
+async def _get_channel_for_project(channel_id: str, project_id: str, session: AsyncSession) -> ProjectChannel:
     """Fetch a channel and verify it belongs to the project. Raises 404 if not."""
     result = await session.execute(
         select(ProjectChannel).where(
@@ -1430,9 +1393,7 @@ async def get_project_run_detail(
 
     events = await list_agent_run_events(session, project_id=project_id, run_id=run_id)
     span_rows = await get_run_spans(session, project_id=project_id, run_id=run_id)
-    if run.trace_id and (
-        not span_rows or any(getattr(span, "run_id", run_id) != run.id for span in span_rows)
-    ):
+    if run.trace_id and (not span_rows or any(getattr(span, "run_id", run_id) != run.id for span in span_rows)):
         span_rows = await get_trace_spans(session, project_id=project_id, trace_id=run.trace_id)
     return AgentRunDetail(
         run_id=run.id,
@@ -2058,10 +2019,7 @@ async def _run_scout_local_room_turn(
             session_id=conversation.id,
             error=str(exc),
         )
-        error_reply = (
-            "An error occurred while processing this Local Chat room message. "
-            "Please try again later."
-        )
+        error_reply = "An error occurred while processing this Local Chat room message. Please try again later."
     finally:
         send_message_fired.reset(send_flag_token)
         if send_tool is not None:
@@ -2152,10 +2110,7 @@ async def _run_keeper_dashboard_turn(
     try:
         reply = await keeper.run(content_text, sender=sender_name, session_id=conversation.id)
         if not reply:
-            reply = (
-                "I processed your request but couldn't generate a response. "
-                "Please rephrase or try again."
-            )
+            reply = "I processed your request but couldn't generate a response. Please rephrase or try again."
     except Exception as exc:
         logger.error(
             "projects.keeper_dashboard_turn_failed",
@@ -2163,10 +2118,7 @@ async def _run_keeper_dashboard_turn(
             session_id=conversation.id,
             error=str(exc),
         )
-        reply = (
-            f"Keeper encountered an error: {type(exc).__name__}. "
-            "Please check the server logs or contact the admin."
-        )
+        reply = f"Keeper encountered an error: {type(exc).__name__}. Please check the server logs or contact the admin."
 
     await bind_trace_llm_usage_to_session(
         session,
@@ -2206,12 +2158,7 @@ def _feishu_test(app_id: str, app_secret: str) -> bool:
         .log_level(lark.LogLevel.ERROR)
         .build()
     )
-    body = (
-        InternalTenantAccessTokenRequestBody.builder()
-        .app_id(app_id)
-        .app_secret(app_secret)
-        .build()
-    )
+    body = InternalTenantAccessTokenRequestBody.builder().app_id(app_id).app_secret(app_secret).build()
     req = InternalTenantAccessTokenRequest.builder().request_body(body).build()
     resp = client.auth.v3.tenant_access_token.internal(req)
     return resp.success()
@@ -2319,9 +2266,7 @@ async def list_channels(
 ):
     """List all Feishu channels configured for a project."""
     await _get_project_for_user(project_id, current_user, session)
-    result = await session.execute(
-        select(ProjectChannel).where(ProjectChannel.project_id == project_id)
-    )
+    result = await session.execute(select(ProjectChannel).where(ProjectChannel.project_id == project_id))
     channels = result.scalars().all()
     return [
         ChannelInfo(channel_id=ch.id, feishu_app_id=ch.feishu_app_id, label=ch.label, is_keeper=ch.is_keeper)
@@ -2368,13 +2313,18 @@ async def create_channel(
     await session.commit()
 
     ws_manager.start_channel(
-        channel_id, project_id, request.feishu_app_id, request.app_secret,
+        channel_id,
+        project_id,
+        request.feishu_app_id,
+        request.app_secret,
         is_keeper=channel.is_keeper,
     )
     logger.info("channel.created", project_id=project_id, channel_id=channel_id, app_id=request.feishu_app_id)
     return ChannelInfo(
-        channel_id=channel_id, feishu_app_id=request.feishu_app_id,
-        label=request.label, is_keeper=channel.is_keeper,
+        channel_id=channel_id,
+        feishu_app_id=request.feishu_app_id,
+        label=request.label,
+        is_keeper=channel.is_keeper,
     )
 
 
@@ -2424,13 +2374,18 @@ async def update_channel(
     # Restart WS if credentials changed (need the plaintext secret)
     if request.app_secret:
         ws_manager.start_channel(
-            channel_id, project_id, channel.feishu_app_id, request.app_secret,
+            channel_id,
+            project_id,
+            channel.feishu_app_id,
+            request.app_secret,
             is_keeper=channel.is_keeper,
         )
     logger.info("channel.updated", project_id=project_id, channel_id=channel_id)
     return ChannelInfo(
-        channel_id=channel_id, feishu_app_id=channel.feishu_app_id,
-        label=channel.label, is_keeper=channel.is_keeper,
+        channel_id=channel_id,
+        feishu_app_id=channel.feishu_app_id,
+        label=channel.label,
+        is_keeper=channel.is_keeper,
     )
 
 
@@ -2638,9 +2593,7 @@ async def delete_scout(
     """
     await _get_project_for_user(project_id, current_user, session)
 
-    group_result = await session.execute(
-        select(Group).where(Group.project_id == project_id, Group.chat_id == chat_id)
-    )
+    group_result = await session.execute(select(Group).where(Group.project_id == project_id, Group.chat_id == chat_id))
     group = group_result.scalars().first()
     if not group:
         raise HTTPException(status_code=404, detail="Scout not found")
@@ -2658,6 +2611,7 @@ async def delete_scout(
 
     # Soft delete: set deleted_at instead of hard delete to preserve audit trail
     from datetime import UTC, datetime
+
     now = datetime.now(UTC)
     if agent:
         agent.deleted_at = now
@@ -2689,9 +2643,7 @@ async def update_scout(
 
     await _get_project_for_user(project_id, current_user, session)
 
-    group_result = await session.execute(
-        select(Group).where(Group.project_id == project_id, Group.chat_id == chat_id)
-    )
+    group_result = await session.execute(select(Group).where(Group.project_id == project_id, Group.chat_id == chat_id))
     group = group_result.scalars().first()
     if not group:
         raise HTTPException(status_code=404, detail="Scout not found")
@@ -2792,9 +2744,7 @@ async def update_scout(
                 cfg.setdefault("group", {})["type"] = request.group_type
             if request.role_description is not None:
                 cfg.setdefault("scout", {})["role"] = request.role_description
-            config_path.write_text(
-                yaml.dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8"
-            )
+            config_path.write_text(yaml.dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
         except Exception as exc:
             logger.warning("scout.update_config_failed", project_id=project_id, chat_id=chat_id, error=str(exc))
 
@@ -3022,8 +2972,7 @@ async def promote_project_skill_draft(
             "promoted_at": promotion.promoted_at.isoformat(),
         },
         description=(
-            f"Promoted project-local skill draft {skill_name!r} for project {project.id!r} "
-            f"after a passing evaluation."
+            f"Promoted project-local skill draft {skill_name!r} for project {project.id!r} after a passing evaluation."
         ),
     )
     await session.commit()

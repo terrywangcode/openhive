@@ -74,6 +74,7 @@ class Base(DeclarativeBase):
 # projects
 # ---------------------------------------------------------------------------
 
+
 class Project(Base):
     __tablename__ = "projects"
 
@@ -92,14 +93,15 @@ class Project(Base):
 # project_channels — per-project Feishu App credentials (N per project)
 # ---------------------------------------------------------------------------
 
+
 class ProjectChannel(Base):
     __tablename__ = "project_channels"
 
-    id = Column(String(64), primary_key=True)                                  # uuid4
+    id = Column(String(64), primary_key=True)  # uuid4
     project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
     feishu_app_id = Column(String(128), nullable=False)
-    feishu_app_secret_enc = Column(Text, nullable=False)                       # Fernet-encrypted
-    label = Column(String(128), nullable=True)                                 # human-readable, e.g. "采集Bot"
+    feishu_app_secret_enc = Column(Text, nullable=False)  # Fernet-encrypted
+    label = Column(String(128), nullable=True)  # human-readable, e.g. "采集Bot"
     # True = PM uses this channel to talk to Keeper
     is_keeper = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, server_default=func.now())
@@ -114,12 +116,13 @@ class ProjectChannel(Base):
 # agents
 # ---------------------------------------------------------------------------
 
+
 class Agent(Base):
     __tablename__ = "agents"
 
     id = Column(String(128), primary_key=True)  # "keeper:xiaomi" | "scout:xiaomi:group_xxx"
     project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
-    role = Column(String(20), nullable=False)    # keeper | scout
+    role = Column(String(20), nullable=False)  # keeper | scout
     group_id = Column(String(128), nullable=True)
     config_path = Column(Text, nullable=False)
     status = Column(String(20), nullable=False, default="active")
@@ -137,14 +140,15 @@ class Agent(Base):
 # groups
 # ---------------------------------------------------------------------------
 
+
 class Group(Base):
     __tablename__ = "groups"
 
-    id = Column(String(64), primary_key=True)                                   # uuid4
+    id = Column(String(64), primary_key=True)  # uuid4
     project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
-    chat_id = Column(String(128), nullable=False)                               # Feishu group chat_id
+    chat_id = Column(String(128), nullable=False)  # Feishu group chat_id
     channel_id = Column(String(64), ForeignKey("project_channels.id"), nullable=True)
-    feishu_app_id = Column(String(128), nullable=True)                          # denorm: which bot serves this group
+    feishu_app_id = Column(String(128), nullable=True)  # denorm: which bot serves this group
     name = Column(String(128), nullable=True)
     group_type = Column(String(20), nullable=False, default="internal")
     im_platform = Column(String(20), nullable=False, default="feishu")
@@ -161,6 +165,7 @@ class Group(Base):
 # ---------------------------------------------------------------------------
 # scout_tasks — message deduplication (no checkpoint/resume in MVP)
 # ---------------------------------------------------------------------------
+
 
 class ScoutTask(Base):
     __tablename__ = "scout_tasks"
@@ -191,6 +196,7 @@ class ScoutTask(Base):
 # feedback_queue — Scout writes, Keeper consumes
 # ---------------------------------------------------------------------------
 
+
 class FeedbackQueue(Base):
     __tablename__ = "feedback_queue"
 
@@ -201,46 +207,49 @@ class FeedbackQueue(Base):
     sender_id = Column(String(128), nullable=True)
     sender_name = Column(String(128), nullable=True)
     raw_content = Column(Text, nullable=False)
-    feedback_type = Column(String(32), nullable=True)   # values defined by Plugin
-    severity = Column(String(16), nullable=True)        # values defined by Plugin
+    feedback_type = Column(String(32), nullable=True)  # values defined by Plugin
+    severity = Column(String(16), nullable=True)  # values defined by Plugin
     extra = Column("metadata", JSONB, default={})
     processed = Column(Boolean, default=False)
     processed_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, server_default=func.now())
     deleted_at = Column(DateTime, nullable=True, default=None)  # NULL = active
 
-    __table_args__ = (
-        Index("idx_feedback_project_processed", "project_id", "processed"),
-    )
+    __table_args__ = (Index("idx_feedback_project_processed", "project_id", "processed"),)
 
 
 # ---------------------------------------------------------------------------
 # agent_changes — audit log + rollback support
 # ---------------------------------------------------------------------------
 
+
 class AgentChange(Base):
     __tablename__ = "agent_changes"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    project_id = Column(String(64), nullable=True)    # NULL for platform-level audit events
+    project_id = Column(String(64), nullable=True)  # NULL for platform-level audit events
     agent_id = Column(String(128), nullable=False)
-    change_type = Column(String(32), nullable=False)   # prompt_update | config_update | skill_update
+    change_type = Column(String(32), nullable=False)  # prompt_update | config_update | skill_update
     description = Column(Text, nullable=True)
     diff_content = Column(Text, nullable=True)
     git_commit_hash = Column(String(64), nullable=True)
+    proposal_risk_level = Column(String(16), nullable=True)
+    proposal_auto_apply = Column(Boolean, nullable=True)
+    proposal_application_safe = Column(Boolean, nullable=True)
+    proposal_metadata = Column(JSONB, nullable=True)
+    shadow_test_result = Column(JSONB, nullable=True)
     triggered_by = Column(String(32), nullable=True)
     approved_by = Column(String(128), nullable=True)
     status = Column(String(20), default="applied")
     created_at = Column(DateTime, server_default=func.now())
 
-    __table_args__ = (
-        Index("idx_agent_changes_project", "project_id", "created_at"),
-    )
+    __table_args__ = (Index("idx_agent_changes_project", "project_id", "created_at"),)
 
 
 # ---------------------------------------------------------------------------
 # platform_ai_config — admin-managed AI profiles and defaults
 # ---------------------------------------------------------------------------
+
 
 class PlatformAIConfig(Base):
     __tablename__ = "platform_ai_config"
@@ -258,6 +267,7 @@ class PlatformAIConfig(Base):
 # agent_ai_overrides — future per-agent AI profile overrides
 # ---------------------------------------------------------------------------
 
+
 class AgentAIOverride(Base):
     __tablename__ = "agent_ai_overrides"
 
@@ -268,21 +278,20 @@ class AgentAIOverride(Base):
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
-    __table_args__ = (
-        Index("idx_agent_ai_overrides_project", "project_id", "updated_at"),
-    )
+    __table_args__ = (Index("idx_agent_ai_overrides_project", "project_id", "updated_at"),)
 
 
 # ---------------------------------------------------------------------------
 # agent_checkpoints — crash recovery state (last N conversation turns)
 # ---------------------------------------------------------------------------
 
+
 class AgentCheckpoint(Base):
     __tablename__ = "agent_checkpoints"
 
-    agent_id = Column(String(128), primary_key=True)       # same as agents.id
+    agent_id = Column(String(128), primary_key=True)  # same as agents.id
     conversation_jsonb = Column(JSONB, nullable=False, default=list)  # last 20 messages
-    memory_md_snapshot = Column(Text, nullable=True)        # MEMORY.md at checkpoint time
+    memory_md_snapshot = Column(Text, nullable=True)  # MEMORY.md at checkpoint time
     session_scratch_summary = Column(Text, nullable=True)
     saved_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
@@ -290,6 +299,7 @@ class AgentCheckpoint(Base):
 # ---------------------------------------------------------------------------
 # agent_metrics — heartbeat + performance data (Phase 2: Queen reads these)
 # ---------------------------------------------------------------------------
+
 
 class AgentMetric(Base):
     __tablename__ = "agent_metrics"
@@ -300,14 +310,13 @@ class AgentMetric(Base):
     value = Column(JSONB, default={})
     created_at = Column(DateTime, server_default=func.now())
 
-    __table_args__ = (
-        Index("idx_agent_metrics_agent", "agent_id", "created_at"),
-    )
+    __table_args__ = (Index("idx_agent_metrics_agent", "agent_id", "created_at"),)
 
 
 # ---------------------------------------------------------------------------
 # platform_authorized_users — Gateway Bot admission
 # ---------------------------------------------------------------------------
+
 
 class PlatformAuthorizedUser(Base):
     __tablename__ = "platform_authorized_users"
@@ -316,9 +325,9 @@ class PlatformAuthorizedUser(Base):
     username = Column(String(128), nullable=False, unique=True)
     password_hash = Column(String(256), nullable=False)
     name = Column(String(128), nullable=True)
-    role = Column(String(20), nullable=False, default="pm")   # pm | admin
+    role = Column(String(20), nullable=False, default="pm")  # pm | admin
     status = Column(String(32), nullable=False, default="active")  # pending_activation | active | disabled
-    feishu_user_id = Column(String(128), nullable=True)       # optional, for bot binding
+    feishu_user_id = Column(String(128), nullable=True)  # optional, for bot binding
     activation_token = Column(String(128), nullable=True)
     activation_expires_at = Column(DateTime, nullable=True)
     invited_by = Column(String(128), nullable=True)
@@ -333,6 +342,7 @@ class PlatformAuthorizedUser(Base):
 # ---------------------------------------------------------------------------
 # invite_codes — one-time admission tokens
 # ---------------------------------------------------------------------------
+
 
 class InviteCode(Base):
     __tablename__ = "invite_codes"
@@ -440,10 +450,11 @@ class ProjectPmBinding(Base):
 # dev_tasks / dev_task_events — Keeper-driven sandbox coding tasks
 # ---------------------------------------------------------------------------
 
+
 class DevTask(Base):
     __tablename__ = "dev_tasks"
 
-    id = Column(String(64), primary_key=True)                           # uuid4 hex
+    id = Column(String(64), primary_key=True)  # uuid4 hex
     project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
     requested_by = Column(String(128), nullable=False)
     requested_via_agent_id = Column(String(128), nullable=False)
@@ -525,10 +536,11 @@ class SandboxRun(Base):
 # llm_usage — per-LLM-call token consumption for cost tracking
 # ---------------------------------------------------------------------------
 
+
 class LlmUsage(Base):
     __tablename__ = "llm_usage"
 
-    id = Column(String(64), primary_key=True)               # uuid4
+    id = Column(String(64), primary_key=True)  # uuid4
     run_id = Column(String(64), nullable=True)
     trace_id = Column(String(32), nullable=False, default="")
     session_id = Column(String(64), nullable=True)
@@ -555,7 +567,7 @@ class TokenUsageRollup(Base):
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     bucket_granularity = Column(String(16), nullable=False, default="day")
     bucket_start = Column(DateTime, nullable=False)
-    scope_type = Column(String(16), nullable=False)          # project | agent | session | account
+    scope_type = Column(String(16), nullable=False)  # project | agent | session | account
     scope_id = Column(String(128), nullable=False)
     project_id = Column(String(64), nullable=False)
     agent_id = Column(String(128), nullable=True)
@@ -614,23 +626,21 @@ class MemoryChunk(Base):
 class PromptTestResult(Base):
     __tablename__ = "prompt_test_results"
 
-    id = Column(String(64), primary_key=True)                           # uuid4
+    id = Column(String(64), primary_key=True)  # uuid4
     project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
-    forager_id = Column(String(128), nullable=False)                    # e.g. "forager:proj1"
+    forager_id = Column(String(128), nullable=False)  # e.g. "forager:proj1"
     run_at = Column(DateTime, nullable=False, server_default=func.now())
-    production_prompt = Column(Text, nullable=True)                     # prompt used in production run
-    shadow_prompt = Column(Text, nullable=False)                        # candidate prompt being tested
-    input_sample = Column(JSONB, nullable=False, default=list)          # first 20 inputs
-    production_output = Column(JSONB, nullable=False, default=list)     # production results
-    shadow_output = Column(JSONB, nullable=False, default=list)         # shadow results (never sent to users)
-    diff_count = Column(BigInteger, nullable=False, default=0)          # inputs where outputs differ
-    total_count = Column(BigInteger, nullable=False, default=0)         # total inputs processed
-    status = Column(String(20), nullable=False, default="pending")      # pending | approved | rejected
+    production_prompt = Column(Text, nullable=True)  # prompt used in production run
+    shadow_prompt = Column(Text, nullable=False)  # candidate prompt being tested
+    input_sample = Column(JSONB, nullable=False, default=list)  # first 20 inputs
+    production_output = Column(JSONB, nullable=False, default=list)  # production results
+    shadow_output = Column(JSONB, nullable=False, default=list)  # shadow results (never sent to users)
+    diff_count = Column(BigInteger, nullable=False, default=0)  # inputs where outputs differ
+    total_count = Column(BigInteger, nullable=False, default=0)  # total inputs processed
+    status = Column(String(20), nullable=False, default="pending")  # pending | approved | rejected
     created_at = Column(DateTime, server_default=func.now())
 
-    __table_args__ = (
-        Index("idx_prompt_tests_project_status", "project_id", "status"),
-    )
+    __table_args__ = (Index("idx_prompt_tests_project_status", "project_id", "status"),)
 
 
 # ---------------------------------------------------------------------------
@@ -646,9 +656,9 @@ class MessageInbox(Base):
     chat_id = Column(String(128), nullable=False)
     sender_id = Column(String(128), nullable=True)
     sender_name = Column(String(128), nullable=True)
-    text = Column(Text, nullable=False)          # post-classification text for Scout
+    text = Column(Text, nullable=False)  # post-classification text for Scout
     is_private = Column(Boolean, nullable=False)
-    role = Column(String(20), nullable=False)    # "keeper" | "scout"
+    role = Column(String(20), nullable=False)  # "keeper" | "scout"
     project_id = Column(String(64), nullable=False)
     group_id = Column(String(128), nullable=True)  # NULL for Keeper messages
     state = Column(String(20), nullable=False, server_default="pending")
@@ -671,11 +681,11 @@ class MessageInbox(Base):
 class ConversationSession(Base):
     __tablename__ = "conversation_sessions"
 
-    id = Column(String(64), primary_key=True)               # uuid4 hex
+    id = Column(String(64), primary_key=True)  # uuid4 hex
     project_id = Column(String(64), nullable=False)
     agent_id = Column(String(128), nullable=False)
     agent_role = Column(String(20), nullable=False)
-    source = Column(String(32), nullable=False)             # feishu_private | feishu_group | web
+    source = Column(String(32), nullable=False)  # feishu_private | feishu_group | web
     counterparty_id = Column(String(128), nullable=True)
     counterparty_name = Column(String(128), nullable=True)
     group_id = Column(String(128), nullable=True)
@@ -696,12 +706,12 @@ class ConversationSession(Base):
 class ConversationMessage(Base):
     __tablename__ = "conversation_messages"
 
-    id = Column(String(64), primary_key=True)               # uuid4 hex
+    id = Column(String(64), primary_key=True)  # uuid4 hex
     session_id = Column(String(64), ForeignKey("conversation_sessions.id"), nullable=False)
     project_id = Column(String(64), nullable=False)
     agent_id = Column(String(128), nullable=False)
     trace_id = Column(String(32), nullable=False, server_default="")
-    role = Column(String(20), nullable=False)               # user | assistant | tool | system
+    role = Column(String(20), nullable=False)  # user | assistant | tool | system
     sender_id = Column(String(128), nullable=True)
     sender_name = Column(String(128), nullable=True)
     content_text = Column(Text, nullable=False)
@@ -724,7 +734,7 @@ class ConversationMessage(Base):
 class AgentSessionSummary(Base):
     __tablename__ = "agent_session_summaries"
 
-    id = Column(String(64), primary_key=True)               # uuid4 hex
+    id = Column(String(64), primary_key=True)  # uuid4 hex
     session_id = Column(String(64), ForeignKey("conversation_sessions.id"), nullable=False)
     project_id = Column(String(64), nullable=False)
     agent_id = Column(String(128), nullable=False)
@@ -748,14 +758,14 @@ class AgentSessionSummary(Base):
 class ExecutionSpan(Base):
     __tablename__ = "execution_spans"
 
-    id = Column(String(64), primary_key=True)               # uuid4 hex
+    id = Column(String(64), primary_key=True)  # uuid4 hex
     run_id = Column(String(64), nullable=True)
     trace_id = Column(String(32), nullable=False)
     span_id = Column(String(32), nullable=False)
-    parent_span_id = Column(String(32), nullable=True)       # NULL = root span
+    parent_span_id = Column(String(32), nullable=True)  # NULL = root span
     project_id = Column(String(64), nullable=False)
     agent_id = Column(String(128), nullable=False)
-    operation = Column(String(64), nullable=False)           # agent.run | llm.chat | tool.execute | context.compact
+    operation = Column(String(64), nullable=False)  # agent.run | llm.chat | tool.execute | context.compact
     status = Column(String(20), nullable=False, server_default="ok")
     start_time = Column(DateTime, nullable=False)
     duration_ms = Column(BigInteger, nullable=False)

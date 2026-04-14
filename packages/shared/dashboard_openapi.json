@@ -5503,11 +5503,7 @@
             "title": "Event Type"
           },
           "payload": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "type": "object",
-            "title": "Payload"
+            "$ref": "#/components/schemas/JsonMap"
           },
           "created_at": {
             "type": "string",
@@ -6043,6 +6039,64 @@
               }
             ],
             "title": "Diff Content"
+          },
+          "proposal_risk_level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Risk Level"
+          },
+          "proposal_auto_apply": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Auto Apply"
+          },
+          "proposal_application_safe": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Application Safe"
+          },
+          "proposal_metadata": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonMap"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shadow_test_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonMap"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "related_run_id": {
             "anyOf": [

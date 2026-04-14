@@ -151,6 +151,11 @@ class ChangeRecord(BaseModel):
     triggered_by: Literal["keeper", "pm", "system", "validator"]
     status: Literal["pending", "approved", "rejected", "applied", "failed", "suppressed"]
     diff_content: str | None = None
+    proposal_risk_level: Literal["low", "medium", "high"] | None = None
+    proposal_auto_apply: bool | None = None
+    proposal_application_safe: bool | None = None
+    proposal_metadata: JsonMap | None = None
+    shadow_test_result: JsonMap | None = None
     related_run_id: str | None = None
     related_trace_id: str | None = None
     created_at: datetime

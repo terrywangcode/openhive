@@ -9,6 +9,7 @@ All filesystem writes are within the project directory (projects/{project_id}/).
 
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import uuid
@@ -23,6 +24,8 @@ import yaml
 
 from hive.agent.tools.base import Tool, register_tool
 from hive.db.scoped import ScopedDB
+from hive.plugins.base import ChangeProposal
+from hive.plugins.evolution.sentiment import SentimentEvolutionPlugin
 from hive.security.command_executor import (
     CommandExecutionError,
     ControlledCommandExecutor,
@@ -62,6 +65,7 @@ def _read_skill_version(skill_dir: Path, skill_name: str, requested: str | None)
     import re as _re
 
     import yaml as _yaml
+
     _fm = _re.compile(r"^---\s*\n(.*?)\n---", _re.DOTALL)
     if requested:
         return requested
@@ -571,17 +575,20 @@ class CreateScoutTool(Tool):
             group_id=group_id,
         )
         invite_step = (
-            f"\n\nNext step: invite the project bot (app_id: {feishu_app_id}) "
-            f"to Feishu group '{group_name}' (chat_id: {group_id}). "
-            "Once the bot is a member of the group, Scout will start responding automatically."
-        ) if feishu_app_id else (
-            f"\n\nNext step: invite the project bot to Feishu group '{group_name}' "
-            f"(chat_id: {group_id}) so Scout can start responding."
+            (
+                f"\n\nNext step: invite the project bot (app_id: {feishu_app_id}) "
+                f"to Feishu group '{group_name}' (chat_id: {group_id}). "
+                "Once the bot is a member of the group, Scout will start responding automatically."
+            )
+            if feishu_app_id
+            else (
+                f"\n\nNext step: invite the project bot to Feishu group '{group_name}' "
+                f"(chat_id: {group_id}) so Scout can start responding."
+            )
         )
         return (
             f"Scout created for group '{group_name}' (id: {group_id}, type: {group_type}). "
-            f"config.yaml and MEMORY.md initialised. SCOUTS_REGISTRY.md updated."
-            + invite_step
+            f"config.yaml and MEMORY.md initialised. SCOUTS_REGISTRY.md updated." + invite_step
         )
 
 
@@ -1091,6 +1098,161 @@ class ApproveChangeTool(Tool):
 
 
 # ---------------------------------------------------------------------------
+# propose_feedback_changes
+# ---------------------------------------------------------------------------
+
+
+@register_tool
+class ProposeFeedbackChangesTool(Tool):
+    """Analyze unprocessed feedback, persist proposals, and mark the batch processed."""
+
+    name = "propose_feedback_changes"
+    description = (
+        "Analyze the current project's feedback batch with the evolution plugin, "
+        "persist reviewable change proposals, and mark the processed feedback rows."
+    )
+
+    def __init__(self, scope, session_factory=None, evolution_plugin=None, **kwargs):
+        self.scope = scope
+        self.db = ScopedDB(scope, session_factory)
+        self._evolution = evolution_plugin or SentimentEvolutionPlugin()
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "description": "Maximum number of unprocessed feedback rows to analyze (default 20).",
+                    "default": 20,
+                },
+                "feedback_ids": {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "description": "Optional explicit feedback IDs to analyze instead of the next unprocessed batch.",
+                },
+            },
+        }
+
+    async def execute(
+        self,
+        limit: int = 20,
+        feedback_ids: list[int] | None = None,
+        **_: Any,
+    ) -> str:
+        feedback_rows = await self._load_feedback_batch(limit=limit, feedback_ids=feedback_ids)
+        if not feedback_rows:
+            return "No feedback available for proposal analysis."
+
+        proposals = await self._evolution.on_feedback_event(self.scope.project_id, feedback_rows)
+        pending_signatures = await self._pending_proposal_signatures()
+
+        persisted_ids: list[int] = []
+        duplicate_count = 0
+        for proposal in proposals:
+            shadow_test_result = await self._run_shadow_test(proposal)
+            metadata = dict(proposal.metadata)
+            source_feedback_ids = [int(row["id"]) for row in feedback_rows if row.get("id") is not None]
+            metadata["source_feedback_ids"] = source_feedback_ids
+            batch_signature = _proposal_batch_signature(
+                self.scope.project_id,
+                source_feedback_ids,
+                proposal,
+            )
+            metadata["batch_signature"] = batch_signature
+            if batch_signature in pending_signatures:
+                duplicate_count += 1
+                continue
+
+            inserted = await self.db.insert(
+                "agent_changes",
+                agent_id=self.scope.agent_id,
+                change_type=proposal.change_type,
+                description=proposal.description,
+                diff_content=proposal.diff_content,
+                triggered_by="keeper",
+                status="pending",
+                proposal_risk_level=proposal.risk_level,
+                proposal_auto_apply=proposal.auto_apply,
+                proposal_application_safe=_proposal_is_application_safe(
+                    proposal,
+                    shadow_test_result,
+                ),
+                proposal_metadata=metadata,
+                shadow_test_result=shadow_test_result,
+            )
+            persisted_ids.append(int(inserted["id"]))
+            pending_signatures.add(batch_signature)
+
+        processed_at = datetime.now(UTC)
+        for row in feedback_rows:
+            if row.get("id") is None:
+                continue
+            await self.db.update_one(
+                "feedback_queue",
+                row["id"],
+                processed=True,
+                processed_at=processed_at,
+            )
+
+        if not persisted_ids:
+            if duplicate_count > 0:
+                return (
+                    f"Feedback batch analyzed and marked processed, but all {duplicate_count} "
+                    "matching proposals already existed."
+                )
+            return f"Processed {len(feedback_rows)} feedback items. No change proposals were generated."
+
+        summaries = [f"- Change #{proposal_id} persisted for PM review." for proposal_id in persisted_ids]
+        duplicate_suffix = f" Skipped {duplicate_count} duplicate proposal(s)." if duplicate_count else ""
+        return (
+            f"Processed {len(feedback_rows)} feedback items and persisted "
+            f"{len(persisted_ids)} proposal(s) for PM review.{duplicate_suffix}\n" + "\n".join(summaries)
+        )
+
+    async def _load_feedback_batch(
+        self,
+        *,
+        limit: int,
+        feedback_ids: list[int] | None,
+    ) -> list[dict[str, Any]]:
+        if feedback_ids:
+            feedback_id_set = {int(item) for item in feedback_ids}
+            rows = await self.db.query("feedback_queue")
+            selected = [row for row in rows if row.get("id") in feedback_id_set]
+            return selected[:limit]
+
+        rows = await self.db.query("feedback_queue", processed=False)
+        rows.sort(key=lambda row: str(row.get("created_at") or ""))
+        return rows[:limit]
+
+    async def _pending_proposal_signatures(self) -> set[str]:
+        rows = await self.db.query("agent_changes")
+        signatures: set[str] = set()
+        for row in rows:
+            metadata = row.get("proposal_metadata")
+            if not isinstance(metadata, dict):
+                continue
+            signature = metadata.get("batch_signature")
+            if isinstance(signature, str) and row.get("status") == "pending":
+                signatures.add(signature)
+        return signatures
+
+    async def _run_shadow_test(self, proposal: ChangeProposal) -> dict[str, Any] | None:
+        try:
+            result = await self._evolution.run_shadow_test(self.scope.project_id, proposal)
+        except Exception as exc:  # pragma: no cover - defensive guard for plugin failures
+            logger.warning(
+                "keeper_tool.propose_feedback_changes.shadow_test_failed",
+                project_id=self.scope.project_id,
+                error=str(exc),
+            )
+            return _proposal_shadow_test_payload(exc)
+
+        return result if isinstance(result, dict) else None
+
+
+# ---------------------------------------------------------------------------
 # query_data
 # ---------------------------------------------------------------------------
 
@@ -1190,6 +1352,39 @@ class GetForagerStatusTool(Tool):
         for c in containers:
             lines.append(f"  - {c['name']}: {c['status']} (id: {c['id']})")
         return "\n".join(lines)
+
+
+def _proposal_batch_signature(
+    project_id: str,
+    feedback_ids: list[int],
+    proposal: ChangeProposal,
+) -> str:
+    digest = hashlib.sha256()
+    digest.update(project_id.encode("utf-8"))
+    digest.update(",".join(str(item) for item in sorted(feedback_ids)).encode("utf-8"))
+    digest.update(proposal.change_type.encode("utf-8"))
+    digest.update(proposal.description.encode("utf-8"))
+    digest.update(proposal.diff_content.encode("utf-8"))
+    return digest.hexdigest()[:16]
+
+
+def _proposal_shadow_test_payload(error: Exception) -> dict[str, Any]:
+    return {
+        "passed": False,
+        "report": f"Shadow test failed: {error}",
+        "confidence": 0.0,
+    }
+
+
+def _proposal_is_application_safe(
+    proposal: ChangeProposal,
+    shadow_test_result: dict[str, Any] | None,
+) -> bool:
+    if proposal.change_type not in {"config_update", "prompt_update", "skill_update"}:
+        return False
+    if not isinstance(shadow_test_result, dict):
+        return False
+    return bool(shadow_test_result.get("passed"))
 
 
 # ---------------------------------------------------------------------------

@@ -13,10 +13,10 @@ from hive.agent.scope import AgentScope
 
 @dataclass
 class MemoryConfig:
-    path: str                          # Path to MEMORY.md
-    max_tokens: int = 4000             # Max token budget for memory context
-    compact_enabled: bool = False      # True for Keeper (enables date logs + compaction)
-    compact_threshold: float = 0.75    # Trigger compaction when MEMORY.md exceeds this ratio
+    path: str  # Path to MEMORY.md
+    max_tokens: int = 4000  # Max token budget for memory context
+    compact_enabled: bool = False  # True for Keeper (enables date logs + compaction)
+    compact_threshold: float = 0.75  # Trigger compaction when MEMORY.md exceeds this ratio
     session_scratch_enabled: bool = True
     session_scratch_max_tokens: int = 300
     session_scratch_min_messages: int = 6
@@ -28,8 +28,8 @@ class RetryConfig:
     """Exponential backoff retry settings for LLM calls."""
 
     max_retries: int = 3
-    base_delay: float = 1.0   # seconds
-    max_delay: float = 30.0   # seconds cap
+    base_delay: float = 1.0  # seconds
+    max_delay: float = 30.0  # seconds cap
 
 
 @dataclass
@@ -37,7 +37,7 @@ class LLMConfig:
     model: str = "qwen3-max"
     max_tokens: int = 4096
     temperature: float = 0.3
-    provider: str | None = None       # explicit provider name; None → auto-detect from MODEL_REGISTRY
+    provider: str | None = None  # explicit provider name; None → auto-detect from MODEL_REGISTRY
     fallback_model: str | None = None  # tried once when all retries on primary model are exhausted
     retry_config: RetryConfig = field(default_factory=RetryConfig)
 
@@ -66,13 +66,13 @@ class DelegationConfig:
 
 @dataclass
 class AgentConfig:
-    agent_id: str                      # e.g. "keeper:xiaomi_auto"
-    role: str                          # "keeper" | "scout" | "queen" | "worker"
-    system_prompt: str                 # Role definition + behavioural guidelines
-    scope: AgentScope                  # Immutable isolation boundary
-    memory_config: MemoryConfig        # Memory configuration
-    llm: LLMConfig                     # LLM configuration
-    tools: list[str]                   # Allowed tool names
+    agent_id: str  # e.g. "keeper:xiaomi_auto"
+    role: str  # "keeper" | "scout" | "queen" | "worker"
+    system_prompt: str  # Role definition + behavioural guidelines
+    scope: AgentScope  # Immutable isolation boundary
+    memory_config: MemoryConfig  # Memory configuration
+    llm: LLMConfig  # LLM configuration
+    tools: list[str]  # Allowed tool names
     skills: list[str] = field(default_factory=list)  # Installed skills (Scout)
     rate_limits: RateLimitConfig | None = None  # Per-project rate limits
     profile_name: str | None = None
@@ -85,12 +85,13 @@ class AgentConfig:
 # Keeper system prompt builder
 # ---------------------------------------------------------------------------
 
+
 def _build_keeper_prompt(project_id: str, project_config: dict, identity: dict) -> str:
     name = identity.get("name", "Keeper")
     vibe = identity.get("vibe", "professional, concise, data-driven")
     project_name = project_config.get("project", {}).get("name", project_id)
     return (
-        f"You are {name}, the Keeper (PM Agent) for the project \"{project_name}\".\n"
+        f'You are {name}, the Keeper (PM Agent) for the project "{project_name}".\n'
         f"Style: {vibe}.\n\n"
         "Your responsibilities:\n"
         "- Manage all Scouts (group assistants) in this project\n"
@@ -155,6 +156,7 @@ def build_keeper_config(
             "install_skill",
             "update_config",
             "approve_change",
+            "propose_feedback_changes",
             "query_data",
             "get_forager_status",
             "notify_pm",
@@ -231,8 +233,7 @@ def build_scout_config(
     """
     scout_cfg = group_config.get("scout", {})
     installed_skills: list[str] = [
-        s["name"] if isinstance(s, dict) else s
-        for s in group_config.get("installed_skills", [])
+        s["name"] if isinstance(s, dict) else s for s in group_config.get("installed_skills", [])
     ]
     # Use group UUID as the unique agent identifier when available.
     # This allows multiple Scouts in the same Feishu group (different channels).

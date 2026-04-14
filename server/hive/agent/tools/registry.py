@@ -83,7 +83,7 @@ class ToolRegistry:
         }
     )
     _CORE_TOOLS_BY_ROLE: dict[str, frozenset[str]] = {
-        "keeper": frozenset({"query_data", "notify_pm", "recall_memory"}),
+        "keeper": frozenset({"query_data", "notify_pm", "propose_feedback_changes", "recall_memory"}),
         "scout": frozenset({"run_skill", "send_message", "write_feedback", "recall_memory"}),
         "queen": frozenset({"check_platform_health", "aggregate_metrics", "restart_keeper"}),
         "worker": frozenset({"query_data", "recall_memory"}),
@@ -184,9 +184,7 @@ class ToolRegistry:
             "kind": normalized_kind,
             "matched_tools": tool_matches,
             "matched_skills": skill_matches,
-            "exposed_tool_names": [
-                name for name in self._tool_order if name in self._exposed_tool_names
-            ],
+            "exposed_tool_names": [name for name in self._tool_order if name in self._exposed_tool_names],
             "remaining_hidden_tool_count": sum(
                 1 for name in self._discoverable_tool_names if name not in self._exposed_tool_names
             ),
@@ -209,9 +207,7 @@ class ToolRegistry:
                 continue
 
             # Security gate: validate before any hook fires
-            allowed, reject_reason = self._validator.validate(
-                self.scope, call.name, call.arguments
-            )
+            allowed, reject_reason = self._validator.validate(self.scope, call.name, call.arguments)
             if not allowed:
                 logger.warning(
                     "tool.blocked_by_validator",
@@ -378,13 +374,9 @@ class ToolRegistry:
     def _configure_discoverability(self) -> None:
         role = self.scope.agent_id.split(":", 1)[0]
         core_names = self._CORE_TOOLS_BY_ROLE.get(role, frozenset())
-        self._exposed_tool_names = {
-            name for name in self._tool_order if name in core_names
-        }
+        self._exposed_tool_names = {name for name in self._tool_order if name in core_names}
         self._discoverable_tool_names = set(self._tool_order) - self._exposed_tool_names
-        self._discoverability_enabled = bool(
-            self._discoverable_tool_names or self._installed_skill_names
-        )
+        self._discoverability_enabled = bool(self._discoverable_tool_names or self._installed_skill_names)
         if self._discoverability_enabled:
             discover_tool = TOOL_REGISTRY["discover_capabilities"](
                 scope=self.scope,
@@ -478,8 +470,7 @@ class ToolRegistry:
             try:
                 await self.notification.notify_pm(
                     self.scope.project_id,
-                    f"[Running] {call.name}\nParams: "
-                    f"{json.dumps(call.arguments, ensure_ascii=False)[:300]}",
+                    f"[Running] {call.name}\nParams: {json.dumps(call.arguments, ensure_ascii=False)[:300]}",
                 )
             except Exception as exc:
                 logger.warning("tool.notify_pm_failed", tool=call.name, error=str(exc))
@@ -576,10 +567,7 @@ class ToolRegistry:
                 "agent_changes",
                 agent_id=self.scope.agent_id,
                 change_type="capability_usage",
-                description=(
-                    f"Capability use via {call.name}: "
-                    f"{', '.join(capability_ids)}"
-                ),
+                description=(f"Capability use via {call.name}: {', '.join(capability_ids)}"),
                 triggered_by="keeper",
                 status=status,
                 diff_content=json.dumps(

@@ -187,6 +187,11 @@ export interface ChangeRecord {
   triggered_by: "keeper" | "pm" | "system" | "validator";
   status: "pending" | "approved" | "rejected" | "applied" | "failed" | "suppressed";
   diff_content?: string | null;
+  proposal_risk_level?: "low" | "medium" | "high" | null;
+  proposal_auto_apply?: boolean | null;
+  proposal_application_safe?: boolean | null;
+  proposal_metadata?: JsonMap | null;
+  shadow_test_result?: JsonMap | null;
   related_run_id?: string | null;
   related_trace_id?: string | null;
   created_at: string;
