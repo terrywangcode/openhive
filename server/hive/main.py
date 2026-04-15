@@ -69,6 +69,7 @@ from hive.gateway.rate_limiter import (
 )
 from hive.gateway.scheduler import HiveScheduler
 from hive.gateway.telegram import TelegramIMAdapter
+from hive.plugins.deployment.factory import build_deployment_plugin, deployment_backend_env
 from hive.pool.container import ContainerAgentPool
 from hive.pool.local import LocalAgentPool
 
@@ -171,6 +172,7 @@ def _build_container_pool(
     session_factory,
     workspace: Path,
     controller_id: str,
+    deployment_env: dict[str, str] | None = None,
 ):
     runtime_backend = _normalized_mode(
         _settings_value(settings, "hive_container_runtime_backend", "local_subprocess"),
@@ -192,6 +194,7 @@ def _build_container_pool(
             gateway_url=gateway_url,
             internal_secret=internal_secret,
             workspace_root=runtime_workspace_root,
+            base_env={**os.environ, **(deployment_env or {})},
             controller_id=controller_id,
         )
     else:
@@ -206,6 +209,7 @@ def _build_container_pool(
                 image=image,
                 namespace=namespace or "hive-agents",
                 controller_id=controller_id,
+                extra_env=deployment_env or None,
             )
         except Exception as exc:
             raise StartupError(
@@ -224,6 +228,8 @@ def _build_agent_pool(
     workspace: Path,
     credential_proxy: CredentialProxy,
     rate_limit_backend: InMemoryRateLimitBackend,
+    deployment_plugin=None,
+    deployment_env: dict[str, str] | None = None,
 ):
     controller_id = _resolve_pool_controller_id(settings)
     pool_backend = _normalized_mode(
@@ -239,6 +245,7 @@ def _build_agent_pool(
             session_factory=session_factory,
             rate_limit_backend=rate_limit_backend,
             workspace=workspace,
+            deployment_plugin=deployment_plugin,
         )
         logger.info("main.pool_selected", backend=pool_backend, controller_id=controller_id)
         return pool, pool_backend, None, controller_id
@@ -248,6 +255,7 @@ def _build_agent_pool(
         session_factory=session_factory,
         workspace=workspace,
         controller_id=controller_id,
+        deployment_env=deployment_env,
     )
     logger.info(
         "main.pool_selected",
@@ -491,6 +499,9 @@ async def _lifespan(app: FastAPI):
     # Resolve workspace path
     ws = settings.hive_workspace
     workspace = ws / "projects" if ws != Path("projects") else Path("projects")
+    deployment_plugin, deployment_backend = build_deployment_plugin(settings=settings, workspace=workspace)
+    deployment_env = deployment_backend_env(settings)
+    logger.info("main.deployment_backend_selected", backend=deployment_backend)
 
     # Wire dependencies
     credential_proxy = CredentialProxy()
@@ -501,6 +512,8 @@ async def _lifespan(app: FastAPI):
         workspace=workspace,
         credential_proxy=credential_proxy,
         rate_limit_backend=rate_limit_backend,
+        deployment_plugin=deployment_plugin,
+        deployment_env=deployment_env,
     )
     feishu_client = FeishuIMAdapter.from_credentials(
         app_id=settings.feishu_app_id,
@@ -553,6 +566,7 @@ async def _lifespan(app: FastAPI):
     app.state.pool = pool
     app.state.pool_backend = pool_backend
     app.state.container_runtime_backend = container_runtime_backend
+    app.state.deployment_backend = deployment_backend
     app.state.pool_controller_id = pool_controller_id
     app.state.engine = engine
     app.state.credential_proxy = credential_proxy

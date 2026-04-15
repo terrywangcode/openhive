@@ -324,6 +324,7 @@ class KubernetesAgentRuntime:
         cluster_domain: str = "cluster.local",
         bootstrap_source: str = "/app/defaults/agent",
         bootstrap_version: str = "v2.0-w24",
+        extra_env: dict[str, str] | None = None,
     ) -> None:
         self._api = api
         self._gateway_url = gateway_url.rstrip("/")
@@ -338,6 +339,7 @@ class KubernetesAgentRuntime:
         self._cluster_domain = cluster_domain.strip(".")
         self._bootstrap_source = bootstrap_source
         self._bootstrap_version = bootstrap_version
+        self._extra_env = dict(extra_env or {})
 
     @classmethod
     def from_cluster_env(
@@ -349,6 +351,7 @@ class KubernetesAgentRuntime:
         namespace: str = "hive-agents",
         controller_id: str = "gateway",
         api: KubernetesResourceApi | None = None,
+        extra_env: dict[str, str] | None = None,
     ) -> KubernetesAgentRuntime:
         return cls(
             api=api or HttpKubernetesResourceApi.from_cluster_env(),
@@ -357,6 +360,7 @@ class KubernetesAgentRuntime:
             image=image,
             namespace=namespace,
             controller_id=controller_id,
+            extra_env=extra_env,
         )
 
     async def ensure_agent(self, config: AgentConfig) -> AgentContainerRecord:
@@ -408,16 +412,20 @@ class KubernetesAgentRuntime:
             _CONTROLLER_ID_ANNOTATION: self._controller_id,
         }
         volume_mount = KubernetesVolumeMount(name="workspace", mount_path=self._workspace_path)
+        env_vars = [
+            KubernetesEnvVar(name="HIVE_WORKSPACE", value=self._workspace_path),
+            KubernetesEnvVar(name="HIVE_GATEWAY_URL", value=self._gateway_url),
+            KubernetesEnvVar(name="HIVE_INTERNAL_SECRET", value=self._internal_secret),
+            KubernetesEnvVar(name="HIVE_AGENT_CONFIG_JSON", value=encode_agent_config(config)),
+        ]
+        for key, value in sorted(self._extra_env.items()):
+            env_vars.append(KubernetesEnvVar(name=key, value=value))
+
         container = KubernetesContainer(
             name="agent",
             image=self._image,
             imagePullPolicy=self._image_pull_policy,
-            env=[
-                KubernetesEnvVar(name="HIVE_WORKSPACE", value=self._workspace_path),
-                KubernetesEnvVar(name="HIVE_GATEWAY_URL", value=self._gateway_url),
-                KubernetesEnvVar(name="HIVE_INTERNAL_SECRET", value=self._internal_secret),
-                KubernetesEnvVar(name="HIVE_AGENT_CONFIG_JSON", value=encode_agent_config(config)),
-            ],
+            env=env_vars,
             ports=[KubernetesContainerPort(name="http", containerPort=self._service_port)],
             readinessProbe=KubernetesProbe(httpGet=KubernetesHTTPGetAction(path="/healthz", port="http")),
             livenessProbe=KubernetesProbe(httpGet=KubernetesHTTPGetAction(path="/healthz", port="http")),

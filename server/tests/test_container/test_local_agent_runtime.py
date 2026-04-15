@@ -161,15 +161,17 @@ def test_isolated_agent_runtime_smoke_runs_in_subprocess_without_vendor_env(
         encoding="utf-8",
     )
 
-    env = os.environ.copy()
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": os.environ.get("HOME", ""),
+        "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
+    }
     fake_vendor_key = "sk-should-not-leak-123"
-    env["QWEN_API_KEY"] = fake_vendor_key
-    for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "QWEN_API_KEY"):
-        env.pop(key, None)
     env["HIVE_AGENT_CONFIG_JSON"] = encode_agent_config(_config(role=role))
     env["HIVE_WORKSPACE"] = str(tmp_path)
     env["HIVE_GATEWAY_URL"] = "http://gateway.test"
     env["HIVE_INTERNAL_SECRET"] = "internal-secret"
+    env["HIVE_DEPLOYMENT_BACKEND"] = "none"
     env["PYTHONPATH"] = os.pathsep.join(
         [
             str(Path(__file__).resolve().parents[3]),

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
 from hive.agent.scope import AgentScope
@@ -41,8 +41,15 @@ def test_build_agent_runtime_from_env_uses_relay_without_plaintext_api_key(monke
     monkeypatch.setenv("HIVE_AGENT_CONFIG_JSON", encode_agent_config(_config()))
     monkeypatch.setenv("HIVE_WORKSPACE", "/tmp/agent-workspace")
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    deployment_plugin = MagicMock()
 
-    with patch("hive.container.agent_runtime_bootstrap.HiveAgent") as mock_agent:
+    with (
+        patch("hive.container.agent_runtime_bootstrap.HiveAgent") as mock_agent,
+        patch(
+            "hive.container.agent_runtime_bootstrap.build_deployment_plugin",
+            return_value=(deployment_plugin, "kubernetes"),
+        ),
+    ):
         runtime, engine = build_agent_runtime_from_env()
 
     assert runtime is mock_agent.return_value
@@ -50,6 +57,7 @@ def test_build_agent_runtime_from_env_uses_relay_without_plaintext_api_key(monke
     assert mock_agent.call_args.kwargs["api_key"] is None
     assert mock_agent.call_args.kwargs["llm_relay"] is not None
     assert mock_agent.call_args.kwargs["session_factory"] is None
+    assert mock_agent.call_args.kwargs["deployment_plugin"] is deployment_plugin
 
 
 def test_build_agent_runtime_from_env_returns_none_without_config(monkeypatch) -> None:

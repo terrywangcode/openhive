@@ -2,7 +2,7 @@
 
 This document describes the preview-era Kubernetes deployment baseline plus the
 current productized control-plane path for issues `#35`, `#36`, `#286`, `#287`,
-and `#288`.
+`#288`, `#289`, `#290`, and `#291`.
 
 ## Scope
 
@@ -123,6 +123,9 @@ Minimum env/secret surface for the full runtime overlay:
 - `HIVE_AGENT_RUNTIME_GATEWAY_URL=http://hive-gateway.openhive.svc.cluster.local:8080`
 - `HIVE_AGENT_RUNTIME_IMAGE=openhive-agent:dev`
 - `HIVE_K8S_AGENT_NAMESPACE=hive-agents`
+- `HIVE_DEPLOYMENT_BACKEND=kubernetes`
+- `HIVE_FORAGER_IMAGE=openhive-sandbox:dev`
+- `HIVE_K8S_FORAGER_NAMESPACE=hive-sandbox`
 - `HIVE_STRICT_STARTUP=true`
 - `HIVE_STARTUP_MIGRATION_MODE=check`
 - `HIVE_METADATA_CREATE_ON_STARTUP=false`
@@ -240,6 +243,50 @@ resource model is intentionally small and direct:
 That means operators can map an OpenHive agent runtime row back to a concrete
 Kubernetes Pod/Service pair without relying on lossy label-safe rewrites of the
 original `agent_id`.
+
+## Kubernetes Forager Workloads
+
+With `HIVE_DEPLOYMENT_BACKEND=kubernetes`, Keeper's `deploy_forager` and
+`get_forager_status` tools stop falling back to Docker-only behavior and use a
+Kubernetes-native workload contract instead.
+
+The first supported mapping is intentionally narrow:
+
+- recurring schedules such as `0 * * * *` -> `CronJob`
+- one-off markers such as an empty schedule or `@once` -> `Job`
+- long-running worker-style `Deployment` workloads remain out of the first supported slice
+
+The plugin writes the same minimum pipeline manifest that local preview flows
+already use:
+
+```yaml
+project_id: proj_a
+pipeline_name: hourly-classify
+schedule: 0 * * * *
+steps:
+  - fetch
+  - classify
+```
+
+In the Kubernetes path, that manifest is rendered into a managed `ConfigMap`
+named from the project and pipeline identity, then mounted into the Forager
+workload at:
+
+- `HIVE_WORKSPACE=/data/forager`
+- `/data/forager/<project_id>/pipeline/pipeline.yaml`
+
+The first supported runtime target is the sandbox image:
+
+- namespace: `hive-sandbox`
+- image: `openhive-sandbox:dev`
+- command: `python -m hive.forager.job_entrypoint`
+
+Status reporting is also Kubernetes-native:
+
+- `get_forager_status` lists managed `CronJob` and `Job` workloads
+- recurring workloads surface the latest child Job state when one failed
+- operators can confirm the same workload with
+  `kubectl get cronjobs,jobs -n hive-sandbox -l openhive.io/forager-managed=kubernetes`
 
 ## Backup And Restore Expectations
 

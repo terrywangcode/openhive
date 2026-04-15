@@ -39,12 +39,18 @@ spec:
               value: container
             - name: HIVE_CONTAINER_RUNTIME_BACKEND
               value: kubernetes
+            - name: HIVE_DEPLOYMENT_BACKEND
+              value: kubernetes
             - name: HIVE_AGENT_RUNTIME_GATEWAY_URL
               value: http://hive-gateway.openhive.svc.cluster.local:8080
             - name: HIVE_AGENT_RUNTIME_IMAGE
               value: openhive-agent:dev
             - name: HIVE_K8S_AGENT_NAMESPACE
               value: hive-agents
+            - name: HIVE_FORAGER_IMAGE
+              value: openhive-sandbox:dev
+            - name: HIVE_K8S_FORAGER_NAMESPACE
+              value: hive-sandbox
             - name: HIVE_STRICT_STARTUP
               value: "true"
             - name: HIVE_STARTUP_MIGRATION_MODE

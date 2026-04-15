@@ -103,6 +103,7 @@ async def test_kubernetes_agent_runtime_creates_service_and_pod() -> None:
         internal_secret="internal-secret",
         image="openhive-agent:dev",
         controller_id="gateway-a",
+        extra_env={"HIVE_DEPLOYMENT_BACKEND": "kubernetes"},
     )
 
     record = await runtime.ensure_agent(_config())
@@ -121,6 +122,7 @@ async def test_kubernetes_agent_runtime_creates_service_and_pod() -> None:
     assert env["HIVE_GATEWAY_URL"] == "http://hive-gateway.openhive.svc.cluster.local:8080"
     assert env["HIVE_INTERNAL_SECRET"] == "internal-secret"
     assert env["HIVE_AGENT_CONFIG_JSON"]
+    assert env["HIVE_DEPLOYMENT_BACKEND"] == "kubernetes"
     assert pod.metadata.annotations[_AGENT_ID_ANNOTATION] == "keeper:test"
     assert pod.metadata.annotations[_CONTROLLER_ID_ANNOTATION] == "gateway-a"
     assert pod.metadata.labels[_RUNTIME_MANAGED_LABEL] == "kubernetes"

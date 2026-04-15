@@ -12,6 +12,7 @@ from hive.agent.tools.keeper_tools import (
     DeployForagerTool,
     GetForagerStatusTool,
 )
+from hive.agent.tools.registry import ToolRegistry
 from hive.governance.change_control import ChangeReviewResult
 
 
@@ -81,6 +82,20 @@ def test_each_tool_has_valid_schema():
         schema = instance.parameters_schema()
         assert "type" in schema, f"{name}.parameters_schema() missing 'type'"
         assert schema["type"] == "object", f"{name} schema type must be 'object'"
+
+
+def test_tool_registry_injects_deployment_plugin_into_keeper_tools():
+    scope = _scope()
+    plugin = MagicMock()
+
+    registry = ToolRegistry(
+        tool_names=["deploy_forager", "get_forager_status"],
+        scope=scope,
+        deployment_plugin=plugin,
+    )
+
+    assert registry._tools["deploy_forager"]._deployment is plugin
+    assert registry._tools["get_forager_status"]._deployment is plugin
 
 
 # ---------------------------------------------------------------------------
@@ -275,6 +290,25 @@ async def test_get_forager_status_no_containers():
 
     result = await tool.execute()
     assert "No Forager" in result or "not found" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_get_forager_status_with_kubernetes_workloads():
+    scope = _scope()
+    plugin = MagicMock()
+    plugin.get_forager_status = AsyncMock(
+        return_value={
+            "workloads": [
+                {"name": "oh-forager-test-proj", "kind": "CronJob", "status": "scheduled", "id": "oh-forager-test-proj"}
+            ]
+        }
+    )
+    tool = GetForagerStatusTool(scope=scope, deployment_plugin=plugin)
+
+    result = await tool.execute()
+
+    assert "CronJob" in result
+    assert "scheduled" in result
 
 
 # ---------------------------------------------------------------------------

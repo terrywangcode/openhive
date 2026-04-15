@@ -67,7 +67,7 @@ class TestGate2AgentLifecycle:
 # =========================================================================
 
 
-@pytest.mark.skip(reason="OH-K8S-03: Gate 3 — K8s-native Forager deployment plugin not yet implemented")
+@pytest.mark.skip(reason="OH-K8S-03: Gate 3 — end-to-end Forager workload smoke coverage not yet implemented")
 class TestGate3ForagerWorkloads:
     """Forager Workloads acceptance gate."""
 

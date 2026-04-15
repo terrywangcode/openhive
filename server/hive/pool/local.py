@@ -69,6 +69,7 @@ class LocalAgentPool(AgentPool):
         session_factory=None,
         rate_limit_backend=None,
         workspace: Path | None = None,
+        deployment_plugin=None,
     ):
         self.active: dict[str, HiveAgent] = {}
         self._lock = asyncio.Lock()
@@ -76,6 +77,7 @@ class LocalAgentPool(AgentPool):
         self._session_factory = session_factory
         self._rate_limit_backend = rate_limit_backend
         self._workspace = workspace or Path("projects")
+        self._deployment_plugin = deployment_plugin
         self._llm_relay_service = None
         if credential_proxy is not None:
             from hive.gateway.dev_task_relay import GatewayAgentRelayService
@@ -122,6 +124,7 @@ class LocalAgentPool(AgentPool):
                 session_factory=self._session_factory,
                 pool=self,
                 rate_limit_backend=self._rate_limit_backend,
+                deployment_plugin=self._deployment_plugin,
             )
             # Restore checkpoint if one exists (best-effort; never raises)
             checkpoint = await self._load_checkpoint(config.agent_id)

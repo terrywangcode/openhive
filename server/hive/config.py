@@ -51,10 +51,16 @@ class HiveSettings(BaseSettings):
         default="local_subprocess",
         alias="HIVE_CONTAINER_RUNTIME_BACKEND",
     )
+    hive_deployment_backend: Literal["none", "docker", "kubernetes"] = Field(
+        default="none",
+        alias="HIVE_DEPLOYMENT_BACKEND",
+    )
     hive_pool_controller_id: str = Field(default="", alias="HIVE_POOL_CONTROLLER_ID")
     hive_agent_runtime_gateway_url: str = Field(default="", alias="HIVE_AGENT_RUNTIME_GATEWAY_URL")
     hive_agent_runtime_image: str = Field(default="openhive-agent:dev", alias="HIVE_AGENT_RUNTIME_IMAGE")
     hive_k8s_agent_namespace: str = Field(default="hive-agents", alias="HIVE_K8S_AGENT_NAMESPACE")
+    hive_forager_image: str = Field(default="openhive-sandbox:dev", alias="HIVE_FORAGER_IMAGE")
+    hive_k8s_forager_namespace: str = Field(default="hive-sandbox", alias="HIVE_K8S_FORAGER_NAMESPACE")
     hive_community_marketplace_url: str | None = Field(
         default=None,
         alias="HIVE_COMMUNITY_MARKETPLACE_URL",

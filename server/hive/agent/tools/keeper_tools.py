@@ -830,9 +830,7 @@ class DelegateTaskTool(Tool):
         if not rows:
             raise NotFoundError(f"Scout group not found: {group_id!r}")
         if len(rows) > 1:
-            raise NotFoundError(
-                f"Multiple Scouts match group_id {group_id!r}; use scout_agent_id to choose one."
-            )
+            raise NotFoundError(f"Multiple Scouts match group_id {group_id!r}; use scout_agent_id to choose one.")
         return rows[0]
 
 
@@ -1291,8 +1289,7 @@ class PromoteDraftTool(Tool):
             risk_level=promotion.risk_level,
         )
         return (
-            f"Draft skill '{skill_name}' promoted to {promotion.promoted_path}. "
-            f"Evaluated risk: {promotion.risk_level}."
+            f"Draft skill '{skill_name}' promoted to {promotion.promoted_path}. Evaluated risk: {promotion.risk_level}."
         )
 
 
@@ -1876,7 +1873,7 @@ class GetForagerStatusTool(Tool):
     """Check the runtime status of Forager pipelines."""
 
     name = "get_forager_status"
-    description = "Get the current status of Forager pipeline containers for this project."
+    description = "Get the current status of Forager pipeline workloads for this project."
 
     def __init__(self, scope, deployment_plugin=None, **kwargs):
         self.scope = scope
@@ -1890,13 +1887,15 @@ class GetForagerStatusTool(Tool):
             return "No deployment plugin configured. Cannot check Forager status."
 
         status = await self._deployment.get_forager_status(self.scope.project_id)
-        containers = status.get("containers", [])
-        if not containers:
-            return "No Forager containers found for this project."
+        workloads = status.get("workloads") or status.get("containers", [])
+        if not workloads:
+            return "No Forager workloads found for this project."
 
         lines = [f"Forager status for project '{self.scope.project_id}':"]
-        for c in containers:
-            lines.append(f"  - {c['name']}: {c['status']} (id: {c['id']})")
+        for workload in workloads:
+            kind = workload.get("kind")
+            kind_prefix = f"{kind} " if isinstance(kind, str) and kind else ""
+            lines.append(f"  - {kind_prefix}{workload['name']}: {workload['status']} (id: {workload['id']})")
         return "\n".join(lines)
 
 

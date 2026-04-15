@@ -117,6 +117,7 @@ class HiveAgent:
         session_factory=None,
         pool=None,
         rate_limit_backend=None,
+        deployment_plugin=None,
     ):
         self.config = config
         self.scope = config.scope
@@ -151,6 +152,7 @@ class HiveAgent:
                 notification=notification,
                 session_factory=session_factory,
                 pool=pool,
+                deployment_plugin=deployment_plugin,
                 runtime_policy=self.runtime_policy,
                 runtime_event_sink=self._record_skill_runtime_event,
                 hook_manager=self.hooks,

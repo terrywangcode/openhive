@@ -15,6 +15,7 @@ from hive.main import _build_agent_pool
 async def test_build_agent_pool_defaults_to_local_backend(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("HOSTNAME", raising=False)
     pool = MagicMock()
+    deployment_plugin = MagicMock()
     settings = SimpleNamespace()
     workspace = tmp_path / "projects"
     workspace.mkdir()
@@ -26,6 +27,8 @@ async def test_build_agent_pool_defaults_to_local_backend(tmp_path, monkeypatch)
             workspace=workspace,
             credential_proxy=MagicMock(),
             rate_limit_backend=MagicMock(),
+            deployment_plugin=deployment_plugin,
+            deployment_env={"HIVE_DEPLOYMENT_BACKEND": "none"},
         )
 
     assert built_pool is pool
@@ -33,6 +36,8 @@ async def test_build_agent_pool_defaults_to_local_backend(tmp_path, monkeypatch)
     assert runtime_backend is None
     assert controller_id == "gateway"
     local_pool.assert_called_once()
+    assert local_pool.call_args.kwargs["workspace"] == workspace
+    assert local_pool.call_args.kwargs["deployment_plugin"] is deployment_plugin
 
 
 @pytest.mark.asyncio
@@ -58,18 +63,19 @@ async def test_build_agent_pool_selects_local_subprocess_container_runtime(tmp_p
             workspace=workspace,
             credential_proxy=MagicMock(),
             rate_limit_backend=MagicMock(),
+            deployment_env={"HIVE_DEPLOYMENT_BACKEND": "docker"},
         )
 
     assert built_pool is pool
     assert backend == "container"
     assert runtime_backend == "local_subprocess"
     assert controller_id == "gateway-pod-a"
-    runtime_cls.assert_called_once_with(
-        gateway_url="http://127.0.0.1:8080",
-        internal_secret="relay-secret",
-        workspace_root=tmp_path,
-        controller_id="gateway-pod-a",
-    )
+    runtime_cls.assert_called_once()
+    assert runtime_cls.call_args.kwargs["gateway_url"] == "http://127.0.0.1:8080"
+    assert runtime_cls.call_args.kwargs["internal_secret"] == "relay-secret"
+    assert runtime_cls.call_args.kwargs["workspace_root"] == tmp_path
+    assert runtime_cls.call_args.kwargs["controller_id"] == "gateway-pod-a"
+    assert runtime_cls.call_args.kwargs["base_env"]["HIVE_DEPLOYMENT_BACKEND"] == "docker"
     pool_cls.assert_called_once_with(runtime=runtime, controller_id="gateway-pod-a")
 
 
@@ -98,6 +104,11 @@ async def test_build_agent_pool_selects_kubernetes_container_runtime(tmp_path, m
             workspace=workspace,
             credential_proxy=MagicMock(),
             rate_limit_backend=MagicMock(),
+            deployment_env={
+                "HIVE_DEPLOYMENT_BACKEND": "kubernetes",
+                "HIVE_FORAGER_IMAGE": "openhive-sandbox:test",
+                "HIVE_K8S_FORAGER_NAMESPACE": "hive-sandbox",
+            },
         )
 
     assert built_pool is pool
@@ -110,6 +121,11 @@ async def test_build_agent_pool_selects_kubernetes_container_runtime(tmp_path, m
         image="openhive-agent:test",
         namespace="custom-agents",
         controller_id="gateway-pod-a",
+        extra_env={
+            "HIVE_DEPLOYMENT_BACKEND": "kubernetes",
+            "HIVE_FORAGER_IMAGE": "openhive-sandbox:test",
+            "HIVE_K8S_FORAGER_NAMESPACE": "hive-sandbox",
+        },
     )
     pool_cls.assert_called_once_with(runtime=runtime, controller_id="gateway-pod-a")
 

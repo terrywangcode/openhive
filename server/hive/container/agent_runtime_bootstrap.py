@@ -35,7 +35,9 @@ from hive.agent.config import (
 from hive.agent.providers.base import LLMResponse, TokenUsage, ToolCall
 from hive.agent.runtime import HiveAgent
 from hive.agent.scope import AgentScope
+from hive.config import get_settings
 from hive.container.gateway_relay_client import GatewayRelayClient
+from hive.plugins.deployment.factory import build_deployment_plugin
 from hive.skills.assignments import normalize_skill_assignments
 
 _DEFAULT_REQUEST_BUDGET = 200
@@ -251,6 +253,11 @@ def build_agent_runtime_from_env() -> tuple[HiveAgent | None, AsyncEngine | None
     workspace_value = os.getenv("HIVE_WORKSPACE", "").strip()
     workspace_root = Path(workspace_value) if workspace_value else None
     config = decode_agent_config(raw_payload, workspace_root=workspace_root)
+    workspace = (
+        workspace_root / "projects"
+        if workspace_root is not None and workspace_root != Path("projects")
+        else Path("projects")
+    )
 
     database_url = os.getenv("DATABASE_URL", "").strip()
     engine = None
@@ -268,10 +275,12 @@ def build_agent_runtime_from_env() -> tuple[HiveAgent | None, AsyncEngine | None
         agent_id=config.agent_id,
         allowed_models=allowed_models,
     )
+    deployment_plugin, _ = build_deployment_plugin(settings=get_settings(), workspace=workspace)
     agent = HiveAgent(
         config,
         api_key=None,
         llm_relay=relay,
         session_factory=session_factory,
+        deployment_plugin=deployment_plugin,
     )
     return agent, engine
