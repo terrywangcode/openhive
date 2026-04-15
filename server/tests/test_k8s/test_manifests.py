@@ -12,7 +12,11 @@ from __future__ import annotations
 
 import yaml
 
-from .conftest import K8S_BASE_DIR, K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR
+from .conftest import (
+    K8S_BASE_DIR,
+    K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR,
+    K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -246,6 +250,8 @@ class TestFullGatewayRuntimeOverlay:
         env = {item["name"]: item for item in container["env"]}
         assert env["HIVE_STRICT_STARTUP"]["value"] == "true"
         assert env["HIVE_WORKSPACE"]["value"] == "/data/hive"
+        assert env["HIVE_STARTUP_MIGRATION_MODE"]["value"] == "check"
+        assert env["HIVE_METADATA_CREATE_ON_STARTUP"]["value"] == "false"
         assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "openhive-platform-secrets"
         assert env["DASHBOARD_SESSION_SECRET"]["valueFrom"]["secretKeyRef"]["key"] == "dashboard-session-secret"
         assert env["HIVE_INTERNAL_SECRET"]["valueFrom"]["secretKeyRef"]["key"] == "gateway-internal-secret"
@@ -272,3 +278,28 @@ class TestFullGatewayRuntimeOverlay:
             any(port.get("port") == 5432 for port in rule.get("ports", []))
             for rule in egress_rules
         )
+
+
+class TestExternalPostgresMigrationJob:
+    """Job invariants for the supported external PostgreSQL path."""
+
+    def test_job_kustomization_points_to_single_job_resource(self):
+        kustomization = yaml.safe_load(
+            (K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR / "kustomization.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        assert kustomization["resources"] == ["namespace-openhive.yaml", "migration-job.yaml"]
+
+    def test_job_runs_alembic_upgrade_head_with_database_secret(self):
+        manifest = yaml.safe_load(
+            (K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR / "migration-job.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        container = manifest["spec"]["template"]["spec"]["containers"][0]
+        assert container["command"] == ["alembic", "upgrade", "head"]
+        env = {item["name"]: item for item in container["env"]}
+        assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "openhive-platform-secrets"
+        assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"]["key"] == "database-url"
+        assert manifest["spec"]["template"]["spec"]["restartPolicy"] == "OnFailure"

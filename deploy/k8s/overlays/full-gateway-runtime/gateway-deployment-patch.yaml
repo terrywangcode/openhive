@@ -37,6 +37,10 @@ spec:
               value: /data/hive
             - name: HIVE_STRICT_STARTUP
               value: "true"
+            - name: HIVE_STARTUP_MIGRATION_MODE
+              value: check
+            - name: HIVE_METADATA_CREATE_ON_STARTUP
+              value: "false"
           startupProbe:
             httpGet:
               path: /healthz

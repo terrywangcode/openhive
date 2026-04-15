@@ -25,6 +25,9 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 K8S_BASE_DIR = REPO_ROOT / "deploy" / "k8s" / "base"
+K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR = (
+    REPO_ROOT / "deploy" / "k8s" / "jobs" / "external-postgres-migration"
+)
 K8S_OVERLAY_WHITELIST_DIR = REPO_ROOT / "deploy" / "k8s" / "overlays" / "sandbox-whitelist-example"
 K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR = (
     REPO_ROOT / "deploy" / "k8s" / "overlays" / "full-gateway-runtime"

@@ -29,6 +29,14 @@ Use [docs/container-runtime-contracts.md](/Users/terrywong/Downloads/vibe_coding
 for the explicit startup, health, volume, and isolation contract of the Gateway,
 Agent, and Sandbox runtime roles.
 
+For the current Kubernetes productization slice:
+
+- the supported DB mode is operator-managed external PostgreSQL
+- OpenHive owns the in-cluster migration Job contract, not PostgreSQL lifecycle
+- operators own PostgreSQL backups, restore, retention, and major-version upgrades
+- the full Gateway runtime should start only after `deploy/k8s/jobs/external-postgres-migration`
+  completes successfully
+
 ### Graceful shutdown
 
 ```bash

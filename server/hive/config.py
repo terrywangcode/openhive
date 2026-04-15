@@ -1,6 +1,7 @@
 """Hive platform configuration via Pydantic Settings + project YAML loader."""
 
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import Field
@@ -73,6 +74,14 @@ class HiveSettings(BaseSettings):
         alias="HIVE_INTERNAL_SECRET",
     )
     hive_strict_startup: bool = Field(default=False, alias="HIVE_STRICT_STARTUP")
+    hive_startup_migration_mode: Literal["apply", "check"] = Field(
+        default="apply",
+        alias="HIVE_STARTUP_MIGRATION_MODE",
+    )
+    hive_metadata_create_on_startup: bool = Field(
+        default=True,
+        alias="HIVE_METADATA_CREATE_ON_STARTUP",
+    )
 
     # Rate limiting
     rate_limit_api_per_user: int = Field(default=60, alias="RATE_LIMIT_API_PER_USER")

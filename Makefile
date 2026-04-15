@@ -90,6 +90,7 @@ kb-snapshot:
 
 k8s-validate:
 	kubectl kustomize deploy/k8s/base >/dev/null
+	kubectl kustomize deploy/k8s/jobs/external-postgres-migration >/dev/null
 	kubectl kustomize deploy/k8s/overlays/full-gateway-runtime >/dev/null
 	kubectl kustomize deploy/k8s/overlays/sandbox-whitelist-example >/dev/null
 	sh scripts/k8s/verify-bootstrap.sh

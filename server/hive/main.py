@@ -45,7 +45,7 @@ from hive.agent.ai_settings import (
 from hive.agent.config import build_keeper_config, build_queen_config, build_scout_config
 from hive.config import get_settings, load_group_config, load_project_config
 from hive.db import queries
-from hive.db.migration_runner import run_pending_migrations
+from hive.db.migration_runner import get_repo_migration_heads, run_pending_migrations
 from hive.db.models import Base, PlatformAuthorizedUser
 from hive.errors import NotFoundError, StartupError
 from hive.extensions.hub import build_local_extension_marketplace_service
@@ -146,6 +146,17 @@ def _validate_full_runtime_startup(settings) -> None:
             "Full gateway runtime startup requires explicit non-default settings for "
             f"{joined}."
         )
+
+
+async def _read_current_migration_heads(engine) -> set[str]:
+    """Read the current Alembic revision heads from the target database."""
+
+    try:
+        async with engine.connect() as conn:
+            result = await conn.execute(text("SELECT version_num FROM alembic_version"))
+    except Exception:
+        return set()
+    return {str(row[0]) for row in result}
 
 
 async def _bootstrap_admin(
@@ -293,15 +304,38 @@ async def _lifespan(app: FastAPI):
     """FastAPI lifespan: runs startup logic, yields, then runs shutdown logic."""
     _configure_logging()
     settings = get_settings()
-    if settings.hive_strict_startup:
+    strict_startup = (
+        settings.hive_strict_startup if isinstance(settings.hive_strict_startup, bool) else False
+    )
+    migration_mode = (
+        settings.hive_startup_migration_mode
+        if settings.hive_startup_migration_mode in {"apply", "check"}
+        else "apply"
+    )
+    metadata_create_on_startup = (
+        settings.hive_metadata_create_on_startup
+        if isinstance(settings.hive_metadata_create_on_startup, bool)
+        else True
+    )
+    if strict_startup:
         _validate_full_runtime_startup(settings)
 
     # Database — apply pending Alembic migrations, then create any missing tables.
     engine = create_async_engine(settings.database_url, echo=False)
     try:
-        await asyncio.to_thread(run_pending_migrations, settings.database_url)
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
+        if migration_mode == "apply":
+            await asyncio.to_thread(run_pending_migrations, settings.database_url)
+        else:
+            repo_heads = get_repo_migration_heads()
+            current_heads = await _read_current_migration_heads(engine)
+            if current_heads != repo_heads:
+                raise StartupError(
+                    "Database schema is not at the expected Alembic head. "
+                    "Run the Kubernetes migration job before starting the full gateway runtime."
+                )
+        if metadata_create_on_startup:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
         session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
         await _bootstrap_admin(
             session_factory,
@@ -311,8 +345,10 @@ async def _lifespan(app: FastAPI):
         )
         logger.info("main.db_ready")
     except Exception as exc:
-        if settings.hive_strict_startup:
+        if strict_startup:
             await engine.dispose()
+            if isinstance(exc, StartupError):
+                raise
             raise StartupError(
                 "Full gateway runtime startup failed during database initialization. "
                 "Check DATABASE_URL connectivity and ensure migrations can run before the pod is marked ready."

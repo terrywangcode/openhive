@@ -78,6 +78,10 @@ All OpenHive runtime containers share these rules:
   `HIVE_STRICT_STARTUP=true`, which makes startup fail fast when required
   secrets are still on placeholder defaults or when DB initialization and
   migrations cannot complete.
+- The same overlay also sets `HIVE_STARTUP_MIGRATION_MODE=check` and
+  `HIVE_METADATA_CREATE_ON_STARTUP=false`, so the Kubernetes path expects the
+  schema to already be at the current Alembic head instead of mutating it
+  implicitly during control-plane startup.
 - The same overlay adds a `startupProbe` so Kubernetes waits for the real
   control-plane startup path before liveness checks restart the pod.
 
@@ -120,6 +124,8 @@ All OpenHive runtime containers share these rules:
   - `HIVE_INTERNAL_SECRET`
   - `HIVE_WORKSPACE`
   - `HIVE_STRICT_STARTUP=true`
+  - `HIVE_STARTUP_MIGRATION_MODE=check`
+  - `HIVE_METADATA_CREATE_ON_STARTUP=false`
 - Baseline health-only deployment does not require the full control-plane env surface.
 
 ### 2. Agent Container

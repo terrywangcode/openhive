@@ -15,6 +15,7 @@ import yaml
 
 from .conftest import (
     K8S_BASE_DIR,
+    K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR,
     K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR,
     K8S_OVERLAY_WHITELIST_DIR,
     skip_if_no_kustomize,
@@ -71,6 +72,16 @@ class TestKustomizeBuild:
         docs = list(yaml.safe_load_all(output))
         non_null = [d for d in docs if d is not None]
         assert len(non_null) >= 1
+
+    def test_external_postgres_migration_job_builds(self):
+        """External PostgreSQL migration job manifests build cleanly."""
+        if not K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR.exists():
+            pytest.skip("External PostgreSQL migration job not found")
+        output = _kustomize_build(K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR)
+        docs = [d for d in yaml.safe_load_all(output) if d is not None]
+        job = next(doc for doc in docs if doc.get("kind") == "Job")
+        command = job["spec"]["template"]["spec"]["containers"][0]["command"]
+        assert command == ["alembic", "upgrade", "head"]
 
     def test_overlay_full_gateway_runtime_builds(self):
         """Full gateway runtime overlay builds on top of base."""

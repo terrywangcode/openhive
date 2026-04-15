@@ -414,3 +414,109 @@ async def test_lifespan_strict_startup_fails_fast_when_db_init_fails(tmp_path: P
                 pass
 
     engine.dispose.assert_awaited_once()
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_lifespan_check_mode_skips_mutating_migrations_when_db_is_current(tmp_path: Path) -> None:
+    settings = MagicMock()
+    settings.database_url = "postgresql+asyncpg://hive:hive@localhost:5432/hive"
+    settings.hive_admin_username = "admin"
+    settings.hive_admin_password = "admin"
+    settings.hive_admin_feishu_user_id = ""
+    settings.hive_workspace = tmp_path
+    settings.feishu_app_id = "cli_xxx"
+    settings.feishu_app_secret = "secret"
+    settings.dingtalk_client_id = ""
+    settings.dingtalk_client_secret = ""
+    settings.dingtalk_webhook_cache_ttl_seconds = 900
+    settings.dingtalk_require_mention = False
+    settings.rate_limit_bot_per_user = 5
+    settings.rate_limit_bot_per_group = 20
+    settings.rate_limit_api_per_user = 60
+    settings.dashboard_session_secret = "runtime-secret"
+    settings.gateway_internal_secret = "internal-secret"
+    settings.hive_strict_startup = True
+    settings.hive_startup_migration_mode = "check"
+    settings.hive_metadata_create_on_startup = False
+
+    engine = MagicMock()
+    engine.dispose = AsyncMock()
+    session_context = AsyncMock()
+    session_context.__aenter__ = AsyncMock(return_value=session_context)
+    session_context.__aexit__ = AsyncMock(return_value=None)
+    session_factory = MagicMock(return_value=session_context)
+    pool = MagicMock()
+    pool.start_idle_cleanup = AsyncMock()
+    pool.stop = AsyncMock()
+    project_ws_manager = MagicMock()
+    project_ws_manager.start_all_configured = AsyncMock()
+    project_ws_manager.stop_all = MagicMock()
+    scheduler = MagicMock()
+    scheduler.start = AsyncMock()
+    scheduler.stop = AsyncMock()
+    scheduler.register_queen_heartbeat = MagicMock()
+    app = MagicMock()
+    app.state = MagicMock()
+
+    with ExitStack() as stack:
+        stack.enter_context(patch("hive.main.get_settings", return_value=settings))
+        mock_to_thread = stack.enter_context(patch("hive.main.asyncio.to_thread", new=AsyncMock()))
+        stack.enter_context(patch("hive.main.create_async_engine", return_value=engine))
+        stack.enter_context(patch("hive.main.async_sessionmaker", return_value=session_factory))
+        stack.enter_context(patch("hive.main.get_repo_migration_heads", return_value={"rev-head"}))
+        stack.enter_context(patch("hive.main._read_current_migration_heads", new=AsyncMock(return_value={"rev-head"})))
+        stack.enter_context(patch("hive.main._bootstrap_admin", new=AsyncMock()))
+        stack.enter_context(patch("hive.main.CredentialProxy", return_value=MagicMock()))
+        stack.enter_context(patch("hive.main.LocalAgentPool", return_value=pool))
+        stack.enter_context(
+            patch("hive.main.FeishuIMAdapter.from_credentials", return_value=MagicMock())
+        )
+        stack.enter_context(patch("hive.main.DingTalkIMAdapter.from_credentials", return_value=MagicMock()))
+        stack.enter_context(patch("hive.main.AuthChecker", return_value=MagicMock()))
+        stack.enter_context(patch("hive.main.GatewayBot", return_value=MagicMock()))
+        stack.enter_context(patch("hive.main._mount_routes"))
+        stack.enter_context(patch("hive.main.GatewayRateLimiter", return_value=MagicMock()))
+        stack.enter_context(patch("hive.main.SlidingWindowLimiter", return_value=MagicMock()))
+        stack.enter_context(patch("hive.main.ProjectWSManager", return_value=project_ws_manager))
+        stack.enter_context(patch("hive.main.HiveScheduler", return_value=scheduler))
+        stack.enter_context(patch("hive.main.ForagerManager", return_value=MagicMock()))
+        stack.enter_context(patch("hive.main._recover_pending_messages", new=AsyncMock()))
+        stack.enter_context(
+            patch("hive.main.queries.list_active_projects", new=AsyncMock(return_value=[]))
+        )
+        stack.enter_context(patch("hive.main.build_queen_config", return_value=MagicMock()))
+        async with _lifespan(app):
+            pass
+
+    mock_to_thread.assert_not_awaited()
+    assert not engine.begin.called
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_lifespan_check_mode_fails_when_migration_job_has_not_run(tmp_path: Path) -> None:
+    settings = MagicMock()
+    settings.database_url = "postgresql+asyncpg://hive:hive@localhost:5432/hive"
+    settings.dashboard_session_secret = "runtime-secret"
+    settings.gateway_internal_secret = "internal-secret"
+    settings.hive_strict_startup = True
+    settings.hive_startup_migration_mode = "check"
+    settings.hive_metadata_create_on_startup = False
+    settings.hive_workspace = tmp_path
+
+    engine = MagicMock()
+    engine.dispose = AsyncMock()
+    app = MagicMock()
+    app.state = MagicMock()
+
+    with ExitStack() as stack:
+        stack.enter_context(patch("hive.main.get_settings", return_value=settings))
+        stack.enter_context(patch("hive.main.create_async_engine", return_value=engine))
+        stack.enter_context(patch("hive.main.get_repo_migration_heads", return_value={"rev-head"}))
+        stack.enter_context(patch("hive.main._read_current_migration_heads", new=AsyncMock(return_value=set())))
+        with pytest.raises(StartupError, match="Run the Kubernetes migration job"):
+            async with _lifespan(app):
+                pass
+
+    engine.dispose.assert_awaited_once()

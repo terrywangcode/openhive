@@ -8,7 +8,23 @@ from unittest.mock import MagicMock, patch
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
-from hive.db.migration_runner import run_pending_migrations
+from hive.db.migration_runner import build_alembic_config, get_repo_migration_heads, run_pending_migrations
+
+
+def test_build_alembic_config_uses_repo_ini_and_script_location() -> None:
+    config = build_alembic_config("postgresql+asyncpg://hive:hive@localhost:5432/hive")
+
+    ini_path = Path(config.config_file_name or "")
+    assert ini_path.name == "alembic.ini"
+    assert ini_path.parent.name == "server"
+    assert config.get_main_option("script_location").endswith("hive/db/migrations")
+    assert config.get_main_option("sqlalchemy.url") == "postgresql+asyncpg://hive:hive@localhost:5432/hive"
+
+
+def test_get_repo_migration_heads_returns_current_repo_heads() -> None:
+    heads = get_repo_migration_heads()
+
+    assert heads
 
 
 def test_run_pending_migrations_uses_repo_alembic_config() -> None:
