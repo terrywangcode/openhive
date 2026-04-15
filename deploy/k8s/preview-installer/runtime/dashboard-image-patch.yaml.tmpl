@@ -1,0 +1,11 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hive-dashboard
+  namespace: openhive
+spec:
+  template:
+    spec:
+      containers:
+        - name: dashboard
+          image: ${OPENHIVE_DASHBOARD_IMAGE}

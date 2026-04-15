@@ -1,4 +1,4 @@
-.PHONY: run run-sandbox test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate validate validate-full verify-api kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
+.PHONY: run run-sandbox test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate k8s-preview-plan k8s-preview-install validate validate-full verify-api kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
 
 # === Backend ===
 run:
@@ -95,6 +95,14 @@ k8s-validate:
 	kubectl kustomize deploy/k8s/overlays/full-platform-runtime >/dev/null
 	kubectl kustomize deploy/k8s/overlays/sandbox-whitelist-example >/dev/null
 	sh scripts/k8s/verify-bootstrap.sh
+
+k8s-preview-plan:
+	@test -n "$(env_file)" || (echo "Usage: make k8s-preview-plan env_file=deploy/k8s/preview-installer/values.env" && exit 1)
+	python3 scripts/k8s/preview_installer.py plan --env-file "$(env_file)"
+
+k8s-preview-install:
+	@test -n "$(env_file)" || (echo "Usage: make k8s-preview-install env_file=deploy/k8s/preview-installer/values.env" && exit 1)
+	python3 scripts/k8s/preview_installer.py install --env-file "$(env_file)"
 
 kb-check-all:
 	python3 scripts/kb_status_report.py && python3 scripts/kb_status_report.py --strict

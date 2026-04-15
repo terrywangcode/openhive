@@ -34,8 +34,9 @@ For the current Kubernetes productization slice:
 - the supported DB mode is operator-managed external PostgreSQL
 - OpenHive owns the in-cluster migration Job contract, not PostgreSQL lifecycle
 - operators own PostgreSQL backups, restore, retention, and major-version upgrades
-- the recommended operator-facing deployment is `deploy/k8s/overlays/full-platform-runtime`
-  after `deploy/k8s/jobs/external-postgres-migration` completes successfully
+- the recommended operator-facing deployment is the preview installer driven by
+  `deploy/k8s/preview-installer/values.env.example` and
+  `make k8s-preview-install env_file=/path/to/env`
 - the full platform overlay adds the standalone dashboard, same-origin API proxying,
   and a combined ingress example for dashboard plus API traffic
 

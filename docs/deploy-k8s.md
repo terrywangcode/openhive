@@ -2,7 +2,7 @@
 
 This document describes the preview-era Kubernetes deployment baseline plus the
 current productized control-plane path for issues `#35`, `#36`, `#286`, `#287`,
-`#288`, `#289`, `#290`, and `#291`.
+`#288`, `#289`, `#290`, `#291`, `#292`, and `#293`.
 
 ## Scope
 
@@ -50,6 +50,53 @@ docker build -f Dockerfile.sandbox -t openhive-sandbox:dev .
 
 The dashboard image uses Next.js standalone output and starts the generated
 `server.js` runtime on port `3000`.
+
+## Preview Install Surface
+
+The supported operator-facing packaging surface for the current preview slice is
+the narrow env-file driven installer:
+
+```bash
+cp deploy/k8s/preview-installer/values.env.example /tmp/openhive-preview.env
+# edit /tmp/openhive-preview.env with real images, secrets, DB URL, and ingress host
+
+make k8s-preview-plan env_file=/tmp/openhive-preview.env
+make k8s-preview-install env_file=/tmp/openhive-preview.env
+```
+
+The installer intentionally keeps scope narrow:
+
+- fixed namespaces: `openhive`, `hive-agents`, `hive-sandbox`
+- fixed secret name: `openhive-platform-secrets`
+- supported DB mode: external PostgreSQL only
+- supported runtime packaging: one migration Job plus one full platform overlay
+
+The values file is the only required operator input surface for this preview
+path. It captures:
+
+- `DATABASE_URL`
+- `DASHBOARD_SESSION_SECRET`
+- `HIVE_INTERNAL_SECRET`
+- `HIVE_ADMIN_USERNAME`
+- `HIVE_ADMIN_PASSWORD`
+- `OPENHIVE_GATEWAY_IMAGE`
+- `OPENHIVE_DASHBOARD_IMAGE`
+- `OPENHIVE_AGENT_IMAGE`
+- `OPENHIVE_SANDBOX_IMAGE`
+- `OPENHIVE_FORAGER_IMAGE` (optional; defaults to sandbox image)
+- `OPENHIVE_INGRESS_HOST`
+- `OPENHIVE_INGRESS_TLS_SECRET`
+- `OPENHIVE_INGRESS_CLASS`
+- `OPENHIVE_CERT_MANAGER_CLUSTER_ISSUER`
+
+The installer renders a temporary values-specific Kustomize tree, then runs the
+repeatable sequence:
+
+1. apply namespaces
+2. apply `openhive-platform-secrets`
+3. rerun the migration Job and wait for success
+4. apply the full platform runtime
+5. wait for Gateway, Dashboard, Agent, and Sandbox rollouts
 
 ## Render and Apply
 
@@ -109,7 +156,9 @@ Create the required secret before applying the overlay:
 kubectl create secret generic openhive-platform-secrets -n openhive \
   --from-literal=database-url='postgresql+asyncpg://hive:password@postgres.example:5432/hive' \
   --from-literal=dashboard-session-secret='replace-with-random-secret' \
-  --from-literal=gateway-internal-secret='replace-with-internal-relay-secret'
+  --from-literal=gateway-internal-secret='replace-with-internal-relay-secret' \
+  --from-literal=admin-username='admin' \
+  --from-literal=admin-password='change-me'
 ```
 
 Minimum env/secret surface for the full runtime overlay:
@@ -117,6 +166,8 @@ Minimum env/secret surface for the full runtime overlay:
 - `DATABASE_URL`
 - `DASHBOARD_SESSION_SECRET`
 - `HIVE_INTERNAL_SECRET`
+- `HIVE_ADMIN_USERNAME`
+- `HIVE_ADMIN_PASSWORD`
 - `HIVE_WORKSPACE=/data/hive`
 - `HIVE_POOL_BACKEND=container`
 - `HIVE_CONTAINER_RUNTIME_BACKEND=kubernetes`
@@ -205,13 +256,23 @@ through the in-cluster Gateway service.
 
 Recommended order for the current productized preview slice:
 
-1. create or update `openhive-platform-secrets`
-2. run the migration Job and wait for completion
-3. apply `deploy/k8s/overlays/full-platform-runtime`
-4. verify `kubectl logs -n openhive deploy/hive-gateway`
-5. verify `kubectl logs -n openhive deploy/hive-dashboard`
-6. verify `kubectl get pods -n openhive`
+1. copy `deploy/k8s/preview-installer/values.env.example` to a private env file
+2. fill in real secret values, image references, and ingress settings
+3. run `make k8s-preview-plan env_file=/path/to/env`
+4. run `make k8s-preview-install env_file=/path/to/env`
+5. verify `kubectl logs -n openhive deploy/hive-gateway`
+6. verify `kubectl logs -n openhive deploy/hive-dashboard`
 7. verify dashboard reachability via ingress host or `kubectl port-forward`
+
+Upgrade and rollback expectations for the supported preview scope:
+
+- upgrade by updating image references or secrets in the env file, then rerun
+  `make k8s-preview-install`
+- the installer always reruns the migration Job before applying the runtime
+- rollback is limited to reapplying a previously known-good env file; OpenHive
+  does not provide automatic PostgreSQL rollback or backup orchestration
+- do not roll back across schema-incompatible releases unless the database has
+  been restored through the operator-owned PostgreSQL process
 
 Failure behavior is intentionally explicit:
 
@@ -405,6 +466,17 @@ Useful checks:
 kubectl get pod -n hive-agents <runtime-pod> -o jsonpath='{.metadata.annotations}'
 kubectl exec -n hive-agents <runtime-pod> -- wget -qO- http://localhost:8090/healthz | jq .
 kubectl get cronjobs,jobs -n hive-sandbox -o json | jq '.items[] | {name: .metadata.name, annotations: .metadata.annotations}'
+```
+
+Installer validation steps after `make k8s-preview-install`:
+
+```bash
+kubectl get pods -n openhive
+kubectl get pods -n hive-agents
+kubectl get pods -n hive-sandbox
+kubectl logs -n openhive deploy/hive-gateway --tail=100
+kubectl logs -n openhive deploy/hive-dashboard --tail=100
+kubectl get ingress -n openhive openhive-platform
 ```
 
 Keeper dev-task responses also expose sandbox runtime mapping through

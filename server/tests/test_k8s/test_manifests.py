@@ -253,6 +253,8 @@ class TestFullGatewayRuntimeOverlay:
         assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "openhive-platform-secrets"
         assert env["DASHBOARD_SESSION_SECRET"]["valueFrom"]["secretKeyRef"]["key"] == "dashboard-session-secret"
         assert env["HIVE_INTERNAL_SECRET"]["valueFrom"]["secretKeyRef"]["key"] == "gateway-internal-secret"
+        assert env["HIVE_ADMIN_USERNAME"]["valueFrom"]["secretKeyRef"]["key"] == "admin-username"
+        assert env["HIVE_ADMIN_PASSWORD"]["valueFrom"]["secretKeyRef"]["key"] == "admin-password"
         assert container["startupProbe"]["httpGet"]["path"] == "/healthz"
         assert container["volumeMounts"][0]["mountPath"] == "/data/hive"
         volume = patch["spec"]["template"]["spec"]["volumes"][0]

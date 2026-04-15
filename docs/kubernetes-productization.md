@@ -82,7 +82,9 @@ not limited to Docker or config-file-only fallbacks.
 ### 4. Packaging And Operations
 
 Provide a repeatable operator-facing install surface, plus the acceptance and
-diagnostics needed to run the Kubernetes path credibly.
+diagnostics needed to run the Kubernetes path credibly. The first supported
+packaging form is the narrow env-file driven preview installer under
+`deploy/k8s/preview-installer/` plus `scripts/k8s/preview_installer.py`.
 
 ## Scope Guardrail
 

@@ -33,6 +33,16 @@ spec:
                 secretKeyRef:
                   name: openhive-platform-secrets
                   key: gateway-internal-secret
+            - name: HIVE_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: admin-username
+            - name: HIVE_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: admin-password
             - name: HIVE_WORKSPACE
               value: /data/hive
             - name: HIVE_POOL_BACKEND

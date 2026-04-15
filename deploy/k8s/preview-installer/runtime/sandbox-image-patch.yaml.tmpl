@@ -1,0 +1,11 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hive-sandbox
+  namespace: hive-sandbox
+spec:
+  template:
+    spec:
+      containers:
+        - name: sandbox
+          image: ${OPENHIVE_SANDBOX_IMAGE}

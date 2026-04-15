@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hive-gateway
+  namespace: openhive
+spec:
+  template:
+    spec:
+      containers:
+        - name: gateway
+          image: ${OPENHIVE_GATEWAY_IMAGE}
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: database-url
+            - name: DASHBOARD_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: dashboard-session-secret
+            - name: HIVE_INTERNAL_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: gateway-internal-secret
+            - name: HIVE_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: admin-username
+            - name: HIVE_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: admin-password
+            - name: HIVE_AGENT_RUNTIME_IMAGE
+              value: ${OPENHIVE_AGENT_IMAGE}
+            - name: HIVE_FORAGER_IMAGE
+              value: ${OPENHIVE_FORAGER_IMAGE}

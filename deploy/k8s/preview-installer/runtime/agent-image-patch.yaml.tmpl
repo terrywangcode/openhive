@@ -1,0 +1,14 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hive-agent
+  namespace: hive-agents
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: config-bootstrap
+          image: ${OPENHIVE_AGENT_IMAGE}
+      containers:
+        - name: agent
+          image: ${OPENHIVE_AGENT_IMAGE}
