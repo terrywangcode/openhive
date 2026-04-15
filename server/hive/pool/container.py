@@ -23,6 +23,11 @@ from hive.pool.base import AgentPool, ChildAgentTaskStatus, DelegationContext, M
 
 logger = structlog.get_logger("hive.pool.container")
 
+
+def _runtime_status_requires_opt_in_cleanup(status: str) -> bool:
+    """Return whether a runtime may still be actively serving work."""
+    return status.lower() in {"running", "pending", "unknown", "terminating"}
+
 AgentContainerRecord = _runtime_contracts.AgentContainerRecord
 AgentContainerRuntime = _runtime_contracts.AgentContainerRuntime
 ContainerReconcileResult = _runtime_contracts.ContainerReconcileResult
@@ -411,7 +416,7 @@ class ContainerAgentPool(AgentPool):
                 results.append(result)
                 continue
 
-            if row.status == "running" and not clean_running:
+            if _runtime_status_requires_opt_in_cleanup(row.status) and not clean_running:
                 result = ContainerReconcileResult(
                     agent_id=row.agent_id,
                     container_id=row.container_id,

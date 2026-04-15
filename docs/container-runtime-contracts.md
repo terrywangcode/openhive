@@ -184,7 +184,7 @@ All OpenHive runtime containers share these rules:
 
 **Primary responsibility**
 
-- Host exactly one agent runtime instance once `ContainerAgentPool` lands
+- Host exactly one agent runtime instance for the Kubernetes-backed `ContainerAgentPool` path
 - Expose a probeable runtime boundary that can be started, stopped, and replaced independently
 
 **Current entrypoint**
@@ -200,6 +200,10 @@ All OpenHive runtime containers share these rules:
 - When `HIVE_AGENT_CONFIG_JSON` is supplied, the entrypoint must bootstrap one
   real `HiveAgent` runtime inside the container and expose it through the
   existing `/run` and `/flush-memory` HTTP contract.
+- The first Kubernetes runtime backend now creates one Pod plus one Service per
+  managed agent identity, with deterministic runtime naming and Service-DNS
+  base URL resolution. Exact `agent_id` and controller ownership values are
+  carried in Pod annotations rather than lossy label-safe rewrites.
 - The isolated runtime must route model calls back through `HIVE_GATEWAY_URL`
   using the gateway relay flow. It must not require a long-lived vendor API key
   in the agent container environment.
@@ -221,6 +225,9 @@ All OpenHive runtime containers share these rules:
 - Current baseline env:
   - `HIVE_WORKSPACE=/data/config`
 - The init container writes defaults from `/app/defaults/agent` into the writable volume.
+- The first Kubernetes-backed lifecycle slice uses an `emptyDir` workspace per
+  managed agent Pod. That keeps the runtime contract explicit without claiming
+  durable per-agent storage yet.
 - Agent runtime data must live in the mounted workspace, not in the image filesystem.
 
 **Isolation contract**

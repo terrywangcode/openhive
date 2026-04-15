@@ -42,7 +42,7 @@ class TestGate1PlatformRuntime:
 # =========================================================================
 
 
-@pytest.mark.skip(reason="OH-K8S-02: Gate 2 — ContainerAgentPool K8s runtime backend not yet implemented")
+@pytest.mark.skip(reason="OH-K8S-02: Gate 2 — container-pool composition root and smoke coverage not yet implemented")
 class TestGate2AgentLifecycle:
     """Agent Lifecycle acceptance gate."""
 

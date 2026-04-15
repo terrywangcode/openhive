@@ -15,15 +15,21 @@ The Kubernetes manifests now provide:
 - a full Gateway runtime overlay with strict startup and explicit migration checks
 - a full platform runtime overlay that adds the Next.js dashboard and a combined Ingress resource
 
-It does not yet implement `ContainerAgentPool`. The Agent and Sandbox images
-are intended to make the runtime surfaces deployable and probeable while
-container orchestration work lands. The Agent image can now bootstrap one real
-isolated agent runtime when `HIVE_AGENT_CONFIG_JSON`, `HIVE_GATEWAY_URL`, and
-`HIVE_INTERNAL_SECRET` are provided, but the base manifest still runs the
-health-only baseline until per-agent lifecycle wiring lands. The sandbox
-deployment also carries the experimental dev-task API used by the governed
-workspace-task lane, but that lane is not yet a fully supported
-`preview_local` operator workflow.
+The Kubernetes runtime backend for `ContainerAgentPool` now exists and creates
+one Pod plus one Service per managed agent identity, carrying the exact
+OpenHive `agent_id` and controller ownership metadata in annotations so orphan
+reconciliation can remain safe. The Agent and Sandbox images are therefore no
+longer only probeable placeholders: the Agent image is the real per-agent
+runtime target when `HIVE_AGENT_CONFIG_JSON`, `HIVE_GATEWAY_URL`, and
+`HIVE_INTERNAL_SECRET` are provided.
+
+The base manifests still do not wire the main application into
+`ContainerAgentPool`; that composition-root selection lands separately. Until
+that wiring is enabled, the base agent Deployment remains the preview-era
+health-only baseline while the runtime backend is available for the dynamic
+per-agent lifecycle path. The sandbox deployment also carries the experimental
+dev-task API used by the governed workspace-task lane, but that lane is not
+yet a fully supported `preview_local` operator workflow.
 
 This Kubernetes baseline therefore complements the source-based
 `preview_local` guide rather than replacing it. In local preview docs, the
@@ -202,6 +208,24 @@ Failure behavior is intentionally explicit:
 - if the dashboard cannot reach Gateway, `/dashboard-healthz` still proves the
   dashboard container is alive while login and `/api/*` traffic will surface the
   upstream connectivity problem
+
+## Kubernetes Agent Runtime Backend
+
+When the application selects `ContainerAgentPool`, the Kubernetes runtime
+backend manages one Pod and one Service per OpenHive agent identity. The first
+supported resource model is intentionally small and direct:
+
+- deterministic runtime name derived from `agent_id` and safe for Kubernetes DNS
+- Pod annotations for `openhive.io/agent-id` and `openhive.io/controller-id`
+- Service DNS base URL of the form
+  `http://<runtime-name>.hive-agents.svc.cluster.local:8090`
+- per-agent config bootstrap through the existing agent image and
+  `bootstrap-config.sh` init container
+- ephemeral `emptyDir` workspace for the first lifecycle slice
+
+That means operators can map an OpenHive agent runtime row back to a concrete
+Kubernetes Pod/Service pair without relying on lossy label-safe rewrites of the
+original `agent_id`.
 
 ## Backup And Restore Expectations
 
