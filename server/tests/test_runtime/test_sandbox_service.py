@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -220,6 +222,49 @@ async def test_start_task_flushes_execution_class_observability(tmp_path: Path):
     assert spans[0].operation == "sandbox.task.start"
     assert spans[0].attributes["execution_class"] == "sandbox_networked"
     assert spans[0].attributes["persisted_output"] is True
+
+
+def test_command_for_spec_builds_relay_helper_command_when_enabled(tmp_path: Path) -> None:
+    task_spec = MagicMock(
+        task_id="task_helper",
+        project_id="proj_1",
+        backend="codex",
+        network_mode="restricted",
+        target_paths=["server/hive/sandbox"],
+        workspace_path=str(tmp_path / "task_helper" / "repo"),
+        prompt="Summarize the repository changes.",
+        source_workspace_path=None,
+    )
+
+    with patch.dict(os.environ, {"HIVE_SANDBOX_RELAY_MODE": "helper"}, clear=False):
+        command = SandboxCommandService._command_for_spec(task_spec)
+
+    assert command.command == [
+        sys.executable,
+        "-m",
+        "hive.sandbox.relay_helper",
+        "--model",
+        "qwen3-max",
+        "--task-file",
+        str(tmp_path / "task_helper" / "prompt.txt"),
+        "--max-tokens",
+        "4096",
+    ]
+    assert command.prompt_text == "Summarize the repository changes."
+    assert command.relay is not None
+    assert command.relay.task_id == "task_helper"
+    assert command.relay.project_id == "proj_1"
+    assert command.relay.backend == "sandbox-relay-helper"
+    assert command.relay.allowed_models == ["qwen3-max"]
+    assert str(Path(__file__).resolve().parents[2]) in command.env["PYTHONPATH"]
+
+
+def test_default_backends_attach_gateway_relay_client_when_helper_mode_enabled() -> None:
+    with patch.dict(os.environ, {"HIVE_SANDBOX_RELAY_MODE": "helper"}, clear=False):
+        service = SandboxCommandService(session_factory=lambda: None)
+
+    backend = service._backend_for_name("codex")
+    assert getattr(backend, "_relay_client", None) is not None
 
 
 @pytest.mark.asyncio

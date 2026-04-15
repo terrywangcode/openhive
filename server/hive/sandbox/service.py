@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -9,11 +11,12 @@ from datetime import timedelta
 from pathlib import Path
 
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus, DevTaskSpec
+from hive.container.gateway_relay_client import GatewayRelayClient
 from hive.db.queries import create_sandbox_run, get_sandbox_run, update_sandbox_run
 from hive.sandbox.backends.base import SandboxBackend
 from hive.sandbox.backends.local import LocalSandboxBackend
 from hive.sandbox.policy_adapter import PolicySandboxAdapter
-from hive.sandbox.types import ArtifactRef, CommandSpec, RuntimeEvent, utc_now
+from hive.sandbox.types import ArtifactRef, CommandSpec, RuntimeEvent, SandboxRelaySpec, utc_now
 from hive.tracing import (
     clear_run_id,
     drain_span_collector,
@@ -110,9 +113,7 @@ class SandboxCommandService:
                     pid=sandbox_task.pid,
                     last_heartbeat=sandbox_task.updated_at,
                     finished_at=(
-                        sandbox_task.updated_at
-                        if effective_state in {"completed", "failed", "cancelled"}
-                        else None
+                        sandbox_task.updated_at if effective_state in {"completed", "failed", "cancelled"} else None
                     ),
                 )
                 await session.commit()
@@ -258,6 +259,39 @@ class SandboxCommandService:
             raise ValueError("Sandbox task requires a workspace path.")
         workspace_path = Path(task_spec.workspace_path)
         prompt_path = workspace_path.parent / "prompt.txt"
+        if _relay_helper_enabled():
+            relay_python_path = os.pathsep.join(
+                [
+                    str(Path(__file__).resolve().parents[2]),
+                    os.getenv("PYTHONPATH", ""),
+                ]
+            ).strip(os.pathsep)
+            return CommandSpec(
+                task_id=task_spec.task_id,
+                command=[
+                    sys.executable,
+                    "-m",
+                    "hive.sandbox.relay_helper",
+                    "--model",
+                    "qwen3-max",
+                    "--task-file",
+                    str(prompt_path),
+                    "--max-tokens",
+                    "4096",
+                ],
+                cwd=task_spec.workspace_path,
+                target_paths=list(task_spec.target_paths),
+                env={"PYTHONPATH": relay_python_path} if relay_python_path else {},
+                timeout_seconds=1800,
+                source_workspace_path=task_spec.source_workspace_path,
+                prompt_text=task_spec.prompt,
+                relay=SandboxRelaySpec(
+                    task_id=task_spec.task_id,
+                    project_id=task_spec.project_id,
+                    backend="sandbox-relay-helper",
+                    allowed_models=["qwen3-max"],
+                ),
+            )
         return CommandSpec(
             task_id=task_spec.task_id,
             command=[
@@ -274,6 +308,7 @@ class SandboxCommandService:
             target_paths=list(task_spec.target_paths),
             timeout_seconds=1800,
             source_workspace_path=task_spec.source_workspace_path,
+            prompt_text=task_spec.prompt,
         )
 
     @staticmethod
@@ -391,4 +426,9 @@ class SandboxCommandService:
 
 def _default_backends() -> dict[str, SandboxBackend]:
     """Return the built-in sandbox backend registry."""
-    return {"codex": LocalSandboxBackend()}
+    relay_client = GatewayRelayClient() if _relay_helper_enabled() else None
+    return {"codex": LocalSandboxBackend(relay_client=relay_client)}
+
+
+def _relay_helper_enabled() -> bool:
+    return os.getenv("HIVE_SANDBOX_RELAY_MODE", "").strip().lower() == "helper"

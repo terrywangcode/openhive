@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -348,3 +350,145 @@ async def test_local_sandbox_backend_rejects_relay_command_without_relay_client(
                 ),
             ),
         )
+
+
+@pytest.mark.asyncio
+async def test_local_sandbox_backend_executes_relay_helper_end_to_end(tmp_path: Path):
+    patch_root = tmp_path / "patch"
+    patch_root.mkdir()
+    capture_path = tmp_path / "captured-request.json"
+    response_path = tmp_path / "relay-response.json"
+    response_path.write_text(
+        json.dumps(
+            {
+                "text": "relay-backed sandbox reply",
+                "tool_calls": [],
+                "usage": {"input_tokens": 6, "output_tokens": 8},
+                "stop_reason": "stop",
+                "raw": {"source": "gateway"},
+            },
+            ensure_ascii=True,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    (patch_root / "sitecustomize.py").write_text(
+        """
+import os
+from pathlib import Path
+
+import httpx
+
+
+class _FakeResponse:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self._payload
+
+
+class _FakeAsyncClient:
+    def __init__(self, *args, **kwargs):
+        del args, kwargs
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    async def post(self, url, *, headers=None, json=None):
+        capture_path = Path(os.environ["OPENHIVE_TEST_RELAY_CAPTURE_PATH"])
+        response_path = Path(os.environ["OPENHIVE_TEST_RELAY_RESPONSE_PATH"])
+        capture_path.write_text(
+            __import__("json").dumps(
+                {"url": url, "headers": headers or {}, "payload": json},
+                ensure_ascii=True,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        return _FakeResponse(__import__("json").loads(response_path.read_text(encoding="utf-8")))
+
+
+httpx.AsyncClient = _FakeAsyncClient
+""",
+        encoding="utf-8",
+    )
+
+    tasks_root = tmp_path / "tasks"
+    workspace_repo = tasks_root / "task_relay_exec" / "repo"
+    relay_client = MagicMock()
+    relay_client.gateway_url = "http://gateway.test"
+    relay_client.relay_chat_url = "http://gateway.test/api/internal/llm-relay/chat"
+    relay_client.issue_task_token = AsyncMock(
+        return_value={
+            "token": "relay-task-token",
+            "expires_at": "2099-01-01T00:00:00",
+        }
+    )
+    backend = LocalSandboxBackend(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tasks_root),
+        relay_client=relay_client,
+    )
+
+    task = await backend.create_task(
+        project_id="proj_1",
+        profile=SandboxProfile(backend="codex", network_mode="restricted"),
+        command=CommandSpec(
+            task_id="task_relay_exec",
+            command=[
+                sys.executable,
+                "-m",
+                "hive.sandbox.relay_helper",
+                "--model",
+                "qwen3-max",
+                "--task-file",
+                str(workspace_repo.parent / "prompt.txt"),
+                "--max-tokens",
+                "128",
+            ],
+            cwd=str(workspace_repo),
+            target_paths=[],
+            env={
+                "PYTHONPATH": os.pathsep.join([str(patch_root), str(Path(__file__).resolve().parents[2])]),
+                "OPENHIVE_TEST_RELAY_CAPTURE_PATH": str(capture_path),
+                "OPENHIVE_TEST_RELAY_RESPONSE_PATH": str(response_path),
+            },
+            timeout_seconds=30,
+            prompt_text="Explain the release delta.",
+            relay=SandboxRelaySpec(
+                task_id="task_relay_exec",
+                project_id="proj_1",
+                backend="sandbox-relay-helper",
+                allowed_models=["qwen3-max"],
+            ),
+        ),
+    )
+
+    for _ in range(60):
+        task = await backend.get_task("task_relay_exec")
+        if task.status != "running":
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise AssertionError("Relay helper task never reached a terminal state.")
+
+    assert task.status == "completed"
+    result = await backend.get_result("task_relay_exec")
+    assert result.exit_code == 0
+    assert "relay-backed sandbox reply" in result.stdout
+    captured = json.loads(capture_path.read_text(encoding="utf-8"))
+    assert captured["url"] == "http://gateway.test/api/internal/llm-relay/chat"
+    assert captured["headers"]["Authorization"] == "Bearer relay-task-token"
+    assert captured["payload"] == {
+        "model": "qwen3-max",
+        "messages": [{"role": "user", "content": "Explain the release delta."}],
+        "max_tokens": 128,
+        "temperature": 0.3,
+        "tools": None,
+    }

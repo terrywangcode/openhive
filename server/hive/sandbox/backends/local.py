@@ -211,7 +211,7 @@ class LocalSandboxBackend:
                 recipe_id=None,
                 execution_profile_id=None,
                 target_paths=command.target_paths,
-                prompt=" ".join(command.command),
+                prompt=command.prompt_text or " ".join(command.command),
                 acceptance_criteria=[],
             )
         )

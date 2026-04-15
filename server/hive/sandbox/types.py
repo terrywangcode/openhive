@@ -82,6 +82,7 @@ class CommandSpec:
     env: dict[str, str] = field(default_factory=dict)
     timeout_seconds: int | None = None
     source_workspace_path: str | None = None
+    prompt_text: str | None = None
     relay: SandboxRelaySpec | None = None
 
 
