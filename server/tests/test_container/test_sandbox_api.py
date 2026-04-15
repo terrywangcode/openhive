@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime
 from pathlib import Path
 from time import sleep
@@ -13,7 +14,7 @@ from hive.container.dev_task_backends import BackendArtifact, BackendStatus
 from hive.container.dev_task_workspace import DevTaskWorkspaceManager
 from hive.container.sandbox_api import create_app
 from hive.db.queries import CapabilityBundleAssignmentRecord, ExtensionAssignmentRecord
-from hive.sandbox.types import ArtifactRef, RuntimeEvent
+from hive.sandbox.types import ArtifactRef, RuntimeEvent, SandboxTask
 from tests.sandbox_harness import real_sandbox_harness
 
 
@@ -23,6 +24,7 @@ def _async_context_session(session: AsyncMock):
     execute_result = MagicMock()
     execute_result.scalars.return_value = scalar_result
     session.execute = AsyncMock(return_value=execute_result)
+    session.add = MagicMock()
 
     async def _factory():
         return session
@@ -66,7 +68,12 @@ def _event_row(**overrides):
     return row
 
 
-def _client(session: AsyncMock, task_runtime: AsyncMock | None = None) -> TestClient:
+def _client(
+    session: AsyncMock,
+    task_runtime: AsyncMock | None = None,
+    *,
+    sandbox_coding_backend: str = "codex_cli",
+) -> TestClient:
     runtime = task_runtime
     if runtime is None:
         runtime = AsyncMock()
@@ -78,7 +85,13 @@ def _client(session: AsyncMock, task_runtime: AsyncMock | None = None) -> TestCl
         runtime.list_artifacts = AsyncMock(return_value=[])
         runtime.read_artifact = AsyncMock(return_value=b"")
         runtime.list_runtime_events = AsyncMock(return_value=[])
-    return TestClient(create_app(session_factory=_async_context_session(session), task_runtime=runtime))
+    return TestClient(
+        create_app(
+            session_factory=_async_context_session(session),
+            task_runtime=runtime,
+            sandbox_coding_backend=sandbox_coding_backend,
+        )
+    )
 
 
 def _workspace_fixture(tmp_path: Path) -> Path:
@@ -147,6 +160,72 @@ def test_post_dev_task_creates_task_and_event():
     assert create_event.await_count == 2
     task_runtime.start_task.assert_awaited_once()
     session.commit.assert_awaited_once()
+
+
+def test_post_dev_task_uses_relay_helper_mode_when_explicitly_configured():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row()
+    event = _event_row()
+    running_task = SandboxTask(
+        task_id="task_1",
+        backend="local",
+        status="running",
+        run_id="task_1",
+        workspace_path="/sandbox/tasks/task_1/repo",
+        scratch_path="/sandbox/tasks/task_1/scratch",
+        artifact_root="/sandbox/tasks/task_1/artifacts",
+        log_root="/sandbox/tasks/task_1/logs",
+        created_at=datetime(2026, 4, 2, 10, 0, 0),
+        updated_at=datetime(2026, 4, 2, 10, 0, 1),
+    )
+
+    with (
+        patch("hive.container.sandbox_api.create_dev_task", AsyncMock(return_value=task)),
+        patch(
+            "hive.container.sandbox_api.create_dev_task_event",
+            AsyncMock(
+                side_effect=[
+                    event,
+                    _event_row(id=2, event_type="running", payload={"status": "running"}),
+                ]
+            ),
+        ),
+        patch("hive.sandbox.service.create_sandbox_run", AsyncMock()),
+        patch(
+            "hive.sandbox.backends.local.LocalSandboxBackend.create_task", AsyncMock(return_value=running_task)
+        ) as create_task,
+    ):
+        client = TestClient(
+            create_app(
+                session_factory=_async_context_session(session),
+                sandbox_coding_backend="relay_helper",
+            )
+        )
+        resp = client.post(
+            "/dev-tasks",
+            headers={"X-Project-Id": "proj_1"},
+            json={
+                "project_id": "proj_1",
+                "requested_by": "pm_user",
+                "requested_via_agent_id": "keeper:proj_1",
+                "backend": "codex",
+                "task_type": "modify_skill",
+                "network_mode": "disabled",
+                "target_paths": ["server/skills/demo"],
+                "prompt": "Update the skill.",
+                "acceptance_criteria": ["Tests pass"],
+            },
+        )
+
+    assert resp.status_code == 201
+    command = create_task.await_args.kwargs["command"]
+    assert command.command[:3] == [sys.executable, "-m", "hive.sandbox.relay_helper"]
+    assert command.prompt_text == "Update the skill."
+    assert command.relay is not None
+    assert command.relay.backend == "sandbox-relay-helper"
+    assert command.relay.task_id == "task_1"
+    assert command.relay.project_id == "proj_1"
 
 
 def test_post_dev_task_rejects_project_scope_mismatch():

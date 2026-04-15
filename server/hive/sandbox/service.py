@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
+from typing import Literal
 
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus, DevTaskSpec
 from hive.container.gateway_relay_client import GatewayRelayClient
@@ -28,6 +29,8 @@ from hive.tracing import (
     span,
 )
 
+SandboxCodingBackendMode = Literal["codex_cli", "relay_helper"]
+
 
 @dataclass(frozen=True)
 class SandboxServiceConfig:
@@ -44,9 +47,13 @@ class SandboxCommandService:
         backends: Mapping[str, SandboxBackend] | None = None,
         policy_adapter: PolicySandboxAdapter | None = None,
         config: SandboxServiceConfig | None = None,
+        codex_execution_mode: SandboxCodingBackendMode = "codex_cli",
     ) -> None:
         self._session_factory = session_factory
-        self._backends: dict[str, SandboxBackend] = dict(backends or _default_backends())
+        self._codex_execution_mode = codex_execution_mode
+        self._backends: dict[str, SandboxBackend] = dict(
+            backends or _default_backends(codex_execution_mode=codex_execution_mode)
+        )
         self._policy_adapter = policy_adapter or PolicySandboxAdapter.from_env()
         self._config = config or SandboxServiceConfig()
 
@@ -251,15 +258,14 @@ class SandboxCommandService:
             raise ValueError(f"Unsupported sandbox backend {backend_name!r}.")
         return backend
 
-    @staticmethod
-    def _command_for_spec(task_spec: DevTaskSpec) -> CommandSpec:
+    def _command_for_spec(self, task_spec: DevTaskSpec) -> CommandSpec:
         if task_spec.backend != "codex":
             raise ValueError(f"Unsupported sandbox backend {task_spec.backend!r}.")
         if not task_spec.workspace_path:
             raise ValueError("Sandbox task requires a workspace path.")
         workspace_path = Path(task_spec.workspace_path)
         prompt_path = workspace_path.parent / "prompt.txt"
-        if _relay_helper_enabled():
+        if self._codex_execution_mode == "relay_helper":
             relay_python_path = os.pathsep.join(
                 [
                     str(Path(__file__).resolve().parents[2]),
@@ -424,11 +430,7 @@ class SandboxCommandService:
         ]
 
 
-def _default_backends() -> dict[str, SandboxBackend]:
+def _default_backends(*, codex_execution_mode: SandboxCodingBackendMode) -> dict[str, SandboxBackend]:
     """Return the built-in sandbox backend registry."""
-    relay_client = GatewayRelayClient() if _relay_helper_enabled() else None
+    relay_client = GatewayRelayClient() if codex_execution_mode == "relay_helper" else None
     return {"codex": LocalSandboxBackend(relay_client=relay_client)}
-
-
-def _relay_helper_enabled() -> bool:
-    return os.getenv("HIVE_SANDBOX_RELAY_MODE", "").strip().lower() == "helper"

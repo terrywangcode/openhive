@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from dataclasses import dataclass
 from datetime import datetime
@@ -236,8 +235,11 @@ def test_command_for_spec_builds_relay_helper_command_when_enabled(tmp_path: Pat
         source_workspace_path=None,
     )
 
-    with patch.dict(os.environ, {"HIVE_SANDBOX_RELAY_MODE": "helper"}, clear=False):
-        command = SandboxCommandService._command_for_spec(task_spec)
+    service = SandboxCommandService(
+        session_factory=lambda: None,
+        codex_execution_mode="relay_helper",
+    )
+    command = service._command_for_spec(task_spec)
 
     assert command.command == [
         sys.executable,
@@ -260,8 +262,10 @@ def test_command_for_spec_builds_relay_helper_command_when_enabled(tmp_path: Pat
 
 
 def test_default_backends_attach_gateway_relay_client_when_helper_mode_enabled() -> None:
-    with patch.dict(os.environ, {"HIVE_SANDBOX_RELAY_MODE": "helper"}, clear=False):
-        service = SandboxCommandService(session_factory=lambda: None)
+    service = SandboxCommandService(
+        session_factory=lambda: None,
+        codex_execution_mode="relay_helper",
+    )
 
     backend = service._backend_for_name("codex")
     assert getattr(backend, "_relay_client", None) is not None

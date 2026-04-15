@@ -41,7 +41,7 @@ from hive.recipes import BUILTIN_RECIPE_REGISTRY, ResolvedRecipeSelection
 from hive.sandbox.api import get_command_service
 from hive.sandbox.api import router as sandbox_command_router
 from hive.sandbox.local_command_service import SandboxLocalCommandService
-from hive.sandbox.service import SandboxCommandService
+from hive.sandbox.service import SandboxCodingBackendMode, SandboxCommandService
 from hive.sandbox.workspace_files import (
     WorkspaceFileEntry,
     WorkspaceFileService,
@@ -326,9 +326,7 @@ def _serialize_task(row: object, latest_event: object | None, *, runtime: object
         status=str(row.status),
         network_mode=str(row.network_mode),
         recipe_id=str(row.recipe_id) if getattr(row, "recipe_id", None) else None,
-        execution_profile_id=(
-            str(row.execution_profile_id) if getattr(row, "execution_profile_id", None) else None
-        ),
+        execution_profile_id=(str(row.execution_profile_id) if getattr(row, "execution_profile_id", None) else None),
         workspace_path=row.workspace_path,
         target_paths=list(row.target_paths or []),
         prompt=str(row.prompt),
@@ -446,9 +444,7 @@ def _build_recipe_preview_artifact(task: object, *, artifact_root: Path) -> Back
         str(recipe_id),
         objective=str(getattr(task, "prompt", "")),
         target_paths=[str(item) for item in list(getattr(task, "target_paths", []) or [])],
-        acceptance_criteria=[
-            str(item) for item in list(getattr(task, "acceptance_criteria", []) or [])
-        ],
+        acceptance_criteria=[str(item) for item in list(getattr(task, "acceptance_criteria", []) or [])],
     )
     preview_path = artifact_root / preview.relative_path
     preview_path.parent.mkdir(parents=True, exist_ok=True)
@@ -822,9 +818,7 @@ async def post_dev_task(
         task_type=request.task_type,
         network_mode=request.network_mode,
         recipe_id=recipe_selection.recipe.recipe_id if recipe_selection is not None else None,
-        execution_profile_id=(
-            recipe_selection.execution_profile_id if recipe_selection is not None else None
-        ),
+        execution_profile_id=(recipe_selection.execution_profile_id if recipe_selection is not None else None),
         target_paths=request.target_paths,
         prompt=request.prompt,
         acceptance_criteria=request.acceptance_criteria,
@@ -832,9 +826,7 @@ async def post_dev_task(
     )
     task.workspace_path = _default_workspace_repo_path(task.id)
     task.recipe_id = recipe_selection.recipe.recipe_id if recipe_selection is not None else None
-    task.execution_profile_id = (
-        recipe_selection.execution_profile_id if recipe_selection is not None else None
-    )
+    task.execution_profile_id = recipe_selection.execution_profile_id if recipe_selection is not None else None
     event = await create_dev_task_event(
         session,
         task_id=task.id,
@@ -1224,6 +1216,7 @@ def create_app(
     session_factory,
     task_runtime: SandboxTaskRuntime | None = None,
     command_service: SandboxLocalCommandService | None = None,
+    sandbox_coding_backend: SandboxCodingBackendMode = "codex_cli",
 ) -> FastAPI:
     """Create the sandbox API app with injected DB session dependency."""
     app = FastAPI(title="OpenHive Sandbox", redirect_slashes=False)
@@ -1233,8 +1226,15 @@ def create_app(
             yield session
 
     app.dependency_overrides[get_db_session] = _get_db_session
-    runtime = task_runtime if task_runtime is not None else SandboxTaskRuntime(
-        service=SandboxCommandService(session_factory=session_factory)
+    runtime = (
+        task_runtime
+        if task_runtime is not None
+        else SandboxTaskRuntime(
+            service=SandboxCommandService(
+                session_factory=session_factory,
+                codex_execution_mode=sandbox_coding_backend,
+            )
+        )
     )
     local_command_service = command_service or SandboxLocalCommandService()
     app.dependency_overrides[get_task_runtime] = lambda: runtime

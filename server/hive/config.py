@@ -61,6 +61,10 @@ class HiveSettings(BaseSettings):
     hive_k8s_agent_namespace: str = Field(default="hive-agents", alias="HIVE_K8S_AGENT_NAMESPACE")
     hive_forager_image: str = Field(default="openhive-sandbox:dev", alias="HIVE_FORAGER_IMAGE")
     hive_k8s_forager_namespace: str = Field(default="hive-sandbox", alias="HIVE_K8S_FORAGER_NAMESPACE")
+    hive_sandbox_coding_backend: Literal["codex_cli", "relay_helper"] = Field(
+        default="codex_cli",
+        alias="HIVE_SANDBOX_CODING_BACKEND",
+    )
     hive_community_marketplace_url: str | None = Field(
         default=None,
         alias="HIVE_COMMUNITY_MARKETPLACE_URL",
