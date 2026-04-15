@@ -12,6 +12,7 @@ from hive.container.agent_runtime_bootstrap import (
     decode_agent_config,
     encode_agent_config,
 )
+from hive.container.task_relay_client import GatewayTaskRelayHTTPClient
 
 
 def _config() -> AgentConfig:
@@ -58,7 +59,7 @@ def test_build_agent_runtime_from_env_uses_relay_without_plaintext_api_key(monke
     assert runtime is mock_agent.return_value
     assert engine is None
     assert mock_agent.call_args.kwargs["api_key"] is None
-    assert mock_agent.call_args.kwargs["llm_relay"] is not None
+    assert isinstance(mock_agent.call_args.kwargs["llm_relay"], GatewayTaskRelayHTTPClient)
     assert mock_agent.call_args.kwargs["session_factory"] is None
     assert mock_agent.call_args.kwargs["deployment_plugin"] is deployment_plugin
     build_settings = build_plugin.call_args.kwargs["settings"]

@@ -94,6 +94,9 @@ treated as hardening work, not as roadmap theory.
 - the separated `local_subprocess` runtime now scrubs inherited secret env
   before launching the agent process, so the supported isolated path no longer
   inherits gateway vendor keys by default
+- the isolated runtime relay wiring now goes through a shared task relay client
+  that can be reused by a future relay-backed sandbox backend, but that sandbox
+  adapter is not implemented yet
 - the current `preview_local` implementation still defaults to the in-process
   `LocalAgentPool`, so its trust boundary is still process-local rather than a
   hard runtime boundary
