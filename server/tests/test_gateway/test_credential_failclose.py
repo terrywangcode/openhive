@@ -152,9 +152,9 @@ async def test_router_keeper_sends_user_message_on_credential_error():
             workspace=None,
         )
 
-    # send_text must have been called with an error message
-    mock_feishu.send_text.assert_awaited()
-    call_args = mock_feishu.send_text.call_args
+    # reply must have been called with an error message
+    mock_feishu.reply.assert_awaited()
+    call_args = mock_feishu.reply.call_args
     message_sent = call_args[0][1] if call_args else ""
     assert any(word in message_sent.lower() for word in ("unavailable", "credential", "config", "key", "error")), (
         f"Expected credential error message, got: {message_sent!r}"

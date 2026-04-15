@@ -62,7 +62,7 @@ _DIRECT_PROVIDER_UNSUPPORTED_MSG = (
     "Direct Keeper and GatewayBot chats are not enabled for this provider yet. "
     "This provider currently supports registered group routing only."
 )
-_SUPPORTED_DIRECT_PROVIDERS = {"feishu", "dingtalk"}
+_SUPPORTED_DIRECT_PROVIDERS = {"feishu", "dingtalk", "telegram"}
 
 
 def _is_manual_session_reset(text: str) -> bool:
@@ -98,6 +98,11 @@ async def _run_with_typing_reaction(
     finally:
         if reaction_id and message_id:
             await _await_if_needed(feishu.remove_reaction(message_id, reaction_id))
+
+
+async def _reply_to_inbound(*, adapter: IMAdapter, msg: InboundMessage, text: str) -> None:
+    """Send a provider-native reply that preserves threading when supported."""
+    await _await_if_needed(adapter.reply(msg, text))
 
 
 async def route_message(
@@ -211,10 +216,13 @@ async def _route_private(
             sender_id=msg.sender_id,
             project_ids=[project.id for project in matched_projects],
         )
-        await feishu.send_text(
-            msg.chat_id,
-            "This external account is paired with multiple projects. "
-            "Please use the dedicated Keeper bot for the specific project instead of the global bot.",
+        await _reply_to_inbound(
+            adapter=feishu,
+            msg=msg,
+            text=(
+                "This external account is paired with multiple projects. "
+                "Please use the dedicated Keeper bot for the specific project instead of the global bot."
+            ),
         )
         return
 
@@ -244,10 +252,13 @@ async def _route_private(
             keeper = await pool.get_or_create(config)
         except CredentialUnavailableError as exc:
             logger.error("router.keeper_credential_error", project_id=project.id, error=str(exc))
-            await feishu.send_text(
-                msg.chat_id,
-                "Keeper is currently unavailable: the LLM API key is not configured. "
-                "Please ask the platform administrator to check the server environment.",
+            await _reply_to_inbound(
+                adapter=feishu,
+                msg=msg,
+                text=(
+                    "Keeper is currently unavailable: the LLM API key is not configured. "
+                    "Please ask the platform administrator to check the server environment."
+                ),
             )
             return
 
@@ -323,7 +334,7 @@ async def _route_private(
                         reply_preview=reply[:80] if reply else "<empty>",
                     )
                     if reply:
-                        await feishu.send_text(msg.chat_id, reply)
+                        await _reply_to_inbound(adapter=feishu, msg=msg, text=reply)
                         logger.info("router.keeper_reply_sent", project_id=project.id)
                         if conversation_id is not None:
                             async with session_factory() as _s:
@@ -348,10 +359,7 @@ async def _route_private(
                         fallback = (
                             "I processed your request but couldn't generate a response. Please rephrase or try again."
                         )
-                        await feishu.send_text(
-                            msg.chat_id,
-                            fallback,
-                        )
+                        await _reply_to_inbound(adapter=feishu, msg=msg, text=fallback)
                         if conversation_id is not None:
                             async with session_factory() as _s:
                                 conversation = await queries.get_conversation_session(
@@ -397,10 +405,7 @@ async def _route_private(
                             await queries.mark_inbox_failed(_s, inbox_id, f"{type(exc).__name__}: {exc}")
                     try:
                         error_text = f"Keeper encountered an error: {type(exc).__name__}. Please check the server logs."
-                        await feishu.send_text(
-                            msg.chat_id,
-                            error_text,
-                        )
+                        await _reply_to_inbound(adapter=feishu, msg=msg, text=error_text)
                         if conversation_id is not None:
                             async with session_factory() as _s:
                                 conversation = await queries.get_conversation_session(
@@ -594,7 +599,10 @@ async def _route_group(
     _send_msg_tool = None
     if scout.tools and "send_message" in scout.tools._tools:
         _send_msg_tool = scout.tools._tools["send_message"]
-        _send_msg_tool._im_adapter = feishu
+        if hasattr(_send_msg_tool, "bind_channel_context"):
+            _send_msg_tool.bind_channel_context(im_adapter=feishu, thread_id=msg.thread_id)
+        else:  # pragma: no cover - compatibility shim for older tool instances
+            _send_msg_tool._im_adapter = feishu
 
     async def _run_scout() -> None:
         send_flag_token = send_message_fired.set(False)
@@ -617,7 +625,7 @@ async def _route_group(
                     if send_message_fired.get():
                         logger.info("router.scout_reply_suppressed_after_tool_send", group_id=group.id)
                     else:
-                        await feishu.send_text(msg.chat_id, reply)
+                        await _reply_to_inbound(adapter=feishu, msg=msg, text=reply)
                         logger.info("router.scout_reply_sent", group_id=group.id, reply_length=len(reply))
                         if conversation_id is not None:
                             async with session_factory() as _s:
@@ -647,7 +655,7 @@ async def _route_group(
                         "Sorry, I couldn't process that request. My capabilities include: answering questions, "
                         "querying data, and recording feedback. If needed, please contact the Keeper."
                     )
-                    await feishu.send_text(msg.chat_id, fallback_msg)
+                    await _reply_to_inbound(adapter=feishu, msg=msg, text=fallback_msg)
                     logger.info("router.scout_fallback", group_id=group.id)
                     if conversation_id is not None:
                         async with session_factory() as _s:
@@ -689,10 +697,7 @@ async def _route_group(
                 # Send error message to user
                 try:
                     error_text = "An error occurred while processing your request. Please try again later."
-                    await feishu.send_text(
-                        msg.chat_id,
-                        error_text,
-                    )
+                    await _reply_to_inbound(adapter=feishu, msg=msg, text=error_text)
                     if conversation_id is not None:
                         async with session_factory() as _s:
                             conversation = await queries.get_conversation_session(

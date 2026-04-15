@@ -174,7 +174,7 @@ async def test_send_message_calls_feishu():
     tool = SendMessageTool(scope=scope, feishu_client=feishu)
     result = await tool.execute(text="Hello group!")
 
-    feishu.send_text.assert_called_once_with("oc_group_001", "Hello group!")
+    feishu.send_text.assert_awaited_once_with("oc_group_001", "Hello group!", thread_id=None)
     assert "sent" in result.lower() or "oc_group_001" in result
 
 
@@ -195,7 +195,20 @@ async def test_send_message_accepts_provider_neutral_im_adapter():
     tool = SendMessageTool(scope=scope, im_adapter=adapter)
     await tool.execute(text="Hello from adapter")
 
-    adapter.send_text.assert_awaited_once_with("oc_group_001", "Hello from adapter")
+    adapter.send_text.assert_awaited_once_with("oc_group_001", "Hello from adapter", thread_id=None)
+
+
+@pytest.mark.asyncio
+async def test_send_message_preserves_bound_thread_context():
+    scope = _scope()
+    adapter = MagicMock()
+    adapter.send_text = AsyncMock()
+
+    tool = SendMessageTool(scope=scope, im_adapter=adapter)
+    tool.bind_channel_context(thread_id="tg-thread-7")
+    await tool.execute(text="Hello thread")
+
+    adapter.send_text.assert_awaited_once_with("oc_group_001", "Hello thread", thread_id="tg-thread-7")
 
 
 @pytest.mark.asyncio

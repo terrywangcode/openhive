@@ -12,9 +12,9 @@ import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from hive.channels import ConversationKind, InboundMessage
+from hive.channels import ConversationKind, InboundMessage, OutboundMessage
 from hive.gateway.router import route_message
-from hive.gateway.telegram import TelegramIMAdapter, mount_telegram_webhook
+from hive.gateway.telegram import TelegramAPIError, TelegramIMAdapter, mount_telegram_webhook
 
 
 def _write_group_workspace(workspace: Path) -> None:
@@ -106,7 +106,13 @@ async def test_route_message_runs_scout_for_telegram_group(tmp_path: Path) -> No
         )
         await _flush_background_tasks()
 
-    adapter_client.send_text.assert_awaited_once_with("-100200", "Telegram scout reply", parse_mode=None)
+    adapter_client.send_text.assert_awaited_once_with(
+        "-100200",
+        "Telegram scout reply",
+        parse_mode=None,
+        message_thread_id=None,
+        reply_to_message_id="7",
+    )
 
 
 def test_mount_telegram_webhook_dispatches_parsed_message(tmp_path: Path) -> None:
@@ -185,3 +191,96 @@ def test_mount_telegram_webhook_rejects_bad_secret(tmp_path: Path) -> None:
     )
 
     assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_parse_telegram_topic_message_preserves_thread_id() -> None:
+    adapter = TelegramIMAdapter(AsyncMock())
+
+    message = await adapter.parse_inbound(
+        {
+            "update_id": 1,
+            "message": {
+                "message_id": 7,
+                "text": "topic hello",
+                "message_thread_id": 321,
+                "chat": {"id": -100200, "type": "supergroup", "title": "Ops"},
+                "from": {"id": 99, "username": "alice"},
+            },
+        }
+    )
+
+    assert message.conversation_kind == ConversationKind.THREAD
+    assert message.thread_id == "321"
+
+
+@pytest.mark.asyncio
+async def test_telegram_reply_preserves_reply_target_and_topic() -> None:
+    client = AsyncMock()
+    client.send_text.return_value = {"message_id": 42}
+    adapter = TelegramIMAdapter(client)
+    msg = InboundMessage(
+        provider="telegram",
+        conversation_kind=ConversationKind.THREAD,
+        conversation_id="-100200",
+        message_id="7",
+        sender_id="99",
+        sender_display_name="alice",
+        text="hello",
+        thread_id="321",
+    )
+
+    await adapter.reply(msg, "threaded reply")
+
+    client.send_text.assert_awaited_once_with(
+        "-100200",
+        "threaded reply",
+        parse_mode=None,
+        message_thread_id="321",
+        reply_to_message_id="7",
+    )
+
+
+@pytest.mark.asyncio
+async def test_telegram_markdown_falls_back_to_plain_text_on_parse_error() -> None:
+    client = AsyncMock()
+    client.send_text.side_effect = [
+        TelegramAPIError("sendMessage", "Bad Request: can't parse entities"),
+        {"message_id": 77},
+    ]
+    adapter = TelegramIMAdapter(client)
+
+    result = await adapter.send_message(
+        OutboundMessage(
+            provider="telegram",
+            conversation_id="-100200",
+            markdown="*broken markdown",
+        )
+    )
+
+    assert result["message_id"] == "77"
+    assert client.send_text.await_args_list[0].kwargs["parse_mode"] == "Markdown"
+    assert client.send_text.await_args_list[1].kwargs["parse_mode"] is None
+
+
+@pytest.mark.asyncio
+async def test_telegram_send_message_chunks_long_text() -> None:
+    client = AsyncMock()
+    client.send_text.side_effect = [{"message_id": 1}, {"message_id": 2}]
+    adapter = TelegramIMAdapter(client)
+
+    result = await adapter.send_message(
+        OutboundMessage(
+            provider="telegram",
+            conversation_id="-100200",
+            text=("hello " * 700).strip(),
+            thread_id="321",
+        )
+    )
+
+    assert result["chunks"] == 2
+    assert client.send_text.await_count == 2
+    first_call = client.send_text.await_args_list[0]
+    second_call = client.send_text.await_args_list[1]
+    assert first_call.kwargs["message_thread_id"] == "321"
+    assert second_call.kwargs["message_thread_id"] == "321"

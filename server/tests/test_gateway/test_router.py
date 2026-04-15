@@ -231,7 +231,7 @@ async def test_authorized_user_with_multiple_projects_must_use_dedicated_keeper_
         msg = _private_msg()
         await route_message(msg, **deps)
 
-    deps["feishu"].send_text.assert_called_once()
+    deps["feishu"].reply.assert_awaited_once()
     deps["gateway_bot"].handle.assert_not_called()
 
 
@@ -246,7 +246,7 @@ async def test_group_message_to_unregistered_group_is_ignored(deps):
 
 
 @pytest.mark.asyncio
-async def test_telegram_private_message_fails_closed_before_feishu_binding_lookup(deps):
+async def test_telegram_private_message_routes_to_gateway_bot_via_provider_neutral_auth(deps):
     deps["auth"].is_authorized = AsyncMock(return_value=True)
     msg = InboundMessage(
         provider="telegram",
@@ -259,12 +259,56 @@ async def test_telegram_private_message_fails_closed_before_feishu_binding_looku
     )
 
     with patch("hive.gateway.router.queries") as mock_queries:
-        mock_queries.list_project_pm_bindings_for_external_identity = AsyncMock()
+        mock_queries.list_project_pm_bindings_for_external_identity = AsyncMock(return_value=[])
         await route_message(msg, **deps)
 
-    deps["feishu"].reply.assert_awaited_once()
-    mock_queries.list_project_pm_bindings_for_external_identity.assert_not_called()
+    mock_queries.list_project_pm_bindings_for_external_identity.assert_awaited_once_with(
+        deps["session_factory"].return_value.__aenter__.return_value,
+        provider="telegram",
+        external_user_id="99",
+    )
+    deps["gateway_bot"].handle.assert_called_once_with(msg)
     deps["pool"].get_or_create.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_telegram_private_message_routes_to_keeper_after_provider_neutral_binding(deps):
+    deps["auth"].is_authorized = AsyncMock(return_value=True)
+    agent_mock = MagicMock()
+    agent_mock.run = AsyncMock(return_value="telegram keeper reply")
+    agent_mock.tools = None
+    deps["pool"].get_or_create = AsyncMock(return_value=agent_mock)
+    msg = InboundMessage(
+        provider="telegram",
+        conversation_kind=ConversationKind.DIRECT,
+        conversation_id="12345",
+        message_id="tg_private_1",
+        sender_id="99",
+        sender_display_name="Alice",
+        text="hello from telegram dm",
+    )
+
+    with (
+        patch("hive.gateway.router.queries") as mock_queries,
+        patch("hive.gateway.router.load_project_config", return_value={}),
+        patch("hive.gateway.router.build_keeper_config", return_value=MagicMock()),
+    ):
+        binding = _project_binding_row()
+        binding.provider = "telegram"
+        binding.external_user_id = "99"
+        binding.feishu_user_id = None
+        mock_queries.list_project_pm_bindings_for_external_identity = AsyncMock(
+            return_value=[(_project_row(), binding)]
+        )
+        mock_queries.insert_inbox_message = AsyncMock(return_value=MagicMock(id=1))
+        mock_queries.mark_inbox_done = AsyncMock()
+        mock_queries.mark_inbox_failed = AsyncMock()
+        _stub_transcript_queries(mock_queries)
+
+        await route_message(msg, **deps)
+        await _flush_background_tasks()
+
+    deps["feishu"].reply.assert_awaited_once_with(msg, "telegram keeper reply")
 
 
 @pytest.mark.asyncio
@@ -348,7 +392,7 @@ async def test_telegram_group_routes_with_provider_specific_source(deps):
         await route_message(msg, **deps)
         await _flush_background_tasks()
 
-    deps["feishu"].send_text.assert_awaited_once_with("-100200", "ok")
+    deps["feishu"].reply.assert_awaited_once_with(msg, "ok")
     assert mock_queries.choose_conversation_session.await_args.kwargs["source"] == "telegram_group"
 
 
@@ -382,8 +426,8 @@ async def test_keeper_sends_fallback_when_reply_is_empty(deps):
         await route_message(msg, **deps)
         await asyncio.sleep(0)  # flush the background task
 
-    deps["feishu"].send_text.assert_called_once()
-    sent_text = deps["feishu"].send_text.call_args[0][1]
+    deps["feishu"].reply.assert_awaited_once()
+    sent_text = deps["feishu"].reply.await_args.args[1]
     assert len(sent_text) > 0, "fallback message must not be empty"
 
 
@@ -412,8 +456,8 @@ async def test_keeper_sends_reply_when_agent_returns_text(deps):
         await route_message(msg, **deps)
         await _flush_background_tasks()
 
-    deps["feishu"].send_text.assert_called_once()
-    sent_text = deps["feishu"].send_text.call_args[0][1]
+    deps["feishu"].reply.assert_awaited_once()
+    sent_text = deps["feishu"].reply.await_args.args[1]
     assert sent_text == "I cannot run shell commands."
     deps["feishu"].add_reaction.assert_awaited_once_with(msg.message_id)
     deps["feishu"].remove_reaction.assert_awaited_once_with(msg.message_id, "reaction_1")
@@ -460,8 +504,8 @@ async def test_scout_no_fallback_when_send_message_tool_fired(deps):
         await route_message(msg, **deps)
         await _flush_background_tasks()
 
-    # send_text should NOT be called by the router (Scout already replied via tool)
-    deps["feishu"].send_text.assert_not_called()
+    # reply should NOT be called by the router (Scout already replied via tool)
+    deps["feishu"].reply.assert_not_called()
     deps["feishu"].add_reaction.assert_awaited_once_with(msg.message_id)
     deps["feishu"].remove_reaction.assert_awaited_once_with(msg.message_id, "reaction_1")
 
@@ -506,8 +550,8 @@ async def test_scout_sends_fallback_when_no_reply_and_no_tool(deps):
         await route_message(msg, **deps)
         await asyncio.sleep(0)
 
-    deps["feishu"].send_text.assert_called_once()
-    sent_text = deps["feishu"].send_text.call_args[0][1]
+    deps["feishu"].reply.assert_awaited_once()
+    sent_text = deps["feishu"].reply.await_args.args[1]
     assert "sorry" in sent_text.lower() or "couldn't" in sent_text.lower()
 
 
@@ -547,4 +591,4 @@ async def test_scout_suppresses_final_reply_when_send_message_tool_already_sent(
         await route_message(msg, **deps)
         await asyncio.sleep(0)
 
-    deps["feishu"].send_text.assert_not_called()
+    deps["feishu"].reply.assert_not_called()

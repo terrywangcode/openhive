@@ -207,6 +207,23 @@ Today, Feishu-specific concerns include:
 Those remain valid current features, but they should increasingly live behind
 the provider adapter and endpoint-binding model.
 
+## Current Secondary Providers
+
+OpenHive still treats Feishu as the baseline provider, but Telegram is no
+longer only a webhook proof of concept.
+
+The current Telegram surface now supports:
+
+- direct-message routing through the same provider-neutral auth and PM-binding path used by GatewayBot and Keeper
+- registered group and forum-topic routing through the shared Scout path
+- topic-aware outbound replies that preserve `message_thread_id`
+- reply-to preservation for normal inbound-response turns
+- Markdown send attempts with plain-text fallback when Telegram rejects formatting
+- long text chunking inside Telegram message length limits
+
+Telegram-specific rich UI features such as inline keyboards remain optional and
+outside the shared channel contract.
+
 ## Future Providers
 
 The next providers should be selected based on user and ecosystem value, not

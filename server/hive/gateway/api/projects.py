@@ -197,7 +197,8 @@ class _BufferedLocalChatMessenger:
         self.expected_group_id = expected_group_id
         self.messages: list[str] = []
 
-    async def send_text(self, group_id: str, text: str) -> None:
+    async def send_text(self, group_id: str, text: str, *, thread_id: str | None = None) -> None:
+        del thread_id
         if group_id != self.expected_group_id:
             raise ValueError("send_message targeted the wrong Local Chat room.")
         self.messages.append(text)

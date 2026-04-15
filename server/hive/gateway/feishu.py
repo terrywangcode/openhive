@@ -283,7 +283,8 @@ class FeishuIMAdapter:
     async def reply(self, msg: InboundMessage | FeishuMessage, text: str) -> None:
         await self.send_text(getattr(msg, "chat_id"), text)
 
-    async def send_text(self, chat_id: str, text: str) -> None:
+    async def send_text(self, chat_id: str, text: str, *, thread_id: str | None = None) -> None:
+        del thread_id
         await self.send_message(
             OutboundMessage(
                 provider="feishu",

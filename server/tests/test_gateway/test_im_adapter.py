@@ -128,9 +128,16 @@ async def test_telegram_im_adapter_implements_channel_provider_contract() -> Non
     assert message.provider == "telegram"
     assert message.conversation_id == "-100123"
     assert message.sender_id == "99"
-    client.send_text.assert_awaited_once_with("-100123", "*reply*", parse_mode="Markdown")
+    client.send_text.assert_awaited_once_with(
+        "-100123",
+        "*reply*",
+        parse_mode="Markdown",
+        message_thread_id=None,
+        reply_to_message_id=None,
+    )
     assert result == {
         "provider": "telegram",
         "conversation_id": "-100123",
         "message_id": "42",
+        "chunks": 1,
     }

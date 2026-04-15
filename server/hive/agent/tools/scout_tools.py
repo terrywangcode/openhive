@@ -134,7 +134,14 @@ class SendMessageTool(Tool):
 
     def __init__(self, scope, feishu_client=None, im_adapter=None, **kwargs):
         self.scope = scope
-        self._im_adapter = im_adapter or feishu_client  # IMAdapter injected; no-op stub if None
+        self._im_adapter = im_adapter or feishu_client  # Backward-compatible alias for older wiring.
+        self._thread_id: str | None = None
+
+    def bind_channel_context(self, *, im_adapter=None, thread_id: str | None = None) -> None:
+        """Bind the current provider adapter and optional thread context for proactive sends."""
+        if im_adapter is not None:
+            self._im_adapter = im_adapter
+        self._thread_id = thread_id
 
     def parameters_schema(self) -> dict:
         return {
@@ -158,7 +165,7 @@ class SendMessageTool(Tool):
             result: str = f"[no IM adapter — message logged]: {text}"
         else:
             try:
-                await self._im_adapter.send_text(group_id, text)
+                await self._im_adapter.send_text(group_id, text, thread_id=self._thread_id)
                 logger.info("send_message.sent", group_id=group_id, length=len(text))
                 result = f"Message sent to group {group_id}."
             except Exception as exc:

@@ -465,7 +465,8 @@ class DingTalkIMAdapter:
             raise RuntimeError(f"No DingTalk session webhook is available for conversation {msg.conversation_id!r}.")
         await self._client.send_text(session_webhook, text)
 
-    async def send_text(self, chat_id: str, text: str) -> None:
+    async def send_text(self, chat_id: str, text: str, *, thread_id: str | None = None) -> None:
+        del thread_id
         await self.send_message(
             OutboundMessage(
                 provider="dingtalk",

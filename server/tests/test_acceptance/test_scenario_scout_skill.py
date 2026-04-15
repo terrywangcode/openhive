@@ -98,7 +98,7 @@ class TestSendMessageTool:
         tool = SendMessageTool(scope=scope, feishu_client=feishu_client)
         result = await tool.execute(text="Hello group!")
 
-        feishu_client.send_text.assert_awaited_once_with("oc_github_001", "Hello group!")
+        feishu_client.send_text.assert_awaited_once_with("oc_github_001", "Hello group!", thread_id=None)
         assert "sent" in result.lower()
 
     async def test_send_message_without_client_stubs(self):

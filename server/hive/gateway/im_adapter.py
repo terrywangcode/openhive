@@ -19,7 +19,13 @@ class IMAdapter(Protocol):
     async def reply(self, msg: InboundMessage, text: str) -> None:
         """Reply to the same conversation as the inbound message."""
 
-    async def send_text(self, chat_id: str, text: str) -> None:
+    async def send_text(
+        self,
+        chat_id: str,
+        text: str,
+        *,
+        thread_id: str | None = None,
+    ) -> None:
         """Send a plain-text message to one conversation."""
 
     async def send_card_message(self, chat_id: str, card: Mapping[str, object]) -> None:

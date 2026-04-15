@@ -14,6 +14,14 @@ from hive.channels import ChannelProvider, ConversationKind, EndpointBinding, In
 
 logger = structlog.get_logger("hive.gateway.telegram")
 
+_TELEGRAM_TEXT_LIMIT = 4096
+_PARSE_MODE_FALLBACK_HINTS = (
+    "can't parse entities",
+    "parse entities",
+    "message entities",
+    "entity beginning",
+)
+
 
 def _coerce_mapping(value: object) -> Mapping[str, object]:
     if not isinstance(value, Mapping):
@@ -36,6 +44,57 @@ def _optional_str(value: object) -> str | None:
         return None
     normalized = value.strip()
     return normalized or None
+
+
+def _telegram_id(value: str) -> int | str:
+    stripped = value.strip()
+    if stripped.lstrip("-").isdigit():
+        return int(stripped)
+    return stripped
+
+
+def _chunk_text(text: str, *, limit: int = _TELEGRAM_TEXT_LIMIT) -> list[str]:
+    if len(text) <= limit:
+        return [text]
+
+    chunks: list[str] = []
+    remaining = text
+    while remaining:
+        if len(remaining) <= limit:
+            chunks.append(remaining)
+            break
+
+        split_at = max(
+            remaining.rfind("\n\n", 0, limit),
+            remaining.rfind("\n", 0, limit),
+            remaining.rfind(" ", 0, limit),
+        )
+        if split_at <= 0:
+            split_at = limit
+
+        chunk = remaining[:split_at].rstrip()
+        if not chunk:
+            chunk = remaining[:limit]
+            split_at = limit
+        chunks.append(chunk)
+        remaining = remaining[split_at:].lstrip()
+
+    return chunks
+
+
+class TelegramAPIError(RuntimeError):
+    """Structured Telegram Bot API error for transport-level fallback logic."""
+
+    def __init__(self, method: str, description: str, *, status_code: int | None = None) -> None:
+        super().__init__(f"Telegram API returned an error for {method}: {description}")
+        self.method = method
+        self.description = description
+        self.status_code = status_code
+
+
+def _is_parse_mode_error(exc: TelegramAPIError) -> bool:
+    description = exc.description.lower()
+    return any(hint in description for hint in _PARSE_MODE_FALLBACK_HINTS)
 
 
 def _build_sender_display_name(
@@ -115,17 +174,20 @@ class TelegramClient:
 
     async def _post(self, method: str, payload: Mapping[str, object]) -> Mapping[str, object]:
         url = f"{self._api_base_url}/bot{self._bot_token}/{method}"
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.post(url, json=dict(payload))
-
         try:
-            response.raise_for_status()
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.post(url, json=dict(payload))
         except httpx.HTTPError as exc:
             raise RuntimeError(f"Telegram API request failed for {method}.") from exc
 
-        data = response.json()
-        if not isinstance(data, Mapping) or data.get("ok") is not True:
-            raise RuntimeError(f"Telegram API returned an error for {method}.")
+        try:
+            raw_data = response.json()
+        except ValueError:
+            raw_data = {}
+        data = raw_data if isinstance(raw_data, Mapping) else {}
+        if response.is_error or data.get("ok") is not True:
+            description = _optional_str(data.get("description")) or f"HTTP {response.status_code}"
+            raise TelegramAPIError(method, description, status_code=response.status_code)
 
         result = data.get("result")
         if isinstance(result, Mapping):
@@ -138,10 +200,16 @@ class TelegramClient:
         text: str,
         *,
         parse_mode: str | None = None,
+        message_thread_id: str | None = None,
+        reply_to_message_id: str | None = None,
     ) -> Mapping[str, object]:
-        payload: dict[str, object] = {"chat_id": chat_id, "text": text}
+        payload: dict[str, object] = {"chat_id": _telegram_id(chat_id), "text": text}
         if parse_mode is not None:
             payload["parse_mode"] = parse_mode
+        if message_thread_id is not None:
+            payload["message_thread_id"] = _telegram_id(message_thread_id)
+        if reply_to_message_id is not None:
+            payload["reply_to_message_id"] = _telegram_id(reply_to_message_id)
         return await self._post("sendMessage", payload)
 
 
@@ -170,13 +238,36 @@ class TelegramIMAdapter:
         if text is None:
             raise ValueError("Telegram provider currently supports text or markdown outbound content only.")
         parse_mode = "Markdown" if outbound.markdown else None
-        result = await self._client.send_text(outbound.conversation_id, text, parse_mode=parse_mode)
-        message_id = result.get("message_id")
+        reply_to_message_id = _optional_str(outbound.action_payload.get("reply_to_message_id"))
+        last_result: Mapping[str, object] = {}
+        for index, chunk in enumerate(_chunk_text(text)):
+            chunk_reply_to = reply_to_message_id if index == 0 else None
+            try:
+                last_result = await self._client.send_text(
+                    outbound.conversation_id,
+                    chunk,
+                    parse_mode=parse_mode,
+                    message_thread_id=outbound.thread_id,
+                    reply_to_message_id=chunk_reply_to,
+                )
+            except TelegramAPIError as exc:
+                if parse_mode is None or not _is_parse_mode_error(exc):
+                    raise
+                last_result = await self._client.send_text(
+                    outbound.conversation_id,
+                    chunk,
+                    parse_mode=None,
+                    message_thread_id=outbound.thread_id,
+                    reply_to_message_id=chunk_reply_to,
+                )
+
+        message_id = last_result.get("message_id")
         normalized_message_id = str(message_id).strip() if message_id is not None else None
         return {
             "provider": "telegram",
             "conversation_id": outbound.conversation_id,
             "message_id": normalized_message_id,
+            "chunks": len(_chunk_text(text)),
         }
 
     async def bind_endpoint(self, binding: EndpointBinding) -> None:
@@ -184,13 +275,23 @@ class TelegramIMAdapter:
             raise ValueError(f"Telegram provider cannot bind provider={binding.provider!r}")
 
     async def reply(self, msg: InboundMessage, text: str) -> None:
-        await self.send_text(msg.chat_id, text)
+        action_payload = {"reply_to_message_id": msg.message_id} if msg.message_id else {}
+        await self.send_message(
+            OutboundMessage(
+                provider="telegram",
+                conversation_id=msg.chat_id,
+                thread_id=msg.thread_id,
+                text=text,
+                action_payload=action_payload,
+            )
+        )
 
-    async def send_text(self, chat_id: str, text: str) -> None:
+    async def send_text(self, chat_id: str, text: str, *, thread_id: str | None = None) -> None:
         await self.send_message(
             OutboundMessage(
                 provider="telegram",
                 conversation_id=chat_id,
+                thread_id=thread_id,
                 text=text,
             )
         )
