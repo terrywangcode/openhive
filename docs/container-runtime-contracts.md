@@ -129,6 +129,15 @@ All OpenHive runtime containers share these rules:
   - `HIVE_STRICT_STARTUP=true`
   - `HIVE_STARTUP_MIGRATION_MODE=check`
   - `HIVE_METADATA_CREATE_ON_STARTUP=false`
+- Pool selection stays in the composition root and currently uses these modes:
+  - `HIVE_POOL_BACKEND=local` keeps the in-process `LocalAgentPool` path used by
+    source-based preview flows.
+  - `HIVE_POOL_BACKEND=container` selects `ContainerAgentPool` and requires
+    `HIVE_CONTAINER_RUNTIME_BACKEND` to choose the isolated-runtime backend.
+  - The first supported Kubernetes deployment path uses
+    `HIVE_CONTAINER_RUNTIME_BACKEND=kubernetes`. Local source-based experiments can
+    still use `local_subprocess` to start one isolated HTTP runtime per agent on
+    the same host.
 - Baseline health-only deployment does not require the full control-plane env surface.
 
 ### 2. Dashboard Container

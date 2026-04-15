@@ -83,17 +83,13 @@ async def test_lifespan_runs_pending_migrations_via_to_thread(tmp_path: Path) ->
 
     with ExitStack() as stack:
         stack.enter_context(patch("hive.main.get_settings", return_value=settings))
-        mock_to_thread = stack.enter_context(
-            patch("hive.main.asyncio.to_thread", new=AsyncMock())
-        )
+        mock_to_thread = stack.enter_context(patch("hive.main.asyncio.to_thread", new=AsyncMock()))
         stack.enter_context(patch("hive.main.create_async_engine", return_value=engine))
         stack.enter_context(patch("hive.main.async_sessionmaker", return_value=session_factory))
         stack.enter_context(patch("hive.main._bootstrap_admin", new=AsyncMock()))
         stack.enter_context(patch("hive.main.CredentialProxy", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.LocalAgentPool", return_value=pool))
-        stack.enter_context(
-            patch("hive.main.FeishuIMAdapter.from_credentials", return_value=MagicMock())
-        )
+        stack.enter_context(patch("hive.main.FeishuIMAdapter.from_credentials", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.DingTalkIMAdapter.from_credentials", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.AuthChecker", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.GatewayBot", return_value=MagicMock()))
@@ -104,9 +100,7 @@ async def test_lifespan_runs_pending_migrations_via_to_thread(tmp_path: Path) ->
         stack.enter_context(patch("hive.main.HiveScheduler", return_value=scheduler))
         stack.enter_context(patch("hive.main.ForagerManager", return_value=forager_manager))
         stack.enter_context(patch("hive.main._recover_pending_messages", new=AsyncMock()))
-        stack.enter_context(
-            patch("hive.main.queries.list_active_projects", new=AsyncMock(return_value=[]))
-        )
+        stack.enter_context(patch("hive.main.queries.list_active_projects", new=AsyncMock(return_value=[])))
         stack.enter_context(patch("hive.main.build_queen_config", return_value=MagicMock()))
         async with _lifespan(app):
             pass
@@ -115,6 +109,8 @@ async def test_lifespan_runs_pending_migrations_via_to_thread(tmp_path: Path) ->
     fn_arg, db_url_arg = mock_to_thread.await_args.args
     assert fn_arg.__name__ == "run_pending_migrations"
     assert db_url_arg == settings.database_url
+    assert app.state.pool_backend == "local"
+    assert app.state.container_runtime_backend is None
 
 
 @_requires_lark
@@ -169,9 +165,7 @@ async def test_lifespan_does_not_double_register_keeper_heartbeats(tmp_path: Pat
         stack.enter_context(patch("hive.main._bootstrap_admin", new=AsyncMock()))
         stack.enter_context(patch("hive.main.CredentialProxy", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.LocalAgentPool", return_value=pool))
-        stack.enter_context(
-            patch("hive.main.FeishuIMAdapter.from_credentials", return_value=MagicMock())
-        )
+        stack.enter_context(patch("hive.main.FeishuIMAdapter.from_credentials", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.DingTalkIMAdapter.from_credentials", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.AuthChecker", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.GatewayBot", return_value=MagicMock()))
@@ -248,9 +242,7 @@ async def test_lifespan_stops_global_feishu_ws_client_on_shutdown(tmp_path: Path
         stack.enter_context(patch("hive.main._bootstrap_admin", new=AsyncMock()))
         stack.enter_context(patch("hive.main.CredentialProxy", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.LocalAgentPool", return_value=pool))
-        stack.enter_context(
-            patch("hive.main.FeishuIMAdapter.from_credentials", return_value=MagicMock())
-        )
+        stack.enter_context(patch("hive.main.FeishuIMAdapter.from_credentials", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.DingTalkIMAdapter.from_credentials", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.AuthChecker", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.GatewayBot", return_value=MagicMock()))
@@ -261,9 +253,7 @@ async def test_lifespan_stops_global_feishu_ws_client_on_shutdown(tmp_path: Path
         stack.enter_context(patch("hive.main.HiveScheduler", return_value=scheduler))
         stack.enter_context(patch("hive.main.ForagerManager", return_value=MagicMock()))
         stack.enter_context(patch("hive.main._recover_pending_messages", new=AsyncMock()))
-        stack.enter_context(
-            patch("hive.main.queries.list_active_projects", new=AsyncMock(return_value=[]))
-        )
+        stack.enter_context(patch("hive.main.queries.list_active_projects", new=AsyncMock(return_value=[])))
         stack.enter_context(patch("hive.main.build_queen_config", return_value=MagicMock()))
         stack.enter_context(patch("hive.main._start_feishu_ws", return_value=ws_client))
         mock_stop_ws_client = stack.enter_context(patch("hive.main.stop_ws_client"))
@@ -325,9 +315,7 @@ async def test_lifespan_starts_and_stops_dingtalk_stream_when_configured(tmp_pat
         stack.enter_context(patch("hive.main._bootstrap_admin", new=AsyncMock()))
         stack.enter_context(patch("hive.main.CredentialProxy", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.LocalAgentPool", return_value=pool))
-        stack.enter_context(
-            patch("hive.main.FeishuIMAdapter.from_credentials", return_value=MagicMock())
-        )
+        stack.enter_context(patch("hive.main.FeishuIMAdapter.from_credentials", return_value=MagicMock()))
         mock_dingtalk_from_credentials = stack.enter_context(
             patch("hive.main.DingTalkIMAdapter.from_credentials", return_value=dingtalk_adapter)
         )
@@ -340,9 +328,7 @@ async def test_lifespan_starts_and_stops_dingtalk_stream_when_configured(tmp_pat
         stack.enter_context(patch("hive.main.HiveScheduler", return_value=scheduler))
         stack.enter_context(patch("hive.main.ForagerManager", return_value=MagicMock()))
         stack.enter_context(patch("hive.main._recover_pending_messages", new=AsyncMock()))
-        stack.enter_context(
-            patch("hive.main.queries.list_active_projects", new=AsyncMock(return_value=[]))
-        )
+        stack.enter_context(patch("hive.main.queries.list_active_projects", new=AsyncMock(return_value=[])))
         stack.enter_context(patch("hive.main.build_queen_config", return_value=MagicMock()))
         stack.enter_context(patch("hive.main._start_feishu_ws", return_value=None))
         mock_start_dingtalk_ws = stack.enter_context(
@@ -405,9 +391,7 @@ async def test_lifespan_strict_startup_fails_fast_when_db_init_fails(tmp_path: P
 
     with ExitStack() as stack:
         stack.enter_context(patch("hive.main.get_settings", return_value=settings))
-        stack.enter_context(
-            patch("hive.main.asyncio.to_thread", new=AsyncMock(side_effect=Exception("db down")))
-        )
+        stack.enter_context(patch("hive.main.asyncio.to_thread", new=AsyncMock(side_effect=Exception("db down"))))
         stack.enter_context(patch("hive.main.create_async_engine", return_value=engine))
         with pytest.raises(StartupError, match="database initialization"):
             async with _lifespan(app):
@@ -469,9 +453,7 @@ async def test_lifespan_check_mode_skips_mutating_migrations_when_db_is_current(
         stack.enter_context(patch("hive.main._bootstrap_admin", new=AsyncMock()))
         stack.enter_context(patch("hive.main.CredentialProxy", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.LocalAgentPool", return_value=pool))
-        stack.enter_context(
-            patch("hive.main.FeishuIMAdapter.from_credentials", return_value=MagicMock())
-        )
+        stack.enter_context(patch("hive.main.FeishuIMAdapter.from_credentials", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.DingTalkIMAdapter.from_credentials", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.AuthChecker", return_value=MagicMock()))
         stack.enter_context(patch("hive.main.GatewayBot", return_value=MagicMock()))
@@ -482,9 +464,7 @@ async def test_lifespan_check_mode_skips_mutating_migrations_when_db_is_current(
         stack.enter_context(patch("hive.main.HiveScheduler", return_value=scheduler))
         stack.enter_context(patch("hive.main.ForagerManager", return_value=MagicMock()))
         stack.enter_context(patch("hive.main._recover_pending_messages", new=AsyncMock()))
-        stack.enter_context(
-            patch("hive.main.queries.list_active_projects", new=AsyncMock(return_value=[]))
-        )
+        stack.enter_context(patch("hive.main.queries.list_active_projects", new=AsyncMock(return_value=[])))
         stack.enter_context(patch("hive.main.build_queen_config", return_value=MagicMock()))
         async with _lifespan(app):
             pass

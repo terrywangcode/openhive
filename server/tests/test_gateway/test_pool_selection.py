@@ -1,0 +1,171 @@
+"""Tests for composition-root AgentPool selection in ``hive.main``."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from hive.errors import StartupError
+from hive.main import _build_agent_pool
+
+
+@pytest.mark.asyncio
+async def test_build_agent_pool_defaults_to_local_backend(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("HOSTNAME", raising=False)
+    pool = MagicMock()
+    settings = SimpleNamespace()
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+
+    with patch("hive.main.LocalAgentPool", return_value=pool) as local_pool:
+        built_pool, backend, runtime_backend, controller_id = _build_agent_pool(
+            settings=settings,
+            session_factory=MagicMock(),
+            workspace=workspace,
+            credential_proxy=MagicMock(),
+            rate_limit_backend=MagicMock(),
+        )
+
+    assert built_pool is pool
+    assert backend == "local"
+    assert runtime_backend is None
+    assert controller_id == "gateway"
+    local_pool.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_build_agent_pool_selects_local_subprocess_container_runtime(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("HOSTNAME", "gateway-pod-a")
+    pool = MagicMock()
+    runtime = MagicMock()
+    settings = SimpleNamespace(
+        hive_pool_backend="container",
+        hive_container_runtime_backend="local_subprocess",
+        gateway_internal_secret="relay-secret",
+    )
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+
+    with (
+        patch("hive.main.LocalSubprocessAgentRuntime", return_value=runtime) as runtime_cls,
+        patch("hive.main.ContainerAgentPool", return_value=pool) as pool_cls,
+    ):
+        built_pool, backend, runtime_backend, controller_id = _build_agent_pool(
+            settings=settings,
+            session_factory=MagicMock(),
+            workspace=workspace,
+            credential_proxy=MagicMock(),
+            rate_limit_backend=MagicMock(),
+        )
+
+    assert built_pool is pool
+    assert backend == "container"
+    assert runtime_backend == "local_subprocess"
+    assert controller_id == "gateway-pod-a"
+    runtime_cls.assert_called_once_with(
+        gateway_url="http://127.0.0.1:8080",
+        internal_secret="relay-secret",
+        workspace_root=tmp_path,
+        controller_id="gateway-pod-a",
+    )
+    pool_cls.assert_called_once_with(runtime=runtime, controller_id="gateway-pod-a")
+
+
+@pytest.mark.asyncio
+async def test_build_agent_pool_selects_kubernetes_container_runtime(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("HOSTNAME", "gateway-pod-a")
+    pool = MagicMock()
+    runtime = MagicMock()
+    settings = SimpleNamespace(
+        hive_pool_backend="container",
+        hive_container_runtime_backend="kubernetes",
+        gateway_internal_secret="relay-secret",
+        hive_agent_runtime_image="openhive-agent:test",
+        hive_k8s_agent_namespace="custom-agents",
+    )
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+
+    with (
+        patch("hive.main.KubernetesAgentRuntime.from_cluster_env", return_value=runtime) as runtime_cls,
+        patch("hive.main.ContainerAgentPool", return_value=pool) as pool_cls,
+    ):
+        built_pool, backend, runtime_backend, controller_id = _build_agent_pool(
+            settings=settings,
+            session_factory=MagicMock(),
+            workspace=workspace,
+            credential_proxy=MagicMock(),
+            rate_limit_backend=MagicMock(),
+        )
+
+    assert built_pool is pool
+    assert backend == "container"
+    assert runtime_backend == "kubernetes"
+    assert controller_id == "gateway-pod-a"
+    runtime_cls.assert_called_once_with(
+        gateway_url="http://hive-gateway.openhive.svc.cluster.local:8080",
+        internal_secret="relay-secret",
+        image="openhive-agent:test",
+        namespace="custom-agents",
+        controller_id="gateway-pod-a",
+    )
+    pool_cls.assert_called_once_with(runtime=runtime, controller_id="gateway-pod-a")
+
+
+@pytest.mark.asyncio
+async def test_build_agent_pool_rejects_invalid_pool_backend(tmp_path) -> None:
+    settings = SimpleNamespace(hive_pool_backend="sidecar")
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+
+    with pytest.raises(StartupError, match="Invalid HIVE_POOL_BACKEND"):
+        _build_agent_pool(
+            settings=settings,
+            session_factory=MagicMock(),
+            workspace=workspace,
+            credential_proxy=MagicMock(),
+            rate_limit_backend=MagicMock(),
+        )
+
+
+@pytest.mark.asyncio
+async def test_build_agent_pool_rejects_invalid_container_runtime_backend(tmp_path) -> None:
+    settings = SimpleNamespace(
+        hive_pool_backend="container",
+        hive_container_runtime_backend="docker",
+        gateway_internal_secret="relay-secret",
+    )
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+
+    with pytest.raises(StartupError, match="Invalid HIVE_CONTAINER_RUNTIME_BACKEND"):
+        _build_agent_pool(
+            settings=settings,
+            session_factory=MagicMock(),
+            workspace=workspace,
+            credential_proxy=MagicMock(),
+            rate_limit_backend=MagicMock(),
+        )
+
+
+@pytest.mark.asyncio
+async def test_build_agent_pool_rejects_blank_kubernetes_image(tmp_path) -> None:
+    settings = SimpleNamespace(
+        hive_pool_backend="container",
+        hive_container_runtime_backend="kubernetes",
+        gateway_internal_secret="relay-secret",
+        hive_agent_runtime_image="",
+    )
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+
+    with pytest.raises(StartupError, match="HIVE_AGENT_RUNTIME_IMAGE"):
+        _build_agent_pool(
+            settings=settings,
+            session_factory=MagicMock(),
+            workspace=workspace,
+            credential_proxy=MagicMock(),
+            rate_limit_backend=MagicMock(),
+        )

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -43,7 +44,9 @@ from hive.agent.ai_settings import (
     resolve_scout_ai_settings,
 )
 from hive.agent.config import build_keeper_config, build_queen_config, build_scout_config
-from hive.config import get_settings, load_group_config, load_project_config
+from hive.config import HiveSettings, get_settings, load_group_config, load_project_config
+from hive.container.kubernetes_agent_runtime import KubernetesAgentRuntime
+from hive.container.local_agent_runtime import LocalSubprocessAgentRuntime
 from hive.db import queries
 from hive.db.migration_runner import get_repo_migration_heads, run_pending_migrations
 from hive.db.models import Base, PlatformAuthorizedUser
@@ -66,6 +69,7 @@ from hive.gateway.rate_limiter import (
 )
 from hive.gateway.scheduler import HiveScheduler
 from hive.gateway.telegram import TelegramIMAdapter
+from hive.pool.container import ContainerAgentPool
 from hive.pool.local import LocalAgentPool
 
 logger = structlog.get_logger("hive.main")
@@ -126,6 +130,134 @@ def _configure_logging() -> None:
     )
 
 
+def _settings_value(settings: HiveSettings | object, name: str, default):
+    data = getattr(settings, "__dict__", None)
+    if isinstance(data, dict) and name in data:
+        return data[name]
+    return default
+
+
+def _normalized_mode(raw_value: object, *, label: str, allowed: set[str], default: str) -> str:
+    value = str(raw_value or default).strip().lower() or default
+    if value not in allowed:
+        choices = ", ".join(sorted(allowed))
+        raise StartupError(f"Invalid {label}: {value!r}. Expected one of: {choices}.")
+    return value
+
+
+def _resolve_pool_controller_id(settings: HiveSettings | object) -> str:
+    configured = str(_settings_value(settings, "hive_pool_controller_id", "") or "").strip()
+    if configured:
+        return configured
+    return os.getenv("HOSTNAME", "gateway").strip() or "gateway"
+
+
+def _resolve_agent_runtime_gateway_url(
+    settings: HiveSettings | object,
+    *,
+    runtime_backend: str,
+) -> str:
+    configured = str(_settings_value(settings, "hive_agent_runtime_gateway_url", "") or "").strip()
+    if configured:
+        return configured.rstrip("/")
+    if runtime_backend == "kubernetes":
+        return "http://hive-gateway.openhive.svc.cluster.local:8080"
+    return "http://127.0.0.1:8080"
+
+
+def _build_container_pool(
+    *,
+    settings: HiveSettings | object,
+    session_factory,
+    workspace: Path,
+    controller_id: str,
+):
+    runtime_backend = _normalized_mode(
+        _settings_value(settings, "hive_container_runtime_backend", "local_subprocess"),
+        label="HIVE_CONTAINER_RUNTIME_BACKEND",
+        allowed={"local_subprocess", "kubernetes"},
+        default="local_subprocess",
+    )
+    gateway_url = _resolve_agent_runtime_gateway_url(settings, runtime_backend=runtime_backend)
+    internal_secret = str(getattr(settings, "gateway_internal_secret", "") or "").strip()
+    if not gateway_url:
+        raise StartupError("Container pool mode requires HIVE_AGENT_RUNTIME_GATEWAY_URL or a supported default.")
+    if not internal_secret:
+        raise StartupError("Container pool mode requires HIVE_INTERNAL_SECRET to be configured.")
+
+    runtime_workspace_root = workspace.parent if workspace.name == "projects" else workspace
+
+    if runtime_backend == "local_subprocess":
+        runtime = LocalSubprocessAgentRuntime(
+            gateway_url=gateway_url,
+            internal_secret=internal_secret,
+            workspace_root=runtime_workspace_root,
+            controller_id=controller_id,
+        )
+    else:
+        image = str(_settings_value(settings, "hive_agent_runtime_image", "") or "").strip()
+        if not image:
+            raise StartupError("Kubernetes container runtime mode requires HIVE_AGENT_RUNTIME_IMAGE.")
+        namespace = str(_settings_value(settings, "hive_k8s_agent_namespace", "hive-agents") or "").strip()
+        try:
+            runtime = KubernetesAgentRuntime.from_cluster_env(
+                gateway_url=gateway_url,
+                internal_secret=internal_secret,
+                image=image,
+                namespace=namespace or "hive-agents",
+                controller_id=controller_id,
+            )
+        except Exception as exc:
+            raise StartupError(
+                "Kubernetes container runtime mode could not initialize. "
+                "Set HIVE_K8S_API_URL or run the gateway in-cluster with a service account."
+            ) from exc
+
+    pool = ContainerAgentPool(runtime=runtime, controller_id=controller_id)
+    return pool, runtime_backend
+
+
+def _build_agent_pool(
+    *,
+    settings: HiveSettings | object,
+    session_factory,
+    workspace: Path,
+    credential_proxy: CredentialProxy,
+    rate_limit_backend: InMemoryRateLimitBackend,
+):
+    controller_id = _resolve_pool_controller_id(settings)
+    pool_backend = _normalized_mode(
+        _settings_value(settings, "hive_pool_backend", "local"),
+        label="HIVE_POOL_BACKEND",
+        allowed={"local", "container"},
+        default="local",
+    )
+
+    if pool_backend == "local":
+        pool = LocalAgentPool(
+            credential_proxy=credential_proxy,
+            session_factory=session_factory,
+            rate_limit_backend=rate_limit_backend,
+            workspace=workspace,
+        )
+        logger.info("main.pool_selected", backend=pool_backend, controller_id=controller_id)
+        return pool, pool_backend, None, controller_id
+
+    pool, runtime_backend = _build_container_pool(
+        settings=settings,
+        session_factory=session_factory,
+        workspace=workspace,
+        controller_id=controller_id,
+    )
+    logger.info(
+        "main.pool_selected",
+        backend=pool_backend,
+        runtime_backend=runtime_backend,
+        controller_id=controller_id,
+    )
+    return pool, pool_backend, runtime_backend, controller_id
+
+
 def _validate_full_runtime_startup(settings) -> None:
     """Reject placeholder secrets when strict startup is enabled."""
     missing_or_default: list[str] = []
@@ -142,10 +274,7 @@ def _validate_full_runtime_startup(settings) -> None:
 
     if missing_or_default:
         joined = ", ".join(missing_or_default)
-        raise StartupError(
-            "Full gateway runtime startup requires explicit non-default settings for "
-            f"{joined}."
-        )
+        raise StartupError(f"Full gateway runtime startup requires explicit non-default settings for {joined}.")
 
 
 async def _read_current_migration_heads(engine) -> set[str]:
@@ -304,18 +433,12 @@ async def _lifespan(app: FastAPI):
     """FastAPI lifespan: runs startup logic, yields, then runs shutdown logic."""
     _configure_logging()
     settings = get_settings()
-    strict_startup = (
-        settings.hive_strict_startup if isinstance(settings.hive_strict_startup, bool) else False
-    )
+    strict_startup = settings.hive_strict_startup if isinstance(settings.hive_strict_startup, bool) else False
     migration_mode = (
-        settings.hive_startup_migration_mode
-        if settings.hive_startup_migration_mode in {"apply", "check"}
-        else "apply"
+        settings.hive_startup_migration_mode if settings.hive_startup_migration_mode in {"apply", "check"} else "apply"
     )
     metadata_create_on_startup = (
-        settings.hive_metadata_create_on_startup
-        if isinstance(settings.hive_metadata_create_on_startup, bool)
-        else True
+        settings.hive_metadata_create_on_startup if isinstance(settings.hive_metadata_create_on_startup, bool) else True
     )
     if strict_startup:
         _validate_full_runtime_startup(settings)
@@ -372,11 +495,12 @@ async def _lifespan(app: FastAPI):
     # Wire dependencies
     credential_proxy = CredentialProxy()
     rate_limit_backend = InMemoryRateLimitBackend()
-    pool = LocalAgentPool(
-        credential_proxy=credential_proxy,
+    pool, pool_backend, container_runtime_backend, pool_controller_id = _build_agent_pool(
+        settings=settings,
         session_factory=session_factory,
-        rate_limit_backend=rate_limit_backend,
         workspace=workspace,
+        credential_proxy=credential_proxy,
+        rate_limit_backend=rate_limit_backend,
     )
     feishu_client = FeishuIMAdapter.from_credentials(
         app_id=settings.feishu_app_id,
@@ -427,6 +551,9 @@ async def _lifespan(app: FastAPI):
 
     # Expose pool, engine, and session_secret on app.state
     app.state.pool = pool
+    app.state.pool_backend = pool_backend
+    app.state.container_runtime_backend = container_runtime_backend
+    app.state.pool_controller_id = pool_controller_id
     app.state.engine = engine
     app.state.credential_proxy = credential_proxy
     app.state.session_secret = settings.dashboard_session_secret

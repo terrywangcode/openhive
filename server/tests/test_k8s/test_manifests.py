@@ -58,9 +58,7 @@ class TestManifestParsing:
 
     def test_kustomization_references_all_files(self):
         """kustomization.yaml should reference every non-kustomization YAML."""
-        kustomization = yaml.safe_load(
-            (K8S_BASE_DIR / "kustomization.yaml").read_text(encoding="utf-8")
-        )
+        kustomization = yaml.safe_load((K8S_BASE_DIR / "kustomization.yaml").read_text(encoding="utf-8"))
         resources = set(kustomization.get("resources", []))
         yaml_files = {p.name for p in K8S_BASE_DIR.glob("*.yaml") if p.name != "kustomization.yaml"}
         assert resources == yaml_files, f"Missing in kustomization: {yaml_files - resources}"
@@ -160,16 +158,14 @@ class TestServices:
 
     def test_agent_service_port_8090(self):
         services = _manifests_by_kind("Service")
-        agent = [doc for _, doc in services
-                 if doc["metadata"].get("name", "").startswith("hive-agent")]
+        agent = [doc for _, doc in services if doc["metadata"].get("name", "").startswith("hive-agent")]
         assert len(agent) >= 1
         ports = agent[0]["spec"]["ports"]
         assert any(p["port"] == 8090 for p in ports)
 
     def test_sandbox_service_port_8091(self):
         services = _manifests_by_kind("Service")
-        sandbox = [doc for _, doc in services
-                   if doc["metadata"].get("name", "").startswith("hive-sandbox")]
+        sandbox = [doc for _, doc in services if doc["metadata"].get("name", "").startswith("hive-sandbox")]
         assert len(sandbox) >= 1
         ports = sandbox[0]["spec"]["ports"]
         assert any(p["port"] == 8091 for p in ports)
@@ -220,12 +216,7 @@ class TestNetworkPolicies:
         agent_pol = [doc for _, doc in policies if doc["metadata"]["namespace"] == "hive-agents"]
         assert len(agent_pol) >= 1
         egress = agent_pol[0]["spec"].get("egress", [])
-        ipblocks = [
-            peer["ipBlock"]
-            for rule in egress
-            for peer in rule.get("to", [])
-            if "ipBlock" in peer
-        ]
+        ipblocks = [peer["ipBlock"] for rule in egress for peer in rule.get("to", []) if "ipBlock" in peer]
         assert ipblocks == []
 
 
@@ -242,15 +233,18 @@ class TestFullGatewayRuntimeOverlay:
 
     def test_gateway_overlay_switches_to_full_runtime_and_strict_startup(self):
         patch = yaml.safe_load(
-            (K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR / "gateway-deployment-patch.yaml").read_text(
-                encoding="utf-8"
-            )
+            (K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR / "gateway-deployment-patch.yaml").read_text(encoding="utf-8")
         )
         container = patch["spec"]["template"]["spec"]["containers"][0]
         assert container["command"][3] == "hive.main:app"
         env = {item["name"]: item for item in container["env"]}
         assert env["HIVE_STRICT_STARTUP"]["value"] == "true"
         assert env["HIVE_WORKSPACE"]["value"] == "/data/hive"
+        assert env["HIVE_POOL_BACKEND"]["value"] == "container"
+        assert env["HIVE_CONTAINER_RUNTIME_BACKEND"]["value"] == "kubernetes"
+        assert env["HIVE_AGENT_RUNTIME_GATEWAY_URL"]["value"] == "http://hive-gateway.openhive.svc.cluster.local:8080"
+        assert env["HIVE_AGENT_RUNTIME_IMAGE"]["value"] == "openhive-agent:dev"
+        assert env["HIVE_K8S_AGENT_NAMESPACE"]["value"] == "hive-agents"
         assert env["HIVE_STARTUP_MIGRATION_MODE"]["value"] == "check"
         assert env["HIVE_METADATA_CREATE_ON_STARTUP"]["value"] == "false"
         assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "openhive-platform-secrets"
@@ -264,9 +258,7 @@ class TestFullGatewayRuntimeOverlay:
 
     def test_gateway_overlay_networkpolicy_allows_dashboard_ingress_and_db_egress(self):
         patch = yaml.safe_load(
-            (K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR / "gateway-networkpolicy-patch.yaml").read_text(
-                encoding="utf-8"
-            )
+            (K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR / "gateway-networkpolicy-patch.yaml").read_text(encoding="utf-8")
         )
         ingress_selectors = patch["spec"]["ingress"][0]["from"]
         assert any(
@@ -275,10 +267,8 @@ class TestFullGatewayRuntimeOverlay:
             for selector in ingress_selectors
         )
         egress_rules = patch["spec"]["egress"]
-        assert any(
-            any(port.get("port") == 5432 for port in rule.get("ports", []))
-            for rule in egress_rules
-        )
+        assert any(any(port.get("port") == 5432 for port in rule.get("ports", [])) for rule in egress_rules)
+        assert any(any(port.get("port") == 443 for port in rule.get("ports", [])) for rule in egress_rules)
 
 
 class TestExternalPostgresMigrationJob:
@@ -286,17 +276,13 @@ class TestExternalPostgresMigrationJob:
 
     def test_job_kustomization_points_to_single_job_resource(self):
         kustomization = yaml.safe_load(
-            (K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR / "kustomization.yaml").read_text(
-                encoding="utf-8"
-            )
+            (K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR / "kustomization.yaml").read_text(encoding="utf-8")
         )
         assert kustomization["resources"] == ["namespace-openhive.yaml", "migration-job.yaml"]
 
     def test_job_runs_alembic_upgrade_head_with_database_secret(self):
         manifest = yaml.safe_load(
-            (K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR / "migration-job.yaml").read_text(
-                encoding="utf-8"
-            )
+            (K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR / "migration-job.yaml").read_text(encoding="utf-8")
         )
         container = manifest["spec"]["template"]["spec"]["containers"][0]
         assert container["command"] == ["alembic", "upgrade", "head"]
@@ -311,9 +297,7 @@ class TestFullPlatformRuntimeOverlay:
 
     def test_overlay_declares_full_gateway_runtime_and_dashboard_resources(self):
         kustomization = yaml.safe_load(
-            (K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR / "kustomization.yaml").read_text(
-                encoding="utf-8"
-            )
+            (K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR / "kustomization.yaml").read_text(encoding="utf-8")
         )
         assert kustomization["resources"] == [
             "../full-gateway-runtime",
@@ -324,33 +308,25 @@ class TestFullPlatformRuntimeOverlay:
 
     def test_dashboard_deployment_points_at_in_cluster_gateway_and_local_healthz(self):
         deployment = yaml.safe_load(
-            (K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR / "dashboard-deployment.yaml").read_text(
-                encoding="utf-8"
-            )
+            (K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR / "dashboard-deployment.yaml").read_text(encoding="utf-8")
         )
         assert deployment["metadata"]["namespace"] == "openhive"
         container = deployment["spec"]["template"]["spec"]["containers"][0]
         assert container["image"] == "openhive-dashboard:dev"
         assert container["ports"][0]["containerPort"] == 3000
         env = {item["name"]: item for item in container["env"]}
-        assert env["HIVE_GATEWAY_INTERNAL_URL"]["value"] == (
-            "http://hive-gateway.openhive.svc.cluster.local:8080"
-        )
+        assert env["HIVE_GATEWAY_INTERNAL_URL"]["value"] == ("http://hive-gateway.openhive.svc.cluster.local:8080")
         assert container["readinessProbe"]["httpGet"]["path"] == "/dashboard-healthz"
         assert container["livenessProbe"]["httpGet"]["path"] == "/dashboard-healthz"
 
     def test_dashboard_service_and_ingress_route_same_origin_platform_traffic(self):
         service = yaml.safe_load(
-            (K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR / "dashboard-service.yaml").read_text(
-                encoding="utf-8"
-            )
+            (K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR / "dashboard-service.yaml").read_text(encoding="utf-8")
         )
         assert service["spec"]["ports"][0]["port"] == 3000
 
         ingress = yaml.safe_load(
-            (K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR / "platform-ingress.yaml").read_text(
-                encoding="utf-8"
-            )
+            (K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR / "platform-ingress.yaml").read_text(encoding="utf-8")
         )
         assert ingress["spec"]["ingressClassName"] == "nginx"
         assert ingress["spec"]["tls"][0]["hosts"] == ["openhive.example.com"]

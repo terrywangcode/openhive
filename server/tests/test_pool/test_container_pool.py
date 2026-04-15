@@ -215,6 +215,31 @@ async def test_reconcile_orphaned_agents_skips_rows_owned_by_current_controller(
 
 
 @pytest.mark.asyncio
+async def test_container_pool_stop_releases_active_agents_and_closes_runtime() -> None:
+    runtime = AsyncMock()
+    runtime.ensure_agent.return_value = AgentContainerRecord(
+        agent_id="keeper:test",
+        container_id="ctr-1",
+        base_url="http://agent.test",
+        status="running",
+    )
+    runtime.close = AsyncMock()
+    client = AsyncMock()
+    client.healthz.return_value = {"status": "ok"}
+    pool = ContainerAgentPool(
+        runtime=runtime,
+        client_factory=lambda base_url: client,
+    )
+
+    await pool.get_or_create(_config())
+    await pool.stop()
+
+    client.flush_memory.assert_awaited_once()
+    runtime.stop_agent.assert_awaited_once_with(agent_id="keeper:test", container_id="ctr-1")
+    runtime.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_container_pool_child_agent_lifecycle() -> None:
     runtime = AsyncMock()
     runtime.ensure_agent.side_effect = [

@@ -28,6 +28,7 @@ def _runtime_status_requires_opt_in_cleanup(status: str) -> bool:
     """Return whether a runtime may still be actively serving work."""
     return status.lower() in {"running", "pending", "unknown", "terminating"}
 
+
 AgentContainerRecord = _runtime_contracts.AgentContainerRecord
 AgentContainerRuntime = _runtime_contracts.AgentContainerRuntime
 ContainerReconcileResult = _runtime_contracts.ContainerReconcileResult
@@ -180,9 +181,7 @@ class ContainerAgentPool(AgentPool):
         controller_id: str = "gateway",
     ) -> None:
         self._runtime = runtime
-        self._client_factory = client_factory or (
-            lambda base_url: AgentRuntimeClient(base_url=base_url)
-        )
+        self._client_factory = client_factory or (lambda base_url: AgentRuntimeClient(base_url=base_url))
         self._controller_id = controller_id
         self._lock = asyncio.Lock()
         self.active: dict[str, RemoteAgentHandle] = {}
@@ -237,6 +236,24 @@ class ContainerAgentPool(AgentPool):
                 agent_id=agent_id,
                 container_id=handle.container_id,
             )
+
+    async def start_idle_cleanup(self) -> None:
+        """Match the LocalAgentPool lifecycle hook without background eviction."""
+        return None
+
+    async def stop(self) -> None:
+        """Release active child tasks and agent runtimes during application shutdown."""
+        child_ids = list(self._child_tasks)
+        for child_id in child_ids:
+            await self.close_child(child_id)
+
+        agent_ids = list(self.active)
+        for agent_id in agent_ids:
+            await self.release(agent_id)
+
+        runtime_close = getattr(self._runtime, "close", None)
+        if callable(runtime_close):
+            await runtime_close()
 
     async def list_agents(self) -> list[dict]:
         runtime_rows = await self._runtime.list_agents()
@@ -304,9 +321,7 @@ class ContainerAgentPool(AgentPool):
             record.pending_messages = 1
             record.status = "queued"
             record.last_input = initial_input
-            await record.queue.put(
-                _ChildInput(input_msg=initial_input, sender=sender, session_id=session_id)
-            )
+            await record.queue.put(_ChildInput(input_msg=initial_input, sender=sender, session_id=session_id))
         async with self._lock:
             self._child_tasks[task_id] = record
         record.worker_task = asyncio.create_task(self._child_task_loop(task_id, child))

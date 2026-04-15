@@ -47,6 +47,10 @@ contracts defined in `packages/shared/`.
   completed secret-isolation boundary.
 - Agent lifecycle orchestration goes through the `AgentPool` abstraction. Treat
   concrete pool implementations as composition-root details.
+- Runtime pool selection happens only in `server/hive/main.py`. `HIVE_POOL_BACKEND=local`
+  keeps the in-process `LocalAgentPool`, while `HIVE_POOL_BACKEND=container`
+  selects `ContainerAgentPool` and then chooses a concrete isolated-runtime
+  backend through `HIVE_CONTAINER_RUNTIME_BACKEND`.
 - Shared contracts under `packages/shared/` must not depend on backend or
   frontend application code.
 

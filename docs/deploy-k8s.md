@@ -83,6 +83,13 @@ deployment to:
 
 - start `hive.main:app`
 - mount a writable workspace at `/data/hive`
+- select `HIVE_POOL_BACKEND=container` with
+  `HIVE_CONTAINER_RUNTIME_BACKEND=kubernetes` so Gateway creates isolated agent
+  runtimes through the Kubernetes backend instead of the in-process local pool
+- point those isolated runtimes back at Gateway through
+  `HIVE_AGENT_RUNTIME_GATEWAY_URL=http://hive-gateway.openhive.svc.cluster.local:8080`
+- declare `HIVE_AGENT_RUNTIME_IMAGE=openhive-agent:dev` and
+  `HIVE_K8S_AGENT_NAMESPACE=hive-agents` for the first supported lifecycle path
 - enable `HIVE_STRICT_STARTUP=true` so missing secrets or DB startup failures
   crash the pod instead of serving a degraded control plane
 - switch startup into `HIVE_STARTUP_MIGRATION_MODE=check`, which requires the
@@ -94,6 +101,7 @@ deployment to:
 - widen Gateway ingress to the `openhive` namespace so an in-cluster dashboard
   can reach the API
 - allow Gateway egress to TCP `5432` for the first external PostgreSQL target
+- allow Gateway egress to TCP `443` so container-pool mode can reach the Kubernetes API and the normal HTTPS upstreams used by the full control plane
 
 Create the required secret before applying the overlay:
 
@@ -110,6 +118,11 @@ Minimum env/secret surface for the full runtime overlay:
 - `DASHBOARD_SESSION_SECRET`
 - `HIVE_INTERNAL_SECRET`
 - `HIVE_WORKSPACE=/data/hive`
+- `HIVE_POOL_BACKEND=container`
+- `HIVE_CONTAINER_RUNTIME_BACKEND=kubernetes`
+- `HIVE_AGENT_RUNTIME_GATEWAY_URL=http://hive-gateway.openhive.svc.cluster.local:8080`
+- `HIVE_AGENT_RUNTIME_IMAGE=openhive-agent:dev`
+- `HIVE_K8S_AGENT_NAMESPACE=hive-agents`
 - `HIVE_STRICT_STARTUP=true`
 - `HIVE_STARTUP_MIGRATION_MODE=check`
 - `HIVE_METADATA_CREATE_ON_STARTUP=false`
@@ -211,9 +224,10 @@ Failure behavior is intentionally explicit:
 
 ## Kubernetes Agent Runtime Backend
 
-When the application selects `ContainerAgentPool`, the Kubernetes runtime
-backend manages one Pod and one Service per OpenHive agent identity. The first
-supported resource model is intentionally small and direct:
+With the full Gateway runtime overlay, the application now selects
+`ContainerAgentPool` automatically and the Kubernetes runtime backend manages
+one Pod and one Service per OpenHive agent identity. The first supported
+resource model is intentionally small and direct:
 
 - deterministic runtime name derived from `agent_id` and safe for Kubernetes DNS
 - Pod annotations for `openhive.io/agent-id` and `openhive.io/controller-id`

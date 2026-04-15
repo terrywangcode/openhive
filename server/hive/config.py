@@ -46,6 +46,15 @@ class HiveSettings(BaseSettings):
     hive_workspace: Path = Field(default=Path("/data/hive"), alias="HIVE_WORKSPACE")
     hive_max_active_agents: int = Field(default=20, alias="HIVE_MAX_ACTIVE_AGENTS")
     hive_agent_idle_timeout: int = Field(default=900, alias="HIVE_AGENT_IDLE_TIMEOUT")
+    hive_pool_backend: Literal["local", "container"] = Field(default="local", alias="HIVE_POOL_BACKEND")
+    hive_container_runtime_backend: Literal["local_subprocess", "kubernetes"] = Field(
+        default="local_subprocess",
+        alias="HIVE_CONTAINER_RUNTIME_BACKEND",
+    )
+    hive_pool_controller_id: str = Field(default="", alias="HIVE_POOL_CONTROLLER_ID")
+    hive_agent_runtime_gateway_url: str = Field(default="", alias="HIVE_AGENT_RUNTIME_GATEWAY_URL")
+    hive_agent_runtime_image: str = Field(default="openhive-agent:dev", alias="HIVE_AGENT_RUNTIME_IMAGE")
+    hive_k8s_agent_namespace: str = Field(default="hive-agents", alias="HIVE_K8S_AGENT_NAMESPACE")
     hive_community_marketplace_url: str | None = Field(
         default=None,
         alias="HIVE_COMMUNITY_MARKETPLACE_URL",
