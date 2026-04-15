@@ -21,6 +21,10 @@ class ConfigError(HiveError):
     """Configuration or environment variable error."""
 
 
+class StartupError(HiveError):
+    """Platform startup precondition failed."""
+
+
 class ProviderError(HiveError):
     """LLM provider error (API call failure, rate limit, etc.)."""
 

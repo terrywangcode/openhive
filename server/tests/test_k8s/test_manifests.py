@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import yaml
 
-from .conftest import K8S_BASE_DIR
+from .conftest import K8S_BASE_DIR, K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -222,3 +222,53 @@ class TestNetworkPolicies:
             if "ipBlock" in peer
         ]
         assert ipblocks == []
+
+
+class TestFullGatewayRuntimeOverlay:
+    """Overlay invariants for the full Gateway runtime path."""
+
+    def test_overlay_declares_base_and_expected_patches(self):
+        kustomization = yaml.safe_load(
+            (K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR / "kustomization.yaml").read_text(encoding="utf-8")
+        )
+        assert kustomization["resources"] == ["../../base"]
+        patch_paths = [entry["path"] for entry in kustomization["patches"]]
+        assert patch_paths == ["gateway-deployment-patch.yaml", "gateway-networkpolicy-patch.yaml"]
+
+    def test_gateway_overlay_switches_to_full_runtime_and_strict_startup(self):
+        patch = yaml.safe_load(
+            (K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR / "gateway-deployment-patch.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        container = patch["spec"]["template"]["spec"]["containers"][0]
+        assert container["command"][3] == "hive.main:app"
+        env = {item["name"]: item for item in container["env"]}
+        assert env["HIVE_STRICT_STARTUP"]["value"] == "true"
+        assert env["HIVE_WORKSPACE"]["value"] == "/data/hive"
+        assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "openhive-platform-secrets"
+        assert env["DASHBOARD_SESSION_SECRET"]["valueFrom"]["secretKeyRef"]["key"] == "dashboard-session-secret"
+        assert env["HIVE_INTERNAL_SECRET"]["valueFrom"]["secretKeyRef"]["key"] == "gateway-internal-secret"
+        assert container["startupProbe"]["httpGet"]["path"] == "/healthz"
+        assert container["volumeMounts"][0]["mountPath"] == "/data/hive"
+        volume = patch["spec"]["template"]["spec"]["volumes"][0]
+        assert volume["name"] == "gateway-workspace"
+        assert volume["emptyDir"] == {}
+
+    def test_gateway_overlay_networkpolicy_allows_dashboard_ingress_and_db_egress(self):
+        patch = yaml.safe_load(
+            (K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR / "gateway-networkpolicy-patch.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        ingress_selectors = patch["spec"]["ingress"][0]["from"]
+        assert any(
+            selector.get("namespaceSelector", {}).get("matchLabels", {}).get("kubernetes.io/metadata.name")
+            == "openhive"
+            for selector in ingress_selectors
+        )
+        egress_rules = patch["spec"]["egress"]
+        assert any(
+            any(port.get("port") == 5432 for port in rule.get("ports", []))
+            for rule in egress_rules
+        )

@@ -73,6 +73,13 @@ All OpenHive runtime containers share these rules:
   probeable before the full runtime stack is configured.
 - A full production gateway must only be considered healthy after FastAPI
   startup wiring completes, including DB setup, scheduler startup, and route mounting.
+- The Kubernetes full-runtime overlay at
+  `deploy/k8s/overlays/full-gateway-runtime` enables
+  `HIVE_STRICT_STARTUP=true`, which makes startup fail fast when required
+  secrets are still on placeholder defaults or when DB initialization and
+  migrations cannot complete.
+- The same overlay adds a `startupProbe` so Kubernetes waits for the real
+  control-plane startup path before liveness checks restart the pod.
 
 **Health contract**
 
@@ -86,6 +93,10 @@ All OpenHive runtime containers share these rules:
 - No persistent workspace volume is required for the baseline gateway container.
 - The full runtime may read project workspace and config paths, but gateway-owned
   state must remain reconstructable from DB plus configured workspace mounts.
+- The current full-runtime overlay mounts `/data/hive` as a writable
+  `emptyDir`. That is enough for control-plane bring-up and route reachability,
+  but operators should treat it as non-durable until a persistent storage story
+  is wired in.
 
 **Isolation contract**
 
@@ -102,6 +113,13 @@ All OpenHive runtime containers share these rules:
 
 - Full runtime requires the normal server settings used by `hive.main`,
   especially database connectivity, dashboard session secret, and platform credentials.
+- The current full-runtime overlay treats these as the minimum required env
+  surface:
+  - `DATABASE_URL`
+  - `DASHBOARD_SESSION_SECRET`
+  - `HIVE_INTERNAL_SECRET`
+  - `HIVE_WORKSPACE`
+  - `HIVE_STRICT_STARTUP=true`
 - Baseline health-only deployment does not require the full control-plane env surface.
 
 ### 2. Agent Container

@@ -52,6 +52,58 @@ make k8s-validate
 ./scripts/k8s/verify-bootstrap.sh
 ```
 
+## Full Gateway Runtime Overlay
+
+The base deployment intentionally keeps Gateway on the health-only
+`hive.container.gateway_entrypoint:app` entrypoint so low-level image and probe
+checks stay lightweight.
+
+To run the real OpenHive control plane in-cluster, use:
+
+```bash
+kubectl kustomize deploy/k8s/overlays/full-gateway-runtime
+kubectl apply -k deploy/k8s/overlays/full-gateway-runtime
+```
+
+This overlay keeps the same Service and image, but patches the Gateway
+deployment to:
+
+- start `hive.main:app`
+- mount a writable workspace at `/data/hive`
+- enable `HIVE_STRICT_STARTUP=true` so missing secrets or DB startup failures
+  crash the pod instead of serving a degraded control plane
+- add a `startupProbe` on `/healthz` so migrations and startup wiring can
+  complete before liveness checks take over
+- widen Gateway ingress to the `openhive` namespace so an in-cluster dashboard
+  can reach the API
+- allow Gateway egress to TCP `5432` for the first external PostgreSQL target
+
+Create the required secret before applying the overlay:
+
+```bash
+kubectl create secret generic openhive-platform-secrets -n openhive \
+  --from-literal=database-url='postgresql+asyncpg://hive:password@postgres.example:5432/hive' \
+  --from-literal=dashboard-session-secret='replace-with-random-secret' \
+  --from-literal=gateway-internal-secret='replace-with-internal-relay-secret'
+```
+
+Minimum env/secret surface for the full runtime overlay:
+
+- `DATABASE_URL`
+- `DASHBOARD_SESSION_SECRET`
+- `HIVE_INTERNAL_SECRET`
+- `HIVE_WORKSPACE=/data/hive`
+- `HIVE_STRICT_STARTUP=true`
+
+Operator notes:
+
+- the overlay assumes PostgreSQL is reachable on TCP `5432`; patch the
+  NetworkPolicy if your managed DB uses a different port or a narrower egress CIDR
+- the workspace mount is currently `emptyDir`, which is enough for startup and
+  API reachability checks but not yet a durable multi-pod storage story
+- this overlay is the control-plane runtime step; dashboard deployment and the
+  fuller DB install/migration story land in later Kubernetes productization issues
+
 ## Config Bootstrap Flow
 
 The agent deployment mounts `agent-config-pvc` at `/data/config` and runs the

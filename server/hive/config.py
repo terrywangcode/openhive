@@ -72,6 +72,7 @@ class HiveSettings(BaseSettings):
         default="dev-task-internal-secret",
         alias="HIVE_INTERNAL_SECRET",
     )
+    hive_strict_startup: bool = Field(default=False, alias="HIVE_STRICT_STARTUP")
 
     # Rate limiting
     rate_limit_api_per_user: int = Field(default=60, alias="RATE_LIMIT_API_PER_USER")

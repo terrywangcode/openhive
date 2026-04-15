@@ -13,7 +13,12 @@ import subprocess
 import pytest
 import yaml
 
-from .conftest import K8S_BASE_DIR, K8S_OVERLAY_WHITELIST_DIR, skip_if_no_kustomize
+from .conftest import (
+    K8S_BASE_DIR,
+    K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR,
+    K8S_OVERLAY_WHITELIST_DIR,
+    skip_if_no_kustomize,
+)
 
 
 def _kustomize_build(path: str) -> str:
@@ -66,3 +71,17 @@ class TestKustomizeBuild:
         docs = list(yaml.safe_load_all(output))
         non_null = [d for d in docs if d is not None]
         assert len(non_null) >= 1
+
+    def test_overlay_full_gateway_runtime_builds(self):
+        """Full gateway runtime overlay builds on top of base."""
+        if not K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR.exists():
+            pytest.skip("Full gateway runtime overlay not found")
+        output = _kustomize_build(K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR)
+        docs = [d for d in yaml.safe_load_all(output) if d is not None]
+        gateway = next(
+            doc
+            for doc in docs
+            if doc.get("kind") == "Deployment" and doc["metadata"]["name"] == "hive-gateway"
+        )
+        command = gateway["spec"]["template"]["spec"]["containers"][0]["command"]
+        assert "hive.main:app" in command

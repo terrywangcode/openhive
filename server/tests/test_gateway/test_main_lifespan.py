@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from hive.errors import StartupError
+
 warnings.filterwarnings(
     "ignore",
     message=r".*websockets\.InvalidStatusCode is deprecated.*",
@@ -353,3 +355,62 @@ async def test_lifespan_starts_and_stops_dingtalk_stream_when_configured(tmp_pat
     mock_dingtalk_from_credentials.assert_called_once()
     mock_start_dingtalk_ws.assert_called_once()
     mock_stop_dingtalk_ws_client.assert_called_once_with(dingtalk_ws_client)
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_lifespan_strict_startup_rejects_default_runtime_secrets(tmp_path: Path) -> None:
+    settings = MagicMock()
+    settings.database_url = "postgresql+asyncpg://hive:hive@localhost:5432/hive"
+    settings.dashboard_session_secret = "change-me-in-production"
+    settings.gateway_internal_secret = "dev-task-internal-secret"
+    settings.hive_strict_startup = True
+    settings.hive_workspace = tmp_path
+
+    app = MagicMock()
+    app.state = MagicMock()
+
+    with patch("hive.main.get_settings", return_value=settings):
+        with pytest.raises(StartupError, match="DASHBOARD_SESSION_SECRET, HIVE_INTERNAL_SECRET"):
+            async with _lifespan(app):
+                pass
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_lifespan_strict_startup_fails_fast_when_db_init_fails(tmp_path: Path) -> None:
+    settings = MagicMock()
+    settings.database_url = "postgresql+asyncpg://hive:hive@localhost:5432/hive"
+    settings.hive_admin_username = "admin"
+    settings.hive_admin_password = "admin"
+    settings.hive_admin_feishu_user_id = ""
+    settings.hive_workspace = tmp_path
+    settings.feishu_app_id = "cli_xxx"
+    settings.feishu_app_secret = "secret"
+    settings.dingtalk_client_id = ""
+    settings.dingtalk_client_secret = ""
+    settings.dingtalk_webhook_cache_ttl_seconds = 900
+    settings.dingtalk_require_mention = False
+    settings.rate_limit_bot_per_user = 5
+    settings.rate_limit_bot_per_group = 20
+    settings.rate_limit_api_per_user = 60
+    settings.dashboard_session_secret = "runtime-secret"
+    settings.gateway_internal_secret = "internal-secret"
+    settings.hive_strict_startup = True
+
+    engine = MagicMock()
+    engine.dispose = AsyncMock()
+    app = MagicMock()
+    app.state = MagicMock()
+
+    with ExitStack() as stack:
+        stack.enter_context(patch("hive.main.get_settings", return_value=settings))
+        stack.enter_context(
+            patch("hive.main.asyncio.to_thread", new=AsyncMock(side_effect=Exception("db down")))
+        )
+        stack.enter_context(patch("hive.main.create_async_engine", return_value=engine))
+        with pytest.raises(StartupError, match="database initialization"):
+            async with _lifespan(app):
+                pass
+
+    engine.dispose.assert_awaited_once()

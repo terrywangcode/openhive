@@ -47,7 +47,7 @@ from hive.config import get_settings, load_group_config, load_project_config
 from hive.db import queries
 from hive.db.migration_runner import run_pending_migrations
 from hive.db.models import Base, PlatformAuthorizedUser
-from hive.errors import NotFoundError
+from hive.errors import NotFoundError, StartupError
 from hive.extensions.hub import build_local_extension_marketplace_service
 from hive.forager.manager import ForagerManager
 from hive.gateway.auth import AuthChecker
@@ -72,6 +72,10 @@ logger = structlog.get_logger("hive.main")
 
 # Strong references to recovery tasks so they're not GC'd before completion.
 _BACKGROUND_TASKS: set[asyncio.Task] = set()
+_FULL_RUNTIME_DEFAULT_SECRETS = {
+    "DASHBOARD_SESSION_SECRET": "change-me-in-production",
+    "HIVE_INTERNAL_SECRET": "dev-task-internal-secret",
+}
 
 
 class TraceMiddleware:
@@ -120,6 +124,28 @@ def _configure_logging() -> None:
         context_class=dict,
         logger_factory=structlog.PrintLoggerFactory(),
     )
+
+
+def _validate_full_runtime_startup(settings) -> None:
+    """Reject placeholder secrets when strict startup is enabled."""
+    missing_or_default: list[str] = []
+    if not settings.database_url.strip():
+        missing_or_default.append("DATABASE_URL")
+
+    for env_name, default_value in _FULL_RUNTIME_DEFAULT_SECRETS.items():
+        value = getattr(
+            settings,
+            "dashboard_session_secret" if env_name == "DASHBOARD_SESSION_SECRET" else "gateway_internal_secret",
+        )
+        if not value.strip() or value == default_value:
+            missing_or_default.append(env_name)
+
+    if missing_or_default:
+        joined = ", ".join(missing_or_default)
+        raise StartupError(
+            "Full gateway runtime startup requires explicit non-default settings for "
+            f"{joined}."
+        )
 
 
 async def _bootstrap_admin(
@@ -267,6 +293,8 @@ async def _lifespan(app: FastAPI):
     """FastAPI lifespan: runs startup logic, yields, then runs shutdown logic."""
     _configure_logging()
     settings = get_settings()
+    if settings.hive_strict_startup:
+        _validate_full_runtime_startup(settings)
 
     # Database — apply pending Alembic migrations, then create any missing tables.
     engine = create_async_engine(settings.database_url, echo=False)
@@ -283,6 +311,12 @@ async def _lifespan(app: FastAPI):
         )
         logger.info("main.db_ready")
     except Exception as exc:
+        if settings.hive_strict_startup:
+            await engine.dispose()
+            raise StartupError(
+                "Full gateway runtime startup failed during database initialization. "
+                "Check DATABASE_URL connectivity and ensure migrations can run before the pod is marked ready."
+            ) from exc
         logger.warning("main.db_unavailable", error=str(exc))
         startup_error_message = (
             "Database startup failed. Check PostgreSQL availability and migration logs, then restart the server."
