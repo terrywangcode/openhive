@@ -113,6 +113,7 @@ def _build_app(role: str = "admin") -> tuple[FastAPI, AsyncMock]:
     app = FastAPI()
     app.include_router(router)
     session = AsyncMock()
+    session.execute.return_value = _scalar_result([])
     pool = AsyncMock()
     app.state.test_pool = pool
     user = {"user_id": "ou_admin", "role": role}

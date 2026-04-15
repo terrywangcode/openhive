@@ -6,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from inspect import isawaitable
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -153,15 +154,15 @@ def provider_catalog_from_rows(
 
 async def get_platform_provider_catalog(session: AsyncSession) -> list[ProviderCatalogEntry]:
     """Load the persisted provider catalog or fall back to the built-in defaults."""
-    provider_rows = list(
-        (await session.execute(select(LLMProviderCatalog))).scalars().all()
-    )
+    provider_rows = await _load_scalar_rows(session, select(LLMProviderCatalog))
+    provider_rows = [row for row in provider_rows if _is_provider_row(row)]
     if not provider_rows:
         return build_default_provider_catalog()
 
-    model_rows = list(
-        (await session.execute(select(LLMProviderModel))).scalars().all()
-    )
+    model_rows = await _load_scalar_rows(session, select(LLMProviderModel))
+    if model_rows and not any(_is_provider_model_row(row) for row in model_rows):
+        return build_default_provider_catalog()
+    model_rows = [row for row in model_rows if _is_provider_model_row(row)]
     return provider_catalog_from_rows(provider_rows, model_rows)
 
 
@@ -177,3 +178,35 @@ def is_provider_model_enabled(
             continue
         return any(model.model_id == model_id and model.enabled for model in provider.models)
     return False
+
+
+async def _load_scalar_rows(session: AsyncSession, statement: object) -> list[object]:
+    result = session.execute(statement)
+    if isawaitable(result):
+        result = await result
+    scalars = result.scalars()
+    if isawaitable(scalars):
+        scalars = await scalars
+    rows = scalars.all()
+    if isawaitable(rows):
+        rows = await rows
+    if isinstance(rows, list):
+        return rows
+    if isinstance(rows, tuple):
+        return list(rows)
+    return []
+
+
+def _is_provider_row(row: object) -> bool:
+    return (
+        isinstance(getattr(row, "provider_id", None), str)
+        and isinstance(getattr(row, "adapter_type", None), str)
+        and isinstance(getattr(row, "display_name", None), str)
+    )
+
+
+def _is_provider_model_row(row: object) -> bool:
+    return (
+        isinstance(getattr(row, "provider_id", None), str)
+        and isinstance(getattr(row, "model_id", None), str)
+    )

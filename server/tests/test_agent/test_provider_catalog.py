@@ -43,6 +43,21 @@ async def test_get_platform_provider_catalog_falls_back_when_db_rows_are_missing
     session.execute.assert_awaited_once()
 
 
+@pytest.mark.asyncio
+async def test_get_platform_provider_catalog_falls_back_when_query_rows_are_unrelated() -> None:
+    session = MagicMock()
+    unrelated_row = SimpleNamespace(id="keeper:proj-1", role="keeper")
+    unrelated_result = MagicMock()
+    unrelated_scalars = MagicMock()
+    unrelated_scalars.all.return_value = [unrelated_row]
+    unrelated_result.scalars.return_value = unrelated_scalars
+    session.execute.return_value = unrelated_result
+
+    catalog = await get_platform_provider_catalog(session)
+
+    assert any(entry.provider_id == "qwen" for entry in catalog)
+
+
 def test_provider_catalog_from_rows_preserves_db_values() -> None:
     provider_rows = [
         SimpleNamespace(

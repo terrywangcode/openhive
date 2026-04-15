@@ -942,6 +942,7 @@ def test_get_project_ai_settings_returns_platform_profiles(tmp_path):
 
     session = AsyncMock()
     session.get = AsyncMock(return_value=None)
+    session.execute.return_value = _scalar_result([])
 
     app = FastAPI()
     app.include_router(router)
@@ -975,6 +976,7 @@ def test_update_project_ai_settings_writes_canonical_llm_block(tmp_path):
 
     session = AsyncMock()
     session.get = AsyncMock(return_value=None)
+    session.execute.return_value = _scalar_result([])
     session.add = MagicMock()
     session.commit = AsyncMock()
 
@@ -1046,7 +1048,10 @@ def test_get_effective_agent_ai_settings_returns_group_override_source(tmp_path)
     agent.group_id = "oc_group_1"
 
     session = AsyncMock()
-    session.execute.return_value = _scalar_result([agent])
+    session.execute.side_effect = [
+        _scalar_result([agent]),
+        _scalar_result([]),
+    ]
     session.get = AsyncMock(side_effect=[None, None])
 
     app = FastAPI()

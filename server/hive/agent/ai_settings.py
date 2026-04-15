@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from inspect import isawaitable
 from typing import Any
 
@@ -22,6 +22,12 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hive.agent.config import LLMConfig, RetryConfig
+from hive.agent.provider_catalog import (
+    ProviderCatalogEntry,
+    build_default_provider_catalog,
+    get_platform_provider_catalog,
+    is_provider_model_enabled,
+)
 from hive.agent.providers import MODEL_REGISTRY
 from hive.db.models import AgentAIOverride, PlatformAIConfig
 from hive.errors import ConfigError
@@ -100,10 +106,15 @@ def list_ai_model_catalog() -> list[AIModelCatalogEntry]:
     ]
 
 
-def validate_platform_ai_settings(settings: PlatformAISettings) -> PlatformAISettings:
+def validate_platform_ai_settings(
+    settings: PlatformAISettings,
+    *,
+    catalog: Sequence[ProviderCatalogEntry] | None = None,
+) -> PlatformAISettings:
     """Validate platform settings against the supported provider and model catalog."""
+    effective_catalog = list(catalog) if catalog is not None else build_default_provider_catalog()
     for profile_name, profile in settings.profiles.items():
-        _validate_profile_definition(profile_name, profile)
+        _validate_profile_definition(profile_name, profile, catalog=effective_catalog)
     return settings
 
 
@@ -131,26 +142,37 @@ def validate_project_ai_settings(
     return settings
 
 
-def platform_ai_settings_from_row(row: PlatformAIConfig | None) -> PlatformAISettings:
+def platform_ai_settings_from_row(
+    row: PlatformAIConfig | None,
+    *,
+    catalog: Sequence[ProviderCatalogEntry] | None = None,
+) -> PlatformAISettings:
     """Convert the DB row into validated API/settings models."""
     if row is None:
-        return build_default_platform_ai_settings()
+        return validate_platform_ai_settings(
+            build_default_platform_ai_settings(),
+            catalog=catalog,
+        )
 
     payload = _platform_ai_row_payload(row)
     if payload is None:
-        return build_default_platform_ai_settings()
+        return validate_platform_ai_settings(
+            build_default_platform_ai_settings(),
+            catalog=catalog,
+        )
 
     try:
         settings = PlatformAISettings.model_validate(payload)
     except ValidationError as exc:
         raise ConfigError(f"Invalid platform AI settings in database: {exc}") from exc
-    return validate_platform_ai_settings(settings)
+    return validate_platform_ai_settings(settings, catalog=catalog)
 
 
 async def get_platform_ai_settings(session: AsyncSession) -> PlatformAISettings:
     """Load the validated platform AI settings, or built-in defaults when absent."""
     row = await _call_session_get(session, PlatformAIConfig, PLATFORM_AI_CONFIG_ID)
-    return platform_ai_settings_from_row(row)
+    catalog = await get_platform_provider_catalog(session)
+    return platform_ai_settings_from_row(row, catalog=catalog)
 
 
 async def upsert_platform_ai_settings(
@@ -160,7 +182,8 @@ async def upsert_platform_ai_settings(
     updated_by: str,
 ) -> PlatformAIConfig:
     """Create or update the singleton platform AI settings row."""
-    validated = validate_platform_ai_settings(settings)
+    catalog = await get_platform_provider_catalog(session)
+    validated = validate_platform_ai_settings(settings, catalog=catalog)
     row = await _call_session_get(session, PlatformAIConfig, PLATFORM_AI_CONFIG_ID)
     if row is None:
         row = PlatformAIConfig(
@@ -459,7 +482,12 @@ def _dump_profiles(profiles: Mapping[str, AIProfileDefinition]) -> dict[str, dic
     }
 
 
-def _validate_profile_definition(profile_name: str, profile: AIProfileDefinition) -> None:
+def _validate_profile_definition(
+    profile_name: str,
+    profile: AIProfileDefinition,
+    *,
+    catalog: Sequence[ProviderCatalogEntry],
+) -> None:
     if profile.model not in MODEL_REGISTRY:
         raise ConfigError(f"AI profile {profile_name!r} references unknown model: {profile.model}")
     if profile.fallback_model is not None and profile.fallback_model not in MODEL_REGISTRY:
@@ -469,6 +497,23 @@ def _validate_profile_definition(profile_name: str, profile: AIProfileDefinition
     if profile.provider is not None and profile.provider not in _KNOWN_PROVIDER_NAMES:
         raise ConfigError(
             f"AI profile {profile_name!r} references unknown provider: {profile.provider}"
+        )
+    primary_provider_id = _provider_id_for_model(profile.model, profile.provider)
+    _validate_catalog_binding(
+        profile_name,
+        field_name="model",
+        model_id=profile.model,
+        provider_id=primary_provider_id,
+        catalog=catalog,
+    )
+    if profile.fallback_model is not None:
+        fallback_provider_id = _provider_id_for_model(profile.fallback_model, profile.provider)
+        _validate_catalog_binding(
+            profile_name,
+            field_name="fallback_model",
+            model_id=profile.fallback_model,
+            provider_id=fallback_provider_id,
+            catalog=catalog,
         )
 
 
@@ -526,3 +571,44 @@ def _platform_ai_row_payload(row: object) -> dict[str, Any] | None:
         "updated_at": updated_at,
         "updated_by": updated_by,
     }
+
+
+def _provider_id_for_model(model_id: str, explicit_provider: str | None) -> str:
+    if explicit_provider is not None:
+        return explicit_provider
+    return str(MODEL_REGISTRY[model_id]["provider"])
+
+
+def _validate_catalog_binding(
+    profile_name: str,
+    *,
+    field_name: str,
+    model_id: str,
+    provider_id: str,
+    catalog: Sequence[ProviderCatalogEntry],
+) -> None:
+    if is_provider_model_enabled(catalog, provider_id=provider_id, model_id=model_id):
+        return
+
+    provider_entry = next((entry for entry in catalog if entry.provider_id == provider_id), None)
+    if provider_entry is None:
+        raise ConfigError(
+            f"AI profile {profile_name!r} references provider not approved by the platform "
+            f"for {field_name}: {provider_id}"
+        )
+    if not provider_entry.enabled:
+        raise ConfigError(
+            f"AI profile {profile_name!r} references disabled provider {provider_id} "
+            f"for {field_name}: {model_id}"
+        )
+
+    model_entry = next((entry for entry in provider_entry.models if entry.model_id == model_id), None)
+    if model_entry is None:
+        raise ConfigError(
+            f"AI profile {profile_name!r} references model {model_id} that is not approved "
+            f"for provider {provider_id}"
+        )
+    raise ConfigError(
+        f"AI profile {profile_name!r} references disabled model {model_id} "
+        f"for provider {provider_id}"
+    )

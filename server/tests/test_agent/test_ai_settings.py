@@ -1,16 +1,21 @@
 """Tests for hierarchical AI settings resolution."""
 
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
-from packages.shared.api_types import AIProfileReference, AIRoleProfileMap
+from packages.shared.api_types import AIProfileDefinition, AIProfileReference, AIRoleProfileMap
 
 from hive.agent.ai_settings import (
     build_default_platform_ai_settings,
     build_default_project_ai_settings,
     get_group_scout_profile,
+    get_platform_ai_settings,
     project_ai_settings_from_config,
     resolve_effective_agent_ai_settings,
+    validate_platform_ai_settings,
 )
 from hive.agent.config import LLMConfig
+from hive.agent.provider_catalog import build_default_provider_catalog
 from hive.errors import ConfigError
 
 
@@ -138,3 +143,51 @@ def test_group_profile_must_be_allowed_by_project(platform_settings):
             platform_settings=platform_settings,
             project_settings=project_settings,
         )
+
+
+def test_validate_platform_ai_settings_rejects_disabled_provider_binding(platform_settings):
+    catalog = build_default_provider_catalog()
+    disabled_qwen = next(entry for entry in catalog if entry.provider_id == "qwen")
+    disabled_qwen.enabled = False
+
+    with pytest.raises(ConfigError, match="disabled provider qwen"):
+        validate_platform_ai_settings(platform_settings, catalog=catalog)
+
+
+def test_validate_platform_ai_settings_rejects_disabled_fallback_model(platform_settings):
+    catalog = build_default_provider_catalog()
+    qwen_entry = next(entry for entry in catalog if entry.provider_id == "qwen")
+    fallback_entry = next(model for model in qwen_entry.models if model.model_id == "qwen3.5-plus")
+    fallback_entry.enabled = False
+    settings = platform_settings.model_copy(
+        update={
+            "profiles": {
+                **platform_settings.profiles,
+                "balanced": AIProfileDefinition(
+                    model="qwen3-max",
+                    fallback_model="qwen3.5-plus",
+                    max_tokens=4096,
+                    temperature=0.3,
+                ),
+            }
+        }
+    )
+
+    with pytest.raises(ConfigError, match="disabled model qwen3.5-plus"):
+        validate_platform_ai_settings(settings, catalog=catalog)
+
+
+@pytest.mark.asyncio
+async def test_get_platform_ai_settings_uses_builtin_catalog_when_provider_rows_are_missing():
+    session = AsyncMock()
+    session.get.return_value = None
+    empty_result = MagicMock()
+    empty_scalars = MagicMock()
+    empty_scalars.all.return_value = []
+    empty_result.scalars.return_value = empty_scalars
+    session.execute.return_value = empty_result
+
+    settings = await get_platform_ai_settings(session)
+
+    assert settings.default_profile == "balanced"
+    assert settings.profiles["premium"].model == "claude-sonnet-4-6"
