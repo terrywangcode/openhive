@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import json
 import shutil
 import subprocess
@@ -23,6 +24,7 @@ from hive.installer.models import (
     ConfigOptions,
     ConfigResult,
     InstallState,
+    ReconfigureOptions,
     SetupOptions,
     SetupResult,
     build_preview_local_install_state,
@@ -118,6 +120,9 @@ class InstallerService:
         elif options.category == ConfigCategory.PORTS:
             changed_fields.extend(self._apply_port_updates(env_values, state, options))
             next_state = self._state_with_updated_ports(state, options)
+        elif options.category == ConfigCategory.DATABASE:
+            changed_fields.extend(self._apply_database_updates(env_values, state, options))
+            next_state = self._state_with_updated_ports(state, options)
         elif options.category == ConfigCategory.LLM:
             updates = {
                 "ANTHROPIC_API_KEY": options.anthropic_api_key,
@@ -136,11 +141,41 @@ class InstallerService:
             }
             changed_fields.extend(self._apply_env_updates(env_values, updates))
             next_state = self._state_with_updated_feishu(state, env_values)
+        elif options.category == ConfigCategory.RUNTIME:
+            updates = {
+                "HIVE_WORKSPACE": options.hive_workspace,
+                "HIVE_MAX_ACTIVE_AGENTS": self._optional_int_str(options.hive_max_active_agents),
+                "HIVE_AGENT_IDLE_TIMEOUT": self._optional_int_str(options.hive_agent_idle_timeout),
+                "HIVE_INTERNAL_SECRET": options.hive_internal_secret,
+            }
+            changed_fields.extend(self._apply_env_updates(env_values, updates))
+        elif options.category == ConfigCategory.DASHBOARD:
+            updates = {
+                "DASHBOARD_BASE_URL": options.dashboard_base_url,
+                "DASHBOARD_SESSION_SECRET": options.dashboard_session_secret,
+            }
+            changed_fields.extend(self._apply_env_updates(env_values, updates))
+            next_state = state.model_copy(
+                update={
+                    "dashboard_url": options.dashboard_base_url or state.dashboard_url,
+                    "updated_at": utc_now_iso(),
+                }
+            )
         else:  # pragma: no cover - guarded by enum parsing
             raise InstallerError("OH-CONFIG-002", f"Unsupported config category: {options.category}")
 
         if not changed_fields:
-            return ConfigResult(install_state=state, backups=[], changed_fields=[])
+            return ConfigResult(install_state=state, backups=[], changed_fields=[], applied=False)
+
+        diff_lines = self._build_diff_lines(state, next_state, document.values, env_values)
+        if options.dry_run:
+            return ConfigResult(
+                install_state=next_state,
+                backups=[],
+                changed_fields=changed_fields,
+                diff_lines=diff_lines,
+                applied=False,
+            )
 
         backups: list[BackupRecord] = []
         if self._is_risky_change(options.category):
@@ -153,7 +188,58 @@ class InstallerService:
 
         document.write(env_path, env_values)
         self._write_install_state(repo_root / ".openhive" / "install-state.json", next_state)
-        return ConfigResult(install_state=next_state, backups=backups, changed_fields=changed_fields)
+        return ConfigResult(
+            install_state=next_state,
+            backups=backups,
+            changed_fields=changed_fields,
+            diff_lines=diff_lines,
+        )
+
+    def reconfigure(self, options: ReconfigureOptions) -> ConfigResult:
+        """Replay setup for an existing install using current values as defaults."""
+
+        repo_root = options.repo_root.resolve()
+        state = self._load_install_state(repo_root)
+        env_values = dict(EnvDocument.from_path(repo_root / ".env").values)
+        setup_options = self._merge_reconfigure_options(repo_root, state, env_values, options)
+        next_state = build_preview_local_install_state(setup_options, created_at=state.created_at).model_copy(
+            update={"updated_at": utc_now_iso()}
+        )
+        next_env_values = self._build_env_values(setup_options)
+        changed_fields = self._describe_full_mutation(env_values, next_env_values, state, next_state)
+        if not changed_fields:
+            return ConfigResult(install_state=state, backups=[], changed_fields=[], applied=False)
+
+        diff_lines = self._build_diff_lines(state, next_state, env_values, next_env_values)
+        if options.dry_run:
+            return ConfigResult(
+                install_state=next_state,
+                backups=[],
+                changed_fields=changed_fields,
+                diff_lines=diff_lines,
+                applied=False,
+            )
+        if not options.assume_yes:
+            raise InstallerError(
+                "OH-RECONFIGURE-001",
+                "Reconfigure needs confirmation. Review the diff and re-run with `--yes` to apply it.",
+            )
+
+        backups = self._backup_before_mutation(repo_root, reason="reconfigure")
+        EnvDocument.from_path(repo_root / ".env").write(repo_root / ".env", next_env_values)
+        self._write_install_state(repo_root / ".openhive" / "install-state.json", next_state)
+        if not options.skip_postgres_start:
+            self._start_postgres(repo_root)
+            asyncio.run(self._wait_for_postgres(next_env_values["DATABASE_URL"]))
+        if not options.skip_migrate:
+            self._run_migrations(next_env_values["DATABASE_URL"], repo_root / "server")
+
+        return ConfigResult(
+            install_state=next_state,
+            backups=backups,
+            changed_fields=changed_fields,
+            diff_lines=diff_lines,
+        )
 
     def _validate_repo_layout(self, repo_root: Path) -> None:
         if not (repo_root / "server").is_dir() or not (repo_root / "web").is_dir():
@@ -247,9 +333,23 @@ class InstallerService:
             env_values,
             {
                 "DATABASE_URL": f"postgresql+asyncpg://hive:{encoded_password}@localhost:{postgres_port}/hive",
-                "DASHBOARD_BASE_URL": f"http://localhost:{dashboard_port}",
+                "DASHBOARD_BASE_URL": options.dashboard_base_url or f"http://localhost:{dashboard_port}",
             },
         )
+
+    def _apply_database_updates(
+        self,
+        env_values: dict[str, str],
+        state: InstallState,
+        options: ConfigOptions,
+    ) -> list[str]:
+        changed_fields: list[str] = []
+        if options.db_password is not None:
+            if env_values.get("DB_PASSWORD") != options.db_password:
+                changed_fields.append("env.DB_PASSWORD")
+            env_values["DB_PASSWORD"] = options.db_password
+        changed_fields.extend(self._apply_port_updates(env_values, state, options))
+        return changed_fields
 
     def _state_with_updated_ports(self, state: InstallState, options: ConfigOptions) -> InstallState:
         ports = state.ports.model_copy(
@@ -306,7 +406,14 @@ class InstallerService:
         )
 
     def _is_risky_change(self, category: ConfigCategory) -> bool:
-        return category in {ConfigCategory.ADMIN, ConfigCategory.PORTS, ConfigCategory.FEISHU}
+        return category in {
+            ConfigCategory.ADMIN,
+            ConfigCategory.PORTS,
+            ConfigCategory.DATABASE,
+            ConfigCategory.FEISHU,
+            ConfigCategory.RUNTIME,
+            ConfigCategory.DASHBOARD,
+        }
 
     def _backup_before_mutation(self, repo_root: Path, *, reason: str) -> list[BackupRecord]:
         backup_dir = repo_root / ".openhive" / "backups"
@@ -321,6 +428,138 @@ class InstallerService:
             shutil.copy2(source, target)
             backups.append(BackupRecord(source=str(relative_path), backup=str(target.relative_to(repo_root))))
         return backups
+
+    def _merge_reconfigure_options(
+        self,
+        repo_root: Path,
+        state: InstallState,
+        env_values: dict[str, str],
+        options: ReconfigureOptions,
+    ) -> SetupOptions:
+        dashboard_base_url = options.dashboard_base_url
+        if dashboard_base_url is None and options.dashboard_port is not None:
+            dashboard_base_url = f"http://localhost:{options.dashboard_port}"
+        if dashboard_base_url is None:
+            dashboard_base_url = env_values.get("DASHBOARD_BASE_URL", state.dashboard_url)
+
+        api_base_url = options.api_base_url
+        if api_base_url is None and options.api_port is not None:
+            api_base_url = f"http://localhost:{options.api_port}"
+        if api_base_url is None:
+            api_base_url = state.api_url
+
+        return SetupOptions(
+            repo_root=repo_root,
+            ui_language=options.ui_language or state.ui_language,
+            dashboard_port=options.dashboard_port or state.ports.dashboard,
+            api_port=options.api_port or state.ports.api,
+            postgres_port=options.postgres_port or state.ports.postgres or 5432,
+            admin_username=options.admin_username or env_values.get("HIVE_ADMIN_USERNAME", "admin"),
+            admin_password=options.admin_password or env_values.get("HIVE_ADMIN_PASSWORD", "change-me"),
+            admin_feishu_user_id=options.admin_feishu_user_id or env_values.get("HIVE_ADMIN_FEISHU_USER_ID", ""),
+            anthropic_api_key=options.anthropic_api_key or env_values.get("ANTHROPIC_API_KEY", ""),
+            openai_api_key=options.openai_api_key or env_values.get("OPENAI_API_KEY", ""),
+            deepseek_api_key=options.deepseek_api_key or env_values.get("DEEPSEEK_API_KEY", ""),
+            qwen_api_key=options.qwen_api_key or env_values.get("QWEN_API_KEY", ""),
+            feishu_app_id=options.feishu_app_id or env_values.get("FEISHU_APP_ID", ""),
+            feishu_app_secret=options.feishu_app_secret or env_values.get("FEISHU_APP_SECRET", ""),
+            feishu_verification_token=options.feishu_verification_token
+            or env_values.get("FEISHU_VERIFICATION_TOKEN", ""),
+            feishu_encrypt_key=options.feishu_encrypt_key or env_values.get("FEISHU_ENCRYPT_KEY", ""),
+            dashboard_base_url=dashboard_base_url,
+            api_base_url=api_base_url,
+            db_password=options.db_password or env_values.get("DB_PASSWORD", ""),
+            dashboard_session_secret=options.dashboard_session_secret
+            or env_values.get("DASHBOARD_SESSION_SECRET", ""),
+            hive_internal_secret=options.hive_internal_secret or env_values.get("HIVE_INTERNAL_SECRET", ""),
+            hive_workspace=options.hive_workspace or env_values.get("HIVE_WORKSPACE", "server"),
+            hive_max_active_agents=options.hive_max_active_agents
+            or int(env_values.get("HIVE_MAX_ACTIVE_AGENTS", "20")),
+            hive_agent_idle_timeout=options.hive_agent_idle_timeout
+            or int(env_values.get("HIVE_AGENT_IDLE_TIMEOUT", "900")),
+            skip_postgres_start=options.skip_postgres_start,
+            skip_migrate=options.skip_migrate,
+        )
+
+    def _build_diff_lines(
+        self,
+        current_state: InstallState,
+        next_state: InstallState,
+        current_env: dict[str, str],
+        next_env: dict[str, str],
+    ) -> list[str]:
+        current_payload = {
+            "install_state": current_state.model_dump(mode="json"),
+            "env": self._redacted_env_snapshot(current_env, baseline=current_env),
+        }
+        next_payload = {
+            "install_state": next_state.model_dump(mode="json"),
+            "env": self._redacted_env_snapshot(next_env, baseline=current_env),
+        }
+        return list(
+            difflib.unified_diff(
+                json.dumps(current_payload, indent=2, sort_keys=True).splitlines(),
+                json.dumps(next_payload, indent=2, sort_keys=True).splitlines(),
+                fromfile="current",
+                tofile="next",
+                lineterm="",
+            )
+        )
+
+    def _redacted_env_snapshot(self, env_values: dict[str, str], *, baseline: dict[str, str]) -> dict[str, str]:
+        redacted: dict[str, str] = {}
+        secret_keys = {
+            "DB_PASSWORD",
+            "ANTHROPIC_API_KEY",
+            "OPENAI_API_KEY",
+            "DEEPSEEK_API_KEY",
+            "QWEN_API_KEY",
+            "FEISHU_APP_SECRET",
+            "FEISHU_VERIFICATION_TOKEN",
+            "FEISHU_ENCRYPT_KEY",
+            "HIVE_INTERNAL_SECRET",
+            "DASHBOARD_SESSION_SECRET",
+            "HIVE_ADMIN_PASSWORD",
+        }
+        for key in sorted(env_values):
+            value = env_values[key]
+            if key not in secret_keys:
+                redacted[key] = value
+                continue
+            previous = baseline.get(key, "")
+            if not value:
+                redacted[key] = "not configured"
+            elif value == previous:
+                redacted[key] = "configured"
+            else:
+                redacted[key] = "updated"
+        return redacted
+
+    def _describe_full_mutation(
+        self,
+        current_env: dict[str, str],
+        next_env: dict[str, str],
+        current_state: InstallState,
+        next_state: InstallState,
+    ) -> list[str]:
+        changed_fields = [
+            f"env.{key}" for key in sorted(next_env) if current_env.get(key) != next_env.get(key)
+        ]
+        current_state_payload = current_state.model_dump(mode="json")
+        next_state_payload = next_state.model_dump(mode="json")
+        changed_fields.extend(
+            [
+                f"install_state.{key}"
+                for key in sorted(next_state_payload)
+                if current_state_payload.get(key) != next_state_payload.get(key)
+            ]
+        )
+        return changed_fields
+
+    def _optional_int_str(self, value: int | None) -> str | None:
+        if value is None:
+            return None
+        return str(value)
 
     def _start_postgres(self, repo_root: Path) -> None:
         result = self._command_runner(["docker", "compose", "up", "-d", "postgres"], cwd=repo_root)

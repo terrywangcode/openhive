@@ -158,8 +158,11 @@ class ConfigCategory(StrEnum):
     LANGUAGE = "language"
     ADMIN = "admin"
     PORTS = "ports"
+    DATABASE = "database"
     LLM = "llm"
     FEISHU = "feishu"
+    RUNTIME = "runtime"
+    DASHBOARD = "dashboard"
 
 
 class ConfigOptions(BaseModel):
@@ -174,6 +177,7 @@ class ConfigOptions(BaseModel):
     dashboard_port: int | None = Field(default=None, ge=1, le=65535)
     api_port: int | None = Field(default=None, ge=1, le=65535)
     postgres_port: int | None = Field(default=None, ge=1, le=65535)
+    db_password: str | None = None
     anthropic_api_key: str | None = None
     openai_api_key: str | None = None
     deepseek_api_key: str | None = None
@@ -182,7 +186,47 @@ class ConfigOptions(BaseModel):
     feishu_app_secret: str | None = None
     feishu_verification_token: str | None = None
     feishu_encrypt_key: str | None = None
+    hive_workspace: str | None = None
+    hive_max_active_agents: int | None = None
+    hive_agent_idle_timeout: int | None = None
+    hive_internal_secret: str | None = None
+    dashboard_base_url: str | None = None
+    dashboard_session_secret: str | None = None
     assume_yes: bool = False
+    dry_run: bool = False
+
+
+class ReconfigureOptions(BaseModel):
+    """Full-setup replay request for an existing installation."""
+
+    repo_root: Path
+    ui_language: InstallerLanguage | None = None
+    dashboard_port: int | None = Field(default=None, ge=1, le=65535)
+    api_port: int | None = Field(default=None, ge=1, le=65535)
+    postgres_port: int | None = Field(default=None, ge=1, le=65535)
+    admin_username: str | None = None
+    admin_password: str | None = None
+    admin_feishu_user_id: str | None = None
+    anthropic_api_key: str | None = None
+    openai_api_key: str | None = None
+    deepseek_api_key: str | None = None
+    qwen_api_key: str | None = None
+    feishu_app_id: str | None = None
+    feishu_app_secret: str | None = None
+    feishu_verification_token: str | None = None
+    feishu_encrypt_key: str | None = None
+    dashboard_base_url: str | None = None
+    api_base_url: str | None = None
+    db_password: str | None = None
+    dashboard_session_secret: str | None = None
+    hive_internal_secret: str | None = None
+    hive_workspace: str | None = None
+    hive_max_active_agents: int | None = None
+    hive_agent_idle_timeout: int | None = None
+    assume_yes: bool = False
+    dry_run: bool = False
+    skip_postgres_start: bool = False
+    skip_migrate: bool = False
 
 
 class BackupRecord(BaseModel):
@@ -198,6 +242,8 @@ class ConfigResult(BaseModel):
     install_state: InstallState
     backups: list[BackupRecord]
     changed_fields: list[str]
+    diff_lines: list[str] = Field(default_factory=list)
+    applied: bool = True
 
 
 def utc_now_iso() -> str:

@@ -8,7 +8,13 @@ from getpass import getpass
 from pathlib import Path
 
 from hive.installer.errors import InstallerError
-from hive.installer.models import ConfigCategory, ConfigOptions, InstallerLanguage, SetupOptions
+from hive.installer.models import (
+    ConfigCategory,
+    ConfigOptions,
+    InstallerLanguage,
+    ReconfigureOptions,
+    SetupOptions,
+)
 from hive.installer.service import InstallerService
 
 
@@ -22,7 +28,7 @@ def _language(value: str) -> InstallerLanguage:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="OpenHive preview-local installer lifecycle")
     parser.add_argument("--repo-root", type=Path, default=Path.cwd(), help="Path to the OpenHive repo root")
-    parser.add_argument("--lang", type=_language, choices=[item.value for item in InstallerLanguage], default="en")
+    parser.add_argument("--lang", type=_language, choices=[item.value for item in InstallerLanguage], default=None)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     setup = subparsers.add_parser("setup", help="Run first-time preview-local setup")
@@ -31,6 +37,7 @@ def _build_parser() -> argparse.ArgumentParser:
     setup.add_argument("--dashboard-port", type=int, default=3000)
     setup.add_argument("--api-port", type=int, default=8080)
     setup.add_argument("--postgres-port", type=int, default=5432)
+    setup.add_argument("--db-password")
     setup.add_argument("--anthropic-api-key", default="")
     setup.add_argument("--openai-api-key", default="")
     setup.add_argument("--deepseek-api-key", default="")
@@ -50,6 +57,7 @@ def _build_parser() -> argparse.ArgumentParser:
     config.add_argument("--dashboard-port", type=int)
     config.add_argument("--api-port", type=int)
     config.add_argument("--postgres-port", type=int)
+    config.add_argument("--db-password")
     config.add_argument("--anthropic-api-key")
     config.add_argument("--openai-api-key")
     config.add_argument("--deepseek-api-key")
@@ -58,7 +66,42 @@ def _build_parser() -> argparse.ArgumentParser:
     config.add_argument("--feishu-app-secret")
     config.add_argument("--feishu-verification-token")
     config.add_argument("--feishu-encrypt-key")
+    config.add_argument("--hive-workspace")
+    config.add_argument("--hive-max-active-agents", type=int)
+    config.add_argument("--hive-agent-idle-timeout", type=int)
+    config.add_argument("--hive-internal-secret")
+    config.add_argument("--dashboard-base-url")
+    config.add_argument("--dashboard-session-secret")
     config.add_argument("--yes", action="store_true", help="Confirm risky config changes")
+    config.add_argument("--dry-run", action="store_true", help="Show the config diff without writing files")
+
+    reconfigure = subparsers.add_parser("reconfigure", help="Replay setup using current values as defaults")
+    reconfigure.add_argument("--admin-username")
+    reconfigure.add_argument("--admin-password")
+    reconfigure.add_argument("--admin-feishu-user-id")
+    reconfigure.add_argument("--dashboard-port", type=int)
+    reconfigure.add_argument("--api-port", type=int)
+    reconfigure.add_argument("--postgres-port", type=int)
+    reconfigure.add_argument("--db-password")
+    reconfigure.add_argument("--anthropic-api-key")
+    reconfigure.add_argument("--openai-api-key")
+    reconfigure.add_argument("--deepseek-api-key")
+    reconfigure.add_argument("--qwen-api-key")
+    reconfigure.add_argument("--feishu-app-id")
+    reconfigure.add_argument("--feishu-app-secret")
+    reconfigure.add_argument("--feishu-verification-token")
+    reconfigure.add_argument("--feishu-encrypt-key")
+    reconfigure.add_argument("--hive-workspace")
+    reconfigure.add_argument("--hive-max-active-agents", type=int)
+    reconfigure.add_argument("--hive-agent-idle-timeout", type=int)
+    reconfigure.add_argument("--hive-internal-secret")
+    reconfigure.add_argument("--dashboard-base-url")
+    reconfigure.add_argument("--api-base-url")
+    reconfigure.add_argument("--dashboard-session-secret")
+    reconfigure.add_argument("--yes", action="store_true", help="Confirm the full setup replay")
+    reconfigure.add_argument("--dry-run", action="store_true", help="Show the reconfigure diff without writing files")
+    reconfigure.add_argument("--skip-postgres-start", action="store_true")
+    reconfigure.add_argument("--skip-migrate", action="store_true")
     return parser
 
 
@@ -82,12 +125,13 @@ def main(argv: list[str] | None = None) -> int:
             result = service.setup(
                 SetupOptions(
                     repo_root=args.repo_root,
-                    ui_language=InstallerLanguage(args.lang),
+                    ui_language=InstallerLanguage(args.lang or InstallerLanguage.EN),
                     admin_username=args.admin_username,
                     admin_password=_resolve_admin_password(args),
                     dashboard_port=args.dashboard_port,
                     api_port=args.api_port,
                     postgres_port=args.postgres_port,
+                    db_password=args.db_password,
                     anthropic_api_key=args.anthropic_api_key,
                     openai_api_key=args.openai_api_key,
                     deepseek_api_key=args.deepseek_api_key,
@@ -116,7 +160,11 @@ def main(argv: list[str] | None = None) -> int:
                 ConfigOptions(
                     repo_root=args.repo_root,
                     category=ConfigCategory(args.category),
-                    ui_language=InstallerLanguage(args.lang) if args.category == ConfigCategory.LANGUAGE else None,
+                    ui_language=(
+                        InstallerLanguage(args.lang)
+                        if args.category == ConfigCategory.LANGUAGE and args.lang
+                        else None
+                    ),
                     admin_username=args.admin_username,
                     admin_password=args.admin_password,
                     admin_feishu_user_id=args.admin_feishu_user_id,
@@ -131,13 +179,77 @@ def main(argv: list[str] | None = None) -> int:
                     feishu_app_secret=args.feishu_app_secret,
                     feishu_verification_token=args.feishu_verification_token,
                     feishu_encrypt_key=args.feishu_encrypt_key,
+                    hive_workspace=args.hive_workspace,
+                    hive_max_active_agents=args.hive_max_active_agents,
+                    hive_agent_idle_timeout=args.hive_agent_idle_timeout,
+                    hive_internal_secret=args.hive_internal_secret,
+                    dashboard_base_url=args.dashboard_base_url,
+                    dashboard_session_secret=args.dashboard_session_secret,
                     assume_yes=args.yes,
+                    dry_run=args.dry_run,
                 )
             )
+            if result.diff_lines:
+                print("Diff:")
+                for line in result.diff_lines:
+                    print(line)
             if not result.changed_fields:
                 print("No config changes were applied.")
                 return 0
-            print("OpenHive config updated.")
+            print("OpenHive config updated." if result.applied else "Config diff generated; no files were written.")
+            print("Changed fields:")
+            for field in result.changed_fields:
+                print(f"- {field}")
+            if result.backups:
+                print("Backups:")
+                for backup in result.backups:
+                    print(f"- {backup.source} -> {backup.backup}")
+            return 0
+        if args.command == "reconfigure":
+            result = service.reconfigure(
+                ReconfigureOptions(
+                    repo_root=args.repo_root,
+                    ui_language=InstallerLanguage(args.lang) if args.lang else None,
+                    admin_username=args.admin_username,
+                    admin_password=args.admin_password,
+                    admin_feishu_user_id=args.admin_feishu_user_id,
+                    dashboard_port=args.dashboard_port,
+                    api_port=args.api_port,
+                    postgres_port=args.postgres_port,
+                    db_password=args.db_password,
+                    anthropic_api_key=args.anthropic_api_key,
+                    openai_api_key=args.openai_api_key,
+                    deepseek_api_key=args.deepseek_api_key,
+                    qwen_api_key=args.qwen_api_key,
+                    feishu_app_id=args.feishu_app_id,
+                    feishu_app_secret=args.feishu_app_secret,
+                    feishu_verification_token=args.feishu_verification_token,
+                    feishu_encrypt_key=args.feishu_encrypt_key,
+                    hive_workspace=args.hive_workspace,
+                    hive_max_active_agents=args.hive_max_active_agents,
+                    hive_agent_idle_timeout=args.hive_agent_idle_timeout,
+                    hive_internal_secret=args.hive_internal_secret,
+                    dashboard_base_url=args.dashboard_base_url,
+                    api_base_url=args.api_base_url,
+                    dashboard_session_secret=args.dashboard_session_secret,
+                    assume_yes=args.yes,
+                    dry_run=args.dry_run,
+                    skip_postgres_start=args.skip_postgres_start,
+                    skip_migrate=args.skip_migrate,
+                )
+            )
+            if result.diff_lines:
+                print("Diff:")
+                for line in result.diff_lines:
+                    print(line)
+            if not result.changed_fields:
+                print("No reconfigure changes were applied.")
+                return 0
+            print(
+                "OpenHive reconfigure applied."
+                if result.applied
+                else "Reconfigure diff generated; no files were written."
+            )
             print("Changed fields:")
             for field in result.changed_fields:
                 print(f"- {field}")

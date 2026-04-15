@@ -8,7 +8,7 @@ import pytest
 
 from hive.installer.cli import main
 from hive.installer.errors import InstallerError
-from hive.installer.models import ConfigCategory, ConfigOptions, SetupOptions
+from hive.installer.models import ConfigCategory, ConfigOptions, ReconfigureOptions, SetupOptions
 from hive.installer.service import InstallerService
 
 
@@ -120,6 +120,55 @@ def test_cli_config_prints_backup_paths(
     assert exit_code == 0
     assert "OpenHive config updated." in captured.out
     assert "Backups:" in captured.out
+
+
+def test_config_dry_run_shows_diff_without_writing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    repo_root = _make_repo(tmp_path)
+    service = _seed_installation(monkeypatch, repo_root)
+    original_env = (repo_root / ".env").read_text(encoding="utf-8")
+
+    result = service.configure(
+        ConfigOptions(
+            repo_root=repo_root,
+            category=ConfigCategory.ADMIN,
+            admin_password="new-password",
+            dry_run=True,
+        )
+    )
+
+    assert result.applied is False
+    assert result.diff_lines
+    assert (repo_root / ".env").read_text(encoding="utf-8") == original_env
+
+
+def test_reconfigure_replays_setup_with_diff_and_backups(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    repo_root = _make_repo(tmp_path)
+    service = _seed_installation(monkeypatch, repo_root)
+
+    result = service.reconfigure(
+        ReconfigureOptions(
+            repo_root=repo_root,
+            dashboard_port=3100,
+            admin_password="new-password",
+            assume_yes=True,
+            skip_postgres_start=True,
+            skip_migrate=True,
+        )
+    )
+
+    env_text = (repo_root / ".env").read_text(encoding="utf-8")
+    state = json.loads((repo_root / ".openhive" / "install-state.json").read_text(encoding="utf-8"))
+    assert result.diff_lines
+    assert len(result.backups) == 2
+    assert "HIVE_ADMIN_PASSWORD=new-password" in env_text
+    assert "DASHBOARD_BASE_URL=http://localhost:3100" in env_text
+    assert state["ports"]["dashboard"] == 3100
 
 
 async def _async_noop(*_args, **_kwargs) -> None:
