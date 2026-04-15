@@ -6,16 +6,18 @@ import asyncio
 import difflib
 import json
 import shutil
+import socket
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote_plus
 
+import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from hive.db.migration_runner import run_pending_migrations
+from hive.db.migration_runner import get_repo_migration_heads, run_pending_migrations
 from hive.installer.envfile import EnvDocument
 from hive.installer.errors import InstallerError
 from hive.installer.models import (
@@ -23,10 +25,16 @@ from hive.installer.models import (
     ConfigCategory,
     ConfigOptions,
     ConfigResult,
+    DiagnosticLevel,
+    DoctorCheck,
+    DoctorResult,
     InstallState,
     ReconfigureOptions,
     SetupOptions,
     SetupResult,
+    StatusConfigSummary,
+    StatusReadiness,
+    StatusResult,
     build_preview_local_install_state,
     generate_secret,
     utc_now_iso,
@@ -241,6 +249,171 @@ class InstallerService:
             diff_lines=diff_lines,
         )
 
+    def status(self, repo_root: Path) -> StatusResult:
+        """Return a read-only installer status snapshot."""
+
+        raw_state, warnings = self._read_state_snapshot(repo_root)
+        env_values = EnvDocument.from_path(repo_root / ".env").values
+        dashboard_url = self._string_or_none(raw_state.get("dashboard_url")) or env_values.get("DASHBOARD_BASE_URL")
+        api_url = self._string_or_none(raw_state.get("api_url")) or "http://localhost:8080"
+        postgres_ready = self._postgres_reachable(env_values.get("DATABASE_URL", ""))
+        api_ready = self._http_reachable(f"{api_url.rstrip('/')}/healthz") if api_url else False
+        dashboard_ready = self._http_reachable(dashboard_url) if dashboard_url else False
+
+        next_steps: list[str] = []
+        if not postgres_ready:
+            next_steps.append("Start PostgreSQL: `docker compose up -d postgres`")
+        if not api_ready:
+            next_steps.append("Start the backend: `make run`")
+        if not dashboard_ready:
+            next_steps.append("Start the dashboard: `cd web && npm run dev`")
+
+        return StatusResult(
+            installed=bool(raw_state.get("installed", False)),
+            install_mode=str(raw_state.get("install_mode", "unknown")),
+            database_mode=str(raw_state.get("database_mode", "unknown")),
+            dashboard_url=dashboard_url,
+            api_url=api_url,
+            ports={
+                "dashboard": self._optional_int(raw_state.get("ports", {}).get("dashboard")),
+                "api": self._optional_int(raw_state.get("ports", {}).get("api")),
+                "postgres": self._optional_int(raw_state.get("ports", {}).get("postgres")),
+            },
+            readiness=StatusReadiness(
+                postgres=postgres_ready,
+                api=api_ready,
+                dashboard=dashboard_ready,
+            ),
+            config=StatusConfigSummary(
+                llm_configured=bool(raw_state.get("features", {}).get("llm_configured", False)),
+                feishu_configured=bool(raw_state.get("features", {}).get("feishu_configured", False)),
+                language=str(raw_state.get("ui_language", "en")),
+            ),
+            warnings=warnings,
+            next_steps=next_steps,
+        )
+
+    def doctor(self, repo_root: Path) -> DoctorResult:
+        """Run read-only diagnostics for the preview-local install surface."""
+
+        raw_state, warnings = self._read_state_snapshot(repo_root)
+        env_path = repo_root / ".env"
+        env_values = EnvDocument.from_path(env_path).values
+        checks: list[DoctorCheck] = [
+            DoctorCheck(
+                check_id="install_state.exists",
+                status=(
+                    DiagnosticLevel.OK
+                    if (repo_root / ".openhive" / "install-state.json").exists()
+                    else DiagnosticLevel.ERROR
+                ),
+                summary=(
+                    "Install-state file is present."
+                    if (repo_root / ".openhive" / "install-state.json").exists()
+                    else "Install-state file is missing."
+                ),
+                remediation="Run `openhive setup` to create install-state metadata."
+                if not (repo_root / ".openhive" / "install-state.json").exists()
+                else None,
+            ),
+            DoctorCheck(
+                check_id="env.exists",
+                status=DiagnosticLevel.OK if env_path.exists() else DiagnosticLevel.ERROR,
+                summary="Managed env file is present." if env_path.exists() else "Managed env file is missing.",
+                remediation=(
+                    "Run `openhive setup` or restore the managed `.env` file."
+                    if not env_path.exists()
+                    else None
+                ),
+            ),
+        ]
+        checks.extend(
+            [
+                self._tool_check("docker", "docker"),
+                self._docker_daemon_check(repo_root),
+                self._tool_check("uv", "uv"),
+                self._tool_check("npm", "npm"),
+            ]
+        )
+
+        postgres_ready = self._postgres_reachable(env_values.get("DATABASE_URL", ""))
+        checks.append(
+            DoctorCheck(
+                check_id="postgres.reachable",
+                status=DiagnosticLevel.OK if postgres_ready else DiagnosticLevel.ERROR,
+                summary="PostgreSQL is reachable." if postgres_ready else "PostgreSQL is not reachable.",
+                remediation="Start PostgreSQL with `docker compose up -d postgres` and verify `DATABASE_URL`."
+                if not postgres_ready
+                else None,
+            )
+        )
+
+        checks.append(self._migration_check(env_values))
+
+        api_url = self._string_or_none(raw_state.get("api_url")) or "http://localhost:8080"
+        dashboard_url = self._string_or_none(raw_state.get("dashboard_url")) or env_values.get("DASHBOARD_BASE_URL")
+        api_ready = self._http_reachable(f"{api_url.rstrip('/')}/healthz") if api_url else False
+        dashboard_ready = self._http_reachable(dashboard_url) if dashboard_url else False
+        checks.extend(
+            [
+                self._port_check("ports.api", self._optional_int(raw_state.get("ports", {}).get("api"))),
+                self._port_check("ports.dashboard", self._optional_int(raw_state.get("ports", {}).get("dashboard"))),
+                self._port_check("ports.postgres", self._optional_int(raw_state.get("ports", {}).get("postgres"))),
+                DoctorCheck(
+                    check_id="api.reachable",
+                    status=DiagnosticLevel.OK if api_ready else DiagnosticLevel.WARN,
+                    summary=(
+                        "API health endpoint is reachable."
+                        if api_ready
+                        else "API health endpoint is not reachable."
+                    ),
+                    remediation="Start the backend with `make run`." if not api_ready else None,
+                ),
+                DoctorCheck(
+                    check_id="dashboard.reachable",
+                    status=DiagnosticLevel.OK if dashboard_ready else DiagnosticLevel.WARN,
+                    summary="Dashboard URL is reachable." if dashboard_ready else "Dashboard URL is not reachable.",
+                    remediation="Start the dashboard with `cd web && npm run dev`." if not dashboard_ready else None,
+                ),
+            ]
+        )
+
+        llm_configured = bool(raw_state.get("features", {}).get("llm_configured", False))
+        feishu_configured = bool(raw_state.get("features", {}).get("feishu_configured", False))
+        checks.extend(
+            [
+                DoctorCheck(
+                    check_id="integrations.llm",
+                    status=DiagnosticLevel.OK if llm_configured else DiagnosticLevel.WARN,
+                    summary="At least one LLM provider is configured."
+                    if llm_configured
+                    else "No LLM provider key is configured.",
+                    remediation="Set one provider key with `openhive config --category llm`."
+                    if not llm_configured
+                    else None,
+                ),
+                DoctorCheck(
+                    check_id="integrations.feishu",
+                    status=DiagnosticLevel.OK if feishu_configured else DiagnosticLevel.WARN,
+                    summary="Feishu integration is configured."
+                    if feishu_configured
+                    else "Feishu integration is optional and not configured.",
+                    remediation="Configure Feishu only if you need bot messaging."
+                    if not feishu_configured
+                    else None,
+                ),
+            ]
+        )
+        checks.extend(
+            DoctorCheck(
+                check_id=f"install_state.warning.{index}",
+                status=DiagnosticLevel.WARN,
+                summary=warning,
+            )
+            for index, warning in enumerate(warnings, start=1)
+        )
+        return DoctorResult(checks=checks)
+
     def _validate_repo_layout(self, repo_root: Path) -> None:
         if not (repo_root / "server").is_dir() or not (repo_root / "web").is_dir():
             raise InstallerError(
@@ -307,6 +480,18 @@ class InstallerService:
                 "OpenHive install-state.json is missing. Run `openhive setup` before `openhive config`.",
             )
         return InstallState.model_validate(json.loads(state_path.read_text(encoding="utf-8")))
+
+    def _read_state_snapshot(self, repo_root: Path) -> tuple[dict[str, object], list[str]]:
+        state_path = repo_root / ".openhive" / "install-state.json"
+        if not state_path.exists():
+            return {}, ["Install-state file is missing."]
+        raw_payload = json.loads(state_path.read_text(encoding="utf-8"))
+        warnings: list[str] = []
+        try:
+            InstallState.model_validate(raw_payload)
+        except Exception as exc:
+            warnings.append(f"Install-state metadata is partial or stale: {exc}")
+        return raw_payload, warnings
 
     def _apply_env_updates(self, env_values: dict[str, str], updates: dict[str, str | None]) -> list[str]:
         changed_fields: list[str] = []
@@ -560,6 +745,128 @@ class InstallerService:
         if value is None:
             return None
         return str(value)
+
+    def _optional_int(self, value: object) -> int | None:
+        if value is None:
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+    def _string_or_none(self, value: object) -> str | None:
+        if value is None:
+            return None
+        text_value = str(value).strip()
+        return text_value or None
+
+    def _tool_check(self, check_id: str, tool_name: str) -> DoctorCheck:
+        available = shutil.which(tool_name) is not None
+        return DoctorCheck(
+            check_id=f"tool.{check_id}",
+            status=DiagnosticLevel.OK if available else DiagnosticLevel.ERROR,
+            summary=f"{tool_name} is available." if available else f"{tool_name} is not available.",
+            remediation=f"Install `{tool_name}` and re-run the installer checks." if not available else None,
+        )
+
+    def _docker_daemon_check(self, repo_root: Path) -> DoctorCheck:
+        if shutil.which("docker") is None:
+            return DoctorCheck(
+                check_id="docker.daemon",
+                status=DiagnosticLevel.ERROR,
+                summary="Docker CLI is missing, so daemon reachability cannot be verified.",
+                remediation="Install Docker Desktop or the Docker CLI first.",
+            )
+        result = self._command_runner(["docker", "info"], cwd=repo_root)
+        ok = result.returncode == 0
+        return DoctorCheck(
+            check_id="docker.daemon",
+            status=DiagnosticLevel.OK if ok else DiagnosticLevel.ERROR,
+            summary="Docker daemon is reachable." if ok else "Docker daemon is not reachable.",
+            remediation="Start Docker and re-run `openhive doctor`." if not ok else None,
+        )
+
+    def _http_reachable(self, url: str) -> bool:
+        try:
+            response = httpx.get(url, timeout=2.0, follow_redirects=True)
+        except httpx.HTTPError:
+            return False
+        return response.status_code < 500
+
+    def _postgres_reachable(self, database_url: str) -> bool:
+        if not database_url:
+            return False
+        try:
+            asyncio.run(self._wait_for_postgres(database_url, timeout_seconds=1))
+        except InstallerError:
+            return False
+        return True
+
+    def _migration_check(self, env_values: dict[str, str]) -> DoctorCheck:
+        database_url = env_values.get("DATABASE_URL", "")
+        if not database_url:
+            return DoctorCheck(
+                check_id="migrations.current",
+                status=DiagnosticLevel.ERROR,
+                summary="DATABASE_URL is missing, so migration status cannot be checked.",
+                remediation="Restore or configure the managed database settings first.",
+            )
+        try:
+            repo_heads = get_repo_migration_heads()
+            current_heads = asyncio.run(self._database_migration_heads(database_url))
+        except Exception as exc:
+            return DoctorCheck(
+                check_id="migrations.current",
+                status=DiagnosticLevel.ERROR,
+                summary=f"Migration status could not be checked: {exc}",
+                remediation="Verify database reachability and the Alembic metadata table.",
+            )
+        if current_heads == repo_heads:
+            return DoctorCheck(
+                check_id="migrations.current",
+                status=DiagnosticLevel.OK,
+                summary="Database migrations are current.",
+            )
+        return DoctorCheck(
+            check_id="migrations.current",
+            status=DiagnosticLevel.ERROR,
+            summary=f"Database migrations are out of date. Current={sorted(current_heads)} Repo={sorted(repo_heads)}",
+            remediation="Run `cd server && uv run alembic upgrade head`.",
+        )
+
+    async def _database_migration_heads(self, database_url: str) -> set[str]:
+        engine = create_async_engine(database_url)
+        try:
+            async with engine.connect() as connection:
+                result = await connection.execute(text("SELECT version_num FROM alembic_version"))
+                return {str(row[0]) for row in result}
+        finally:
+            await engine.dispose()
+
+    def _port_check(self, check_id: str, port: int | None) -> DoctorCheck:
+        if port is None:
+            return DoctorCheck(
+                check_id=check_id,
+                status=DiagnosticLevel.WARN,
+                summary="Port metadata is missing.",
+                remediation="Repair the install-state metadata or re-run setup.",
+            )
+        listening = self._is_port_open(port)
+        return DoctorCheck(
+            check_id=check_id,
+            status=DiagnosticLevel.OK if listening else DiagnosticLevel.WARN,
+            summary=(
+                f"Port {port} is accepting TCP connections."
+                if listening
+                else f"Port {port} is not accepting TCP connections."
+            ),
+            remediation="Start the corresponding service or check for port conflicts." if not listening else None,
+        )
+
+    def _is_port_open(self, port: int) -> bool:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.5)
+            return sock.connect_ex(("127.0.0.1", port)) == 0
 
     def _start_postgres(self, repo_root: Path) -> None:
         result = self._command_runner(["docker", "compose", "up", "-d", "postgres"], cwd=repo_root)

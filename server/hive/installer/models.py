@@ -246,6 +246,64 @@ class ConfigResult(BaseModel):
     applied: bool = True
 
 
+class DiagnosticLevel(StrEnum):
+    """Severity/status used by installer diagnostics."""
+
+    OK = "ok"
+    WARN = "warn"
+    ERROR = "error"
+
+
+class StatusReadiness(BaseModel):
+    """Read-only readiness snapshot for core preview-local surfaces."""
+
+    postgres: bool
+    api: bool
+    dashboard: bool
+
+
+class StatusConfigSummary(BaseModel):
+    """High-level config state without leaking raw secrets."""
+
+    llm_configured: bool
+    feishu_configured: bool
+    language: InstallerLanguage | str
+
+
+class StatusResult(BaseModel):
+    """Human-readable installer status payload."""
+
+    installed: bool
+    install_mode: str
+    database_mode: str
+    dashboard_url: str | None
+    api_url: str | None
+    ports: dict[str, int | None]
+    readiness: StatusReadiness
+    config: StatusConfigSummary
+    warnings: list[str] = Field(default_factory=list)
+    next_steps: list[str] = Field(default_factory=list)
+
+
+class DoctorCheck(BaseModel):
+    """One support-oriented doctor check."""
+
+    check_id: str
+    status: DiagnosticLevel
+    summary: str
+    remediation: str | None = None
+
+
+class DoctorResult(BaseModel):
+    """Installer doctor output for support and troubleshooting."""
+
+    checks: list[DoctorCheck]
+
+    @property
+    def has_errors(self) -> bool:
+        return any(check.status == DiagnosticLevel.ERROR for check in self.checks)
+
+
 def utc_now_iso() -> str:
     """Return a UTC ISO-8601 timestamp with a stable Z suffix."""
 

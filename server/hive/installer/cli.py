@@ -102,6 +102,9 @@ def _build_parser() -> argparse.ArgumentParser:
     reconfigure.add_argument("--dry-run", action="store_true", help="Show the reconfigure diff without writing files")
     reconfigure.add_argument("--skip-postgres-start", action="store_true")
     reconfigure.add_argument("--skip-migrate", action="store_true")
+
+    subparsers.add_parser("status", help="Show a read-only install snapshot")
+    subparsers.add_parser("doctor", help="Run read-only diagnostics")
     return parser
 
 
@@ -258,6 +261,40 @@ def main(argv: list[str] | None = None) -> int:
                 for backup in result.backups:
                     print(f"- {backup.source} -> {backup.backup}")
             return 0
+        if args.command == "status":
+            result = service.status(args.repo_root)
+            print("OpenHive status")
+            print(f"- Installed: {result.installed}")
+            print(f"- Install mode: {result.install_mode}")
+            print(f"- Database mode: {result.database_mode}")
+            print(f"- Dashboard: {result.dashboard_url or 'not configured'}")
+            print(f"- API: {result.api_url or 'not configured'}")
+            print(
+                f"- Readiness: postgres={result.readiness.postgres} "
+                f"api={result.readiness.api} dashboard={result.readiness.dashboard}"
+            )
+            print(
+                f"- Config: llm_configured={result.config.llm_configured} "
+                f"feishu_configured={result.config.feishu_configured} language={result.config.language}"
+            )
+            if result.warnings:
+                print("Warnings:")
+                for warning in result.warnings:
+                    print(f"- {warning}")
+            if result.next_steps:
+                print("Next steps:")
+                for step in result.next_steps:
+                    print(f"- {step}")
+            return 0
+        if args.command == "doctor":
+            result = service.doctor(args.repo_root)
+            print("OpenHive doctor")
+            for check in result.checks:
+                line = f"- [{check.status}] {check.check_id}: {check.summary}"
+                if check.remediation:
+                    line += f" Next: {check.remediation}"
+                print(line)
+            return 1 if result.has_errors else 0
         parser.error(f"Unsupported command: {args.command}")
     except InstallerError as exc:
         print(f"ERROR [{exc.code}] {exc}")
