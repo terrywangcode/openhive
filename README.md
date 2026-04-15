@@ -183,40 +183,51 @@ See **[`docs/env-ownership.md`](docs/env-ownership.md)** for the planned managed
 ```bash
 git clone https://github.com/your-org/openhive.git
 cd openhive
+cd server
+uv sync --all-extras
+uv run openhive setup
+```
+
+`openhive setup` is now the recommended preview-local entry point. It creates
+the managed `.env`, writes `.openhive/install-state.json`, boots local Docker
+PostgreSQL, runs migrations, and prints the next backend/dashboard commands.
+
+The installer CLI resolves language in this order:
+
+1. `--lang`
+2. persisted install preference in `.openhive/install-state.json`
+3. `OPENHIVE_LANG`
+4. system locale
+5. English fallback
+
+After setup:
+
+```bash
+cd ..
+make run
+cd web
+npm install
+npm run dev
+```
+
+Read-only installer support commands:
+
+```bash
+cd server
+uv run openhive status
+uv run openhive doctor
+```
+
+### 1A. Manual contributor fallback
+
+```bash
 cp .env.example .env   # then edit with your values
 ```
 
-For the current `preview_local` path you edit `.env` manually. Future installer
-flows should only manage the documented OpenHive-owned subset and preserve
-unrelated operator keys; see [`docs/env-ownership.md`](docs/env-ownership.md).
+Future installer flows should only manage the documented OpenHive-owned subset
+and preserve unrelated operator keys; see [`docs/env-ownership.md`](docs/env-ownership.md).
 
-Key `.env` variables:
-
-```dotenv
-DATABASE_URL=postgresql+asyncpg://hive:password@localhost:5432/hive
-DB_PASSWORD=password
-ANTHROPIC_API_KEY=sk-ant-...
-DASHBOARD_SESSION_SECRET=change-me-in-production
-
-# Admin account (auto-created on first boot)
-HIVE_ADMIN_USERNAME=admin
-HIVE_ADMIN_PASSWORD=change-me
-
-# Local source-based workspace
-HIVE_WORKSPACE=server
-
-# Optional / experimental sandbox for Keeper dev tasks
-HIVE_SANDBOX_URL=http://127.0.0.1:8091
-HIVE_INTERNAL_SECRET=dev-task-internal-secret
-
-# Feishu (optional — only for bot messaging)
-FEISHU_APP_ID=cli_xxx
-FEISHU_APP_SECRET=xxx
-FEISHU_VERIFICATION_TOKEN=xxx
-FEISHU_ENCRYPT_KEY=xxx
-```
-
-### 2. Start PostgreSQL
+### 2. Start PostgreSQL manually
 
 ```bash
 docker compose up -d postgres
@@ -225,17 +236,12 @@ docker compose up -d postgres
 The bundled `docker-compose.yml` uses `pgvector/pgvector:pg16`, so the local
 database supports the `vector` extension required by hybrid memory search.
 
-### 3. Install and migrate
+### 3. Install and migrate manually
 
 ```bash
-cd server && uv sync --all-extras && uv run alembic upgrade head
-```
-
-Alembic honors `DATABASE_URL`, so you can point migrations at an alternate
-database instance when needed:
-
-```bash
-cd server && DATABASE_URL=postgresql+asyncpg://hive:password@localhost:5432/hive uv run alembic upgrade head
+cd server
+uv sync --all-extras
+uv run alembic upgrade head
 ```
 
 ### 4. Run the backend

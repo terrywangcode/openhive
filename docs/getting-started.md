@@ -46,7 +46,55 @@ baseline and not as a general installer reference.
 
 ---
 
-## 1. Clone and configure
+## 1. Recommended preview-local installer path
+
+```bash
+git clone https://github.com/your-org/openhive.git
+cd openhive
+cd server
+uv sync --all-extras
+uv run openhive setup
+```
+
+`openhive setup` is now the default preview-local onboarding command. It:
+
+- creates the managed `.env`
+- writes `.openhive/install-state.json`
+- starts local Docker PostgreSQL
+- runs database migrations
+- prints the next backend and dashboard commands
+
+Language resolution for the installer CLI is:
+
+1. `--lang`
+2. persisted install preference in `.openhive/install-state.json`
+3. `OPENHIVE_LANG`
+4. system locale inference
+5. English fallback
+
+After setup:
+
+```bash
+cd ..
+make run
+cd web
+npm install
+npm run dev
+```
+
+Support commands:
+
+```bash
+cd server
+uv run openhive status
+uv run openhive doctor
+```
+
+---
+
+## 1A. Manual contributor setup path
+
+If you need the older source-first workflow for debugging or contributor work:
 
 ```bash
 git clone https://github.com/your-org/openhive.git
@@ -54,9 +102,8 @@ cd openhive
 cp .env.example .env
 ```
 
-For the current preview you still edit `.env` manually. That manual workflow is
-temporary preview guidance, not a claim that future installer commands may
-rewrite every key in the file.
+For the current preview, manual `.env` editing remains available as a fallback.
+That fallback does not change the installer ownership boundary.
 
 Edit `.env` with at least:
 

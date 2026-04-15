@@ -8,6 +8,7 @@ from getpass import getpass
 from pathlib import Path
 
 from hive.installer.errors import InstallerError
+from hive.installer.i18n import load_translator, resolve_language
 from hive.installer.models import (
     ConfigCategory,
     ConfigOptions,
@@ -119,16 +120,23 @@ def _resolve_admin_password(args: argparse.Namespace) -> str:
     return getpass("Admin password: ")
 
 
+def _emit(message: str) -> None:
+    sys.stdout.write(f"{message}\n")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     service = InstallerService()
+    repo_root = args.repo_root.resolve()
+    resolved_language = resolve_language(args.lang, repo_root)
+    translator = load_translator(resolved_language, repo_root)
     try:
         if args.command == "setup":
             result = service.setup(
                 SetupOptions(
-                    repo_root=args.repo_root,
-                    ui_language=InstallerLanguage(args.lang or InstallerLanguage.EN),
+                    repo_root=repo_root,
+                    ui_language=resolved_language,
                     admin_username=args.admin_username,
                     admin_password=_resolve_admin_password(args),
                     dashboard_port=args.dashboard_port,
@@ -147,21 +155,21 @@ def main(argv: list[str] | None = None) -> int:
                     skip_migrate=args.skip_migrate,
                 )
             )
-            print("OpenHive setup completed for preview_local.")
-            print(f"Dashboard URL: {result.install_state.dashboard_url}")
-            print(f"API URL: {result.install_state.api_url}")
+            _emit(translator.t("setup.completed"))
+            _emit(translator.t("setup.dashboard_url", url=result.install_state.dashboard_url))
+            _emit(translator.t("setup.api_url", url=result.install_state.api_url))
             if result.warnings:
-                print("Warnings:")
+                _emit(translator.t("common.warnings"))
                 for warning in result.warnings:
-                    print(f"- {warning}")
-            print("Next steps:")
+                    _emit(f"- {warning}")
+            _emit(translator.t("common.next_steps"))
             for step in result.next_steps:
-                print(f"- {step}")
+                _emit(f"- {step}")
             return 0
         if args.command == "config":
             result = service.configure(
                 ConfigOptions(
-                    repo_root=args.repo_root,
+                    repo_root=repo_root,
                     category=ConfigCategory(args.category),
                     ui_language=(
                         InstallerLanguage(args.lang)
@@ -193,25 +201,25 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
             if result.diff_lines:
-                print("Diff:")
+                _emit(translator.t("common.diff"))
                 for line in result.diff_lines:
-                    print(line)
+                    _emit(line)
             if not result.changed_fields:
-                print("No config changes were applied.")
+                _emit(translator.t("common.no_config_changes"))
                 return 0
-            print("OpenHive config updated." if result.applied else "Config diff generated; no files were written.")
-            print("Changed fields:")
+            _emit(translator.t("config.updated") if result.applied else translator.t("config.diff_only"))
+            _emit(translator.t("common.changed_fields"))
             for field in result.changed_fields:
-                print(f"- {field}")
+                _emit(f"- {field}")
             if result.backups:
-                print("Backups:")
+                _emit(translator.t("common.backups"))
                 for backup in result.backups:
-                    print(f"- {backup.source} -> {backup.backup}")
+                    _emit(f"- {backup.source} -> {backup.backup}")
             return 0
         if args.command == "reconfigure":
             result = service.reconfigure(
                 ReconfigureOptions(
-                    repo_root=args.repo_root,
+                    repo_root=repo_root,
                     ui_language=InstallerLanguage(args.lang) if args.lang else None,
                     admin_username=args.admin_username,
                     admin_password=args.admin_password,
@@ -242,62 +250,70 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
             if result.diff_lines:
-                print("Diff:")
+                _emit(translator.t("common.diff"))
                 for line in result.diff_lines:
-                    print(line)
+                    _emit(line)
             if not result.changed_fields:
-                print("No reconfigure changes were applied.")
+                _emit(translator.t("common.no_reconfigure_changes"))
                 return 0
-            print(
-                "OpenHive reconfigure applied."
+            _emit(
+                translator.t("reconfigure.updated")
                 if result.applied
-                else "Reconfigure diff generated; no files were written."
+                else translator.t("reconfigure.diff_only")
             )
-            print("Changed fields:")
+            _emit(translator.t("common.changed_fields"))
             for field in result.changed_fields:
-                print(f"- {field}")
+                _emit(f"- {field}")
             if result.backups:
-                print("Backups:")
+                _emit(translator.t("common.backups"))
                 for backup in result.backups:
-                    print(f"- {backup.source} -> {backup.backup}")
+                    _emit(f"- {backup.source} -> {backup.backup}")
             return 0
         if args.command == "status":
-            result = service.status(args.repo_root)
-            print("OpenHive status")
-            print(f"- Installed: {result.installed}")
-            print(f"- Install mode: {result.install_mode}")
-            print(f"- Database mode: {result.database_mode}")
-            print(f"- Dashboard: {result.dashboard_url or 'not configured'}")
-            print(f"- API: {result.api_url or 'not configured'}")
-            print(
-                f"- Readiness: postgres={result.readiness.postgres} "
-                f"api={result.readiness.api} dashboard={result.readiness.dashboard}"
+            result = service.status(repo_root)
+            _emit(translator.t("status.title"))
+            _emit(translator.t("status.installed", value=result.installed))
+            _emit(translator.t("status.install_mode", value=result.install_mode))
+            _emit(translator.t("status.database_mode", value=result.database_mode))
+            _emit(translator.t("status.dashboard", value=result.dashboard_url or "not configured"))
+            _emit(translator.t("status.api", value=result.api_url or "not configured"))
+            _emit(
+                translator.t(
+                    "status.readiness",
+                    postgres=result.readiness.postgres,
+                    api=result.readiness.api,
+                    dashboard=result.readiness.dashboard,
+                )
             )
-            print(
-                f"- Config: llm_configured={result.config.llm_configured} "
-                f"feishu_configured={result.config.feishu_configured} language={result.config.language}"
+            _emit(
+                translator.t(
+                    "status.config",
+                    llm=result.config.llm_configured,
+                    feishu=result.config.feishu_configured,
+                    language=result.config.language,
+                )
             )
             if result.warnings:
-                print("Warnings:")
+                _emit(translator.t("common.warnings"))
                 for warning in result.warnings:
-                    print(f"- {warning}")
+                    _emit(f"- {warning}")
             if result.next_steps:
-                print("Next steps:")
+                _emit(translator.t("common.next_steps"))
                 for step in result.next_steps:
-                    print(f"- {step}")
+                    _emit(f"- {step}")
             return 0
         if args.command == "doctor":
-            result = service.doctor(args.repo_root)
-            print("OpenHive doctor")
+            result = service.doctor(repo_root)
+            _emit(translator.t("doctor.title"))
             for check in result.checks:
                 line = f"- [{check.status}] {check.check_id}: {check.summary}"
                 if check.remediation:
                     line += f" Next: {check.remediation}"
-                print(line)
+                _emit(line)
             return 1 if result.has_errors else 0
         parser.error(f"Unsupported command: {args.command}")
     except InstallerError as exc:
-        print(f"ERROR [{exc.code}] {exc}")
+        _emit(f"{translator.t('common.error')} [{exc.code}] {exc}")
         return 1
     return 0
 
