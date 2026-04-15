@@ -178,8 +178,12 @@ applies patch.
 | 4 | LLM presents diff, calls `apply_dev_task_patch(task_id, True)` | Patch applied to workspace |
 | 5 | Audit trail | `agent_runs` + `agent_run_events` record the full flow |
 
-**Uses `FakeDevTaskAdapter`** (the built-in test double) so no real Codex
-process is needed.
+Current coverage is split:
+
+- real sandbox-app lifecycle coverage exists for deterministic temp-repo execution
+- real Keeper-tool coverage exists against that sandbox app
+- the fully scripted `agent.run()` acceptance path still uses `FakeDevTaskAdapter`
+  so no real Codex process is needed there yet
 
 ---
 

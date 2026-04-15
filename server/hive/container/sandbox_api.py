@@ -719,6 +719,14 @@ def _task_workspace_root(task: object) -> str:
     return str(workspace_path)
 
 
+def _task_apply_target_workspace(task: object) -> str:
+    layout = _task_layout_for_task(task)
+    source_workspace_path = DevTaskWorkspaceManager().source_workspace_path_for_layout(layout)
+    if source_workspace_path:
+        return source_workspace_path
+    return _task_workspace_root(task)
+
+
 def _task_writable_paths(task: object) -> list[str]:
     target_paths = list(getattr(task, "target_paths", []) or [])
     if target_paths:
@@ -782,8 +790,7 @@ async def post_dev_task(
         acceptance_criteria=request.acceptance_criteria,
         workspace_path=request.workspace_path,
     )
-    workspace_repo_path = request.workspace_path or _default_workspace_repo_path(task.id)
-    task.workspace_path = workspace_repo_path
+    task.workspace_path = _default_workspace_repo_path(task.id)
     task.recipe_id = recipe_selection.recipe.recipe_id if recipe_selection is not None else None
     task.execution_profile_id = (
         recipe_selection.execution_profile_id if recipe_selection is not None else None
@@ -806,12 +813,13 @@ async def post_dev_task(
                 backend=request.backend,
                 task_type=request.task_type,
                 network_mode=request.network_mode,
-                workspace_path=workspace_repo_path,
+                workspace_path=str(task.workspace_path),
                 recipe_id=task.recipe_id,
                 execution_profile_id=task.execution_profile_id,
                 target_paths=request.target_paths,
                 prompt=request.prompt,
                 acceptance_criteria=request.acceptance_criteria,
+                source_workspace_path=request.workspace_path,
             )
         )
     except Exception as exc:
@@ -1133,10 +1141,11 @@ async def apply_dev_task_patch(
 
     if request.approved:
         patch_path = _validate_task_patch_storage(task)
-        if not task.workspace_path:
+        target_workspace_path = _task_apply_target_workspace(task)
+        if not target_workspace_path:
             raise HTTPException(status_code=409, detail="Dev task workspace is unavailable")
         try:
-            _apply_patch_to_workspace(workspace_path=str(task.workspace_path), patch_path=patch_path)
+            _apply_patch_to_workspace(workspace_path=target_workspace_path, patch_path=patch_path)
         except FileNotFoundError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except subprocess.CalledProcessError as exc:

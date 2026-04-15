@@ -64,7 +64,7 @@ class LocalSandboxBackend:
             status = await self._command_service.create_command(
                 project_id=project_id,
                 command=command.command,
-                cwd=command.cwd,
+                cwd=str(layout.repo),
                 env=command.env,
                 timeout_seconds=command.timeout_seconds,
                 network_mode=profile.network_mode,
@@ -175,6 +175,7 @@ class LocalSandboxBackend:
                 acceptance_criteria=[],
             )
         )
+        self._workspace_manager.seed_repo_from_source(layout, command.source_workspace_path)
         self._workspace_manager.ensure_workspace_is_not_task_storage(layout)
         self._workspace_manager.ensure_paths_within_repo(layout, command.target_paths)
         return layout

@@ -143,6 +143,62 @@ class TestK8sHealthzSmoke:
 
 
 @skip_unless_k8s_smoke
+class TestK8sSandboxCommandSmoke:
+    """Run one real sandbox command through the in-cluster API."""
+
+    def test_sandbox_executes_one_real_command(self):
+        script = "\n".join(
+            [
+                "import json",
+                "import time",
+                "import urllib.request",
+                "base = 'http://localhost:8091'",
+                "headers = {'X-Project-Id': 'smoke-proj', 'Content-Type': 'application/json'}",
+                "payload = json.dumps({",
+                "  'project_id': 'smoke-proj',",
+                "  'command': ['python3', '--version'],",
+                "  'cwd': '/tmp',",
+                "  'network_mode': 'disabled',",
+                "}).encode()",
+                "request = urllib.request.Request(f'{base}/commands', data=payload, headers=headers, method='POST')",
+                "with urllib.request.urlopen(request, timeout=10) as response:",
+                "    body = json.load(response)",
+                "command_id = body['command_id']",
+                "for _ in range(80):",
+                "    status_request = urllib.request.Request(",
+                "        f'{base}/commands/{command_id}',",
+                "        headers={'X-Project-Id': 'smoke-proj'},",
+                "    )",
+                "    with urllib.request.urlopen(status_request, timeout=10) as response:",
+                "        body = json.load(response)",
+                "    if body['state'] != 'running':",
+                "        break",
+                "    time.sleep(0.05)",
+                "if body['state'] != 'completed':",
+                "    raise SystemExit(json.dumps(body))",
+                "logs_request = urllib.request.Request(",
+                "    f'{base}/commands/{command_id}/logs',",
+                "    headers={'X-Project-Id': 'smoke-proj'},",
+                ")",
+                "with urllib.request.urlopen(logs_request, timeout=10) as response:",
+                "    logs = json.load(response)",
+                "if 'Python' not in logs.get('stdout', ''):",
+                "    raise SystemExit(logs.get('stdout', ''))",
+                "print(json.dumps({'command_id': command_id, 'state': body['state']}))",
+            ]
+        )
+        result = _kubectl(
+            "exec", "-n", "hive-sandbox",
+            "deployment/hive-sandbox",
+            "--", "python3", "-c", script,
+            check=False, timeout=60,
+        )
+        assert result.returncode == 0, result.stderr or result.stdout
+        payload = json.loads(result.stdout.strip().splitlines()[-1])
+        assert payload["state"] == "completed"
+
+
+@skip_unless_k8s_smoke
 class TestK8sNetworkPolicyEnforcement:
     """Verify NetworkPolicy rules behave correctly in the cluster.
 

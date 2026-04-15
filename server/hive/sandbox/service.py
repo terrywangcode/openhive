@@ -273,6 +273,7 @@ class SandboxCommandService:
             cwd=task_spec.workspace_path,
             target_paths=list(task_spec.target_paths),
             timeout_seconds=1800,
+            source_workspace_path=task_spec.source_workspace_path,
         )
 
     @staticmethod

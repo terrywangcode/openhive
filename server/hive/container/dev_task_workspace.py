@@ -36,6 +36,7 @@ class DevTaskWorkspaceLayout:
     command_pid_file: Path
     command_cancel_file: Path
     command_timeout_file: Path
+    source_workspace_path: str | None = None
 
 
 class DevTaskWorkspaceManager:
@@ -102,6 +103,7 @@ class DevTaskWorkspaceManager:
             command_pid_file=(root / "logs" / "command.pid").resolve(),
             command_cancel_file=(root / "logs" / "command.cancelled").resolve(),
             command_timeout_file=(root / "logs" / "command.timeout").resolve(),
+            source_workspace_path=getattr(task_spec, "source_workspace_path", None),
         )
 
     def resolve_task_layout(self, task_id: str) -> DevTaskWorkspaceLayout:
@@ -168,6 +170,44 @@ class DevTaskWorkspaceManager:
             raise ValueError("Task workspace repo path must not alias task-local storage roots.")
         if any(root in layout.repo.parents for root in (layout.artifacts, layout.logs, layout.scratch)):
             raise ValueError("Task workspace repo path must not live under artifact, log, or scratch storage.")
+
+    def seed_repo_from_source(self, layout: DevTaskWorkspaceLayout, source_workspace_path: str | None) -> None:
+        payload = {}
+        if layout.meta_file.exists():
+            try:
+                payload = json.loads(layout.meta_file.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                payload = {}
+
+        normalized_source = None
+        if source_workspace_path:
+            resolved_source = Path(source_workspace_path).resolve()
+            normalized_source = str(resolved_source)
+            if resolved_source != layout.repo:
+                if not resolved_source.exists():
+                    raise FileNotFoundError(f"Source workspace path {source_workspace_path!r} does not exist.")
+                if any(layout.repo.iterdir()):
+                    shutil.rmtree(layout.repo)
+                    layout.repo.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(resolved_source, layout.repo, dirs_exist_ok=True)
+
+        payload["source_workspace_path"] = normalized_source
+        layout.meta_file.write_text(
+            json.dumps(payload, ensure_ascii=True, indent=2),
+            encoding="utf-8",
+        )
+
+    def source_workspace_path_for_layout(self, layout: DevTaskWorkspaceLayout) -> str | None:
+        if not layout.meta_file.exists():
+            return layout.source_workspace_path
+        try:
+            payload = json.loads(layout.meta_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return layout.source_workspace_path
+        raw_path = payload.get("source_workspace_path")
+        if isinstance(raw_path, str) and raw_path:
+            return raw_path
+        return layout.source_workspace_path
 
     def write_manifest(self, layout: DevTaskWorkspaceLayout, artifacts: list[Any]) -> None:
         payload = [

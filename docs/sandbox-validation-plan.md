@@ -62,6 +62,7 @@ Current anchors:
 
 - `server/tests/test_container/test_sandbox_command_api.py`
 - `server/tests/test_runtime/test_local_sandbox_backend.py`
+- `server/tests/test_container/test_sandbox_api.py::test_real_dev_task_lifecycle_reaches_awaiting_approval_and_applies_patch`
 
 ### 3. End-To-End
 
@@ -73,11 +74,15 @@ Purpose:
 
 Current state:
 
-- largely missing for the real sandbox runtime
-- current acceptance docs still assume a fake adapter for Scenario 4
+- real Keeper-tool coverage now exists against the sandbox app with deterministic temp-repo execution
+- full scripted `agent.run()` acceptance still uses a fake adapter for Scenario 4
 - passing SV-09 would prove one explicitly relay-backed sandbox path, not the
   current `codex` CLI backend or the whole platform-wide Keeper/Scout secret
   boundary
+
+Current anchors:
+
+- `server/tests/test_acceptance/test_scenario_dev_task.py::test_keeper_tools_drive_real_sandbox_app`
 
 ### 4. Smoke / Deployment
 
@@ -91,6 +96,8 @@ Current anchors:
 - `server/tests/test_k8s/test_sandbox_entrypoint.py`
 - `server/tests/test_k8s/test_k8s_smoke.py`
 - `server/tests/test_k8s/test_manifests.py`
+- `server/tests/test_k8s/test_sandbox_entrypoint.py::test_sandbox_executes_one_real_command_with_tmp_storage`
+- `server/tests/test_k8s/test_k8s_smoke.py::test_sandbox_executes_one_real_command`
 
 ## Proposed Test Matrix
 

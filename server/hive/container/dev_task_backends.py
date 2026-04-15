@@ -41,6 +41,7 @@ class DevTaskSpec:
     acceptance_criteria: list[str]
     recipe_id: str | None = None
     execution_profile_id: str | None = None
+    source_workspace_path: str | None = None
 
 
 @dataclass(frozen=True)

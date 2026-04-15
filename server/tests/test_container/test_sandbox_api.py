@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from time import sleep
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
@@ -13,6 +14,7 @@ from hive.container.dev_task_workspace import DevTaskWorkspaceManager
 from hive.container.sandbox_api import create_app
 from hive.db.queries import CapabilityBundleAssignmentRecord, ExtensionAssignmentRecord
 from hive.sandbox.types import ArtifactRef, RuntimeEvent
+from tests.sandbox_harness import real_sandbox_harness
 
 
 def _async_context_session(session: AsyncMock):
@@ -1394,3 +1396,76 @@ def test_healthz_reports_sandbox_role():
 
     assert resp.status_code == 200
     assert resp.json() == {"status": "ok", "role": "sandbox"}
+
+
+def test_real_dev_task_lifecycle_reaches_awaiting_approval_and_applies_patch(tmp_path: Path):
+    with real_sandbox_harness(tmp_path) as harness:
+        client = TestClient(harness.app)
+
+        created = client.post(
+            "/dev-tasks",
+            headers={"X-Project-Id": "proj_1"},
+            json={
+                "project_id": "proj_1",
+                "requested_by": "pm_user",
+                "requested_via_agent_id": "keeper:proj_1",
+                "backend": "codex",
+                "task_type": "modify_project_asset",
+                "network_mode": "disabled",
+                "workspace_path": str(harness.repo),
+                "target_paths": ["tracked.txt"],
+                "prompt": "Update tracked.txt",
+                "acceptance_criteria": ["tracked.txt is updated"],
+            },
+        )
+
+        assert created.status_code == 201
+        created_payload = created.json()
+        assert created_payload["status"] == "running"
+        task_id = created_payload["id"]
+
+        statuses = [created_payload["status"]]
+        final_payload = created_payload
+        for _ in range(80):
+            fetched = client.get(f"/dev-tasks/{task_id}", headers={"X-Project-Id": "proj_1"})
+            assert fetched.status_code == 200
+            final_payload = fetched.json()
+            statuses.append(final_payload["status"])
+            if final_payload["status"] == "awaiting_approval":
+                break
+            sleep(0.05)
+        else:
+            raise AssertionError(f"Task {task_id} never reached awaiting_approval: {statuses}")
+
+        assert statuses[0] == "running"
+        assert "awaiting_approval" in statuses
+        assert final_payload["patch_manifest"] is not None
+        assert final_payload["patch_manifest"]["changed_files"] == ["tracked.txt"]
+
+        artifacts = client.get(f"/dev-tasks/{task_id}/artifacts", headers={"X-Project-Id": "proj_1"})
+        assert artifacts.status_code == 200
+        artifact_kinds = {item["kind"] for item in artifacts.json()}
+        assert {"summary", "command_log", "changed_files", "patch"} <= artifact_kinds
+
+        runtime_events = client.get(
+            f"/dev-tasks/{task_id}/runtime-events",
+            headers={"X-Project-Id": "proj_1"},
+        )
+        assert runtime_events.status_code == 200
+        event_kinds = {item["event_kind"] for item in runtime_events.json()["items"]}
+        assert {"lifecycle", "stdout", "artifact_ready"} <= event_kinds
+
+        assert harness.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "before\n"
+
+        approved = client.post(
+            f"/dev-tasks/{task_id}/approval",
+            headers={"X-Project-Id": "proj_1"},
+            json={"approved": True, "approved_by": "keeper:proj_1", "comment": "Ship it"},
+        )
+
+        assert approved.status_code == 200
+        approved_payload = approved.json()
+        assert approved_payload["status"] == "applied"
+        assert approved_payload["latest_event"]["event_type"] == "applied"
+        assert harness.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "after\n"
+        harness.session.commit.assert_awaited()

@@ -150,3 +150,24 @@ def test_ensure_patch_path_within_artifacts_rejects_external_patch(tmp_path: Pat
 
     with pytest.raises(ValueError, match="outside the task artifact storage"):
         manager.ensure_patch_path_within_artifacts(layout, str(external_patch))
+
+
+def test_seed_repo_from_source_copies_external_workspace_and_persists_source_path(tmp_path: Path) -> None:
+    manager = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks")
+    source_repo = tmp_path / "source"
+    source_repo.mkdir()
+    (source_repo / "tracked.txt").write_text("seeded\n", encoding="utf-8")
+    layout = manager.prepare(_task_spec())
+
+    manager.seed_repo_from_source(layout, str(source_repo))
+
+    assert layout.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "seeded\n"
+    assert manager.source_workspace_path_for_layout(layout) == str(source_repo.resolve())
+
+
+def test_seed_repo_from_source_rejects_missing_source_workspace(tmp_path: Path) -> None:
+    manager = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks")
+    layout = manager.prepare(_task_spec())
+
+    with pytest.raises(FileNotFoundError, match="Source workspace path"):
+        manager.seed_repo_from_source(layout, str(tmp_path / "missing"))

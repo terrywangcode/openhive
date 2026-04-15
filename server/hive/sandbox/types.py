@@ -41,6 +41,7 @@ class CommandSpec:
     target_paths: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
     timeout_seconds: int | None = None
+    source_workspace_path: str | None = None
 
 
 @dataclass(frozen=True)

@@ -1,11 +1,13 @@
 """Scenario 4 — Keeper creates a Dev Task, reviews, and applies the patch.
 
 Layer 1: Direct tool.execute() tests with mocked httpx for sandbox API.
-Layer 2: agent.run() script validation for the full dev task lifecycle.
+Layer 2: Keeper tools against a real sandbox app with deterministic temp-repo execution.
+Layer 3: agent.run() script validation for the full dev task lifecycle.
 """
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -17,6 +19,7 @@ from hive.agent.tools.keeper_tools import (
     GetDevTaskStatusTool,
     StartDevTaskTool,
 )
+from tests.sandbox_harness import real_sandbox_harness
 
 from .conftest import text_response, tool_response
 
@@ -252,7 +255,65 @@ class TestApplyDevTaskPatchTool:
 
 
 # ---------------------------------------------------------------------------
-# Layer 2 — agent.run() script validation
+# Layer 2 — Keeper tools against a real sandbox app
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_keeper_tools_drive_real_sandbox_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    scope = _scope()
+    start_tool = StartDevTaskTool(scope=scope)
+    status_tool = GetDevTaskStatusTool(scope=scope)
+    apply_tool = ApplyDevTaskPatchTool(scope=scope)
+
+    with real_sandbox_harness(tmp_path) as harness:
+        transport = httpx.ASGITransport(app=harness.app)
+        real_async_client = httpx.AsyncClient
+
+        def _client_factory(*args, **kwargs):
+            timeout = kwargs.get("timeout", 10.0)
+            return real_async_client(
+                transport=transport,
+                base_url="http://sandbox.test",
+                timeout=timeout,
+            )
+
+        monkeypatch.setenv("HIVE_SANDBOX_URL", "http://sandbox.test")
+        with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", side_effect=_client_factory):
+            start_result = await start_tool.execute(
+                requested_by="auto-keeper",
+                prompt="Update tracked.txt",
+                target_paths=["tracked.txt"],
+                acceptance_criteria=["tracked.txt is updated"],
+                backend="codex",
+                network_mode="disabled",
+                workspace_path=str(harness.repo),
+            )
+
+            assert "Dev task task_1 is running" in start_result
+
+            final_status = ""
+            for _ in range(80):
+                final_status = await status_tool.execute(task_id="task_1")
+                if "awaiting_approval" in final_status:
+                    break
+                await asyncio.sleep(0.05)
+            else:
+                raise AssertionError(f"Dev task never reached awaiting_approval: {final_status}")
+
+            assert "tracked.txt" in final_status
+            assert "Patch is not applied yet" in final_status
+            assert harness.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "before\n"
+
+            apply_result = await apply_tool.execute(task_id="task_1", approved=True, comment="LGTM")
+
+    assert "task_1" in apply_result
+    assert "applied" in apply_result.lower()
+    assert harness.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "after\n"
+
+
+# ---------------------------------------------------------------------------
+# Layer 3 — agent.run() script validation
 # ---------------------------------------------------------------------------
 
 
