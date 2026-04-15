@@ -51,7 +51,11 @@ async def test_local_subprocess_runtime_builds_agent_env_and_returns_record(tmp_
         workspace_root=tmp_path,
         repo_root=Path(__file__).resolve().parents[3],
         python_executable=sys.executable,
-        base_env={"PATH": os.environ.get("PATH", "")},
+        base_env={
+            "PATH": os.environ.get("PATH", ""),
+            "OPENAI_API_KEY": "sk-parent-should-be-scrubbed",
+            "FEISHU_APP_SECRET": "fs-parent-should-be-scrubbed",
+        },
     )
 
     with (
@@ -69,6 +73,8 @@ async def test_local_subprocess_runtime_builds_agent_env_and_returns_record(tmp_
     assert popen_env["HIVE_INTERNAL_SECRET"] == "internal-secret"
     assert popen_env["HIVE_WORKSPACE"] == str(tmp_path)
     assert json.loads(popen_env["HIVE_AGENT_CONFIG_JSON"])["agent_id"] == "keeper:test"
+    assert "OPENAI_API_KEY" not in popen_env
+    assert "FEISHU_APP_SECRET" not in popen_env
     wait_until_ready.assert_awaited_once_with(record.base_url)
 
 
@@ -98,6 +104,30 @@ async def test_local_subprocess_runtime_close_stops_running_processes(tmp_path: 
 
     process.terminate.assert_called_once()
     assert record.container_id == "proc-43210"
+
+
+def test_local_subprocess_runtime_scrubs_sensitive_parent_env_by_default(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PATH", os.environ.get("PATH", ""))
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-parent-should-not-pass")
+    monkeypatch.setenv("FEISHU_APP_SECRET", "fs-parent-should-not-pass")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://hive:hive@127.0.0.1:5432/hive")
+
+    runtime = LocalSubprocessAgentRuntime(
+        gateway_url="http://gateway.test",
+        internal_secret="internal-secret",
+        workspace_root=tmp_path,
+        repo_root=Path(__file__).resolve().parents[3],
+        python_executable=sys.executable,
+    )
+
+    env = runtime._build_env(_config())
+
+    assert env["DATABASE_URL"] == "postgresql+asyncpg://hive:hive@127.0.0.1:5432/hive"
+    assert "OPENAI_API_KEY" not in env
+    assert "FEISHU_APP_SECRET" not in env
 
 
 @pytest.mark.parametrize("role", ["keeper", "scout"])
@@ -153,6 +183,10 @@ def test_isolated_agent_runtime_smoke_runs_in_subprocess_without_vendor_env(
                         os.getenv(key)
                         for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "QWEN_API_KEY")
                     ),
+                    "sensitive_env_present": any(
+                        os.getenv(key)
+                        for key in ("FEISHU_APP_SECRET", "DASHBOARD_SESSION_SECRET", "TELEGRAM_BOT_TOKEN")
+                    ),
                 }
                 print(json.dumps(payload))
 
@@ -168,7 +202,6 @@ def test_isolated_agent_runtime_smoke_runs_in_subprocess_without_vendor_env(
         "HOME": os.environ.get("HOME", ""),
         "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
     }
-    fake_vendor_key = "sk-should-not-leak-123"
     env["HIVE_AGENT_CONFIG_JSON"] = encode_agent_config(_config(role=role))
     env["HIVE_WORKSPACE"] = str(tmp_path)
     env["HIVE_GATEWAY_URL"] = "http://gateway.test"
@@ -195,8 +228,7 @@ def test_isolated_agent_runtime_smoke_runs_in_subprocess_without_vendor_env(
     assert payload["issue_task_token_calls"] == 1
     assert payload["chat_calls"] == 1
     assert payload["vendor_env_present"] is False
-    assert fake_vendor_key not in result.stdout
-    assert fake_vendor_key not in result.stderr
+    assert payload["sensitive_env_present"] is False
 
 
 class _FakeAsyncClient:

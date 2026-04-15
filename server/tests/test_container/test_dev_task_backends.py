@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -168,6 +169,39 @@ async def test_codex_adapter_start_creates_workspace_and_handle(tmp_path: Path):
     assert (task_root / "logs").exists()
     assert (task_root / "meta.json").exists()
     assert (task_root / "prompt.txt").read_text(encoding="utf-8") == "Update the skill."
+
+
+async def test_codex_adapter_scrubs_sensitive_env_before_launch(tmp_path: Path):
+    spec = _task_spec(workspace_path=str(tmp_path / "task_1" / "repo"))
+    captured_kwargs: dict[str, object] = {}
+
+    def _popen(*args, **kwargs):
+        del args
+        captured_kwargs.update(kwargs)
+        return _FakeProcess(returncode=None)
+
+    adapter = CodexAdapter(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path),
+        popen_factory=_popen,
+        base_env={
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": os.environ.get("HOME", ""),
+            "OPENAI_API_KEY": "sk-should-not-pass",
+            "FEISHU_APP_SECRET": "fs-should-not-pass",
+            "HIVE_INTERNAL_SECRET": "relay-secret",
+            "DATABASE_URL": "postgresql://user:pass@db/service",
+        },
+    )
+
+    await adapter.start(spec)
+
+    env = captured_kwargs["env"]
+    assert isinstance(env, dict)
+    assert env["PATH"] == os.environ.get("PATH", "")
+    assert "OPENAI_API_KEY" not in env
+    assert "FEISHU_APP_SECRET" not in env
+    assert "HIVE_INTERNAL_SECRET" not in env
+    assert "DATABASE_URL" not in env
 
 
 async def test_codex_adapter_poll_completed_collects_artifacts(tmp_path: Path):

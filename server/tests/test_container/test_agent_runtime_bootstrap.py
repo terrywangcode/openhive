@@ -40,6 +40,9 @@ def test_encode_decode_agent_config_resolves_workspace_relative_memory_path(tmp_
 def test_build_agent_runtime_from_env_uses_relay_without_plaintext_api_key(monkeypatch) -> None:
     monkeypatch.setenv("HIVE_AGENT_CONFIG_JSON", encode_agent_config(_config()))
     monkeypatch.setenv("HIVE_WORKSPACE", "/tmp/agent-workspace")
+    monkeypatch.setenv("HIVE_DEPLOYMENT_BACKEND", "kubernetes")
+    monkeypatch.setenv("HIVE_FORAGER_IMAGE", "openhive-sandbox:test")
+    monkeypatch.setenv("HIVE_K8S_FORAGER_NAMESPACE", "sandbox-jobs")
     monkeypatch.delenv("DATABASE_URL", raising=False)
     deployment_plugin = MagicMock()
 
@@ -48,7 +51,7 @@ def test_build_agent_runtime_from_env_uses_relay_without_plaintext_api_key(monke
         patch(
             "hive.container.agent_runtime_bootstrap.build_deployment_plugin",
             return_value=(deployment_plugin, "kubernetes"),
-        ),
+        ) as build_plugin,
     ):
         runtime, engine = build_agent_runtime_from_env()
 
@@ -58,6 +61,10 @@ def test_build_agent_runtime_from_env_uses_relay_without_plaintext_api_key(monke
     assert mock_agent.call_args.kwargs["llm_relay"] is not None
     assert mock_agent.call_args.kwargs["session_factory"] is None
     assert mock_agent.call_args.kwargs["deployment_plugin"] is deployment_plugin
+    build_settings = build_plugin.call_args.kwargs["settings"]
+    assert build_settings.hive_deployment_backend == "kubernetes"
+    assert build_settings.hive_forager_image == "openhive-sandbox:test"
+    assert build_settings.hive_k8s_forager_namespace == "sandbox-jobs"
 
 
 def test_build_agent_runtime_from_env_returns_none_without_config(monkeypatch) -> None:

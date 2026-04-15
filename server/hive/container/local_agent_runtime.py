@@ -8,6 +8,7 @@ import os
 import socket
 import subprocess
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +17,43 @@ import httpx
 from hive.agent.config import AgentConfig
 from hive.container.agent_runtime_bootstrap import encode_agent_config
 from hive.pool.runtime_contracts import AgentContainerRecord
+
+_DEFAULT_INHERITED_ENV_KEYS = frozenset(
+    {
+        "ALL_PROXY",
+        "DATABASE_URL",
+        "HOME",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "LOGNAME",
+        "NO_PROXY",
+        "PATH",
+        "PYTHONPATH",
+        "REQUESTS_CA_BUNDLE",
+        "SHELL",
+        "SSL_CERT_DIR",
+        "SSL_CERT_FILE",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "TZ",
+        "USER",
+        "VIRTUAL_ENV",
+    }
+)
+_RESERVED_RUNTIME_ENV_KEYS = frozenset(
+    {
+        "HIVE_AGENT_CONFIG_JSON",
+        "HIVE_GATEWAY_URL",
+        "HIVE_INTERNAL_SECRET",
+        "HIVE_WORKSPACE",
+        "PYTHONUNBUFFERED",
+    }
+)
+_SENSITIVE_ENV_SUFFIXES = ("_API_KEY", "_PASSWORD", "_SECRET", "_TOKEN")
 
 
 @dataclass(slots=True)
@@ -51,7 +89,9 @@ class LocalSubprocessAgentRuntime:
         self._repo_root = repo_root or Path(__file__).resolve().parents[3]
         self._server_root = self._repo_root / "server"
         self._python_executable = python_executable or sys.executable
-        self._base_env = dict(base_env or os.environ)
+        self._base_env = _default_base_env()
+        if base_env:
+            self._base_env.update(_scrub_runtime_env(base_env))
         self._controller_id = controller_id
         self._timeout_seconds = timeout_seconds
         self._records: dict[str, _ProcessRecord] = {}
@@ -196,3 +236,23 @@ def _find_free_port() -> int:
         sock.bind(("127.0.0.1", 0))
         sock.listen(1)
         return int(sock.getsockname()[1])
+
+
+def _default_base_env() -> dict[str, str]:
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key in _DEFAULT_INHERITED_ENV_KEYS and value
+    }
+
+
+def _scrub_runtime_env(source: Mapping[str, str]) -> dict[str, str]:
+    sanitized: dict[str, str] = {}
+    for key, value in source.items():
+        upper_key = key.upper()
+        if upper_key in _RESERVED_RUNTIME_ENV_KEYS:
+            continue
+        if upper_key.endswith(_SENSITIVE_ENV_SUFFIXES):
+            continue
+        sanitized[key] = value
+    return sanitized

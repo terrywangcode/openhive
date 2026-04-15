@@ -27,7 +27,8 @@ Important scope note:
 - this plan validates the sandbox lane, its governed command surface, and any
   explicitly relay-backed model path
 - the current `codex` backend is a governed CLI subprocess today, not yet the
-  relay-backed sandbox path
+  relay-backed sandbox path; inherited provider/platform secret env is now
+  scrubbed before launch, but the backend still does not use the gateway relay
 - it does not by itself prove that the default Keeper/Scout runtime path keeps
   vendor secrets out of agent memory; that broader gap is tracked separately in
   `docs/credential-isolation-validation-plan.md`

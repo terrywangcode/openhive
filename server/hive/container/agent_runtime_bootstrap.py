@@ -19,6 +19,7 @@ import time
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -35,7 +36,6 @@ from hive.agent.config import (
 from hive.agent.providers.base import LLMResponse, TokenUsage, ToolCall
 from hive.agent.runtime import HiveAgent
 from hive.agent.scope import AgentScope
-from hive.config import get_settings
 from hive.container.gateway_relay_client import GatewayRelayClient
 from hive.plugins.deployment.factory import build_deployment_plugin
 from hive.skills.assignments import normalize_skill_assignments
@@ -275,7 +275,14 @@ def build_agent_runtime_from_env() -> tuple[HiveAgent | None, AsyncEngine | None
         agent_id=config.agent_id,
         allowed_models=allowed_models,
     )
-    deployment_plugin, _ = build_deployment_plugin(settings=get_settings(), workspace=workspace)
+    deployment_plugin, _ = build_deployment_plugin(
+        settings=SimpleNamespace(
+            hive_deployment_backend=os.getenv("HIVE_DEPLOYMENT_BACKEND", "none"),
+            hive_forager_image=os.getenv("HIVE_FORAGER_IMAGE", "openhive-sandbox:dev"),
+            hive_k8s_forager_namespace=os.getenv("HIVE_K8S_FORAGER_NAMESPACE", "hive-sandbox"),
+        ),
+        workspace=workspace,
+    )
     agent = HiveAgent(
         config,
         api_key=None,

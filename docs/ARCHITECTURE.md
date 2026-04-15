@@ -47,9 +47,10 @@ contracts defined in `packages/shared/`.
   keeping real vendor secrets in gateway memory.
 - The gateway-only secret boundary is the intended runtime contract. In the
   current `preview_local` path, this is already true for relay-backed sandbox
-  model access, but the in-process `LocalAgentPool` path still injects resolved
-  provider keys into local agent runtimes and should not be documented as a
-  completed secret-isolation boundary.
+  model access and the explicitly isolated agent-runtime path. The default
+  in-process `LocalAgentPool` path now uses gateway-mediated relay calls too,
+  but it still shares one process with the gateway and should not be documented
+  as a completed process-boundary isolation model.
 - Agent lifecycle orchestration goes through the `AgentPool` abstraction. Treat
   concrete pool implementations as composition-root details.
 - Runtime pool selection happens only in `server/hive/main.py`. `HIVE_POOL_BACKEND=local`

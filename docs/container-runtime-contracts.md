@@ -37,7 +37,9 @@ For clarity:
   experimental operator functionality rather than a preview-default path
 - the gateway relay and short-lived task-token contract exist for model-backed
   isolated runtimes, but the current `codex` sandbox backend still runs the
-  local `codex exec` CLI directly as a governed subprocess
+  local `codex exec` CLI directly as a governed subprocess; the adapter now
+  scrubs inherited secret env before launch, but this is still not the same as
+  a relay-backed sandbox runtime
 - that means vendor-secret residency claims only apply to explicitly
   relay-backed sandbox or agent runtimes, not to every current
   `preview_local` dev-task execution path

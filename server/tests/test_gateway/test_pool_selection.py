@@ -43,6 +43,7 @@ async def test_build_agent_pool_defaults_to_local_backend(tmp_path, monkeypatch)
 @pytest.mark.asyncio
 async def test_build_agent_pool_selects_local_subprocess_container_runtime(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("HOSTNAME", "gateway-pod-a")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-gateway-only")
     pool = MagicMock()
     runtime = MagicMock()
     settings = SimpleNamespace(
@@ -76,6 +77,7 @@ async def test_build_agent_pool_selects_local_subprocess_container_runtime(tmp_p
     assert runtime_cls.call_args.kwargs["workspace_root"] == tmp_path
     assert runtime_cls.call_args.kwargs["controller_id"] == "gateway-pod-a"
     assert runtime_cls.call_args.kwargs["base_env"]["HIVE_DEPLOYMENT_BACKEND"] == "docker"
+    assert "OPENAI_API_KEY" not in runtime_cls.call_args.kwargs["base_env"]
     pool_cls.assert_called_once_with(runtime=runtime, controller_id="gateway-pod-a")
 
 

@@ -194,7 +194,7 @@ def _build_container_pool(
             gateway_url=gateway_url,
             internal_secret=internal_secret,
             workspace_root=runtime_workspace_root,
-            base_env={**os.environ, **(deployment_env or {})},
+            base_env=deployment_env or None,
             controller_id=controller_id,
         )
     else:

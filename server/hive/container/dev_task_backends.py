@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import subprocess
 import time
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +20,8 @@ from hive.recipes import BUILTIN_RECIPE_REGISTRY
 
 BackendTaskState = Literal["queued", "running", "completed", "failed", "cancelled"]
 ArtifactKind = Literal["patch", "changed_files", "command_log", "test_summary", "summary"]
+_SENSITIVE_ENV_KEYS = frozenset({"DATABASE_URL", "DB_PASSWORD", "PGPASSWORD"})
+_SENSITIVE_ENV_SUFFIXES = ("_API_KEY", "_PASSWORD", "_SECRET", "_TOKEN")
 
 
 def _utc_now() -> datetime:
@@ -120,6 +124,7 @@ class CodexAdapter:
         default_timeout_seconds: int = 1800,
         popen_factory=None,
         subprocess_runner=None,
+        base_env: Mapping[str, str] | None = None,
     ) -> None:
         self._workspace_manager = workspace_manager or DevTaskWorkspaceManager()
         self._codex_bin = codex_bin
@@ -127,6 +132,7 @@ class CodexAdapter:
         self._default_timeout_seconds = default_timeout_seconds
         self._popen_factory = popen_factory or subprocess.Popen
         self._subprocess_runner = subprocess_runner or subprocess.run
+        self._base_env = _scrub_subprocess_env(base_env or os.environ)
         self._runs: dict[str, _CodexRunContext] = {}
 
     async def start(self, task_spec: DevTaskSpec) -> BackendRunHandle:
@@ -142,6 +148,7 @@ class CodexAdapter:
             process = self._popen_factory(
                 self._build_argv(layout),
                 cwd=layout.repo,
+                env=dict(self._base_env),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -354,6 +361,18 @@ class CodexAdapter:
             summary=context.summary,
             error=context.error,
         )
+
+
+def _scrub_subprocess_env(source: Mapping[str, str]) -> dict[str, str]:
+    env: dict[str, str] = {}
+    for key, value in source.items():
+        upper_key = key.upper()
+        if upper_key in _SENSITIVE_ENV_KEYS:
+            continue
+        if upper_key.endswith(_SENSITIVE_ENV_SUFFIXES):
+            continue
+        env[key] = value
+    return env
 
 
 class FakeDevTaskAdapter:

@@ -88,29 +88,35 @@ treated as hardening work, not as roadmap theory.
 
 - public docs and repo-facing copy still imply that real provider secrets never
   reach agents
-- the current `preview_local` implementation still creates Keeper and Scout
-  through the in-process `LocalAgentPool`, which resolves provider API keys in
-  the gateway and passes the resulting plaintext key into the local agent
-  runtime
+- Keeper and Scout model calls now go through gateway-managed relay paths rather
+  than receiving reusable provider keys in constructor args or the isolated
+  runtime env
+- the separated `local_subprocess` runtime now scrubs inherited secret env
+  before launching the agent process, so the supported isolated path no longer
+  inherits gateway vendor keys by default
+- the current `preview_local` implementation still defaults to the in-process
+  `LocalAgentPool`, so its trust boundary is still process-local rather than a
+  hard runtime boundary
 - the sandbox lane now rejects unsupported backends plus shell-style command
-  entrypoints at the public API boundary, but the current `codex` dev-task
-  backend still runs the local CLI directly rather than through the gateway
-  relay
-- this means the strict gateway-only vendor-secret residency rule is true for
-  explicitly relay-backed isolated runtimes, and a separate-process agent
-  runtime path now exists for isolated execution, but not yet for the default
-  `preview_local` in-process agent LLM path or the current `codex` sandbox CLI
+  entrypoints at the public API boundary, and the current `codex` dev-task
+  backend now scrubs inherited secret env before launching the local CLI, but
+  it still runs `codex exec` directly rather than through the gateway relay
+- this means the strict gateway-only vendor-secret residency rule is now true
+  for explicitly relay-backed isolated runtimes, but not yet for the default
+  `preview_local` in-process topology or the current `codex` sandbox CLI
 
 ### 6. Least-privilege credential enforcement gap
 
 - `CredentialProxy` has per-agent permission registration and single-use token
   primitives, but the default runtime path still relies on direct synchronous
   resolution for provider keys
-- Scout credential permissions are not yet derived from installed
-  skill-declared `required_credentials`; the current pool logic still hardcodes
-  a provider key allowance
-- one auxiliary runtime path (`memory_search`) still reads an API key directly
-  from settings instead of going through the trust-boundary design
+- Scout credential permissions are now derived from installed
+  skill-declared `required_credentials`
+- auxiliary helper paths such as `memory_search` now use injected or
+  deterministic embedding behavior instead of reading provider API keys
+- the remaining gap is release-grade proof: leak scans, relay-bypass tests, and
+  end-to-end coverage still need to demonstrate the policy instead of relying on
+  implementation intent alone
 
 ## Required Follow-Up
 
@@ -121,8 +127,8 @@ The next hardening slice should cover:
 3. restore `scripts/validate.py quick` to a green default state
 4. add end-to-end acceptance coverage for draft -> evaluate -> promote ->
    install -> execute
-5. replace raw in-process provider key injection with relay-backed agent model
-   calls or a similarly scoped gateway-mediated path
+5. add release-grade secret-boundary validation for isolated runtimes, leak
+   scans, and the remaining preview-local/sandbox trust-boundary gaps
 6. remove direct agent-side secret reads and prove the runtime secret boundary
    with integration, e2e, and smoke coverage
 

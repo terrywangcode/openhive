@@ -22,18 +22,21 @@ OpenHive already has several important secret-safety primitives:
 - admin-managed provider secrets can now be stored encrypted at rest with
   masked admin reads and gateway-owned relay resolution
 
-The main unresolved gap is the default `preview_local` runtime path:
+The main remaining gaps are now about topology and proof, not the earlier
+implementation primitives:
 
-- Keeper and Scout still run through the in-process `LocalAgentPool`
-- that pool currently resolves provider API keys in the gateway and passes the
-  resulting plaintext key into the local `HiveAgent` runtime
-- one auxiliary agent path (`memory_search`) still reads an API key directly
-  from settings
-- Scout credential permissioning is not yet derived from installed
-  skill-declared `required_credentials`
+- Keeper and Scout still default to the in-process `LocalAgentPool` in
+  `preview_local`, so that mode does not yet provide a hard process boundary
+- the separated runtime path now uses relay-backed model calls and scrubs
+  inherited secret env before launch, but it still needs release-grade
+  validation for leak scans and relay-bypass behavior
+- the current `codex` dev-task backend still runs the local CLI directly rather
+  than through the gateway relay, even though the sandbox adapter now scrubs
+  inherited provider/platform secret env before launch
 
-That means OpenHive is already closer to the intended trust boundary on the
-sandbox relay path than on the default in-process agent model path.
+That means OpenHive is materially closer to the intended trust boundary on the
+isolated agent runtime path and the sandbox relay path than on the default
+in-process preview topology.
 
 ## Target Completion Criteria
 
@@ -92,8 +95,10 @@ Purpose:
 Current state:
 
 - sandbox relay has partial proof points
-- default Keeper/Scout runtime does not yet have e2e proof of gateway-only
-  vendor-secret residency
+- the isolated Keeper/Scout runtime now has constructor/env-level proof points,
+  but still lacks the full release-grade leak-scan and bypass matrix
+- default `preview_local` still does not have process-boundary proof because it
+  remains an in-process topology
 
 ### 4. Smoke / Deployment
 
@@ -156,7 +161,7 @@ true:
 
 - docs no longer overstate the current preview implementation
 - the default supported isolated runtime path avoids reusable provider-key
-  injection into agents
+  injection into agents and does not inherit gateway secret env by default
 - Scout permissioning is driven by installed skill declarations
 - direct helper-path secret reads are removed
 - release-gate validation proves secret residency and relay enforcement in
