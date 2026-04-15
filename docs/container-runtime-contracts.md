@@ -27,6 +27,9 @@ For clarity:
 - the sandbox runtime surface exists in the codebase and Kubernetes baseline
 - the supported `preview_local` onboarding path is still backend + dashboard
   from source
+- the matching local operator entrypoint for sandbox workflows is
+  `make run-sandbox` / `uv run uvicorn hive.container.sandbox_entrypoint:app --port 8091`
+  with `HIVE_SANDBOX_URL=http://127.0.0.1:8091`
 - sandbox-backed dev-task workflows should currently be described as
   experimental operator functionality rather than a preview-default path
 - the gateway relay and short-lived task-token contract exist for model-backed

@@ -23,6 +23,7 @@ The release goal is:
 - project creation from the dashboard
 - project detail, sessions, runs, traces, usage, admin, and settings pages
 - optional Feishu channel/scout setup after the core dashboard flow works
+- optional local sandbox startup for Keeper dev-task workflows after the core dashboard flow works
 - backup script, health check, and source-based local setup docs
 
 ## Explicitly out of scope for preview
@@ -30,7 +31,7 @@ The release goal is:
 These remain valid backlog items, but they are not release blockers for
 `0.9.0-preview`:
 
-- hardened sandbox operator workflow and provider-neutral execution architecture:
+- fully hardened sandbox operator workflow and provider-neutral execution architecture beyond the current experimental local sandbox surface:
   `#100-104`, `#115-126`
 - prompt/memory/runtime-policy expansion: `#70`, `#72-79`, `#82`, `#85`, `#96-99`
 - v2 container orchestration and multi-IM expansion: `#83`, `#84`, `#86`, `#88`, `#89`
@@ -45,6 +46,10 @@ Before cutting `0.9.0-preview`, verify all of the following:
 - `cd web && npm run build`
 - `README.md`, `docs/getting-started.md`, and `.env.example` all describe the same login/bootstrap flow
 - the source-based local path uses `HIVE_WORKSPACE=server`
+- sandbox-facing docs describe one consistent local operator story:
+  - sandbox is optional and experimental in `preview_local`
+  - `HIVE_SANDBOX_URL` defaults to `http://127.0.0.1:8091`
+  - `make run-sandbox` and `curl http://localhost:8091/healthz` are the documented local smoke checks
 - preview docs describe the current secret boundary honestly:
   - encrypted-at-rest channel secrets are shipped
   - relay-backed sandbox model access keeps vendor secrets in the gateway
@@ -70,6 +75,7 @@ Use these phrases in release notes and repo copy:
 - "baseline Feishu integration"
 - "self-hosted"
 - "source-based local setup"
+- "optional experimental sandbox workflow"
 
 Avoid promising:
 

@@ -22,6 +22,11 @@ deployment also carries the experimental dev-task API used by the governed
 workspace-task lane, but that lane is not yet a fully supported
 `preview_local` operator workflow.
 
+This Kubernetes baseline therefore complements the source-based
+`preview_local` guide rather than replacing it. In local preview docs, the
+matching sandbox operator surface is still the optional `make run-sandbox`
+workflow on port `8091` with `HIVE_SANDBOX_URL=http://127.0.0.1:8091`.
+
 For the role-by-role runtime contract behind these manifests, see
 [`docs/container-runtime-contracts.md`](container-runtime-contracts.md).
 

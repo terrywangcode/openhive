@@ -133,9 +133,9 @@ Hive (platform gateway)
 - **Supported path** — `preview_local`: local Docker PostgreSQL plus source-run backend and dashboard
 - **Core operator workflow** — log in to the Dashboard, create a project, inspect sessions/runs/traces, manage channels and Scouts
 - **Optional integration** — Feishu bot messaging and channel wiring when app credentials are provided
-- **Experimental runtime surface** — the governed workspace-task sandbox exists in backend and K8s baseline form, but it is not yet a fully supported `preview_local` operator workflow
+- **Experimental runtime surface** — the governed workspace-task sandbox exists in backend and K8s baseline form, and you can run it locally on `http://127.0.0.1:8091` with `make run-sandbox`, but it is still an experimental operator workflow rather than a preview-default requirement
 - **Current trust-boundary limitation** — `preview_local` still runs Keeper and Scout via the in-process `LocalAgentPool`, so gateway-only vendor-secret residency is fully enforced today on relay-backed sandbox paths, not yet on the default in-process agent model path
-- **Explicitly deferred** — hardened sandbox productization, provider-neutral sandbox backends, multi-IM expansion, and v2 container orchestration work
+- **Explicitly deferred** — fully hardened sandbox productization, provider-neutral sandbox backends beyond the current `codex` path, multi-IM expansion, and v2 container orchestration work
 
 See **[`docs/preview-release-checklist.md`](docs/preview-release-checklist.md)** for the release gate and the intentionally deferred backlog.
 See **[`docs/installation-modes.md`](docs/installation-modes.md)** for why the current preview path is not the same as a future packaged `docker_quickstart`.
@@ -205,6 +205,10 @@ HIVE_ADMIN_PASSWORD=change-me
 # Local source-based workspace
 HIVE_WORKSPACE=server
 
+# Optional / experimental sandbox for Keeper dev tasks
+HIVE_SANDBOX_URL=http://127.0.0.1:8091
+HIVE_INTERNAL_SECRET=dev-task-internal-secret
+
 # Feishu (optional — only for bot messaging)
 FEISHU_APP_ID=cli_xxx
 FEISHU_APP_SECRET=xxx
@@ -241,7 +245,20 @@ make run        # starts http://localhost:8080
 curl http://localhost:8080/healthz   # {"status":"ok"}
 ```
 
-### 5. Run the Dashboard
+### 5. Optional: run the sandbox
+
+If you want Keeper-driven dev-task workflows locally, start the sandbox in a
+second terminal:
+
+```bash
+make run-sandbox   # starts http://localhost:8091
+curl http://localhost:8091/healthz   # {"status":"ok","role":"sandbox"}
+```
+
+This sandbox lane exists today, but it is still an experimental operator path
+inside `preview_local` rather than a preview-default requirement.
+
+### 6. Run the Dashboard
 
 ```bash
 cd web && npm install && npm run dev   # http://localhost:3000
@@ -249,14 +266,14 @@ cd web && npm install && npm run dev   # http://localhost:3000
 
 API calls are proxied to `:8080` via Next.js rewrites, and the production build is designed to succeed without fetching remote fonts.
 
-### 6. Log in to the Dashboard
+### 7. Log in to the Dashboard
 
 Open `http://localhost:3000` — you'll be redirected to the login page.
 Log in with the admin credentials set in `.env` (`HIVE_ADMIN_USERNAME` / `HIVE_ADMIN_PASSWORD`).
 
 Once logged in, go to **Admin** to create PM user accounts (username + password).
 
-### 7. Create your first project
+### 8. Create your first project
 
 Open **Projects** in the Dashboard and click **New Project**.
 
@@ -266,7 +283,7 @@ Open **Projects** in the Dashboard and click **New Project**.
 
 If you also want live Feishu routing, go to the project **Settings** page and add a Feishu channel after the core dashboard flow is working.
 
-### 8. Run tests
+### 9. Run tests
 
 ```bash
 make test          # backend unit tests (no server required)
@@ -412,6 +429,8 @@ class MyEvolutionPlugin(EvolutionPlugin):
 | `HIVE_ADMIN_PASSWORD` | Bootstrap admin password (required for auto-creation) | — |
 | `HIVE_ADMIN_FEISHU_USER_ID` | Optional Feishu ID for admin bot binding | — |
 | `HIVE_WORKSPACE` | Project data root (`server` for source setup, `/data` in the compose gateway) | `server` |
+| `HIVE_SANDBOX_URL` | Optional local sandbox API base URL for Keeper dev-task workflows | `http://127.0.0.1:8091` |
+| `HIVE_INTERNAL_SECRET` | Shared internal secret used by preview-local relay and sandbox flows | — |
 | `HIVE_MAX_ACTIVE_AGENTS` | Max concurrent agents | `20` |
 | `FEISHU_APP_ID` | Feishu app ID (optional — for bot messaging) | — |
 | `FEISHU_APP_SECRET` | Feishu app secret | — |

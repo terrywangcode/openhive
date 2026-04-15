@@ -14,6 +14,11 @@ matrix and ownership boundaries.
 See [`docs/env-ownership.md`](env-ownership.md) for the managed `.env` subset
 that future installer flows may own while preserving unrelated operator keys.
 
+The governed workspace-task sandbox already exists as a runtime surface, but in
+`preview_local` it remains an optional and experimental operator workflow. You
+can run the backend and dashboard without it; start it separately only if you
+want Keeper-driven dev-task flows on `http://127.0.0.1:8091`.
+
 ## Prerequisites
 
 | Tool | Version | Purpose |
@@ -172,6 +177,9 @@ Notes:
 - This sandbox lane is currently experimental in `preview_local`.
 - If you do not need Keeper dev-task workflows, you can skip this step.
 - `HIVE_SANDBOX_URL` should point at the sandbox API address shown above.
+- The runtime docs under [`docs/container-runtime-contracts.md`](container-runtime-contracts.md)
+  and [`docs/deploy-k8s.md`](deploy-k8s.md) describe the same sandbox surface in
+  container/Kubernetes terms; they do not make it a preview-default local step.
 
 ---
 
@@ -334,3 +342,4 @@ See [`docs/operations.md`](operations.md) for restore steps and health-check com
 | `401 Not authenticated` on the dashboard | Clear stale cookies, then log in again |
 | `next/font` or Google Fonts build failures | The current dashboard build is offline-safe; ensure you are on the updated code and rerun `npm run build` |
 | `asyncpg.exceptions.ConnectionDoesNotExistError` | PostgreSQL is not running — use `docker compose up -d postgres` |
+| Keeper dev tasks cannot reach the sandbox | Confirm `make run-sandbox` is running on port `8091` and `HIVE_SANDBOX_URL=http://127.0.0.1:8091` in `.env` |
