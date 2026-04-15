@@ -50,6 +50,11 @@ def init_git_repo(repo: Path, *, tracked_file: str = "tracked.txt", content: str
 def _async_context_session() -> AsyncMock:
     session = AsyncMock()
     session.commit = AsyncMock()
+    scalar_result = MagicMock()
+    scalar_result.first.return_value = None
+    execute_result = MagicMock()
+    execute_result.scalars.return_value = scalar_result
+    session.execute = AsyncMock(return_value=execute_result)
     session.__aenter__ = AsyncMock(return_value=session)
     session.__aexit__ = AsyncMock(return_value=None)
     return session

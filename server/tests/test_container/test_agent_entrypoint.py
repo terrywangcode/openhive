@@ -14,8 +14,11 @@ def test_healthz_reports_runtime_not_ready_by_default() -> None:
 
     response = client.get("/healthz")
 
-    assert response.status_code == 200
-    assert response.json()["runtime_ready"] is False
+    assert response.status_code == 503
+    body = response.json()
+    assert body["runtime_ready"] is False
+    assert body["status"] == "starting"
+    assert body["readiness_reason"] == "agent_runtime_not_initialized"
 
 
 def test_run_endpoint_executes_injected_agent() -> None:

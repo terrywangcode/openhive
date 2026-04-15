@@ -168,10 +168,21 @@ class LocalSubprocessAgentRuntime:
             while asyncio.get_running_loop().time() < deadline:
                 try:
                     response = await client.get(f"{base_url}/healthz")
-                    response.raise_for_status()
                     body = response.json()
-                    if body.get("runtime_ready") is True:
+                    if response.status_code < 400 and body.get("runtime_ready") is True:
                         return
+                    readiness_reason = body.get("readiness_reason")
+                    status = body.get("status")
+                    if isinstance(readiness_reason, str) and readiness_reason.strip():
+                        last_error = RuntimeError(
+                            f"Isolated runtime readiness check returned {response.status_code}: {readiness_reason}"
+                        )
+                    elif isinstance(status, str) and status.strip():
+                        last_error = RuntimeError(
+                            f"Isolated runtime readiness check returned {response.status_code}: {status}"
+                        )
+                    else:
+                        response.raise_for_status()
                 except Exception as exc:  # pragma: no cover - exercised in retries
                     last_error = exc
                 await asyncio.sleep(0.2)

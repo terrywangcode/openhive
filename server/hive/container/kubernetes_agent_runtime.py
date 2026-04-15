@@ -27,6 +27,9 @@ _RUNTIME_MANAGED_VALUE = "kubernetes"
 _RUNTIME_NAME_LABEL = "openhive.io/runtime-name"
 _AGENT_ID_ANNOTATION = "openhive.io/agent-id"
 _CONTROLLER_ID_ANNOTATION = "openhive.io/controller-id"
+_PROJECT_ID_ANNOTATION = "openhive.io/project-id"
+_AGENT_ROLE_ANNOTATION = "openhive.io/agent-role"
+_GROUP_ID_ANNOTATION = "openhive.io/group-id"
 
 
 class KubernetesRuntimeError(PoolError):
@@ -410,7 +413,11 @@ class KubernetesAgentRuntime:
         annotations = {
             _AGENT_ID_ANNOTATION: config.agent_id,
             _CONTROLLER_ID_ANNOTATION: self._controller_id,
+            _PROJECT_ID_ANNOTATION: config.scope.project_id,
+            _AGENT_ROLE_ANNOTATION: config.role,
         }
+        if config.scope.group_id:
+            annotations[_GROUP_ID_ANNOTATION] = config.scope.group_id
         volume_mount = KubernetesVolumeMount(name="workspace", mount_path=self._workspace_path)
         env_vars = [
             KubernetesEnvVar(name="HIVE_WORKSPACE", value=self._workspace_path),

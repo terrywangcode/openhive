@@ -18,6 +18,12 @@ from tests.sandbox_harness import real_sandbox_harness
 
 
 def _async_context_session(session: AsyncMock):
+    scalar_result = MagicMock()
+    scalar_result.first.return_value = None
+    execute_result = MagicMock()
+    execute_result.scalars.return_value = scalar_result
+    session.execute = AsyncMock(return_value=execute_result)
+
     async def _factory():
         return session
 
@@ -398,6 +404,45 @@ def test_get_dev_task_emits_queryable_runtime_payload():
     assert payload["changed_file_count"] == 1
     assert payload["artifact_count"] == 3
     assert payload["result_summary"] == "Done"
+
+
+def test_get_dev_task_includes_runtime_mapping_details():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(status="running", workspace_path="/sandbox/tasks/task_1/repo")
+    sandbox_run = MagicMock(
+        backend_run_id="run_123",
+        status="running",
+        execution_class="sandbox_networked",
+        pid=4242,
+        workspace_path="/sandbox/tasks/task_1/repo",
+        artifact_root="/sandbox/tasks/task_1/artifacts",
+        log_root="/sandbox/tasks/task_1/logs",
+        last_heartbeat=datetime(2026, 4, 2, 10, 5, 0),
+        started_at=datetime(2026, 4, 2, 10, 0, 5),
+        finished_at=None,
+    )
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock()
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.get_sandbox_run", AsyncMock(return_value=sandbox_run)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get("/dev-tasks/task_1", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["runtime"]["backend_run_id"] == "run_123"
+    assert body["runtime"]["status"] == "running"
+    assert body["runtime"]["execution_class"] == "sandbox_networked"
+    assert body["runtime"]["pid"] == 4242
+    assert body["runtime"]["artifact_root"] == "/sandbox/tasks/task_1/artifacts"
+    assert body["runtime"]["log_root"] == "/sandbox/tasks/task_1/logs"
 
 
 def test_get_dev_task_returns_recipe_metadata():

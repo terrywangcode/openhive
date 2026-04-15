@@ -225,6 +225,12 @@ All OpenHive runtime containers share these rules:
   - `status`
   - `role=agent`
   - `workspace`
+  - `runtime_ready`
+  - `agent_id`
+  - `project_id`
+  - `controller_id`
+  - `deployment_backend`
+  - `readiness_reason`
 
 **Filesystem and volume contract**
 
@@ -281,6 +287,10 @@ All OpenHive runtime containers share these rules:
 - Port: `8091`
 - Endpoint: `GET /healthz`
 - Response identifies role `sandbox`
+- Dev-task status responses include an optional `runtime` block with
+  `backend_run_id`, `execution_class`, `artifact_root`, `log_root`, and
+  heartbeat metadata so operators can map OpenHive tasks back to sandbox
+  execution state
 
 **Filesystem and volume contract**
 
@@ -323,7 +333,8 @@ That means:
 
 - handlers must stay lightweight
 - baseline entrypoints must not depend on slow external calls inside health probes
-- richer health reporting belongs in the full application runtime, not in the probe contract itself
+- probe responses may still include lightweight ownership and readiness metadata
+  when it helps distinguish startup delays from hard bootstrap failures
 
 ## Kubernetes Baseline Mapping
 

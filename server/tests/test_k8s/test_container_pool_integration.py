@@ -61,7 +61,7 @@ def _fake_runtime(records: dict[str, AgentContainerRecord] | None = None):
 
 def _fake_client(replies: list[str] | None = None):
     client = AsyncMock()
-    client.healthz.return_value = {"status": "ok"}
+    client.wait_until_ready.return_value = {"status": "ready"}
     if replies:
         client.run.side_effect = replies
     else:

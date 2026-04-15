@@ -157,6 +157,53 @@ curl http://localhost:8080/healthz | jq .
 curl http://localhost:3000/dashboard-healthz | jq .
 ```
 
+Agent runtime pods and the sandbox API also expose `GET /healthz` for probe use:
+
+```bash
+# Agent runtime probe
+curl http://localhost:8090/healthz | jq .
+
+# Sandbox probe
+curl http://localhost:8091/healthz | jq .
+```
+
+Agent runtime readiness now distinguishes startup from bootstrap failures:
+
+```json
+{
+  "status": "error",
+  "role": "agent",
+  "runtime_ready": false,
+  "agent_id": "keeper:proj_a",
+  "project_id": "proj_a",
+  "controller_id": "gateway",
+  "deployment_backend": "kubernetes",
+  "readiness_reason": "RuntimeError: relay unavailable"
+}
+```
+
+Readiness guidance:
+
+| Field | Meaning |
+|-------|---------|
+| `status=ready` | Runtime is serving work and the readiness probe should pass |
+| `status=starting` | Runtime has not finished bootstrap yet |
+| `status=error` | Bootstrap failed; inspect `readiness_reason` before restarting blindly |
+| `agent_id`, `project_id`, `controller_id` | Pod-to-agent ownership mapping for operator triage |
+
+### Kubernetes diagnostics flow
+
+For Kubernetes-backed preview deployments, the quickest operator loop is:
+
+1. inspect the failing pod `kubectl get pods -A -o wide`
+2. query the pod probe payload with `kubectl exec ... -- wget -qO- http://localhost:8090/healthz`
+3. map the pod back to OpenHive ownership through annotations such as
+   `openhive.io/agent-id`, `openhive.io/project-id`, `openhive.io/agent-role`,
+   and `openhive.io/controller-id`
+4. for Keeper dev-task investigations, fetch the task through `/dev-tasks/{task_id}`
+   and inspect the nested `runtime` block for `backend_run_id`,
+   `execution_class`, `artifact_root`, and `log_root`
+
 ### Request tracing
 
 Every HTTP request and Feishu WebSocket event is assigned a `trace_id`.

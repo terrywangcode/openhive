@@ -13,7 +13,10 @@ from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
 from hive.agent.scope import AgentScope
 from hive.container.kubernetes_agent_runtime import (
     _AGENT_ID_ANNOTATION,
+    _AGENT_ROLE_ANNOTATION,
     _CONTROLLER_ID_ANNOTATION,
+    _GROUP_ID_ANNOTATION,
+    _PROJECT_ID_ANNOTATION,
     _RUNTIME_MANAGED_LABEL,
     HttpKubernetesResourceApi,
     KubernetesAgentRuntime,
@@ -125,8 +128,38 @@ async def test_kubernetes_agent_runtime_creates_service_and_pod() -> None:
     assert env["HIVE_DEPLOYMENT_BACKEND"] == "kubernetes"
     assert pod.metadata.annotations[_AGENT_ID_ANNOTATION] == "keeper:test"
     assert pod.metadata.annotations[_CONTROLLER_ID_ANNOTATION] == "gateway-a"
+    assert pod.metadata.annotations[_PROJECT_ID_ANNOTATION] == "proj-test"
+    assert pod.metadata.annotations[_AGENT_ROLE_ANNOTATION] == "keeper"
     assert pod.metadata.labels[_RUNTIME_MANAGED_LABEL] == "kubernetes"
     assert len(record.container_id) <= 63
+
+
+@pytest.mark.asyncio
+async def test_kubernetes_agent_runtime_adds_group_annotation_when_present() -> None:
+    api = _FakeKubernetesApi()
+    runtime = KubernetesAgentRuntime(
+        api=api,
+        gateway_url="http://gateway.test",
+        internal_secret="internal-secret",
+        image="openhive-agent:dev",
+        controller_id="gateway-a",
+    )
+
+    config = AgentConfig(
+        agent_id="scout:proj-test:group-1",
+        role="scout",
+        system_prompt="test",
+        scope=AgentScope(project_id="proj-test", group_id="group-1", agent_id="scout:proj-test:group-1"),
+        memory_config=MemoryConfig(path="projects/proj-test/groups/group-1/MEMORY.md"),
+        llm=LLMConfig(model="claude-sonnet-4-6"),
+        tools=[],
+    )
+
+    await runtime.ensure_agent(config)
+
+    runtime_name = _runtime_name_for_agent("scout:proj-test:group-1")
+    pod = api.pods[runtime_name]
+    assert pod.metadata.annotations[_GROUP_ID_ANNOTATION] == "group-1"
 
 
 @pytest.mark.asyncio

@@ -9,7 +9,7 @@ Tests beyond the basic 3 in test_container/test_agent_entrypoint.py:
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -29,6 +29,9 @@ class TestAgentHealthzExtended:
 
     def test_healthz_runtime_ready_true_when_agent_injected(self):
         runtime = _mock_runtime()
+        runtime.config = MagicMock()
+        runtime.config.agent_id = "keeper:test"
+        runtime.config.scope = MagicMock(project_id="proj_test")
         client = TestClient(create_app(agent_runtime=runtime))
 
         response = client.get("/healthz")
@@ -37,6 +40,9 @@ class TestAgentHealthzExtended:
         body = response.json()
         assert body["runtime_ready"] is True
         assert body["role"] == "agent"
+        assert body["agent_id"] == "keeper:test"
+        assert body["project_id"] == "proj_test"
+        assert body["readiness_reason"] is None
 
     def test_healthz_includes_workspace_from_env(self, monkeypatch):
         monkeypatch.setenv("HIVE_WORKSPACE", "/data/config")
@@ -44,7 +50,35 @@ class TestAgentHealthzExtended:
 
         response = client.get("/healthz")
 
+        assert response.status_code == 503
         assert response.json()["workspace"] == "/data/config"
+        assert response.json()["readiness_reason"] == "agent_runtime_not_initialized"
+
+    def test_healthz_reports_bootstrap_error_metadata(self, monkeypatch):
+        monkeypatch.setenv(
+            "HIVE_AGENT_CONFIG_JSON",
+            (
+                '{"agent_id":"keeper:test","role":"keeper","system_prompt":"x",'
+                '"scope":{"project_id":"proj_test","agent_id":"keeper:test"},'
+                '"memory_config":{"path":"projects/proj_test/MEMORY.md"},'
+                '"llm":{"model":"qwen3-max","retry_config":{}},'
+                '"tools":[],"skills":[],"delegation":{}}'
+            ),
+        )
+        with patch(
+            "hive.container.agent_runtime_bootstrap.build_agent_runtime_from_env",
+            side_effect=RuntimeError("relay unavailable"),
+        ):
+            client = TestClient(create_app())
+
+        response = client.get("/healthz")
+
+        assert response.status_code == 503
+        body = response.json()
+        assert body["status"] == "error"
+        assert body["agent_id"] == "keeper:test"
+        assert body["project_id"] == "proj_test"
+        assert "relay unavailable" in body["readiness_reason"]
 
 
 class TestAgentRunExtended:

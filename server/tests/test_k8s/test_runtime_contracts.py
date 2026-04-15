@@ -139,6 +139,9 @@ class TestEntrypointContractParity:
         runtime.run = AsyncMock(return_value="ok")
         runtime.memory = MagicMock()
         runtime.memory.save_on_release = AsyncMock()
+        runtime.config = MagicMock()
+        runtime.config.agent_id = "keeper:test"
+        runtime.config.scope = MagicMock(project_id="proj_test")
         client = TestClient(create_app(agent_runtime=runtime))
 
         response = client.get("/healthz")
@@ -148,6 +151,9 @@ class TestEntrypointContractParity:
         assert "role" in body
         assert "workspace" in body
         assert "runtime_ready" in body
+        assert "agent_id" in body
+        assert "project_id" in body
+        assert "readiness_reason" in body
 
     def test_run_response_has_reply_key(self):
         """POST /run response must have a 'reply' key."""

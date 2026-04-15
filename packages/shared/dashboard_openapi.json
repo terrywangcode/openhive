@@ -7303,6 +7303,16 @@
                 "type": "null"
               }
             ]
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DevTaskRuntimeInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -7467,6 +7477,110 @@
         "type": "object",
         "title": "DevTaskRuntimeEventPage",
         "description": "Incremental page of typed sandbox runtime events."
+      },
+      "DevTaskRuntimeInfo": {
+        "properties": {
+          "backend_run_id": {
+            "type": "string",
+            "title": "Backend Run Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "execution_class": {
+            "type": "string",
+            "title": "Execution Class"
+          },
+          "pid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pid"
+          },
+          "workspace_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Path"
+          },
+          "artifact_root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Root"
+          },
+          "log_root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Root"
+          },
+          "last_heartbeat": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Heartbeat"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "backend_run_id",
+          "status",
+          "execution_class"
+        ],
+        "title": "DevTaskRuntimeInfo",
+        "description": "Operator-facing runtime mapping for one sandbox task."
       },
       "DevTaskStderrEventInfo": {
         "properties": {

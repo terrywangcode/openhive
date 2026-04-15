@@ -6,10 +6,12 @@ import json
 import os
 import subprocess
 import sys
+from collections import deque
 from pathlib import Path
 from textwrap import dedent
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 
 from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
@@ -195,3 +197,70 @@ def test_isolated_agent_runtime_smoke_runs_in_subprocess_without_vendor_env(
     assert payload["vendor_env_present"] is False
     assert fake_vendor_key not in result.stdout
     assert fake_vendor_key not in result.stderr
+
+
+class _FakeAsyncClient:
+    def __init__(self, responses: list[httpx.Response]) -> None:
+        self._responses = deque(responses)
+
+    async def __aenter__(self) -> _FakeAsyncClient:
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> None:
+        return None
+
+    async def get(self, _url: str) -> httpx.Response:
+        if not self._responses:
+            raise AssertionError("No fake responses left for readiness check.")
+        return self._responses.popleft()
+
+
+@pytest.mark.asyncio
+async def test_wait_until_ready_surfaces_structured_readiness_reason(tmp_path: Path) -> None:
+    runtime = LocalSubprocessAgentRuntime(
+        gateway_url="http://gateway.test",
+        internal_secret="internal-secret",
+        workspace_root=tmp_path,
+        repo_root=Path(__file__).resolve().parents[3],
+        python_executable=sys.executable,
+        base_env={"PATH": os.environ.get("PATH", "")},
+        timeout_seconds=0.05,
+    )
+    fake_client = _FakeAsyncClient(
+        [
+            httpx.Response(
+                503,
+                json={
+                    "status": "error",
+                    "runtime_ready": False,
+                    "readiness_reason": "gateway relay unavailable",
+                },
+            )
+        ]
+    )
+
+    with patch("hive.container.local_agent_runtime.httpx.AsyncClient", return_value=fake_client):
+        with pytest.raises(RuntimeError, match="gateway relay unavailable"):
+            await runtime._wait_until_ready("http://agent.test")
+
+
+@pytest.mark.asyncio
+async def test_wait_until_ready_accepts_ready_payload_after_retry(tmp_path: Path) -> None:
+    runtime = LocalSubprocessAgentRuntime(
+        gateway_url="http://gateway.test",
+        internal_secret="internal-secret",
+        workspace_root=tmp_path,
+        repo_root=Path(__file__).resolve().parents[3],
+        python_executable=sys.executable,
+        base_env={"PATH": os.environ.get("PATH", "")},
+        timeout_seconds=0.5,
+    )
+    fake_client = _FakeAsyncClient(
+        [
+            httpx.Response(503, json={"status": "starting", "runtime_ready": False}),
+            httpx.Response(200, json={"status": "ready", "runtime_ready": True}),
+        ]
+    )
+
+    with patch("hive.container.local_agent_runtime.httpx.AsyncClient", return_value=fake_client):
+        await runtime._wait_until_ready("http://agent.test")

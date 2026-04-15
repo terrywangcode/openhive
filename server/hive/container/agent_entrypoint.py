@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 if TYPE_CHECKING:
@@ -54,6 +56,11 @@ class AgentHealthResponse(BaseModel):
     role: str
     workspace: str
     runtime_ready: bool
+    agent_id: str | None = None
+    project_id: str | None = None
+    controller_id: str | None = None
+    deployment_backend: str | None = None
+    readiness_reason: str | None = None
 
 
 class AgentFlushMemoryResponse(BaseModel):
@@ -66,14 +73,31 @@ def create_app(*, agent_runtime: ManagedAgent | None = None) -> FastAPI:
     """Create the agent-runtime API with an optional injected managed agent."""
     runtime = agent_runtime
     runtime_engine: AsyncEngine | None = None
+    bootstrap_error: str | None = None
+    bootstrap_agent_id: str | None = None
+    bootstrap_project_id: str | None = None
     if runtime is None:
-        from hive.container.agent_runtime_bootstrap import build_agent_runtime_from_env
+        from hive.container.agent_runtime_bootstrap import build_agent_runtime_from_env, decode_agent_config
 
-        runtime, runtime_engine = build_agent_runtime_from_env()
+        try:
+            runtime, runtime_engine = build_agent_runtime_from_env()
+        except Exception as exc:
+            bootstrap_error = f"{type(exc).__name__}: {exc}"
+            raw_payload = os.getenv("HIVE_AGENT_CONFIG_JSON", "").strip()
+            if raw_payload:
+                try:
+                    workspace_value = os.getenv("HIVE_WORKSPACE", "").strip()
+                    workspace_root = Path(workspace_value) if workspace_value else None
+                    config = decode_agent_config(raw_payload, workspace_root=workspace_root)
+                    bootstrap_agent_id = config.agent_id
+                    bootstrap_project_id = config.scope.project_id
+                except Exception:
+                    pass
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.agent_runtime = runtime
+        app.state.bootstrap_error = bootstrap_error
         try:
             yield
         finally:
@@ -86,13 +110,30 @@ def create_app(*, agent_runtime: ManagedAgent | None = None) -> FastAPI:
         return runtime
 
     @app.get("/healthz", response_model=AgentHealthResponse)
-    async def healthz(runtime: ManagedAgent | None = Depends(get_agent_runtime)) -> AgentHealthResponse:
-        return AgentHealthResponse(
-            status="ok",
+    async def healthz(runtime: ManagedAgent | None = Depends(get_agent_runtime)) -> JSONResponse:
+        agent_id = getattr(getattr(runtime, "config", None), "agent_id", None) or bootstrap_agent_id
+        project_id = getattr(getattr(getattr(runtime, "config", None), "scope", None), "project_id", None)
+        if project_id is None:
+            project_id = bootstrap_project_id
+
+        readiness_reason = None
+        if runtime is None:
+            readiness_reason = bootstrap_error or "agent_runtime_not_initialized"
+        health_status = "ready" if runtime is not None else ("error" if bootstrap_error else "starting")
+
+        payload = AgentHealthResponse(
+            status=health_status,
             role="agent",
             workspace=os.getenv("HIVE_WORKSPACE", ""),
             runtime_ready=runtime is not None,
+            agent_id=agent_id,
+            project_id=project_id,
+            controller_id=os.getenv("HIVE_POOL_CONTROLLER_ID", "").strip() or None,
+            deployment_backend=os.getenv("HIVE_DEPLOYMENT_BACKEND", "").strip() or None,
+            readiness_reason=readiness_reason,
         )
+        status_code = status.HTTP_200_OK if runtime is not None else status.HTTP_503_SERVICE_UNAVAILABLE
+        return JSONResponse(status_code=status_code, content=payload.model_dump())
 
     @app.post("/run", response_model=AgentRunResponse)
     async def run_agent_turn(

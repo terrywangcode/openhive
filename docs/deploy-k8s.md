@@ -287,6 +287,9 @@ Status reporting is also Kubernetes-native:
 - recurring workloads surface the latest child Job state when one failed
 - operators can confirm the same workload with
   `kubectl get cronjobs,jobs -n hive-sandbox -l openhive.io/forager-managed=kubernetes`
+- workload annotations include `openhive.io/project-id`,
+  `openhive.io/pipeline-name`, and `openhive.io/resource-kind` so a failed Job
+  can be mapped back to the OpenHive pipeline without opening the container
 
 ## Backup And Restore Expectations
 
@@ -384,3 +387,29 @@ The Kubernetes baseline assumes these writable paths:
 The sandbox deployment mounts explicit writable volumes because the runtime
 contract keeps the root filesystem read-only while still allowing task-local
 logs, scratch files, and artifacts.
+
+## Operator Diagnostics
+
+Runtime pods now expose enough probe metadata to separate "still starting" from
+"bootstrapped incorrectly":
+
+- `status=starting` means the runtime has not finished initialization
+- `status=error` means bootstrap failed and `readiness_reason` carries the
+  actionable failure text
+- `agent_id`, `project_id`, `controller_id`, and `deployment_backend` map the
+  pod back to OpenHive ownership without relying on log guessing
+
+Useful checks:
+
+```bash
+kubectl get pod -n hive-agents <runtime-pod> -o jsonpath='{.metadata.annotations}'
+kubectl exec -n hive-agents <runtime-pod> -- wget -qO- http://localhost:8090/healthz | jq .
+kubectl get cronjobs,jobs -n hive-sandbox -o json | jq '.items[] | {name: .metadata.name, annotations: .metadata.annotations}'
+```
+
+Keeper dev-task responses also expose sandbox runtime mapping through
+`GET /dev-tasks/{task_id}`:
+
+- `runtime.backend_run_id` links the OpenHive task to the backend execution row
+- `runtime.execution_class` shows whether the task ran as local, readonly, or networked sandbox work
+- `runtime.artifact_root` and `runtime.log_root` tell operators where to look next

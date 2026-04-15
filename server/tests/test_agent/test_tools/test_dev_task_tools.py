@@ -147,6 +147,35 @@ async def test_get_dev_task_status_includes_review_summary():
 
 
 @pytest.mark.asyncio
+async def test_get_dev_task_status_includes_runtime_mapping():
+    tool = GetDevTaskStatusTool(scope=_scope())
+    response = _mock_response(
+        {
+            "id": "task_1",
+            "status": "running",
+            "backend": "codex",
+            "task_type": "modify_skill",
+            "latest_event": {"event_type": "started"},
+            "runtime": {
+                "backend_run_id": "run_123",
+                "status": "running",
+                "execution_class": "sandbox_networked",
+            },
+        }
+    )
+    client = AsyncMock()
+    client.get = AsyncMock(return_value=response)
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = None
+
+    with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=client):
+        result = await tool.execute(task_id="task_1")
+
+    assert "run_123" in result
+    assert "sandbox_networked" in result
+
+
+@pytest.mark.asyncio
 async def test_apply_dev_task_patch_posts_approval_decision():
     tool = ApplyDevTaskPatchTool(scope=_scope())
     response = _mock_response(

@@ -74,15 +74,54 @@ class _ChildTaskRecord:
 class AgentRuntimeClient:
     """HTTP client for a single agent-runtime container."""
 
-    def __init__(self, *, base_url: str, timeout_seconds: float = 30.0) -> None:
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        timeout_seconds: float = 30.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout_seconds
+        self._transport = transport
 
     async def healthz(self) -> dict[str, object]:
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
+        status_code, body = await self._fetch_healthz()
+        if status_code >= 400:
+            raise RuntimeError(_readiness_error_message(base_url=self._base_url, body=body, status_code=status_code))
+        return body
+
+    async def wait_until_ready(
+        self,
+        *,
+        timeout_seconds: float = 20.0,
+        interval_seconds: float = 0.5,
+    ) -> dict[str, object]:
+        deadline = asyncio.get_running_loop().time() + timeout_seconds
+        last_error: Exception | None = None
+        last_message = "runtime_not_ready"
+        while asyncio.get_running_loop().time() < deadline:
+            try:
+                status_code, body = await self._fetch_healthz()
+                if status_code < 400 and body.get("runtime_ready") is True:
+                    return body
+                last_message = _readiness_error_message(
+                    base_url=self._base_url,
+                    body=body,
+                    status_code=status_code,
+                )
+            except Exception as exc:  # pragma: no cover - exercised via retry loop
+                last_error = exc
+                last_message = str(exc)
+            await asyncio.sleep(interval_seconds)
+        if last_error is not None:
+            raise RuntimeError(f"Timed out waiting for agent runtime readiness: {last_message}") from last_error
+        raise RuntimeError(f"Timed out waiting for agent runtime readiness: {last_message}")
+
+    async def _fetch_healthz(self) -> tuple[int, dict[str, object]]:
+        async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
             response = await client.get(f"{self._base_url}/healthz")
-            response.raise_for_status()
-            return response.json()
+            return response.status_code, response.json()
 
     async def run(
         self,
@@ -99,7 +138,7 @@ class AgentRuntimeClient:
         }
         if delegation is not None:
             payload["delegation"] = delegation.to_payload()
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
+        async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
             response = await client.post(f"{self._base_url}/run", json=payload)
             response.raise_for_status()
             body = response.json()
@@ -109,7 +148,7 @@ class AgentRuntimeClient:
         return text
 
     async def flush_memory(self) -> None:
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
+        async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
             response = await client.post(f"{self._base_url}/flush-memory")
             response.raise_for_status()
 
@@ -127,6 +166,16 @@ class RemoteMemoryHandle:
         """
         del recent_messages
         await self._client.flush_memory()
+
+
+def _readiness_error_message(*, base_url: str, body: dict[str, object], status_code: int) -> str:
+    reason = body.get("readiness_reason")
+    if isinstance(reason, str) and reason.strip():
+        return f"{base_url} returned {status_code}: {reason}"
+    status = body.get("status")
+    if isinstance(status, str) and status.strip():
+        return f"{base_url} returned {status_code}: {status}"
+    return f"{base_url} returned {status_code} during readiness checks."
 
 
 class RemoteAgentHandle:
@@ -196,7 +245,7 @@ class ContainerAgentPool(AgentPool):
 
             record = await self._runtime.ensure_agent(config)
             client = self._client_factory(record.base_url)
-            await client.healthz()
+            await client.wait_until_ready()
             handle = RemoteAgentHandle(
                 config=config,
                 container_id=record.container_id,

@@ -125,6 +125,19 @@ def _format_dev_task_summary(task: dict[str, Any]) -> str:
     latest_text = ""
     if isinstance(latest_event, dict):
         latest_text = f" Latest event: {latest_event.get('event_type', 'unknown')}."
+    runtime_text = ""
+    runtime = task.get("runtime")
+    if isinstance(runtime, dict):
+        backend_run_id = runtime.get("backend_run_id")
+        runtime_status = runtime.get("status")
+        execution_class = runtime.get("execution_class")
+        if isinstance(backend_run_id, str) and backend_run_id:
+            runtime_text = f" Runtime {backend_run_id}"
+            if isinstance(runtime_status, str) and runtime_status:
+                runtime_text += f" is {runtime_status}"
+            if isinstance(execution_class, str) and execution_class:
+                runtime_text += f" via {execution_class}"
+            runtime_text += "."
     recipe_text = ""
     recipe_id = task.get("recipe_id")
     execution_profile_id = task.get("execution_profile_id")
@@ -137,6 +150,7 @@ def _format_dev_task_summary(task: dict[str, Any]) -> str:
         f"Dev task {task.get('id', 'unknown')} is {task.get('status', 'unknown')} "
         f"using backend {task.get('backend', 'unknown')} for {task.get('task_type', 'unknown')}."
         f"{recipe_text}"
+        f"{runtime_text}"
         f"{latest_text}"
     )
 

@@ -32,6 +32,7 @@ from hive.db.queries import (
     create_dev_task,
     create_dev_task_event,
     get_dev_task,
+    get_sandbox_run,
     list_dev_task_events,
     list_effective_capability_bundle_assignments,
     list_effective_extension_assignments,
@@ -83,6 +84,21 @@ class DevTaskEventInfo(BaseModel):
     created_at: datetime
 
 
+class DevTaskRuntimeInfo(BaseModel):
+    """Operator-facing runtime mapping for one sandbox task."""
+
+    backend_run_id: str
+    status: str
+    execution_class: str
+    pid: int | None = None
+    workspace_path: str | None = None
+    artifact_root: str | None = None
+    log_root: str | None = None
+    last_heartbeat: datetime | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
 class DevTaskInfo(BaseModel):
     """Typed response model for one dev task."""
 
@@ -107,6 +123,7 @@ class DevTaskInfo(BaseModel):
     started_at: datetime | None = None
     finished_at: datetime | None = None
     latest_event: DevTaskEventInfo | None = None
+    runtime: DevTaskRuntimeInfo | None = None
 
 
 class DevTaskApprovalRequest(BaseModel):
@@ -276,7 +293,29 @@ def _serialize_event(row: object) -> DevTaskEventInfo:
     )
 
 
-def _serialize_task(row: object, latest_event: object | None) -> DevTaskInfo:
+def _serialize_runtime(row: object | None) -> DevTaskRuntimeInfo | None:
+    if row is None:
+        return None
+    backend_run_id = getattr(row, "backend_run_id", None)
+    status = getattr(row, "status", None)
+    execution_class = getattr(row, "execution_class", None)
+    if not isinstance(backend_run_id, str) or not isinstance(status, str) or not isinstance(execution_class, str):
+        return None
+    return DevTaskRuntimeInfo(
+        backend_run_id=backend_run_id,
+        status=status,
+        execution_class=execution_class,
+        pid=getattr(row, "pid", None),
+        workspace_path=getattr(row, "workspace_path", None),
+        artifact_root=getattr(row, "artifact_root", None),
+        log_root=getattr(row, "log_root", None),
+        last_heartbeat=getattr(row, "last_heartbeat", None),
+        started_at=getattr(row, "started_at", None),
+        finished_at=getattr(row, "finished_at", None),
+    )
+
+
+def _serialize_task(row: object, latest_event: object | None, *, runtime: object | None = None) -> DevTaskInfo:
     return DevTaskInfo(
         id=str(row.id),
         project_id=str(row.project_id),
@@ -301,6 +340,7 @@ def _serialize_task(row: object, latest_event: object | None) -> DevTaskInfo:
         started_at=row.started_at,
         finished_at=row.finished_at,
         latest_event=_serialize_event(latest_event) if latest_event is not None else None,
+        runtime=_serialize_runtime(runtime),
     )
 
 
@@ -850,7 +890,8 @@ async def post_dev_task(
     else:
         task.status = "queued"
     await session.commit()
-    return _serialize_task(task, event)
+    sandbox_run = await get_sandbox_run(session, task_id=str(task.id))
+    return _serialize_task(task, event, runtime=sandbox_run)
 
 
 @router.get("/dev-tasks/{task_id}", response_model=DevTaskInfo)
@@ -871,7 +912,8 @@ async def fetch_dev_task(
         session=session,
         task_runtime=task_runtime,
     )
-    return _serialize_task(task, latest_event)
+    sandbox_run = await get_sandbox_run(session, task_id=task_id)
+    return _serialize_task(task, latest_event, runtime=sandbox_run)
 
 
 @router.get("/dev-tasks/{task_id}/artifacts", response_model=list[DevTaskArtifactInfo])
@@ -1173,7 +1215,8 @@ async def apply_dev_task_patch(
         ),
     )
     await session.commit()
-    return _serialize_task(task, event)
+    sandbox_run = await get_sandbox_run(session, task_id=task_id)
+    return _serialize_task(task, event, runtime=sandbox_run)
 
 
 def create_app(

@@ -372,6 +372,7 @@ export interface DevTaskInfo {
   started_at?: string | null;
   finished_at?: string | null;
   latest_event?: DevTaskEventInfo | null;
+  runtime?: DevTaskRuntimeInfo | null;
 }
 
 export interface DevTaskLifecycleEventInfo {
@@ -399,6 +400,19 @@ export type DevTaskRuntimeEventInfo = DevTaskLifecycleEventInfo | DevTaskStdoutE
 export interface DevTaskRuntimeEventPage {
   items?: DevTaskRuntimeEventInfo[];
   next_after?: number;
+}
+
+export interface DevTaskRuntimeInfo {
+  backend_run_id: string;
+  status: string;
+  execution_class: string;
+  pid?: number | null;
+  workspace_path?: string | null;
+  artifact_root?: string | null;
+  log_root?: string | null;
+  last_heartbeat?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
 }
 
 export interface DevTaskStderrEventInfo {
@@ -1128,6 +1142,7 @@ export interface components {
     DevTaskLogEventPayload: DevTaskLogEventPayload;
     DevTaskRuntimeEventInfo: DevTaskRuntimeEventInfo;
     DevTaskRuntimeEventPage: DevTaskRuntimeEventPage;
+    DevTaskRuntimeInfo: DevTaskRuntimeInfo;
     DevTaskStderrEventInfo: DevTaskStderrEventInfo;
     DevTaskStdoutEventInfo: DevTaskStdoutEventInfo;
     DevTaskTokenInfo: DevTaskTokenInfo;

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
 from hive.agent.scope import AgentScope
-from hive.pool.container import AgentContainerRecord, ContainerAgentPool
+from hive.pool.container import AgentContainerRecord, AgentRuntimeClient, ContainerAgentPool
 
 
 def _config(agent_id: str = "keeper:test", role: str = "keeper") -> AgentConfig:
@@ -33,7 +34,7 @@ async def test_container_pool_get_or_create_reuses_existing_handle() -> None:
         status="running",
     )
     client = AsyncMock()
-    client.healthz.return_value = {"status": "ok"}
+    client.wait_until_ready.return_value = {"status": "ready"}
     pool = ContainerAgentPool(
         runtime=runtime,
         client_factory=lambda base_url: client,
@@ -44,7 +45,7 @@ async def test_container_pool_get_or_create_reuses_existing_handle() -> None:
 
     assert first is second
     runtime.ensure_agent.assert_awaited_once()
-    client.healthz.assert_awaited_once()
+    client.wait_until_ready.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -57,7 +58,7 @@ async def test_container_pool_release_flushes_memory_then_stops_runtime() -> Non
         status="running",
     )
     client = AsyncMock()
-    client.healthz.return_value = {"status": "ok"}
+    client.wait_until_ready.return_value = {"status": "ready"}
     pool = ContainerAgentPool(
         runtime=runtime,
         client_factory=lambda base_url: client,
@@ -95,7 +96,7 @@ async def test_container_pool_list_agents_merges_runtime_status() -> None:
         ),
     ]
     client = AsyncMock()
-    client.healthz.return_value = {"status": "ok"}
+    client.wait_until_ready.return_value = {"status": "ready"}
     pool = ContainerAgentPool(
         runtime=runtime,
         client_factory=lambda base_url: client,
@@ -225,7 +226,7 @@ async def test_container_pool_stop_releases_active_agents_and_closes_runtime() -
     )
     runtime.close = AsyncMock()
     client = AsyncMock()
-    client.healthz.return_value = {"status": "ok"}
+    client.wait_until_ready.return_value = {"status": "ready"}
     pool = ContainerAgentPool(
         runtime=runtime,
         client_factory=lambda base_url: client,
@@ -257,9 +258,9 @@ async def test_container_pool_child_agent_lifecycle() -> None:
         ),
     ]
     parent_client = AsyncMock()
-    parent_client.healthz.return_value = {"status": "ok"}
+    parent_client.wait_until_ready.return_value = {"status": "ready"}
     child_client = AsyncMock()
-    child_client.healthz.return_value = {"status": "ok"}
+    child_client.wait_until_ready.return_value = {"status": "ready"}
     child_client.run.side_effect = ["first", "second"]
     pool = ContainerAgentPool(
         runtime=runtime,
@@ -288,3 +289,50 @@ async def test_container_pool_child_agent_lifecycle() -> None:
 
     child_client.flush_memory.assert_awaited_once()
     runtime.stop_agent.assert_any_await(agent_id="worker:child", container_id="ctr-child")
+
+
+@pytest.mark.asyncio
+async def test_agent_runtime_client_wait_until_ready_retries_until_runtime_ready() -> None:
+    responses = iter(
+        [
+            httpx.Response(503, json={"status": "starting", "runtime_ready": False}),
+            httpx.Response(
+                503,
+                json={
+                    "status": "error",
+                    "runtime_ready": False,
+                    "readiness_reason": "bootstrap config missing",
+                },
+            ),
+            httpx.Response(200, json={"status": "ready", "runtime_ready": True}),
+        ]
+    )
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return next(responses)
+
+    transport = httpx.MockTransport(handler)
+    client = AgentRuntimeClient(base_url="http://agent.test", transport=transport)
+
+    body = await client.wait_until_ready(timeout_seconds=1.0, interval_seconds=0.01)
+
+    assert body["runtime_ready"] is True
+
+
+@pytest.mark.asyncio
+async def test_agent_runtime_client_wait_until_ready_surfaces_readiness_reason() -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            503,
+            json={
+                "status": "error",
+                "runtime_ready": False,
+                "readiness_reason": "relay unavailable",
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    client = AgentRuntimeClient(base_url="http://agent.test", transport=transport)
+
+    with pytest.raises(RuntimeError, match="relay unavailable"):
+        await client.wait_until_ready(timeout_seconds=0.05, interval_seconds=0.01)
