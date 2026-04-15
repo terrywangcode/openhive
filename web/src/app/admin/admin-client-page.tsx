@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RunDetailPanel } from "@/components/run-detail";
@@ -26,6 +26,8 @@ import { useAuth } from "@/lib/auth-context";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import type {
   AIModelCatalogEntry,
+  AIProviderCatalogUpdateRequest,
+  AIProviderEntry,
   AddUserRequest,
   AgentRunDetail,
   AgentRunListItem,
@@ -97,7 +99,7 @@ export default function AdminPage() {
       <PageHeader
         kicker="Admin"
         title="Admin"
-        subtitle="Queen Monitor, Authorized Users, Invite Codes, pending activation, and Feishu binding overrides."
+        subtitle="Queen monitoring, platform AI governance, user activation, and GatewayBot admission stay together in one admin surface."
         actions={(
           <>
             <ActionLink href="/audit?scope=platform" variant="subtle" className="px-3">
@@ -143,6 +145,7 @@ export default function AdminPage() {
       <InviteCodesSection />
       <UsersSection />
       <PlatformAiSettingsSection />
+      <ProviderCatalogSection />
     </div>
   );
 }
@@ -392,6 +395,7 @@ function PlatformAiSettingsSection() {
 
   const settings = e2eMocks ? e2eMocks.mockPlatformAiSettings : settingsQuery.data;
   const models = e2eMocks ? e2eMocks.mockAiModels : (modelsQuery.data ?? []);
+  const approvedModelCount = models.filter((model) => (model.enabled ?? true) && (model.provider_enabled ?? true)).length;
   const form = draft ?? settings ?? null;
 
   const saveMutation = useMutation({
@@ -471,7 +475,7 @@ function PlatformAiSettingsSection() {
           trailing={(
             <div className="flex flex-wrap items-center gap-2">
               <Chip tone="neutral">Profiles: {Object.keys(profileMap).length}</Chip>
-              <Chip tone="neutral">Models approved: {models.length}</Chip>
+              <Chip tone="neutral">Models approved: {approvedModelCount}</Chip>
               <Button
                 variant="secondary"
                 size="sm"
@@ -508,7 +512,7 @@ function PlatformAiSettingsSection() {
               />
               <AdminStatCard
                 label="Approved models"
-                value={`${models.length}`}
+                value={`${approvedModelCount}`}
                 tone="neutral"
               />
             </div>
@@ -648,6 +652,351 @@ function PlatformAiSettingsSection() {
                 ))}
               </div>
             </Surface>
+              </>
+            ) : null}
+          </>
+        )}
+      </Surface>
+    </section>
+  );
+}
+
+function ProviderCatalogSection() {
+  const e2eMocks = useE2eMocks();
+  const queryClient = useQueryClient();
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [draftProviders, setDraftProviders] = useState<AIProviderEntry[] | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+
+  const providersQuery = useQuery({
+    queryKey: ["admin", "ai-providers"],
+    queryFn: () => adminApi.getAiProviders(),
+    enabled: !e2eMocks,
+  });
+  const settingsQuery = useQuery({
+    queryKey: ["admin", "ai-settings"],
+    queryFn: () => adminApi.getAiSettings(),
+    enabled: !e2eMocks,
+  });
+
+  const sourceProviders = e2eMocks ? e2eMocks.mockAiProviders : (providersQuery.data?.providers ?? []);
+  const settings = e2eMocks ? e2eMocks.mockPlatformAiSettings : settingsQuery.data;
+  const providerLoadError = providersQuery.error ?? settingsQuery.error;
+  const providers = draftProviders ?? sourceProviders;
+  const warningEntries = buildProviderUsageWarnings(providers, settings ?? null);
+  const enabledProviderCount = providers.filter((provider) => provider.enabled ?? true).length;
+  const totalModelCount = providers.reduce((count, provider) => count + (provider.models ?? []).length, 0);
+  const enabledModelCount = providers.reduce(
+    (count, provider) => count + (provider.models ?? []).filter((model) => model.enabled ?? true).length,
+    0,
+  );
+  const readySecretCount = providers.filter((provider) => isSecretBindingReady(provider.secret_binding_status)).length;
+  const isDirty = draftProviders !== null && !providerCatalogEquals(draftProviders, sourceProviders);
+  const shouldShowDetails = isExpanded || isDirty || saveNotice != null || warningEntries.length > 0;
+
+  const saveMutation = useMutation({
+    mutationFn: (data: AIProviderCatalogUpdateRequest) => adminApi.updateAiProviders(data),
+    onSuccess: async (data) => {
+      setDraftProviders(data.providers ?? []);
+      setSaveNotice("Provider catalog saved.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "ai-providers"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "ai-models"] }),
+      ]);
+    },
+  });
+
+  const updateProvider = (
+    providerId: string,
+    updater: (provider: AIProviderEntry) => AIProviderEntry,
+  ) => {
+    setDraftProviders((current) => {
+      const base = current ?? sourceProviders;
+      return base.map((provider) => (provider.provider_id === providerId ? updater(provider) : provider));
+    });
+    setSaveNotice(null);
+  };
+
+  const handleSave = () => {
+    setSaveNotice(null);
+    saveMutation.mutate(buildProviderCatalogUpdateRequest(providers));
+  };
+
+  return (
+    <section className="space-y-6">
+      <Surface padding="compact" className="space-y-5">
+        <TableToolbar
+          leading={(
+            <div>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Provider management</h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                Review provider availability, endpoint overrides, and approved-model posture next to platform profiles without exposing raw secrets.
+              </p>
+            </div>
+          )}
+          trailing={(
+            <div className="flex flex-wrap items-center gap-2">
+              <Chip tone="neutral">Providers online: {enabledProviderCount}/{providers.length}</Chip>
+              <Chip tone="neutral">Models approved: {enabledModelCount}/{totalModelCount}</Chip>
+              <Button
+                variant={isDirty ? "primary" : "secondary"}
+                size="sm"
+                onClick={handleSave}
+                disabled={!shouldShowDetails || !isDirty || saveMutation.isPending}
+              >
+                {saveMutation.isPending ? "Saving..." : "Save providers"}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setIsExpanded((current) => !current)}
+              >
+                {shouldShowDetails ? "Hide details" : "Manage providers"}
+              </Button>
+            </div>
+          )}
+        />
+
+        {!settings || providersQuery.isPending || settingsQuery.isPending ? (
+          providersQuery.isPending || settingsQuery.isPending ? (
+            <div className="py-12 text-center text-sm text-[var(--text-secondary)]">Loading provider catalog...</div>
+          ) : (
+            <EmptyState
+              title="Failed to load provider catalog"
+              description={providerLoadError instanceof ApiError ? providerLoadError.message : "Check the admin provider catalog API."}
+              tone="danger"
+            />
+          )
+        ) : (
+          <>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <AdminStatCard label="Providers enabled" value={`${enabledProviderCount}/${providers.length}`} tone="info" />
+              <AdminStatCard label="Approved models" value={`${enabledModelCount}/${totalModelCount}`} tone="neutral" />
+              <AdminStatCard label="Ready secret bindings" value={`${readySecretCount}/${providers.length}`} tone={readySecretCount === providers.length ? "success" : "warning"} />
+              <AdminStatCard label="Active profiles" value={`${Object.keys(settings.profiles ?? {}).length}`} tone="neutral" />
+            </div>
+
+            {!shouldShowDetails ? (
+              <Surface tone="muted" padding="compact" className="space-y-3">
+                <p className="text-sm text-[var(--text-secondary)]">
+                  Keep provider controls collapsed until you need to inspect endpoint posture, approved-model availability, or secret readiness. Project workspaces still inherit profile names only.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {providers.slice(0, 4).map((provider) => (
+                    <Chip key={provider.provider_id} tone={provider.enabled ? "accent" : "neutral"}>
+                      {provider.display_name}: {(provider.models ?? []).filter((model) => model.enabled ?? true).length} approved
+                    </Chip>
+                  ))}
+                </div>
+              </Surface>
+            ) : null}
+
+            {shouldShowDetails ? (
+              <>
+                {saveNotice ? <Notice tone="success">{saveNotice}</Notice> : null}
+                {saveMutation.error instanceof ApiError ? <Notice tone="danger">{saveMutation.error.message}</Notice> : null}
+                {warningEntries.length > 0 ? (
+                  <Notice tone="warning">
+                    <div className="space-y-2">
+                      <p className="font-medium">Active platform profiles still reference provider entries that this draft disables.</p>
+                      <div className="space-y-1 text-sm">
+                        {warningEntries.map((warning) => (
+                          <p key={warning.providerId}>
+                            {formatProviderWarning(warning)}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  </Notice>
+                ) : null}
+
+                <div className="grid gap-4 xl:grid-cols-2">
+                  {providers.map((provider) => {
+                    const providerWarning = warningEntries.find((entry) => entry.providerId === provider.provider_id) ?? null;
+                    const enabledModels = (provider.models ?? []).filter((model) => model.enabled ?? true).length;
+
+                    return (
+                      <Surface
+                        key={provider.provider_id}
+                        tone="muted"
+                        padding="compact"
+                        className="space-y-4"
+                        data-testid={`provider-card-${provider.provider_id}`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="text-base font-semibold text-[var(--text-primary)]">{provider.display_name}</h3>
+                              <Chip tone="neutral">{provider.provider_id}</Chip>
+                              <StatusBadge
+                                label={provider.enabled ? "enabled" : "disabled"}
+                                tone={provider.enabled ? "success" : "warning"}
+                              />
+                            </div>
+                            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                              {provider.adapter_type} adapter with {enabledModels}/{(provider.models ?? []).length} approved model
+                              {(provider.models ?? []).length === 1 ? "" : "s"}.
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Chip tone="neutral">{describeEndpointMode(provider)}</Chip>
+                            <StatusBadge
+                              label={provider.secret_binding_status.replace(/_/g, " ")}
+                              tone={secretBindingTone(provider.secret_binding_status)}
+                            />
+                          </div>
+                        </div>
+
+                        {providerWarning ? (
+                          <Notice tone="warning">{formatProviderWarning(providerWarning)}</Notice>
+                        ) : null}
+
+                        <div className="grid gap-4 md:grid-cols-2">
+                          <SelectField
+                            label={`${provider.display_name} status`}
+                            controlSize="sm"
+                            value={provider.enabled ? "enabled" : "disabled"}
+                            options={[
+                              { value: "enabled", label: "Enabled" },
+                              { value: "disabled", label: "Disabled" },
+                            ]}
+                            onChange={(event) => updateProvider(provider.provider_id, (current) => ({
+                              ...current,
+                              enabled: event.target.value === "enabled",
+                            }))}
+                            helperText="Disabling a provider keeps profiles intact but blocks their backing models."
+                          />
+                          <TextField
+                            label={`${provider.display_name} display name`}
+                            controlSize="sm"
+                            value={provider.display_name}
+                            onChange={(event) => updateProvider(provider.provider_id, (current) => ({
+                              ...current,
+                              display_name: event.target.value,
+                            }))}
+                            placeholder="Provider display name"
+                          />
+                          <TextField
+                            label={`${provider.display_name} base URL override`}
+                            controlSize="sm"
+                            value={provider.base_url_override ?? ""}
+                            onChange={(event) => updateProvider(provider.provider_id, (current) => ({
+                              ...current,
+                              base_url_override: event.target.value.trim() ? event.target.value : null,
+                            }))}
+                            placeholder="Use provider default endpoint"
+                            helperText="Leave empty to use each model's default endpoint."
+                            mono
+                          />
+                          <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
+                            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+                              Secret binding
+                            </p>
+                            <div className="mt-3 flex flex-wrap items-center gap-2">
+                              <Chip tone="neutral">Mode: {provider.secret_binding_mode.replace(/_/g, " ")}</Chip>
+                              <Chip tone="neutral">Checked: {formatTimestamp(provider.secret_last_checked_at)}</Chip>
+                            </div>
+                            <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                              Status-first UI keeps secret posture visible here. Secret values stay write-only and never render in the dashboard.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <h4 className="text-sm font-semibold text-[var(--text-primary)]">Approved models</h4>
+                              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                                Model-level availability stays separate from profile naming so operators can retire entries without changing PM-facing profile names immediately.
+                              </p>
+                            </div>
+                            <Chip tone="neutral">{enabledModels}/{(provider.models ?? []).length} enabled</Chip>
+                          </div>
+
+                          {(provider.models ?? []).length === 0 ? (
+                            <EmptyState
+                              title="No built-in models"
+                              description="This provider has no built-in models in the current catalog snapshot."
+                            />
+                          ) : (
+                            <div className="space-y-3">
+                              {(provider.models ?? []).map((model) => {
+                                const modelWarning = providerWarning?.disabledModels.find((entry) => entry.modelId === model.model_id) ?? null;
+                                return (
+                                  <div
+                                    key={model.model_id}
+                                    className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-4"
+                                  >
+                                    <div className="flex flex-wrap items-start justify-between gap-3">
+                                      <div>
+                                        <div className="text-sm font-semibold text-[var(--text-primary)]">
+                                          {model.display_name || model.model_id}
+                                        </div>
+                                        <div className="mt-1 break-all font-mono text-xs text-[var(--text-tertiary)]">
+                                          {model.model_id}
+                                        </div>
+                                      </div>
+                                      <StatusBadge
+                                        label={model.enabled ? "approved" : "disabled"}
+                                        tone={model.enabled ? "success" : "warning"}
+                                      />
+                                    </div>
+
+                                    {modelWarning ? (
+                                      <p className="mt-3 text-sm text-amber-900">
+                                        Active profile{modelWarning.profiles.length === 1 ? "" : "s"} {modelWarning.profiles.join(", ")} still reference this model.
+                                      </p>
+                                    ) : null}
+
+                                    <div className="mt-4 grid gap-3 md:grid-cols-[0.75fr_1.25fr]">
+                                      <SelectField
+                                        label={`${model.model_id} status`}
+                                        controlSize="sm"
+                                        value={model.enabled ? "enabled" : "disabled"}
+                                        options={[
+                                          { value: "enabled", label: "Enabled" },
+                                          { value: "disabled", label: "Disabled" },
+                                        ]}
+                                        onChange={(event) => updateProvider(provider.provider_id, (current) => ({
+                                          ...current,
+                                          models: (current.models ?? []).map((currentModel) => (
+                                            currentModel.model_id === model.model_id
+                                              ? { ...currentModel, enabled: event.target.value === "enabled" }
+                                              : currentModel
+                                          )),
+                                        }))}
+                                      />
+                                      <TextField
+                                        label={`${model.model_id} display name`}
+                                        controlSize="sm"
+                                        value={model.display_name ?? ""}
+                                        onChange={(event) => updateProvider(provider.provider_id, (current) => ({
+                                          ...current,
+                                          models: (current.models ?? []).map((currentModel) => (
+                                            currentModel.model_id === model.model_id
+                                              ? { ...currentModel, display_name: event.target.value.trim() ? event.target.value : null }
+                                              : currentModel
+                                          )),
+                                        }))}
+                                        placeholder="Use model id in selectors"
+                                      />
+                                    </div>
+
+                                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                                      <Chip tone="neutral">Context: {formatNumericValue(model.context_window)}</Chip>
+                                      <Chip tone="neutral">Max output: {formatNumericValue(model.max_output)}</Chip>
+                                      <Chip tone="neutral">{provider.base_url_override ? "Uses provider override" : `Endpoint: ${model.base_url ?? "default"}`}</Chip>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </Surface>
+                    );
+                  })}
+                </div>
               </>
             ) : null}
           </>
@@ -1592,17 +1941,21 @@ function AdminStatCard({
 }
 
 function buildModelOptions(models: AIModelCatalogEntry[]) {
-  return models.map((model) => ({
-    value: model.model_id,
-    label: `${model.model_id} - ${model.provider}`,
-  }));
+  return models.map((model) => {
+    const label = model.display_name ? `${model.display_name} - ${model.provider}` : `${model.model_id} - ${model.provider}`;
+    const availability = (model.enabled ?? true) && (model.provider_enabled ?? true) ? "" : " (disabled)";
+    return {
+      value: model.model_id,
+      label: `${label}${availability}`,
+    };
+  });
 }
 
 function Notice({
   children,
   tone,
 }: {
-  children: string;
+  children: ReactNode;
   tone: "success" | "warning" | "danger";
 }) {
   const classes = {
@@ -1612,6 +1965,135 @@ function Notice({
   };
 
   return <div className={`rounded-[1rem] border px-4 py-3 text-sm ${classes[tone]}`}>{children}</div>;
+}
+
+type ProviderModelUsageWarning = {
+  modelId: string;
+  modelDisplayName: string;
+  profiles: string[];
+};
+
+type ProviderUsageWarning = {
+  providerId: string;
+  providerDisplayName: string;
+  disabledProviderProfiles: string[];
+  disabledModels: ProviderModelUsageWarning[];
+};
+
+export function buildProviderCatalogUpdateRequest(providers: AIProviderEntry[]): AIProviderCatalogUpdateRequest {
+  return {
+    providers: providers.map((provider) => ({
+      provider_id: provider.provider_id,
+      enabled: provider.enabled ?? true,
+      display_name: provider.display_name,
+      base_url_override: provider.base_url_override ?? null,
+      models: (provider.models ?? []).map((model) => ({
+        model_id: model.model_id,
+        enabled: model.enabled ?? true,
+        display_name: model.display_name ?? null,
+      })),
+    })),
+  };
+}
+
+export function buildProviderUsageWarnings(
+  providers: AIProviderEntry[],
+  settings: PlatformAISettings_Output | null,
+): ProviderUsageWarning[] {
+  if (!settings) {
+    return [];
+  }
+
+  const providerByModelId = new Map<string, string>();
+  for (const provider of providers) {
+    for (const model of provider.models ?? []) {
+      providerByModelId.set(model.model_id, provider.provider_id);
+    }
+  }
+
+  return providers
+    .map((provider) => {
+      const disabledProviderProfiles: string[] = [];
+      const disabledModels = new Map<string, ProviderModelUsageWarning>();
+      const profileEntries = Object.entries(settings.profiles ?? {});
+
+      for (const [profileName, profile] of profileEntries) {
+        const boundProviderId = profile.provider ?? providerByModelId.get(profile.model);
+        if (boundProviderId !== provider.provider_id) {
+          continue;
+        }
+
+        if (!(provider.enabled ?? true)) {
+          disabledProviderProfiles.push(profileName);
+        }
+
+        const boundModel = (provider.models ?? []).find((model) => model.model_id === profile.model);
+        if (boundModel && !(boundModel.enabled ?? true)) {
+          const entry = disabledModels.get(boundModel.model_id) ?? {
+            modelId: boundModel.model_id,
+            modelDisplayName: boundModel.display_name ?? boundModel.model_id,
+            profiles: [],
+          };
+          entry.profiles.push(profileName);
+          disabledModels.set(boundModel.model_id, entry);
+        }
+      }
+
+      return {
+        providerId: provider.provider_id,
+        providerDisplayName: provider.display_name,
+        disabledProviderProfiles,
+        disabledModels: Array.from(disabledModels.values()).sort((left, right) => left.modelId.localeCompare(right.modelId)),
+      } satisfies ProviderUsageWarning;
+    })
+    .filter((warning) => warning.disabledProviderProfiles.length > 0 || warning.disabledModels.length > 0);
+}
+
+function providerCatalogEquals(left: AIProviderEntry[], right: AIProviderEntry[]): boolean {
+  return JSON.stringify(buildProviderCatalogUpdateRequest(left)) === JSON.stringify(buildProviderCatalogUpdateRequest(right));
+}
+
+function formatProviderWarning(warning: ProviderUsageWarning): string {
+  const messages: string[] = [];
+  if (warning.disabledProviderProfiles.length > 0) {
+    messages.push(
+      `${warning.providerDisplayName} is still used by profile${warning.disabledProviderProfiles.length === 1 ? "" : "s"} ${warning.disabledProviderProfiles.join(", ")}`,
+    );
+  }
+  for (const modelWarning of warning.disabledModels) {
+    messages.push(
+      `${modelWarning.modelDisplayName} is still referenced by profile${modelWarning.profiles.length === 1 ? "" : "s"} ${modelWarning.profiles.join(", ")}`,
+    );
+  }
+  return messages.join(". ");
+}
+
+function describeEndpointMode(provider: AIProviderEntry): string {
+  return provider.base_url_override ? "Custom endpoint override" : "Uses model defaults";
+}
+
+function formatNumericValue(value: number | null | undefined): string {
+  if (value == null) {
+    return "--";
+  }
+  return value.toLocaleString();
+}
+
+function isSecretBindingReady(status: string): boolean {
+  return status === "bound" || status === "configured" || status === "ready" || status === "healthy";
+}
+
+function secretBindingTone(status: string): "success" | "warning" | "danger" | "neutral" {
+  if (status === "bound" || status === "configured" || status === "ready" || status === "healthy") {
+    return "success";
+  }
+  if (status === "missing" || status === "failed" || status === "error") {
+    return "danger";
+  }
+  if (status === "unknown" || status === "unchecked" || status === "pending") {
+    return "warning";
+  }
+  return "neutral";
 }
 
 const USER_STATUS_LABELS = {

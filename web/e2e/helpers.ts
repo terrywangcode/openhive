@@ -13,6 +13,7 @@ import { Page } from "@playwright/test";
 import type { E2eMocks } from "@/lib/e2e-mocks";
 import {
   mockAiModels,
+  mockAiProviders,
   mockAdminUsers,
   mockAuditEntries,
   mockChannels,
@@ -103,6 +104,7 @@ export async function mockApi(
     mockAdminUsers,
     mockInviteCodes,
     mockAiModels,
+    mockAiProviders,
     mockPlatformAiSettings,
     mockProjectAiSettings,
     mockEffectiveAgentAiSettings,

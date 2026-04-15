@@ -9,6 +9,9 @@
 
 import type {
   AIModelCatalogEntry,
+  AIProviderCatalogResponse,
+  AIProviderCatalogUpdateRequest,
+  AIProviderEntry,
   EffectiveAgentAISettings,
   PlatformAISettings_Input,
   PlatformAISettings_Output,
@@ -76,6 +79,7 @@ import type {
 import { createApiClient } from "@/lib/api-client";
 import {
   getE2eMocks,
+  notifyE2eMocksChanged,
   setE2eAuthenticated,
   type E2eMocks,
 } from "@/lib/e2e-mocks";
@@ -131,6 +135,62 @@ function buildRoomSummary(room: LocalChatRoomDetail): LocalChatRoomSummary {
 function nextMockTimestamp(index: number): string {
   const base = Date.parse("2025-06-01T12:00:00Z");
   return new Date(base + index * 1000).toISOString();
+}
+
+function flattenProviderCatalogToModels(providers: AIProviderEntry[]): AIModelCatalogEntry[] {
+  return providers
+    .flatMap((provider) => (provider.models ?? []).map((model) => ({
+      model_id: model.model_id,
+      provider: provider.provider_id,
+      context_window: model.context_window ?? 0,
+      max_output: model.max_output ?? 0,
+      display_name: model.display_name ?? null,
+      base_url: provider.base_url_override ?? model.base_url ?? null,
+      enabled: model.enabled ?? true,
+      provider_enabled: provider.enabled ?? true,
+    } satisfies AIModelCatalogEntry)))
+    .sort((left, right) => left.provider.localeCompare(right.provider) || left.model_id.localeCompare(right.model_id));
+}
+
+function applyProviderCatalogUpdate(
+  currentProviders: AIProviderEntry[],
+  request: AIProviderCatalogUpdateRequest,
+): AIProviderEntry[] {
+  const currentById = new Map(currentProviders.map((provider) => [provider.provider_id, provider]));
+  const updatedAt = new Date().toISOString();
+
+  return (request.providers ?? [])
+    .map((providerUpdate) => {
+      const currentProvider = currentById.get(providerUpdate.provider_id);
+      const currentModels = new Map((currentProvider?.models ?? []).map((model) => [model.model_id, model]));
+
+      return {
+        provider_id: providerUpdate.provider_id,
+        adapter_type: currentProvider?.adapter_type ?? providerUpdate.provider_id,
+        enabled: providerUpdate.enabled ?? true,
+        display_name: providerUpdate.display_name,
+        base_url_override: providerUpdate.base_url_override ?? null,
+        secret_binding_mode: currentProvider?.secret_binding_mode ?? "env",
+        secret_binding_status: currentProvider?.secret_binding_status ?? "unknown",
+        secret_last_checked_at: currentProvider?.secret_last_checked_at ?? null,
+        updated_at: updatedAt,
+        updated_by: "admin",
+        models: (providerUpdate.models ?? []).map((modelUpdate) => {
+          const currentModel = currentModels.get(modelUpdate.model_id);
+          return {
+            model_id: modelUpdate.model_id,
+            enabled: modelUpdate.enabled ?? true,
+            display_name: modelUpdate.display_name ?? currentModel?.display_name ?? null,
+            context_window: currentModel?.context_window ?? null,
+            max_output: currentModel?.max_output ?? null,
+            base_url: currentModel?.base_url ?? null,
+            updated_at: updatedAt,
+            updated_by: "admin",
+          };
+        }),
+      } satisfies AIProviderEntry;
+    })
+    .sort((left, right) => left.provider_id.localeCompare(right.provider_id));
 }
 
 const MOCK_ACCOUNT_TOKEN_USAGE: TokenUsageDayRow[] = [
@@ -725,6 +785,31 @@ async function resolveE2eMock<T>(
     return cloneMock(mocks.mockAiModels) as T;
   }
 
+  if (path === "/api/admin/ai/providers") {
+    if (method === "GET") {
+      return cloneMock({ providers: mocks.mockAiProviders } satisfies AIProviderCatalogResponse) as T;
+    }
+
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as AIProviderCatalogUpdateRequest
+      : { providers: mocks.mockAiProviders.map((provider) => ({
+        provider_id: provider.provider_id,
+        enabled: provider.enabled ?? true,
+        display_name: provider.display_name,
+        base_url_override: provider.base_url_override ?? null,
+        models: (provider.models ?? []).map((model) => ({
+          model_id: model.model_id,
+          enabled: model.enabled ?? true,
+          display_name: model.display_name ?? null,
+        })),
+      })) } satisfies AIProviderCatalogUpdateRequest;
+
+    mocks.mockAiProviders = applyProviderCatalogUpdate(mocks.mockAiProviders, body);
+    mocks.mockAiModels = flattenProviderCatalogToModels(mocks.mockAiProviders);
+    notifyE2eMocksChanged();
+    return cloneMock({ providers: mocks.mockAiProviders } satisfies AIProviderCatalogResponse) as T;
+  }
+
   if (path === "/api/admin/ai/settings") {
     if (method === "GET") {
       return cloneMock(mocks.mockPlatformAiSettings) as T;
@@ -737,6 +822,7 @@ async function resolveE2eMock<T>(
       ...mocks.mockPlatformAiSettings,
       ...body,
     };
+    notifyE2eMocksChanged();
     return cloneMock(mocks.mockPlatformAiSettings) as T;
   }
 
@@ -1227,6 +1313,12 @@ export const scoutsApi = {
 export const adminApi = {
   getAiModels: (): Promise<AIModelCatalogEntry[]> =>
     apiClient.GET("/api/admin/ai/models"),
+
+  getAiProviders: (): Promise<AIProviderCatalogResponse> =>
+    apiClient.GET("/api/admin/ai/providers"),
+
+  updateAiProviders: (data: AIProviderCatalogUpdateRequest): Promise<AIProviderCatalogResponse> =>
+    apiClient.PUT("/api/admin/ai/providers", { body: data }),
 
   getAiSettings: (): Promise<PlatformAISettings_Output> =>
     apiClient.GET("/api/admin/ai/settings"),

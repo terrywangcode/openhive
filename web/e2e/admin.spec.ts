@@ -22,14 +22,40 @@ test.describe("Admin page", () => {
 
     await expect(page.getByRole("heading", { name: "Queen Monitor" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Platform AI Settings" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Provider management" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/shared AI profile catalog/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/Profiles: 3/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/Consecutive healthy/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/Missed runs in 24h/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/Recent heartbeat runs/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("button", { name: "Manage AI settings" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("button", { name: "Manage providers" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Activation and Feishu binding" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("cell", { name: "viewer", exact: true })).toBeVisible({ timeout: 10000 });
+  });
+
+  test("warns before disabling provider-backed entries used by active profiles", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/admin");
+    await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
+
+    await page.getByRole("button", { name: "Manage providers" }).click();
+
+    const qwenCard = page.getByTestId("provider-card-qwen");
+    await expect(qwenCard).toBeVisible({ timeout: 10000 });
+    await qwenCard.getByLabel("Qwen status").selectOption("disabled");
+
+    await expect(
+      qwenCard.getByText(/Qwen is still used by profiles (balanced, economy|economy, balanced)/i),
+    ).toBeVisible({ timeout: 10000 });
+
+    await qwenCard.getByLabel("qwen3-max status").selectOption("disabled");
+    await expect(
+      qwenCard.getByText(/Qwen3 Max is still referenced by profile balanced/i),
+    ).toBeVisible({ timeout: 10000 });
+
+    await page.getByRole("button", { name: "Save providers" }).click();
+    await expect(page.getByText("Provider catalog saved.")).toBeVisible({ timeout: 10000 });
   });
 
   test("invite codes section is visible", async ({ page }) => {

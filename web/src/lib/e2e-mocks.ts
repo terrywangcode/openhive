@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type {
   AIModelCatalogEntry,
+  AIProviderEntry,
   AgentRunDetail,
   AgentRunListItem,
   AuthorizedUser,
@@ -48,6 +49,7 @@ export type E2eMocks = {
   mockAdminUsers: AuthorizedUser[];
   mockInviteCodes: InviteCodeInfo[];
   mockAiModels: AIModelCatalogEntry[];
+  mockAiProviders: AIProviderEntry[];
   mockPlatformAiSettings: PlatformAISettings_Output;
   mockProjectAiSettings: ProjectAISettingsResponse;
   mockEffectiveAgentAiSettings: EffectiveAgentAISettings[];
@@ -596,21 +598,171 @@ const STATIC_E2E_MOCKS: E2eMocks = {
       provider: "anthropic",
       context_window: 200000,
       max_output: 16384,
+      display_name: "Claude Sonnet 4.6",
       base_url: null,
+      enabled: true,
+      provider_enabled: true,
     },
     {
       model_id: "qwen-plus",
       provider: "qwen",
       context_window: 131072,
       max_output: 8192,
+      display_name: "Qwen Plus",
       base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      enabled: true,
+      provider_enabled: true,
     },
     {
       model_id: "qwen3-max",
       provider: "qwen",
       context_window: 131072,
       max_output: 8192,
+      display_name: "Qwen3 Max",
       base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      enabled: true,
+      provider_enabled: true,
+    },
+    {
+      model_id: "deepseek-chat",
+      provider: "deepseek",
+      context_window: 64000,
+      max_output: 8192,
+      display_name: "DeepSeek Chat",
+      base_url: "https://api.deepseek.com/v1",
+      enabled: true,
+      provider_enabled: false,
+    },
+    {
+      model_id: "ollama/qwen2.5:14b",
+      provider: "ollama",
+      context_window: 32768,
+      max_output: 4096,
+      display_name: "Ollama Qwen2.5 14B",
+      base_url: "http://localhost:11434/v1",
+      enabled: true,
+      provider_enabled: true,
+    },
+  ],
+  mockAiProviders: [
+    {
+      provider_id: "anthropic",
+      adapter_type: "anthropic",
+      enabled: true,
+      display_name: "Anthropic",
+      base_url_override: null,
+      secret_binding_mode: "env",
+      secret_binding_status: "bound",
+      secret_last_checked_at: "2025-06-01T08:45:00Z",
+      updated_at: "2025-06-01T08:30:00Z",
+      updated_by: "admin",
+      models: [
+        {
+          model_id: "claude-sonnet-4-6",
+          enabled: true,
+          display_name: "Claude Sonnet 4.6",
+          context_window: 200000,
+          max_output: 16384,
+          base_url: null,
+          updated_at: "2025-06-01T08:30:00Z",
+          updated_by: "admin",
+        },
+      ],
+    },
+    {
+      provider_id: "qwen",
+      adapter_type: "openai_compatible",
+      enabled: true,
+      display_name: "Qwen",
+      base_url_override: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      secret_binding_mode: "env",
+      secret_binding_status: "bound",
+      secret_last_checked_at: "2025-06-01T08:44:00Z",
+      updated_at: "2025-06-01T08:31:00Z",
+      updated_by: "admin",
+      models: [
+        {
+          model_id: "qwen-plus",
+          enabled: true,
+          display_name: "Qwen Plus",
+          context_window: 131072,
+          max_output: 8192,
+          base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+          updated_at: "2025-06-01T08:31:00Z",
+          updated_by: "admin",
+        },
+        {
+          model_id: "qwen3-max",
+          enabled: true,
+          display_name: "Qwen3 Max",
+          context_window: 131072,
+          max_output: 8192,
+          base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+          updated_at: "2025-06-01T08:31:00Z",
+          updated_by: "admin",
+        },
+      ],
+    },
+    {
+      provider_id: "deepseek",
+      adapter_type: "openai_compatible",
+      enabled: false,
+      display_name: "DeepSeek",
+      base_url_override: null,
+      secret_binding_mode: "env",
+      secret_binding_status: "missing",
+      secret_last_checked_at: "2025-06-01T08:43:00Z",
+      updated_at: "2025-06-01T08:10:00Z",
+      updated_by: "admin",
+      models: [
+        {
+          model_id: "deepseek-chat",
+          enabled: true,
+          display_name: "DeepSeek Chat",
+          context_window: 64000,
+          max_output: 8192,
+          base_url: "https://api.deepseek.com/v1",
+          updated_at: "2025-06-01T08:10:00Z",
+          updated_by: "admin",
+        },
+      ],
+    },
+    {
+      provider_id: "ollama",
+      adapter_type: "openai_compatible",
+      enabled: true,
+      display_name: "Ollama",
+      base_url_override: "http://localhost:11434/v1",
+      secret_binding_mode: "runtime",
+      secret_binding_status: "configured",
+      secret_last_checked_at: "2025-06-01T08:42:00Z",
+      updated_at: "2025-06-01T08:11:00Z",
+      updated_by: "admin",
+      models: [
+        {
+          model_id: "ollama/qwen2.5:14b",
+          enabled: true,
+          display_name: "Ollama Qwen2.5 14B",
+          context_window: 32768,
+          max_output: 4096,
+          base_url: "http://localhost:11434/v1",
+          updated_at: "2025-06-01T08:11:00Z",
+          updated_by: "admin",
+        },
+      ],
+    },
+    {
+      provider_id: "openai",
+      adapter_type: "openai_compatible",
+      enabled: false,
+      display_name: "OpenAI",
+      base_url_override: null,
+      secret_binding_mode: "env",
+      secret_binding_status: "unknown",
+      secret_last_checked_at: null,
+      updated_at: null,
+      updated_by: null,
+      models: [],
     },
   ],
   mockPlatformAiSettings: {
@@ -949,6 +1101,13 @@ declare global {
 
 const E2E_MOCKS_EVENT = "openhive:e2e-mocks-changed";
 
+export function notifyE2eMocksChanged(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  window.dispatchEvent(new Event(E2E_MOCKS_EVENT));
+}
+
 export function getE2eMocks(): E2eMocks | null {
   if (typeof window === "undefined") {
     return null;
@@ -973,7 +1132,7 @@ export function setE2eAuthenticated(authenticated: boolean): void {
   } else {
     document.cookie = "session_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
   }
-  window.dispatchEvent(new Event(E2E_MOCKS_EVENT));
+  notifyE2eMocksChanged();
 }
 
 export function useE2eMocks(): E2eMocks | null {

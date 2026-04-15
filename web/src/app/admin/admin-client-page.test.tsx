@@ -2,11 +2,19 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
+  buildProviderCatalogUpdateRequest,
+  buildProviderUsageWarnings,
   InviteCodesMobileList,
   QueenRunsMobileList,
   UsersMobileList,
 } from "./admin-client-page";
-import type { AgentRunListItem, AuthorizedUser, InviteCodeInfo } from "@/types/api";
+import type {
+  AIProviderEntry,
+  AgentRunListItem,
+  AuthorizedUser,
+  InviteCodeInfo,
+  PlatformAISettings_Output,
+} from "@/types/api";
 
 const baseRun: AgentRunListItem = {
   run_id: "run-001",
@@ -43,6 +51,66 @@ const baseCode: InviteCodeInfo = {
   used_at: null,
   expires_at: "2026-04-12T09:00:00Z",
   status: "active",
+};
+
+const baseProviderCatalog: AIProviderEntry[] = [
+  {
+    provider_id: "qwen",
+    adapter_type: "openai_compatible",
+    enabled: true,
+    display_name: "Qwen",
+    base_url_override: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    secret_binding_mode: "env",
+    secret_binding_status: "bound",
+    secret_last_checked_at: "2026-04-10T09:00:00Z",
+    updated_at: "2026-04-10T09:00:00Z",
+    updated_by: "admin",
+    models: [
+      {
+        model_id: "qwen-plus",
+        enabled: true,
+        display_name: "Qwen Plus",
+        context_window: 131072,
+        max_output: 8192,
+        base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        updated_at: "2026-04-10T09:00:00Z",
+        updated_by: "admin",
+      },
+      {
+        model_id: "qwen3-max",
+        enabled: false,
+        display_name: "Qwen3 Max",
+        context_window: 131072,
+        max_output: 8192,
+        base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        updated_at: "2026-04-10T09:00:00Z",
+        updated_by: "admin",
+      },
+    ],
+  },
+];
+
+const basePlatformSettings: PlatformAISettings_Output = {
+  default_profile: "balanced",
+  role_defaults: {
+    keeper: { profile: "balanced" },
+  },
+  profiles: {
+    balanced: {
+      model: "qwen3-max",
+      provider: "qwen",
+      max_tokens: 4096,
+      temperature: 0.2,
+    },
+    economy: {
+      model: "qwen-plus",
+      provider: "qwen",
+      max_tokens: 2048,
+      temperature: 0.1,
+    },
+  },
+  updated_at: "2026-04-10T09:00:00Z",
+  updated_by: "admin",
 };
 
 describe("QueenRunsMobileList", () => {
@@ -109,5 +177,56 @@ describe("InviteCodesMobileList", () => {
     const copyButton = screen.getByRole("button", { name: "Copy Command" });
     expect(copyButton).toHaveClass("w-full");
     expect(copyButton).toHaveClass("justify-center");
+  });
+});
+
+describe("provider catalog helpers", () => {
+  it("builds a full snapshot payload for provider updates", () => {
+    expect(buildProviderCatalogUpdateRequest(baseProviderCatalog)).toEqual({
+      providers: [
+        {
+          provider_id: "qwen",
+          enabled: true,
+          display_name: "Qwen",
+          base_url_override: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+          models: [
+            {
+              model_id: "qwen-plus",
+              enabled: true,
+              display_name: "Qwen Plus",
+            },
+            {
+              model_id: "qwen3-max",
+              enabled: false,
+              display_name: "Qwen3 Max",
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("warns when disabled providers or models are still referenced by active profiles", () => {
+    const warnings = buildProviderUsageWarnings([
+      {
+        ...baseProviderCatalog[0],
+        enabled: false,
+      },
+    ], basePlatformSettings);
+
+    expect(warnings).toEqual([
+      {
+        providerId: "qwen",
+        providerDisplayName: "Qwen",
+        disabledProviderProfiles: ["balanced", "economy"],
+        disabledModels: [
+          {
+            modelId: "qwen3-max",
+            modelDisplayName: "Qwen3 Max",
+            profiles: ["balanced"],
+          },
+        ],
+      },
+    ]);
   });
 });
