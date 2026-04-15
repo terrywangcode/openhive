@@ -38,6 +38,10 @@ For clarity:
 - the gateway relay and short-lived task-token contract exist for model-backed
   isolated runtimes; the isolated agent runtime now uses a shared task relay
   client that future sandbox relay backends should reuse
+- the sandbox container now also exposes an explicit experimental coding mode,
+  `HIVE_SANDBOX_CODING_BACKEND=relay_helper`, which swaps the default local
+  `codex exec` command for a local relay helper process that consumes
+  gateway-issued task tokens
 - the current `codex` sandbox backend still runs the local `codex exec` CLI
   directly as a governed subprocess; the adapter now scrubs inherited secret
   env before launch, but this is still not the same as a relay-backed sandbox
@@ -324,6 +328,8 @@ All OpenHive runtime containers share these rules:
 **Required environment**
 
 - `DATABASE_URL` for the current sandbox API runtime
+- optional `HIVE_SANDBOX_CODING_BACKEND=relay_helper` to enable the
+  experimental gateway-relay-backed helper path for sandbox coding tasks
 - Any future sandbox execution settings required by backend-specific task runners
 
 ## Probe and Readiness Semantics

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from hive.container.dev_task_runtime import SandboxTaskRuntime
@@ -255,6 +258,8 @@ class SandboxHarness:
     workspace_manager: DevTaskWorkspaceManager
     command_service: SandboxLocalCommandService
     _stack: ExitStack
+    relay_capture_path: Path | None = None
+    relay_response_path: Path | None = None
 
     def close(self) -> None:
         self._stack.close()
@@ -267,6 +272,7 @@ def real_sandbox_harness(
     tracked_file: str = "tracked.txt",
     initial_text: str = "before\n",
     updated_text: str = "after\n",
+    coding_backend_mode: Literal["codex_cli", "relay_helper"] = "codex_cli",
 ) -> SandboxHarness:
     repo = tmp_path / "repo"
     init_git_repo(repo, tracked_file=tracked_file, content=initial_text)
@@ -275,14 +281,102 @@ def real_sandbox_harness(
     store = InMemorySandboxStore()
     workspace_manager = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks")
     command_service = SandboxLocalCommandService(commands_root=tmp_path / "commands")
+    relay_capture_path: Path | None = None
+    relay_response_path: Path | None = None
+    relay_client = None
+    if coding_backend_mode == "relay_helper":
+        patch_root = tmp_path / "patch"
+        patch_root.mkdir(parents=True, exist_ok=True)
+        relay_capture_path = tmp_path / "tasks" / "task_1" / "scratch" / "captured-request.json"
+        relay_response_path = tmp_path / "tasks" / "task_1" / "scratch" / "relay-response.json"
+        relay_response_path.parent.mkdir(parents=True, exist_ok=True)
+        relay_response_path.write_text(
+            json.dumps(
+                {
+                    "text": "relay-backed sandbox reply",
+                    "tool_calls": [],
+                    "usage": {"input_tokens": 6, "output_tokens": 8},
+                    "stop_reason": "stop",
+                    "raw": {"source": "gateway"},
+                },
+                ensure_ascii=True,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        (patch_root / "sitecustomize.py").write_text(
+            """
+import os
+from pathlib import Path
+
+import httpx
+
+
+class _FakeResponse:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self._payload
+
+
+class _FakeAsyncClient:
+    def __init__(self, *args, **kwargs):
+        del args, kwargs
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    async def post(self, url, *, headers=None, json=None):
+        bootstrap_path = Path(os.environ["OPENHIVE_SANDBOX_RELAY_BOOTSTRAP"])
+        capture_path = bootstrap_path.with_name("captured-request.json")
+        response_path = bootstrap_path.with_name("relay-response.json")
+        capture_path.write_text(
+            __import__("json").dumps(
+                {"url": url, "headers": headers or {}, "payload": json},
+                ensure_ascii=True,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        return _FakeResponse(__import__("json").loads(response_path.read_text(encoding="utf-8")))
+
+
+httpx.AsyncClient = _FakeAsyncClient
+""",
+            encoding="utf-8",
+        )
+        relay_python_path = os.pathsep.join(
+            [
+                str(patch_root),
+                os.environ.get("PYTHONPATH", ""),
+            ]
+        ).strip(os.pathsep)
+        relay_client = MagicMock()
+        relay_client.gateway_url = "http://gateway.test"
+        relay_client.relay_chat_url = "http://gateway.test/api/internal/llm-relay/chat"
+        relay_client.issue_task_token = AsyncMock(
+            return_value={
+                "token": "relay-task-token",
+                "expires_at": "2099-01-01T00:00:00",
+            }
+        )
     backend = LocalSandboxBackend(
         workspace_manager=workspace_manager,
         command_service=command_service,
+        relay_client=relay_client,
     )
     runtime = SandboxTaskRuntime(
         service=SandboxCommandService(
             session_factory=session_factory,
             backends={"codex": backend},
+            codex_execution_mode=coding_backend_mode,
         )
     )
     app = create_app(
@@ -312,12 +406,22 @@ def real_sandbox_harness(
     stack.enter_context(patch("hive.sandbox.service.get_sandbox_run", store.get_sandbox_run))
     stack.enter_context(patch("hive.sandbox.service.update_sandbox_run", store.update_sandbox_run))
     stack.enter_context(patch("hive.sandbox.service.flush_spans", AsyncMock()))
-    stack.enter_context(
-        patch(
-            "hive.sandbox.service.SandboxCommandService._command_for_spec",
-            new=staticmethod(lambda task_spec: _command_spec_for_task(task_spec=task_spec, updated_text=updated_text)),
+    if coding_backend_mode == "codex_cli":
+        stack.enter_context(
+            patch(
+                "hive.sandbox.service.SandboxCommandService._command_for_spec",
+                new=lambda self, task_spec: _command_spec_for_task(task_spec=task_spec, updated_text=updated_text),
+            )
         )
-    )
+    else:
+        stack.enter_context(
+            patch.dict(
+                os.environ,
+                {
+                    "PYTHONPATH": relay_python_path,
+                },
+            )
+        )
 
     try:
         yield SandboxHarness(
@@ -327,6 +431,8 @@ def real_sandbox_harness(
             store=store,
             workspace_manager=workspace_manager,
             command_service=command_service,
+            relay_capture_path=relay_capture_path,
+            relay_response_path=relay_response_path,
             _stack=stack,
         )
     finally:

@@ -79,7 +79,7 @@ def main() -> int:
     try:
         return asyncio.run(_run())
     except Exception as exc:
-        print(str(exc), file=sys.stderr)
+        sys.stderr.write(f"{exc}\n")
         return 1
 
 

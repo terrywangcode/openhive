@@ -8,6 +8,7 @@ Layer 3: agent.run() script validation for the full dev task lifecycle.
 from __future__ import annotations
 
 import asyncio
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -42,7 +43,9 @@ def _mock_httpx_response(
     if status_code >= 400:
         response.raise_for_status = MagicMock(
             side_effect=httpx.HTTPStatusError(
-                "error", request=MagicMock(), response=response,
+                "error",
+                request=MagicMock(),
+                response=response,
             )
         )
     else:
@@ -312,6 +315,62 @@ async def test_keeper_tools_drive_real_sandbox_app(tmp_path, monkeypatch: pytest
     assert harness.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "after\n"
 
 
+@pytest.mark.asyncio
+async def test_keeper_tools_drive_relay_helper_sandbox_path(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    scope = _scope()
+    start_tool = StartDevTaskTool(scope=scope)
+    status_tool = GetDevTaskStatusTool(scope=scope)
+
+    with real_sandbox_harness(tmp_path, coding_backend_mode="relay_helper") as harness:
+        transport = httpx.ASGITransport(app=harness.app)
+        real_async_client = httpx.AsyncClient
+
+        def _client_factory(*args, **kwargs):
+            timeout = kwargs.get("timeout", 10.0)
+            return real_async_client(
+                transport=transport,
+                base_url="http://sandbox.test",
+                timeout=timeout,
+            )
+
+        monkeypatch.setenv("HIVE_SANDBOX_URL", "http://sandbox.test")
+        with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", side_effect=_client_factory):
+            start_result = await start_tool.execute(
+                requested_by="auto-keeper",
+                prompt="Explain the release delta.",
+                target_paths=[],
+                acceptance_criteria=["Relay helper returns a gateway reply"],
+                backend="codex",
+                network_mode="disabled",
+                workspace_path=str(harness.repo),
+            )
+
+            assert "Dev task task_1 is running" in start_result
+
+            final_status = ""
+            for _ in range(80):
+                final_status = await status_tool.execute(task_id="task_1")
+                if " is completed " in final_status:
+                    break
+                await asyncio.sleep(0.05)
+            else:
+                raise AssertionError(f"Relay helper dev task never completed: {final_status}")
+
+    assert "completed" in final_status
+    assert "backend codex" in final_status
+    assert harness.relay_capture_path is not None
+    captured = json.loads(harness.relay_capture_path.read_text(encoding="utf-8"))
+    assert captured["url"] == "http://gateway.test/api/internal/llm-relay/chat"
+    assert captured["headers"]["Authorization"] == "Bearer relay-task-token"
+    assert captured["payload"] == {
+        "model": "qwen3-max",
+        "messages": [{"role": "user", "content": "Explain the release delta."}],
+        "max_tokens": 4096,
+        "temperature": 0.3,
+        "tools": None,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Layer 3 — agent.run() script validation
 # ---------------------------------------------------------------------------
@@ -319,14 +378,19 @@ async def test_keeper_tools_drive_real_sandbox_app(tmp_path, monkeypatch: pytest
 
 def _dev_task_full_script():
     return [
-        tool_response(("start_dev_task", {
-            "requested_by": "auto-keeper",
-            "prompt": "Fix SkillRegistry path resolution",
-            "target_paths": ["server/hive/skills/registry.py"],
-            "acceptance_criteria": ["tests pass"],
-            "backend": "codex",
-            "network_mode": "disabled",
-        })),
+        tool_response(
+            (
+                "start_dev_task",
+                {
+                    "requested_by": "auto-keeper",
+                    "prompt": "Fix SkillRegistry path resolution",
+                    "target_paths": ["server/hive/skills/registry.py"],
+                    "acceptance_criteria": ["tests pass"],
+                    "backend": "codex",
+                    "network_mode": "disabled",
+                },
+            )
+        ),
         tool_response(("get_dev_task_status", {"task_id": "dt-001"})),
         tool_response(("get_dev_task_status", {"task_id": "dt-001"})),
         tool_response(("notify_pm", {"message": "Dev Task dt-001 ready."})),
@@ -346,12 +410,17 @@ class TestDevTaskLifecycleIntegration:
             llm_script=_dev_task_full_script(),
         )
 
-        with patch.object(agent.tools, "schemas", return_value=[]), \
-             patch.object(agent.tools, "execute_envelopes", new=AsyncMock(return_value=[])):
+        with (
+            patch.object(agent.tools, "schemas", return_value=[]),
+            patch.object(agent.tools, "execute_envelopes", new=AsyncMock(return_value=[])),
+        ):
             await agent.run("Fix the skill path bug")
 
         tool_names = [tc.name for resp in provider.script if resp.tool_calls for tc in resp.tool_calls]
         assert tool_names == [
-            "start_dev_task", "get_dev_task_status", "get_dev_task_status",
-            "notify_pm", "apply_dev_task_patch",
+            "start_dev_task",
+            "get_dev_task_status",
+            "get_dev_task_status",
+            "notify_pm",
+            "apply_dev_task_patch",
         ]

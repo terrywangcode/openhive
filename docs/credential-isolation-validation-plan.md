@@ -33,6 +33,10 @@ implementation primitives:
 - the current `codex` dev-task backend still runs the local CLI directly rather
   than through the gateway relay, even though the sandbox adapter now scrubs
   inherited provider/platform secret env before launch
+- the sandbox container now has an explicit experimental
+  `HIVE_SANDBOX_CODING_BACKEND=relay_helper` mode that uses gateway-issued
+  task tokens through a local relay helper process; this is the current
+  sandbox-side proof path, but it is not yet the default coding backend
 
 That means OpenHive is materially closer to the intended trust boundary on the
 isolated agent runtime path and the sandbox relay path than on the default
@@ -95,6 +99,8 @@ Purpose:
 Current state:
 
 - sandbox relay has partial proof points
+- the experimental sandbox relay-helper mode now has API/runtime and acceptance
+  coverage, but it remains opt-in
 - the isolated Keeper/Scout runtime now has constructor/env-level proof points,
   but still lacks the full release-grade leak-scan and bypass matrix
 - default `preview_local` still does not have process-boundary proof because it
