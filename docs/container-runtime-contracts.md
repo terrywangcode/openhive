@@ -1,16 +1,18 @@
 # OpenHive Container Runtime Contracts
 
-This document defines the runtime contract for the three production container
+This document defines the runtime contract for the four production container
 roles used by OpenHive:
 
 - Gateway containers
+- Dashboard containers
 - Agent containers
 - Sandbox containers
 
-These contracts are the baseline for issue `#84`. They are intentionally
-explicit about startup behavior, health checks, writable paths, and isolation
-expectations so later work such as `ContainerAgentPool` and reconciliation can
-build on a stable operational model.
+These contracts are the baseline for issue `#84` and the Kubernetes
+productization work that followed. They are intentionally explicit about
+startup behavior, health checks, writable paths, and isolation expectations so
+later work such as `ContainerAgentPool` and reconciliation can build on a
+stable operational model.
 
 ## Contract Status
 
@@ -24,9 +26,10 @@ also identifying which responsibilities remain future work.
 
 For clarity:
 
-- the sandbox runtime surface exists in the codebase and Kubernetes baseline
 - the supported `preview_local` onboarding path is still backend + dashboard
   from source
+- the Kubernetes productized control-plane path now adds a standalone dashboard
+  container next to the full Gateway runtime
 - the matching local operator entrypoint for sandbox workflows is
   `make run-sandbox` / `uv run uvicorn hive.container.sandbox_entrypoint:app --port 8091`
   with `HIVE_SANDBOX_URL=http://127.0.0.1:8091`
@@ -45,8 +48,8 @@ All OpenHive runtime containers share these rules:
 
 | Area | Contract |
 | --- | --- |
-| Health endpoint | Each role must expose `GET /healthz` over HTTP. The current baseline uses `/healthz` for both liveness and readiness probes. |
-| Probe behavior | `/healthz` must return quickly and without external side effects. |
+| Health endpoint | Each role must expose a lightweight HTTP probe endpoint. Gateway, Agent, and Sandbox use `GET /healthz`; Dashboard uses `GET /dashboard-healthz`. |
+| Probe behavior | Health endpoints must return quickly and without external side effects. |
 | Logging | Containers write structured logs to stdout/stderr. |
 | Shutdown | Containers must tolerate `SIGTERM` and allow the orchestrator to stop them without manual cleanup steps. |
 | Secrets | Secrets come from environment or mounted secret sources. They must never be baked into images or persisted in logs. |
@@ -59,7 +62,7 @@ All OpenHive runtime containers share these rules:
 **Primary responsibility**
 
 - Run the platform control plane
-- Serve dashboard and internal APIs
+- Serve the platform API and session/auth endpoints consumed by the dashboard
 - Own long-lived coordination such as auth, scheduling, routing, and credential proxying
 
 **Current entrypoints**
@@ -128,7 +131,56 @@ All OpenHive runtime containers share these rules:
   - `HIVE_METADATA_CREATE_ON_STARTUP=false`
 - Baseline health-only deployment does not require the full control-plane env surface.
 
-### 2. Agent Container
+### 2. Dashboard Container
+
+**Primary responsibility**
+
+- Serve the operator-facing Next.js dashboard
+- Keep browser traffic same-origin while proxying dashboard-originated API calls to Gateway
+- Preserve cookie-based auth behavior for self-hosted deployments
+
+**Current entrypoint**
+
+- Standalone Next.js runtime generated from `Dockerfile.web`
+
+**Startup contract**
+
+- The production image is built from Next.js standalone output and starts the
+  generated `server.js` runtime.
+- The runtime must listen on port `3000` and tolerate the standard `PORT` and
+  `HOSTNAME` environment variables used by the standalone server.
+- Dashboard API traffic must not depend on local-dev-only assumptions such as a
+  hardcoded `http://localhost:8080` rewrite target.
+- Same-origin browser requests to `/api/*` and `/healthz` are proxied by the
+  Next.js `proxy.ts` layer to the configured in-cluster Gateway origin.
+
+**Health contract**
+
+- Port: `3000`
+- Endpoint: `GET /dashboard-healthz`
+- Response identifies role `dashboard`
+
+**Filesystem and volume contract**
+
+- No writable volume is required for the current standalone dashboard runtime.
+- Static assets and the generated server bundle ship inside the image.
+
+**Isolation contract**
+
+- Namespace: `openhive`
+- Dashboard may reach the in-cluster Gateway service.
+- Dashboard does not require direct DB access.
+- Browser-visible API traffic should remain same-origin to the dashboard host;
+  the in-cluster hop to Gateway happens server-side through the dashboard proxy.
+
+**Required environment**
+
+- `HIVE_GATEWAY_INTERNAL_URL` for runtime proxying to Gateway
+- Optional `PORT` / `HOSTNAME` overrides supported by the standalone Next.js server
+- `NEXT_PUBLIC_API_URL` remains optional for special non-proxied deployments,
+  but the supported Kubernetes path uses the same-origin proxy instead
+
+### 3. Agent Container
 
 **Primary responsibility**
 
@@ -191,7 +243,7 @@ All OpenHive runtime containers share these rules:
 - Long-lived vendor API secrets must not be injected into agent containers; the
   supported isolated mode uses the gateway relay instead
 
-### 3. Sandbox Container
+### 4. Sandbox Container
 
 **Primary responsibility**
 
@@ -248,21 +300,24 @@ All OpenHive runtime containers share these rules:
 
 Until dedicated readiness endpoints are introduced, OpenHive uses the following rule:
 
-- `GET /healthz` is both the liveness and readiness probe for all three roles
+- Gateway, Agent, and Sandbox use `GET /healthz` for both liveness and readiness probes
+- Dashboard uses `GET /dashboard-healthz` for both liveness and readiness probes
 
 That means:
 
 - handlers must stay lightweight
-- baseline entrypoints must not depend on slow external calls inside `/healthz`
+- baseline entrypoints must not depend on slow external calls inside health probes
 - richer health reporting belongs in the full application runtime, not in the probe contract itself
 
 ## Kubernetes Baseline Mapping
 
-The manifests under `deploy/k8s/base/` map these contracts as follows:
+The manifests under `deploy/k8s/base/` and the full-runtime overlays map these
+contracts as follows:
 
 | Role | Namespace | Port | Probe | Writable paths |
 | --- | --- | --- | --- | --- |
-| Gateway | `openhive` | `8080` | `/healthz` | none required in baseline |
+| Gateway | `openhive` | `8080` | `/healthz` | none required in baseline; `/data/hive` in full runtime |
+| Dashboard | `openhive` | `3000` | `/dashboard-healthz` | none required |
 | Agent | `hive-agents` | `8090` | `/healthz` | `/data/config` |
 | Sandbox | `hive-sandbox` | `8091` | `/healthz` | `/sandbox/tasks`, `/tmp` |
 
@@ -272,5 +327,6 @@ This document does not claim that the following are already implemented:
 
 - per-agent production relay APIs
 - Kubernetes-native autoscaling behavior
+- final HA topology for the dashboard or Gateway control plane
 
 Those concerns should build on this contract rather than redefining the runtime surface.

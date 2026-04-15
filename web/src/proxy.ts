@@ -1,13 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 
-export function proxy(request: NextRequest) {
-  const token = request.cookies.get("session_token");
-  const { pathname } = request.nextUrl;
-  const isLoginPage = pathname === "/login";
-  const isActivationPage = pathname === "/activate";
+import { getGatewayInternalOrigin, shouldProxyToGateway } from "@/lib/gateway-proxy";
 
-  // Keep public onboarding pages reachable without a session cookie.
-  if (!token && !isLoginPage && !isActivationPage) {
+function isPublicPage(pathname: string): boolean {
+  return pathname === "/login" || pathname === "/activate" || pathname === "/dashboard-healthz";
+}
+
+export function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+
+  if (shouldProxyToGateway(pathname)) {
+    const targetUrl = new URL(`${pathname}${search}`, `${getGatewayInternalOrigin()}/`);
+    return NextResponse.rewrite(targetUrl);
+  }
+
+  const token = request.cookies.get("session_token");
+  const isLoginPage = pathname === "/login";
+
+  // Keep public onboarding pages and local dashboard health probes reachable without a session cookie.
+  if (!token && !isPublicPage(pathname)) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
@@ -25,8 +36,7 @@ export const config = {
      * - _next/static (static files)
      * - _next/image (image optimisation)
      * - favicon.ico, sitemap.xml, robots.txt
-     * - api/ routes (handled by Next.js rewrites → backend)
      */
-    "/((?!_next/static|_next/image|favicon.ico|sitemap\\.xml|robots\\.txt|api/|healthz).*)",
+    "/((?!_next/static|_next/image|favicon.ico|sitemap\\.xml|robots\\.txt).*)",
   ],
 };

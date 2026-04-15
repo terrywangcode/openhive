@@ -17,6 +17,7 @@ from .conftest import (
     K8S_BASE_DIR,
     K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR,
     K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR,
+    K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR,
     K8S_OVERLAY_WHITELIST_DIR,
     skip_if_no_kustomize,
 )
@@ -96,3 +97,19 @@ class TestKustomizeBuild:
         )
         command = gateway["spec"]["template"]["spec"]["containers"][0]["command"]
         assert "hive.main:app" in command
+
+    def test_overlay_full_platform_runtime_builds(self):
+        """Full platform runtime overlay builds with dashboard, gateway, and ingress."""
+        if not K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR.exists():
+            pytest.skip("Full platform runtime overlay not found")
+        output = _kustomize_build(K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR)
+        docs = [d for d in yaml.safe_load_all(output) if d is not None]
+        dashboard = next(
+            doc
+            for doc in docs
+            if doc.get("kind") == "Deployment" and doc["metadata"]["name"] == "hive-dashboard"
+        )
+        assert dashboard["spec"]["template"]["spec"]["containers"][0]["ports"][0]["containerPort"] == 3000
+
+        ingress = next(doc for doc in docs if doc.get("kind") == "Ingress")
+        assert ingress["metadata"]["name"] == "openhive-platform"

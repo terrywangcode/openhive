@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { proxy } from "./proxy";
 
 function buildRequest(pathname: string, sessionToken?: string) {
@@ -13,6 +14,30 @@ function buildRequest(pathname: string, sessionToken?: string) {
 }
 
 describe("proxy", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("rewrites API requests to the configured gateway origin", () => {
+    vi.stubEnv("HIVE_GATEWAY_INTERNAL_URL", "http://hive-gateway.openhive.svc.cluster.local:8080");
+
+    const response = proxy(buildRequest("/api/auth/me"));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-middleware-rewrite")).toBe(
+      "http://hive-gateway.openhive.svc.cluster.local:8080/api/auth/me",
+    );
+  });
+
+  it("rewrites /healthz to the gateway health endpoint", () => {
+    const response = proxy(buildRequest("/healthz?full=1"));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-middleware-rewrite")).toBe(
+      "http://127.0.0.1:8080/healthz?full=1",
+    );
+  });
+
   it("allows unauthenticated users to visit /login", () => {
     const response = proxy(buildRequest("/login"));
 
@@ -22,6 +47,13 @@ describe("proxy", () => {
 
   it("allows unauthenticated users to visit /activate", () => {
     const response = proxy(buildRequest("/activate?token=abc"));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  it("allows unauthenticated probes to visit /dashboard-healthz", () => {
+    const response = proxy(buildRequest("/dashboard-healthz"));
 
     expect(response.status).toBe(200);
     expect(response.headers.get("location")).toBeNull();

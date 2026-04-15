@@ -34,8 +34,10 @@ For the current Kubernetes productization slice:
 - the supported DB mode is operator-managed external PostgreSQL
 - OpenHive owns the in-cluster migration Job contract, not PostgreSQL lifecycle
 - operators own PostgreSQL backups, restore, retention, and major-version upgrades
-- the full Gateway runtime should start only after `deploy/k8s/jobs/external-postgres-migration`
-  completes successfully
+- the recommended operator-facing deployment is `deploy/k8s/overlays/full-platform-runtime`
+  after `deploy/k8s/jobs/external-postgres-migration` completes successfully
+- the full platform overlay adds the standalone dashboard, same-origin API proxying,
+  and a combined ingress example for dashboard plus API traffic
 
 ### Graceful shutdown
 
@@ -129,7 +131,7 @@ tar --extract --gzip \
 
 ## Health Checks
 
-### `/healthz` endpoint
+### `/healthz` and `/dashboard-healthz` endpoints
 
 The Gateway exposes a health endpoint at `GET /healthz`:
 
@@ -148,8 +150,11 @@ The Gateway exposes a health endpoint at `GET /healthz`:
 | `agents.active` | Number of currently active agent instances |
 
 ```bash
-# Quick check
+# Quick Gateway check
 curl http://localhost:8080/healthz | jq .
+
+# Dashboard container probe when running the standalone web server
+curl http://localhost:3000/dashboard-healthz | jq .
 ```
 
 ### Request tracing

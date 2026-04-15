@@ -32,6 +32,9 @@ K8S_OVERLAY_WHITELIST_DIR = REPO_ROOT / "deploy" / "k8s" / "overlays" / "sandbox
 K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR = (
     REPO_ROOT / "deploy" / "k8s" / "overlays" / "full-gateway-runtime"
 )
+K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR = (
+    REPO_ROOT / "deploy" / "k8s" / "overlays" / "full-platform-runtime"
+)
 BOOTSTRAP_SCRIPT = REPO_ROOT / "scripts" / "k8s" / "bootstrap-config.sh"
 DEFAULTS_AGENT_DIR = REPO_ROOT / "defaults" / "agent"
 

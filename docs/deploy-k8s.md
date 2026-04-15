@@ -1,16 +1,19 @@
 # OpenHive Kubernetes Baseline
 
-This document describes the first preview-era Kubernetes deployment baseline
-for issue `#35` and `#36`.
+This document describes the preview-era Kubernetes deployment baseline plus the
+current productized control-plane path for issues `#35`, `#36`, `#286`, `#287`,
+and `#288`.
 
 ## Scope
 
-The baseline adds:
+The Kubernetes manifests now provide:
 
-- separate images for Gateway, Agent runtime, and Sandbox runtime
+- separate images for Gateway, Dashboard, Agent runtime, and Sandbox runtime
 - three namespaces: `openhive`, `hive-agents`, `hive-sandbox`
 - default-deny-style NetworkPolicy boundaries for agent and sandbox traffic
 - an init-container bootstrap flow that copies default agent config files into a PVC without overwriting local edits
+- a full Gateway runtime overlay with strict startup and explicit migration checks
+- a full platform runtime overlay that adds the Next.js dashboard and a combined Ingress resource
 
 It does not yet implement `ContainerAgentPool`. The Agent and Sandbox images
 are intended to make the runtime surfaces deployable and probeable while
@@ -34,9 +37,13 @@ For the role-by-role runtime contract behind these manifests, see
 
 ```bash
 docker build -f Dockerfile.gateway -t openhive-gateway:dev .
+docker build -f Dockerfile.web -t openhive-dashboard:dev .
 docker build -f Dockerfile.agent -t openhive-agent:dev .
 docker build -f Dockerfile.sandbox -t openhive-sandbox:dev .
 ```
+
+The dashboard image uses Next.js standalone output and starts the generated
+`server.js` runtime on port `3000`.
 
 ## Render and Apply
 
@@ -134,22 +141,67 @@ The migration Job:
 - reads only `DATABASE_URL` from the same `openhive-platform-secrets` secret
 - is safe to rerun after deleting the previous Job object
 
+## Full Platform Runtime Overlay
+
+Use the full platform overlay when you want the operator-facing dashboard,
+combined ingress, and full Gateway runtime together:
+
+```bash
+kubectl kustomize deploy/k8s/overlays/full-platform-runtime
+kubectl apply -k deploy/k8s/overlays/full-platform-runtime
+```
+
+This overlay builds on top of `full-gateway-runtime` and adds:
+
+- a `hive-dashboard` Deployment that runs the standalone Next.js server on port `3000`
+- a `hive-dashboard` Service for in-cluster and port-forward access
+- `HIVE_GATEWAY_INTERNAL_URL=http://hive-gateway.openhive.svc.cluster.local:8080`
+  so dashboard-originated `/api/*` and `/healthz` requests stay same-origin to the browser while proxying in-cluster to Gateway
+- a dedicated dashboard probe endpoint at `GET /dashboard-healthz`
+- a combined `Ingress` that routes `/api` and `/healthz` to Gateway and `/` to the dashboard
+
+The included Ingress is intentionally an example-ready default:
+
+- `ingressClassName: nginx`
+- `cert-manager.io/cluster-issuer: letsencrypt-prod`
+- placeholder host `openhive.example.com`
+- placeholder TLS secret `openhive-example-tls`
+
+Before applying in a real cluster, patch `deploy/k8s/overlays/full-platform-runtime/platform-ingress.yaml`
+for your hostnames, TLS secret, and ingress-controller annotations.
+
+Without an ingress controller, you can still verify the operator-facing path by
+port-forwarding the dashboard service:
+
+```bash
+kubectl port-forward -n openhive svc/hive-dashboard 3000:3000
+```
+
+Then open `http://127.0.0.1:3000`. Dashboard login and authenticated API calls
+still work because the dashboard container proxies `/api/*` and `/healthz`
+through the in-cluster Gateway service.
+
 Recommended order for the current productized preview slice:
 
 1. create or update `openhive-platform-secrets`
 2. run the migration Job and wait for completion
-3. apply `deploy/k8s/overlays/full-gateway-runtime`
+3. apply `deploy/k8s/overlays/full-platform-runtime`
 4. verify `kubectl logs -n openhive deploy/hive-gateway`
-5. verify `kubectl get pods -n openhive`
+5. verify `kubectl logs -n openhive deploy/hive-dashboard`
+6. verify `kubectl get pods -n openhive`
+7. verify dashboard reachability via ingress host or `kubectl port-forward`
 
 Failure behavior is intentionally explicit:
 
-- if the migration Job fails, do not start the full Gateway runtime yet
+- if the migration Job fails, do not start the full platform runtime yet
 - if Gateway starts before migrations are current, `HIVE_STARTUP_MIGRATION_MODE=check`
   makes the pod fail with a clear startup error instructing the operator to run
   the migration Job
 - if PostgreSQL is unreachable, both the Job and the strict Gateway startup
   fail fast instead of serving a degraded control plane
+- if the dashboard cannot reach Gateway, `/dashboard-healthz` still proves the
+  dashboard container is alive while login and `/api/*` traffic will surface the
+  upstream connectivity problem
 
 ## Backup And Restore Expectations
 
@@ -174,10 +226,10 @@ Operator notes:
 
 - the overlay assumes PostgreSQL is reachable on TCP `5432`; patch the
   NetworkPolicy if your managed DB uses a different port or a narrower egress CIDR
-- the workspace mount is currently `emptyDir`, which is enough for startup and
-  API reachability checks but not yet a durable multi-pod storage story
-- this overlay is the control-plane runtime step; dashboard deployment and the
-  fuller DB install/migration story land in later Kubernetes productization issues
+- the Gateway workspace mount is currently `emptyDir`, which is enough for
+  startup and API reachability checks but not yet a durable multi-pod storage story
+- the full platform overlay includes a combined ingress example, but operators
+  still own ingress-controller installation and host-specific TLS configuration
 
 ## Config Bootstrap Flow
 
@@ -239,7 +291,8 @@ kubectl kustomize deploy/k8s/overlays/sandbox-whitelist-example
 
 The Kubernetes baseline assumes these writable paths:
 
-- Gateway: no required writable volume in the health-only baseline
+- Gateway: none required in the health-only baseline; `/data/hive` in the full runtime overlay
+- Dashboard: none required in the standalone runtime image
 - Agent: `/data/config`
 - Sandbox: `/sandbox/tasks` and `/tmp`
 

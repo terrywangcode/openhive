@@ -16,6 +16,7 @@ from .conftest import (
     K8S_BASE_DIR,
     K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR,
     K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR,
+    K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR,
 )
 
 # ---------------------------------------------------------------------------
@@ -303,3 +304,58 @@ class TestExternalPostgresMigrationJob:
         assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "openhive-platform-secrets"
         assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"]["key"] == "database-url"
         assert manifest["spec"]["template"]["spec"]["restartPolicy"] == "OnFailure"
+
+
+class TestFullPlatformRuntimeOverlay:
+    """Overlay invariants for the full dashboard + gateway runtime path."""
+
+    def test_overlay_declares_full_gateway_runtime_and_dashboard_resources(self):
+        kustomization = yaml.safe_load(
+            (K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR / "kustomization.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        assert kustomization["resources"] == [
+            "../full-gateway-runtime",
+            "dashboard-deployment.yaml",
+            "dashboard-service.yaml",
+            "platform-ingress.yaml",
+        ]
+
+    def test_dashboard_deployment_points_at_in_cluster_gateway_and_local_healthz(self):
+        deployment = yaml.safe_load(
+            (K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR / "dashboard-deployment.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        assert deployment["metadata"]["namespace"] == "openhive"
+        container = deployment["spec"]["template"]["spec"]["containers"][0]
+        assert container["image"] == "openhive-dashboard:dev"
+        assert container["ports"][0]["containerPort"] == 3000
+        env = {item["name"]: item for item in container["env"]}
+        assert env["HIVE_GATEWAY_INTERNAL_URL"]["value"] == (
+            "http://hive-gateway.openhive.svc.cluster.local:8080"
+        )
+        assert container["readinessProbe"]["httpGet"]["path"] == "/dashboard-healthz"
+        assert container["livenessProbe"]["httpGet"]["path"] == "/dashboard-healthz"
+
+    def test_dashboard_service_and_ingress_route_same_origin_platform_traffic(self):
+        service = yaml.safe_load(
+            (K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR / "dashboard-service.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        assert service["spec"]["ports"][0]["port"] == 3000
+
+        ingress = yaml.safe_load(
+            (K8S_OVERLAY_FULL_PLATFORM_RUNTIME_DIR / "platform-ingress.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        assert ingress["spec"]["ingressClassName"] == "nginx"
+        assert ingress["spec"]["tls"][0]["hosts"] == ["openhive.example.com"]
+        paths = ingress["spec"]["rules"][0]["http"]["paths"]
+        route_map = {entry["path"]: entry["backend"]["service"]["name"] for entry in paths}
+        assert route_map["/api"] == "hive-gateway"
+        assert route_map["/healthz"] == "hive-gateway"
+        assert route_map["/"] == "hive-dashboard"

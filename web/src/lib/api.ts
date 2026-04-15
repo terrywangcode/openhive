@@ -87,8 +87,8 @@ import {
   upsertInstalledExtension,
 } from "@/lib/extensions-hub";
 
-// Use relative URL in browser (proxied by Next.js rewrites → :8080)
-// Can be overridden via NEXT_PUBLIC_API_URL for server-side or custom deployments
+// Use relative URL in browser and let the Next.js proxy forward same-origin requests to Gateway.
+// Can be overridden via NEXT_PUBLIC_API_URL for server-side or custom deployments.
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 function cloneMock<T>(value: T): T {

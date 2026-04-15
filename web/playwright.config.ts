@@ -1,6 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const NODE_BIN = process.execPath;
+const standaloneServerCommand = [
+  "npm run build",
+  "cp -R public .next/standalone/",
+  "mkdir -p .next/standalone/.next",
+  "cp -R .next/static .next/standalone/.next/static",
+  `${NODE_BIN} .next/standalone/server.js`,
+].join(" && ");
 
 export default defineConfig({
   testDir: "./e2e",
@@ -21,7 +28,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `npm run build && ${NODE_BIN} node_modules/next/dist/bin/next start --port 3000 --hostname 127.0.0.1`,
+    command: `HOSTNAME=127.0.0.1 PORT=3000 ${standaloneServerCommand}`,
     port: 3000,
     reuseExistingServer: false,
     timeout: 120_000,

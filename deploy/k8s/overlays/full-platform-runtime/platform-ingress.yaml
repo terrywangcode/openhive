@@ -1,0 +1,40 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: openhive-platform
+  namespace: openhive
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-body-size: 10m
+    # For Traefik, prefer setting ingressClassName: traefik and remove nginx-specific annotations.
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - openhive.example.com
+      secretName: openhive-example-tls
+  rules:
+    - host: openhive.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: hive-gateway
+                port:
+                  number: 8080
+          - path: /healthz
+            pathType: Exact
+            backend:
+              service:
+                name: hive-gateway
+                port:
+                  number: 8080
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: hive-dashboard
+                port:
+                  number: 3000
