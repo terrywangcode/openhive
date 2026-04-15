@@ -73,6 +73,7 @@ class _CommandMetadata:
     command: list[str]
     cwd: str
     env: dict[str, str] = field(default_factory=dict)
+    inherit_parent_env: bool = True
     timeout_seconds: int | None = None
     created_at: datetime = field(default_factory=_utc_now)
 
@@ -97,6 +98,7 @@ class SandboxLocalCommandService:
         command: list[str],
         cwd: str,
         env: dict[str, str] | None = None,
+        inherit_parent_env: bool = True,
         timeout_seconds: int | None = None,
         network_mode: str = "disabled",
         command_id: str | None = None,
@@ -121,6 +123,7 @@ class SandboxLocalCommandService:
             command=[str(item) for item in command],
             cwd=str(cwd),
             env=dict(env or {}),
+            inherit_parent_env=inherit_parent_env,
             timeout_seconds=timeout_seconds,
         )
         self._write_metadata(effective_layout, metadata)
@@ -135,6 +138,7 @@ class SandboxLocalCommandService:
                 cancel_path=str(effective_layout.cancel_file),
                 timeout_path=str(effective_layout.timeout_file),
                 env=metadata.env,
+                inherit_parent_env=metadata.inherit_parent_env,
                 timeout_seconds=metadata.timeout_seconds,
             )
         )
@@ -243,6 +247,7 @@ class SandboxLocalCommandService:
                     "command": metadata.command,
                     "cwd": metadata.cwd,
                     "env": metadata.env,
+                    "inherit_parent_env": metadata.inherit_parent_env,
                     "timeout_seconds": metadata.timeout_seconds,
                     "created_at": metadata.created_at.isoformat(),
                 },
@@ -279,6 +284,7 @@ class SandboxLocalCommandService:
             command=[str(item) for item in command],
             cwd=str(payload.get("cwd") or ""),
             env={str(key): str(value) for key, value in dict(env or {}).items()},
+            inherit_parent_env=bool(payload.get("inherit_parent_env", True)),
             timeout_seconds=(
                 int(payload["timeout_seconds"])
                 if isinstance(payload.get("timeout_seconds"), int)

@@ -14,6 +14,33 @@ from hive.sandbox.local_command_service import SandboxCommandLayout, SandboxLoca
 from hive.sandbox.types import ArtifactRef, CommandResult, CommandSpec, SandboxProfile, SandboxTask, utc_now
 from hive.tracing import span
 
+_DEFAULT_SANDBOX_ENV_KEYS = frozenset(
+    {
+        "ALL_PROXY",
+        "HOME",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "LOGNAME",
+        "NO_PROXY",
+        "PATH",
+        "REQUESTS_CA_BUNDLE",
+        "SHELL",
+        "SSL_CERT_DIR",
+        "SSL_CERT_FILE",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "TZ",
+        "USER",
+        "VIRTUAL_ENV",
+    }
+)
+_SENSITIVE_ENV_KEYS = frozenset({"DATABASE_URL", "DB_PASSWORD", "PGPASSWORD"})
+_SENSITIVE_ENV_SUFFIXES = ("_API_KEY", "_PASSWORD", "_SECRET", "_TOKEN")
+
 
 @dataclass(frozen=True)
 class _WorkspaceSpec:
@@ -65,7 +92,8 @@ class LocalSandboxBackend:
                 project_id=project_id,
                 command=command.command,
                 cwd=str(layout.repo),
-                env=command.env,
+                env=_build_sandbox_command_env(command.env),
+                inherit_parent_env=False,
                 timeout_seconds=command.timeout_seconds,
                 network_mode=profile.network_mode,
                 command_id=command.task_id,
@@ -377,3 +405,19 @@ class LocalSandboxBackend:
         except PermissionError:
             return True
         return True
+
+
+def _build_sandbox_command_env(extra_env: dict[str, str]) -> dict[str, str]:
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key in _DEFAULT_SANDBOX_ENV_KEYS and value
+    }
+    for key, value in extra_env.items():
+        upper_key = key.upper()
+        if upper_key in _SENSITIVE_ENV_KEYS:
+            continue
+        if upper_key.endswith(_SENSITIVE_ENV_SUFFIXES):
+            continue
+        env[str(key)] = str(value)
+    return env

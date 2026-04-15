@@ -54,6 +54,7 @@ class CommandRunSpec:
     timeout_path: str
     stdin_path: str | None = None
     env: dict[str, str] = field(default_factory=dict)
+    inherit_parent_env: bool = True
     timeout_seconds: int | None = None
     task_id: str | None = None
 
@@ -129,7 +130,7 @@ class CommandRunner:
                 stderr=stderr_handle,
                 start_new_session=True,
                 text=True,
-                env=self._build_env(spec.env),
+                env=self._build_env(spec.env, inherit_parent_env=spec.inherit_parent_env),
             )
             self._active_processes[run_id] = process
             self._stdio_handles[run_id] = (stdin_handle, stdout_handle, stderr_handle)
@@ -471,8 +472,8 @@ class CommandRunner:
         return "failed"
 
     @staticmethod
-    def _build_env(extra_env: dict[str, str]) -> dict[str, str]:
-        merged = dict(os.environ)
+    def _build_env(extra_env: dict[str, str], *, inherit_parent_env: bool) -> dict[str, str]:
+        merged = dict(os.environ) if inherit_parent_env else {}
         merged.update({str(key): str(value) for key, value in extra_env.items()})
         return merged
 

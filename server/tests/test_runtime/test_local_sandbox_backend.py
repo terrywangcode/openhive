@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -167,3 +170,62 @@ def test_sandbox_service_defaults_to_local_backend() -> None:
     service = SandboxCommandService(session_factory=lambda: None)
     backend = service._backend_for_name("codex")
     assert isinstance(backend, LocalSandboxBackend)
+
+
+@pytest.mark.asyncio
+async def test_local_sandbox_backend_scrubs_parent_secret_env_before_launch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    captured_kwargs: dict[str, object] = {}
+
+    async def _create_command(**kwargs):
+        captured_kwargs.update(kwargs)
+        return SimpleNamespace(
+            state="running",
+            pid=123,
+            exit_code=None,
+            duration_ms=0,
+            timed_out=False,
+            interrupted=False,
+            started_at=datetime.now(UTC).replace(tzinfo=None),
+            updated_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+
+    command_service = SimpleNamespace(
+        create_command=AsyncMock(side_effect=_create_command),
+    )
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-parent-secret")
+    monkeypatch.setenv("HIVE_INTERNAL_SECRET", "internal-secret")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@db/service")
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+
+    backend = LocalSandboxBackend(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks"),
+        command_service=command_service,
+    )
+
+    await backend.create_task(
+        project_id="proj_1",
+        profile=SandboxProfile(backend="codex", network_mode="restricted"),
+        command=CommandSpec(
+            task_id="task_scrub",
+            command=["/bin/sh", "-lc", "echo done"],
+            cwd=str(repo),
+            target_paths=["tracked.txt"],
+            env={"FEISHU_APP_SECRET": "should-not-pass", "TMPDIR": str(tmp_path / "tmp")},
+            timeout_seconds=30,
+        ),
+    )
+
+    env = captured_kwargs["env"]
+    assert isinstance(env, dict)
+    assert captured_kwargs["inherit_parent_env"] is False
+    assert env["PATH"] == str(tmp_path / "bin")
+    assert env["TMPDIR"] == str(tmp_path / "tmp")
+    assert "OPENAI_API_KEY" not in env
+    assert "HIVE_INTERNAL_SECRET" not in env
+    assert "DATABASE_URL" not in env
+    assert "FEISHU_APP_SECRET" not in env

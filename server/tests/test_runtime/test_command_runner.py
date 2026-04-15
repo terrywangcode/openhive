@@ -236,3 +236,37 @@ async def test_command_runner_spawns_direct_argv_without_shell_wrapper(tmp_path:
 
     assert handle.run_id == "argv_task"
     assert mock_popen.call_args.args[0] == ["python3", "--version"]
+
+
+@pytest.mark.asyncio
+async def test_command_runner_can_disable_parent_env_inheritance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    runner = CommandRunner()
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-parent-secret")
+
+    class _FakeProcess:
+        def __init__(self) -> None:
+            self.pid = 12345
+
+        def wait(self, timeout=None) -> int:
+            return 0
+
+    with patch("hive.runtime.command_runner.subprocess.Popen", return_value=_FakeProcess()) as mock_popen:
+        await runner.start(
+            CommandRunSpec(
+                task_id="env_task",
+                command=["python3", "--version"],
+                cwd=str(tmp_path),
+                stdout_path=str(tmp_path / "stdout.log"),
+                stderr_path=str(tmp_path / "stderr.log"),
+                result_path=str(tmp_path / "result.json"),
+                pid_path=str(tmp_path / "pid"),
+                cancel_path=str(tmp_path / "cancel"),
+                timeout_path=str(tmp_path / "timeout"),
+                env={"PATH": str(tmp_path / "bin")},
+                inherit_parent_env=False,
+            )
+        )
+
+    popen_env = mock_popen.call_args.kwargs["env"]
+    assert popen_env["PATH"] == str(tmp_path / "bin")
+    assert "OPENAI_API_KEY" not in popen_env
