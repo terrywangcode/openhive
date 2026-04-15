@@ -22,6 +22,14 @@ class GatewayRelayClient:
         self._internal_secret = internal_secret or os.getenv("HIVE_INTERNAL_SECRET", "dev-task-internal-secret")
         self._timeout = timeout_seconds
 
+    @property
+    def gateway_url(self) -> str:
+        return self._gateway_url
+
+    @property
+    def relay_chat_url(self) -> str:
+        return f"{self._gateway_url}/api/internal/llm-relay/chat"
+
     async def issue_task_token(self, payload: dict[str, Any]) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.post(

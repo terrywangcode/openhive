@@ -3,18 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from hive.container.dev_task_workspace import DevTaskWorkspaceManager
 from hive.sandbox.backends.local import LocalSandboxBackend
 from hive.sandbox.service import SandboxCommandService
-from hive.sandbox.types import CommandSpec, SandboxProfile
+from hive.sandbox.types import CommandSpec, SandboxProfile, SandboxRelaySpec
 
 
 def _run_git(repo: Path, *args: str) -> None:
@@ -229,3 +230,121 @@ async def test_local_sandbox_backend_scrubs_parent_secret_env_before_launch(
     assert "HIVE_INTERNAL_SECRET" not in env
     assert "DATABASE_URL" not in env
     assert "FEISHU_APP_SECRET" not in env
+
+
+@pytest.mark.asyncio
+async def test_local_sandbox_backend_writes_relay_bootstrap_for_relay_command(tmp_path: Path):
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    captured_kwargs: dict[str, object] = {}
+
+    async def _create_command(**kwargs):
+        captured_kwargs.update(kwargs)
+        return SimpleNamespace(
+            state="running",
+            pid=321,
+            exit_code=None,
+            duration_ms=0,
+            timed_out=False,
+            interrupted=False,
+            started_at=datetime.now(UTC).replace(tzinfo=None),
+            updated_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+
+    command_service = SimpleNamespace(
+        create_command=AsyncMock(side_effect=_create_command),
+    )
+    relay_client = MagicMock()
+    relay_client.gateway_url = "http://gateway.test"
+    relay_client.relay_chat_url = "http://gateway.test/api/internal/llm-relay/chat"
+    relay_client.issue_task_token = AsyncMock(
+        return_value={
+            "token": "sandbox-relay-token",
+            "expires_at": "2099-01-01T00:00:00",
+        }
+    )
+
+    backend = LocalSandboxBackend(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks"),
+        command_service=command_service,
+        relay_client=relay_client,
+    )
+
+    await backend.create_task(
+        project_id="proj_1",
+        profile=SandboxProfile(backend="codex", network_mode="restricted"),
+        command=CommandSpec(
+            task_id="task_relay",
+            command=["/bin/sh", "-lc", "echo done"],
+            cwd=str(repo),
+            target_paths=["tracked.txt"],
+            timeout_seconds=30,
+            relay=SandboxRelaySpec(
+                task_id="task_relay",
+                project_id="proj_1",
+                backend="sandbox-relay",
+                allowed_models=["qwen3-max", "gpt-4.1-mini", "qwen3-max"],
+                max_requests=17,
+                max_input_tokens=1234,
+                max_output_tokens=567,
+                expires_in_seconds=321,
+            ),
+        ),
+    )
+
+    relay_client.issue_task_token.assert_awaited_once_with(
+        {
+            "task_id": "task_relay",
+            "project_id": "proj_1",
+            "backend": "sandbox-relay",
+            "allowed_models": ["qwen3-max", "gpt-4.1-mini"],
+            "max_requests": 17,
+            "max_input_tokens": 1234,
+            "max_output_tokens": 567,
+            "expires_in_seconds": 321,
+        }
+    )
+    env = captured_kwargs["env"]
+    assert isinstance(env, dict)
+    assert env["OPENHIVE_SANDBOX_RELAY_BACKEND"] == "sandbox-relay"
+    assert env["OPENHIVE_SANDBOX_RELAY_TASK_ID"] == "task_relay"
+    bootstrap_path = Path(env["OPENHIVE_SANDBOX_RELAY_BOOTSTRAP"])
+    assert bootstrap_path.exists()
+    payload = json.loads(bootstrap_path.read_text(encoding="utf-8"))
+    assert payload == {
+        "gateway_url": "http://gateway.test",
+        "relay_chat_url": "http://gateway.test/api/internal/llm-relay/chat",
+        "token": "sandbox-relay-token",
+        "expires_at": "2099-01-01T00:00:00",
+        "task_id": "task_relay",
+        "project_id": "proj_1",
+        "backend": "sandbox-relay",
+        "allowed_models": ["qwen3-max", "gpt-4.1-mini"],
+    }
+
+
+@pytest.mark.asyncio
+async def test_local_sandbox_backend_rejects_relay_command_without_relay_client(tmp_path: Path):
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    backend = LocalSandboxBackend(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks"),
+    )
+
+    with pytest.raises(ValueError, match="relay client"):
+        await backend.create_task(
+            project_id="proj_1",
+            profile=SandboxProfile(backend="codex", network_mode="restricted"),
+            command=CommandSpec(
+                task_id="task_relay_missing_client",
+                command=["/bin/sh", "-lc", "echo done"],
+                cwd=str(repo),
+                target_paths=["tracked.txt"],
+                timeout_seconds=30,
+                relay=SandboxRelaySpec(
+                    task_id="task_relay_missing_client",
+                    project_id="proj_1",
+                    allowed_models=["qwen3-max"],
+                ),
+            ),
+        )

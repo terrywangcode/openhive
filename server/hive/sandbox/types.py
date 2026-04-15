@@ -32,6 +32,46 @@ class SandboxProfile:
 
 
 @dataclass(frozen=True)
+class SandboxRelaySpec:
+    """Task-scoped relay contract for a future relay-backed sandbox runtime."""
+
+    project_id: str
+    task_id: str
+    allowed_models: list[str]
+    backend: str = "sandbox-relay"
+    max_requests: int = 200
+    max_input_tokens: int = 400_000
+    max_output_tokens: int = 100_000
+    expires_in_seconds: int = 900
+
+    def to_token_request(self) -> dict[str, object]:
+        return {
+            "task_id": self.task_id,
+            "project_id": self.project_id,
+            "backend": self.backend,
+            "allowed_models": list(dict.fromkeys(self.allowed_models)),
+            "max_requests": self.max_requests,
+            "max_input_tokens": self.max_input_tokens,
+            "max_output_tokens": self.max_output_tokens,
+            "expires_in_seconds": self.expires_in_seconds,
+        }
+
+
+@dataclass(frozen=True)
+class SandboxRelayBootstrap:
+    """Short-lived bootstrap payload handed to one relay-capable sandbox task."""
+
+    gateway_url: str
+    relay_chat_url: str
+    token: str
+    expires_at: str
+    task_id: str
+    project_id: str
+    backend: str
+    allowed_models: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
 class CommandSpec:
     """Provider-neutral command execution request."""
 
@@ -42,6 +82,7 @@ class CommandSpec:
     env: dict[str, str] = field(default_factory=dict)
     timeout_seconds: int | None = None
     source_workspace_path: str | None = None
+    relay: SandboxRelaySpec | None = None
 
 
 @dataclass(frozen=True)

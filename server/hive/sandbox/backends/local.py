@@ -6,12 +6,21 @@ import json
 import os
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from hive.container.dev_task_workspace import DevTaskWorkspaceLayout, DevTaskWorkspaceManager
+from hive.container.gateway_relay_client import GatewayRelayClient
 from hive.sandbox.local_command_service import SandboxCommandLayout, SandboxLocalCommandService
-from hive.sandbox.types import ArtifactRef, CommandResult, CommandSpec, SandboxProfile, SandboxTask, utc_now
+from hive.sandbox.types import (
+    ArtifactRef,
+    CommandResult,
+    CommandSpec,
+    SandboxProfile,
+    SandboxRelayBootstrap,
+    SandboxTask,
+    utc_now,
+)
 from hive.tracing import span
 
 _DEFAULT_SANDBOX_ENV_KEYS = frozenset(
@@ -68,10 +77,12 @@ class LocalSandboxBackend:
         workspace_manager: DevTaskWorkspaceManager | None = None,
         command_service: SandboxLocalCommandService | None = None,
         subprocess_runner=None,
+        relay_client: GatewayRelayClient | None = None,
     ) -> None:
         self._workspace_manager = workspace_manager or DevTaskWorkspaceManager()
         self._command_service = command_service or SandboxLocalCommandService()
         self._subprocess_runner = subprocess_runner or subprocess.run
+        self._relay_client = relay_client
 
     async def create_task(
         self,
@@ -88,11 +99,12 @@ class LocalSandboxBackend:
             backend=profile.backend,
         ):
             layout = self._prepare_layout(project_id=project_id, profile=profile, command=command)
+            extra_env = await self._relay_bootstrap_env(layout=layout, command=command)
             status = await self._command_service.create_command(
                 project_id=project_id,
                 command=command.command,
                 cwd=str(layout.repo),
-                env=_build_sandbox_command_env(command.env),
+                env=_build_sandbox_command_env({**command.env, **extra_env}),
                 inherit_parent_env=False,
                 timeout_seconds=command.timeout_seconds,
                 network_mode=profile.network_mode,
@@ -406,13 +418,49 @@ class LocalSandboxBackend:
             return True
         return True
 
+    async def _relay_bootstrap_env(
+        self,
+        *,
+        layout: DevTaskWorkspaceLayout,
+        command: CommandSpec,
+    ) -> dict[str, str]:
+        if command.relay is None:
+            return {}
+        if self._relay_client is None:
+            raise ValueError("Relay-backed sandbox command requested but no gateway relay client is configured.")
+
+        issued = await self._relay_client.issue_task_token(command.relay.to_token_request())
+        token = issued.get("token")
+        expires_at = issued.get("expires_at")
+        if not isinstance(token, str) or not token:
+            raise RuntimeError("Gateway relay token issuance returned no token.")
+        if not isinstance(expires_at, str) or not expires_at:
+            raise RuntimeError("Gateway relay token issuance returned no expiry.")
+
+        bootstrap = SandboxRelayBootstrap(
+            gateway_url=self._relay_client.gateway_url,
+            relay_chat_url=self._relay_client.relay_chat_url,
+            token=token,
+            expires_at=expires_at,
+            task_id=command.relay.task_id,
+            project_id=command.relay.project_id,
+            backend=command.relay.backend,
+            allowed_models=list(dict.fromkeys(command.relay.allowed_models)),
+        )
+        bootstrap_path = (layout.scratch / "relay-bootstrap.json").resolve()
+        bootstrap_path.write_text(
+            json.dumps(asdict(bootstrap), ensure_ascii=True, indent=2),
+            encoding="utf-8",
+        )
+        return {
+            "OPENHIVE_SANDBOX_RELAY_BOOTSTRAP": str(bootstrap_path),
+            "OPENHIVE_SANDBOX_RELAY_BACKEND": command.relay.backend,
+            "OPENHIVE_SANDBOX_RELAY_TASK_ID": command.relay.task_id,
+        }
+
 
 def _build_sandbox_command_env(extra_env: dict[str, str]) -> dict[str, str]:
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if key in _DEFAULT_SANDBOX_ENV_KEYS and value
-    }
+    env = {key: value for key, value in os.environ.items() if key in _DEFAULT_SANDBOX_ENV_KEYS and value}
     for key, value in extra_env.items():
         upper_key = key.upper()
         if upper_key in _SENSITIVE_ENV_KEYS:
