@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from getpass import getpass
 from pathlib import Path
 
 from hive.installer.errors import InstallerError
-from hive.installer.models import InstallerLanguage, SetupOptions
+from hive.installer.models import ConfigCategory, ConfigOptions, InstallerLanguage, SetupOptions
 from hive.installer.service import InstallerService
 
 
@@ -40,13 +41,31 @@ def _build_parser() -> argparse.ArgumentParser:
     setup.add_argument("--feishu-encrypt-key", default="")
     setup.add_argument("--skip-postgres-start", action="store_true")
     setup.add_argument("--skip-migrate", action="store_true")
+
+    config = subparsers.add_parser("config", help="Apply a partial config update")
+    config.add_argument("--category", required=True, choices=[item.value for item in ConfigCategory])
+    config.add_argument("--admin-username")
+    config.add_argument("--admin-password")
+    config.add_argument("--admin-feishu-user-id")
+    config.add_argument("--dashboard-port", type=int)
+    config.add_argument("--api-port", type=int)
+    config.add_argument("--postgres-port", type=int)
+    config.add_argument("--anthropic-api-key")
+    config.add_argument("--openai-api-key")
+    config.add_argument("--deepseek-api-key")
+    config.add_argument("--qwen-api-key")
+    config.add_argument("--feishu-app-id")
+    config.add_argument("--feishu-app-secret")
+    config.add_argument("--feishu-verification-token")
+    config.add_argument("--feishu-encrypt-key")
+    config.add_argument("--yes", action="store_true", help="Confirm risky config changes")
     return parser
 
 
 def _resolve_admin_password(args: argparse.Namespace) -> str:
     if args.admin_password:
         return args.admin_password
-    if not hasattr(__import__("sys"), "stdin") or not __import__("sys").stdin.isatty():
+    if not sys.stdin.isatty():
         raise InstallerError(
             "OH-SETUP-006",
             "Missing admin password. Pass `--admin-password` when running non-interactively.",
@@ -91,6 +110,41 @@ def main(argv: list[str] | None = None) -> int:
             print("Next steps:")
             for step in result.next_steps:
                 print(f"- {step}")
+            return 0
+        if args.command == "config":
+            result = service.configure(
+                ConfigOptions(
+                    repo_root=args.repo_root,
+                    category=ConfigCategory(args.category),
+                    ui_language=InstallerLanguage(args.lang) if args.category == ConfigCategory.LANGUAGE else None,
+                    admin_username=args.admin_username,
+                    admin_password=args.admin_password,
+                    admin_feishu_user_id=args.admin_feishu_user_id,
+                    dashboard_port=args.dashboard_port,
+                    api_port=args.api_port,
+                    postgres_port=args.postgres_port,
+                    anthropic_api_key=args.anthropic_api_key,
+                    openai_api_key=args.openai_api_key,
+                    deepseek_api_key=args.deepseek_api_key,
+                    qwen_api_key=args.qwen_api_key,
+                    feishu_app_id=args.feishu_app_id,
+                    feishu_app_secret=args.feishu_app_secret,
+                    feishu_verification_token=args.feishu_verification_token,
+                    feishu_encrypt_key=args.feishu_encrypt_key,
+                    assume_yes=args.yes,
+                )
+            )
+            if not result.changed_fields:
+                print("No config changes were applied.")
+                return 0
+            print("OpenHive config updated.")
+            print("Changed fields:")
+            for field in result.changed_fields:
+                print(f"- {field}")
+            if result.backups:
+                print("Backups:")
+                for backup in result.backups:
+                    print(f"- {backup.source} -> {backup.backup}")
             return 0
         parser.error(f"Unsupported command: {args.command}")
     except InstallerError as exc:

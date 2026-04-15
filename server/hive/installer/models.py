@@ -152,6 +152,54 @@ class SetupResult(BaseModel):
     warnings: list[str]
 
 
+class ConfigCategory(StrEnum):
+    """Editable installer config categories."""
+
+    LANGUAGE = "language"
+    ADMIN = "admin"
+    PORTS = "ports"
+    LLM = "llm"
+    FEISHU = "feishu"
+
+
+class ConfigOptions(BaseModel):
+    """Partial config mutation request for an existing installation."""
+
+    repo_root: Path
+    category: ConfigCategory
+    ui_language: InstallerLanguage | None = None
+    admin_username: str | None = None
+    admin_password: str | None = None
+    admin_feishu_user_id: str | None = None
+    dashboard_port: int | None = Field(default=None, ge=1, le=65535)
+    api_port: int | None = Field(default=None, ge=1, le=65535)
+    postgres_port: int | None = Field(default=None, ge=1, le=65535)
+    anthropic_api_key: str | None = None
+    openai_api_key: str | None = None
+    deepseek_api_key: str | None = None
+    qwen_api_key: str | None = None
+    feishu_app_id: str | None = None
+    feishu_app_secret: str | None = None
+    feishu_verification_token: str | None = None
+    feishu_encrypt_key: str | None = None
+    assume_yes: bool = False
+
+
+class BackupRecord(BaseModel):
+    """One backup artifact created before a risky mutation."""
+
+    source: str
+    backup: str
+
+
+class ConfigResult(BaseModel):
+    """Config mutation summary returned to the CLI and tests."""
+
+    install_state: InstallState
+    backups: list[BackupRecord]
+    changed_fields: list[str]
+
+
 def utc_now_iso() -> str:
     """Return a UTC ISO-8601 timestamp with a stable Z suffix."""
 
