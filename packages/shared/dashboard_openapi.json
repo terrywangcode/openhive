@@ -2699,6 +2699,68 @@
         }
       }
     },
+    "/api/admin/ai/providers": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Ai Providers",
+        "description": "Return the admin-managed provider catalog.",
+        "operationId": "list_ai_providers_api_admin_ai_providers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIProviderCatalogResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Update Ai Providers",
+        "description": "Persist the admin-managed provider catalog snapshot.",
+        "operationId": "update_ai_providers_api_admin_ai_providers_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIProviderCatalogUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIProviderCatalogResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/ai/settings": {
       "get": {
         "tags": [
@@ -4989,6 +5051,17 @@
             "type": "integer",
             "title": "Max Output"
           },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
           "base_url": {
             "anyOf": [
               {
@@ -4999,6 +5072,16 @@
               }
             ],
             "title": "Base Url"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "provider_enabled": {
+            "type": "boolean",
+            "title": "Provider Enabled",
+            "default": true
           }
         },
         "type": "object",
@@ -5082,6 +5165,291 @@
         ],
         "title": "AIProfileReference",
         "description": "A settings-layer reference to one named admin-managed AI profile."
+      },
+      "AIProviderCatalogResponse": {
+        "properties": {
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/AIProviderEntry"
+            },
+            "type": "array",
+            "title": "Providers"
+          }
+        },
+        "type": "object",
+        "title": "AIProviderCatalogResponse",
+        "description": "Wrapper for the admin provider catalog response."
+      },
+      "AIProviderCatalogUpdateRequest": {
+        "properties": {
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/AIProviderUpdate"
+            },
+            "type": "array",
+            "title": "Providers"
+          }
+        },
+        "type": "object",
+        "title": "AIProviderCatalogUpdateRequest",
+        "description": "Full admin-submitted provider catalog snapshot."
+      },
+      "AIProviderEntry": {
+        "properties": {
+          "provider_id": {
+            "type": "string",
+            "title": "Provider Id"
+          },
+          "adapter_type": {
+            "type": "string",
+            "title": "Adapter Type"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "base_url_override": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url Override"
+          },
+          "secret_binding_mode": {
+            "type": "string",
+            "title": "Secret Binding Mode"
+          },
+          "secret_binding_status": {
+            "type": "string",
+            "title": "Secret Binding Status"
+          },
+          "secret_last_checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret Last Checked At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/AIProviderModelEntry"
+            },
+            "type": "array",
+            "title": "Models"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider_id",
+          "adapter_type",
+          "display_name",
+          "secret_binding_mode",
+          "secret_binding_status"
+        ],
+        "title": "AIProviderEntry",
+        "description": "One admin-facing provider entry with provider metadata and scoped models."
+      },
+      "AIProviderModelEntry": {
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "title": "Model Id"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "context_window": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Window"
+          },
+          "max_output": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Output"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_id"
+        ],
+        "title": "AIProviderModelEntry",
+        "description": "One provider-scoped model option exposed in the admin provider catalog."
+      },
+      "AIProviderModelUpdate": {
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model Id"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_id"
+        ],
+        "title": "AIProviderModelUpdate",
+        "description": "One admin-submitted provider model update."
+      },
+      "AIProviderUpdate": {
+        "properties": {
+          "provider_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Provider Id"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "display_name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Display Name"
+          },
+          "base_url_override": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url Override"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/AIProviderModelUpdate"
+            },
+            "type": "array",
+            "title": "Models"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider_id",
+          "display_name"
+        ],
+        "title": "AIProviderUpdate",
+        "description": "One admin-submitted provider update."
       },
       "AIRoleProfileMap": {
         "properties": {

@@ -109,6 +109,76 @@ def _async_gen(session):
     return dep
 
 
+def _provider_catalog_payload() -> dict:
+    return {
+        "providers": [
+            {
+                "provider_id": "anthropic",
+                "enabled": True,
+                "display_name": "Anthropic",
+                "base_url_override": None,
+                "models": [
+                    {
+                        "model_id": "claude-haiku-4-5-20251001",
+                        "enabled": True,
+                        "display_name": "Claude Haiku 4.5",
+                    },
+                    {
+                        "model_id": "claude-sonnet-4-6",
+                        "enabled": True,
+                        "display_name": "Claude Sonnet 4.6",
+                    },
+                ],
+            },
+            {
+                "provider_id": "openai",
+                "enabled": False,
+                "display_name": "OpenAI",
+                "base_url_override": "https://proxy.example/v1",
+                "models": [],
+            },
+            {
+                "provider_id": "deepseek",
+                "enabled": True,
+                "display_name": "DeepSeek",
+                "base_url_override": None,
+                "models": [
+                    {
+                        "model_id": "deepseek-chat",
+                        "enabled": False,
+                        "display_name": "DeepSeek Chat",
+                    }
+                ],
+            },
+            {
+                "provider_id": "qwen",
+                "enabled": True,
+                "display_name": "Qwen",
+                "base_url_override": None,
+                "models": [
+                    {"model_id": "MiniMax-M2.5", "enabled": False, "display_name": "MiniMax M2.5"},
+                    {"model_id": "qwen-plus", "enabled": True, "display_name": "Qwen Plus"},
+                    {"model_id": "qwen3-max", "enabled": True, "display_name": "Qwen 3 Max"},
+                    {"model_id": "qwen3.5-plus", "enabled": True, "display_name": "Qwen 3.5 Plus"},
+                ],
+            },
+            {
+                "provider_id": "ollama",
+                "enabled": True,
+                "display_name": "Ollama",
+                "base_url_override": None,
+                "models": [
+                    {
+                        "model_id": "ollama/qwen2.5:14b",
+                        "enabled": True,
+                        "display_name": "Ollama Qwen 2.5 14B",
+                    }
+                ],
+            },
+        ]
+    }
+
+
 def _build_app(role: str = "admin") -> tuple[FastAPI, AsyncMock]:
     app = FastAPI()
     app.include_router(router)
@@ -157,15 +227,84 @@ def test_add_user_rejects_non_admin():
 
 
 def test_list_ai_models_returns_catalog():
-    app, _session = _build_app(role="admin")
+    app, session = _build_app(role="admin")
+    provider_row = MagicMock()
+    provider_row.provider_id = "qwen"
+    provider_row.adapter_type = "openai_compatible"
+    provider_row.enabled = False
+    provider_row.display_name = "Qwen"
+    provider_row.base_url_override = None
+    provider_row.secret_binding_mode = "env"
+    provider_row.secret_binding_status = "unknown"
+    provider_row.secret_binding_error = None
+    provider_row.secret_last_checked_at = None
+    provider_row.updated_at = None
+    provider_row.updated_by = None
+    model_row = MagicMock()
+    model_row.provider_id = "qwen"
+    model_row.model_id = "qwen3-max"
+    model_row.enabled = True
+    model_row.display_name = "Qwen 3 Max"
+    model_row.updated_at = None
+    model_row.updated_by = None
+    session.execute.side_effect = [_scalar_result([provider_row]), _scalar_result([model_row])]
 
     client = TestClient(app)
     resp = client.get("/api/admin/ai/models")
 
     assert resp.status_code == 200
     data = resp.json()
-    assert any(item["model_id"] == "qwen3-max" for item in data)
-    assert any(item["provider"] == "anthropic" for item in data)
+    qwen_model = next(item for item in data if item["model_id"] == "qwen3-max")
+    assert qwen_model["provider"] == "qwen"
+    assert qwen_model["enabled"] is True
+    assert qwen_model["provider_enabled"] is False
+
+
+def test_list_ai_providers_returns_default_catalog():
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([])
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/ai/providers")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert any(provider["provider_id"] == "anthropic" for provider in data["providers"])
+    assert any(provider["provider_id"] == "qwen" for provider in data["providers"])
+
+
+def test_update_ai_providers_persists_catalog_and_audits_change():
+    app, session = _build_app(role="admin")
+    session.commit = AsyncMock()
+    session.flush = AsyncMock()
+    session.add = MagicMock()
+    session.execute.side_effect = [_scalar_result([]), _scalar_result([])]
+
+    client = TestClient(app)
+    resp = client.put("/api/admin/ai/providers", json=_provider_catalog_payload())
+
+    assert resp.status_code == 200
+    data = resp.json()
+    qwen_provider = next(provider for provider in data["providers"] if provider["provider_id"] == "qwen")
+    assert qwen_provider["models"][2]["model_id"] == "qwen3-max"
+    assert qwen_provider["models"][2]["enabled"] is True
+    assert session.commit.await_count == 1
+    assert session.add.call_count >= 1
+
+
+def test_update_ai_providers_rejects_missing_builtin_model_entries():
+    app, session = _build_app(role="admin")
+    session.flush = AsyncMock()
+    session.add = MagicMock()
+    session.execute.side_effect = [_scalar_result([]), _scalar_result([])]
+    payload = _provider_catalog_payload()
+    payload["providers"][3]["models"] = payload["providers"][3]["models"][:-1]
+
+    client = TestClient(app)
+    resp = client.put("/api/admin/ai/providers", json=payload)
+
+    assert resp.status_code == 400
+    assert "must include exactly the built-in models for qwen" in resp.json()["detail"]
 
 
 def test_get_ai_settings_returns_defaults_when_db_row_missing():

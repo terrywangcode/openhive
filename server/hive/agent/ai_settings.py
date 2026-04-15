@@ -7,7 +7,6 @@ from inspect import isawaitable
 from typing import Any
 
 from packages.shared.api_types import (
-    AIModelCatalogEntry,
     AIProfileDefinition,
     AIProfileReference,
     AIRoleProfileMap,
@@ -90,20 +89,6 @@ def build_default_project_ai_settings(
         allowed_profiles=allowed_profiles,
         role_overrides=AIRoleProfileMap(),
     )
-
-
-def list_ai_model_catalog() -> list[AIModelCatalogEntry]:
-    """Return the current model registry as an admin-facing catalog."""
-    return [
-        AIModelCatalogEntry(
-            model_id=model_id,
-            provider=str(info["provider"]),
-            context_window=int(info["context_window"]),
-            max_output=int(info["max_output"]),
-            base_url=info.get("base_url"),
-        )
-        for model_id, info in sorted(MODEL_REGISTRY.items())
-    ]
 
 
 def validate_platform_ai_settings(

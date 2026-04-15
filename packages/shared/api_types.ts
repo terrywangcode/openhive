@@ -8,7 +8,10 @@ export interface AIModelCatalogEntry {
   provider: string;
   context_window: number;
   max_output: number;
+  display_name?: string | null;
   base_url?: string | null;
+  enabled?: boolean;
+  provider_enabled?: boolean;
 }
 
 export interface AIProfileDefinition {
@@ -21,6 +24,53 @@ export interface AIProfileDefinition {
 
 export interface AIProfileReference {
   profile: string;
+}
+
+export interface AIProviderCatalogResponse {
+  providers?: AIProviderEntry[];
+}
+
+export interface AIProviderCatalogUpdateRequest {
+  providers?: AIProviderUpdate[];
+}
+
+export interface AIProviderEntry {
+  provider_id: string;
+  adapter_type: string;
+  enabled?: boolean;
+  display_name: string;
+  base_url_override?: string | null;
+  secret_binding_mode: string;
+  secret_binding_status: string;
+  secret_last_checked_at?: string | null;
+  updated_at?: string | null;
+  updated_by?: string | null;
+  models?: AIProviderModelEntry[];
+}
+
+export interface AIProviderModelEntry {
+  model_id: string;
+  enabled?: boolean;
+  display_name?: string | null;
+  context_window?: number | null;
+  max_output?: number | null;
+  base_url?: string | null;
+  updated_at?: string | null;
+  updated_by?: string | null;
+}
+
+export interface AIProviderModelUpdate {
+  model_id: string;
+  enabled?: boolean;
+  display_name?: string | null;
+}
+
+export interface AIProviderUpdate {
+  provider_id: string;
+  enabled?: boolean;
+  display_name: string;
+  base_url_override?: string | null;
+  models?: AIProviderModelUpdate[];
 }
 
 export interface AIRoleProfileMap {
@@ -1098,6 +1148,12 @@ export interface components {
     AIModelCatalogEntry: AIModelCatalogEntry;
     AIProfileDefinition: AIProfileDefinition;
     AIProfileReference: AIProfileReference;
+    AIProviderCatalogResponse: AIProviderCatalogResponse;
+    AIProviderCatalogUpdateRequest: AIProviderCatalogUpdateRequest;
+    AIProviderEntry: AIProviderEntry;
+    AIProviderModelEntry: AIProviderModelEntry;
+    AIProviderModelUpdate: AIProviderModelUpdate;
+    AIProviderUpdate: AIProviderUpdate;
     AIRoleProfileMap: AIRoleProfileMap;
     AISettingsSourceEntry: AISettingsSourceEntry;
     ActivateAccountRequest: ActivateAccountRequest;
@@ -1237,6 +1293,10 @@ export interface components {
 export interface paths {
   "/api/admin/ai/models": {
     get: { responses: { 200: { content: { "application/json": AIModelCatalogEntry[] } } } };
+  };
+  "/api/admin/ai/providers": {
+    get: { responses: { 200: { content: { "application/json": AIProviderCatalogResponse } } } };
+    put: { requestBody: { content: { "application/json": AIProviderCatalogUpdateRequest } }; responses: { 200: { content: { "application/json": AIProviderCatalogResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/admin/ai/settings": {
     get: { responses: { 200: { content: { "application/json": PlatformAISettings_Output } } } };

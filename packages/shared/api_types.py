@@ -299,7 +299,83 @@ class AIModelCatalogEntry(BaseModel):
     provider: str
     context_window: int
     max_output: int
+    display_name: str | None = None
     base_url: str | None = None
+    enabled: bool = True
+    provider_enabled: bool = True
+
+
+class AIProviderModelEntry(BaseModel):
+    """One provider-scoped model option exposed in the admin provider catalog."""
+
+    model_id: str
+    enabled: bool = True
+    display_name: str | None = None
+    context_window: int | None = None
+    max_output: int | None = None
+    base_url: str | None = None
+    updated_at: datetime | None = None
+    updated_by: str | None = None
+
+
+class AIProviderEntry(BaseModel):
+    """One admin-facing provider entry with provider metadata and scoped models."""
+
+    provider_id: str
+    adapter_type: str
+    enabled: bool = True
+    display_name: str
+    base_url_override: str | None = None
+    secret_binding_mode: str
+    secret_binding_status: str
+    secret_last_checked_at: datetime | None = None
+    updated_at: datetime | None = None
+    updated_by: str | None = None
+    models: list[AIProviderModelEntry] = Field(default_factory=list)
+
+
+class AIProviderCatalogResponse(BaseModel):
+    """Wrapper for the admin provider catalog response."""
+
+    providers: list[AIProviderEntry] = Field(default_factory=list)
+
+
+class AIProviderModelUpdate(BaseModel):
+    """One admin-submitted provider model update."""
+
+    model_id: str = Field(min_length=1, max_length=128)
+    enabled: bool = True
+    display_name: str | None = Field(default=None, max_length=128)
+
+
+class AIProviderUpdate(BaseModel):
+    """One admin-submitted provider update."""
+
+    provider_id: str = Field(min_length=1, max_length=64)
+    enabled: bool = True
+    display_name: str = Field(min_length=1, max_length=128)
+    base_url_override: str | None = None
+    models: list[AIProviderModelUpdate] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_unique_models(self) -> "AIProviderUpdate":
+        model_ids = [model.model_id for model in self.models]
+        if len(set(model_ids)) != len(model_ids):
+            raise ValueError("provider model updates must not contain duplicate model_id values")
+        return self
+
+
+class AIProviderCatalogUpdateRequest(BaseModel):
+    """Full admin-submitted provider catalog snapshot."""
+
+    providers: list[AIProviderUpdate] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_unique_providers(self) -> "AIProviderCatalogUpdateRequest":
+        provider_ids = [provider.provider_id for provider in self.providers]
+        if len(set(provider_ids)) != len(provider_ids):
+            raise ValueError("provider updates must not contain duplicate provider_id values")
+        return self
 
 
 class ProjectAISettingsResponse(BaseModel):

@@ -8,12 +8,20 @@ from dataclasses import dataclass
 from datetime import datetime
 from inspect import isawaitable
 
+from packages.shared.api_types import (
+    AIModelCatalogEntry,
+    AIProviderCatalogResponse,
+    AIProviderCatalogUpdateRequest,
+    AIProviderEntry,
+    AIProviderModelEntry,
+)
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hive.agent.providers import MODEL_REGISTRY
 from hive.db.models import LLMProviderCatalog, LLMProviderModel
+from hive.errors import ConfigError
 
 _PROVIDER_DISPLAY_NAMES: dict[str, str] = {
     "anthropic": "Anthropic",
@@ -180,6 +188,155 @@ def is_provider_model_enabled(
     return False
 
 
+def provider_catalog_to_response(catalog: Sequence[ProviderCatalogEntry]) -> AIProviderCatalogResponse:
+    """Convert internal provider catalog entries into shared API response models."""
+    return AIProviderCatalogResponse(
+        providers=[
+            AIProviderEntry(
+                provider_id=provider.provider_id,
+                adapter_type=provider.adapter_type,
+                enabled=provider.enabled,
+                display_name=provider.display_name,
+                base_url_override=provider.base_url_override,
+                secret_binding_mode=provider.secret_binding_mode,
+                secret_binding_status=provider.secret_binding_status,
+                secret_last_checked_at=provider.secret_last_checked_at,
+                updated_at=provider.updated_at,
+                updated_by=provider.updated_by,
+                models=[
+                    AIProviderModelEntry(
+                        model_id=model.model_id,
+                        enabled=model.enabled,
+                        display_name=model.display_name,
+                        context_window=model.context_window,
+                        max_output=model.max_output,
+                        base_url=model.base_url,
+                        updated_at=model.updated_at,
+                        updated_by=model.updated_by,
+                    )
+                    for model in provider.models
+                ],
+            )
+            for provider in catalog
+        ]
+    )
+
+
+def provider_catalog_to_model_catalog(
+    catalog: Sequence[ProviderCatalogEntry],
+) -> list[AIModelCatalogEntry]:
+    """Flatten the provider catalog into provider-backed admin model rows."""
+    items: list[AIModelCatalogEntry] = []
+    for provider in catalog:
+        for model in provider.models:
+            items.append(
+                AIModelCatalogEntry(
+                    model_id=model.model_id,
+                    provider=provider.provider_id,
+                    context_window=model.context_window or 0,
+                    max_output=model.max_output or 0,
+                    display_name=model.display_name,
+                    base_url=provider.base_url_override or model.base_url,
+                    enabled=model.enabled,
+                    provider_enabled=provider.enabled,
+                )
+            )
+    return sorted(items, key=lambda item: (item.provider, item.model_id))
+
+
+async def upsert_platform_provider_catalog(
+    session: AsyncSession,
+    request: AIProviderCatalogUpdateRequest,
+    *,
+    updated_by: str,
+) -> list[ProviderCatalogEntry]:
+    """Persist one full provider catalog snapshot and return the updated catalog."""
+    default_catalog = build_default_provider_catalog()
+    default_by_provider = {entry.provider_id: entry for entry in default_catalog}
+    expected_provider_ids = set(default_by_provider)
+    request_provider_ids = {provider.provider_id for provider in request.providers}
+
+    if request_provider_ids != expected_provider_ids:
+        missing_provider_ids = sorted(expected_provider_ids - request_provider_ids)
+        extra_provider_ids = sorted(request_provider_ids - expected_provider_ids)
+        details: list[str] = []
+        if missing_provider_ids:
+            details.append("missing providers: " + ", ".join(missing_provider_ids))
+        if extra_provider_ids:
+            details.append("unknown providers: " + ", ".join(extra_provider_ids))
+        raise ConfigError(
+            "Provider catalog update must include exactly the built-in providers "
+            f"({'; '.join(details)})"
+        )
+
+    provider_rows = await _load_scalar_rows(session, select(LLMProviderCatalog))
+    current_providers = {
+        row.provider_id: row
+        for row in provider_rows
+        if _is_provider_row(row)
+    }
+    model_rows = await _load_scalar_rows(session, select(LLMProviderModel))
+    current_models = {
+        (row.provider_id, row.model_id): row
+        for row in model_rows
+        if _is_provider_model_row(row)
+    }
+    updated_provider_rows: list[LLMProviderCatalog] = []
+    updated_model_rows: list[LLMProviderModel] = []
+
+    for provider_update in request.providers:
+        default_entry = default_by_provider[provider_update.provider_id]
+        allowed_model_ids = {model.model_id for model in default_entry.models}
+        requested_models = {model.model_id: model for model in provider_update.models}
+        if set(requested_models) != allowed_model_ids:
+            missing_model_ids = sorted(allowed_model_ids - set(requested_models))
+            extra_model_ids = sorted(set(requested_models) - allowed_model_ids)
+            details = []
+            if missing_model_ids:
+                details.append("missing models: " + ", ".join(missing_model_ids))
+            if extra_model_ids:
+                details.append("unknown models: " + ", ".join(extra_model_ids))
+            raise ConfigError(
+                "Provider update must include exactly the built-in models for "
+                f"{provider_update.provider_id} (" + "; ".join(details) + ")"
+            )
+
+        provider_row = current_providers.get(provider_update.provider_id)
+        if provider_row is None:
+            provider_row = LLMProviderCatalog(
+                provider_id=provider_update.provider_id,
+                adapter_type=default_entry.adapter_type,
+                secret_binding_mode=default_entry.secret_binding_mode,
+                secret_binding_status=default_entry.secret_binding_status,
+            )
+            session.add(provider_row)
+
+        provider_row.adapter_type = default_entry.adapter_type
+        provider_row.enabled = provider_update.enabled
+        provider_row.display_name = provider_update.display_name
+        provider_row.base_url_override = _normalize_base_url(provider_update.base_url_override)
+        provider_row.updated_by = updated_by
+        updated_provider_rows.append(provider_row)
+
+        for default_model in default_entry.models:
+            model_update = requested_models[default_model.model_id]
+            model_row = current_models.get((provider_update.provider_id, default_model.model_id))
+            if model_row is None:
+                model_row = LLMProviderModel(
+                    provider_id=provider_update.provider_id,
+                    model_id=default_model.model_id,
+                )
+                session.add(model_row)
+
+            model_row.enabled = model_update.enabled
+            model_row.display_name = model_update.display_name or default_model.display_name or default_model.model_id
+            model_row.updated_by = updated_by
+            updated_model_rows.append(model_row)
+
+    await session.flush()
+    return provider_catalog_from_rows(updated_provider_rows, updated_model_rows)
+
+
 async def _load_scalar_rows(session: AsyncSession, statement: object) -> list[object]:
     result = session.execute(statement)
     if isawaitable(result):
@@ -210,3 +367,10 @@ def _is_provider_model_row(row: object) -> bool:
         isinstance(getattr(row, "provider_id", None), str)
         and isinstance(getattr(row, "model_id", None), str)
     )
+
+
+def _normalize_base_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped or None

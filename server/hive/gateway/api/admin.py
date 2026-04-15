@@ -19,6 +19,8 @@ from packages.shared.api_types import (
     AgentRunEventItem,
     AgentRunListItem,
     AIModelCatalogEntry,
+    AIProviderCatalogResponse,
+    AIProviderCatalogUpdateRequest,
     AuthorizedUser,
     ChangeRecord,
     CreateInviteCodeRequest,
@@ -33,8 +35,14 @@ from packages.shared.api_types import (
 )
 from sqlalchemy import select
 
-from hive.agent.ai_settings import get_platform_ai_settings, list_ai_model_catalog, upsert_platform_ai_settings
+from hive.agent.ai_settings import get_platform_ai_settings, upsert_platform_ai_settings
 from hive.agent.config import QUEEN_AGENT_ID, QUEEN_PROJECT_ID
+from hive.agent.provider_catalog import (
+    get_platform_provider_catalog,
+    provider_catalog_to_model_catalog,
+    provider_catalog_to_response,
+    upsert_platform_provider_catalog,
+)
 from hive.db.models import AgentChange, AgentRun, InviteCode, PlatformAuthorizedUser
 from hive.db.queries import (
     ExternalIdentityConflictError,
@@ -101,9 +109,54 @@ def require_admin(current_user: dict = Depends(get_current_user)):
 @router.get("/ai/models", response_model=list[AIModelCatalogEntry])
 async def list_ai_models(
     _admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
 ):
     """Return the approved model catalog exposed to admin-managed AI profiles."""
-    return list_ai_model_catalog()
+    catalog = await get_platform_provider_catalog(session)
+    return provider_catalog_to_model_catalog(catalog)
+
+
+@router.get("/ai/providers", response_model=AIProviderCatalogResponse)
+async def list_ai_providers(
+    _admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return the admin-managed provider catalog."""
+    catalog = await get_platform_provider_catalog(session)
+    return provider_catalog_to_response(catalog)
+
+
+@router.put("/ai/providers", response_model=AIProviderCatalogResponse)
+async def update_ai_providers(
+    request: AIProviderCatalogUpdateRequest,
+    admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Persist the admin-managed provider catalog snapshot."""
+    try:
+        catalog = await upsert_platform_provider_catalog(
+            session,
+            request,
+            updated_by=admin["user_id"],
+        )
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    response = provider_catalog_to_response(catalog)
+    session.add(
+        AgentChange(
+            project_id=None,
+            agent_id="gateway:admin-ai-providers",
+            change_type="config_update",
+            description="Updated platform AI providers",
+            diff_content=_serialize_provider_catalog_diff(response, updated_by=admin["user_id"]),
+            triggered_by="system",
+            approved_by=admin["user_id"],
+            status="applied",
+        )
+    )
+    await session.commit()
+    return response
 
 
 @router.get("/ai/settings", response_model=PlatformAISettings)
@@ -228,6 +281,26 @@ def _derive_queen_status(
     if latest_finished_at is None:
         return "delayed"
     return "healthy" if now - latest_started_at <= timedelta(minutes=90) else "delayed"
+
+
+def _serialize_provider_catalog_diff(
+    response: AIProviderCatalogResponse,
+    *,
+    updated_by: str,
+) -> str:
+    lines = [
+        "scope=platform_ai_providers",
+        f"updated_by={updated_by}",
+    ]
+    for provider in response.providers:
+        enabled_models = ",".join(
+            sorted(model.model_id for model in provider.models if model.enabled)
+        ) or "-"
+        lines.append(
+            f"{provider.provider_id}|enabled={provider.enabled}|"
+            f"base_url_override={provider.base_url_override or '-'}|models={enabled_models}"
+        )
+    return "\n".join(lines)
 
 
 def _count_consecutive_healthy_runs(runs: list) -> int:
