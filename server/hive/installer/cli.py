@@ -1,0 +1,103 @@
+"""CLI entry point for the preview-local OpenHive installer lifecycle."""
+
+from __future__ import annotations
+
+import argparse
+from getpass import getpass
+from pathlib import Path
+
+from hive.installer.errors import InstallerError
+from hive.installer.models import InstallerLanguage, SetupOptions
+from hive.installer.service import InstallerService
+
+
+def _language(value: str) -> InstallerLanguage:
+    try:
+        return InstallerLanguage(value)
+    except ValueError as exc:  # pragma: no cover - argparse guards the choices
+        raise argparse.ArgumentTypeError(f"Unsupported language: {value}") from exc
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="OpenHive preview-local installer lifecycle")
+    parser.add_argument("--repo-root", type=Path, default=Path.cwd(), help="Path to the OpenHive repo root")
+    parser.add_argument("--lang", type=_language, choices=[item.value for item in InstallerLanguage], default="en")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    setup = subparsers.add_parser("setup", help="Run first-time preview-local setup")
+    setup.add_argument("--admin-username", default="admin")
+    setup.add_argument("--admin-password")
+    setup.add_argument("--dashboard-port", type=int, default=3000)
+    setup.add_argument("--api-port", type=int, default=8080)
+    setup.add_argument("--postgres-port", type=int, default=5432)
+    setup.add_argument("--anthropic-api-key", default="")
+    setup.add_argument("--openai-api-key", default="")
+    setup.add_argument("--deepseek-api-key", default="")
+    setup.add_argument("--qwen-api-key", default="")
+    setup.add_argument("--feishu-app-id", default="")
+    setup.add_argument("--feishu-app-secret", default="")
+    setup.add_argument("--feishu-verification-token", default="")
+    setup.add_argument("--feishu-encrypt-key", default="")
+    setup.add_argument("--skip-postgres-start", action="store_true")
+    setup.add_argument("--skip-migrate", action="store_true")
+    return parser
+
+
+def _resolve_admin_password(args: argparse.Namespace) -> str:
+    if args.admin_password:
+        return args.admin_password
+    if not hasattr(__import__("sys"), "stdin") or not __import__("sys").stdin.isatty():
+        raise InstallerError(
+            "OH-SETUP-006",
+            "Missing admin password. Pass `--admin-password` when running non-interactively.",
+        )
+    return getpass("Admin password: ")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    service = InstallerService()
+    try:
+        if args.command == "setup":
+            result = service.setup(
+                SetupOptions(
+                    repo_root=args.repo_root,
+                    ui_language=InstallerLanguage(args.lang),
+                    admin_username=args.admin_username,
+                    admin_password=_resolve_admin_password(args),
+                    dashboard_port=args.dashboard_port,
+                    api_port=args.api_port,
+                    postgres_port=args.postgres_port,
+                    anthropic_api_key=args.anthropic_api_key,
+                    openai_api_key=args.openai_api_key,
+                    deepseek_api_key=args.deepseek_api_key,
+                    qwen_api_key=args.qwen_api_key,
+                    feishu_app_id=args.feishu_app_id,
+                    feishu_app_secret=args.feishu_app_secret,
+                    feishu_verification_token=args.feishu_verification_token,
+                    feishu_encrypt_key=args.feishu_encrypt_key,
+                    skip_postgres_start=args.skip_postgres_start,
+                    skip_migrate=args.skip_migrate,
+                )
+            )
+            print("OpenHive setup completed for preview_local.")
+            print(f"Dashboard URL: {result.install_state.dashboard_url}")
+            print(f"API URL: {result.install_state.api_url}")
+            if result.warnings:
+                print("Warnings:")
+                for warning in result.warnings:
+                    print(f"- {warning}")
+            print("Next steps:")
+            for step in result.next_steps:
+                print(f"- {step}")
+            return 0
+        parser.error(f"Unsupported command: {args.command}")
+    except InstallerError as exc:
+        print(f"ERROR [{exc.code}] {exc}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
