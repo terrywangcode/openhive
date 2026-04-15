@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -202,6 +203,54 @@ async def test_codex_adapter_scrubs_sensitive_env_before_launch(tmp_path: Path):
     assert "FEISHU_APP_SECRET" not in env
     assert "HIVE_INTERNAL_SECRET" not in env
     assert "DATABASE_URL" not in env
+
+
+async def test_codex_adapter_artifacts_do_not_capture_scrubbed_secret_env(tmp_path: Path):
+    spec = _task_spec(workspace_path=str(tmp_path / "task_1" / "repo"))
+    git_outputs = [
+        subprocess.CompletedProcess(args=["git"], returncode=0, stdout="", stderr=""),
+        subprocess.CompletedProcess(args=["git"], returncode=0, stdout="", stderr=""),
+    ]
+
+    def _run(*args, **kwargs):
+        del args, kwargs
+        return git_outputs.pop(0)
+
+    def _popen(*args, **kwargs):
+        del args
+        env = kwargs["env"]
+        assert isinstance(env, dict)
+        stdout = json.dumps({"env_keys": sorted(env), "env": env}, sort_keys=True)
+        return _FakeProcess(returncode=0, stdout=stdout, stderr="")
+
+    adapter = CodexAdapter(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path),
+        popen_factory=_popen,
+        subprocess_runner=_run,
+        base_env={
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": os.environ.get("HOME", ""),
+            "OPENAI_API_KEY": "sk-should-not-appear",
+            "FEISHU_APP_SECRET": "fs-should-not-appear",
+            "HIVE_INTERNAL_SECRET": "relay-secret-should-not-appear",
+            "DATABASE_URL": "postgresql://user:pass@db/service",
+        },
+    )
+
+    handle = await adapter.start(spec)
+    status = await adapter.poll(handle)
+
+    assert status.state == "completed"
+    stdout_log = (tmp_path / "task_1" / "logs" / "codex.stdout.log").read_text(encoding="utf-8")
+    manifest_text = (tmp_path / "task_1" / "artifacts" / "manifest.json").read_text(encoding="utf-8")
+    for secret in (
+        "sk-should-not-appear",
+        "fs-should-not-appear",
+        "relay-secret-should-not-appear",
+        "postgresql://user:pass@db/service",
+    ):
+        assert secret not in stdout_log
+        assert secret not in manifest_text
 
 
 async def test_codex_adapter_poll_completed_collects_artifacts(tmp_path: Path):

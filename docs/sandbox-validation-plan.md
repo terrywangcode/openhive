@@ -118,6 +118,7 @@ Current anchors:
 | SV-12 | smoke | K8s baseline can execute one real sandbox task | K3s or Kubernetes | sandbox pod handles one task, emits events, and produces artifacts |
 | SV-13 | security | Local command API cannot be used as unrestricted shell | sandbox API | rejected commands and network modes fail closed |
 | SV-14 | security | Allowlisted network mode blocks non-allowlisted and vendor destinations | env allowlist | package installs require explicit approved registries and vendor APIs remain blocked |
+| SV-15 | security | Governed `codex` subprocess launch does not inherit gateway/platform secrets | `CodexAdapter` + fake subprocess that echoes env | child env plus collected logs/artifacts omit provider keys, DB creds, and internal secrets |
 
 ## Recommended Priority
 
@@ -127,6 +128,7 @@ Current anchors:
 - SV-04 real task lifecycle through `awaiting_approval`
 - SV-05 patch apply safety
 - SV-09 relay enforcement versus direct vendor access
+- SV-15 codex subprocess secret-env scrubbing
 - SV-11 local startup doc flow
 
 ### P1
