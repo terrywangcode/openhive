@@ -74,7 +74,11 @@ verify-api:
 # implementation lives in the shared `llm-knowledge-base` Codex skill.
 # OpenHive-specific defaults:
 # - repo root: this repository
-# - KB root: internal-docs/kb
+# - KB root resolution order:
+#   1. $OPENHIVE_KB_ROOT
+#   2. $OPENHIVE_INTERNAL_DOCS_ROOT/kb
+#   3. ./internal-docs/kb
+#   4. ../openhive-internal-docs/kb
 # Prerequisite:
 # - optionally install the shared skill under `$CODEX_HOME/skills/llm-knowledge-base`
 #   or `~/.codex/skills/llm-knowledge-base`

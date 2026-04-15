@@ -164,8 +164,9 @@ OpenHive should release `1.0.0` only when:
 - local and community marketplace flows are usable
 - at least two messaging providers are supported with the same channel model
 - audit, approval, lineage, and review gates are operational
-- the project passes the `1.0` GA criteria defined in
-  `internal-docs/ga-criteria-1.0.md`
+- the project passes the maintainer-only `1.0` GA checklist from the private
+  companion docs repo, with public release semantics still documented in
+  `docs/VERSIONING.md`
 
 ## Compressed Three-Week Delivery Plan
 

@@ -10,7 +10,7 @@ Before making changes, read in this order:
 1. This `AGENTS.md`
 2. `LESSONS.md`
 3. The nearest scoped `AGENTS.md` in the directory you will edit
-4. Internal docs under `internal-docs/` when the task depends on architecture or product behavior
+4. The local `internal-docs/` companion repo, if present, when the task depends on unpublished architecture or product context
 
 Instruction precedence is:
 
@@ -38,7 +38,7 @@ Monorepo layout:
 - `web/` — Next.js dashboard
 - `packages/shared/` — shared API types
 - `docs/` — public technical docs
-- `internal-docs/` — internal design docs
+- `internal-docs/` — optional local checkout of the private companion docs repo
 
 Current implementation priority is backend correctness first. Frontend work must
 still preserve API contracts and shared types.
@@ -61,6 +61,7 @@ still preserve API contracts and shared types.
 - Use strict typing. Avoid `Any`, untyped variadics, and bare dict/list payloads across boundaries.
 - Use Pydantic v2 at external boundaries. Do not mutate Pydantic models after construction; use `model_copy(update=...)`.
 - Keep abstractions minimal. Build only what the current task requires.
+- Public-repo changes must remain understandable without private companion docs; promote contributor-relevant conclusions into `docs/`.
 
 ## Backend Commands
 
@@ -108,10 +109,12 @@ Frontend work must import shared API types from `packages/shared/` and use the p
 - `AGENTS.md` files define operating rules and local architectural constraints.
 - `LESSONS.md` stores confirmed environment quirks, migration traps, and non-obvious fixes.
 - `README.md` is for human onboarding, not agent policy.
+- `internal-docs/` is a private companion repo for maintainers, planning notes, and the LLM KB; it is not the public source of truth.
 - `CLAUDE.md` is a compatibility shim for Claude Code and must defer to `AGENTS.md`.
 
 ## When Editing
 
 - Check for a nearer scoped `AGENTS.md` before changing files in a subdirectory.
 - Reuse established commands and patterns from this repo instead of introducing parallel workflows.
+- If a private design note changes public behavior or contributor expectations, update the relevant file under `docs/` in the same change.
 - Do not create duplicate policy in multiple agent-facing files; update the canonical source and keep references pointing to it.

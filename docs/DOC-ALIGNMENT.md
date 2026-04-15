@@ -3,7 +3,8 @@
 This document records the current alignment rules between:
 
 - public, tracked product/platform docs under `docs/`
-- historical design and planning material under `internal-docs/`
+- historical design and planning material in the private companion docs repo,
+  usually checked out locally at `internal-docs/`
 
 It exists because OpenHive is transitioning from a private, channel-specific
 prototype into a broader extension-driven platform preview, while some older
@@ -49,7 +50,7 @@ When documents appear to disagree, use this order:
 4. `docs/ROADMAP.md`
 5. `docs/EXTENSIONS.md`
 6. newer tracked design docs under `docs/`
-7. historical or local design material under `internal-docs/`
+7. historical or local design material from the private companion docs repo
 
 For release positioning and version meaning, `docs/VERSIONING.md` and
 `docs/ROADMAP.md` win over older internal stage labels.
@@ -159,19 +160,21 @@ When writing or updating docs:
 - describe Keeper and Scout as archetypes or current entry modes when talking
   about the future platform
 
-## Notes About `internal-docs/`
+## Notes About The Private Companion Docs Repo
 
-`internal-docs/` is currently treated as local/internal design material rather
-than the main tracked public documentation surface.
+The private companion docs repo may contain planning material, design drafts,
+and internal KB outputs that are useful for maintainers but not appropriate for
+the public repository.
 
 That means:
 
 - useful design corrections may happen there first
-- but tracked source-of-truth updates should still be reflected under `docs/`
+- but tracked source-of-truth updates must still be reflected under `docs/`
   when they affect public platform understanding
+- public docs should never require outside contributors to read the private repo
 
-This file exists to keep that tracked alignment visible even when the internal
-notes are not part of the normal public-facing doc workflow.
+See [`docs/private-docs-boundary.md`](private-docs-boundary.md) for the
+public-vs-private split and the KB retention rule.
 
 ## Related Docs
 
@@ -184,5 +187,4 @@ notes are not part of the normal public-facing doc workflow.
 - `docs/IMPLEMENTATION-BACKLOG.md`
 - `docs/ISSUE-DRAFTS.md`
 - `docs/ARCHITECTURE.md`
-- `internal-docs/release-plan-0x-to-1x.md`
-- `internal-docs/ga-criteria-1.0.md`
+- `docs/private-docs-boundary.md`

@@ -23,7 +23,7 @@ server/projects/*/groups/
 # Keep project config template
 !server/projects/GLOBAL.md
 
-# Internal design docs (Chinese, not for public repo)
+# Private companion docs repo checkout (kept out of the public repo)
 internal-docs/
 
 # Personal workflow (not for public repo)

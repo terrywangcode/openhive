@@ -8,6 +8,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from kb_path_utils import default_kb_root
+
 
 def _codex_home() -> Path:
     return Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
@@ -42,7 +48,7 @@ def main() -> int:
     if not _has_option(extra_args, "--repo-root"):
         extra_args.extend(["--repo-root", str(repo_root)])
     if not _has_option(extra_args, "--kb-root"):
-        extra_args.extend(["--kb-root", "internal-docs/kb"])
+        extra_args.extend(["--kb-root", str(default_kb_root(repo_root))])
     cmd = [
         sys.executable,
         str(target),

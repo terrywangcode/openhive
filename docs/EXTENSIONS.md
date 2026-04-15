@@ -3,8 +3,9 @@
 OpenHive supports a governed extension model so the platform can remain
 scenario-agnostic while still supporting diverse business workflows.
 
-This document describes the public extension concepts. Internal implementation
-details and rollout planning live under `internal-docs/`.
+This document describes the public extension concepts. Maintainer-only
+implementation notes may live in the private companion docs repo, but the
+public extension contract should stay in this doc and the related public docs.
 
 Related docs:
 

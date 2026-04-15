@@ -58,7 +58,8 @@ Release `1.0.0` only when OpenHive is:
 - documented for operators, admins, extension authors, and users
 - safe enough to recommend without heavy caveats
 
-The full gate for `1.0.0` lives in `internal-docs/ga-criteria-1.0.md`.
+The full maintainer-only gate for `1.0.0` lives in the private companion docs
+repo. Public release meaning stays defined by this file and `docs/ROADMAP.md`.
 
 ### `1.x` - Compatible Expansion
 

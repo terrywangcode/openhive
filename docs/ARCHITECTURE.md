@@ -3,11 +3,16 @@
 This is the short, canonical architecture map for coding agents and human
 contributors. Use it before diving into implementation details.
 
-For deeper design rationale, read:
+For contributor-facing rationale and navigation, read:
 
-- [`internal-docs/architecture.md`](../internal-docs/architecture.md)
-- [`internal-docs/module-specs.md`](../internal-docs/module-specs.md)
 - [`docs/project-layout.md`](project-layout.md)
+- [`docs/DOC-ALIGNMENT.md`](DOC-ALIGNMENT.md)
+- [`docs/runtime-contracts.md`](runtime-contracts.md)
+- [`docs/private-docs-boundary.md`](private-docs-boundary.md)
+
+Maintainers may also consult the private companion docs repo checked out locally
+at `internal-docs/`, but public-repo changes must not depend on that repo being
+available.
 
 For current platform direction and public terminology, also read:
 

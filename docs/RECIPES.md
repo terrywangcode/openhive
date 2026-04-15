@@ -7,7 +7,7 @@ Related docs:
 
 - `docs/CAPABILITIES.md` for the capability layer recipes depend on
 - `docs/EXTENSIONS.md` for how recipes relate to plugins, skill packs, and bundles
-- `internal-docs/platform-core-contracts.md` for the backend contract this file summarizes
+- `docs/ARCHITECTURE.md` for the boundary between runtime, sandbox policy, and higher-level recipes
 
 ## What A Recipe Does
 

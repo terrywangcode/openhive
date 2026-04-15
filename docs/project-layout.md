@@ -90,7 +90,7 @@ openhive/
 │   ├── operations.md             # Backup, restore, process, and health operations
 │   ├── release-workflow.md       # Maintenance branches, hotfixes, and forward/backports
 │   └── e2e-test-checklist.md     # Manual end-to-end pipeline checklist
-├── internal-docs/                # Architecture and internal design records
+├── internal-docs/                # Optional local checkout of the private companion docs repo
 ├── docker-compose.yml
 ├── Dockerfile.gateway
 ├── Makefile
@@ -102,6 +102,8 @@ openhive/
 - Start in `server/hive/` if you are changing runtime, gateway, DB, or agent logic.
 - Start in `web/src/app/` if you are changing dashboard pages or flows.
 - Check `packages/shared/` first before changing API contracts.
-- Use `docs/` for operator-facing documentation and `internal-docs/` for deeper design notes.
+- Use `docs/` for public documentation and contributor-facing contracts.
+- Use `internal-docs/` only when the local private companion repo is available
+  and the task needs unpublished planning or KB context.
 - See `docs/ARCHITECTURE.md` for the supported public memory contract before
   changing runtime project files or related docs.
