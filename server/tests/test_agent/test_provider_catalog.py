@@ -1,0 +1,88 @@
+"""Tests for provider catalog fallback and row conversion."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from hive.agent.provider_catalog import (
+    build_default_provider_catalog,
+    get_platform_provider_catalog,
+    is_provider_model_enabled,
+    provider_catalog_from_rows,
+)
+
+
+def test_build_default_provider_catalog_includes_builtin_adapters() -> None:
+    catalog = build_default_provider_catalog()
+
+    provider_ids = [entry.provider_id for entry in catalog]
+    assert provider_ids == ["anthropic", "openai", "deepseek", "qwen", "ollama"]
+    openai_entry = next(entry for entry in catalog if entry.provider_id == "openai")
+    assert openai_entry.adapter_type == "openai_compatible"
+    assert openai_entry.models == []
+    qwen_entry = next(entry for entry in catalog if entry.provider_id == "qwen")
+    assert {model.model_id for model in qwen_entry.models} >= {"qwen-plus", "qwen3-max"}
+
+
+@pytest.mark.asyncio
+async def test_get_platform_provider_catalog_falls_back_when_db_rows_are_missing() -> None:
+    session = AsyncMock()
+    empty_result = MagicMock()
+    empty_scalars = MagicMock()
+    empty_scalars.all.return_value = []
+    empty_result.scalars.return_value = empty_scalars
+    session.execute.return_value = empty_result
+
+    catalog = await get_platform_provider_catalog(session)
+
+    assert any(entry.provider_id == "anthropic" for entry in catalog)
+    session.execute.assert_awaited_once()
+
+
+def test_provider_catalog_from_rows_preserves_db_values() -> None:
+    provider_rows = [
+        SimpleNamespace(
+            provider_id="qwen",
+            adapter_type="openai_compatible",
+            enabled=False,
+            display_name="Alibaba Qwen",
+            base_url_override="https://proxy.example/v1",
+            secret_binding_mode="env",
+            secret_binding_status="configured",
+            secret_binding_error=None,
+            secret_last_checked_at=datetime(2026, 4, 15, 12, 0, 0),
+            updated_at=datetime(2026, 4, 15, 12, 1, 0),
+            updated_by="ou_admin",
+        )
+    ]
+    model_rows = [
+        SimpleNamespace(
+            provider_id="qwen",
+            model_id="qwen3-max",
+            enabled=True,
+            display_name="Qwen 3 Max",
+            updated_at=datetime(2026, 4, 15, 12, 2, 0),
+            updated_by="ou_admin",
+        )
+    ]
+
+    catalog = provider_catalog_from_rows(provider_rows, model_rows)
+
+    assert len(catalog) == 1
+    entry = catalog[0]
+    assert entry.display_name == "Alibaba Qwen"
+    assert entry.base_url_override == "https://proxy.example/v1"
+    assert entry.secret_binding_status == "configured"
+    assert entry.models[0].display_name == "Qwen 3 Max"
+    assert entry.models[0].context_window == 131072
+
+
+def test_is_provider_model_enabled_requires_provider_and_model_to_be_enabled() -> None:
+    catalog = build_default_provider_catalog()
+
+    assert is_provider_model_enabled(catalog, provider_id="qwen", model_id="qwen3-max") is True
+    assert is_provider_model_enabled(catalog, provider_id="openai", model_id="gpt-4.1-mini") is False

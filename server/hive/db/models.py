@@ -264,6 +264,46 @@ class PlatformAIConfig(Base):
 
 
 # ---------------------------------------------------------------------------
+# llm_provider_catalog / llm_provider_models — admin-managed provider metadata
+# ---------------------------------------------------------------------------
+
+
+class LLMProviderCatalog(Base):
+    __tablename__ = "llm_provider_catalog"
+
+    provider_id = Column(String(64), primary_key=True)
+    adapter_type = Column(String(64), nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    display_name = Column(String(128), nullable=False)
+    base_url_override = Column(Text, nullable=True)
+    secret_binding_mode = Column(String(32), nullable=False, default="env")
+    secret_binding_status = Column(String(32), nullable=False, default="unknown")
+    secret_binding_error = Column(Text, nullable=True)
+    secret_last_checked_at = Column(DateTime, nullable=True)
+    updated_by = Column(String(128), nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class LLMProviderModel(Base):
+    __tablename__ = "llm_provider_models"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    provider_id = Column(String(64), ForeignKey("llm_provider_catalog.provider_id"), nullable=False)
+    model_id = Column(String(128), nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    display_name = Column(String(128), nullable=True)
+    updated_by = Column(String(128), nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("provider_id", "model_id", name="uq_llm_provider_models_provider_model"),
+        Index("idx_llm_provider_models_provider_enabled", "provider_id", "enabled", "updated_at"),
+    )
+
+
+# ---------------------------------------------------------------------------
 # agent_ai_overrides — future per-agent AI profile overrides
 # ---------------------------------------------------------------------------
 

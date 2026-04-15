@@ -212,6 +212,41 @@ def test_dev_task_event_model_has_required_fields():
         assert _col(DevTaskEvent, name) is not None, f"DevTaskEvent is missing required field {name!r}."
 
 
+def test_llm_provider_catalog_model_has_required_fields():
+    """llm_provider_catalog must persist provider metadata and secret-binding status."""
+    from hive.db.models import LLMProviderCatalog
+
+    for name in [
+        "provider_id",
+        "adapter_type",
+        "enabled",
+        "display_name",
+        "base_url_override",
+        "secret_binding_mode",
+        "secret_binding_status",
+        "secret_binding_error",
+        "secret_last_checked_at",
+        "updated_by",
+        "updated_at",
+    ]:
+        assert _col(LLMProviderCatalog, name) is not None, f"LLMProviderCatalog is missing required field {name!r}."
+
+
+def test_llm_provider_model_has_required_fields():
+    """llm_provider_models must tie approved models to one provider entry."""
+    from hive.db.models import LLMProviderModel
+
+    for name in [
+        "provider_id",
+        "model_id",
+        "enabled",
+        "display_name",
+        "updated_by",
+        "updated_at",
+    ]:
+        assert _col(LLMProviderModel, name) is not None, f"LLMProviderModel is missing required field {name!r}."
+
+
 def test_sandbox_run_model_has_persisted_runtime_fields():
     """sandbox_runs must persist runtime state beyond in-memory bindings."""
     from hive.db.models import SandboxRun
