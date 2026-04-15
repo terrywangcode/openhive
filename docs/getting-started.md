@@ -90,6 +90,25 @@ uv run openhive status
 uv run openhive doctor
 ```
 
+Lifecycle follow-up commands for an existing `preview_local` install:
+
+```bash
+cd server
+uv run openhive update --yes
+uv run openhive uninstall --yes
+uv run openhive purge --confirm "PURGE OPENHIVE"
+```
+
+- `openhive update` refreshes installer metadata and runs pending migrations
+  without silently rewriting unrelated operator-owned config
+- `openhive uninstall` stops managed preview-local services and marks the install
+  inactive while preserving project data and installer backups
+- `openhive purge` is the destructive path; it removes only managed local
+  preview-local resources after typed confirmation and never drops an external
+  PostgreSQL instance automatically
+- deferred install modes are still unsupported for these commands and fail
+  closed rather than guessing at destructive semantics
+
 ---
 
 ## 1A. Manual contributor setup path

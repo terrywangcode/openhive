@@ -106,6 +106,19 @@ def _build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("status", help="Show a read-only install snapshot")
     subparsers.add_parser("doctor", help="Run read-only diagnostics")
+    update = subparsers.add_parser("update", help="Run the conservative preview-local update flow")
+    update.add_argument("--yes", action="store_true", help="Confirm the update flow")
+    update.add_argument("--skip-migrate", action="store_true")
+
+    uninstall = subparsers.add_parser("uninstall", help="Mark the install inactive and preserve data by default")
+    uninstall.add_argument("--yes", action="store_true", help="Confirm the uninstall flow")
+
+    purge = subparsers.add_parser("purge", help="Remove only managed local resources after typed confirmation")
+    purge.add_argument(
+        "--confirm",
+        default="",
+        help="Typed confirmation string. Must equal 'PURGE OPENHIVE'.",
+    )
     return parser
 
 
@@ -311,6 +324,39 @@ def main(argv: list[str] | None = None) -> int:
                     line += f" Next: {check.remediation}"
                 _emit(line)
             return 1 if result.has_errors else 0
+        if args.command == "update":
+            result = service.update_installation(repo_root, assume_yes=args.yes, skip_migrate=args.skip_migrate)
+            _emit(translator.t("update.completed"))
+            if result.backups:
+                _emit(translator.t("common.backups"))
+                for backup in result.backups:
+                    _emit(f"- {backup.source} -> {backup.backup}")
+            _emit(translator.t("common.actions"))
+            for action in result.actions:
+                _emit(f"- {action}")
+            return 0
+        if args.command == "uninstall":
+            result = service.uninstall_installation(repo_root, assume_yes=args.yes)
+            _emit(translator.t("uninstall.completed"))
+            if result.backups:
+                _emit(translator.t("common.backups"))
+                for backup in result.backups:
+                    _emit(f"- {backup.source} -> {backup.backup}")
+            _emit(translator.t("common.actions"))
+            for action in result.actions:
+                _emit(f"- {action}")
+            return 0
+        if args.command == "purge":
+            result = service.purge_installation(repo_root, confirmation=args.confirm)
+            _emit(translator.t("purge.completed"))
+            if result.backups:
+                _emit(translator.t("common.backups"))
+                for backup in result.backups:
+                    _emit(f"- {backup.source} -> {backup.backup}")
+            _emit(translator.t("common.actions"))
+            for action in result.actions:
+                _emit(f"- {action}")
+            return 0
         parser.error(f"Unsupported command: {args.command}")
     except InstallerError as exc:
         _emit(f"{translator.t('common.error')} [{exc.code}] {exc}")

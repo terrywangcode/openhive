@@ -30,7 +30,7 @@ mode.
 
 | Install mode | Support status | Packaging/runtime ownership | Database mode | Update responsibility | Uninstall responsibility |
 | --- | --- | --- | --- | --- | --- |
-| `preview_local` | supported now | operator owns the repo checkout, Python/Node toolchains, backend process, and dashboard process; OpenHive owns the documented repo-local config surfaces and the local PostgreSQL compose service definition | `docker_postgres` | operator updates the repo, dependencies, and migrations; a future installer may automate the documented steps but must not pretend this is a packaged Docker app | stop local processes, preserve repo files and project data by default, and only remove the managed local PostgreSQL container/volume when the operator explicitly chooses that path |
+| `preview_local` | supported now | operator owns the repo checkout, Python/Node toolchains, backend process, and dashboard process; OpenHive owns the documented repo-local config surfaces and the local PostgreSQL compose service definition | `docker_postgres` | operator still updates the repo checkout and dependencies; `openhive update --yes` is limited to conservative preview-local metadata refresh plus pending migrations and must not silently rewrite unrelated user config | `openhive uninstall --yes` stops managed preview-local services and marks the install inactive while preserving data by default; `openhive purge --confirm "PURGE OPENHIVE"` removes only managed local preview-local resources |
 | `docker_quickstart` | deferred | OpenHive will eventually own the full packaged app runtime plus the managed Docker database/services | `docker_postgres` | a future `openhive update` may update packaged app services and migrations | a future `openhive uninstall` may remove managed app containers by default, but must preserve data unless the operator explicitly chooses purge |
 | `existing_postgres` | deferred | OpenHive may eventually own app packaging/configuration only; the user or platform team owns PostgreSQL lifecycle | `existing_postgres` | update may touch OpenHive app/runtime assets only | uninstall must never drop or mutate the external database automatically |
 | `remote_postgres` | deferred | same as `existing_postgres`, but PostgreSQL is remote and fully external to OpenHive | `remote_postgres` | update may touch OpenHive app/runtime assets only | uninstall must never drop or mutate the remote database automatically |
@@ -87,3 +87,7 @@ Those docs should continue to describe:
 - optional Feishu setup after the dashboard flow works
 
 They should not describe the preview path as a finished packaged installer.
+
+For now, destructive lifecycle commands are implemented only for
+`preview_local`. Deferred modes should fail closed until their runtime
+ownership model is explicitly implemented.

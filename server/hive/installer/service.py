@@ -25,10 +25,13 @@ from hive.installer.models import (
     ConfigCategory,
     ConfigOptions,
     ConfigResult,
+    DatabaseMode,
     DiagnosticLevel,
     DoctorCheck,
     DoctorResult,
+    InstallMode,
     InstallState,
+    LifecycleResult,
     ReconfigureOptions,
     SetupOptions,
     SetupResult,
@@ -414,6 +417,118 @@ class InstallerService:
         )
         return DoctorResult(checks=checks)
 
+    def update_installation(
+        self,
+        repo_root: Path,
+        *,
+        assume_yes: bool,
+        skip_migrate: bool = False,
+    ) -> LifecycleResult:
+        """Run the conservative preview-local update flow."""
+
+        repo_root = repo_root.resolve()
+        state = self._load_install_state(repo_root)
+        self._require_supported_lifecycle_mode(state, command_name="update")
+        if not assume_yes:
+            raise InstallerError(
+                "OH-UPDATE-001",
+                "Update needs confirmation. Re-run with `--yes` to refresh installer metadata and migrations.",
+            )
+
+        backups = self._backup_before_mutation(repo_root, reason="update")
+        actions: list[str] = ["Backed up managed config files."]
+        next_state = state.model_copy(
+            update={
+                "updated_at": utc_now_iso(),
+                "install_fingerprint": state.install_fingerprint.model_copy(update={"cli_generation": "installer-v1"})
+                if state.install_fingerprint
+                else state.install_fingerprint,
+            }
+        )
+        self._write_install_state(repo_root / ".openhive" / "install-state.json", next_state)
+        if not skip_migrate:
+            env_values = EnvDocument.from_path(repo_root / ".env").values
+            database_url = env_values.get("DATABASE_URL", "")
+            if database_url:
+                self._run_migrations(database_url, repo_root / "server")
+                actions.append("Applied pending database migrations.")
+            else:
+                actions.append("Skipped migrations because DATABASE_URL is missing.")
+        else:
+            actions.append("Skipped database migrations.")
+        return LifecycleResult(backups=backups, actions=actions, install_state=next_state)
+
+    def uninstall_installation(self, repo_root: Path, *, assume_yes: bool) -> LifecycleResult:
+        """Perform a preserve-by-default uninstall for preview-local installs."""
+
+        repo_root = repo_root.resolve()
+        state = self._load_install_state(repo_root)
+        self._require_supported_lifecycle_mode(state, command_name="uninstall")
+        if not assume_yes:
+            raise InstallerError(
+                "OH-UNINSTALL-001",
+                "Uninstall needs confirmation. "
+                "Re-run with `--yes` to mark the install inactive and stop managed services.",
+            )
+
+        backups = self._backup_before_mutation(repo_root, reason="uninstall")
+        actions = ["Backed up managed config files."]
+        self._run_compose_if_present(
+            repo_root,
+            ["docker", "compose", "stop", *state.managed_resources.docker_services],
+            actions,
+        )
+        next_state = state.model_copy(update={"installed": False, "updated_at": utc_now_iso()})
+        self._write_install_state(repo_root / ".openhive" / "install-state.json", next_state)
+        actions.append("Marked install-state as uninstalled while preserving data and config files.")
+        return LifecycleResult(backups=backups, actions=actions, install_state=next_state)
+
+    def purge_installation(self, repo_root: Path, *, confirmation: str) -> LifecycleResult:
+        """Remove only managed local resources after explicit typed confirmation."""
+
+        repo_root = repo_root.resolve()
+        state = self._load_install_state(repo_root)
+        self._require_supported_lifecycle_mode(state, command_name="purge")
+        if confirmation != "PURGE OPENHIVE":
+            raise InstallerError(
+                "OH-PURGE-001",
+                "Purge requires the exact confirmation string `PURGE OPENHIVE`.",
+            )
+
+        backups = self._backup_before_mutation(repo_root, reason="purge")
+        actions = ["Backed up managed config files before purge."]
+        self._run_compose_if_present(
+            repo_root,
+            ["docker", "compose", "rm", "-sf", *state.managed_resources.docker_services],
+            actions,
+        )
+        for volume in state.managed_resources.docker_volumes:
+            volume_name = f"{repo_root.name}_{volume}"
+            result = self._command_runner(["docker", "volume", "rm", volume_name], cwd=repo_root)
+            if result.returncode == 0:
+                actions.append(f"Removed Docker volume `{volume_name}`.")
+            else:
+                reason = result.stderr.strip() or result.stdout.strip() or "not present"
+                actions.append(f"Skipped Docker volume `{volume_name}`: {reason}")
+
+        for relative_path in state.managed_resources.local_files:
+            target = repo_root / relative_path
+            if target.exists():
+                target.unlink()
+                actions.append(f"Removed file `{relative_path}`.")
+        backup_dir = state.paths.backup_dir
+        for relative_dir in state.managed_resources.local_dirs:
+            if relative_dir == backup_dir:
+                actions.append(
+                    f"Preserved backup directory `{relative_dir}` so the latest lifecycle backups remain available."
+                )
+                continue
+            target = repo_root / relative_dir
+            if target.exists():
+                shutil.rmtree(target)
+                actions.append(f"Removed directory `{relative_dir}`.")
+        return LifecycleResult(backups=backups, actions=actions, install_state=None)
+
     def _validate_repo_layout(self, repo_root: Path) -> None:
         if not (repo_root / "server").is_dir() or not (repo_root / "web").is_dir():
             raise InstallerError(
@@ -492,6 +607,20 @@ class InstallerService:
         except Exception as exc:
             warnings.append(f"Install-state metadata is partial or stale: {exc}")
         return raw_payload, warnings
+
+    def _require_supported_lifecycle_mode(self, state: InstallState, *, command_name: str) -> None:
+        if state.install_mode != InstallMode.PREVIEW_LOCAL:
+            raise InstallerError(
+                "OH-LIFECYCLE-001",
+                f"`openhive {command_name}` currently supports only `preview_local` installs. "
+                f"Found install_mode={state.install_mode.value}.",
+            )
+        if state.database_mode != DatabaseMode.DOCKER_POSTGRES:
+            raise InstallerError(
+                "OH-LIFECYCLE-002",
+                f"`openhive {command_name}` currently supports only `docker_postgres` preview installs. "
+                f"Found database_mode={state.database_mode.value}.",
+            )
 
     def _apply_env_updates(self, env_values: dict[str, str], updates: dict[str, str | None]) -> list[str]:
         changed_fields: list[str] = []
@@ -867,6 +996,18 @@ class InstallerService:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.settimeout(0.5)
             return sock.connect_ex(("127.0.0.1", port)) == 0
+
+    def _run_compose_if_present(self, repo_root: Path, argv: list[str], actions: list[str]) -> None:
+        if shutil.which("docker") is None:
+            actions.append("Docker CLI is unavailable; skipped managed service shutdown.")
+            return
+        result = self._command_runner(argv, cwd=repo_root)
+        if result.returncode == 0:
+            actions.append(f"Ran `{' '.join(argv)}`.")
+        else:
+            actions.append(
+                f"Skipped `{' '.join(argv)}`: {result.stderr.strip() or result.stdout.strip() or 'command failed'}"
+            )
 
     def _start_postgres(self, repo_root: Path) -> None:
         result = self._command_runner(["docker", "compose", "up", "-d", "postgres"], cwd=repo_root)

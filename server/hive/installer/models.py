@@ -304,6 +304,15 @@ class DoctorResult(BaseModel):
         return any(check.status == DiagnosticLevel.ERROR for check in self.checks)
 
 
+class LifecycleResult(BaseModel):
+    """Summary for update, uninstall, and purge installer commands."""
+
+    backups: list[BackupRecord]
+    actions: list[str]
+    warnings: list[str] = Field(default_factory=list)
+    install_state: InstallState | None = None
+
+
 def utc_now_iso() -> str:
     """Return a UTC ISO-8601 timestamp with a stable Z suffix."""
 
