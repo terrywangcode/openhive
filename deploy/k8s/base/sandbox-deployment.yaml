@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
         - name: sandbox
-          image: openhive-sandbox:dev
+          image: ghcr.io/terrywongcode/openhive-sandbox:latest
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8091

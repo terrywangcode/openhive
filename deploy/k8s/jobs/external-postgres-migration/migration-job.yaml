@@ -18,7 +18,7 @@ spec:
       restartPolicy: OnFailure
       containers:
         - name: migrate
-          image: openhive-gateway:dev
+          image: ghcr.io/terrywongcode/openhive-gateway:latest
           imagePullPolicy: IfNotPresent
           command:
             - alembic

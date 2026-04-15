@@ -20,7 +20,7 @@ spec:
     spec:
       initContainers:
         - name: config-bootstrap
-          image: openhive-agent:dev
+          image: ghcr.io/terrywongcode/openhive-agent:latest
           imagePullPolicy: IfNotPresent
           command: ["/bin/sh", "/app/scripts/k8s/bootstrap-config.sh"]
           env:
@@ -35,7 +35,7 @@ spec:
               mountPath: /data/config
       containers:
         - name: agent
-          image: openhive-agent:dev
+          image: ghcr.io/terrywongcode/openhive-agent:latest
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8090

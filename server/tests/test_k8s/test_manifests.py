@@ -85,6 +85,7 @@ class TestDeployments:
         gw = gw[0]
         assert gw["metadata"]["namespace"] == "openhive"
         container = gw["spec"]["template"]["spec"]["containers"][0]
+        assert container["image"] == "ghcr.io/terrywongcode/openhive-gateway:latest"
         assert container["ports"][0]["containerPort"] == 8080
         assert "healthz" in str(gw["spec"]["template"]["spec"])
 
@@ -97,8 +98,11 @@ class TestDeployments:
         init_containers = agent["spec"]["template"]["spec"].get("initContainers", [])
         assert len(init_containers) >= 1
         assert "bootstrap" in init_containers[0]["name"]
+        assert init_containers[0]["image"] == "ghcr.io/terrywongcode/openhive-agent:latest"
         # Init container must reference the bootstrap script
         assert "bootstrap-config.sh" in str(init_containers[0]["command"])
+        container = agent["spec"]["template"]["spec"]["containers"][0]
+        assert container["image"] == "ghcr.io/terrywongcode/openhive-agent:latest"
 
     def test_agent_deployment_mounts_pvc(self):
         deployments = _manifests_by_kind("Deployment")
@@ -123,6 +127,7 @@ class TestDeployments:
         sandbox = sandbox[0]
         assert sandbox["metadata"]["namespace"] == "hive-sandbox"
         container = sandbox["spec"]["template"]["spec"]["containers"][0]
+        assert container["image"] == "ghcr.io/terrywongcode/openhive-sandbox:latest"
         security = container.get("securityContext", {})
         assert security.get("readOnlyRootFilesystem") is True
         assert security.get("allowPrivilegeEscalation") is False
@@ -244,9 +249,9 @@ class TestFullGatewayRuntimeOverlay:
         assert env["HIVE_CONTAINER_RUNTIME_BACKEND"]["value"] == "kubernetes"
         assert env["HIVE_DEPLOYMENT_BACKEND"]["value"] == "kubernetes"
         assert env["HIVE_AGENT_RUNTIME_GATEWAY_URL"]["value"] == "http://hive-gateway.openhive.svc.cluster.local:8080"
-        assert env["HIVE_AGENT_RUNTIME_IMAGE"]["value"] == "openhive-agent:dev"
+        assert env["HIVE_AGENT_RUNTIME_IMAGE"]["value"] == "ghcr.io/terrywongcode/openhive-agent:latest"
         assert env["HIVE_K8S_AGENT_NAMESPACE"]["value"] == "hive-agents"
-        assert env["HIVE_FORAGER_IMAGE"]["value"] == "openhive-sandbox:dev"
+        assert env["HIVE_FORAGER_IMAGE"]["value"] == "ghcr.io/terrywongcode/openhive-sandbox:latest"
         assert env["HIVE_K8S_FORAGER_NAMESPACE"]["value"] == "hive-sandbox"
         assert env["HIVE_STARTUP_MIGRATION_MODE"]["value"] == "check"
         assert env["HIVE_METADATA_CREATE_ON_STARTUP"]["value"] == "false"
@@ -290,6 +295,7 @@ class TestExternalPostgresMigrationJob:
             (K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR / "migration-job.yaml").read_text(encoding="utf-8")
         )
         container = manifest["spec"]["template"]["spec"]["containers"][0]
+        assert container["image"] == "ghcr.io/terrywongcode/openhive-gateway:latest"
         assert container["command"] == ["alembic", "upgrade", "head"]
         env = {item["name"]: item for item in container["env"]}
         assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "openhive-platform-secrets"
@@ -317,7 +323,7 @@ class TestFullPlatformRuntimeOverlay:
         )
         assert deployment["metadata"]["namespace"] == "openhive"
         container = deployment["spec"]["template"]["spec"]["containers"][0]
-        assert container["image"] == "openhive-dashboard:dev"
+        assert container["image"] == "ghcr.io/terrywongcode/openhive-dashboard:latest"
         assert container["ports"][0]["containerPort"] == 3000
         env = {item["name"]: item for item in container["env"]}
         assert env["HIVE_GATEWAY_INTERNAL_URL"]["value"] == ("http://hive-gateway.openhive.svc.cluster.local:8080")

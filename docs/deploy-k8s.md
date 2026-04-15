@@ -41,6 +41,25 @@ For the role-by-role runtime contract behind these manifests, see
 
 ## Build Images
 
+Published images live in GitHub Container Registry:
+
+- `ghcr.io/terrywongcode/openhive-gateway`
+- `ghcr.io/terrywongcode/openhive-agent`
+- `ghcr.io/terrywongcode/openhive-sandbox`
+- `ghcr.io/terrywongcode/openhive-dashboard`
+
+Tag strategy for the supported preview path:
+
+- `latest` tracks the newest successful push from `main`
+- `sha-<short>` is published for every push to `main`
+- `v*` release tags publish the matching semver image tag
+
+The Kubernetes manifests default to the GHCR `latest` tags. For repeatable
+preview installs, pin the preview installer env file to either a `sha-<short>`
+or release tag before applying a real cluster update.
+
+You can still build the same images locally for debugging:
+
 ```bash
 docker build -f Dockerfile.gateway -t openhive-gateway:dev .
 docker build -f Dockerfile.web -t openhive-dashboard:dev .
@@ -135,7 +154,7 @@ deployment to:
   runtimes through the Kubernetes backend instead of the in-process local pool
 - point those isolated runtimes back at Gateway through
   `HIVE_AGENT_RUNTIME_GATEWAY_URL=http://hive-gateway.openhive.svc.cluster.local:8080`
-- declare `HIVE_AGENT_RUNTIME_IMAGE=openhive-agent:dev` and
+- declare `HIVE_AGENT_RUNTIME_IMAGE=ghcr.io/terrywongcode/openhive-agent:latest` and
   `HIVE_K8S_AGENT_NAMESPACE=hive-agents` for the first supported lifecycle path
 - enable `HIVE_STRICT_STARTUP=true` so missing secrets or DB startup failures
   crash the pod instead of serving a degraded control plane
@@ -172,10 +191,10 @@ Minimum env/secret surface for the full runtime overlay:
 - `HIVE_POOL_BACKEND=container`
 - `HIVE_CONTAINER_RUNTIME_BACKEND=kubernetes`
 - `HIVE_AGENT_RUNTIME_GATEWAY_URL=http://hive-gateway.openhive.svc.cluster.local:8080`
-- `HIVE_AGENT_RUNTIME_IMAGE=openhive-agent:dev`
+- `HIVE_AGENT_RUNTIME_IMAGE=ghcr.io/terrywongcode/openhive-agent:latest`
 - `HIVE_K8S_AGENT_NAMESPACE=hive-agents`
 - `HIVE_DEPLOYMENT_BACKEND=kubernetes`
-- `HIVE_FORAGER_IMAGE=openhive-sandbox:dev`
+- `HIVE_FORAGER_IMAGE=ghcr.io/terrywongcode/openhive-sandbox:latest`
 - `HIVE_K8S_FORAGER_NAMESPACE=hive-sandbox`
 - `HIVE_STRICT_STARTUP=true`
 - `HIVE_STARTUP_MIGRATION_MODE=check`
@@ -209,7 +228,7 @@ kubectl logs -n openhive job/openhive-db-migrate
 
 The migration Job:
 
-- reuses the `openhive-gateway:dev` image
+- reuses the `ghcr.io/terrywongcode/openhive-gateway:latest` image
 - runs `alembic upgrade head`
 - reads only `DATABASE_URL` from the same `openhive-platform-secrets` secret
 - is safe to rerun after deleting the previous Job object
@@ -339,7 +358,7 @@ workload at:
 The first supported runtime target is the sandbox image:
 
 - namespace: `hive-sandbox`
-- image: `openhive-sandbox:dev`
+- image: `ghcr.io/terrywongcode/openhive-sandbox:latest`
 - command: `python -m hive.forager.job_entrypoint`
 
 Status reporting is also Kubernetes-native:
