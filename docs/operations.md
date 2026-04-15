@@ -24,10 +24,11 @@ docker compose restart gateway
 ### Kubernetes baseline
 
 The preview-era containerization baseline lives under `deploy/k8s/`.
-Use [docs/deploy-k8s.md](/Users/terrywong/Downloads/vibe_coding/openhive/docs/deploy-k8s.md) for namespace layout, NetworkPolicy checks, and init-container bootstrap verification.
-Use [docs/container-runtime-contracts.md](/Users/terrywong/Downloads/vibe_coding/openhive/docs/container-runtime-contracts.md)
-for the explicit startup, health, volume, and isolation contract of the Gateway,
-Agent, and Sandbox runtime roles.
+Use [docs/deploy-k8s.md](deploy-k8s.md) for namespace layout, NetworkPolicy
+checks, and init-container bootstrap verification. Use
+[docs/container-runtime-contracts.md](container-runtime-contracts.md) for the
+explicit startup, health, volume, and isolation contract of the Gateway, Agent,
+and Sandbox runtime roles.
 
 For the current Kubernetes productization slice:
 

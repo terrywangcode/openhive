@@ -8,7 +8,7 @@ Layers:
   L5: ContainerAgentPool integration (always runs, in-process fake runtime)
   L6: Runtime contract conformance (always runs)
   L7: K8s smoke against real cluster (skip unless HIVE_K8S_SMOKE=1)
-  L8: Phase 2+ acceptance gates (all skipped — placeholder for future work)
+  L8: Kubernetes productization acceptance contracts (always runs)
 """
 
 from __future__ import annotations
