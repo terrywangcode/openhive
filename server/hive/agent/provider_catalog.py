@@ -67,9 +67,13 @@ class ProviderCatalogEntry(BaseModel):
     secret_binding_mode: str = "env"
     secret_binding_status: str = "unknown"
     secret_binding_error: str | None = None
+    secret_masked_value: str | None = None
     secret_last_checked_at: datetime | None = None
+    secret_last_rotated_at: datetime | None = None
+    secret_last_rotated_by: str | None = None
     updated_at: datetime | None = None
     updated_by: str | None = None
+    api_key_secret_enc: str | None = Field(default=None, exclude=True)
     models: list[ProviderModelAvailability] = Field(default_factory=list)
 
 
@@ -113,6 +117,7 @@ def build_default_provider_catalog() -> list[ProviderCatalogEntry]:
             display_name=provider.display_name,
             secret_binding_mode="env",
             secret_binding_status="unknown",
+            secret_masked_value=None,
             models=models_by_provider.get(provider.provider_id, []),
         )
         for provider in providers
@@ -151,9 +156,13 @@ def provider_catalog_from_rows(
             secret_binding_mode=row.secret_binding_mode,
             secret_binding_status=row.secret_binding_status,
             secret_binding_error=row.secret_binding_error,
+            secret_masked_value=_masked_secret_value(getattr(row, "api_key_secret_enc", None)),
             secret_last_checked_at=row.secret_last_checked_at,
+            secret_last_rotated_at=_optional_datetime(getattr(row, "secret_last_rotated_at", None)),
+            secret_last_rotated_by=_optional_str(getattr(row, "secret_last_rotated_by", None)),
             updated_at=row.updated_at,
             updated_by=row.updated_by,
+            api_key_secret_enc=_optional_str(getattr(row, "api_key_secret_enc", None)),
             models=sorted(models_by_provider.get(row.provider_id, []), key=lambda item: item.model_id),
         )
         for row in sorted(provider_rows, key=lambda item: item.provider_id)
@@ -200,7 +209,10 @@ def provider_catalog_to_response(catalog: Sequence[ProviderCatalogEntry]) -> AIP
                 base_url_override=provider.base_url_override,
                 secret_binding_mode=provider.secret_binding_mode,
                 secret_binding_status=provider.secret_binding_status,
+                secret_masked_value=provider.secret_masked_value,
                 secret_last_checked_at=provider.secret_last_checked_at,
+                secret_last_rotated_at=provider.secret_last_rotated_at,
+                secret_last_rotated_by=provider.secret_last_rotated_by,
                 updated_at=provider.updated_at,
                 updated_by=provider.updated_by,
                 models=[
@@ -374,3 +386,17 @@ def _normalize_base_url(value: str | None) -> str | None:
         return None
     stripped = value.strip()
     return stripped or None
+
+
+def _masked_secret_value(value: str | None) -> str | None:
+    if not value:
+        return None
+    return "********"
+
+
+def _optional_str(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _optional_datetime(value: object) -> datetime | None:
+    return value if isinstance(value, datetime) else None

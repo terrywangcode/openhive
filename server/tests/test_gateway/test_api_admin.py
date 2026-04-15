@@ -7,12 +7,15 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from hive.gateway.api.admin import (
+    get_credential_proxy,
     get_current_user,
     get_dashboard_base_url,
     get_db_session,
+    get_encryption_key,
     get_pool,
     router,
 )
+from hive.gateway.crypto import encrypt_secret
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -191,6 +194,9 @@ def _build_app(role: str = "admin") -> tuple[FastAPI, AsyncMock]:
     app.dependency_overrides[get_db_session] = _async_gen(session)
     app.dependency_overrides[get_pool] = lambda: app.state.test_pool
     app.dependency_overrides[get_dashboard_base_url] = lambda: "http://localhost:3000"
+    app.dependency_overrides[get_encryption_key] = lambda: "test-admin-encryption-key"
+    app.dependency_overrides[get_credential_proxy] = lambda: app.state.test_credential_proxy
+    app.state.test_credential_proxy = MagicMock()
     return app, session
 
 
@@ -273,6 +279,47 @@ def test_list_ai_providers_returns_default_catalog():
     assert any(provider["provider_id"] == "qwen" for provider in data["providers"])
 
 
+def test_list_ai_providers_masks_gateway_managed_secret_metadata():
+    app, session = _build_app(role="admin")
+    provider_row = MagicMock()
+    provider_row.provider_id = "qwen"
+    provider_row.adapter_type = "openai_compatible"
+    provider_row.enabled = True
+    provider_row.display_name = "Qwen"
+    provider_row.base_url_override = "https://proxy.example/v1"
+    provider_row.secret_binding_mode = "gateway_managed"
+    provider_row.secret_binding_status = "configured"
+    provider_row.secret_binding_error = None
+    provider_row.secret_last_checked_at = datetime(2026, 4, 15, 12, 0, 0)
+    provider_row.secret_last_rotated_at = datetime(2026, 4, 15, 11, 45, 0)
+    provider_row.secret_last_rotated_by = "ou_admin"
+    provider_row.api_key_secret_enc = encrypt_secret("qwen-secret-value", "test-admin-encryption-key")
+    provider_row.updated_at = datetime(2026, 4, 15, 12, 1, 0)
+    provider_row.updated_by = "ou_admin"
+    model_row = MagicMock()
+    model_row.provider_id = "qwen"
+    model_row.model_id = "qwen3-max"
+    model_row.enabled = True
+    model_row.display_name = "Qwen 3 Max"
+    model_row.updated_at = datetime(2026, 4, 15, 12, 2, 0)
+    model_row.updated_by = "ou_admin"
+    session.execute.side_effect = [_scalar_result([provider_row]), _scalar_result([model_row])]
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/ai/providers")
+
+    assert resp.status_code == 200
+    provider = resp.json()["providers"][0]
+    assert provider["provider_id"] == "qwen"
+    assert provider["secret_binding_mode"] == "gateway_managed"
+    assert provider["secret_binding_status"] == "configured"
+    assert provider["secret_masked_value"] == "********"
+    assert provider["secret_last_rotated_at"] == "2026-04-15T11:45:00"
+    assert provider["secret_last_rotated_by"] == "ou_admin"
+    assert "qwen-secret-value" not in resp.text
+    assert "secret_binding_error" not in provider
+
+
 def test_update_ai_providers_persists_catalog_and_audits_change():
     app, session = _build_app(role="admin")
     session.commit = AsyncMock()
@@ -305,6 +352,105 @@ def test_update_ai_providers_rejects_missing_builtin_model_entries():
 
     assert resp.status_code == 400
     assert "must include exactly the built-in models for qwen" in resp.json()["detail"]
+
+
+def test_set_ai_provider_secret_encrypts_value_and_redacts_audit():
+    app, session = _build_app(role="admin")
+    provider_row = MagicMock()
+    provider_row.provider_id = "qwen"
+    provider_row.adapter_type = "openai_compatible"
+    provider_row.enabled = True
+    provider_row.display_name = "Qwen"
+    provider_row.base_url_override = "https://proxy.example/v1"
+    provider_row.secret_binding_mode = "env"
+    provider_row.secret_binding_status = "missing"
+    provider_row.secret_binding_error = None
+    provider_row.secret_last_checked_at = None
+    provider_row.secret_last_rotated_at = None
+    provider_row.secret_last_rotated_by = None
+    provider_row.api_key_secret_enc = None
+    provider_row.updated_at = None
+    provider_row.updated_by = None
+    model_row = MagicMock()
+    model_row.provider_id = "qwen"
+    model_row.model_id = "qwen3-max"
+    model_row.enabled = True
+    model_row.display_name = "Qwen 3 Max"
+    model_row.updated_at = None
+    model_row.updated_by = None
+    session.get = AsyncMock(return_value=provider_row)
+    session.flush = AsyncMock()
+    session.commit = AsyncMock()
+    session.add = MagicMock()
+    session.execute.side_effect = [_scalar_result([provider_row]), _scalar_result([model_row])]
+
+    client = TestClient(app)
+    resp = client.put(
+        "/api/admin/ai/providers/qwen/secret",
+        json={"secret": "qwen-secret-value"},
+    )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["provider_id"] == "qwen"
+    assert data["secret_binding_mode"] == "gateway_managed"
+    assert data["secret_binding_status"] == "configured"
+    assert data["secret_masked_value"] == "********"
+    assert data["secret_last_rotated_by"] == "ou_admin"
+    assert "qwen-secret-value" not in resp.text
+    assert provider_row.api_key_secret_enc is not None
+    assert provider_row.api_key_secret_enc != "qwen-secret-value"
+    assert provider_row.secret_binding_mode == "gateway_managed"
+    assert provider_row.secret_binding_status == "configured"
+    assert provider_row.secret_last_rotated_by == "ou_admin"
+    audit_rows = [call.args[0] for call in session.add.call_args_list if hasattr(call.args[0], "diff_content")]
+    assert audit_rows
+    assert all("qwen-secret-value" not in row.diff_content for row in audit_rows)
+    assert any("secret=********" in row.diff_content for row in audit_rows)
+
+
+def test_clear_ai_provider_secret_falls_back_to_env_binding_status():
+    app, session = _build_app(role="admin")
+    app.state.test_credential_proxy.resolve_sync.return_value = "env-fallback-secret"
+    provider_row = MagicMock()
+    provider_row.provider_id = "qwen"
+    provider_row.adapter_type = "openai_compatible"
+    provider_row.enabled = True
+    provider_row.display_name = "Qwen"
+    provider_row.base_url_override = None
+    provider_row.secret_binding_mode = "gateway_managed"
+    provider_row.secret_binding_status = "configured"
+    provider_row.secret_binding_error = None
+    provider_row.secret_last_checked_at = datetime(2026, 4, 15, 12, 0, 0)
+    provider_row.secret_last_rotated_at = datetime(2026, 4, 15, 11, 45, 0)
+    provider_row.secret_last_rotated_by = "ou_admin"
+    provider_row.api_key_secret_enc = encrypt_secret("old-secret-value", "test-admin-encryption-key")
+    provider_row.updated_at = datetime(2026, 4, 15, 12, 1, 0)
+    provider_row.updated_by = "ou_admin"
+    model_row = MagicMock()
+    model_row.provider_id = "qwen"
+    model_row.model_id = "qwen3-max"
+    model_row.enabled = True
+    model_row.display_name = "Qwen 3 Max"
+    model_row.updated_at = None
+    model_row.updated_by = None
+    session.get = AsyncMock(return_value=provider_row)
+    session.flush = AsyncMock()
+    session.commit = AsyncMock()
+    session.add = MagicMock()
+    session.execute.side_effect = [_scalar_result([provider_row]), _scalar_result([model_row])]
+
+    client = TestClient(app)
+    resp = client.delete("/api/admin/ai/providers/qwen/secret")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["secret_binding_mode"] == "env"
+    assert data["secret_binding_status"] == "bound"
+    assert data["secret_masked_value"] is None
+    assert provider_row.api_key_secret_enc is None
+    assert provider_row.secret_binding_mode == "env"
+    assert provider_row.secret_binding_status == "bound"
 
 
 def test_get_ai_settings_returns_defaults_when_db_row_missing():

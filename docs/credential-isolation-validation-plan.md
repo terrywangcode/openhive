@@ -19,6 +19,8 @@ OpenHive already has several important secret-safety primitives:
 - project channel credentials are encrypted at rest before DB storage
 - the sandbox dev-task relay keeps vendor API secrets inside the gateway for
   relay-backed model calls
+- admin-managed provider secrets can now be stored encrypted at rest with
+  masked admin reads and gateway-owned relay resolution
 
 The main unresolved gap is the default `preview_local` runtime path:
 

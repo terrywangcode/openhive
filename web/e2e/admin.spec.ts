@@ -58,6 +58,31 @@ test.describe("Admin page", () => {
     await expect(page.getByText("Provider catalog saved.")).toBeVisible({ timeout: 10000 });
   });
 
+  test("stores and clears a gateway-managed provider secret with masked reads only", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/admin");
+    await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
+
+    await page.getByRole("button", { name: "Manage providers" }).click();
+
+    const qwenCard = page.getByTestId("provider-card-qwen");
+    await expect(qwenCard).toBeVisible({ timeout: 10000 });
+
+    const secretField = qwenCard.getByLabel("Qwen gateway-managed API key");
+    await secretField.fill("qwen-secret-value");
+    await qwenCard.getByRole("button", { name: "Save secret" }).click();
+
+    await expect(qwenCard.getByText("Gateway-managed secret stored with masked reads only.")).toBeVisible({ timeout: 10000 });
+    await expect(qwenCard.getByText("Stored key: ********")).toBeVisible({ timeout: 10000 });
+    await expect(qwenCard.getByText(/Mode: gateway managed/i)).toBeVisible({ timeout: 10000 });
+    await expect(qwenCard.getByText(/By: admin/i)).toBeVisible({ timeout: 10000 });
+
+    await qwenCard.getByRole("button", { name: "Clear managed secret" }).click();
+    await expect(qwenCard.getByText(/falls back to env or runtime binding/i)).toBeVisible({ timeout: 10000 });
+    await expect(qwenCard.getByText(/Mode: env/i)).toBeVisible({ timeout: 10000 });
+    await expect(qwenCard.getByText("Stored key: ********")).not.toBeVisible();
+  });
+
   test("invite codes section is visible", async ({ page }) => {
     await loginAs(page);
     await page.goto("/admin");

@@ -328,7 +328,10 @@ class AIProviderEntry(BaseModel):
     base_url_override: str | None = None
     secret_binding_mode: str
     secret_binding_status: str
+    secret_masked_value: str | None = None
     secret_last_checked_at: datetime | None = None
+    secret_last_rotated_at: datetime | None = None
+    secret_last_rotated_by: str | None = None
     updated_at: datetime | None = None
     updated_by: str | None = None
     models: list[AIProviderModelEntry] = Field(default_factory=list)
@@ -338,6 +341,12 @@ class AIProviderCatalogResponse(BaseModel):
     """Wrapper for the admin provider catalog response."""
 
     providers: list[AIProviderEntry] = Field(default_factory=list)
+
+
+class AIProviderSecretWriteRequest(BaseModel):
+    """Write-only provider secret payload for the admin gateway-managed secret flow."""
+
+    secret: str = Field(min_length=1, max_length=4096)
 
 
 class AIProviderModelUpdate(BaseModel):

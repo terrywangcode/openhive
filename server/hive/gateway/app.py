@@ -56,6 +56,7 @@ def create_app(
         token_service=token_service,
         credential_proxy=credential_proxy,
         session_factory=session_factory,
+        encryption_key=settings.dashboard_session_secret,
     )
 
     app.add_middleware(
@@ -73,8 +74,11 @@ def create_app(
     # Override the placeholder dependencies in each API router module
     app.dependency_overrides[projects_api.get_current_user] = get_current_user
     app.dependency_overrides[projects_api.get_db_session] = get_db_session
+    app.dependency_overrides[projects_api.get_encryption_key] = lambda: settings.dashboard_session_secret
     app.dependency_overrides[admin_api.get_current_user] = get_current_user
     app.dependency_overrides[admin_api.get_db_session] = get_db_session
+    app.dependency_overrides[admin_api.get_encryption_key] = lambda: settings.dashboard_session_secret
+    app.dependency_overrides[admin_api.get_credential_proxy] = lambda: credential_proxy
     app.dependency_overrides[auth_api.get_current_user] = get_current_user
     app.dependency_overrides[auth_api.get_db_session] = get_db_session
     app.dependency_overrides[internal_api.get_internal_secret] = lambda: settings.gateway_internal_secret

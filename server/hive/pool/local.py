@@ -70,6 +70,7 @@ class LocalAgentPool(AgentPool):
         rate_limit_backend=None,
         workspace: Path | None = None,
         deployment_plugin=None,
+        encryption_key: str | None = None,
     ):
         self.active: dict[str, HiveAgent] = {}
         self._lock = asyncio.Lock()
@@ -78,11 +79,16 @@ class LocalAgentPool(AgentPool):
         self._rate_limit_backend = rate_limit_backend
         self._workspace = workspace or Path("projects")
         self._deployment_plugin = deployment_plugin
+        self._encryption_key = encryption_key
         self._llm_relay_service = None
         if credential_proxy is not None:
             from hive.gateway.dev_task_relay import GatewayAgentRelayService
 
-            self._llm_relay_service = GatewayAgentRelayService(credential_proxy)
+            self._llm_relay_service = GatewayAgentRelayService(
+                credential_proxy,
+                session_factory=session_factory,
+                encryption_key=encryption_key,
+            )
         self._cleanup_task: asyncio.Task | None = None
         self._child_tasks: dict[str, _ChildTaskRecord] = {}
 
@@ -113,9 +119,9 @@ class LocalAgentPool(AgentPool):
                     agent_id=config.agent_id,
                     project_id=config.scope.project_id,
                 )
-                llm_relay.ensure_model_available(config.llm.model)
+                await llm_relay.ensure_model_available(config.llm.model)
                 if config.llm.fallback_model:
-                    llm_relay.ensure_model_available(config.llm.fallback_model)
+                    await llm_relay.ensure_model_available(config.llm.fallback_model)
 
             agent = HiveAgent(
                 config,

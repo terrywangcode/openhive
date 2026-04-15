@@ -70,6 +70,9 @@ def test_provider_catalog_from_rows_preserves_db_values() -> None:
             secret_binding_status="configured",
             secret_binding_error=None,
             secret_last_checked_at=datetime(2026, 4, 15, 12, 0, 0),
+            secret_last_rotated_at=datetime(2026, 4, 15, 11, 30, 0),
+            secret_last_rotated_by="ou_admin",
+            api_key_secret_enc="encrypted-secret-token",
             updated_at=datetime(2026, 4, 15, 12, 1, 0),
             updated_by="ou_admin",
         )
@@ -92,6 +95,9 @@ def test_provider_catalog_from_rows_preserves_db_values() -> None:
     assert entry.display_name == "Alibaba Qwen"
     assert entry.base_url_override == "https://proxy.example/v1"
     assert entry.secret_binding_status == "configured"
+    assert entry.secret_masked_value == "********"
+    assert entry.secret_last_rotated_at == datetime(2026, 4, 15, 11, 30, 0)
+    assert entry.secret_last_rotated_by == "ou_admin"
     assert entry.models[0].display_name == "Qwen 3 Max"
     assert entry.models[0].context_window == 131072
 

@@ -12,6 +12,7 @@ import type {
   AIProviderCatalogResponse,
   AIProviderCatalogUpdateRequest,
   AIProviderEntry,
+  AIProviderSecretWriteRequest,
   EffectiveAgentAISettings,
   PlatformAISettings_Input,
   PlatformAISettings_Output,
@@ -191,6 +192,19 @@ function applyProviderCatalogUpdate(
       } satisfies AIProviderEntry;
     })
     .sort((left, right) => left.provider_id.localeCompare(right.provider_id));
+}
+
+function applyProviderSecretStateUpdate(
+  currentProviders: AIProviderEntry[],
+  providerId: string,
+  updater: (provider: AIProviderEntry, updatedAt: string) => AIProviderEntry,
+): AIProviderEntry {
+  const updatedAt = new Date().toISOString();
+  const currentProvider = currentProviders.find((provider) => provider.provider_id === providerId);
+  if (!currentProvider) {
+    throw new ApiError(404, `Unknown provider: ${providerId}`);
+  }
+  return updater(currentProvider, updatedAt);
 }
 
 const MOCK_ACCOUNT_TOKEN_USAGE: TokenUsageDayRow[] = [
@@ -810,6 +824,47 @@ async function resolveE2eMock<T>(
     return cloneMock({ providers: mocks.mockAiProviders } satisfies AIProviderCatalogResponse) as T;
   }
 
+  const providerSecretMatch = path.match(/^\/api\/admin\/ai\/providers\/([^/]+)\/secret$/);
+  if (providerSecretMatch) {
+    const providerId = decodeURIComponent(providerSecretMatch[1] ?? "");
+    if (method === "PUT") {
+      const body = options?.body && typeof options.body === "string"
+        ? JSON.parse(options.body) as AIProviderSecretWriteRequest
+        : { secret: "" } satisfies AIProviderSecretWriteRequest;
+      const updatedProvider = applyProviderSecretStateUpdate(mocks.mockAiProviders, providerId, (provider, updatedAt) => ({
+        ...provider,
+        secret_binding_mode: "gateway_managed",
+        secret_binding_status: "configured",
+        secret_masked_value: body.secret.trim() ? "********" : provider.secret_masked_value ?? "********",
+        secret_last_checked_at: updatedAt,
+        secret_last_rotated_at: updatedAt,
+        secret_last_rotated_by: "admin",
+      }));
+      mocks.mockAiProviders = mocks.mockAiProviders.map((provider) => (
+        provider.provider_id === providerId ? updatedProvider : provider
+      ));
+      notifyE2eMocksChanged();
+      return cloneMock(updatedProvider) as T;
+    }
+
+    if (method === "DELETE") {
+      const updatedProvider = applyProviderSecretStateUpdate(mocks.mockAiProviders, providerId, (provider, updatedAt) => ({
+        ...provider,
+        secret_binding_mode: provider.provider_id === "ollama" ? "runtime" : "env",
+        secret_binding_status: provider.provider_id === "ollama" ? "configured" : "bound",
+        secret_masked_value: null,
+        secret_last_checked_at: updatedAt,
+        secret_last_rotated_at: updatedAt,
+        secret_last_rotated_by: "admin",
+      }));
+      mocks.mockAiProviders = mocks.mockAiProviders.map((provider) => (
+        provider.provider_id === providerId ? updatedProvider : provider
+      ));
+      notifyE2eMocksChanged();
+      return cloneMock(updatedProvider) as T;
+    }
+  }
+
   if (path === "/api/admin/ai/settings") {
     if (method === "GET") {
       return cloneMock(mocks.mockPlatformAiSettings) as T;
@@ -1319,6 +1374,17 @@ export const adminApi = {
 
   updateAiProviders: (data: AIProviderCatalogUpdateRequest): Promise<AIProviderCatalogResponse> =>
     apiClient.PUT("/api/admin/ai/providers", { body: data }),
+
+  setAiProviderSecret: (providerId: string, data: AIProviderSecretWriteRequest): Promise<AIProviderEntry> =>
+    apiClient.PUT("/api/admin/ai/providers/{provider_id}/secret", {
+      params: { path: { provider_id: providerId } },
+      body: data,
+    }),
+
+  clearAiProviderSecret: (providerId: string): Promise<AIProviderEntry> =>
+    apiClient.DELETE("/api/admin/ai/providers/{provider_id}/secret", {
+      params: { path: { provider_id: providerId } },
+    }),
 
   getAiSettings: (): Promise<PlatformAISettings_Output> =>
     apiClient.GET("/api/admin/ai/settings"),

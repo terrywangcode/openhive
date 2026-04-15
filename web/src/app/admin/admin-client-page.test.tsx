@@ -62,7 +62,10 @@ const baseProviderCatalog: AIProviderEntry[] = [
     base_url_override: "https://dashscope.aliyuncs.com/compatible-mode/v1",
     secret_binding_mode: "env",
     secret_binding_status: "bound",
+    secret_masked_value: null,
     secret_last_checked_at: "2026-04-10T09:00:00Z",
+    secret_last_rotated_at: null,
+    secret_last_rotated_by: null,
     updated_at: "2026-04-10T09:00:00Z",
     updated_by: "admin",
     models: [

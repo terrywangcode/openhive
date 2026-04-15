@@ -42,7 +42,10 @@ export interface AIProviderEntry {
   base_url_override?: string | null;
   secret_binding_mode: string;
   secret_binding_status: string;
+  secret_masked_value?: string | null;
   secret_last_checked_at?: string | null;
+  secret_last_rotated_at?: string | null;
+  secret_last_rotated_by?: string | null;
   updated_at?: string | null;
   updated_by?: string | null;
   models?: AIProviderModelEntry[];
@@ -63,6 +66,10 @@ export interface AIProviderModelUpdate {
   model_id: string;
   enabled?: boolean;
   display_name?: string | null;
+}
+
+export interface AIProviderSecretWriteRequest {
+  secret: string;
 }
 
 export interface AIProviderUpdate {
@@ -1153,6 +1160,7 @@ export interface components {
     AIProviderEntry: AIProviderEntry;
     AIProviderModelEntry: AIProviderModelEntry;
     AIProviderModelUpdate: AIProviderModelUpdate;
+    AIProviderSecretWriteRequest: AIProviderSecretWriteRequest;
     AIProviderUpdate: AIProviderUpdate;
     AIRoleProfileMap: AIRoleProfileMap;
     AISettingsSourceEntry: AISettingsSourceEntry;
@@ -1297,6 +1305,10 @@ export interface paths {
   "/api/admin/ai/providers": {
     get: { responses: { 200: { content: { "application/json": AIProviderCatalogResponse } } } };
     put: { requestBody: { content: { "application/json": AIProviderCatalogUpdateRequest } }; responses: { 200: { content: { "application/json": AIProviderCatalogResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/admin/ai/providers/{provider_id}/secret": {
+    delete: { parameters: { path: { provider_id: string } }; responses: { 200: { content: { "application/json": AIProviderEntry } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    put: { parameters: { path: { provider_id: string } }; requestBody: { content: { "application/json": AIProviderSecretWriteRequest } }; responses: { 200: { content: { "application/json": AIProviderEntry } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/admin/ai/settings": {
     get: { responses: { 200: { content: { "application/json": PlatformAISettings_Output } } } };

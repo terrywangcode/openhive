@@ -21,6 +21,8 @@ from packages.shared.api_types import (
     AIModelCatalogEntry,
     AIProviderCatalogResponse,
     AIProviderCatalogUpdateRequest,
+    AIProviderEntry,
+    AIProviderSecretWriteRequest,
     AuthorizedUser,
     ChangeRecord,
     CreateInviteCodeRequest,
@@ -38,12 +40,13 @@ from sqlalchemy import select
 from hive.agent.ai_settings import get_platform_ai_settings, upsert_platform_ai_settings
 from hive.agent.config import QUEEN_AGENT_ID, QUEEN_PROJECT_ID
 from hive.agent.provider_catalog import (
+    build_default_provider_catalog,
     get_platform_provider_catalog,
     provider_catalog_to_model_catalog,
     provider_catalog_to_response,
     upsert_platform_provider_catalog,
 )
-from hive.db.models import AgentChange, AgentRun, InviteCode, PlatformAuthorizedUser
+from hive.db.models import AgentChange, AgentRun, InviteCode, LLMProviderCatalog, PlatformAuthorizedUser
 from hive.db.queries import (
     ExternalIdentityConflictError,
     bind_authorized_user_external_identity,
@@ -55,7 +58,9 @@ from hive.db.queries import (
 )
 from hive.errors import ConfigError
 from hive.gateway.api.projects import _extract_change_links
+from hive.gateway.crypto import encrypt_secret
 from hive.gateway.password import hash_password
+from hive.gateway.provider_secrets import apply_live_provider_binding_state, provider_requires_secret
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -99,6 +104,16 @@ def get_dashboard_base_url() -> str:
     raise NotImplementedError("Must be overridden by app.py")
 
 
+def get_encryption_key() -> str:
+    """Get the secret key used for encrypting stored provider credentials."""
+    raise NotImplementedError("Must be overridden by app.py")
+
+
+def get_credential_proxy():
+    """Get the gateway credential proxy for env-backed provider checks."""
+    raise NotImplementedError("Must be overridden by app.py")
+
+
 def require_admin(current_user: dict = Depends(get_current_user)):
     """Require admin role."""
     if current_user["role"] != "admin":
@@ -120,10 +135,18 @@ async def list_ai_models(
 async def list_ai_providers(
     _admin: dict = Depends(require_admin),
     session: AsyncSession = Depends(get_db_session),
+    credential_proxy=Depends(get_credential_proxy),
+    encryption_key: str = Depends(get_encryption_key),
 ):
     """Return the admin-managed provider catalog."""
     catalog = await get_platform_provider_catalog(session)
-    return provider_catalog_to_response(catalog)
+    return provider_catalog_to_response(
+        apply_live_provider_binding_state(
+            catalog,
+            credential_proxy=credential_proxy,
+            encryption_key=encryption_key,
+        )
+    )
 
 
 @router.put("/ai/providers", response_model=AIProviderCatalogResponse)
@@ -131,6 +154,8 @@ async def update_ai_providers(
     request: AIProviderCatalogUpdateRequest,
     admin: dict = Depends(require_admin),
     session: AsyncSession = Depends(get_db_session),
+    credential_proxy=Depends(get_credential_proxy),
+    encryption_key: str = Depends(get_encryption_key),
 ):
     """Persist the admin-managed provider catalog snapshot."""
     try:
@@ -142,7 +167,13 @@ async def update_ai_providers(
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    response = provider_catalog_to_response(catalog)
+    response = provider_catalog_to_response(
+        apply_live_provider_binding_state(
+            catalog,
+            credential_proxy=credential_proxy,
+            encryption_key=encryption_key,
+        )
+    )
     session.add(
         AgentChange(
             project_id=None,
@@ -157,6 +188,113 @@ async def update_ai_providers(
     )
     await session.commit()
     return response
+
+
+@router.put("/ai/providers/{provider_id}/secret", response_model=AIProviderEntry)
+async def set_ai_provider_secret(
+    provider_id: str,
+    request: AIProviderSecretWriteRequest,
+    admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+    credential_proxy=Depends(get_credential_proxy),
+    encryption_key: str = Depends(get_encryption_key),
+):
+    """Encrypt and store one gateway-managed provider secret without echoing it back."""
+    provider_row = await _get_or_create_provider_row(session, provider_id)
+    provider_row.api_key_secret_enc = encrypt_secret(request.secret, encryption_key)
+    provider_row.secret_last_rotated_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+    provider_row.secret_last_rotated_by = admin["user_id"]
+    provider_row.secret_binding_mode = "gateway_managed"
+    provider_row.secret_binding_status = "configured"
+    provider_row.secret_binding_error = None
+    provider_row.secret_last_checked_at = provider_row.secret_last_rotated_at
+    provider_row.updated_by = admin["user_id"]
+    await session.flush()
+
+    response_entry = await _build_provider_response_entry(
+        session,
+        provider_id,
+        credential_proxy=credential_proxy,
+        encryption_key=encryption_key,
+    )
+    session.add(
+        AgentChange(
+            project_id=None,
+            agent_id=f"gateway:admin-ai-provider-secret:{provider_id}",
+            change_type="config_update",
+            description=f"Rotated provider secret for {provider_id}",
+            diff_content=_serialize_provider_secret_diff(
+                provider_id=provider_id,
+                action="rotated",
+                updated_by=admin["user_id"],
+            ),
+            triggered_by="system",
+            approved_by=admin["user_id"],
+            status="applied",
+        )
+    )
+    await session.commit()
+    logger.info(
+        "admin.ai_provider_secret_rotated",
+        provider_id=provider_id,
+        updated_by=admin["user_id"],
+    )
+    return response_entry
+
+
+@router.delete("/ai/providers/{provider_id}/secret", response_model=AIProviderEntry)
+async def clear_ai_provider_secret(
+    provider_id: str,
+    admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+    credential_proxy=Depends(get_credential_proxy),
+    encryption_key: str = Depends(get_encryption_key),
+):
+    """Delete the stored provider secret and fall back to env/runtime status."""
+    provider_row = await _get_or_create_provider_row(session, provider_id)
+    provider_row.api_key_secret_enc = None
+    provider_row.secret_last_rotated_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+    provider_row.secret_last_rotated_by = admin["user_id"]
+    provider_row.secret_binding_mode = "env" if provider_requires_secret(provider_id) else "runtime"
+    provider_row.secret_binding_status = "unknown"
+    provider_row.secret_binding_error = None
+    provider_row.secret_last_checked_at = provider_row.secret_last_rotated_at
+    provider_row.updated_by = admin["user_id"]
+    await session.flush()
+
+    response_entry = await _build_provider_response_entry(
+        session,
+        provider_id,
+        credential_proxy=credential_proxy,
+        encryption_key=encryption_key,
+    )
+    provider_row.secret_binding_mode = response_entry.secret_binding_mode
+    provider_row.secret_binding_status = response_entry.secret_binding_status
+    provider_row.secret_binding_error = None
+    provider_row.secret_last_checked_at = response_entry.secret_last_checked_at
+    session.add(
+        AgentChange(
+            project_id=None,
+            agent_id=f"gateway:admin-ai-provider-secret:{provider_id}",
+            change_type="config_update",
+            description=f"Cleared provider secret for {provider_id}",
+            diff_content=_serialize_provider_secret_diff(
+                provider_id=provider_id,
+                action="cleared",
+                updated_by=admin["user_id"],
+            ),
+            triggered_by="system",
+            approved_by=admin["user_id"],
+            status="applied",
+        )
+    )
+    await session.commit()
+    logger.info(
+        "admin.ai_provider_secret_cleared",
+        provider_id=provider_id,
+        updated_by=admin["user_id"],
+    )
+    return response_entry
 
 
 @router.get("/ai/settings", response_model=PlatformAISettings)
@@ -301,6 +439,64 @@ def _serialize_provider_catalog_diff(
             f"base_url_override={provider.base_url_override or '-'}|models={enabled_models}"
         )
     return "\n".join(lines)
+
+
+def _serialize_provider_secret_diff(
+    *,
+    provider_id: str,
+    action: str,
+    updated_by: str,
+) -> str:
+    return "\n".join(
+        [
+            "scope=platform_ai_provider_secret",
+            f"provider_id={provider_id}",
+            f"action={action}",
+            "secret=********",
+            f"updated_by={updated_by}",
+        ]
+    )
+
+
+async def _get_or_create_provider_row(session: AsyncSession, provider_id: str) -> LLMProviderCatalog:
+    default_catalog = {entry.provider_id: entry for entry in build_default_provider_catalog()}
+    default_entry = default_catalog.get(provider_id)
+    if default_entry is None:
+        raise HTTPException(status_code=404, detail=f"Unknown provider: {provider_id}")
+
+    provider_row = await session.get(LLMProviderCatalog, provider_id)
+    if provider_row is None:
+        provider_row = LLMProviderCatalog(
+            provider_id=provider_id,
+            adapter_type=default_entry.adapter_type,
+            enabled=default_entry.enabled,
+            display_name=default_entry.display_name,
+            base_url_override=default_entry.base_url_override,
+            secret_binding_mode=default_entry.secret_binding_mode,
+            secret_binding_status=default_entry.secret_binding_status,
+        )
+        session.add(provider_row)
+    return provider_row
+
+
+async def _build_provider_response_entry(
+    session: AsyncSession,
+    provider_id: str,
+    *,
+    credential_proxy,
+    encryption_key: str,
+) -> AIProviderEntry:
+    catalog = await get_platform_provider_catalog(session)
+    hydrated = apply_live_provider_binding_state(
+        catalog,
+        credential_proxy=credential_proxy,
+        encryption_key=encryption_key,
+    )
+    response = provider_catalog_to_response(hydrated)
+    for provider in response.providers:
+        if provider.provider_id == provider_id:
+            return provider
+    raise HTTPException(status_code=404, detail=f"Unknown provider: {provider_id}")
 
 
 def _count_consecutive_healthy_runs(runs: list) -> int:

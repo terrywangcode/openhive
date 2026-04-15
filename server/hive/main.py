@@ -246,6 +246,7 @@ def _build_agent_pool(
             rate_limit_backend=rate_limit_backend,
             workspace=workspace,
             deployment_plugin=deployment_plugin,
+            encryption_key=str(getattr(settings, "dashboard_session_secret", "") or ""),
         )
         logger.info("main.pool_selected", backend=pool_backend, controller_id=controller_id)
         return pool, pool_backend, None, controller_id
@@ -822,6 +823,7 @@ def _mount_routes(app: FastAPI, **deps) -> None:
         token_service=token_service,
         credential_proxy=app.state.credential_proxy,
         session_factory=deps["session_factory"],
+        encryption_key=settings.dashboard_session_secret,
     )
 
     # Wire dependencies via FastAPI's dependency_overrides (correct approach)
@@ -835,6 +837,8 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.dependency_overrides[admin.get_db_session] = get_db_session_dep
     app.dependency_overrides[admin.get_pool] = lambda: deps["pool"]
     app.dependency_overrides[admin.get_dashboard_base_url] = lambda: settings.dashboard_base_url
+    app.dependency_overrides[admin.get_encryption_key] = lambda: settings.dashboard_session_secret
+    app.dependency_overrides[admin.get_credential_proxy] = lambda: app.state.credential_proxy
     app.dependency_overrides[capabilities.get_current_user] = get_current_user_dep
     app.dependency_overrides[capabilities.get_db_session] = get_db_session_dep
     app.dependency_overrides[capabilities.get_extension_marketplace_service] = lambda: deps[

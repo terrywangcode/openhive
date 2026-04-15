@@ -378,6 +378,106 @@ export async function mockApi(
       return;
     }
 
+    if (path === "/api/admin/ai/models") {
+      await fulfillJson(mockPayload.mockAiModels);
+      return;
+    }
+
+    if (path === "/api/admin/ai/providers") {
+      if (method === "GET") {
+        await fulfillJson({ providers: mockPayload.mockAiProviders });
+        return;
+      }
+
+      const body = request.postDataJSON() as { providers?: Array<{
+        provider_id: string;
+        enabled?: boolean;
+        display_name: string;
+        base_url_override?: string | null;
+        models?: Array<{ model_id: string; enabled?: boolean; display_name?: string | null }>;
+      }> } | null;
+      if (body?.providers) {
+        const now = new Date().toISOString();
+        mockPayload.mockAiProviders = body.providers
+          .map((providerUpdate) => {
+            const currentProvider = mockPayload.mockAiProviders.find((provider) => provider.provider_id === providerUpdate.provider_id);
+            return {
+              provider_id: providerUpdate.provider_id,
+              adapter_type: currentProvider?.adapter_type ?? providerUpdate.provider_id,
+              enabled: providerUpdate.enabled ?? true,
+              display_name: providerUpdate.display_name,
+              base_url_override: providerUpdate.base_url_override ?? null,
+              secret_binding_mode: currentProvider?.secret_binding_mode ?? "env",
+              secret_binding_status: currentProvider?.secret_binding_status ?? "unknown",
+              secret_masked_value: currentProvider?.secret_masked_value ?? null,
+              secret_last_checked_at: currentProvider?.secret_last_checked_at ?? null,
+              secret_last_rotated_at: currentProvider?.secret_last_rotated_at ?? null,
+              secret_last_rotated_by: currentProvider?.secret_last_rotated_by ?? null,
+              updated_at: now,
+              updated_by: "admin",
+              models: (providerUpdate.models ?? []).map((modelUpdate) => {
+                const currentModel = currentProvider?.models?.find((model) => model.model_id === modelUpdate.model_id);
+                return {
+                  model_id: modelUpdate.model_id,
+                  enabled: modelUpdate.enabled ?? true,
+                  display_name: modelUpdate.display_name ?? currentModel?.display_name ?? null,
+                  context_window: currentModel?.context_window ?? null,
+                  max_output: currentModel?.max_output ?? null,
+                  base_url: currentModel?.base_url ?? null,
+                  updated_at: now,
+                  updated_by: "admin",
+                };
+              }),
+            };
+          })
+          .sort((left, right) => left.provider_id.localeCompare(right.provider_id));
+      }
+      await fulfillJson({ providers: mockPayload.mockAiProviders });
+      return;
+    }
+
+    const providerSecretMatch = path.match(/^\/api\/admin\/ai\/providers\/([^/]+)\/secret$/);
+    if (providerSecretMatch) {
+      const providerId = decodeURIComponent(providerSecretMatch[1] ?? "");
+      const providerIndex = mockPayload.mockAiProviders.findIndex((provider) => provider.provider_id === providerId);
+      if (providerIndex === -1) {
+        await fulfillJson({ detail: `Unknown provider: ${providerId}` }, 404);
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const currentProvider = mockPayload.mockAiProviders[providerIndex];
+      if (method === "PUT") {
+        mockPayload.mockAiProviders[providerIndex] = {
+          ...currentProvider,
+          secret_binding_mode: "gateway_managed",
+          secret_binding_status: "configured",
+          secret_masked_value: "********",
+          secret_last_checked_at: now,
+          secret_last_rotated_at: now,
+          secret_last_rotated_by: "admin",
+        };
+      } else if (method === "DELETE") {
+        mockPayload.mockAiProviders[providerIndex] = {
+          ...currentProvider,
+          secret_binding_mode: currentProvider.provider_id === "ollama" ? "runtime" : "env",
+          secret_binding_status: currentProvider.provider_id === "ollama" ? "configured" : "bound",
+          secret_masked_value: null,
+          secret_last_checked_at: now,
+          secret_last_rotated_at: now,
+          secret_last_rotated_by: "admin",
+        };
+      }
+
+      await fulfillJson(mockPayload.mockAiProviders[providerIndex]);
+      return;
+    }
+
+    if (path === "/api/admin/ai/settings") {
+      await fulfillJson(mockPayload.mockPlatformAiSettings);
+      return;
+    }
+
     if (path === "/api/admin/platform/queen/status") {
       await fulfillJson(mockPayload.mockQueenStatus);
       return;

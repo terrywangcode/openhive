@@ -112,6 +112,7 @@ def _resolve_base_url(provider_name: str, registry_base_url: str | None) -> str 
 def create_provider(
     model_or_config: str | LLMConfig,
     api_key: str | None = None,
+    base_url_override: str | None = None,
 ) -> LLMProvider:
     """Factory: instantiate the correct Provider for a given model or LLMConfig.
 
@@ -153,7 +154,7 @@ def create_provider(
             f"Available: {list(PROVIDER_REGISTRY)}"
         )
 
-    base_url = _resolve_base_url(provider_name, info.get("base_url"))
+    base_url = base_url_override or _resolve_base_url(provider_name, info.get("base_url"))
 
     return provider_cls(
         model=model,

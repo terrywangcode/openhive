@@ -17,18 +17,10 @@ import structlog
 from hive.agent.providers import MODEL_REGISTRY, create_provider
 from hive.agent.providers.base import LLMResponse, TokenUsage
 from hive.db.queries import record_llm_usage
-from hive.errors import AuthorizationError, CredentialUnavailableError
+from hive.errors import AuthorizationError
+from hive.gateway.provider_secrets import resolve_provider_runtime_config
 
 logger = structlog.get_logger("hive.gateway.dev_task_relay")
-
-_PROVIDER_ENV_MAP: dict[str, str] = {
-    "claude": "ANTHROPIC",
-    "anthropic": "ANTHROPIC",
-    "gpt": "OPENAI",
-    "openai": "OPENAI",
-    "deepseek": "DEEPSEEK",
-    "qwen": "QWEN",
-}
 
 
 def _naive_utc_now() -> datetime:
@@ -156,10 +148,17 @@ class DevTaskTokenService:
 class DevTaskRelayService:
     """Validate task tokens and forward allowed LLM calls using gateway-held secrets."""
 
-    def __init__(self, token_service: DevTaskTokenService, credential_proxy, session_factory=None) -> None:
+    def __init__(
+        self,
+        token_service: DevTaskTokenService,
+        credential_proxy,
+        session_factory=None,
+        encryption_key: str | None = None,
+    ) -> None:
         self._token_service = token_service
         self._credential_proxy = credential_proxy
         self._session_factory = session_factory
+        self._encryption_key = encryption_key
 
     async def relay_chat(
         self,
@@ -171,7 +170,12 @@ class DevTaskRelayService:
         temperature: float = 0.3,
         tools: list[dict[str, Any]] | None = None,
     ) -> tuple[DevTaskTokenClaims, LLMResponse]:
-        provider = create_provider(model, api_key=self._resolve_api_key(model))
+        runtime_config = await self._resolve_runtime_config(model)
+        provider = create_provider(
+            model,
+            api_key=runtime_config.api_key,
+            base_url_override=runtime_config.base_url_override,
+        )
         estimated_input_tokens = provider.count_tokens(messages)
         claims = self._token_service.authorize_request(
             token=token,
@@ -201,17 +205,14 @@ class DevTaskRelayService:
         )
         return claims, response
 
-    def _resolve_api_key(self, model: str) -> str | None:
-        provider_name = MODEL_REGISTRY.get(model, {}).get("provider")
-        env_key = {
-            "anthropic": "ANTHROPIC_API_KEY",
-            "openai": "OPENAI_API_KEY",
-            "deepseek": "DEEPSEEK_API_KEY",
-            "qwen": "QWEN_API_KEY",
-        }.get(provider_name)
-        if not env_key:
-            return None
-        return self._credential_proxy.resolve_sync(env_key)
+    async def _resolve_runtime_config(self, model: str):
+        provider_name = str(MODEL_REGISTRY.get(model, {}).get("provider", model.split("/")[0]))
+        return await resolve_provider_runtime_config(
+            session_factory=self._session_factory,
+            credential_proxy=self._credential_proxy,
+            provider_id=provider_name,
+            encryption_key=self._encryption_key,
+        )
 
     async def _audit_usage(self, *, claims: DevTaskTokenClaims, model: str, usage: TokenUsage) -> None:
         if self._session_factory is None:
@@ -235,11 +236,13 @@ class DevTaskRelayService:
 class GatewayAgentRelayService:
     """Resolve provider credentials in the gateway and proxy one agent chat request."""
 
-    def __init__(self, credential_proxy) -> None:
+    def __init__(self, credential_proxy, *, session_factory=None, encryption_key: str | None = None) -> None:
         self._credential_proxy = credential_proxy
+        self._session_factory = session_factory
+        self._encryption_key = encryption_key
 
-    def ensure_model_available(self, model: str) -> None:
-        self._resolve_api_key(model)
+    async def ensure_model_available(self, model: str) -> None:
+        await self._resolve_runtime_config(model)
 
     async def relay_chat(
         self,
@@ -252,7 +255,12 @@ class GatewayAgentRelayService:
         temperature: float = 0.3,
         tools: list[dict[str, Any]] | None = None,
     ) -> LLMResponse:
-        provider = create_provider(model, api_key=self._resolve_api_key(model))
+        runtime_config = await self._resolve_runtime_config(model)
+        provider = create_provider(
+            model,
+            api_key=runtime_config.api_key,
+            base_url_override=runtime_config.base_url_override,
+        )
         return await provider.chat(
             messages,
             tools=tools,
@@ -260,15 +268,14 @@ class GatewayAgentRelayService:
             max_tokens=max_tokens,
         )
 
-    def _resolve_api_key(self, model: str) -> str | None:
-        provider_name = MODEL_REGISTRY.get(model, {}).get("provider", model.split("/")[0])
-        env_key = f"{_PROVIDER_ENV_MAP.get(provider_name, 'ANTHROPIC')}_API_KEY"
-        try:
-            return self._credential_proxy.resolve_sync(env_key)
-        except Exception as exc:
-            raise CredentialUnavailableError(
-                f"Cannot resolve relay model credential {env_key!r} for {model!r}: {exc}"
-            ) from exc
+    async def _resolve_runtime_config(self, model: str):
+        provider_name = str(MODEL_REGISTRY.get(model, {}).get("provider", model.split("/")[0]))
+        return await resolve_provider_runtime_config(
+            session_factory=self._session_factory,
+            credential_proxy=self._credential_proxy,
+            provider_id=provider_name,
+            encryption_key=self._encryption_key,
+        )
 
 
 @dataclass(frozen=True)
@@ -279,8 +286,8 @@ class AgentRelayClient:
     agent_id: str
     project_id: str
 
-    def ensure_model_available(self, model: str) -> None:
-        self.service.ensure_model_available(model)
+    async def ensure_model_available(self, model: str) -> None:
+        await self.service.ensure_model_available(model)
 
     async def chat(
         self,

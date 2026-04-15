@@ -222,10 +222,13 @@ def test_llm_provider_catalog_model_has_required_fields():
         "enabled",
         "display_name",
         "base_url_override",
+        "api_key_secret_enc",
         "secret_binding_mode",
         "secret_binding_status",
         "secret_binding_error",
         "secret_last_checked_at",
+        "secret_last_rotated_at",
+        "secret_last_rotated_by",
         "updated_by",
         "updated_at",
     ]:

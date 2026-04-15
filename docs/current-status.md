@@ -13,6 +13,7 @@ Related docs:
 - `docs/IMPLEMENTATION-BACKLOG.md`
 - `docs/release-acceptance-test-plan.md`
 - `docs/credential-isolation-validation-plan.md`
+- `docs/provider-secret-management.md`
 - `docs/issue-drafts/credential-isolation-and-relay-hardening.md`
 - `docs/issue-drafts/skill-governance-and-validation-gaps.md`
 

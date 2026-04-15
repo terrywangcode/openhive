@@ -667,6 +667,9 @@ function ProviderCatalogSection() {
   const [isExpanded, setIsExpanded] = useState(false);
   const [draftProviders, setDraftProviders] = useState<AIProviderEntry[] | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({});
+  const [secretNotices, setSecretNotices] = useState<Record<string, { tone: "success" | "danger"; message: string }>>({});
+  const [activeSecretProviderId, setActiveSecretProviderId] = useState<string | null>(null);
 
   const providersQuery = useQuery({
     queryKey: ["admin", "ai-providers"],
@@ -716,6 +719,86 @@ function ProviderCatalogSection() {
     });
     setSaveNotice(null);
   };
+
+  const syncSecretResponse = (updatedProvider: AIProviderEntry) => {
+    queryClient.setQueryData(
+      ["admin", "ai-providers"],
+      (current: { providers?: AIProviderEntry[] } | undefined) => ({
+        providers: mergeProviderSecretState(current?.providers ?? sourceProviders, updatedProvider),
+      }),
+    );
+    setDraftProviders((current) => current ? mergeProviderSecretState(current, updatedProvider) : current);
+  };
+
+  const setSecretMutation = useMutation({
+    mutationFn: ({ providerId, secret }: { providerId: string; secret: string }) => adminApi.setAiProviderSecret(providerId, { secret }),
+    onMutate: ({ providerId }) => {
+      setActiveSecretProviderId(providerId);
+      setSecretNotices((current) => {
+        const next = { ...current };
+        delete next[providerId];
+        return next;
+      });
+    },
+    onSuccess: (provider) => {
+      syncSecretResponse(provider);
+      setSecretDrafts((current) => ({ ...current, [provider.provider_id]: "" }));
+      setSecretNotices((current) => ({
+        ...current,
+        [provider.provider_id]: {
+          tone: "success",
+          message: "Gateway-managed secret stored with masked reads only.",
+        },
+      }));
+    },
+    onError: (error, variables) => {
+      setSecretNotices((current) => ({
+        ...current,
+        [variables.providerId]: {
+          tone: "danger",
+          message: error instanceof ApiError ? error.message : "Failed to store the provider secret.",
+        },
+      }));
+    },
+    onSettled: () => {
+      setActiveSecretProviderId(null);
+    },
+  });
+
+  const clearSecretMutation = useMutation({
+    mutationFn: (providerId: string) => adminApi.clearAiProviderSecret(providerId),
+    onMutate: (providerId) => {
+      setActiveSecretProviderId(providerId);
+      setSecretNotices((current) => {
+        const next = { ...current };
+        delete next[providerId];
+        return next;
+      });
+    },
+    onSuccess: (provider) => {
+      syncSecretResponse(provider);
+      setSecretDrafts((current) => ({ ...current, [provider.provider_id]: "" }));
+      setSecretNotices((current) => ({
+        ...current,
+        [provider.provider_id]: {
+          tone: "success",
+          message: "Gateway-managed secret cleared. The provider now falls back to env or runtime binding.",
+        },
+      }));
+    },
+    onError: (error, providerId) => {
+      setSecretNotices((current) => ({
+        ...current,
+        [providerId]: {
+          tone: "danger",
+          message: error instanceof ApiError ? error.message : "Failed to clear the provider secret.",
+        },
+      }));
+    },
+    onSettled: () => {
+      setActiveSecretProviderId(null);
+    },
+  });
 
   const handleSave = () => {
     setSaveNotice(null);
@@ -814,6 +897,11 @@ function ProviderCatalogSection() {
                   {providers.map((provider) => {
                     const providerWarning = warningEntries.find((entry) => entry.providerId === provider.provider_id) ?? null;
                     const enabledModels = (provider.models ?? []).filter((model) => model.enabled ?? true).length;
+                    const providerSecretNotice = secretNotices[provider.provider_id] ?? null;
+                    const secretDraft = secretDrafts[provider.provider_id] ?? "";
+                    const providerSupportsManagedSecret = canManageProviderSecret(provider);
+                    const isSecretMutationPending = activeSecretProviderId === provider.provider_id
+                      && (setSecretMutation.isPending || clearSecretMutation.isPending);
 
                     return (
                       <Surface
@@ -849,6 +937,9 @@ function ProviderCatalogSection() {
 
                         {providerWarning ? (
                           <Notice tone="warning">{formatProviderWarning(providerWarning)}</Notice>
+                        ) : null}
+                        {providerSecretNotice ? (
+                          <Notice tone={providerSecretNotice.tone}>{providerSecretNotice.message}</Notice>
                         ) : null}
 
                         <div className="grid gap-4 md:grid-cols-2">
@@ -895,10 +986,55 @@ function ProviderCatalogSection() {
                             <div className="mt-3 flex flex-wrap items-center gap-2">
                               <Chip tone="neutral">Mode: {provider.secret_binding_mode.replace(/_/g, " ")}</Chip>
                               <Chip tone="neutral">Checked: {formatTimestamp(provider.secret_last_checked_at)}</Chip>
+                              <Chip tone="neutral">Rotated: {formatTimestamp(provider.secret_last_rotated_at)}</Chip>
+                              <Chip tone="neutral">By: {provider.secret_last_rotated_by ?? "--"}</Chip>
+                              {provider.secret_masked_value ? <Chip tone="neutral">Stored key: {provider.secret_masked_value}</Chip> : null}
                             </div>
                             <p className="mt-2 text-sm text-[var(--text-secondary)]">
                               Status-first UI keeps secret posture visible here. Secret values stay write-only and never render in the dashboard.
                             </p>
+                            {providerSupportsManagedSecret ? (
+                              <div className="mt-4 space-y-3">
+                                <TextField
+                                  label={`${provider.display_name} gateway-managed API key`}
+                                  controlSize="sm"
+                                  type="password"
+                                  value={secretDraft}
+                                  onChange={(event) => setSecretDrafts((current) => ({
+                                    ...current,
+                                    [provider.provider_id]: event.target.value,
+                                  }))}
+                                  placeholder="Paste a new API key to encrypt at rest"
+                                  helperText="Saving stores the key inside the gateway with masked reads only. Clearing removes the stored key and falls back to env binding."
+                                  mono
+                                />
+                                <div className="flex flex-wrap gap-2">
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => setSecretMutation.mutate({
+                                      providerId: provider.provider_id,
+                                      secret: secretDraft,
+                                    })}
+                                    disabled={!secretDraft.trim() || isSecretMutationPending}
+                                  >
+                                    {isSecretMutationPending && setSecretMutation.isPending ? "Saving..." : "Save secret"}
+                                  </Button>
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => clearSecretMutation.mutate(provider.provider_id)}
+                                    disabled={!provider.secret_masked_value || isSecretMutationPending}
+                                  >
+                                    {isSecretMutationPending && clearSecretMutation.isPending ? "Clearing..." : "Clear managed secret"}
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="mt-4 text-sm text-[var(--text-secondary)]">
+                                This provider runs without a gateway-managed API key. Keep the binding in runtime mode and manage endpoint reachability separately.
+                              </p>
+                            )}
                           </div>
                         </div>
 
@@ -2053,6 +2189,25 @@ function providerCatalogEquals(left: AIProviderEntry[], right: AIProviderEntry[]
   return JSON.stringify(buildProviderCatalogUpdateRequest(left)) === JSON.stringify(buildProviderCatalogUpdateRequest(right));
 }
 
+function mergeProviderSecretState(
+  providers: AIProviderEntry[],
+  updatedProvider: AIProviderEntry,
+): AIProviderEntry[] {
+  return providers.map((provider) => (
+    provider.provider_id === updatedProvider.provider_id
+      ? {
+        ...provider,
+        secret_binding_mode: updatedProvider.secret_binding_mode,
+        secret_binding_status: updatedProvider.secret_binding_status,
+        secret_masked_value: updatedProvider.secret_masked_value ?? null,
+        secret_last_checked_at: updatedProvider.secret_last_checked_at ?? null,
+        secret_last_rotated_at: updatedProvider.secret_last_rotated_at ?? null,
+        secret_last_rotated_by: updatedProvider.secret_last_rotated_by ?? null,
+      }
+      : provider
+  ));
+}
+
 function formatProviderWarning(warning: ProviderUsageWarning): string {
   const messages: string[] = [];
   if (warning.disabledProviderProfiles.length > 0) {
@@ -2070,6 +2225,10 @@ function formatProviderWarning(warning: ProviderUsageWarning): string {
 
 function describeEndpointMode(provider: AIProviderEntry): string {
   return provider.base_url_override ? "Custom endpoint override" : "Uses model defaults";
+}
+
+function canManageProviderSecret(provider: AIProviderEntry): boolean {
+  return provider.provider_id !== "ollama";
 }
 
 function formatNumericValue(value: number | null | undefined): string {
