@@ -8,9 +8,10 @@ import json
 import shutil
 import socket
 import subprocess
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, cast
 from urllib.parse import quote_plus
 
 import httpx
@@ -49,12 +50,16 @@ class CommandRunner(Protocol):
 
     def __call__(self, argv: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
         """Execute a local command and return a text-mode CompletedProcess."""
+        ...
 
 
 def run_command(argv: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
     """Default text-mode subprocess runner for local preview lifecycle steps."""
 
-    return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)
+    return cast(
+        subprocess.CompletedProcess[str],
+        subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False),
+    )
 
 
 class InstallerService:
@@ -257,6 +262,8 @@ class InstallerService:
 
         raw_state, warnings = self._read_state_snapshot(repo_root)
         env_values = EnvDocument.from_path(repo_root / ".env").values
+        ports = self._object_map(raw_state.get("ports"))
+        features = self._object_map(raw_state.get("features"))
         dashboard_url = self._string_or_none(raw_state.get("dashboard_url")) or env_values.get("DASHBOARD_BASE_URL")
         api_url = self._string_or_none(raw_state.get("api_url")) or "http://localhost:8080"
         postgres_ready = self._postgres_reachable(env_values.get("DATABASE_URL", ""))
@@ -278,9 +285,9 @@ class InstallerService:
             dashboard_url=dashboard_url,
             api_url=api_url,
             ports={
-                "dashboard": self._optional_int(raw_state.get("ports", {}).get("dashboard")),
-                "api": self._optional_int(raw_state.get("ports", {}).get("api")),
-                "postgres": self._optional_int(raw_state.get("ports", {}).get("postgres")),
+                "dashboard": self._optional_int(ports.get("dashboard")),
+                "api": self._optional_int(ports.get("api")),
+                "postgres": self._optional_int(ports.get("postgres")),
             },
             readiness=StatusReadiness(
                 postgres=postgres_ready,
@@ -288,8 +295,8 @@ class InstallerService:
                 dashboard=dashboard_ready,
             ),
             config=StatusConfigSummary(
-                llm_configured=bool(raw_state.get("features", {}).get("llm_configured", False)),
-                feishu_configured=bool(raw_state.get("features", {}).get("feishu_configured", False)),
+                llm_configured=bool(features.get("llm_configured", False)),
+                feishu_configured=bool(features.get("feishu_configured", False)),
                 language=str(raw_state.get("ui_language", "en")),
             ),
             warnings=warnings,
@@ -302,6 +309,8 @@ class InstallerService:
         raw_state, warnings = self._read_state_snapshot(repo_root)
         env_path = repo_root / ".env"
         env_values = EnvDocument.from_path(env_path).values
+        ports = self._object_map(raw_state.get("ports"))
+        features = self._object_map(raw_state.get("features"))
         checks: list[DoctorCheck] = [
             DoctorCheck(
                 check_id="install_state.exists",
@@ -359,9 +368,9 @@ class InstallerService:
         dashboard_ready = self._http_reachable(dashboard_url) if dashboard_url else False
         checks.extend(
             [
-                self._port_check("ports.api", self._optional_int(raw_state.get("ports", {}).get("api"))),
-                self._port_check("ports.dashboard", self._optional_int(raw_state.get("ports", {}).get("dashboard"))),
-                self._port_check("ports.postgres", self._optional_int(raw_state.get("ports", {}).get("postgres"))),
+                self._port_check("ports.api", self._optional_int(ports.get("api"))),
+                self._port_check("ports.dashboard", self._optional_int(ports.get("dashboard"))),
+                self._port_check("ports.postgres", self._optional_int(ports.get("postgres"))),
                 DoctorCheck(
                     check_id="api.reachable",
                     status=DiagnosticLevel.OK if api_ready else DiagnosticLevel.WARN,
@@ -381,8 +390,8 @@ class InstallerService:
             ]
         )
 
-        llm_configured = bool(raw_state.get("features", {}).get("llm_configured", False))
-        feishu_configured = bool(raw_state.get("features", {}).get("feishu_configured", False))
+        llm_configured = bool(features.get("llm_configured", False))
+        feishu_configured = bool(features.get("feishu_configured", False))
         checks.extend(
             [
                 DoctorCheck(
@@ -602,11 +611,14 @@ class InstallerService:
             return {}, ["Install-state file is missing."]
         raw_payload = json.loads(state_path.read_text(encoding="utf-8"))
         warnings: list[str] = []
+        if not isinstance(raw_payload, Mapping):
+            warnings.append("Install-state metadata is not a JSON object.")
+            return {}, warnings
         try:
             InstallState.model_validate(raw_payload)
         except Exception as exc:
             warnings.append(f"Install-state metadata is partial or stale: {exc}")
-        return raw_payload, warnings
+        return {str(key): value for key, value in raw_payload.items()}, warnings
 
     def _require_supported_lifecycle_mode(self, state: InstallState, *, command_name: str) -> None:
         if state.install_mode != InstallMode.PREVIEW_LOCAL:
@@ -878,10 +890,23 @@ class InstallerService:
     def _optional_int(self, value: object) -> int | None:
         if value is None:
             return None
-        try:
-            return int(value)
-        except (TypeError, ValueError):
+        if isinstance(value, bool):
             return None
+        if isinstance(value, int):
+            return value
+        if isinstance(value, float):
+            return int(value)
+        if isinstance(value, str):
+            try:
+                return int(value)
+            except ValueError:
+                return None
+        return None
+
+    def _object_map(self, value: object) -> dict[str, object]:
+        if not isinstance(value, Mapping):
+            return {}
+        return {str(key): item for key, item in value.items()}
 
     def _string_or_none(self, value: object) -> str | None:
         if value is None:

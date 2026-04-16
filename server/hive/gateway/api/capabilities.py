@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 from fastapi import APIRouter, Depends, HTTPException
 from packages.shared.api_types import (
@@ -23,6 +23,31 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/api/capabilities", tags=["capabilities"], redirect_slashes=False)
+
+type _CapabilityBundleAssignmentType = Literal["project", "agent"]
+
+
+class _CapabilityBundleAssignmentRow(Protocol):
+    project_id: str
+    bundle_id: str
+    assignment_type: str
+    agent_id: str | None
+    assigned_at: datetime
+    assigned_by: str
+
+
+class _AgentRow(Protocol):
+    project_id: str
+
+
+def _as_capability_bundle_assignment_row(row: CapabilityBundleAssignment) -> _CapabilityBundleAssignmentRow:
+    return cast(_CapabilityBundleAssignmentRow, row)
+
+
+def _serialize_assignment_type(value: object) -> _CapabilityBundleAssignmentType:
+    if value in {"project", "agent"}:
+        return cast(_CapabilityBundleAssignmentType, value)
+    raise ValueError(f"Unsupported capability bundle assignment type: {value!r}")
 
 
 async def get_current_user() -> dict:
@@ -111,8 +136,9 @@ async def assign_capability_bundle(
         )
         session.add(assignment)
     else:
-        assignment.assigned_by = current_user["user_id"]
-        assignment.assigned_at = assigned_at
+        assignment_row = _as_capability_bundle_assignment_row(assignment)
+        assignment_row.assigned_by = current_user["user_id"]
+        assignment_row.assigned_at = assigned_at
 
     await session.commit()
     return _serialize_assignment(assignment)
@@ -138,7 +164,10 @@ async def _get_agent_for_project(
     session: AsyncSession,
 ) -> Agent:
     agent = await session.get(Agent, agent_id)
-    if agent is None or agent.project_id != project_id:
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    agent_row = cast(_AgentRow, agent)
+    if agent_row.project_id != project_id:
         raise HTTPException(status_code=404, detail="Agent not found")
     return agent
 
@@ -146,13 +175,14 @@ async def _get_agent_for_project(
 def _serialize_assignment(
     assignment: CapabilityBundleAssignment,
 ) -> ProjectCapabilityBundleAssignment:
-    bundle = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.resolve(assignment.bundle_id)
+    assignment_row = _as_capability_bundle_assignment_row(assignment)
+    bundle = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.resolve(assignment_row.bundle_id)
     return ProjectCapabilityBundleAssignment(
-        project_id=assignment.project_id,
-        bundle_id=assignment.bundle_id,
-        assignment_type=assignment.assignment_type,
-        agent_id=assignment.agent_id or None,
+        project_id=assignment_row.project_id,
+        bundle_id=assignment_row.bundle_id,
+        assignment_type=_serialize_assignment_type(assignment_row.assignment_type),
+        agent_id=assignment_row.agent_id or None,
         capability_ids=list(bundle.capability_ids),
-        assigned_at=assignment.assigned_at,
-        assigned_by=assignment.assigned_by,
+        assigned_at=assignment_row.assigned_at,
+        assigned_by=assignment_row.assigned_by,
     )

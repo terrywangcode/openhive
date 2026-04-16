@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from packages.shared.api_types import (
@@ -25,6 +25,7 @@ from packages.shared.api_types import (
 from sqlalchemy import select
 
 from hive.db.models import Agent, AgentChange, ExtensionAssignment, Project
+from hive.extensions.catalog import MarketplaceSourceType as CatalogMarketplaceSourceType
 from hive.extensions.hub import (
     CatalogEntryNotFoundError,
     ExtensionCatalogQuery,
@@ -44,6 +45,52 @@ if TYPE_CHECKING:
 
 router = APIRouter(prefix="/api/extensions", tags=["extensions"], redirect_slashes=False)
 _EXTENSIONS_AUDIT_AGENT_ID = "gateway:extensions"
+
+type _MarketplaceSourceType = Literal[
+    "built_in",
+    "community_registry",
+    "private_registry",
+    "local_upload",
+]
+type _ExtensionInstallState = Literal["installed", "failed", "pending", "removed"]
+type _ExtensionAssignmentType = Literal["project", "agent", "blueprint_default"]
+
+
+class _ExtensionAssignmentRow(Protocol):
+    project_id: str
+    extension_id: str
+    version: str
+    assignment_type: str
+    agent_id: str | None
+    enabled: bool
+    assigned_at: datetime
+    assigned_by: str
+
+
+class _AgentRow(Protocol):
+    project_id: str
+
+
+def _as_extension_assignment_row(row: ExtensionAssignment) -> _ExtensionAssignmentRow:
+    return cast(_ExtensionAssignmentRow, row)
+
+
+def _serialize_marketplace_source_type(value: object) -> _MarketplaceSourceType:
+    if value in {"built_in", "community_registry", "private_registry", "local_upload"}:
+        return cast(_MarketplaceSourceType, value)
+    raise ValueError(f"Unsupported marketplace source type: {value!r}")
+
+
+def _serialize_install_state(value: object) -> _ExtensionInstallState:
+    if value in {"installed", "failed", "pending", "removed"}:
+        return cast(_ExtensionInstallState, value)
+    raise ValueError(f"Unsupported extension install state: {value!r}")
+
+
+def _serialize_assignment_type(value: object) -> _ExtensionAssignmentType:
+    if value in {"project", "agent", "blueprint_default"}:
+        return cast(_ExtensionAssignmentType, value)
+    raise ValueError(f"Unsupported extension assignment type: {value!r}")
 
 
 async def get_current_user() -> dict:
@@ -76,10 +123,11 @@ async def list_extension_catalog(
     _current_user: dict = Depends(get_current_user),
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
 ) -> ListExtensionCatalogResponse:
+    source_type_filter = CatalogMarketplaceSourceType(source_type) if source_type is not None else None
     items = service.list_catalog_entries(
         ExtensionCatalogQuery(
             extension_type=extension_type,
-            source_type=source_type,
+            source_type=source_type_filter,
             trust_tier=trust_tier,
             installed=installed,
             enabled=enabled,
@@ -202,7 +250,7 @@ async def install_extension(
     return InstallExtensionResponse(
         extension_id=record.extension_id,
         version=record.version,
-        install_state=record.install_state,
+        install_state=_serialize_install_state(record.install_state.value),
     )
 
 
@@ -259,7 +307,7 @@ async def set_extension_enabled(
     return SetExtensionEnabledResponse(
         extension_id=record.extension_id,
         version=record.version,
-        install_state=record.install_state,
+        install_state=_serialize_install_state(record.install_state.value),
         enabled=record.enabled,
     )
 
@@ -299,7 +347,7 @@ async def remove_extension(
     return SetExtensionEnabledResponse(
         extension_id=record.extension_id,
         version=record.version,
-        install_state=record.install_state,
+        install_state=_serialize_install_state(record.install_state.value),
         enabled=record.enabled,
     )
 
@@ -399,10 +447,11 @@ async def assign_extension(
         )
         session.add(assignment)
     else:
-        assignment.version = request.version
-        assignment.enabled = True
-        assignment.assigned_by = current_user["user_id"]
-        assignment.assigned_at = assigned_at
+        assignment_row = _as_extension_assignment_row(assignment)
+        assignment_row.version = request.version
+        assignment_row.enabled = True
+        assignment_row.assigned_by = current_user["user_id"]
+        assignment_row.assigned_at = assigned_at
 
     await session.commit()
     return _serialize_assignment(assignment)
@@ -428,21 +477,25 @@ async def _get_agent_for_project(
     session: AsyncSession,
 ) -> Agent:
     agent = await session.get(Agent, agent_id)
-    if agent is None or agent.project_id != project_id:
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    agent_row = cast(_AgentRow, agent)
+    if agent_row.project_id != project_id:
         raise HTTPException(status_code=404, detail="Agent not found")
     return agent
 
 
 def _serialize_assignment(assignment: ExtensionAssignment) -> ProjectExtensionAssignment:
+    assignment_row = _as_extension_assignment_row(assignment)
     return ProjectExtensionAssignment(
-        project_id=assignment.project_id,
-        extension_id=assignment.extension_id,
-        version=assignment.version,
-        assignment_type=assignment.assignment_type,
-        agent_id=assignment.agent_id or None,
-        enabled=assignment.enabled,
-        assigned_at=assignment.assigned_at,
-        assigned_by=assignment.assigned_by,
+        project_id=assignment_row.project_id,
+        extension_id=assignment_row.extension_id,
+        version=assignment_row.version,
+        assignment_type=_serialize_assignment_type(assignment_row.assignment_type),
+        agent_id=assignment_row.agent_id or None,
+        enabled=assignment_row.enabled,
+        assigned_at=assignment_row.assigned_at,
+        assigned_by=assignment_row.assigned_by,
     )
 
 
@@ -459,7 +512,8 @@ async def _disable_extension_assignments(
     )
     assignments = list(result.scalars().all())
     for assignment in assignments:
-        assignment.enabled = False
+        assignment_row = _as_extension_assignment_row(assignment)
+        assignment_row.enabled = False
     return len(assignments)
 
 

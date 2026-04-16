@@ -9,6 +9,7 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects.postgresql import JSONB
 
 revision: str = "0012"
 down_revision: str = "0011"
@@ -29,7 +30,7 @@ def upgrade() -> None:
         sa.Column("status", sa.String(20), nullable=False, server_default="ok"),
         sa.Column("start_time", sa.DateTime, nullable=False),
         sa.Column("duration_ms", sa.BigInteger, nullable=False),
-        sa.Column("attributes", sa.dialects.postgresql.JSONB, default={}),
+        sa.Column("attributes", JSONB, default={}),
         sa.Column("created_at", sa.DateTime, server_default=sa.func.now()),
     )
     op.create_index("idx_spans_trace", "execution_spans", ["trace_id"])

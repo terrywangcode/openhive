@@ -6,7 +6,7 @@ import hashlib
 import os
 import re
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Literal, Protocol, cast
 
 import httpx
 import structlog
@@ -429,7 +429,7 @@ class KubernetesDeploymentPlugin(DeploymentPlugin):
 
     async def deploy_forager(self, project_id: str, config: dict) -> str:
         pipeline_config = _pipeline_manifest(project_id, config)
-        pipeline_name = pipeline_config["pipeline_name"]
+        pipeline_name = str(pipeline_config["pipeline_name"])
         schedule = str(pipeline_config.get("schedule", "") or "")
         workload_kind = _resolve_workload_kind(schedule)
         workload_name = _forager_workload_name(project_id, pipeline_name)
@@ -864,11 +864,17 @@ def _last_schedule_time(cron_job: KubernetesCronJob) -> str | None:
     return cron_job.status.last_schedule_time or cron_job.status.last_successful_time
 
 
-def _copy_resource_version(resource: _KubernetesModel, resource_version: str | None):
+def _copy_resource_version[T: (KubernetesConfigMap, KubernetesJob, KubernetesCronJob)](
+    resource: T,
+    resource_version: str | None,
+) -> T:
     if not resource_version:
         return resource
-    return resource.model_copy(
-        update={
-            "metadata": resource.metadata.model_copy(update={"resource_version": resource_version}),
-        }
+    return cast(
+        T,
+        resource.model_copy(
+            update={
+                "metadata": resource.metadata.model_copy(update={"resource_version": resource_version}),
+            }
+        ),
     )

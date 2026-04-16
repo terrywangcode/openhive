@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Protocol, cast
 
 import structlog
 import yaml
@@ -12,6 +13,42 @@ from hive.plugins.base import DeploymentPlugin
 logger = structlog.get_logger("hive.plugins.deployment.docker")
 
 _FORAGER_IMAGE = "openhive-sandbox:latest"
+
+
+class _DockerContainer(Protocol):
+    name: str
+    status: str
+    short_id: str
+
+    def stop(self, timeout: int = 10) -> None:
+        ...
+
+    def remove(self) -> None:
+        ...
+
+
+class _DockerContainersApi(Protocol):
+    def get(self, name: str) -> _DockerContainer:
+        ...
+
+    def run(
+        self,
+        image: str,
+        *,
+        name: str,
+        detach: bool,
+        restart_policy: dict[str, str],
+        volumes: dict[str, dict[str, str]],
+        environment: dict[str, str],
+    ) -> _DockerContainer:
+        ...
+
+    def list(self, *, all: bool, filters: dict[str, str]) -> list[_DockerContainer]:
+        ...
+
+
+class _DockerClient(Protocol):
+    containers: _DockerContainersApi
 
 
 class DockerDeploymentPlugin(DeploymentPlugin):
@@ -28,8 +65,9 @@ class DockerDeploymentPlugin(DeploymentPlugin):
     def _docker(self):
         if self._client is None:
             import docker
+
             self._client = docker.from_env()
-        return self._client
+        return cast(_DockerClient, self._client)
 
     async def deploy_forager(self, project_id: str, config: dict) -> str:
         """Write pipeline.yaml and start/restart the Docker container.

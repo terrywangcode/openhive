@@ -6,7 +6,7 @@ Handles username/password login and session management.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -39,6 +39,20 @@ router = APIRouter(prefix="/api/auth", tags=["auth"], redirect_slashes=False)
 _SESSION_COOKIE_MAX_AGE = 7 * 24 * 3600  # 7 days
 
 
+class _AuthorizedUserRow(Protocol):
+    id: int
+    username: str
+    password_hash: str
+    name: str | None
+    role: str
+    status: str
+    feishu_user_id: str | None
+    external_identity_provider: str | None
+    external_user_id: str | None
+    activation_token: str | None
+    activation_expires_at: datetime | None
+
+
 # Dependency injection placeholders (will be set by app.py / main.py)
 async def get_current_user():
     """Get current authenticated user from session."""
@@ -59,6 +73,10 @@ def _utc_now_naive() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+def _as_authorized_user_row(row: PlatformAuthorizedUser) -> _AuthorizedUserRow:
+    return cast(_AuthorizedUserRow, row)
+
+
 @router.post("/login", response_model=MessageResponse)
 async def login(
     body: LoginRequest,
@@ -73,15 +91,18 @@ async def login(
     )
     db_user = result.scalar_one_or_none()
 
-    if db_user is None or not verify_password(body.password, db_user.password_hash):
+    if db_user is None:
         raise HTTPException(status_code=401, detail="Invalid username or password")
-    if db_user.status != "active":
+    user_row = _as_authorized_user_row(db_user)
+    if not verify_password(body.password, user_row.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+    if user_row.status != "active":
         raise HTTPException(
             status_code=403,
             detail="Account activation required. Use the activation link sent after invite redemption.",
         )
 
-    token = encode_session_token(db_user.username, db_user.role, secret)
+    token = encode_session_token(user_row.username, user_row.role, secret)
 
     response = JSONResponse({"message": "Login successful"})
     response.set_cookie(
@@ -93,7 +114,7 @@ async def login(
         max_age=_SESSION_COOKIE_MAX_AGE,
     )
 
-    logger.info("auth.login_success", username=db_user.username, role=db_user.role)
+    logger.info("auth.login_success", username=user_row.username, role=user_row.role)
     return response
 
 
@@ -114,9 +135,10 @@ async def get_activation_status(
             status="invalid_or_expired",
             message="Activation link is invalid or has expired.",
         )
+    user_row = _as_authorized_user_row(db_user)
 
-    if db_user.status == "pending_activation":
-        if db_user.activation_expires_at is None or db_user.activation_expires_at < _utc_now_naive():
+    if user_row.status == "pending_activation":
+        if user_row.activation_expires_at is None or user_row.activation_expires_at < _utc_now_naive():
             return ActivationStatusResponse(
                 status="invalid_or_expired",
                 message="Activation link is invalid or has expired.",
@@ -124,13 +146,13 @@ async def get_activation_status(
         return ActivationStatusResponse(
             status="pending_activation",
             message="Activation link is valid.",
-            username=db_user.username,
+            username=user_row.username,
         )
 
     return ActivationStatusResponse(
         status="already_activated",
         message="This activation link has already been used.",
-        username=db_user.username,
+        username=user_row.username,
     )
 
 
@@ -148,9 +170,10 @@ async def activate_account(
     db_user = result.scalar_one_or_none()
     if db_user is None:
         raise HTTPException(status_code=404, detail="Activation link is invalid or has expired")
-    if db_user.status != "pending_activation":
+    user_row = _as_authorized_user_row(db_user)
+    if user_row.status != "pending_activation":
         raise HTTPException(status_code=409, detail="This account has already been activated")
-    if db_user.activation_expires_at is None or db_user.activation_expires_at < _utc_now_naive():
+    if user_row.activation_expires_at is None or user_row.activation_expires_at < _utc_now_naive():
         raise HTTPException(status_code=410, detail="Activation link is invalid or has expired")
 
     normalized_username = body.username.strip()
@@ -159,23 +182,23 @@ async def activate_account(
     duplicate = await session.execute(
         select(PlatformAuthorizedUser).where(
             PlatformAuthorizedUser.username == normalized_username,
-            PlatformAuthorizedUser.id != db_user.id,
+            PlatformAuthorizedUser.id != user_row.id,
         )
     )
     if duplicate.scalar_one_or_none() is not None:
         raise HTTPException(status_code=409, detail="Username already exists")
 
-    db_user.username = normalized_username
-    db_user.password_hash = hash_password(body.password)
-    db_user.name = body.name.strip() if body.name else None
-    db_user.status = "active"
-    db_user.activation_expires_at = None
+    user_row.username = normalized_username
+    user_row.password_hash = hash_password(body.password)
+    user_row.name = body.name.strip() if body.name else None
+    user_row.status = "active"
+    user_row.activation_expires_at = None
     await session.commit()
 
-    logger.info("auth.account_activated", username=db_user.username)
+    logger.info("auth.account_activated", username=user_row.username)
     return ActivateAccountResponse(
         message="Account activated successfully",
-        username=db_user.username,
+        username=user_row.username,
     )
 
 
@@ -193,9 +216,10 @@ async def bind_existing_account(
     pending_user = pending_result.scalar_one_or_none()
     if pending_user is None:
         raise HTTPException(status_code=404, detail="Activation link is invalid or has expired")
-    if pending_user.status != "pending_activation":
+    pending_row = _as_authorized_user_row(pending_user)
+    if pending_row.status != "pending_activation":
         raise HTTPException(status_code=409, detail="This account has already been activated")
-    if pending_user.activation_expires_at is None or pending_user.activation_expires_at < _utc_now_naive():
+    if pending_row.activation_expires_at is None or pending_row.activation_expires_at < _utc_now_naive():
         raise HTTPException(status_code=410, detail="Activation link is invalid or has expired")
 
     existing_result = await session.execute(
@@ -204,13 +228,16 @@ async def bind_existing_account(
         )
     )
     existing_user = existing_result.scalar_one_or_none()
-    if existing_user is None or not verify_password(body.password, existing_user.password_hash):
+    if existing_user is None:
         raise HTTPException(status_code=401, detail="Invalid username or password")
-    if existing_user.status != "active":
+    existing_row = _as_authorized_user_row(existing_user)
+    if not verify_password(body.password, existing_row.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+    if existing_row.status != "active":
         raise HTTPException(status_code=409, detail="Only active accounts can accept a new binding")
 
-    pending_provider = pending_user.external_identity_provider or ("feishu" if pending_user.feishu_user_id else None)
-    pending_external_user_id = pending_user.external_user_id or pending_user.feishu_user_id
+    pending_provider = pending_row.external_identity_provider or ("feishu" if pending_row.feishu_user_id else None)
+    pending_external_user_id = pending_row.external_user_id or pending_row.feishu_user_id
     if pending_provider and pending_external_user_id:
         try:
             await queries.bind_authorized_user_external_identity(
@@ -224,21 +251,21 @@ async def bind_existing_account(
                 status_code=409,
                 detail="This Feishu identity is already bound to another account",
             ) from exc
-    if pending_user.activation_token:
-        existing_user.activation_token = pending_user.activation_token
-        existing_user.activation_expires_at = None
+    if pending_row.activation_token:
+        existing_row.activation_token = pending_row.activation_token
+        existing_row.activation_expires_at = None
 
     await session.delete(pending_user)
     await session.commit()
 
     logger.info(
         "auth.existing_account_bound",
-        username=existing_user.username,
-        feishu_user_id=existing_user.feishu_user_id,
+        username=existing_row.username,
+        feishu_user_id=existing_row.feishu_user_id,
     )
     return BindExistingAccountResponse(
         message="Existing account bound successfully",
-        username=existing_user.username,
+        username=existing_row.username,
     )
 
 
@@ -282,13 +309,16 @@ async def change_password(
     )
     db_user = result.scalar_one_or_none()
 
-    if db_user is None or not verify_password(body.current_password, db_user.password_hash):
+    if db_user is None:
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    user_row = _as_authorized_user_row(db_user)
+    if not verify_password(body.current_password, user_row.password_hash):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
 
-    db_user.password_hash = hash_password(body.new_password)
+    user_row.password_hash = hash_password(body.new_password)
     await session.commit()
 
-    logger.info("auth.password_changed", username=db_user.username)
+    logger.info("auth.password_changed", username=user_row.username)
     return {"message": "Password changed successfully"}
 
 

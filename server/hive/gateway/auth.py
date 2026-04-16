@@ -14,6 +14,7 @@ from __future__ import annotations
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Protocol, cast
 
 import structlog
 
@@ -32,6 +33,28 @@ class InviteRedemptionResult:
     dashboard_url: str
     activation_url: str | None = None
     username: str | None = None
+
+
+class _InviteCodeRow(Protocol):
+    created_by: str
+    used_by: str | None
+    used_at: datetime | None
+    expires_at: datetime
+
+
+class _AuthorizedUserRow(Protocol):
+    username: str
+    status: str
+    activation_token: str | None
+    activation_expires_at: datetime | None
+
+
+def _as_invite_code_row(row: object) -> _InviteCodeRow:
+    return cast(_InviteCodeRow, row)
+
+
+def _as_authorized_user_row(row: PlatformAuthorizedUser) -> _AuthorizedUserRow:
+    return cast(_AuthorizedUserRow, row)
 
 
 class AuthChecker:
@@ -101,13 +124,14 @@ class AuthChecker:
             if invite is None:
                 logger.info("auth.invite_code_not_found", code=code)
                 return None
+            invite_row = _as_invite_code_row(invite)
 
-            if invite.used_by:
+            if invite_row.used_by:
                 logger.info("auth.invite_code_already_used", code=code)
                 return None
 
             now = datetime.now(UTC).replace(tzinfo=None)
-            if invite.expires_at < now:
+            if invite_row.expires_at < now:
                 logger.info("auth.invite_code_expired", code=code)
                 return None
 
@@ -117,39 +141,40 @@ class AuthChecker:
                 external_user_id=provider_identity.actor_id,
             )
             if user:
+                user_row = _as_authorized_user_row(user)
                 logger.info(
                     "auth.invite_user_already_exists",
                     provider=provider_identity.provider,
                     external_user_id=display_user_id,
-                    status=user.status,
+                    status=user_row.status,
                 )
-                invite.used_by = display_user_id
-                invite.used_at = now
-                if user.status == "pending_activation":
+                invite_row.used_by = display_user_id
+                invite_row.used_at = now
+                if user_row.status == "pending_activation":
                     activation_missing = (
-                        not user.activation_token
-                        or user.activation_expires_at is None
-                        or user.activation_expires_at < now
+                        not user_row.activation_token
+                        or user_row.activation_expires_at is None
+                        or user_row.activation_expires_at < now
                     )
                     if activation_missing:
-                        user.activation_token = secrets.token_urlsafe(24)
-                        user.activation_expires_at = now.replace(microsecond=0) + timedelta(hours=24)
+                        user_row.activation_token = secrets.token_urlsafe(24)
+                        user_row.activation_expires_at = now.replace(microsecond=0) + timedelta(hours=24)
                 await session.commit()
                 activation_url = (
-                    f"{self._dashboard_base_url}/activate?token={user.activation_token}"
-                    if user.status == "pending_activation" and user.activation_token
+                    f"{self._dashboard_base_url}/activate?token={user_row.activation_token}"
+                    if user_row.status == "pending_activation" and user_row.activation_token
                     else None
                 )
                 return InviteRedemptionResult(
-                    status=user.status,
+                    status=user_row.status,
                     dashboard_url=f"{self._dashboard_base_url}/login",
                     activation_url=activation_url,
-                    username=user.username,
+                    username=user_row.username,
                 )
 
             # Mark the invite as used
-            invite.used_by = display_user_id
-            invite.used_at = now
+            invite_row.used_by = display_user_id
+            invite_row.used_at = now
             activation_token = secrets.token_urlsafe(24)
             activation_expires_at = now.replace(microsecond=0) + timedelta(hours=24)
 
@@ -164,10 +189,11 @@ class AuthChecker:
                 status="pending_activation",
                 activation_token=activation_token,
                 activation_expires_at=activation_expires_at,
-                invited_by=invite.created_by,
+                invited_by=invite_row.created_by,
             )
             session.add(user)
             await session.commit()
+            user_row = _as_authorized_user_row(user)
 
         logger.info(
             "auth.invite_code_redeemed",
@@ -179,5 +205,5 @@ class AuthChecker:
             status="pending_activation",
             dashboard_url=f"{self._dashboard_base_url}/login",
             activation_url=f"{self._dashboard_base_url}/activate?token={activation_token}",
-            username=user.username,
+            username=user_row.username,
         )

@@ -198,7 +198,7 @@ class ScopedDB:
         async with self._get_session() as session:
             row = await record_llm_usage(session, **row_data)
             await session.commit()
-            return row.__dict__
+            return dict(row.__dict__)
 
     async def update_one(self, table: str, row_id: Any, **data) -> None:
         """UPDATE a single row identified by *row_id*, enforcing scope ownership."""
@@ -323,7 +323,7 @@ class ScopedDB:
         )
         async with self._get_session() as session:
             result = await session.execute(stmt)
-            return [row.__dict__ for row in result.scalars().all()]
+            return [dict(row.__dict__) for row in result.scalars().all()]
 
     async def hybrid_search_memory_chunks(
         self,
