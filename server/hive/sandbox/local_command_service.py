@@ -7,16 +7,23 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from hive.runtime.command_runner import CommandRunHandle, CommandRunner, CommandRunSpec
 from hive.security.command_executor import CommandExecutionError, ControlledCommandExecutor
 
 CommandState = Literal["running", "completed", "failed", "cancelled"]
+_COMMAND_STATES: tuple[CommandState, ...] = ("running", "completed", "failed", "cancelled")
 
 
 def _utc_now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _coerce_command_state(state: str) -> CommandState:
+    if state not in _COMMAND_STATES:
+        raise ValueError(f"Unsupported sandbox command state {state!r}.")
+    return cast(CommandState, state)
 
 
 @dataclass(frozen=True)
@@ -156,10 +163,22 @@ class SandboxLocalCommandService:
             started_at=metadata.created_at,
         )
         self._handles[effective_command_id] = stable_handle
-        status = await self.get_command(effective_command_id, layout=effective_layout)
-        if status is None:
-            raise FileNotFoundError(f"Sandbox command {effective_command_id!r} was not created.")
-        return status
+        return SandboxCommandStatus(
+            command_id=metadata.command_id,
+            project_id=metadata.project_id,
+            backend=metadata.backend,
+            network_mode=metadata.network_mode,
+            command=list(metadata.command),
+            cwd=metadata.cwd,
+            pid=stable_handle.pid,
+            state="running",
+            exit_code=None,
+            duration_ms=0,
+            timed_out=False,
+            interrupted=False,
+            started_at=metadata.created_at,
+            updated_at=metadata.created_at,
+        )
 
     async def get_command(
         self,
@@ -181,7 +200,7 @@ class SandboxLocalCommandService:
             command=list(metadata.command),
             cwd=metadata.cwd,
             pid=snapshot.pid,
-            state=snapshot.state,
+            state=_coerce_command_state(snapshot.state),
             exit_code=snapshot.exit_code,
             duration_ms=snapshot.duration_ms,
             timed_out=snapshot.timed_out,
