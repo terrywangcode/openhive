@@ -85,6 +85,10 @@ Current state:
 - the experimental relay-helper path now has acceptance coverage through the
   real sandbox API/runtime composition, but it is still an explicit opt-in mode
   rather than the default `codex` execution path
+- the combined relay proof in
+  `server/tests/test_acceptance/test_relay_secret_boundary.py` now pairs that
+  sandbox relay-helper path with the isolated agent runtime path, which helps
+  prove shared gateway-only vendor/app credential residency across both lanes
 - passing SV-09 would prove one explicitly relay-backed sandbox path, not the
   current `codex` CLI backend or the whole platform-wide Keeper/Scout secret
   boundary
@@ -93,6 +97,7 @@ Current anchors:
 
 - `server/tests/test_acceptance/test_scenario_dev_task.py::test_keeper_tools_drive_real_sandbox_app`
 - `server/tests/test_acceptance/test_scenario_dev_task.py::test_keeper_tools_drive_relay_helper_sandbox_path`
+- `server/tests/test_acceptance/test_relay_secret_boundary.py::test_sandbox_relay_helper_uses_short_lived_relay_bootstrap_without_parent_secrets`
 
 ### 4. Smoke / Deployment
 

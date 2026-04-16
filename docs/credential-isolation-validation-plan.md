@@ -30,6 +30,11 @@ implementation primitives:
 - the separated runtime path now uses relay-backed model calls and scrubs
   inherited secret env before launch, but it still needs release-grade
   validation for leak scans and relay-bypass behavior
+- the new combined acceptance proof in
+  `server/tests/test_acceptance/test_relay_secret_boundary.py` now covers both
+  the experimental sandbox `relay_helper` path and the isolated agent runtime
+  path, but it is intentionally scoped to vendor/app integration credentials
+  rather than every operational secret
 - the current `codex` dev-task backend still runs the local CLI directly rather
   than through the gateway relay, even though the sandbox adapter now scrubs
   inherited provider/platform secret env before launch
@@ -41,6 +46,15 @@ implementation primitives:
 That means OpenHive is materially closer to the intended trust boundary on the
 isolated agent runtime path and the sandbox relay path than on the default
 in-process preview topology.
+
+Important boundary note:
+
+- current "gateway-only secret residency" claims should be read as applying to
+  reusable vendor and app-integration credentials such as `*_API_KEY`,
+  `*_SECRET`, and bot tokens
+- the local separated-process runtime may still receive `DATABASE_URL` for
+  DB-backed runtime features, so the platform does not yet claim a zero-secret
+  agent process environment across every local topology
 
 ## Target Completion Criteria
 
@@ -86,6 +100,7 @@ Suggested anchors:
 - `server/tests/test_gateway/test_main_lifespan.py`
 - `server/tests/test_pool/test_local_pool.py`
 - `server/tests/test_container/test_local_agent_runtime.py`
+- `server/tests/test_acceptance/test_relay_secret_boundary.py`
 - new runtime relay integration coverage under `server/tests/test_runtime/`
 
 ### 3. End-To-End
@@ -98,11 +113,13 @@ Purpose:
 
 Current state:
 
-- sandbox relay has partial proof points
+- sandbox relay now has a combined acceptance proof with the isolated agent
+  runtime path in `server/tests/test_acceptance/test_relay_secret_boundary.py`
 - the experimental sandbox relay-helper mode now has API/runtime and acceptance
   coverage, but it remains opt-in
-- the isolated Keeper/Scout runtime now has constructor/env-level proof points,
-  but still lacks the full release-grade leak-scan and bypass matrix
+- the isolated Keeper/Scout runtime now has constructor/env-level proof points
+  plus the combined relay proof above, but it still lacks the full release-grade
+  leak-scan and bypass matrix
 - default `preview_local` still does not have process-boundary proof because it
   remains an in-process topology
 

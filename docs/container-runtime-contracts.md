@@ -224,6 +224,11 @@ All OpenHive runtime containers share these rules:
 - The isolated runtime must route model calls back through `HIVE_GATEWAY_URL`
   using the gateway relay flow. It must not require a long-lived vendor API key
   in the agent container environment.
+- That vendor-secret boundary is narrower than a blanket "no secrets at all"
+  claim: the current local separated-process runtime may still receive
+  `DATABASE_URL` when DB-backed runtime features are enabled, so operators
+  should interpret the current proof as provider/app credential isolation rather
+  than total operational-secret elimination.
 
 **Health contract**
 
