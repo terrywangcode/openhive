@@ -39,6 +39,7 @@ import type {
   CreateInviteCodeRequest,
   CreateProjectRequest,
   CreateScoutRequest,
+  DevTaskRuntimeEventPage,
   ExtensionCatalogRecord,
   InstallExtensionRequest,
   InstallExtensionResponse,
@@ -74,6 +75,11 @@ import type {
   TokenUsageScopeRow,
   TraceDetail,
   TraceListItem,
+  packages__shared__api_types__DevTaskApprovalRequest as DevTaskApprovalRequest,
+  packages__shared__api_types__DevTaskArtifactContent as DevTaskArtifactContent,
+  packages__shared__api_types__DevTaskArtifactInfo as DevTaskArtifactInfo,
+  packages__shared__api_types__DevTaskCreateRequest as ProjectDevTaskCreateRequest,
+  packages__shared__api_types__DevTaskInfo as ProjectDevTaskInfo,
   UpdateUserFeishuBindingRequest,
   UpdateChannelRequest,
 } from "@/types/api";
@@ -734,6 +740,80 @@ async function resolveE2eMock<T>(
     ) as T;
   }
 
+  if (path.match(/^\/api\/projects\/[^/]+\/dev-tasks$/) && method === "GET") {
+    const projectId = path.split("/")[3] ?? "";
+    const status = url.searchParams.get("status");
+    const items = mocks.mockDevTasks
+      .filter((task) => task.project_id === projectId)
+      .filter((task) => (status ? task.status === status : true))
+      .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
+    return cloneMock(items) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/dev-tasks\/[^/]+$/) && method === "GET") {
+    const [, , , projectId, , taskId] = path.split("/");
+    const task = mocks.mockDevTasks.find(
+      (candidate) => candidate.project_id === projectId && candidate.id === taskId,
+    );
+    if (!task) {
+      return reject(404, "Dev task not found");
+    }
+    return cloneMock(task) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/dev-tasks\/[^/]+\/artifacts$/) && method === "GET") {
+    const taskId = path.split("/")[5] ?? "";
+    return cloneMock(mocks.mockDevTaskArtifacts[taskId] ?? []) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/dev-tasks\/[^/]+\/artifacts\/content$/) && method === "GET") {
+    const taskId = path.split("/")[5] ?? "";
+    const artifactId = url.searchParams.get("artifact_id");
+    const artifacts = mocks.mockDevTaskArtifacts[taskId] ?? [];
+    const artifact = artifacts.find((candidate) => candidate.artifact_id === artifactId);
+    if (!artifact || !artifactId) {
+      return reject(404, "Artifact not found");
+    }
+    const content = mocks.mockDevTaskArtifactContents[artifactId];
+    if (!content) {
+      return reject(404, "Artifact content not found");
+    }
+    return cloneMock(content) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/dev-tasks\/[^/]+\/runtime-events$/) && method === "GET") {
+    const taskId = path.split("/")[5] ?? "";
+    return cloneMock(mocks.mockDevTaskRuntimeEvents[taskId] ?? { items: [], next_after: 0 }) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/dev-tasks\/[^/]+\/approval$/) && method === "POST") {
+    const [, , , projectId, , taskId] = path.split("/");
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as DevTaskApprovalRequest
+      : { approved: false, approved_by: mocks.mockUser.username };
+    const task = mocks.mockDevTasks.find(
+      (candidate) => candidate.project_id === projectId && candidate.id === taskId,
+    );
+    if (!task) {
+      return reject(404, "Dev task not found");
+    }
+    task.status = body.approved ? "applied" : "rejected";
+    task.finished_at = task.finished_at ?? new Date().toISOString();
+    task.latest_event = {
+      id: (task.latest_event?.id ?? 0) + 1,
+      event_type: body.approved ? "applied" : "rejected",
+      payload: {
+        status: body.approved ? "applied" : "rejected",
+        approved: body.approved,
+      },
+      created_at: task.finished_at,
+    };
+    task.result_summary = body.approved
+      ? "Patch approved and applied from the dashboard."
+      : "Patch rejected from the dashboard review surface.";
+    return cloneMock(task) as T;
+  }
+
   if (path.match(/^\/api\/projects\/[^/]+\/prompt-tests\/[^/]+\/approve$/) && method === "POST") {
     const [, , , projectId, , testId] = path.split("/");
     const test = mocks.mockPromptTests.find(
@@ -1079,6 +1159,73 @@ export const projectsApi = {
         path: { project_id: id },
         query: { limit },
       },
+    }),
+
+  listDevTasks: (
+    id: string,
+    params?: { limit?: number; status?: string },
+  ): Promise<ProjectDevTaskInfo[]> =>
+    apiClient.GET("/api/projects/{project_id}/dev-tasks", {
+      params: {
+        path: { project_id: id },
+        query: {
+          limit: params?.limit,
+          status: params?.status,
+        },
+      },
+    }),
+
+  createDevTask: (
+    id: string,
+    data: ProjectDevTaskCreateRequest,
+  ): Promise<ProjectDevTaskInfo> =>
+    apiClient.POST("/api/projects/{project_id}/dev-tasks", {
+      params: { path: { project_id: id } },
+      body: data,
+    }),
+
+  getDevTask: (id: string, taskId: string): Promise<ProjectDevTaskInfo> =>
+    apiClient.GET("/api/projects/{project_id}/dev-tasks/{task_id}", {
+      params: { path: { project_id: id, task_id: taskId } },
+    }),
+
+  listDevTaskArtifacts: (id: string, taskId: string): Promise<DevTaskArtifactInfo[]> =>
+    apiClient.GET("/api/projects/{project_id}/dev-tasks/{task_id}/artifacts", {
+      params: { path: { project_id: id, task_id: taskId } },
+    }),
+
+  getDevTaskArtifactContent: (
+    id: string,
+    taskId: string,
+    artifactId: string,
+  ): Promise<DevTaskArtifactContent> =>
+    apiClient.GET("/api/projects/{project_id}/dev-tasks/{task_id}/artifacts/content", {
+      params: {
+        path: { project_id: id, task_id: taskId },
+        query: { artifact_id: artifactId },
+      },
+    }),
+
+  listDevTaskRuntimeEvents: (
+    id: string,
+    taskId: string,
+    after = 0,
+  ): Promise<DevTaskRuntimeEventPage> =>
+    apiClient.GET("/api/projects/{project_id}/dev-tasks/{task_id}/runtime-events", {
+      params: {
+        path: { project_id: id, task_id: taskId },
+        query: { after },
+      },
+    }),
+
+  approveDevTask: (
+    id: string,
+    taskId: string,
+    data: DevTaskApprovalRequest,
+  ): Promise<ProjectDevTaskInfo> =>
+    apiClient.POST("/api/projects/{project_id}/dev-tasks/{task_id}/approval", {
+      params: { path: { project_id: id, task_id: taskId } },
+      body: data,
     }),
 
   listSessions: (

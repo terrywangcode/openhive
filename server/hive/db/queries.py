@@ -906,6 +906,22 @@ async def get_dev_task(
     return result.scalars().first()
 
 
+async def list_dev_tasks(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    limit: int = 50,
+    status: str | None = None,
+) -> list[DevTask]:
+    """Return recent dev tasks within one project."""
+    stmt = select(DevTask).where(DevTask.project_id == project_id)
+    if status is not None:
+        stmt = stmt.where(DevTask.status == status)
+    stmt = stmt.order_by(DevTask.created_at.desc(), DevTask.id.desc()).limit(limit)
+    result = await session.execute(stmt)
+    return list(result.scalars().all())
+
+
 async def list_dev_task_events(
     session: AsyncSession,
     *,

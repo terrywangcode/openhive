@@ -26,10 +26,10 @@ Important scope note:
 
 - this plan validates the sandbox lane, its governed command surface, and any
   explicitly relay-backed model path
-- the current `codex` backend is a governed CLI subprocess today, not yet the
+- the default `codex_cli` backend is a governed CLI subprocess today, not yet the
   relay-backed sandbox path; inherited provider/platform secret env is now
   scrubbed before launch, but the backend still does not use the gateway relay
-- OpenHive now also has an explicit experimental helper mode,
+- OpenHive now also has an explicit opt-in helper mode,
   `HIVE_SANDBOX_CODING_BACKEND=relay_helper`, which routes the sandbox coding
   task through a local relay helper process backed by gateway-issued task
   tokens; this mode is the current proof path for sandbox relay integration
@@ -81,10 +81,14 @@ Purpose:
 Current state:
 
 - real Keeper-tool coverage now exists against the sandbox app with deterministic temp-repo execution
-- full scripted `agent.run()` acceptance still uses a fake adapter for Scenario 4
+- real `agent.run()` acceptance coverage now exists against the same
+  sandbox-backed Scenario 4 lifecycle
+- the authenticated project-scoped Gateway review path now has integration
+  coverage against that sandbox app for PM-facing create, inspect, and approve
+  actions
 - the experimental relay-helper path now has acceptance coverage through the
   real sandbox API/runtime composition, but it is still an explicit opt-in mode
-  rather than the default `codex` execution path
+  rather than the default `codex_cli` execution path
 - the combined relay proof in
   `server/tests/test_acceptance/test_relay_secret_boundary.py` now pairs that
   sandbox relay-helper path with the isolated agent runtime path, which helps
@@ -96,7 +100,9 @@ Current state:
 Current anchors:
 
 - `server/tests/test_acceptance/test_scenario_dev_task.py::test_keeper_tools_drive_real_sandbox_app`
+- `server/tests/test_acceptance/test_scenario_dev_task.py::TestDevTaskScenarioAcceptance::test_dev_task_lifecycle_against_real_sandbox`
 - `server/tests/test_acceptance/test_scenario_dev_task.py::test_keeper_tools_drive_relay_helper_sandbox_path`
+- `server/tests/test_gateway/test_api_projects.py::test_project_dev_task_gateway_flow_reaches_awaiting_approval_and_applies_patch`
 - `server/tests/test_acceptance/test_relay_secret_boundary.py::test_sandbox_relay_helper_uses_short_lived_relay_bootstrap_without_parent_secrets`
 
 ### 4. Smoke / Deployment
@@ -165,7 +171,9 @@ Treat the sandbox lane as preview-usable only when all of the following are true
 - local startup docs match real ports, env vars, and commands
 - one real coding task can run end to end in local development
 - gateway relay is proven for any model-backed sandbox path that should not hold vendor secrets
+- docs distinguish the default `codex_cli` path from the opt-in `relay_helper`
+  proof path without implying they have the same trust boundary
 - the experimental `relay_helper` mode is documented as opt-in and not
-  conflated with the default `codex` CLI path
+  conflated with the default `codex_cli` path
 - unsupported backends are not advertised as working options
 - dashboard and K8s smoke coverage include at least one real sandbox task, not only `/healthz`

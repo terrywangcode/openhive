@@ -346,30 +346,6 @@ export interface CurrentUser {
   projects: string[];
 }
 
-export interface DevTaskApprovalRequest {
-  approved: boolean;
-  approved_by: string;
-  comment?: string | null;
-}
-
-export interface DevTaskArtifactContent {
-  artifact_id: string;
-  kind: string;
-  encoding: "utf-8" | "base64";
-  content: string;
-  size_bytes: number;
-  metadata?: JsonMap;
-}
-
-export interface DevTaskArtifactInfo {
-  artifact_id: string;
-  kind: string;
-  path: string;
-  size_bytes: number;
-  summary?: string | null;
-  metadata?: JsonMap;
-}
-
 export interface DevTaskArtifactReadyEventInfo {
   sequence_no: number;
   event_kind: "artifact_ready";
@@ -398,38 +374,6 @@ export interface DevTaskCreateRequest {
   prompt: string;
   acceptance_criteria?: string[];
   workspace_path?: string | null;
-}
-
-export interface DevTaskEventInfo {
-  id: number;
-  event_type: string;
-  payload?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
-  created_at: string;
-}
-
-export interface DevTaskInfo {
-  id: string;
-  project_id: string;
-  requested_by: string;
-  requested_via_agent_id: string;
-  backend: string;
-  task_type: string;
-  status: string;
-  network_mode: string;
-  recipe_id?: string | null;
-  execution_profile_id?: string | null;
-  workspace_path?: string | null;
-  target_paths?: string[];
-  prompt: string;
-  acceptance_criteria?: string[];
-  result_summary?: string | null;
-  patch_manifest?: JsonMap | null;
-  test_summary?: JsonMap | null;
-  created_at: string;
-  started_at?: string | null;
-  finished_at?: string | null;
-  latest_event?: DevTaskEventInfo | null;
-  runtime?: DevTaskRuntimeInfo | null;
 }
 
 export interface DevTaskLifecycleEventInfo {
@@ -1150,6 +1094,118 @@ export interface WorkspaceWriteResponse {
   truncated_preview?: boolean;
 }
 
+export interface hive__container__sandbox_api__DevTaskApprovalRequest {
+  approved: boolean;
+  approved_by: string;
+  comment?: string | null;
+}
+
+export interface hive__container__sandbox_api__DevTaskArtifactContent {
+  artifact_id: string;
+  kind: string;
+  encoding: "utf-8" | "base64";
+  content: string;
+  size_bytes: number;
+  metadata?: JsonMap;
+}
+
+export interface hive__container__sandbox_api__DevTaskArtifactInfo {
+  artifact_id: string;
+  kind: string;
+  path: string;
+  size_bytes: number;
+  summary?: string | null;
+  metadata?: JsonMap;
+}
+
+export interface hive__container__sandbox_api__DevTaskEventInfo {
+  id: number;
+  event_type: string;
+  payload?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
+  created_at: string;
+}
+
+export interface hive__container__sandbox_api__DevTaskInfo {
+  id: string;
+  project_id: string;
+  requested_by: string;
+  requested_via_agent_id: string;
+  backend: string;
+  task_type: string;
+  status: string;
+  network_mode: string;
+  recipe_id?: string | null;
+  execution_profile_id?: string | null;
+  workspace_path?: string | null;
+  target_paths?: string[];
+  prompt: string;
+  acceptance_criteria?: string[];
+  result_summary?: string | null;
+  patch_manifest?: JsonMap | null;
+  test_summary?: JsonMap | null;
+  created_at: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  latest_event?: hive__container__sandbox_api__DevTaskEventInfo | null;
+  runtime?: DevTaskRuntimeInfo | null;
+}
+
+export interface packages__shared__api_types__DevTaskApprovalRequest {
+  approved: boolean;
+  approved_by: string;
+  comment?: string | null;
+}
+
+export interface packages__shared__api_types__DevTaskArtifactContent {
+  artifact_id: string;
+  kind: string;
+  encoding: "utf-8" | "base64";
+  content: string;
+  size_bytes: number;
+  metadata?: JsonMap;
+}
+
+export interface packages__shared__api_types__DevTaskArtifactInfo {
+  artifact_id: string;
+  kind: string;
+  path: string;
+  size_bytes: number;
+  summary?: string | null;
+  metadata?: JsonMap;
+}
+
+export interface packages__shared__api_types__DevTaskEventInfo {
+  id: number;
+  event_type: string;
+  payload?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
+  created_at: string;
+}
+
+export interface packages__shared__api_types__DevTaskInfo {
+  id: string;
+  project_id: string;
+  requested_by: string;
+  requested_via_agent_id: string;
+  backend: string;
+  task_type: string;
+  status: string;
+  network_mode: string;
+  recipe_id?: string | null;
+  execution_profile_id?: string | null;
+  workspace_path?: string | null;
+  target_paths?: string[];
+  prompt: string;
+  acceptance_criteria?: string[];
+  result_summary?: string | null;
+  patch_manifest?: JsonMap | null;
+  test_summary?: JsonMap | null;
+  created_at: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  latest_event?: packages__shared__api_types__DevTaskEventInfo | null;
+  runtime?: DevTaskRuntimeInfo | null;
+}
+
 export interface components {
   schemas: {
     AIModelCatalogEntry: AIModelCatalogEntry;
@@ -1193,14 +1249,9 @@ export interface components {
     CreateProjectRequest: CreateProjectRequest;
     CreateScoutRequest: CreateScoutRequest;
     CurrentUser: CurrentUser;
-    DevTaskApprovalRequest: DevTaskApprovalRequest;
-    DevTaskArtifactContent: DevTaskArtifactContent;
-    DevTaskArtifactInfo: DevTaskArtifactInfo;
     DevTaskArtifactReadyEventInfo: DevTaskArtifactReadyEventInfo;
     DevTaskArtifactReadyPayload: DevTaskArtifactReadyPayload;
     DevTaskCreateRequest: DevTaskCreateRequest;
-    DevTaskEventInfo: DevTaskEventInfo;
-    DevTaskInfo: DevTaskInfo;
     DevTaskLifecycleEventInfo: DevTaskLifecycleEventInfo;
     DevTaskLifecycleEventPayload: DevTaskLifecycleEventPayload;
     DevTaskLogEventPayload: DevTaskLogEventPayload;
@@ -1295,6 +1346,16 @@ export interface components {
     WorkspaceSearchResponse: WorkspaceSearchResponse;
     WorkspaceWriteRequest: WorkspaceWriteRequest;
     WorkspaceWriteResponse: WorkspaceWriteResponse;
+    hive__container__sandbox_api__DevTaskApprovalRequest: hive__container__sandbox_api__DevTaskApprovalRequest;
+    hive__container__sandbox_api__DevTaskArtifactContent: hive__container__sandbox_api__DevTaskArtifactContent;
+    hive__container__sandbox_api__DevTaskArtifactInfo: hive__container__sandbox_api__DevTaskArtifactInfo;
+    hive__container__sandbox_api__DevTaskEventInfo: hive__container__sandbox_api__DevTaskEventInfo;
+    hive__container__sandbox_api__DevTaskInfo: hive__container__sandbox_api__DevTaskInfo;
+    packages__shared__api_types__DevTaskApprovalRequest: packages__shared__api_types__DevTaskApprovalRequest;
+    packages__shared__api_types__DevTaskArtifactContent: packages__shared__api_types__DevTaskArtifactContent;
+    packages__shared__api_types__DevTaskArtifactInfo: packages__shared__api_types__DevTaskArtifactInfo;
+    packages__shared__api_types__DevTaskEventInfo: packages__shared__api_types__DevTaskEventInfo;
+    packages__shared__api_types__DevTaskInfo: packages__shared__api_types__DevTaskInfo;
   };
 }
 
@@ -1440,6 +1501,25 @@ export interface paths {
   "/api/projects/{project_id}/channels/{channel_id}/set-keeper": {
     post: { parameters: { path: { project_id: string; channel_id: string } }; responses: { 200: { content: { "application/json": ChannelInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
+  "/api/projects/{project_id}/dev-tasks": {
+    get: { parameters: { path: { project_id: string }; query?: { limit?: number; status?: string | null } }; responses: { 200: { content: { "application/json": packages__shared__api_types__DevTaskInfo[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": DevTaskCreateRequest } }; responses: { 201: { content: { "application/json": packages__shared__api_types__DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/dev-tasks/{task_id}": {
+    get: { parameters: { path: { project_id: string; task_id: string } }; responses: { 200: { content: { "application/json": packages__shared__api_types__DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/dev-tasks/{task_id}/approval": {
+    post: { parameters: { path: { project_id: string; task_id: string } }; requestBody: { content: { "application/json": packages__shared__api_types__DevTaskApprovalRequest } }; responses: { 200: { content: { "application/json": packages__shared__api_types__DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/dev-tasks/{task_id}/artifacts": {
+    get: { parameters: { path: { project_id: string; task_id: string } }; responses: { 200: { content: { "application/json": packages__shared__api_types__DevTaskArtifactInfo[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/dev-tasks/{task_id}/artifacts/content": {
+    get: { parameters: { path: { project_id: string; task_id: string }; query: { artifact_id: string } }; responses: { 200: { content: { "application/json": packages__shared__api_types__DevTaskArtifactContent } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/dev-tasks/{task_id}/runtime-events": {
+    get: { parameters: { path: { project_id: string; task_id: string }; query?: { after?: number } }; responses: { 200: { content: { "application/json": DevTaskRuntimeEventPage } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
   "/api/projects/{project_id}/feedback": {
     get: { parameters: { path: { project_id: string }; query?: { status?: string | null; limit?: number } }; responses: { 200: { content: { "application/json": FeedbackRecord[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
@@ -1530,19 +1610,20 @@ export interface paths {
     get: { responses: { 200: { content: { "application/json": TemplateInfo[] } } } };
   };
   "/dev-tasks": {
-    post: { parameters: { header?: { "x-project-id"?: string | null } }; requestBody: { content: { "application/json": DevTaskCreateRequest } }; responses: { 201: { content: { "application/json": DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    get: { parameters: { query?: { limit?: number; status?: string | null }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": hive__container__sandbox_api__DevTaskInfo[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    post: { parameters: { header?: { "x-project-id"?: string | null } }; requestBody: { content: { "application/json": DevTaskCreateRequest } }; responses: { 201: { content: { "application/json": hive__container__sandbox_api__DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/dev-tasks/{task_id}": {
-    get: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    get: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": hive__container__sandbox_api__DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/dev-tasks/{task_id}/approval": {
-    post: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; requestBody: { content: { "application/json": DevTaskApprovalRequest } }; responses: { 200: { content: { "application/json": DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    post: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; requestBody: { content: { "application/json": hive__container__sandbox_api__DevTaskApprovalRequest } }; responses: { 200: { content: { "application/json": hive__container__sandbox_api__DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/dev-tasks/{task_id}/artifacts": {
-    get: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": DevTaskArtifactInfo[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    get: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": hive__container__sandbox_api__DevTaskArtifactInfo[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/dev-tasks/{task_id}/artifacts/content": {
-    get: { parameters: { path: { task_id: string }; query: { artifact_id: string }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": DevTaskArtifactContent } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    get: { parameters: { path: { task_id: string }; query: { artifact_id: string }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": hive__container__sandbox_api__DevTaskArtifactContent } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/dev-tasks/{task_id}/runtime-events": {
     get: { parameters: { path: { task_id: string }; query?: { after?: number }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": DevTaskRuntimeEventPage } }; 422: { content: { "application/json": HTTPValidationError } } } };

@@ -33,22 +33,26 @@ For clarity:
 - the matching local operator entrypoint for sandbox workflows is
   `make run-sandbox` / `uv run uvicorn hive.container.sandbox_entrypoint:app --port 8091`
   with `HIVE_SANDBOX_URL=http://127.0.0.1:8091`
-- sandbox-backed dev-task workflows should currently be described as
-  experimental operator functionality rather than a preview-default path
+- sandbox-backed dev-task workflows now have a real operator-facing surface
+  through the authenticated Gateway and dashboard dev-task review APIs, but
+  this remains an optional local operator workflow rather than a required
+  `preview_local` onboarding step
 - the gateway relay and short-lived task-token contract exist for model-backed
   isolated runtimes; the isolated agent runtime now uses a shared task relay
   client that future sandbox relay backends should reuse
-- the sandbox container now also exposes an explicit experimental coding mode,
-  `HIVE_SANDBOX_CODING_BACKEND=relay_helper`, which swaps the default local
-  `codex exec` command for a local relay helper process that consumes
+- the canonical current sandbox coding path is the default
+  `HIVE_SANDBOX_CODING_BACKEND=codex_cli` mode, which runs the local
+  `codex exec` CLI as a governed subprocess
+- the sandbox container also exposes an explicit opt-in proof mode,
+  `HIVE_SANDBOX_CODING_BACKEND=relay_helper`, which swaps that default local
+  CLI execution for a local relay helper process that consumes
   gateway-issued task tokens
-- the current `codex` sandbox backend still runs the local `codex exec` CLI
-  directly as a governed subprocess; the adapter now scrubs inherited secret
-  env before launch, but this is still not the same as a relay-backed sandbox
-  runtime
+- the default `codex_cli` adapter now scrubs inherited secret env before
+  launch, but it is still not the same as a relay-backed sandbox runtime
 - that means vendor-secret residency claims only apply to explicitly
   relay-backed sandbox or agent runtimes, not to every current
-  `preview_local` dev-task execution path
+  `preview_local` dev-task execution path or the default `codex_cli` sandbox
+  path
 
 ## Common Contract Rules
 
@@ -293,6 +297,9 @@ All OpenHive runtime containers share these rules:
 **Startup contract**
 
 - Sandbox API startup requires DB connectivity because task metadata and events are persisted.
+- The sandbox entrypoint is not a placeholder-only probe target anymore: it is
+  the current runtime for the governed dev-task lane used by the project-scoped
+  Gateway facade.
 - The container root filesystem may remain read-only if writable task storage is mounted separately.
 
 **Health contract**
@@ -333,8 +340,9 @@ All OpenHive runtime containers share these rules:
 **Required environment**
 
 - `DATABASE_URL` for the current sandbox API runtime
-- optional `HIVE_SANDBOX_CODING_BACKEND=relay_helper` to enable the
-  experimental gateway-relay-backed helper path for sandbox coding tasks
+- optional `HIVE_SANDBOX_CODING_BACKEND`; omit it or set `codex_cli` for the
+  default governed local CLI path, or set `relay_helper` for the explicit
+  gateway-relay-backed helper proof path
 - Any future sandbox execution settings required by backend-specific task runners
 
 ## Probe and Readiness Semantics

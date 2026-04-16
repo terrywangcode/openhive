@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Protocol, cast
 
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, status
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, status
 from packages.shared.api_types import (
     DevTaskArtifactReadyEventInfo,
     DevTaskArtifactReadyPayload,
@@ -41,6 +41,7 @@ from hive.db.queries import (
     get_dev_task,
     get_sandbox_run,
     list_dev_task_events,
+    list_dev_tasks,
     list_effective_capability_bundle_assignments,
     list_effective_extension_assignments,
 )
@@ -990,6 +991,37 @@ async def post_dev_task(
     await session.commit()
     sandbox_run = await get_sandbox_run(session, task_id=task.id)
     return _serialize_task(task, event, runtime=sandbox_run)
+
+
+@router.get("/dev-tasks", response_model=list[DevTaskInfo])
+async def fetch_dev_tasks(
+    limit: int = Query(default=25, ge=1, le=200),
+    status: str | None = None,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+    task_runtime: SandboxTaskRuntime = Depends(get_task_runtime),
+) -> list[DevTaskInfo]:
+    """Return recent dev tasks within project scope."""
+    tasks = await list_dev_tasks(
+        session,
+        project_id=project_scope,
+        limit=limit,
+        status=status,
+    )
+
+    items: list[DevTaskInfo] = []
+    for task_row in tasks:
+        task = _as_dev_task_row(task_row)
+        latest_event = await _sync_task_status(
+            task=task,
+            project_scope=project_scope,
+            session=session,
+            task_runtime=task_runtime,
+        )
+        sandbox_run = await get_sandbox_run(session, task_id=task.id)
+        items.append(_serialize_task(task, latest_event, runtime=sandbox_run))
+
+    return items
 
 
 @router.get("/dev-tasks/{task_id}", response_model=DevTaskInfo)

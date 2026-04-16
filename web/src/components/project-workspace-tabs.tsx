@@ -13,6 +13,7 @@ export function ProjectWorkspaceTabs({ projectId }: { projectId: string }) {
     { label: "Sessions", href: `${basePath}/sessions`, active: pathname.startsWith(`${basePath}/sessions`) },
     { label: "Runs", href: `${basePath}/runs`, active: pathname.startsWith(`${basePath}/runs`) },
     { label: "Prompt Review", href: `${basePath}/prompts`, active: pathname.startsWith(`${basePath}/prompts`) },
+    { label: "Dev Tasks", href: `${basePath}/dev-tasks`, active: pathname.startsWith(`${basePath}/dev-tasks`) },
     { label: "Project Settings", href: `${basePath}/settings`, active: pathname.startsWith(`${basePath}/settings`) },
     { label: "Usage", href: `${basePath}/usage`, active: pathname.startsWith(`${basePath}/usage`) },
   ];

@@ -427,6 +427,78 @@ def test_get_dev_task_returns_task_with_latest_event():
     session.commit.assert_awaited_once()
 
 
+def test_list_dev_tasks_returns_recent_project_tasks():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    awaiting_task = _task_row(
+        id="task_2",
+        status="awaiting_approval",
+        prompt="Apply the dashboard patch.",
+        target_paths=["web/src/app/projects/[id]/dev-tasks/page.tsx"],
+        patch_manifest={
+            "patch_path": "/sandbox/tasks/task_2/artifacts/changes.patch",
+            "changed_files": ["web/src/app/projects/[id]/dev-tasks/page.tsx"],
+            "artifacts": [],
+        },
+        result_summary="Patch ready for PM approval.",
+        created_at=datetime(2026, 4, 2, 10, 5, 0),
+    )
+    running_task = _task_row(
+        id="task_1",
+        status="running",
+        prompt="Collect the current sandbox gaps.",
+        target_paths=["docs/runtime/sandbox.md"],
+        created_at=datetime(2026, 4, 2, 10, 0, 0),
+    )
+    awaiting_event = _event_row(
+        id=4,
+        event_type="awaiting_approval",
+        payload={"status": "awaiting_approval"},
+        created_at=datetime(2026, 4, 2, 10, 8, 0),
+    )
+    running_event = _event_row(
+        id=2,
+        event_type="running",
+        payload={"status": "running"},
+        created_at=datetime(2026, 4, 2, 10, 1, 0),
+    )
+    sandbox_run = MagicMock(
+        backend_run_id="run_1",
+        status="running",
+        execution_class="sandbox_local",
+        pid=4242,
+        workspace_path="/sandbox/tasks/task_1/repo",
+        artifact_root="/sandbox/tasks/task_1/artifacts",
+        log_root="/sandbox/tasks/task_1/logs",
+        last_heartbeat=datetime(2026, 4, 2, 10, 2, 0),
+        started_at=datetime(2026, 4, 2, 10, 0, 5),
+        finished_at=None,
+    )
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock()
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+
+    with (
+        patch("hive.container.sandbox_api.list_dev_tasks", AsyncMock(return_value=[awaiting_task, running_task])),
+        patch(
+            "hive.container.sandbox_api.list_dev_task_events",
+            AsyncMock(side_effect=[[awaiting_event], [running_event]]),
+        ),
+        patch("hive.container.sandbox_api.get_sandbox_run", AsyncMock(side_effect=[None, sandbox_run])),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get("/dev-tasks", headers={"X-Project-Id": "proj_1"}, params={"limit": 10})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert [item["id"] for item in body] == ["task_2", "task_1"]
+    assert body[0]["status"] == "awaiting_approval"
+    assert body[0]["latest_event"]["event_type"] == "awaiting_approval"
+    assert body[1]["runtime"]["backend_run_id"] == "run_1"
+    task_runtime.poll_task.assert_awaited_once_with("task_1")
+
+
 def test_get_dev_task_emits_queryable_runtime_payload():
     session = AsyncMock()
     session.commit = AsyncMock()

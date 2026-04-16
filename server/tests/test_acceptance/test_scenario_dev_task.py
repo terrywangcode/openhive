@@ -2,7 +2,7 @@
 
 Layer 1: Direct tool.execute() tests with mocked httpx for sandbox API.
 Layer 2: Keeper tools against a real sandbox app with deterministic temp-repo execution.
-Layer 3: agent.run() script validation for the full dev task lifecycle.
+Layer 3: agent.run() against a real sandbox-backed dev-task lifecycle.
 """
 
 from __future__ import annotations
@@ -372,55 +372,83 @@ async def test_keeper_tools_drive_relay_helper_sandbox_path(tmp_path, monkeypatc
 
 
 # ---------------------------------------------------------------------------
-# Layer 3 — agent.run() script validation
+# Layer 3 — agent.run() against a real sandbox app
 # ---------------------------------------------------------------------------
 
 
-def _dev_task_full_script():
+def _dev_task_full_script(*, workspace_path: str):
     return [
         tool_response(
             (
                 "start_dev_task",
                 {
-                    "requested_by": "auto-keeper",
-                    "prompt": "Fix SkillRegistry path resolution",
-                    "target_paths": ["server/hive/skills/registry.py"],
-                    "acceptance_criteria": ["tests pass"],
+                    "requested_by": "pm_keeper",
+                    "prompt": "Update tracked.txt",
+                    "target_paths": ["tracked.txt"],
+                    "acceptance_criteria": ["tracked.txt is updated"],
                     "backend": "codex",
                     "network_mode": "disabled",
+                    "workspace_path": workspace_path,
                 },
             )
         ),
-        tool_response(("get_dev_task_status", {"task_id": "dt-001"})),
-        tool_response(("get_dev_task_status", {"task_id": "dt-001"})),
-        tool_response(("notify_pm", {"message": "Dev Task dt-001 ready."})),
-        tool_response(("apply_dev_task_patch", {"task_id": "dt-001", "approved": True, "comment": "LGTM"})),
+        tool_response(("get_dev_task_status", {"task_id": "task_1"})),
+        tool_response(("get_dev_task_status", {"task_id": "task_1"})),
+        tool_response(("get_dev_task_status", {"task_id": "task_1"})),
+        tool_response(("get_dev_task_status", {"task_id": "task_1"})),
+        tool_response(("get_dev_task_status", {"task_id": "task_1"})),
+        tool_response(("notify_pm", {"message": "Dev Task task_1 ready for PM review."})),
+        tool_response(("apply_dev_task_patch", {"task_id": "task_1", "approved": True, "comment": "LGTM"})),
         text_response("Patch applied. Fix complete."),
     ]
 
 
 @pytest.mark.asyncio
 class TestDevTaskLifecycleIntegration:
-    """Full dev task lifecycle via LLM-scripted agent.run()."""
+    """Full dev task lifecycle via agent.run() and a real sandbox-backed app."""
 
-    async def test_dev_task_tool_sequence(self, agent_factory):
-        agent, provider = agent_factory(
-            role="keeper",
-            tools=["start_dev_task", "get_dev_task_status", "apply_dev_task_patch", "notify_pm"],
-            llm_script=_dev_task_full_script(),
-        )
+    async def test_dev_task_lifecycle_against_real_sandbox(
+        self,
+        agent_factory,
+        tmp_path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        with real_sandbox_harness(tmp_path) as harness:
+            transport = httpx.ASGITransport(app=harness.app)
+            real_async_client = httpx.AsyncClient
 
-        with (
-            patch.object(agent.tools, "schemas", return_value=[]),
-            patch.object(agent.tools, "execute_envelopes", new=AsyncMock(return_value=[])),
-        ):
-            await agent.run("Fix the skill path bug")
+            def _client_factory(*args, **kwargs):
+                timeout = kwargs.get("timeout", 10.0)
+                return real_async_client(
+                    transport=transport,
+                    base_url="http://sandbox.test",
+                    timeout=timeout,
+                )
 
-        tool_names = [tc.name for resp in provider.script if resp.tool_calls for tc in resp.tool_calls]
-        assert tool_names == [
-            "start_dev_task",
-            "get_dev_task_status",
-            "get_dev_task_status",
-            "notify_pm",
-            "apply_dev_task_patch",
-        ]
+            monkeypatch.setenv("HIVE_SANDBOX_URL", "http://sandbox.test")
+            agent, provider = agent_factory(
+                role="keeper",
+                project_id="test_proj",
+                tools=["start_dev_task", "get_dev_task_status", "apply_dev_task_patch", "notify_pm"],
+                llm_script=_dev_task_full_script(workspace_path=str(harness.repo)),
+            )
+
+            with (
+                patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", side_effect=_client_factory),
+                patch.object(agent.tools._validator, "validate", return_value=(True, "")),
+            ):
+                result = await agent.run("Fix the skill path bug")
+
+        assert result == "Patch applied. Fix complete."
+        assert harness.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "after\n"
+        assert harness.store.tasks is not None
+        task = harness.store.tasks["task_1"]
+        assert task.status == "applied"
+        assert isinstance(task.result_summary, str)
+        assert "completed successfully" in task.result_summary.lower()
+        assert task.patch_manifest is not None
+        assert task.patch_manifest["changed_files"] == ["tracked.txt"]
+        assert harness.store.events is not None
+        event_types = [event.event_type for event in harness.store.events["task_1"]]
+        assert event_types == ["created", "running", "awaiting_approval", "applied"]
+        assert len(provider.call_log) == 9

@@ -20,6 +20,10 @@ This file defines how public-facing content may describe OpenHive.
 - scale, security, or reliability claims without a published basis
 - autonomy claims such as "fully autonomous" without hard constraints and explanation
 - wording that turns configured agent roles into separate runtime architectures
+- wording that conflates an optional preview workflow with the baseline preview
+  onboarding path
+- gateway-only secret-residency claims applied to runtime paths that are not
+  explicitly relay-backed
 
 ## Required Writer Behavior
 
@@ -29,6 +33,8 @@ This file defines how public-facing content may describe OpenHive.
 - distinguish marketplace discovery from platform support
 - keep Keeper, Scout, and Queen consistent with the unified `HiveAgent` model
 - keep gateway wording consistent with documented boundary rules
+- qualify sandbox and trust-boundary claims by runtime path when that
+  distinction matters
 
 ## Claim Escalation Rule
 
@@ -43,6 +49,7 @@ If a phrase feels stronger than the evidence supporting it:
 - "OpenHive supports extension through plugins and skills."
 - "The marketplace helps users discover extensions and skills."
 - "OpenHive keeps business-specific behavior out of the core runtime."
+- "OpenHive includes an optional governed dev-task workflow for project review."
 
 ## Avoid
 
@@ -50,3 +57,4 @@ If a phrase feels stronger than the evidence supporting it:
 - "Keeper, Scout, and Queen are separate agent engines."
 - "All marketplace items are verified and compatible."
 - "OpenHive is fully autonomous."
+- "Every OpenHive runtime path keeps vendor secrets only in the gateway."

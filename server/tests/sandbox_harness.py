@@ -156,6 +156,22 @@ class InMemorySandboxStore:
             return []
         return list(self.events.get(task_id, []))
 
+    async def list_dev_tasks(
+        self,
+        _session,
+        *,
+        project_id: str,
+        limit: int = 25,
+        status: str | None = None,
+    ) -> list[SimpleNamespace]:
+        rows = [
+            task
+            for task in self.tasks.values()
+            if task.project_id == project_id and (status is None or task.status == status)
+        ]
+        rows.sort(key=lambda item: item.created_at, reverse=True)
+        return rows[:limit]
+
     async def create_sandbox_run(
         self,
         _session,
@@ -389,6 +405,7 @@ httpx.AsyncClient = _FakeAsyncClient
     stack.enter_context(patch("hive.container.sandbox_api.create_dev_task", store.create_dev_task))
     stack.enter_context(patch("hive.container.sandbox_api.create_dev_task_event", store.create_dev_task_event))
     stack.enter_context(patch("hive.container.sandbox_api.get_dev_task", store.get_dev_task))
+    stack.enter_context(patch("hive.container.sandbox_api.list_dev_tasks", store.list_dev_tasks))
     stack.enter_context(patch("hive.container.sandbox_api.list_dev_task_events", store.list_dev_task_events))
     stack.enter_context(
         patch(

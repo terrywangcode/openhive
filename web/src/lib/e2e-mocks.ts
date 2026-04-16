@@ -28,6 +28,10 @@ import type {
   TemplateInfo,
   TokenUsageDayRow,
   TokenUsageScopeRow,
+  DevTaskRuntimeEventPage,
+  packages__shared__api_types__DevTaskArtifactContent as DevTaskArtifactContent,
+  packages__shared__api_types__DevTaskArtifactInfo as DevTaskArtifactInfo,
+  packages__shared__api_types__DevTaskInfo as DevTaskInfo,
 } from "@/types/api";
 
 export type E2eMocks = {
@@ -43,6 +47,10 @@ export type E2eMocks = {
   mockLocalChatRooms: LocalChatRoomDetail[];
   mockProjectRuns: AgentRunListItem[];
   mockPromptTests: PromptTestRecord[];
+  mockDevTasks: DevTaskInfo[];
+  mockDevTaskArtifacts: Record<string, DevTaskArtifactInfo[]>;
+  mockDevTaskArtifactContents: Record<string, DevTaskArtifactContent>;
+  mockDevTaskRuntimeEvents: Record<string, DevTaskRuntimeEventPage>;
   mockTokenUsage: TokenUsageDayRow[];
   mockAgentTokenUsage: TokenUsageScopeRow[];
   mockSessionTokenUsage: TokenUsageScopeRow[];
@@ -507,6 +515,206 @@ const STATIC_E2E_MOCKS: E2eMocks = {
       created_at: "2025-05-31T16:11:00Z",
     },
   ],
+  mockDevTasks: [
+    {
+      id: "task-002",
+      project_id: "proj-001",
+      requested_by: "admin",
+      requested_via_agent_id: "keeper:proj-001",
+      backend: "codex",
+      task_type: "modify_project_asset",
+      status: "awaiting_approval",
+      network_mode: "disabled",
+      recipe_id: null,
+      execution_profile_id: null,
+      workspace_path: "/sandbox/tasks/task-002/repo",
+      target_paths: ["web/src/app/projects/[id]/dev-tasks/page.tsx"],
+      prompt: "Add a minimal dev-task review and approval surface for the dashboard.",
+      acceptance_criteria: [
+        "PMs can inspect task status and changed files",
+        "PMs can approve or reject from the project workspace",
+      ],
+      result_summary: "Review surface is ready for PM approval.",
+      patch_manifest: {
+        patch_path: "/sandbox/tasks/task-002/artifacts/changes.patch",
+        changed_files: [
+          "web/src/app/projects/[id]/dev-tasks/page.tsx",
+          "web/src/components/project-workspace-tabs.tsx",
+        ],
+        artifact_count: 3,
+      },
+      test_summary: {
+        summary: "Component and page tests pass.",
+      },
+      created_at: "2025-06-01T11:15:00Z",
+      started_at: "2025-06-01T11:15:12Z",
+      finished_at: "2025-06-01T11:17:44Z",
+      latest_event: {
+        id: 12,
+        event_type: "awaiting_approval",
+        payload: {
+          status: "awaiting_approval",
+          summary: "Patch generated and waiting for PM review.",
+          changed_file_count: 2,
+          artifact_count: 3,
+        },
+        created_at: "2025-06-01T11:17:44Z",
+      },
+      runtime: {
+        backend_run_id: "sandbox-run-002",
+        status: "completed",
+        execution_class: "sandbox_local",
+        workspace_path: "/sandbox/tasks/task-002/repo",
+        artifact_root: "/sandbox/tasks/task-002/artifacts",
+        log_root: "/sandbox/tasks/task-002/logs",
+        started_at: "2025-06-01T11:15:12Z",
+        finished_at: "2025-06-01T11:17:44Z",
+      },
+    },
+    {
+      id: "task-001",
+      project_id: "proj-001",
+      requested_by: "admin",
+      requested_via_agent_id: "keeper:proj-001",
+      backend: "codex",
+      task_type: "analysis",
+      status: "running",
+      network_mode: "disabled",
+      recipe_id: "recipe.tabular_analysis",
+      execution_profile_id: "profile.tabular_transform",
+      workspace_path: "/sandbox/tasks/task-001/repo",
+      target_paths: ["docs/runtime/sandbox.md"],
+      prompt: "Audit the current sandbox surface and summarize the missing product pieces.",
+      acceptance_criteria: [
+        "Document the current backend coverage",
+        "Identify the missing dashboard approval path",
+      ],
+      result_summary: "Collecting current runtime evidence.",
+      patch_manifest: null,
+      test_summary: null,
+      created_at: "2025-06-01T10:55:00Z",
+      started_at: "2025-06-01T10:55:10Z",
+      finished_at: null,
+      latest_event: {
+        id: 8,
+        event_type: "running",
+        payload: {
+          status: "running",
+          summary: "Sandbox task is still collecting context.",
+        },
+        created_at: "2025-06-01T10:56:00Z",
+      },
+      runtime: {
+        backend_run_id: "sandbox-run-001",
+        status: "running",
+        execution_class: "sandbox_local",
+        workspace_path: "/sandbox/tasks/task-001/repo",
+        artifact_root: "/sandbox/tasks/task-001/artifacts",
+        log_root: "/sandbox/tasks/task-001/logs",
+        started_at: "2025-06-01T10:55:10Z",
+        finished_at: null,
+      },
+    },
+  ],
+  mockDevTaskArtifacts: {
+    "task-002": [
+      {
+        artifact_id: "summary",
+        kind: "summary",
+        path: "/sandbox/tasks/task-002/artifacts/summary.md",
+        size_bytes: 184,
+        summary: "Task summary",
+        metadata: {},
+      },
+      {
+        artifact_id: "patch",
+        kind: "patch",
+        path: "/sandbox/tasks/task-002/artifacts/changes.patch",
+        size_bytes: 312,
+        summary: "Patch preview",
+        metadata: {},
+      },
+      {
+        artifact_id: "test-summary",
+        kind: "test_summary",
+        path: "/sandbox/tasks/task-002/artifacts/test-summary.txt",
+        size_bytes: 54,
+        summary: "Tests",
+        metadata: {},
+      },
+    ],
+    "task-001": [],
+  },
+  mockDevTaskArtifactContents: {
+    summary: {
+      artifact_id: "summary",
+      kind: "summary",
+      encoding: "utf-8",
+      content: "Implemented a project-scoped review surface and wired approval controls into the dashboard.",
+      size_bytes: 184,
+      metadata: {},
+    },
+    patch: {
+      artifact_id: "patch",
+      kind: "patch",
+      encoding: "utf-8",
+      content: "diff --git a/web/src/components/project-workspace-tabs.tsx b/web/src/components/project-workspace-tabs.tsx\n+ add Dev Tasks tab\n",
+      size_bytes: 312,
+      metadata: {},
+    },
+    "test-summary": {
+      artifact_id: "test-summary",
+      kind: "test_summary",
+      encoding: "utf-8",
+      content: "vitest: 2 passed\npytest: gateway facade passed\n",
+      size_bytes: 54,
+      metadata: {},
+    },
+  },
+  mockDevTaskRuntimeEvents: {
+    "task-002": {
+      items: [
+        {
+          sequence_no: 1,
+          event_kind: "lifecycle",
+          created_at: "2025-06-01T11:15:12Z",
+          payload: {
+            status: "running",
+            backend: "codex",
+            summary: "Task started.",
+            terminal: false,
+          },
+        },
+        {
+          sequence_no: 2,
+          event_kind: "artifact_ready",
+          created_at: "2025-06-01T11:17:10Z",
+          payload: {
+            artifact_id: "patch",
+            kind: "patch",
+            path: "/sandbox/tasks/task-002/artifacts/changes.patch",
+            size_bytes: 312,
+            summary: "Patch preview ready.",
+          },
+        },
+      ],
+      next_after: 2,
+    },
+    "task-001": {
+      items: [
+        {
+          sequence_no: 1,
+          event_kind: "stdout",
+          created_at: "2025-06-01T10:55:30Z",
+          payload: {
+            line: "Inspecting current sandbox coverage...",
+            line_no: 1,
+          },
+        },
+      ],
+      next_after: 1,
+    },
+  },
   mockTokenUsage: [
     { date: "2025-06-01", model: "gpt-5.4", input_tokens: 1200, output_tokens: 620 },
     { date: "2025-05-31", model: "gpt-5.4", input_tokens: 980, output_tokens: 540 },

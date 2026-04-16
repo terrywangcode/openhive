@@ -54,6 +54,31 @@ Equivalent frontend command:
 cd web && npm run dev
 ```
 
+### Optional Sandbox
+
+If you want the Keeper dev-task workflow locally, start the sandbox API in a
+second terminal:
+
+```bash
+make run-sandbox
+```
+
+Equivalent sandbox command:
+
+```bash
+cd server && uv run uvicorn hive.container.sandbox_entrypoint:app --reload --port 8091
+```
+
+Notes:
+
+- set `HIVE_SANDBOX_URL=http://127.0.0.1:8091` in your local env or `.env`
+- the canonical current sandbox coding path is the default
+  `HIVE_SANDBOX_CODING_BACKEND=codex_cli` mode
+- `HIVE_SANDBOX_CODING_BACKEND=relay_helper` is an explicit opt-in path for
+  relay-backed sandbox proof and validation work, not the default local loop
+- if you do not need Keeper dev-task workflows, you can skip the sandbox
+  process entirely
+
 ## Validation Entry Points
 
 Use the unified validation script from the repo root:
@@ -194,6 +219,9 @@ Use this workflow when you want public-surface output tied to:
 - `server/scripts/check_api_contracts.py` fails when `packages/shared/`
   generated artifacts drift from the backend schema. Regenerate them with
   `make sync-types`.
+- sandbox-facing review and trust-boundary work should keep the default
+  `codex_cli` path and the opt-in `relay_helper` path clearly distinguished in
+  both docs and validation notes.
 - The architecture lint is intentionally small and high-signal. If a rule needs
   to be added, prefer updating the lint script rather than relying on a new
   prompt reminder.

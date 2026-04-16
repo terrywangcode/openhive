@@ -102,10 +102,10 @@ the current repository state and should no longer be treated as active blockers.
   the release-oriented harness, and `make validate-release-scan` provides the
   repo-shipped clean fixture override path
 
-## Remaining Active Hardening Gaps
+## Publicly Relevant Hardening Gaps
 
-The active follow-up work is now narrower and should be treated as release and
-trust-boundary hardening, not as missing baseline functionality.
+The remaining public follow-up is now narrower and should be treated as
+release and trust-boundary hardening, not as missing baseline functionality.
 
 ### 1. Secret-isolation topology gap
 
@@ -118,18 +118,19 @@ trust-boundary hardening, not as missing baseline functionality.
   before launching the agent process, so the supported isolated path no longer
   inherits gateway vendor keys by default
 - the isolated runtime relay wiring now goes through a shared task relay client
-  that can be reused by a future relay-backed sandbox backend, but that sandbox
-  adapter is not implemented yet
+  and the sandbox has an explicit opt-in `relay_helper` proof mode that reuses
+  that relay contract
 - the current `preview_local` implementation still defaults to the in-process
   `LocalAgentPool`, so its trust boundary is still process-local rather than a
   hard runtime boundary
 - the sandbox lane now rejects unsupported backends plus shell-style command
-  entrypoints at the public API boundary, and the current `codex` dev-task
-  backend now scrubs inherited secret env before launching the local CLI, but
-  it still runs `codex exec` directly rather than through the gateway relay
+  entrypoints at the public API boundary, and the default `codex_cli`
+  dev-task backend now scrubs inherited secret env before launching the local
+  CLI, but it still runs `codex exec` directly rather than through the gateway
+  relay
 - this means the strict gateway-only vendor-secret residency rule is now true
   for explicitly relay-backed isolated runtimes, but not yet for the default
-  `preview_local` in-process topology or the current `codex` sandbox CLI
+  `preview_local` in-process topology or the default `codex_cli` sandbox path
 
 ### 2. Broader end-to-end trust-boundary proof gap
 
@@ -144,9 +145,9 @@ trust-boundary hardening, not as missing baseline functionality.
   documented trust boundary, especially where human-run release checks or
   environment-specific smoke paths still supplement the executable harness
 
-## Required Follow-Up
+## Public Follow-Up Themes
 
-The next hardening slice should cover:
+The next public hardening themes are:
 
 1. remove the remaining preview-topology overclaims so repo-facing docs stay
    precise about which runtime lanes are truly relay-backed today

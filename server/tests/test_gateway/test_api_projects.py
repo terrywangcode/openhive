@@ -2,8 +2,10 @@
 
 from datetime import datetime
 from pathlib import Path
+from time import sleep
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -15,6 +17,7 @@ from hive.gateway.api.projects import (
     get_workspace,
     router,
 )
+from tests.sandbox_harness import real_sandbox_harness
 
 _FAKE_WORKSPACE = Path("/tmp/test_workspace")
 
@@ -139,6 +142,29 @@ def _build_app(current_user: dict) -> TestClient:
     app.dependency_overrides[get_current_user] = lambda: current_user
 
     return TestClient(app)
+
+
+def _mock_httpx_response(
+    *,
+    status_code: int = 200,
+    json_data: object | None = None,
+    text: str = "",
+):
+    response = MagicMock(spec=httpx.Response)
+    response.status_code = status_code
+    response.text = text
+    response.json = MagicMock(return_value=json_data)
+    response.is_error = status_code >= 400
+    return response
+
+
+def _mock_httpx_client(response):
+    client = MagicMock()
+    client.request = AsyncMock(return_value=response)
+    ctx = MagicMock()
+    ctx.__aenter__ = AsyncMock(return_value=client)
+    ctx.__aexit__ = AsyncMock(return_value=None)
+    return ctx, client
 
 
 # ---------------------------------------------------------------------------
@@ -271,6 +297,351 @@ async def test_get_project_detail_admin_can_access_any():
     agent_types = {a["agent_type"] for a in data["agents"]}
     assert "keeper" in agent_types
     assert "scout" in agent_types
+
+
+def test_create_project_dev_task_proxies_to_sandbox_for_authorized_pm():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+
+    task_response = _mock_httpx_response(
+        status_code=201,
+        json_data={
+            "id": "task_1",
+            "project_id": "proj1",
+            "requested_by": "pm_bob",
+            "requested_via_agent_id": "keeper:proj1",
+            "backend": "codex",
+            "task_type": "modify_project_asset",
+            "status": "running",
+            "network_mode": "disabled",
+            "recipe_id": None,
+            "execution_profile_id": None,
+            "workspace_path": "/sandbox/tasks/task_1/repo",
+            "target_paths": ["tracked.txt"],
+            "prompt": "Update tracked.txt",
+            "acceptance_criteria": ["tracked.txt is updated"],
+            "result_summary": None,
+            "patch_manifest": None,
+            "test_summary": None,
+            "created_at": "2026-04-16T10:00:00",
+            "started_at": None,
+            "finished_at": None,
+            "latest_event": None,
+            "runtime": None,
+        },
+    )
+    ctx, mock_client = _mock_httpx_client(task_response)
+
+    with (
+        patch.object(
+            projects_api,
+            "_get_project_for_user",
+            AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+        ),
+        patch.object(projects_api.httpx, "AsyncClient", return_value=ctx),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/dev-tasks",
+            json={
+                "project_id": "proj1",
+                "requested_by": "pm_bob",
+                "requested_via_agent_id": "keeper:proj1",
+                "backend": "codex",
+                "task_type": "modify_project_asset",
+                "network_mode": "disabled",
+                "target_paths": ["tracked.txt"],
+                "prompt": "Update tracked.txt",
+                "acceptance_criteria": ["tracked.txt is updated"],
+                "workspace_path": "/tmp/workspace",
+            },
+        )
+
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["id"] == "task_1"
+    mock_client.request.assert_awaited_once()
+    call = mock_client.request.await_args
+    assert call.args == ("POST", "http://127.0.0.1:8091/dev-tasks")
+    assert call.kwargs["headers"] == {"X-Project-Id": "proj1"}
+    assert call.kwargs["json"]["project_id"] == "proj1"
+    assert call.kwargs["json"]["prompt"] == "Update tracked.txt"
+
+
+def test_create_project_dev_task_rejects_project_scope_mismatch():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/dev-tasks",
+            json={
+                "project_id": "proj2",
+                "requested_by": "pm_bob",
+                "requested_via_agent_id": "keeper:proj1",
+                "backend": "codex",
+                "task_type": "modify_project_asset",
+                "network_mode": "disabled",
+                "target_paths": [],
+                "prompt": "Update tracked.txt",
+                "acceptance_criteria": [],
+                "workspace_path": "/tmp/workspace",
+            },
+        )
+
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == "Project scope mismatch"
+
+
+def test_list_project_dev_tasks_proxies_to_sandbox():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+
+    task_response = _mock_httpx_response(
+        status_code=200,
+        json_data=[
+            {
+                "id": "task_2",
+                "project_id": "proj1",
+                "requested_by": "pm_bob",
+                "requested_via_agent_id": "keeper:proj1",
+                "backend": "codex",
+                "task_type": "modify_project_asset",
+                "status": "awaiting_approval",
+                "network_mode": "disabled",
+                "recipe_id": None,
+                "execution_profile_id": None,
+                "workspace_path": "/sandbox/tasks/task_2/repo",
+                "target_paths": ["tracked.txt"],
+                "prompt": "Update tracked.txt",
+                "acceptance_criteria": ["tracked.txt is updated"],
+                "result_summary": "Patch ready",
+                "patch_manifest": None,
+                "test_summary": None,
+                "created_at": "2026-04-16T10:00:00",
+                "started_at": None,
+                "finished_at": None,
+                "latest_event": None,
+                "runtime": None,
+            }
+        ],
+    )
+    ctx, mock_client = _mock_httpx_client(task_response)
+
+    with (
+        patch.object(
+            projects_api,
+            "_get_project_for_user",
+            AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+        ),
+        patch.object(projects_api.httpx, "AsyncClient", return_value=ctx),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/dev-tasks", params={"limit": 10, "status": "awaiting_approval"})
+
+    assert resp.status_code == 200
+    assert resp.json()[0]["id"] == "task_2"
+    call = mock_client.request.await_args
+    assert call.args == ("GET", "http://127.0.0.1:8091/dev-tasks")
+    assert call.kwargs["params"] == {"limit": 10, "status": "awaiting_approval"}
+
+
+def test_get_project_dev_task_403_for_wrong_pm():
+    project = _make_project(pm_user_id="ou_other_pm")
+
+    session = AsyncMock()
+    session.execute.return_value = _scalar_result([project])
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/dev-tasks/task_1")
+    assert resp.status_code == 403
+
+
+def test_approve_project_dev_task_overrides_approved_by_from_current_user():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+
+    task_response = _mock_httpx_response(
+        status_code=200,
+        json_data={
+            "id": "task_1",
+            "project_id": "proj1",
+            "requested_by": "pm_bob",
+            "requested_via_agent_id": "keeper:proj1",
+            "backend": "codex",
+            "task_type": "modify_project_asset",
+            "status": "applied",
+            "network_mode": "disabled",
+            "recipe_id": None,
+            "execution_profile_id": None,
+            "workspace_path": "/sandbox/tasks/task_1/repo",
+            "target_paths": ["tracked.txt"],
+            "prompt": "Update tracked.txt",
+            "acceptance_criteria": ["tracked.txt is updated"],
+            "result_summary": "Patch applied",
+            "patch_manifest": None,
+            "test_summary": None,
+            "created_at": "2026-04-16T10:00:00",
+            "started_at": None,
+            "finished_at": "2026-04-16T10:01:00",
+            "latest_event": None,
+            "runtime": None,
+        },
+    )
+    ctx, mock_client = _mock_httpx_client(task_response)
+
+    with (
+        patch.object(
+            projects_api,
+            "_get_project_for_user",
+            AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+        ),
+        patch.object(projects_api.httpx, "AsyncClient", return_value=ctx),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/dev-tasks/task_1/approval",
+            json={
+                "approved": True,
+                "approved_by": "placeholder-user",
+                "comment": "LGTM",
+            },
+        )
+
+    assert resp.status_code == 200
+    call = mock_client.request.await_args
+    assert call.args == ("POST", "http://127.0.0.1:8091/dev-tasks/task_1/approval")
+    assert call.kwargs["json"]["approved"] is True
+    assert call.kwargs["json"]["approved_by"] == "pm_bob"
+    assert call.kwargs["json"]["comment"] == "LGTM"
+
+
+def test_project_dev_task_gateway_flow_reaches_awaiting_approval_and_applies_patch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+
+    with real_sandbox_harness(tmp_path) as harness:
+        monkeypatch.setenv("HIVE_SANDBOX_URL", "http://sandbox.test")
+        real_async_client = httpx.AsyncClient
+
+        def _sandbox_client(*args, **kwargs):
+            kwargs.setdefault("transport", httpx.ASGITransport(app=harness.app))
+            kwargs.setdefault("base_url", "http://sandbox.test")
+            return real_async_client(*args, **kwargs)
+
+        with (
+            patch.object(
+                projects_api,
+                "_get_project_for_user",
+                AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+            ),
+            patch.object(projects_api.httpx, "AsyncClient", side_effect=_sandbox_client),
+        ):
+            client = TestClient(app)
+
+            created = client.post(
+                "/api/projects/proj1/dev-tasks",
+                json={
+                    "project_id": "proj1",
+                    "requested_by": "pm_bob",
+                    "requested_via_agent_id": "keeper:proj1",
+                    "backend": "codex",
+                    "task_type": "modify_project_asset",
+                    "network_mode": "disabled",
+                    "workspace_path": str(harness.repo),
+                    "target_paths": ["tracked.txt"],
+                    "prompt": "Update tracked.txt",
+                    "acceptance_criteria": ["tracked.txt is updated"],
+                },
+            )
+
+            assert created.status_code == 201
+            created_payload = created.json()
+            assert created_payload["status"] == "running"
+            task_id = created_payload["id"]
+
+            final_payload = created_payload
+            statuses = [created_payload["status"]]
+            for _ in range(80):
+                fetched = client.get(f"/api/projects/proj1/dev-tasks/{task_id}")
+                assert fetched.status_code == 200
+                final_payload = fetched.json()
+                statuses.append(final_payload["status"])
+                if final_payload["status"] == "awaiting_approval":
+                    break
+                sleep(0.05)
+            else:
+                raise AssertionError(f"Task {task_id} never reached awaiting_approval: {statuses}")
+
+            assert final_payload["patch_manifest"] is not None
+            assert final_payload["patch_manifest"]["changed_files"] == ["tracked.txt"]
+
+            listed = client.get(
+                "/api/projects/proj1/dev-tasks",
+                params={"status": "awaiting_approval", "limit": 10},
+            )
+            assert listed.status_code == 200
+            assert [item["id"] for item in listed.json()] == [task_id]
+
+            artifacts = client.get(f"/api/projects/proj1/dev-tasks/{task_id}/artifacts")
+            assert artifacts.status_code == 200
+            artifact_items = artifacts.json()
+            artifact_kinds = {item["kind"] for item in artifact_items}
+            assert {"summary", "command_log", "changed_files", "patch"} <= artifact_kinds
+
+            patch_artifact = next(item for item in artifact_items if item["kind"] == "patch")
+            patch_content = client.get(
+                f"/api/projects/proj1/dev-tasks/{task_id}/artifacts/content",
+                params={"artifact_id": patch_artifact["artifact_id"]},
+            )
+            assert patch_content.status_code == 200
+            patch_payload = patch_content.json()
+            assert patch_payload["artifact_id"] == patch_artifact["artifact_id"]
+            assert "tracked.txt" in patch_payload["content"]
+
+            runtime_events = client.get(f"/api/projects/proj1/dev-tasks/{task_id}/runtime-events")
+            assert runtime_events.status_code == 200
+            event_kinds = {item["event_kind"] for item in runtime_events.json()["items"]}
+            assert {"lifecycle", "stdout", "artifact_ready"} <= event_kinds
+
+            assert harness.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "before\n"
+
+            approved = client.post(
+                f"/api/projects/proj1/dev-tasks/{task_id}/approval",
+                json={
+                    "approved": True,
+                    "approved_by": "placeholder-user",
+                    "comment": "LGTM",
+                },
+            )
+
+            assert approved.status_code == 200
+            approved_payload = approved.json()
+            assert approved_payload["status"] == "applied"
+            assert approved_payload["latest_event"]["event_type"] == "applied"
+            assert harness.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "after\n"
 
 
 def test_scan_skill_security_returns_report(tmp_path):

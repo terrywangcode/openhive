@@ -11,10 +11,10 @@ Supplements the existing checklists:
 - `docs/current-status.md` — current execution focus and hardening gaps
 - `docs/credential-isolation-validation-plan.md` — trust-boundary and
   secret-residency validation plan
-- `docs/issue-drafts/credential-isolation-and-relay-hardening.md` — issue-ready
-  follow-up work for the credential-isolation gaps
-- `docs/issue-drafts/skill-governance-and-validation-gaps.md` — issue-ready
-  follow-up work for the skill/runtime governance gaps
+- `docs/issue-drafts/credential-isolation-and-relay-hardening.md` — follow-up
+  drafts for the credential-isolation gaps
+- `docs/issue-drafts/skill-governance-and-validation-gaps.md` — follow-up
+  drafts for the skill/runtime governance gaps
 
 ---
 
@@ -188,8 +188,10 @@ Current coverage is split:
 
 - real sandbox-app lifecycle coverage exists for deterministic temp-repo execution
 - real Keeper-tool coverage exists against that sandbox app
-- the fully scripted `agent.run()` acceptance path still uses `FakeDevTaskAdapter`
-  so no real Codex process is needed there yet
+- real `agent.run()` acceptance coverage now drives that same sandbox-backed
+  lifecycle deterministically, without requiring a live external Codex install
+- the authenticated project-scoped Gateway review path also has backend
+  integration coverage against the same sandbox app for PM review and approval
 
 ---
 

@@ -17,6 +17,8 @@ OpenHive is a general-purpose business agent platform built around a scenario-ag
 - business-specific behavior belongs in plugins or skills
 - scope and boundary rules are first-class platform concerns
 - public-facing product claims should remain aligned with documented behavior
+- optional operator workflows should be described as optional, not as required
+  baseline setup
 
 ## Public Value Themes
 
@@ -38,3 +40,5 @@ Use these ideas repeatedly across websites and docs:
 - keep claims narrower than aspirations
 - prefer precise capability statements over vague AI language
 - do not imply that every scenario or integration is available by default
+- when describing sandbox or trust-boundary behavior, distinguish the default
+  local path from any explicitly relay-backed proof path

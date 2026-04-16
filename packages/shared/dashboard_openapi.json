@@ -732,6 +732,423 @@
         }
       }
     },
+    "/api/projects/{project_id}/dev-tasks": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Create Project Dev Task",
+        "description": "Create one sandbox dev task through the authenticated Gateway facade.",
+        "operationId": "create_project_dev_task_api_projects__project_id__dev_tasks_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevTaskCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/packages__shared__api_types__DevTaskInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "List Project Dev Tasks",
+        "description": "List recent sandbox dev tasks through the authenticated Gateway facade.",
+        "operationId": "list_project_dev_tasks_api_projects__project_id__dev_tasks_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/packages__shared__api_types__DevTaskInfo"
+                  },
+                  "title": "Response List Project Dev Tasks Api Projects  Project Id  Dev Tasks Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/dev-tasks/{task_id}": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get Project Dev Task",
+        "description": "Fetch one sandbox dev task through the authenticated Gateway facade.",
+        "operationId": "get_project_dev_task_api_projects__project_id__dev_tasks__task_id__get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/packages__shared__api_types__DevTaskInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/dev-tasks/{task_id}/artifacts": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "List Project Dev Task Artifacts",
+        "description": "List sandbox task artifacts through the authenticated Gateway facade.",
+        "operationId": "list_project_dev_task_artifacts_api_projects__project_id__dev_tasks__task_id__artifacts_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/packages__shared__api_types__DevTaskArtifactInfo"
+                  },
+                  "title": "Response List Project Dev Task Artifacts Api Projects  Project Id  Dev Tasks  Task Id  Artifacts Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/dev-tasks/{task_id}/artifacts/content": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Read Project Dev Task Artifact",
+        "description": "Read one sandbox task artifact through the authenticated Gateway facade.",
+        "operationId": "read_project_dev_task_artifact_api_projects__project_id__dev_tasks__task_id__artifacts_content_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "artifact_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Artifact Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/packages__shared__api_types__DevTaskArtifactContent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/dev-tasks/{task_id}/runtime-events": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "List Project Dev Task Runtime Events",
+        "description": "List sandbox runtime events through the authenticated Gateway facade.",
+        "operationId": "list_project_dev_task_runtime_events_api_projects__project_id__dev_tasks__task_id__runtime_events_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevTaskRuntimeEventPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/dev-tasks/{task_id}/approval": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Approve Project Dev Task",
+        "description": "Approve or reject one sandbox task patch through the authenticated Gateway facade.",
+        "operationId": "approve_project_dev_task_api_projects__project_id__dev_tasks__task_id__approval_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/packages__shared__api_types__DevTaskApprovalRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/packages__shared__api_types__DevTaskInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/ai-settings": {
       "get": {
         "tags": [
@@ -4328,7 +4745,87 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DevTaskInfo"
+                  "$ref": "#/components/schemas/hive__container__sandbox_api__DevTaskInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "sandbox-dev-tasks"
+        ],
+        "summary": "Fetch Dev Tasks",
+        "description": "Return recent dev tasks within project scope.",
+        "operationId": "fetch_dev_tasks_dev_tasks_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "x-project-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/hive__container__sandbox_api__DevTaskInfo"
+                  },
+                  "title": "Response Fetch Dev Tasks Dev Tasks Get"
                 }
               }
             }
@@ -4387,7 +4884,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DevTaskInfo"
+                  "$ref": "#/components/schemas/hive__container__sandbox_api__DevTaskInfo"
                 }
               }
             }
@@ -4448,7 +4945,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/DevTaskArtifactInfo"
+                    "$ref": "#/components/schemas/hive__container__sandbox_api__DevTaskArtifactInfo"
                   },
                   "title": "Response List Dev Task Artifacts Dev Tasks  Task Id  Artifacts Get"
                 }
@@ -4518,7 +5015,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DevTaskArtifactContent"
+                  "$ref": "#/components/schemas/hive__container__sandbox_api__DevTaskArtifactContent"
                 }
               }
             }
@@ -5077,7 +5574,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DevTaskApprovalRequest"
+                "$ref": "#/components/schemas/hive__container__sandbox_api__DevTaskApprovalRequest"
               }
             }
           }
@@ -5088,7 +5585,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DevTaskInfo"
+                  "$ref": "#/components/schemas/hive__container__sandbox_api__DevTaskInfo"
                 }
               }
             }
@@ -7288,123 +7785,6 @@
         "title": "CurrentUser",
         "description": "Current authenticated user info."
       },
-      "DevTaskApprovalRequest": {
-        "properties": {
-          "approved": {
-            "type": "boolean",
-            "title": "Approved"
-          },
-          "approved_by": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Approved By"
-          },
-          "comment": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 1000
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Comment"
-          }
-        },
-        "type": "object",
-        "required": [
-          "approved",
-          "approved_by"
-        ],
-        "title": "DevTaskApprovalRequest",
-        "description": "Typed payload for approving or rejecting one dev task patch."
-      },
-      "DevTaskArtifactContent": {
-        "properties": {
-          "artifact_id": {
-            "type": "string",
-            "title": "Artifact Id"
-          },
-          "kind": {
-            "type": "string",
-            "title": "Kind"
-          },
-          "encoding": {
-            "type": "string",
-            "enum": [
-              "utf-8",
-              "base64"
-            ],
-            "title": "Encoding"
-          },
-          "content": {
-            "type": "string",
-            "title": "Content"
-          },
-          "size_bytes": {
-            "type": "integer",
-            "title": "Size Bytes"
-          },
-          "metadata": {
-            "$ref": "#/components/schemas/JsonMap"
-          }
-        },
-        "type": "object",
-        "required": [
-          "artifact_id",
-          "kind",
-          "encoding",
-          "content",
-          "size_bytes"
-        ],
-        "title": "DevTaskArtifactContent",
-        "description": "Typed response for one artifact payload."
-      },
-      "DevTaskArtifactInfo": {
-        "properties": {
-          "artifact_id": {
-            "type": "string",
-            "title": "Artifact Id"
-          },
-          "kind": {
-            "type": "string",
-            "title": "Kind"
-          },
-          "path": {
-            "type": "string",
-            "title": "Path"
-          },
-          "size_bytes": {
-            "type": "integer",
-            "title": "Size Bytes"
-          },
-          "summary": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Summary"
-          },
-          "metadata": {
-            "$ref": "#/components/schemas/JsonMap"
-          }
-        },
-        "type": "object",
-        "required": [
-          "artifact_id",
-          "kind",
-          "path",
-          "size_bytes"
-        ],
-        "title": "DevTaskArtifactInfo",
-        "description": "Typed metadata for one task artifact."
-      },
       "DevTaskArtifactReadyEventInfo": {
         "properties": {
           "sequence_no": {
@@ -7588,260 +7968,6 @@
         ],
         "title": "DevTaskCreateRequest",
         "description": "Typed payload for creating one sandbox dev task."
-      },
-      "DevTaskEventInfo": {
-        "properties": {
-          "id": {
-            "type": "integer",
-            "title": "Id"
-          },
-          "event_type": {
-            "type": "string",
-            "title": "Event Type"
-          },
-          "payload": {
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "boolean"
-                },
-                {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                {
-                  "items": {
-                    "type": "integer"
-                  },
-                  "type": "array"
-                },
-                {
-                  "items": {
-                    "type": "number"
-                  },
-                  "type": "array"
-                },
-                {
-                  "items": {
-                    "type": "boolean"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "type": "object",
-            "title": "Payload"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "event_type",
-          "created_at"
-        ],
-        "title": "DevTaskEventInfo",
-        "description": "Typed response model for one lifecycle event."
-      },
-      "DevTaskInfo": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "project_id": {
-            "type": "string",
-            "title": "Project Id"
-          },
-          "requested_by": {
-            "type": "string",
-            "title": "Requested By"
-          },
-          "requested_via_agent_id": {
-            "type": "string",
-            "title": "Requested Via Agent Id"
-          },
-          "backend": {
-            "type": "string",
-            "title": "Backend"
-          },
-          "task_type": {
-            "type": "string",
-            "title": "Task Type"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "network_mode": {
-            "type": "string",
-            "title": "Network Mode"
-          },
-          "recipe_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Recipe Id"
-          },
-          "execution_profile_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Execution Profile Id"
-          },
-          "workspace_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Workspace Path"
-          },
-          "target_paths": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Target Paths"
-          },
-          "prompt": {
-            "type": "string",
-            "title": "Prompt"
-          },
-          "acceptance_criteria": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Acceptance Criteria"
-          },
-          "result_summary": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Result Summary"
-          },
-          "patch_manifest": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/JsonMap"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "test_summary": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/JsonMap"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
-          },
-          "finished_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finished At"
-          },
-          "latest_event": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DevTaskEventInfo"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "runtime": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DevTaskRuntimeInfo"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "project_id",
-          "requested_by",
-          "requested_via_agent_id",
-          "backend",
-          "task_type",
-          "status",
-          "network_mode",
-          "prompt",
-          "created_at"
-        ],
-        "title": "DevTaskInfo",
-        "description": "Typed response model for one dev task."
       },
       "DevTaskLifecycleEventInfo": {
         "properties": {
@@ -11910,6 +12036,748 @@
         ],
         "title": "WorkspaceWriteResponse",
         "description": "Bounded workspace write payload."
+      },
+      "hive__container__sandbox_api__DevTaskApprovalRequest": {
+        "properties": {
+          "approved": {
+            "type": "boolean",
+            "title": "Approved"
+          },
+          "approved_by": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Approved By"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          }
+        },
+        "type": "object",
+        "required": [
+          "approved",
+          "approved_by"
+        ],
+        "title": "DevTaskApprovalRequest",
+        "description": "Typed payload for approving or rejecting one dev task patch."
+      },
+      "hive__container__sandbox_api__DevTaskArtifactContent": {
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "title": "Artifact Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "encoding": {
+            "type": "string",
+            "enum": [
+              "utf-8",
+              "base64"
+            ],
+            "title": "Encoding"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/JsonMap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "artifact_id",
+          "kind",
+          "encoding",
+          "content",
+          "size_bytes"
+        ],
+        "title": "DevTaskArtifactContent",
+        "description": "Typed response for one artifact payload."
+      },
+      "hive__container__sandbox_api__DevTaskArtifactInfo": {
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "title": "Artifact Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/JsonMap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "artifact_id",
+          "kind",
+          "path",
+          "size_bytes"
+        ],
+        "title": "DevTaskArtifactInfo",
+        "description": "Typed metadata for one task artifact."
+      },
+      "hive__container__sandbox_api__DevTaskEventInfo": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "event_type": {
+            "type": "string",
+            "title": "Event Type"
+          },
+          "payload": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                {
+                  "items": {
+                    "type": "boolean"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Payload"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "event_type",
+          "created_at"
+        ],
+        "title": "DevTaskEventInfo",
+        "description": "Typed response model for one lifecycle event."
+      },
+      "hive__container__sandbox_api__DevTaskInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "requested_by": {
+            "type": "string",
+            "title": "Requested By"
+          },
+          "requested_via_agent_id": {
+            "type": "string",
+            "title": "Requested Via Agent Id"
+          },
+          "backend": {
+            "type": "string",
+            "title": "Backend"
+          },
+          "task_type": {
+            "type": "string",
+            "title": "Task Type"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "network_mode": {
+            "type": "string",
+            "title": "Network Mode"
+          },
+          "recipe_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id"
+          },
+          "execution_profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Profile Id"
+          },
+          "workspace_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Path"
+          },
+          "target_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Target Paths"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt"
+          },
+          "acceptance_criteria": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Acceptance Criteria"
+          },
+          "result_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Summary"
+          },
+          "patch_manifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonMap"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "test_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonMap"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "latest_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/hive__container__sandbox_api__DevTaskEventInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DevTaskRuntimeInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "requested_by",
+          "requested_via_agent_id",
+          "backend",
+          "task_type",
+          "status",
+          "network_mode",
+          "prompt",
+          "created_at"
+        ],
+        "title": "DevTaskInfo",
+        "description": "Typed response model for one dev task."
+      },
+      "packages__shared__api_types__DevTaskApprovalRequest": {
+        "properties": {
+          "approved": {
+            "type": "boolean",
+            "title": "Approved"
+          },
+          "approved_by": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Approved By"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          }
+        },
+        "type": "object",
+        "required": [
+          "approved",
+          "approved_by"
+        ],
+        "title": "DevTaskApprovalRequest",
+        "description": "Typed payload for approving or rejecting one sandbox dev task patch."
+      },
+      "packages__shared__api_types__DevTaskArtifactContent": {
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "title": "Artifact Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "encoding": {
+            "type": "string",
+            "enum": [
+              "utf-8",
+              "base64"
+            ],
+            "title": "Encoding"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/JsonMap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "artifact_id",
+          "kind",
+          "encoding",
+          "content",
+          "size_bytes"
+        ],
+        "title": "DevTaskArtifactContent",
+        "description": "Typed response for one sandbox artifact payload."
+      },
+      "packages__shared__api_types__DevTaskArtifactInfo": {
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "title": "Artifact Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/JsonMap"
+          }
+        },
+        "type": "object",
+        "required": [
+          "artifact_id",
+          "kind",
+          "path",
+          "size_bytes"
+        ],
+        "title": "DevTaskArtifactInfo",
+        "description": "Typed metadata for one sandbox task artifact."
+      },
+      "packages__shared__api_types__DevTaskEventInfo": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "event_type": {
+            "type": "string",
+            "title": "Event Type"
+          },
+          "payload": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                {
+                  "items": {
+                    "type": "boolean"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Payload"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "event_type",
+          "created_at"
+        ],
+        "title": "DevTaskEventInfo",
+        "description": "Typed response model for one dev-task lifecycle event."
+      },
+      "packages__shared__api_types__DevTaskInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "requested_by": {
+            "type": "string",
+            "title": "Requested By"
+          },
+          "requested_via_agent_id": {
+            "type": "string",
+            "title": "Requested Via Agent Id"
+          },
+          "backend": {
+            "type": "string",
+            "title": "Backend"
+          },
+          "task_type": {
+            "type": "string",
+            "title": "Task Type"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "network_mode": {
+            "type": "string",
+            "title": "Network Mode"
+          },
+          "recipe_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id"
+          },
+          "execution_profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Profile Id"
+          },
+          "workspace_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Path"
+          },
+          "target_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Target Paths"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt"
+          },
+          "acceptance_criteria": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Acceptance Criteria"
+          },
+          "result_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Summary"
+          },
+          "patch_manifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonMap"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "test_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonMap"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "latest_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/packages__shared__api_types__DevTaskEventInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DevTaskRuntimeInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "requested_by",
+          "requested_via_agent_id",
+          "backend",
+          "task_type",
+          "status",
+          "network_mode",
+          "prompt",
+          "created_at"
+        ],
+        "title": "DevTaskInfo",
+        "description": "Typed response model for one sandbox dev task."
       }
     }
   }

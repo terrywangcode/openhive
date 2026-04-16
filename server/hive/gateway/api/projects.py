@@ -7,12 +7,14 @@ All endpoints require authentication and enforce PM-level access control.
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, cast
 
+import httpx
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from packages.shared.api_types import (
@@ -29,6 +31,12 @@ from packages.shared.api_types import (
     CreateLocalChatRoomRequest,
     CreateProjectRequest,
     CreateScoutRequest,
+    DevTaskApprovalRequest,
+    DevTaskArtifactContent,
+    DevTaskArtifactInfo,
+    DevTaskCreateRequest,
+    DevTaskInfo,
+    DevTaskRuntimeEventPage,
     EffectiveAgentAISettings,
     FeedbackRecord,
     FlatMap,
@@ -132,6 +140,7 @@ logger = structlog.get_logger("hive.gateway.api.projects")
 router = APIRouter(prefix="/api/projects", tags=["projects"], redirect_slashes=False)
 
 _PROJECT_SKILLS_AUDIT_AGENT_ID = "gateway:project-skills"
+_SANDBOX_HTTP_TIMEOUT_SECONDS = 15.0
 
 type _ChangeRiskLevel = Literal["low", "medium", "high"]
 type _ChangeType = Literal[
@@ -396,6 +405,48 @@ def _flat_map(value: Mapping[str, object] | None) -> FlatMap:
     if value is None:
         return {}
     return {str(key): _flat_map_value(item) for key, item in value.items()}
+
+
+def _sandbox_base_url() -> str:
+    return os.getenv("HIVE_SANDBOX_URL", "http://127.0.0.1:8091").rstrip("/")
+
+
+def _sandbox_error_detail(response: httpx.Response) -> str:
+    try:
+        body = response.json()
+    except ValueError:
+        text = response.text.strip()
+        return text or "Sandbox request failed."
+    if isinstance(body, dict):
+        detail = body.get("detail")
+        if isinstance(detail, str) and detail:
+            return detail
+    text = response.text.strip()
+    return text or "Sandbox request failed."
+
+
+async def _sandbox_request(
+    method: str,
+    path: str,
+    *,
+    project_id: str,
+    json_body: object | None = None,
+    params: Mapping[str, object] | None = None,
+) -> httpx.Response:
+    try:
+        async with httpx.AsyncClient(timeout=_SANDBOX_HTTP_TIMEOUT_SECONDS) as client:
+            response = await client.request(
+                method,
+                f"{_sandbox_base_url()}{path}",
+                headers={"X-Project-Id": project_id},
+                json=json_body,
+                params=params,
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail=f"Sandbox unavailable: {exc}") from exc
+    if response.is_error:
+        raise HTTPException(status_code=response.status_code, detail=_sandbox_error_detail(response))
+    return response
 
 
 def _serialize_project_status(value: object) -> _ProjectStatus:
@@ -1556,6 +1607,137 @@ async def _resolve_project_agent_ai_settings(
         group_profile=group_profile,
         agent_override_profile=agent_override_profile,
     )
+
+
+@router.post("/{project_id}/dev-tasks", response_model=DevTaskInfo, status_code=201)
+async def create_project_dev_task(
+    project_id: str,
+    request: DevTaskCreateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> DevTaskInfo:
+    """Create one sandbox dev task through the authenticated Gateway facade."""
+    await _get_project_for_user(project_id, current_user, session)
+    if request.project_id != project_id:
+        raise HTTPException(status_code=403, detail="Project scope mismatch")
+    response = await _sandbox_request(
+        "POST",
+        "/dev-tasks",
+        project_id=project_id,
+        json_body=request.model_dump(mode="json"),
+    )
+    return DevTaskInfo.model_validate(response.json())
+
+
+@router.get("/{project_id}/dev-tasks", response_model=list[DevTaskInfo])
+async def list_project_dev_tasks(
+    project_id: str,
+    limit: int = 25,
+    status: str | None = None,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[DevTaskInfo]:
+    """List recent sandbox dev tasks through the authenticated Gateway facade."""
+    await _get_project_for_user(project_id, current_user, session)
+    response = await _sandbox_request(
+        "GET",
+        "/dev-tasks",
+        project_id=project_id,
+        params={"limit": limit, "status": status},
+    )
+    return [DevTaskInfo.model_validate(item) for item in response.json()]
+
+
+@router.get("/{project_id}/dev-tasks/{task_id}", response_model=DevTaskInfo)
+async def get_project_dev_task(
+    project_id: str,
+    task_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> DevTaskInfo:
+    """Fetch one sandbox dev task through the authenticated Gateway facade."""
+    await _get_project_for_user(project_id, current_user, session)
+    response = await _sandbox_request(
+        "GET",
+        f"/dev-tasks/{task_id}",
+        project_id=project_id,
+    )
+    return DevTaskInfo.model_validate(response.json())
+
+
+@router.get("/{project_id}/dev-tasks/{task_id}/artifacts", response_model=list[DevTaskArtifactInfo])
+async def list_project_dev_task_artifacts(
+    project_id: str,
+    task_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[DevTaskArtifactInfo]:
+    """List sandbox task artifacts through the authenticated Gateway facade."""
+    await _get_project_for_user(project_id, current_user, session)
+    response = await _sandbox_request(
+        "GET",
+        f"/dev-tasks/{task_id}/artifacts",
+        project_id=project_id,
+    )
+    return [DevTaskArtifactInfo.model_validate(item) for item in response.json()]
+
+
+@router.get("/{project_id}/dev-tasks/{task_id}/artifacts/content", response_model=DevTaskArtifactContent)
+async def read_project_dev_task_artifact(
+    project_id: str,
+    task_id: str,
+    artifact_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> DevTaskArtifactContent:
+    """Read one sandbox task artifact through the authenticated Gateway facade."""
+    await _get_project_for_user(project_id, current_user, session)
+    response = await _sandbox_request(
+        "GET",
+        f"/dev-tasks/{task_id}/artifacts/content",
+        project_id=project_id,
+        params={"artifact_id": artifact_id},
+    )
+    return DevTaskArtifactContent.model_validate(response.json())
+
+
+@router.get("/{project_id}/dev-tasks/{task_id}/runtime-events", response_model=DevTaskRuntimeEventPage)
+async def list_project_dev_task_runtime_events(
+    project_id: str,
+    task_id: str,
+    after: int = 0,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> DevTaskRuntimeEventPage:
+    """List sandbox runtime events through the authenticated Gateway facade."""
+    await _get_project_for_user(project_id, current_user, session)
+    response = await _sandbox_request(
+        "GET",
+        f"/dev-tasks/{task_id}/runtime-events",
+        project_id=project_id,
+        params={"after": after},
+    )
+    return DevTaskRuntimeEventPage.model_validate(response.json())
+
+
+@router.post("/{project_id}/dev-tasks/{task_id}/approval", response_model=DevTaskInfo)
+async def approve_project_dev_task(
+    project_id: str,
+    task_id: str,
+    request: DevTaskApprovalRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> DevTaskInfo:
+    """Approve or reject one sandbox task patch through the authenticated Gateway facade."""
+    await _get_project_for_user(project_id, current_user, session)
+    approval_request = request.model_copy(update={"approved_by": str(current_user["user_id"])})
+    response = await _sandbox_request(
+        "POST",
+        f"/dev-tasks/{task_id}/approval",
+        project_id=project_id,
+        json_body=approval_request.model_dump(mode="json"),
+    )
+    return DevTaskInfo.model_validate(response.json())
 
 
 @router.get("/{project_id}/ai-settings", response_model=ProjectAISettingsResponse)
