@@ -4,16 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from enum import StrEnum
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-
-def _stable_id_field() -> Field:
-    return Field(
+StableId = Annotated[
+    str,
+    Field(
         min_length=3,
         max_length=120,
         pattern=r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$",
-    )
+    ),
+]
 
 
 class RecipeRuntime(StrEnum):
@@ -29,7 +31,7 @@ class RecipeSpec(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    recipe_id: str = _stable_id_field()
+    recipe_id: StableId
     display_name: str = Field(min_length=1, max_length=160)
     description: str = Field(min_length=1, max_length=1000)
     runtime: RecipeRuntime

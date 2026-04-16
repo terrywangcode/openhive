@@ -60,6 +60,10 @@ select = ["E", "F", "I", "N", "W", "UP"]
 # is resolvable at startup — E402 is expected and intentional here.
 "hive/main.py" = ["E402"]
 
+[tool.pyright]
+pythonVersion = "3.12"
+extraPaths = [".."]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

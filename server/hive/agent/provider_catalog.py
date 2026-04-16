@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from inspect import isawaitable
+from typing import Any, Protocol, TypeGuard, cast
 
 from packages.shared.api_types import (
     AIModelCatalogEntry,
@@ -40,6 +41,32 @@ _PROVIDER_ADAPTER_TYPES: dict[str, str] = {
 }
 
 _SUPPORTED_PROVIDER_IDS = ("anthropic", "openai", "deepseek", "qwen", "ollama")
+
+
+class _ProviderCatalogRow(Protocol):
+    provider_id: str
+    adapter_type: str
+    enabled: bool
+    display_name: str
+    base_url_override: str | None
+    secret_binding_mode: str
+    secret_binding_status: str
+    secret_binding_error: str | None
+    secret_last_checked_at: datetime | None
+    secret_last_rotated_at: datetime | None
+    secret_last_rotated_by: str | None
+    updated_at: datetime | None
+    updated_by: str | None
+    api_key_secret_enc: str | None
+
+
+class _ProviderModelRow(Protocol):
+    provider_id: str
+    model_id: str
+    enabled: bool
+    display_name: str | None
+    updated_at: datetime | None
+    updated_by: str | None
 
 
 class ProviderModelAvailability(BaseModel):
@@ -125,8 +152,8 @@ def build_default_provider_catalog() -> list[ProviderCatalogEntry]:
 
 
 def provider_catalog_from_rows(
-    provider_rows: Sequence[LLMProviderCatalog],
-    model_rows: Sequence[LLMProviderModel],
+    provider_rows: Sequence[_ProviderCatalogRow],
+    model_rows: Sequence[_ProviderModelRow],
 ) -> list[ProviderCatalogEntry]:
     """Convert ORM rows into typed provider catalog entries."""
     models_by_provider: dict[str, list[ProviderModelAvailability]] = defaultdict(list)
@@ -171,15 +198,15 @@ def provider_catalog_from_rows(
 
 async def get_platform_provider_catalog(session: AsyncSession) -> list[ProviderCatalogEntry]:
     """Load the persisted provider catalog or fall back to the built-in defaults."""
-    provider_rows = await _load_scalar_rows(session, select(LLMProviderCatalog))
-    provider_rows = [row for row in provider_rows if _is_provider_row(row)]
+    provider_rows_raw = await _load_scalar_rows(session, select(LLMProviderCatalog))
+    provider_rows = [row for row in provider_rows_raw if _is_provider_row(row)]
     if not provider_rows:
         return build_default_provider_catalog()
 
-    model_rows = await _load_scalar_rows(session, select(LLMProviderModel))
-    if model_rows and not any(_is_provider_model_row(row) for row in model_rows):
+    model_rows_raw = await _load_scalar_rows(session, select(LLMProviderModel))
+    if model_rows_raw and not any(_is_provider_model_row(row) for row in model_rows_raw):
         return build_default_provider_catalog()
-    model_rows = [row for row in model_rows if _is_provider_model_row(row)]
+    model_rows = [row for row in model_rows_raw if _is_provider_model_row(row)]
     return provider_catalog_from_rows(provider_rows, model_rows)
 
 
@@ -293,8 +320,8 @@ async def upsert_platform_provider_catalog(
         for row in model_rows
         if _is_provider_model_row(row)
     }
-    updated_provider_rows: list[LLMProviderCatalog] = []
-    updated_model_rows: list[LLMProviderModel] = []
+    updated_provider_rows: list[_ProviderCatalogRow] = []
+    updated_model_rows: list[_ProviderModelRow] = []
 
     for provider_update in request.providers:
         default_entry = default_by_provider[provider_update.provider_id]
@@ -314,14 +341,16 @@ async def upsert_platform_provider_catalog(
             )
 
         provider_row = current_providers.get(provider_update.provider_id)
+        provider_model: LLMProviderCatalog | None = None
         if provider_row is None:
-            provider_row = LLMProviderCatalog(
+            provider_model = LLMProviderCatalog(
                 provider_id=provider_update.provider_id,
                 adapter_type=default_entry.adapter_type,
                 secret_binding_mode=default_entry.secret_binding_mode,
                 secret_binding_status=default_entry.secret_binding_status,
             )
-            session.add(provider_row)
+            session.add(provider_model)
+            provider_row = _as_provider_row(provider_model)
 
         provider_row.adapter_type = default_entry.adapter_type
         provider_row.enabled = provider_update.enabled
@@ -333,12 +362,14 @@ async def upsert_platform_provider_catalog(
         for default_model in default_entry.models:
             model_update = requested_models[default_model.model_id]
             model_row = current_models.get((provider_update.provider_id, default_model.model_id))
+            model_model: LLMProviderModel | None = None
             if model_row is None:
-                model_row = LLMProviderModel(
+                model_model = LLMProviderModel(
                     provider_id=provider_update.provider_id,
                     model_id=default_model.model_id,
                 )
-                session.add(model_row)
+                session.add(model_model)
+                model_row = _as_provider_model_row(model_model)
 
             model_row.enabled = model_update.enabled
             model_row.display_name = model_update.display_name or default_model.display_name or default_model.model_id
@@ -349,7 +380,7 @@ async def upsert_platform_provider_catalog(
     return provider_catalog_from_rows(updated_provider_rows, updated_model_rows)
 
 
-async def _load_scalar_rows(session: AsyncSession, statement: object) -> list[object]:
+async def _load_scalar_rows(session: AsyncSession, statement: Any) -> list[object]:
     result = session.execute(statement)
     if isawaitable(result):
         result = await result
@@ -366,7 +397,7 @@ async def _load_scalar_rows(session: AsyncSession, statement: object) -> list[ob
     return []
 
 
-def _is_provider_row(row: object) -> bool:
+def _is_provider_row(row: object) -> TypeGuard[_ProviderCatalogRow]:
     return (
         isinstance(getattr(row, "provider_id", None), str)
         and isinstance(getattr(row, "adapter_type", None), str)
@@ -374,7 +405,7 @@ def _is_provider_row(row: object) -> bool:
     )
 
 
-def _is_provider_model_row(row: object) -> bool:
+def _is_provider_model_row(row: object) -> TypeGuard[_ProviderModelRow]:
     return (
         isinstance(getattr(row, "provider_id", None), str)
         and isinstance(getattr(row, "model_id", None), str)
@@ -400,3 +431,11 @@ def _optional_str(value: object) -> str | None:
 
 def _optional_datetime(value: object) -> datetime | None:
     return value if isinstance(value, datetime) else None
+
+
+def _as_provider_row(row: LLMProviderCatalog) -> _ProviderCatalogRow:
+    return cast(_ProviderCatalogRow, row)
+
+
+def _as_provider_model_row(row: LLMProviderModel) -> _ProviderModelRow:
+    return cast(_ProviderModelRow, row)

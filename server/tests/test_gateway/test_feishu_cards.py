@@ -1,10 +1,12 @@
 """Tests for Feishu interactive card builders, card handlers, and callback route."""
 
 from datetime import datetime
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from hive.gateway.feishu_cards import (
@@ -336,7 +338,8 @@ async def test_send_card_message_posts_interactive_type():
         captured_requests.append(request)
         return mock_resp
 
-    client._client.im.v1.message.create = fake_create
+    sdk_client = cast(Any, client._client)
+    sdk_client.im.v1.message.create = fake_create
 
     card = build_alert_card(
         project_id="p1",
@@ -493,13 +496,17 @@ def test_changes_endpoint_combined_filters():
 @pytest.fixture()
 def card_app():
     """Minimal FastAPI app that wires only the card callback route from main.py."""
-    from hive.gateway.card_handlers import handle_change_approval, handle_mark_feedback
-
     app = FastAPI()
 
     session_factory = MagicMock()
     pool = MagicMock()
     workspace = None
+
+    async def handle_mark_feedback(**kwargs) -> None:
+        return None
+
+    async def handle_change_approval(**kwargs) -> None:
+        return None
 
     # Re-register the card callback as it appears in _mount_routes
     import asyncio
@@ -629,7 +636,7 @@ def test_create_app_registers_card_callback_route():
         session_factory=MagicMock(),
     )
 
-    route_paths = {(r.path, frozenset(r.methods or [])) for r in app.routes if hasattr(r, "methods")}
+    route_paths = {(route.path, frozenset(route.methods or [])) for route in app.routes if isinstance(route, APIRoute)}
     assert any(path == "/webhook/feishu/card" and "POST" in methods for (path, methods) in route_paths), (
         "POST /webhook/feishu/card not found in app routes. Add it to create_app() in hive/gateway/app.py."
     )
@@ -641,24 +648,25 @@ def test_create_app_card_callback_accepts_approval_payload():
 
     from hive.gateway.app import create_app
 
-    app = create_app(
-        pool=MagicMock(),
-        gateway_bot=MagicMock(),
-        auth=MagicMock(),
-        feishu_client=MagicMock(),
-        session_factory=MagicMock(),
-    )
+    with patch("hive.gateway.card_handlers.handle_change_approval", AsyncMock(return_value=None)):
+        app = create_app(
+            pool=MagicMock(),
+            gateway_bot=MagicMock(),
+            auth=MagicMock(),
+            feishu_client=MagicMock(),
+            session_factory=MagicMock(),
+        )
 
-    client = TestClient(app)
-    payload = {
-        "open_id": "ou_pm1",
-        "action": {
-            "value": {
-                "action": "approve_change",
-                "project_id": "proj1",
-                "change_id": "42",
-            }
-        },
-    }
-    resp = client.post("/webhook/feishu/card", json=payload)
+        client = TestClient(app)
+        payload = {
+            "open_id": "ou_pm1",
+            "action": {
+                "value": {
+                    "action": "approve_change",
+                    "project_id": "proj1",
+                    "change_id": "42",
+                }
+            },
+        }
+        resp = client.post("/webhook/feishu/card", json=payload)
     assert resp.status_code == 200

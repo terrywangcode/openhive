@@ -18,7 +18,7 @@ from packages.shared.api_types import JsonMap
 from hive.container.dev_task_workspace import DevTaskWorkspaceLayout, DevTaskWorkspaceManager
 from hive.recipes import BUILTIN_RECIPE_REGISTRY
 
-BackendTaskState = Literal["queued", "running", "completed", "failed", "cancelled"]
+BackendTaskState = Literal["queued", "running", "completed", "failed", "cancelled", "stale"]
 ArtifactKind = Literal["patch", "changed_files", "command_log", "test_summary", "summary"]
 _SENSITIVE_ENV_KEYS = frozenset({"DATABASE_URL", "DB_PASSWORD", "PGPASSWORD"})
 _SENSITIVE_ENV_SUFFIXES = ("_API_KEY", "_PASSWORD", "_SECRET", "_TOKEN")
@@ -86,15 +86,19 @@ class DevTaskBackendAdapter(Protocol):
 
     async def start(self, task_spec: DevTaskSpec) -> BackendRunHandle:
         """Start backend work for one dev task and return an opaque handle."""
+        ...
 
     async def poll(self, run_handle: BackendRunHandle) -> BackendStatus:
         """Return the latest normalized status for one backend run."""
+        ...
 
     async def cancel(self, run_handle: BackendRunHandle) -> None:
         """Cancel one backend run if it is still active."""
+        ...
 
     async def collect(self, run_handle: BackendRunHandle) -> list[BackendArtifact]:
         """Return normalized artifact metadata for one backend run."""
+        ...
 
 
 @dataclass

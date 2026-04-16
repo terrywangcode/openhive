@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from typing import cast
 
 from hive.capabilities.registry import BUILTIN_CAPABILITY_REGISTRY, CapabilityRegistry
 

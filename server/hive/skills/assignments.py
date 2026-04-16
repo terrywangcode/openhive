@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -48,7 +49,7 @@ def normalize_skill_assignment(raw_assignment: object) -> SkillAssignment:
     )
 
 
-def normalize_skill_assignments(raw_assignments: list[object] | None) -> list[SkillAssignment]:
+def normalize_skill_assignments(raw_assignments: Sequence[object] | None) -> list[SkillAssignment]:
     """Normalize a whole installed_skills array while preserving order."""
     if not raw_assignments:
         return []

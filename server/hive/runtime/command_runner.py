@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TextIO
 
 from hive.tracing import span
 
@@ -97,7 +98,7 @@ class CommandRunner:
         self._active_processes: dict[str, subprocess.Popen[str]] = {}
         self._task_handles: dict[str, CommandRunHandle] = {}
         self._monitor_tasks: dict[str, threading.Thread] = {}
-        self._stdio_handles: dict[str, tuple[object | None, object, object]] = {}
+        self._stdio_handles: dict[str, tuple[TextIO | None, TextIO, TextIO]] = {}
 
     async def start(
         self,
@@ -419,7 +420,10 @@ class CommandRunner:
             snapshot = asyncio.run(self.snapshot(handle, started_at=handle.started_at))
             maybe_awaitable = on_complete(snapshot)
             if inspect.isawaitable(maybe_awaitable):
-                asyncio.run(maybe_awaitable)
+                async def _await_callback() -> None:
+                    await maybe_awaitable
+
+                asyncio.run(_await_callback())
 
         watcher = threading.Thread(target=_watch_process, name=f"command-runner-{run_id}", daemon=True)
         watcher.start()

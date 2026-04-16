@@ -551,6 +551,9 @@ class MemorySystem:
         self,
         recent_messages: list[dict],
     ) -> list[ScoutDurableMemoryEntry]:
+        if self._llm_client is None:
+            return []
+
         conversation_text = "\n".join(
             f"[{m['role']}] {str(m.get('content', ''))[:400]}"
             for m in recent_messages[-20:]
@@ -1017,9 +1020,12 @@ class MemorySystem:
         """Phase 2: asynchronously index conversation into the vector store."""
         if len(input_msg) < 10 or len(response.text) < 20:
             return
+        vector_store = self.vector_store
+        if vector_store is None:
+            return
         try:
             project_id = self.path.parts[1] if len(self.path.parts) > 1 else "unknown"
-            await self.vector_store.upsert(
+            await vector_store.upsert(
                 text=f"User: {input_msg}\nReply: {response.text[:500]}",
                 metadata={
                     "project_id": project_id,

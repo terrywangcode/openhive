@@ -6,13 +6,16 @@ import json
 import os
 import subprocess
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from pathlib import Path
+from typing import cast
 
+from hive.container.dev_task_backends import DevTaskSpec
 from hive.container.dev_task_workspace import DevTaskWorkspaceLayout, DevTaskWorkspaceManager
 from hive.container.gateway_relay_client import GatewayRelayClient
 from hive.sandbox.local_command_service import SandboxCommandLayout, SandboxLocalCommandService
 from hive.sandbox.types import (
+    ArtifactKind,
     ArtifactRef,
     CommandResult,
     CommandSpec,
@@ -49,23 +52,13 @@ _DEFAULT_SANDBOX_ENV_KEYS = frozenset(
 )
 _SENSITIVE_ENV_KEYS = frozenset({"DATABASE_URL", "DB_PASSWORD", "PGPASSWORD"})
 _SENSITIVE_ENV_SUFFIXES = ("_API_KEY", "_PASSWORD", "_SECRET", "_TOKEN")
+_ARTIFACT_KINDS: tuple[ArtifactKind, ...] = ("patch", "changed_files", "command_log", "test_summary", "summary")
 
 
-@dataclass(frozen=True)
-class _WorkspaceSpec:
-    task_id: str
-    project_id: str
-    requested_by: str
-    requested_via_agent_id: str
-    backend: str
-    task_type: str
-    network_mode: str
-    workspace_path: str | None
-    recipe_id: str | None
-    execution_profile_id: str | None
-    target_paths: list[str]
-    prompt: str
-    acceptance_criteria: list[str]
+def _coerce_artifact_kind(value: object) -> ArtifactKind:
+    if value not in _ARTIFACT_KINDS:
+        raise ValueError(f"Unsupported sandbox artifact kind {value!r}.")
+    return cast(ArtifactKind, value)
 
 
 class LocalSandboxBackend:
@@ -178,7 +171,7 @@ class LocalSandboxBackend:
                     ArtifactRef(
                         artifact_id=str(item["path"]),
                         task_id=str(item["task_id"]),
-                        kind=str(item["kind"]),
+                        kind=_coerce_artifact_kind(item.get("kind")),
                         path=str(item["path"]),
                         size_bytes=path.stat().st_size if path.exists() else 0,
                         summary=str(item.get("summary") or ""),
@@ -199,7 +192,7 @@ class LocalSandboxBackend:
         command: CommandSpec,
     ) -> DevTaskWorkspaceLayout:
         layout = self._workspace_manager.prepare(
-            _WorkspaceSpec(
+            DevTaskSpec(
                 task_id=command.task_id,
                 project_id=project_id,
                 requested_by="sandbox-runtime",
@@ -213,6 +206,7 @@ class LocalSandboxBackend:
                 target_paths=command.target_paths,
                 prompt=command.prompt_text or " ".join(command.command),
                 acceptance_criteria=[],
+                source_workspace_path=command.source_workspace_path,
             )
         )
         self._workspace_manager.seed_repo_from_source(layout, command.source_workspace_path)

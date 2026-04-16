@@ -36,9 +36,12 @@ class AgentContainerRuntime(Protocol):
 
     async def ensure_agent(self, config: AgentConfig) -> AgentContainerRecord:
         """Create or reuse the runtime that should host one agent."""
+        ...
 
     async def stop_agent(self, *, agent_id: str, container_id: str) -> None:
         """Stop and clean up one isolated runtime instance."""
+        ...
 
     async def list_agents(self) -> list[AgentContainerRecord]:
         """Return the backend's current view of managed isolated runtimes."""
+        ...

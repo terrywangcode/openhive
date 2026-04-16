@@ -7,9 +7,11 @@ import sys
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol, cast
+
+from packages.shared.api_types import JsonMap, JsonValue
 
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus, DevTaskSpec
 from hive.container.gateway_relay_client import GatewayRelayClient
@@ -17,7 +19,7 @@ from hive.db.queries import create_sandbox_run, get_sandbox_run, update_sandbox_
 from hive.sandbox.backends.base import SandboxBackend
 from hive.sandbox.backends.local import LocalSandboxBackend
 from hive.sandbox.policy_adapter import PolicySandboxAdapter
-from hive.sandbox.types import ArtifactRef, CommandSpec, RuntimeEvent, SandboxRelaySpec, utc_now
+from hive.sandbox.types import ArtifactRef, CommandSpec, RuntimeEvent, RuntimeEventKind, SandboxRelaySpec, utc_now
 from hive.tracing import (
     clear_run_id,
     drain_span_collector,
@@ -35,6 +37,32 @@ SandboxCodingBackendMode = Literal["codex_cli", "relay_helper"]
 @dataclass(frozen=True)
 class SandboxServiceConfig:
     stale_after_seconds: int = 90
+
+
+class _SandboxRunRow(Protocol):
+    project_id: str
+    backend: str
+    status: str
+    log_root: str | None
+    last_heartbeat: object
+
+
+def _as_sandbox_run_row(row: object) -> _SandboxRunRow:
+    return cast(_SandboxRunRow, row)
+
+
+def _json_value(value: object) -> JsonValue:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, list):
+        return [_json_value(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _json_value(item) for key, item in value.items()}
+    raise TypeError(f"Unsupported JSON value {value!r}.")
+
+
+def _json_map(value: Mapping[str, object]) -> JsonMap:
+    return {str(key): _json_value(item) for key, item in value.items()}
 
 
 class SandboxCommandService:
@@ -106,12 +134,14 @@ class SandboxCommandService:
                 row = await get_sandbox_run(session, task_id=task_id)
                 if row is None:
                     return None
-                backend = self._backend_for_name(str(row.backend))
+                row_data = _as_sandbox_run_row(row)
+                backend = self._backend_for_name(str(row_data.backend))
                 sandbox_task = await backend.get_task(task_id)
                 effective_state = sandbox_task.status
-                if effective_state == "running" and row.last_heartbeat is not None:
+                if effective_state == "running" and row_data.last_heartbeat is not None:
                     cutoff = utc_now() - timedelta(seconds=self._config.stale_after_seconds)
-                    if row.last_heartbeat < cutoff:
+                    last_heartbeat = cast("datetime", row_data.last_heartbeat)
+                    if last_heartbeat < cutoff:
                         effective_state = "stale"
                 await update_sandbox_run(
                     session,
@@ -126,7 +156,7 @@ class SandboxCommandService:
                 await session.commit()
                 return BackendStatus(
                     task_id=task_id,
-                    backend=str(row.backend),
+                    backend=str(row_data.backend),
                     state=effective_state,
                     summary=sandbox_task.summary,
                     error=sandbox_task.error,
@@ -139,7 +169,8 @@ class SandboxCommandService:
                 row = await get_sandbox_run(session, task_id=task_id)
                 if row is None:
                     return []
-                backend = self._backend_for_name(str(row.backend))
+                row_data = _as_sandbox_run_row(row)
+                backend = self._backend_for_name(str(row_data.backend))
                 artifacts = await backend.list_artifacts(task_id)
                 return [
                     BackendArtifact(
@@ -147,7 +178,7 @@ class SandboxCommandService:
                         kind=item.kind,
                         path=item.path,
                         summary=item.summary or "",
-                        metadata=item.metadata,
+                        metadata=_json_map(item.metadata),
                     )
                     for item in artifacts
                 ]
@@ -342,6 +373,7 @@ class SandboxCommandService:
 
     @staticmethod
     def _build_runtime_events(*, row, task, artifacts: list[ArtifactRef]) -> list[RuntimeEvent]:
+        row_data = _as_sandbox_run_row(row)
         created_at = task.created_at
         updated_at = task.updated_at
         events: list[RuntimeEvent] = [
@@ -350,16 +382,16 @@ class SandboxCommandService:
                 event_kind="lifecycle",
                 created_at=created_at,
                 payload={
-                    "status": str(row.status),
-                    "backend": str(row.backend),
+                    "status": str(row_data.status),
+                    "backend": str(row_data.backend),
                     "summary": task.summary,
                     "error": task.error,
                 },
             )
         ]
 
-        stdout_path = Path(str(row.log_root or "")) / "command.stdout.log"
-        stderr_path = Path(str(row.log_root or "")) / "command.stderr.log"
+        stdout_path = Path(str(row_data.log_root or "")) / "command.stdout.log"
+        stderr_path = Path(str(row_data.log_root or "")) / "command.stderr.log"
         events.extend(
             SandboxCommandService._log_events_for_file(
                 path=stdout_path,
@@ -391,15 +423,15 @@ class SandboxCommandService:
                     },
                 )
             )
-        if str(row.status) in {"completed", "failed", "cancelled", "stale"}:
+        if str(row_data.status) in {"completed", "failed", "cancelled", "stale"}:
             events.append(
                 RuntimeEvent(
                     sequence_no=4000,
                     event_kind="lifecycle",
                     created_at=updated_at,
                     payload={
-                        "status": str(row.status),
-                        "backend": str(row.backend),
+                        "status": str(row_data.status),
+                        "backend": str(row_data.backend),
                         "summary": task.summary,
                         "error": task.error,
                         "terminal": True,
@@ -413,7 +445,7 @@ class SandboxCommandService:
         *,
         path: Path,
         start_sequence: int,
-        event_kind: str,
+        event_kind: RuntimeEventKind,
         created_at,
     ) -> list[RuntimeEvent]:
         if not path.exists():

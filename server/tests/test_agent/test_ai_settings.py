@@ -8,6 +8,7 @@ from packages.shared.api_types import AIProfileDefinition, AIProfileReference, A
 from hive.agent.ai_settings import (
     build_default_platform_ai_settings,
     build_default_project_ai_settings,
+    get_agent_ai_override_profile,
     get_group_scout_profile,
     get_platform_ai_settings,
     project_ai_settings_from_config,
@@ -191,3 +192,15 @@ async def test_get_platform_ai_settings_uses_builtin_catalog_when_provider_rows_
 
     assert settings.default_profile == "balanced"
     assert settings.profiles["premium"].model == "claude-sonnet-4-6"
+
+
+@pytest.mark.asyncio
+async def test_get_agent_ai_override_profile_ignores_non_string_mock_profile():
+    session = AsyncMock()
+    row = MagicMock()
+    row.profile = AsyncMock()
+    session.get.return_value = row
+
+    profile = await get_agent_ai_override_profile(session, "keeper:proj-1")
+
+    assert profile is None

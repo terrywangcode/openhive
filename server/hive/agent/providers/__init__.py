@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from hive.agent.providers.base import LLMProvider
 
@@ -13,8 +13,17 @@ if TYPE_CHECKING:
     from hive.agent.providers.openai_compat import OpenAICompatibleProvider
 
 
+class _ProviderFactory(Protocol):
+    def __call__(
+        self,
+        model: str,
+        api_key: str | None = None,
+        base_url: str | None = None,
+    ) -> LLMProvider: ...
+
+
 # Provider name → Provider class (populated at first use)
-PROVIDER_REGISTRY: dict[str, type[LLMProvider]] = {}
+PROVIDER_REGISTRY: dict[str, _ProviderFactory] = {}
 
 
 def _ensure_registry() -> None:

@@ -18,18 +18,24 @@ class SandboxBackend(Protocol):
         command: CommandSpec,
     ) -> SandboxTask:
         """Start one sandbox task."""
+        ...
 
     async def get_task(self, task_id: str) -> SandboxTask:
         """Return the latest task status."""
+        ...
 
     async def cancel_task(self, task_id: str) -> None:
         """Cancel one active task if possible."""
+        ...
 
     async def get_result(self, task_id: str) -> CommandResult:
         """Return structured execution output and metadata."""
+        ...
 
     async def list_artifacts(self, task_id: str) -> list[ArtifactRef]:
         """List task artifacts."""
+        ...
 
     async def read_artifact(self, artifact_id: str) -> bytes:
         """Read one artifact payload."""
+        ...

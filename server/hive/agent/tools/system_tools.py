@@ -1,3 +1,4 @@
+# pyright: reportIncompatibleMethodOverride=false
 """System-level helper tools exposed by ToolRegistry itself."""
 
 from __future__ import annotations
