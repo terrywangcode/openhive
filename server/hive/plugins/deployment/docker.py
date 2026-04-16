@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -64,9 +65,8 @@ class DockerDeploymentPlugin(DeploymentPlugin):
 
     def _docker(self):
         if self._client is None:
-            import docker
-
-            self._client = docker.from_env()
+            docker_module = importlib.import_module("docker")
+            self._client = docker_module.from_env()
         return cast(_DockerClient, self._client)
 
     async def deploy_forager(self, project_id: str, config: dict) -> str:
