@@ -11,6 +11,7 @@ from typing import Any
 import structlog
 from sqlalchemy import delete as sql_delete
 from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hive.agent.scope import AgentScope
@@ -105,6 +106,7 @@ class ScopedDB:
         self.scope = scope
         # session_factory: () -> AsyncSession (injected at runtime; None during testing)
         self._session_factory = session_factory
+        self._memory_vector_search_enabled = True
 
     def _get_session(self) -> AsyncSession:
         if self._session_factory is None:
@@ -341,10 +343,10 @@ class ScopedDB:
         embedding_literal = "[" + ",".join(str(float(item)) for item in embedding) + "]"
         vector_stmt = text(
             """
-            SELECT source_file, chunk_text, 1 - (embedding <=> CAST(:embedding AS vector)) AS score
+            SELECT source_file, chunk_text, 1 - (embedding <=> CAST(:embedding AS public.vector)) AS score
             FROM memory_chunks
             WHERE project_id = :project_id AND agent_id = :agent_id
-            ORDER BY embedding <=> CAST(:embedding AS vector)
+            ORDER BY embedding <=> CAST(:embedding AS public.vector)
             LIMIT :limit
             """
         )
@@ -360,17 +362,31 @@ class ScopedDB:
             """
         )
         async with self._get_session() as session:
-            vector_rows = (
-                await session.execute(
-                    vector_stmt,
-                    {
-                        "project_id": self.scope.project_id,
-                        "agent_id": agent_id,
-                        "embedding": embedding_literal,
-                        "limit": top_k * 4,
-                    },
-                )
-            ).mappings().all()
+            vector_rows: list[dict[str, Any]] = []
+            if self._memory_vector_search_enabled:
+                try:
+                    vector_rows = (
+                        await session.execute(
+                            vector_stmt,
+                            {
+                                "project_id": self.scope.project_id,
+                                "agent_id": agent_id,
+                                "embedding": embedding_literal,
+                                "limit": top_k * 4,
+                            },
+                        )
+                    ).mappings().all()
+                except DBAPIError as exc:
+                    if not _is_pgvector_lookup_error(exc):
+                        raise
+                    self._memory_vector_search_enabled = False
+                    await session.rollback()
+                    logger.warning(
+                        "db.memory_chunks_vector_search_disabled",
+                        project_id=self.scope.project_id,
+                        agent_id=agent_id,
+                        error=str(getattr(exc, "orig", exc)),
+                    )
             bm25_rows = (
                 await session.execute(
                     bm25_stmt,
@@ -446,3 +462,8 @@ class ScopedDB:
         if model is None:
             raise ValueError(f"Unknown table: {table!r}. Known: {list(_TABLE_MAP)}")
         return model
+
+
+def _is_pgvector_lookup_error(exc: DBAPIError) -> bool:
+    message = str(getattr(exc, "orig", exc)).lower()
+    return "vector" in message and "does not exist" in message

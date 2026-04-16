@@ -1,6 +1,10 @@
 """Tests for ScopedDB — scope enforcement and cross-project isolation."""
 
+from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
+from sqlalchemy.exc import ProgrammingError
 
 from hive.agent.scope import AgentScope
 from hive.db.scoped import ScopedDB
@@ -131,3 +135,85 @@ async def test_scope_prevents_cross_group_query_logic():
     assert filter_1["group_id"] == "group_1"
     assert filter_2["group_id"] == "group_2"
     assert filter_1 != filter_2
+
+
+def _session_factory(session):
+    @asynccontextmanager
+    async def _factory():
+        yield session
+
+    return _factory
+
+
+@pytest.mark.asyncio
+async def test_hybrid_search_memory_chunks_uses_schema_qualified_vector_cast():
+    scope = AgentScope(project_id="xiaomi", agent_id="keeper:xiaomi")
+    session = MagicMock()
+    session.rollback = AsyncMock()
+
+    vector_result = MagicMock()
+    vector_result.mappings.return_value.all.return_value = []
+    bm25_result = MagicMock()
+    bm25_result.mappings.return_value.all.return_value = []
+    session.execute = AsyncMock(side_effect=[vector_result, bm25_result])
+
+    db = ScopedDB(scope, session_factory=_session_factory(session))
+
+    await db.hybrid_search_memory_chunks(
+        agent_id="keeper:xiaomi",
+        query="install skills",
+        embedding=[0.1, 0.2],
+        top_k=2,
+    )
+
+    vector_stmt = session.execute.await_args_list[0].args[0]
+    assert "CAST(:embedding AS public.vector)" in vector_stmt.text
+
+
+@pytest.mark.asyncio
+async def test_hybrid_search_memory_chunks_falls_back_to_bm25_when_pgvector_is_unavailable():
+    scope = AgentScope(project_id="xiaomi", agent_id="keeper:xiaomi")
+    session = MagicMock()
+    session.rollback = AsyncMock()
+
+    vector_exc = ProgrammingError(
+        "SELECT ...",
+        {"embedding": "[0.1,0.2]"},
+        Exception('type "vector" does not exist'),
+    )
+    bm25_result = MagicMock()
+    bm25_result.mappings.return_value.all.return_value = [
+        {
+            "source_file": "MEMORY.md",
+            "chunk_text": "skills live under server/skills",
+            "score": 0.75,
+        }
+    ]
+    session.execute = AsyncMock(side_effect=[vector_exc, bm25_result, bm25_result])
+
+    db = ScopedDB(scope, session_factory=_session_factory(session))
+
+    first = await db.hybrid_search_memory_chunks(
+        agent_id="keeper:xiaomi",
+        query="install skills",
+        embedding=[0.1, 0.2],
+        top_k=2,
+    )
+    second = await db.hybrid_search_memory_chunks(
+        agent_id="keeper:xiaomi",
+        query="install skills",
+        embedding=[0.1, 0.2],
+        top_k=2,
+    )
+
+    assert first == [
+        {
+            "source_file": "MEMORY.md",
+            "chunk_text": "skills live under server/skills",
+            "vector_score": 0.0,
+            "bm25_score": 0.75,
+        }
+    ]
+    assert second == first
+    session.rollback.assert_awaited_once()
+    assert session.execute.await_count == 3
