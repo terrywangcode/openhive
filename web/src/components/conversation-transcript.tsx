@@ -4,6 +4,8 @@ import Link from "next/link";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Surface } from "@/components/ui/surface";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { formatDashboardDateTime } from "@/lib/dashboard-format";
 import type { ConversationMessageItem } from "@/types/api";
 
 export function ConversationTranscript({
@@ -13,11 +15,13 @@ export function ConversationTranscript({
   messages: ConversationMessageItem[];
   projectId?: string;
 }) {
+  const { language, t } = useDashboardLanguage();
+
   if (messages.length === 0) {
     return (
       <EmptyState
-        title="No messages in this session yet."
-        description="Keeper, Scout, and tool replies will appear here once the conversation starts."
+        title={t("conversation.emptyTitle")}
+        description={t("conversation.emptyDescription")}
       />
     );
   }
@@ -35,14 +39,14 @@ export function ConversationTranscript({
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <RoleBadge role={message.role} />
             <span className="font-medium text-[var(--text-primary)]">
-              {message.sender_name ?? fallbackSender(message.role)}
+              {message.sender_name ?? fallbackSender(message.role, t)}
             </span>
             <span className="text-[var(--text-tertiary)]">•</span>
-            <time className="text-[var(--text-secondary)]">{new Date(message.created_at).toLocaleString()}</time>
+            <time className="text-[var(--text-secondary)]">{formatDashboardDateTime(language, message.created_at)}</time>
             {message.trace_id ? (
               <>
                 <span className="text-[var(--text-tertiary)]">•</span>
-                <span className="font-mono text-[var(--text-secondary)]">trace {message.trace_id}</span>
+                <span className="font-mono text-[var(--text-secondary)]">{t("conversation.trace")} {message.trace_id}</span>
               </>
             ) : null}
             {message.run_id && projectId ? (
@@ -52,7 +56,7 @@ export function ConversationTranscript({
                   href={`/projects/${projectId}/runs/${message.run_id}`}
                   className="font-mono text-[var(--text-secondary)] underline decoration-dotted underline-offset-2 hover:text-[var(--text-primary)]"
                 >
-                  run {message.run_id}
+                  {t("conversation.run")} {message.run_id}
                 </Link>
               </>
             ) : null}
@@ -68,6 +72,7 @@ export function ConversationTranscript({
 }
 
 function RoleBadge({ role }: { role: string }) {
+  const { t } = useDashboardLanguage();
   const tones: Record<string, "neutral" | "accent" | "warning" | "info"> = {
     user: "info",
     assistant: "accent",
@@ -75,14 +80,28 @@ function RoleBadge({ role }: { role: string }) {
     system: "warning",
   };
 
-  return <Chip tone={tones[role] ?? "neutral"}>{role}</Chip>;
+  const labelKeys = {
+    user: "conversation.role.user",
+    assistant: "conversation.role.assistant",
+    tool: "conversation.role.tool",
+    system: "conversation.role.system",
+  } as const;
+
+  return <Chip tone={tones[role] ?? "neutral"}>{t(labelKeys[role as keyof typeof labelKeys] ?? "conversation.role.user")}</Chip>;
 }
 
-function fallbackSender(role: string) {
-  if (role === "assistant") return "Agent";
-  if (role === "tool") return "Tool";
-  if (role === "system") return "System";
-  return "User";
+function fallbackSender(
+  role: string,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  const labelKeys = {
+    user: "conversation.sender.user",
+    assistant: "conversation.sender.assistant",
+    tool: "conversation.sender.tool",
+    system: "conversation.sender.system",
+  } as const;
+
+  return t(labelKeys[role as keyof typeof labelKeys] ?? "conversation.sender.user");
 }
 
 function getMessageTone(role: string): "default" | "muted" | "tint" {

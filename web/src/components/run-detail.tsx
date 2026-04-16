@@ -4,6 +4,9 @@ import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { cx } from "@/components/ui/cx";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { translateDashboardText } from "@/lib/dashboard-language";
+import { formatDashboardTime, formatDashboardNumber } from "@/lib/dashboard-format";
 import type { AgentRunDetail } from "@/types/api";
 
 export function RunDetailPanel({
@@ -17,18 +20,20 @@ export function RunDetailPanel({
   onSelectRun: (runId: string) => void;
   runIds: string[];
 }) {
+  const { language, t } = useDashboardLanguage();
+
   return (
     <div className="space-y-4">
       <Surface className="space-y-4">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Session Runs</div>
+          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("runDetail.sessionRuns")}</div>
           <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
-            Review each recorded run without leaving the current session context.
+            {t("runDetail.sessionRunsDescription")}
           </p>
         </div>
 
         {runIds.length === 0 ? (
-          <p className="text-sm text-[var(--text-secondary)]">No run ids recorded for this session yet.</p>
+          <p className="text-sm text-[var(--text-secondary)]">{t("runDetail.noRunIds")}</p>
         ) : (
           <div className="flex flex-wrap gap-2">
             {runIds.map((runId) => (
@@ -54,27 +59,32 @@ export function RunDetailPanel({
         <Surface className="space-y-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Run Detail</div>
+              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("runDetail.title")}</div>
               <div className="mt-1 font-mono text-xs text-[var(--text-secondary)]">{selectedRunId}</div>
             </div>
-            {run ? <StatusBadge label={formatRunStatus(run.status)} tone={getRunStatusTone(run.status)} /> : null}
+            {run ? <StatusBadge label={formatRunStatus(run.status, language)} tone={getRunStatusTone(run.status)} /> : null}
           </div>
 
           {!run ? (
-            <div className="text-sm text-[var(--text-secondary)]">Loading run...</div>
+            <div className="text-sm text-[var(--text-secondary)]">{t("runDetail.loading")}</div>
           ) : (
             <>
               <dl className="grid gap-3 text-sm sm:grid-cols-2">
-                <InfoRow label="Agent" value={run.agent_id} mono />
-                <InfoRow label="Role" value={run.role} />
-                <InfoRow label="Source" value={run.invocation_source} />
-                <InfoRow label="Sender" value={run.sender_name ?? "-"} />
-                <InfoRow label="LLM calls" value={String(run.llm_calls)} />
-                <InfoRow label="Tool calls" value={String(run.tool_calls)} />
-                <InfoRow label="Input tokens" value={String(run.total_input_tokens)} />
-                <InfoRow label="Output tokens" value={String(run.total_output_tokens)} />
-                <InfoRow label="Duration" value={run.duration_ms != null ? `${run.duration_ms} ms` : "-"} />
-                <InfoRow label="Trace" value={run.trace_id ?? "-"} mono />
+                <InfoRow label={t("runDetail.agent")} value={run.agent_id} mono />
+                <InfoRow label={t("runDetail.role")} value={run.role} />
+                <InfoRow label={t("runDetail.source")} value={run.invocation_source} />
+                <InfoRow label={t("runDetail.sender")} value={run.sender_name ?? t("runDetail.unknownSender")} />
+                <InfoRow label={t("runDetail.llmCalls")} value={formatDashboardNumber(language, run.llm_calls)} />
+                <InfoRow label={t("runDetail.toolCalls")} value={formatDashboardNumber(language, run.tool_calls)} />
+                <InfoRow label={t("runDetail.inputTokens")} value={formatDashboardNumber(language, run.total_input_tokens)} />
+                <InfoRow label={t("runDetail.outputTokens")} value={formatDashboardNumber(language, run.total_output_tokens)} />
+                <InfoRow
+                  label={t("runDetail.duration")}
+                  value={run.duration_ms != null
+                    ? `${formatDashboardNumber(language, run.duration_ms)} ${t("runDetail.milliseconds")}`
+                    : t("runDetail.none")}
+                />
+                <InfoRow label={t("runDetail.trace")} value={run.trace_id ?? t("runDetail.none")} mono />
               </dl>
 
               {run.error_message ? (
@@ -85,8 +95,8 @@ export function RunDetailPanel({
 
               <section className="space-y-3">
                 <div>
-                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Events</div>
-                  <p className="mt-1 text-sm text-[var(--text-secondary)]">Execution lifecycle and tool activity for this run.</p>
+                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("runDetail.events")}</div>
+                  <p className="mt-1 text-sm text-[var(--text-secondary)]">{t("runDetail.eventsDescription")}</p>
                 </div>
                 <div className="space-y-3">
                   {run.events.map((event) => {
@@ -103,7 +113,7 @@ export function RunDetailPanel({
                           <Chip tone="neutral">{event.category}</Chip>
                           <span className="font-medium text-[var(--text-primary)]">{event.event_type}</span>
                           <span className="text-[var(--text-tertiary)]">•</span>
-                          <span className="text-[var(--text-secondary)]">{new Date(event.created_at).toLocaleTimeString()}</span>
+                          <span className="text-[var(--text-secondary)]">{formatDashboardTime(language, event.created_at)}</span>
                         </div>
                         {Object.keys(payload).length > 0 ? (
                           <pre className="overflow-auto rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3 text-[11px] text-[var(--text-secondary)]">
@@ -118,8 +128,8 @@ export function RunDetailPanel({
 
               <section className="space-y-3">
                 <div>
-                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Spans</div>
-                  <p className="mt-1 text-sm text-[var(--text-secondary)]">Trace structure for nested run operations.</p>
+                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("runDetail.spans")}</div>
+                  <p className="mt-1 text-sm text-[var(--text-secondary)]">{t("runDetail.spansDescription")}</p>
                 </div>
                 <div className="space-y-3">
                   {run.spans.map((span) => (
@@ -133,11 +143,13 @@ export function RunDetailPanel({
                       <div className="flex flex-wrap items-center gap-2 text-xs">
                         <Chip tone="neutral">{span.operation}</Chip>
                         <StatusBadge
-                          label={span.status === "ok" ? "OK" : span.status}
+                          label={span.status === "ok" ? t("runDetail.ok") : span.status}
                           tone={span.status === "ok" ? "success" : "danger"}
                           showDot={false}
                         />
-                        <span className="text-[var(--text-secondary)]">{span.duration_ms} ms</span>
+                        <span className="text-[var(--text-secondary)]">
+                          {formatDashboardNumber(language, span.duration_ms)} {t("runDetail.milliseconds")}
+                        </span>
                       </div>
                     </Surface>
                   ))}
@@ -182,6 +194,11 @@ function getRunStatusTone(status: AgentRunDetail["status"]): "success" | "warnin
   return "warning";
 }
 
-function formatRunStatus(status: AgentRunDetail["status"]): string {
-  return status.charAt(0).toUpperCase() + status.slice(1);
+function formatRunStatus(status: AgentRunDetail["status"], language: "en" | "zh-CN"): string {
+  const keyMap: Record<AgentRunDetail["status"], "runDetail.status.completed" | "runDetail.status.failed" | "runDetail.status.running"> = {
+    completed: "runDetail.status.completed",
+    failed: "runDetail.status.failed",
+    running: "runDetail.status.running",
+  };
+  return translateDashboardText(language, keyMap[status]);
 }

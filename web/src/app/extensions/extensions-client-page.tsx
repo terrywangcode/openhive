@@ -18,10 +18,12 @@ import { useAuth } from "@/lib/auth-context";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import {
   buildExtensionHubEntries,
+  describeExtensionSourceType,
+  describeExtensionTrustTier,
+  describeExtensionType,
   EXTENSION_SOURCE_OPTIONS,
   EXTENSION_TRUST_OPTIONS,
   EXTENSION_TYPE_OPTIONS,
-  formatExtensionLabel,
   summarizeExtensionGovernance,
   summarizeMarketplaceSources,
 } from "@/lib/extensions-hub";
@@ -37,10 +39,13 @@ import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { TableToolbar } from "@/components/ui/table-toolbar";
 import type { ExtensionCatalogRecord } from "@/types/api";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { formatDashboardNumber } from "@/lib/dashboard-format";
 
 export default function ExtensionsClientPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { language, t } = useDashboardLanguage();
   const { user, isLoading } = useAuth();
   const e2eMocks = useE2eMocks();
   const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
@@ -109,7 +114,7 @@ export default function ExtensionsClientPage() {
       ]);
     },
     onError: (error) => {
-      setActionError(error instanceof Error ? error : new Error("Failed to install extension."));
+      setActionError(error instanceof Error ? error : new Error(t("extensions.page.installError")));
     },
   });
 
@@ -126,15 +131,15 @@ export default function ExtensionsClientPage() {
       ]);
     },
     onError: (error) => {
-      setActionError(error instanceof Error ? error : new Error("Failed to update extension state."));
+      setActionError(error instanceof Error ? error : new Error(t("extensions.page.updateError")));
     },
   });
 
   if (effectiveLoading || !effectiveUser) {
     return (
       <PageLoader
-        title="Loading Extension Hub"
-        description="Preparing the extension catalog, installed state, and source health."
+        title={t("extensions.page.loadingTitle")}
+        description={t("extensions.page.loadingDescription")}
       />
     );
   }
@@ -147,32 +152,32 @@ export default function ExtensionsClientPage() {
   return (
     <div data-testid="extensions-page-container" className="space-y-6">
       <PageHeader
-        kicker="Extensions"
-        title="Extension Hub"
-        subtitle="Browse built-in and imported extensions, compare governance signals, and manage instance availability from one dashboard surface."
-        actions={<ActionLink href="/audit" variant="subtle" className="px-3">Open audit log</ActionLink>}
+        kicker={t("extensions.page.kicker")}
+        title={t("extensions.page.title")}
+        subtitle={t("extensions.page.subtitle")}
+        actions={<ActionLink href="/audit" variant="subtle" className="px-3">{t("extensions.page.openAuditLog")}</ActionLink>}
       />
 
       <DashboardErrorBoundary
-        title="Extension Hub unavailable"
-        description="A catalog widget failed while rendering. Try again to recover the dashboard view."
+        title={t("extensions.page.boundaryTitle")}
+        description={t("extensions.page.boundaryDescription")}
         resetKey={`${typeFilter}:${sourceFilter}:${trustFilter}:${searchQuery}`}
       >
       <Surface tone="tint" padding="compact" className="space-y-4">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-            Catalog overview
+            {t("extensions.page.overviewEyebrow")}
           </p>
-          <h2 className="mt-1 text-base font-semibold text-[var(--text-primary)]">Instance extension posture</h2>
+          <h2 className="mt-1 text-base font-semibold text-[var(--text-primary)]">{t("extensions.page.overviewTitle")}</h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Installed state, enabled coverage, and source health stay visible without switching to a separate governance page.
+            {t("extensions.page.overviewDescription")}
           </p>
         </div>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <SummaryCard label="Catalog entries" value={String(catalogQuery.data?.total ?? 0)} />
-          <SummaryCard label="Installed here" value={String(installedCount)} tone="warning" />
-          <SummaryCard label="Enabled now" value={String(enabledCount)} tone="success" />
-          <SummaryCard label="Source warnings" value={String(sourceSummary.warning)} tone="danger" />
+          <SummaryCard label={t("extensions.page.catalogEntries")} value={formatDashboardNumber(language, catalogQuery.data?.total ?? 0)} />
+          <SummaryCard label={t("extensions.page.installedHere")} value={formatDashboardNumber(language, installedCount)} tone="warning" />
+          <SummaryCard label={t("extensions.page.enabledNow")} value={formatDashboardNumber(language, enabledCount)} tone="success" />
+          <SummaryCard label={t("extensions.page.sourceWarnings")} value={formatDashboardNumber(language, sourceSummary.warning)} tone="danger" />
         </div>
       </Surface>
 
@@ -180,9 +185,9 @@ export default function ExtensionsClientPage() {
         <TableToolbar
           leading={(
             <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Filters</h2>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("extensions.page.filtersTitle")}</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Slice the merged catalog by type, source, trust tier, or a direct search query.
+                {t("extensions.page.filtersDescription")}
               </p>
             </div>
           )}
@@ -198,56 +203,56 @@ export default function ExtensionsClientPage() {
                 setSearchQuery("");
               }}
             >
-              Clear filters
+              {t("extensions.page.clearFilters")}
             </Button>
           )}
           filtersClassName="grid gap-3 md:grid-cols-2 xl:grid-cols-4"
         >
           <SelectField
-            label="Type"
+            label={t("extensions.page.type")}
             controlSize="sm"
             value={typeFilter}
             onChange={(event) => setTypeFilter(event.target.value as ExtensionCatalogRecord["extension_type"] | "")}
             options={[
-              { value: "", label: "All types" },
+              { value: "", label: t("extensions.page.allTypes") },
               ...EXTENSION_TYPE_OPTIONS.map((value) => ({
                 value,
-                label: formatExtensionLabel(value),
+                label: describeExtensionType(value, language),
               })),
             ]}
           />
           <SelectField
-            label="Source"
+            label={t("extensions.page.source")}
             controlSize="sm"
             value={sourceFilter}
             onChange={(event) => setSourceFilter(event.target.value as ExtensionCatalogRecord["source_type"] | "")}
             options={[
-              { value: "", label: "All sources" },
+              { value: "", label: t("extensions.page.allSources") },
               ...EXTENSION_SOURCE_OPTIONS.map((value) => ({
                 value,
-                label: formatExtensionLabel(value),
+                label: describeExtensionSourceType(value, language),
               })),
             ]}
           />
           <SelectField
-            label="Trust tier"
+            label={t("extensions.page.trustTier")}
             controlSize="sm"
             value={trustFilter}
             onChange={(event) => setTrustFilter(event.target.value as ExtensionCatalogRecord["trust_tier"] | "")}
             options={[
-              { value: "", label: "All trust tiers" },
+              { value: "", label: t("extensions.page.allTrustTiers") },
               ...EXTENSION_TRUST_OPTIONS.map((value) => ({
                 value,
-                label: formatExtensionLabel(value),
+                label: describeExtensionTrustTier(value, language),
               })),
             ]}
           />
           <SearchField
-            label="Search"
+            label={t("extensions.page.search")}
             controlSize="sm"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Name, publisher, source..."
+            placeholder={t("extensions.page.searchPlaceholder")}
           />
         </TableToolbar>
       </Surface>
@@ -256,31 +261,34 @@ export default function ExtensionsClientPage() {
 
       {isPending ? (
         <PageLoader
-          title="Loading extension catalog"
-          description="Merging catalog entries, installed packages, and source status for this instance."
+          title={t("extensions.page.loadingCatalogTitle")}
+          description={t("extensions.page.loadingCatalogDescription")}
         />
       ) : loadError ? (
         <EmptyState
-          title="Failed to load Extension Hub"
-          description={loadError instanceof ApiError ? loadError.message : "The extension catalog is temporarily unavailable."}
+          title={t("extensions.page.errorTitle")}
+          description={loadError instanceof ApiError ? loadError.message : t("extensions.page.errorDescription")}
           tone="danger"
         />
       ) : entries.length === 0 ? (
         <EmptyState
-          title="No extensions match these filters"
-          description="Try a wider source or trust view to compare built-in and imported packages together."
+          title={t("extensions.page.emptyTitle")}
+          description={t("extensions.page.emptyDescription")}
         />
       ) : (
         <section className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Merged catalog</h2>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("extensions.page.mergedCatalog")}</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Installed extensions stay pinned to the top so operators can see what is already
-                active in this instance.
+                {t("extensions.page.mergedCatalogDescription")}
               </p>
             </div>
-            <Chip tone="neutral">{entries.length} result{entries.length !== 1 ? "s" : ""}</Chip>
+            <Chip tone="neutral">
+              {language === "zh-CN"
+                ? `${formatDashboardNumber(language, entries.length)}${t("extensions.page.resultPlural")}`
+                : `${formatDashboardNumber(language, entries.length)} ${entries.length === 1 ? t("extensions.page.resultSingular") : t("extensions.page.resultPlural")}`}
+            </Chip>
           </div>
 
           <div className="grid gap-4 xl:grid-cols-2">
@@ -321,24 +329,24 @@ export default function ExtensionsClientPage() {
 
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <ExtensionSection
-          title="Configured sources"
-          description="Source health stays next to catalog browsing so operators can see which feeds are current and which need follow-up."
+          title={t("extensions.page.configuredSources")}
+          description={t("extensions.page.configuredSourcesDescription")}
         >
           <SourceObservabilityList
             sources={sourcesQuery.data?.items ?? []}
-            emptyText="No marketplace sources are configured for this instance yet."
+            emptyText={t("extensions.page.noSources")}
           />
         </ExtensionSection>
 
         <ExtensionSection
-          title="Governance context"
-          description="Trust, review, and install posture stay visible so rollout decisions can happen without leaving the hub."
+          title={t("extensions.page.governanceContext")}
+          description={t("extensions.page.governanceDescription")}
         >
           <div className="grid gap-3 sm:grid-cols-2">
-            <SummaryCard label="Review-ready" value={String(governance.reviewReady)} tone="success" compact />
-            <SummaryCard label="Needs review" value={String(governance.needsReview)} tone="warning" compact />
-            <SummaryCard label="Healthy sources" value={String(sourceSummary.healthy)} compact />
-            <SummaryCard label="Auth-bound sources" value={String(sourceSummary.requiresAuth)} compact />
+            <SummaryCard label={t("extensions.page.reviewReady")} value={formatDashboardNumber(language, governance.reviewReady)} tone="success" compact />
+            <SummaryCard label={t("extensions.page.needsReview")} value={formatDashboardNumber(language, governance.needsReview)} tone="warning" compact />
+            <SummaryCard label={t("extensions.page.healthySources")} value={formatDashboardNumber(language, sourceSummary.healthy)} compact />
+            <SummaryCard label={t("extensions.page.authBoundSources")} value={formatDashboardNumber(language, sourceSummary.requiresAuth)} compact />
           </div>
           <div className="flex flex-wrap gap-2">
             <ExtensionTypeBadge value="bundle" />
@@ -347,13 +355,11 @@ export default function ExtensionsClientPage() {
             <ExtensionReviewBadge value="approved" />
           </div>
           <p className="text-sm leading-6 text-[var(--text-secondary)]">
-            Install and enable actions stay paired with trust tier, review status, and source
-            visibility so the hub can double as an operator governance surface instead of only a
-            package list.
+            {t("extensions.page.governanceFooter")}
           </p>
           <div>
             <ActionLink href="/audit" variant="subtle" className="px-3">
-              Open audit log
+              {t("extensions.page.openAuditLog")}
             </ActionLink>
           </div>
         </ExtensionSection>

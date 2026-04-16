@@ -29,6 +29,7 @@ import {
   AuditMobileRecordList,
   formatDateTime,
   getActorLabel,
+  getAuditStatusLabel,
   getChangeTypeLabel,
   getQueenRunHref,
   QUEEN_AGENT_ID,
@@ -49,18 +50,15 @@ const CHANGE_TYPES: ChangeRecord["change_type"][] = [
 
 const TRIGGERED_BY: ChangeRecord["triggered_by"][] = ["keeper", "pm", "system", "validator"];
 
-const SCOPE_TABS: readonly TabOption<AuditScope>[] = [
-  { value: "project", label: "Project scope" },
-  { value: "platform", label: "Platform scope" },
-];
-
 export default function AuditPage() {
+  const { t } = useDashboardLanguage();
+
   return (
     <Suspense
       fallback={(
         <PageLoader
-          title="Loading audit records"
-          description="Preparing change history, filters, and the inspector panel for the selected scope."
+          title={t("audit.page.loadingTitle")}
+          description={t("audit.page.loadingDescription")}
         />
       )}
     >
@@ -95,7 +93,7 @@ function AuditPageStateful({
   agentParam: string | null;
 }) {
   const e2eMocks = useE2eMocks();
-  const { language } = useDashboardLanguage();
+  const { language, t } = useDashboardLanguage();
   const sampleCopy = getSampleWorkspaceCatalog(language);
   const { user } = useAuth();
   const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
@@ -189,41 +187,46 @@ function AuditPageStateful({
   const activeChangeId = selectedChange?.change_id ?? null;
   const paginationTotal = changes.length < PAGE_SIZE ? offset + changes.length : offset + PAGE_SIZE + 1;
 
+  const scopeTabs = useMemo<readonly TabOption<AuditScope>[]>(() => [
+    { value: "project", label: t("audit.page.scope.project") },
+    { value: "platform", label: t("audit.page.scope.platform") },
+  ], [t]);
+
   const projectOptions = useMemo<SelectOption[]>(() => [
-    { value: "", label: "Select project..." },
+    { value: "", label: t("audit.page.projectPlaceholder") },
     ...(projects ?? []).map((project) => ({
       value: project.project_id,
       label: project.project_name,
     })),
     ...(sampleWorkspace ? [{ value: sampleWorkspace.project.project_id, label: sampleWorkspace.project.project_name }] : []),
-  ], [projects, sampleWorkspace]);
+  ], [projects, sampleWorkspace, t]);
 
   const changeTypeOptions = useMemo<SelectOption[]>(() => [
-    { value: "", label: "All types" },
+    { value: "", label: t("audit.page.allTypes") },
     ...CHANGE_TYPES.map((type) => ({
       value: type,
       label: getChangeTypeLabel(language, type),
     })),
-  ], []);
+  ], [language, t]);
 
   const actorOptions = useMemo<SelectOption[]>(() => [
-    { value: "", label: "All actors" },
+    { value: "", label: t("audit.page.allActors") },
     ...TRIGGERED_BY.map((actor) => ({
       value: actor,
       label: getActorLabel({ agent_id: "", triggered_by: actor } as ChangeRecord, language),
     })),
-  ], []);
+  ], [language, t]);
 
   const agentOptions = useMemo<SelectOption[]>(() => [
-    { value: "", label: "All agents" },
-    { value: QUEEN_AGENT_ID, label: "Queen" },
-  ], []);
+    { value: "", label: t("audit.page.allAgents") },
+    { value: QUEEN_AGENT_ID, label: getActorLabel({ agent_id: QUEEN_AGENT_ID, triggered_by: "system" } as ChangeRecord, language) },
+  ], [language, t]);
 
   const tableColumns = useMemo<DataTableColumn<ChangeRecord>[]>(
     () => [
       {
         key: "event",
-        header: "Event",
+        header: t("audit.page.table.event"),
         width: "w-[31%] min-w-[11.5rem]",
         renderCell: (change) => (
           <div className="min-w-0 space-y-2">
@@ -231,14 +234,14 @@ function AuditPageStateful({
               <Chip tone={change.project_id == null ? "accent" : "neutral"}>
                 {getChangeTypeLabel(language, change.change_type)}
               </Chip>
-              <StatusBadge label={change.status} tone={STATUS_TONES[change.status]} />
+              <StatusBadge label={getAuditStatusLabel(language, change.status)} tone={STATUS_TONES[change.status]} />
             </div>
             <div className="min-w-0">
               <p className="text-sm font-medium leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">
-                {change.description || "No description"}
+                {change.description || t("audit.records.noDescription")}
               </p>
               <p className="mt-1 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-                {change.project_id ? `Project ${change.project_id}` : "Platform scope"}
+                {change.project_id ? t("audit.records.projectScope", { projectId: change.project_id }) : t("audit.records.platformScope")}
               </p>
             </div>
           </div>
@@ -246,7 +249,7 @@ function AuditPageStateful({
       },
       {
         key: "actor",
-        header: "Actor",
+        header: t("audit.page.table.actor"),
         width: "w-[14%] min-w-[7.5rem]",
         renderCell: (change) => (
           <div className="min-w-0">
@@ -261,39 +264,41 @@ function AuditPageStateful({
       },
       {
         key: "timeline",
-        header: "Timeline",
+        header: t("audit.page.table.timeline"),
         width: "w-[17%] min-w-[8.5rem]",
         renderCell: (change) => (
           <DataCellText
             primary={formatDateTime(change.created_at, language)}
-            secondary={change.applied_at ? `Applied ${formatDateTime(change.applied_at, language)}` : "Awaiting apply timestamp"}
+            secondary={change.applied_at
+              ? t("audit.page.timelineApplied", { time: formatDateTime(change.applied_at, language) })
+              : t("audit.page.timelineAwaiting")}
           />
         ),
       },
       {
         key: "trace",
-        header: "Run / Trace",
+        header: t("audit.page.table.trace"),
         width: "w-[17%] min-w-[8rem]",
         renderCell: (change) => (
           <div className="min-w-0">
             <p className="break-all font-mono text-[11px] font-medium leading-5 text-[var(--text-primary)]">
-              {change.related_run_id ?? "No linked run"}
+              {change.related_run_id ?? t("audit.page.noLinkedRun")}
             </p>
             <p className="mt-1 break-all font-mono text-[11px] leading-5 text-[var(--text-secondary)]">
-              {change.related_trace_id ?? "No trace attached"}
+              {change.related_trace_id ?? t("audit.page.noTraceAttached")}
             </p>
           </div>
         ),
       },
       {
         key: "actions",
-        header: "Actions",
+        header: t("audit.page.table.actions"),
         width: "w-[6%] min-w-[5.75rem]",
         renderCell: (change) => (
           <div className="flex justify-end" onClick={(event) => event.stopPropagation()}>
             {getQueenRunHref(change) ? (
               <ActionLink href={getQueenRunHref(change) ?? "/admin"} variant="subtle" className="px-2.5 text-[0.78rem] whitespace-nowrap">
-                Open run
+                {t("audit.page.openRun")}
               </ActionLink>
             ) : (
               <Button
@@ -302,19 +307,19 @@ function AuditPageStateful({
                 className="min-w-[5.6rem]"
                 onClick={() => setSelectedChangeId(change.change_id)}
               >
-                {activeChangeId === change.change_id ? "Selected" : "Inspect"}
+                {activeChangeId === change.change_id ? t("audit.page.selected") : t("audit.page.inspect")}
               </Button>
             )}
           </div>
         ),
       },
     ],
-    [activeChangeId, language],
+    [activeChangeId, language, t],
   );
 
   const emptyDescription = platformMode
-    ? "Select filters to review platform-level events such as Queen anomaly detection and Keeper restarts."
-    : "Select a project to view its audit log.";
+    ? t("audit.page.platformEmptyDescription")
+    : t("audit.page.projectEmptyDescription");
   const reviewNeededCount = changes.filter((change) => change.status === "pending").length;
 
   const handleScopeChange = (nextScope: AuditScope) => {
@@ -348,17 +353,16 @@ function AuditPageStateful({
 
   const hasActiveFilters = Boolean(effectiveProjectId || changeType || agentId || triggeredBy || dateFrom || dateTo);
   const resultSummary = platformMode
-    ? "Showing platform-level Queen events and remediation history. Select a row to inspect its exact payload and linked run."
-    : "Showing project-scoped changes and reviewable diffs. Select a row to inspect the change details."
-  ;
+    ? t("audit.page.resultSummaryPlatform")
+    : t("audit.page.resultSummaryProject");
 
   return (
     <div data-testid="audit-page-container" className="space-y-6">
       <PageHeader
-        kicker="Audit"
-        title="Audit Log"
-        subtitle="Review project changes and platform-level events from one dedicated governance surface."
-        actions={isAdmin ? <Tabs value={scope} options={SCOPE_TABS} onChange={handleScopeChange} ariaLabel="Audit scope" /> : undefined}
+        kicker={t("audit.page.kicker")}
+        title={t("audit.page.title")}
+        subtitle={t("audit.page.subtitle")}
+        actions={isAdmin ? <Tabs value={scope} options={scopeTabs} onChange={handleScopeChange} ariaLabel={t("audit.page.scopeAriaLabel")} /> : undefined}
       />
 
       {sampleWorkspace ? (
@@ -387,26 +391,25 @@ function AuditPageStateful({
       <Surface tone="tint" padding="compact" className="space-y-4">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-            Audit review
+            {t("audit.page.reviewEyebrow")}
           </p>
-          <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Change records</h2>
+          <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("audit.page.reviewTitle")}</h2>
           <p className="mt-1 max-w-3xl text-sm text-[var(--text-secondary)]">
-            Review project and platform change records with the same field structure used by the
-            audit API.
+            {t("audit.page.reviewDescription")}
           </p>
         </div>
 
         <div className="grid gap-3 md:grid-cols-3">
-          <AuditMiniStat label="Scope" value={platformMode ? "Platform scope" : "Project scope"} />
-          <AuditMiniStat label="Records" value={String(changes.length)} />
-          <AuditMiniStat label="Review needed" value={String(reviewNeededCount)} />
+          <AuditMiniStat label={t("audit.page.scopeLabel")} value={platformMode ? t("audit.page.scope.platform") : t("audit.page.scope.project")} />
+          <AuditMiniStat label={t("audit.page.recordsLabel")} value={String(changes.length)} />
+          <AuditMiniStat label={t("audit.page.reviewNeededLabel")} value={String(reviewNeededCount)} />
         </div>
 
         <div className="space-y-3">
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
             {!platformMode ? (
               <SelectField
-                label="Project"
+                label={t("audit.page.filterProject")}
                 options={projectOptions}
                 value={effectiveProjectId}
                 controlSize="sm"
@@ -417,7 +420,7 @@ function AuditPageStateful({
               />
             ) : null}
             <SelectField
-              label="Change type"
+              label={t("audit.page.filterChangeType")}
               options={changeTypeOptions}
               value={changeType}
               controlSize="sm"
@@ -428,7 +431,7 @@ function AuditPageStateful({
             />
             {platformMode ? (
               <SelectField
-                label="Agent"
+                label={t("audit.page.filterAgent")}
                 options={agentOptions}
                 value={agentId}
                 controlSize="sm"
@@ -439,7 +442,7 @@ function AuditPageStateful({
               />
             ) : (
               <SelectField
-                label="Triggered by"
+                label={t("audit.page.filterTriggeredBy")}
                 options={actorOptions}
                 value={triggeredBy}
                 controlSize="sm"
@@ -450,7 +453,7 @@ function AuditPageStateful({
               />
             )}
             <DateFilterField
-              label="Date from"
+              label={t("audit.page.filterDateFrom")}
               value={dateFrom}
               onChange={(value) => {
                 setDateFrom(value);
@@ -458,7 +461,7 @@ function AuditPageStateful({
               }}
             />
             <DateFilterField
-              label="Date to"
+              label={t("audit.page.filterDateTo")}
               value={dateTo}
               onChange={(value) => {
                 setDateTo(value);
@@ -467,13 +470,18 @@ function AuditPageStateful({
             />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs font-medium text-[var(--text-tertiary)]">Newest first</span>
+            <span className="text-xs font-medium text-[var(--text-tertiary)]">{t("audit.page.sortNewestFirst")}</span>
             <div className="flex items-center gap-2">
               {canQuery && !changesQuery.isPending && !changesQuery.error ? (
-                <Chip tone="neutral">{changes.length} row{changes.length === 1 ? "" : "s"} on this page</Chip>
+                <Chip tone="neutral">
+                  {t("audit.page.rowsOnPage", {
+                    count: changes.length,
+                    rowLabel: t(changes.length === 1 ? "audit.page.rowSingular" : "audit.page.rowPlural"),
+                  })}
+                </Chip>
               ) : null}
               <Button variant="secondary" size="sm" disabled={!hasActiveFilters} onClick={clearFilters}>
-                Clear filters
+                {t("audit.page.clearFilters")}
               </Button>
             </div>
           </div>
@@ -481,32 +489,32 @@ function AuditPageStateful({
       </Surface>
 
       <DashboardErrorBoundary
-        title="Audit surface unavailable"
-        description="An audit widget failed while rendering. Try again to recover the history view."
+        title={t("audit.page.boundaryTitle")}
+        description={t("audit.page.boundaryDescription")}
         resetKey={`${scope}:${effectiveProjectId}:${changeType}:${agentId}:${triggeredBy}:${dateFrom}:${dateTo}:${page}`}
       >
         {!canQuery ? (
           <EmptyState
-            title={platformMode ? "Choose platform filters" : "Start with a project"}
+            title={platformMode ? t("audit.page.choosePlatformFiltersTitle") : t("audit.page.startWithProjectTitle")}
             description={emptyDescription}
           />
         ) : changesQuery.isPending ? (
           <PageLoader
-            title="Loading audit records"
-            description="Preparing change history, filters, and the inspector panel for the selected scope."
+            title={t("audit.page.loadingTitle")}
+            description={t("audit.page.loadingDescription")}
           />
         ) : changesQuery.error ? (
           <EmptyState
-            title="Failed to load audit log"
+            title={t("audit.page.failedTitle")}
             description={changesQuery.error instanceof ApiError && changesQuery.error.status === 403
-              ? "Access denied. Admin access is required for platform events."
-              : "The audit service could not load records for the selected filters."}
+              ? t("audit.page.failedForbiddenDescription")
+              : t("audit.page.failedDescription")}
             tone="danger"
           />
         ) : changes.length === 0 ? (
           <EmptyState
-            title="No matching changes"
-            description="No changes found for the selected filters. Try widening the date range or clearing one of the filters."
+            title={t("audit.page.noMatchingTitle")}
+            description={t("audit.page.noMatchingDescription")}
           />
         ) : (
           <section className="space-y-4">
@@ -514,12 +522,12 @@ function AuditPageStateful({
               <Surface className="min-w-0 space-y-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-semibold text-[var(--text-primary)]">Audit records</h2>
+                    <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("audit.page.recordsSectionTitle")}</h2>
                     <p className="mt-1 text-sm text-[var(--text-secondary)]">
                       {resultSummary}
                     </p>
                   </div>
-                  <Chip tone="neutral">Inspector ready</Chip>
+                  <Chip tone="neutral">{t("audit.page.inspectorReady")}</Chip>
                 </div>
                 <AuditMobileRecordList
                   changes={changes}
@@ -528,7 +536,7 @@ function AuditPageStateful({
                 />
                 <div className="hidden md:block">
                   <DataTable
-                    ariaLabel="Audit records"
+                    ariaLabel={t("audit.page.tableAriaLabel")}
                     columns={tableColumns}
                     rows={changes}
                     getRowKey={(change) => change.change_id}
@@ -541,7 +549,7 @@ function AuditPageStateful({
                   page={page}
                   pageSize={PAGE_SIZE}
                   total={paginationTotal}
-                  itemLabel="changes"
+                  itemLabel={t("audit.page.paginationItemLabel")}
                   onPageChange={(nextPage) => {
                     setSelectedChangeId(null);
                     setPage(nextPage);

@@ -5,6 +5,11 @@ import type {
   MarketplaceSourceRecord,
   MarketplaceSourceType,
 } from "@/types/api";
+import {
+  translateDashboardText,
+  type DashboardLanguageCode,
+  type DashboardTranslationKey,
+} from "@/lib/dashboard-language";
 
 export type ExtensionHubEntry = {
   catalog: ExtensionCatalogRecord;
@@ -57,6 +62,41 @@ export const EXTENSION_TRUST_OPTIONS: ExtensionCatalogRecord["trust_tier"][] = [
   "private_unreviewed",
   "experimental",
 ];
+
+type MarketplaceSyncTone = "healthy" | "warning" | "neutral";
+
+const EXTENSION_TYPE_LABEL_KEYS: Record<ExtensionCatalogRecord["extension_type"], DashboardTranslationKey> = {
+  plugin: "extensions.enum.type.plugin",
+  skill_pack: "extensions.enum.type.skill_pack",
+  bundle: "extensions.enum.type.bundle",
+  blueprint: "extensions.enum.type.blueprint",
+};
+
+const EXTENSION_SOURCE_LABEL_KEYS: Record<MarketplaceSourceType, DashboardTranslationKey> = {
+  built_in: "extensions.enum.source.built_in",
+  community_registry: "extensions.enum.source.community_registry",
+  private_registry: "extensions.enum.source.private_registry",
+  local_upload: "extensions.enum.source.local_upload",
+};
+
+const EXTENSION_TRUST_LABEL_KEYS: Record<ExtensionCatalogRecord["trust_tier"], DashboardTranslationKey> = {
+  first_party: "extensions.enum.trust.first_party",
+  verified_public: "extensions.enum.trust.verified_public",
+  private_signed: "extensions.enum.trust.private_signed",
+  private_unreviewed: "extensions.enum.trust.private_unreviewed",
+  experimental: "extensions.enum.trust.experimental",
+};
+
+const EXTENSION_RUNTIME_LABEL_KEYS: Record<string, DashboardTranslationKey> = {
+  builtin: "extensions.enum.runtime.builtin",
+  sandboxed_package: "extensions.enum.runtime.sandboxed_package",
+};
+
+const EXTENSION_REVIEW_LABEL_KEYS: Record<string, DashboardTranslationKey> = {
+  first_party: "extensions.enum.review.first_party",
+  approved: "extensions.enum.review.approved",
+  verified: "extensions.enum.review.verified",
+};
 
 export function buildInstalledIndex(
   items: InstalledExtensionRecord[],
@@ -207,27 +247,54 @@ export function formatExtensionLabel(value: string): string {
     .join(" ");
 }
 
-export function describeReviewStatus(reviewStatus: string): string {
-  if (reviewStatus === "first_party") {
-    return "First-party reviewed";
-  }
-  if (reviewStatus === "approved") {
-    return "Approved for rollout";
-  }
-  if (reviewStatus === "verified") {
-    return "Verified";
-  }
-  return formatExtensionLabel(reviewStatus);
+export function describeExtensionType(
+  value: ExtensionCatalogRecord["extension_type"],
+  language: DashboardLanguageCode = "en",
+): string {
+  return translateDashboardText(language, EXTENSION_TYPE_LABEL_KEYS[value]);
 }
 
-export function describeInstallStatus(entry: ExtensionHubEntry): string {
+export function describeExtensionSourceType(
+  value: MarketplaceSourceType,
+  language: DashboardLanguageCode = "en",
+): string {
+  return translateDashboardText(language, EXTENSION_SOURCE_LABEL_KEYS[value]);
+}
+
+export function describeExtensionTrustTier(
+  value: ExtensionCatalogRecord["trust_tier"],
+  language: DashboardLanguageCode = "en",
+): string {
+  return translateDashboardText(language, EXTENSION_TRUST_LABEL_KEYS[value]);
+}
+
+export function describeExtensionRuntime(
+  value: string,
+  language: DashboardLanguageCode = "en",
+): string {
+  const key = EXTENSION_RUNTIME_LABEL_KEYS[value];
+  return key ? translateDashboardText(language, key) : formatExtensionLabel(value);
+}
+
+export function describeReviewStatus(
+  reviewStatus: string,
+  language: DashboardLanguageCode = "en",
+): string {
+  const key = EXTENSION_REVIEW_LABEL_KEYS[reviewStatus];
+  return key ? translateDashboardText(language, key) : formatExtensionLabel(reviewStatus);
+}
+
+export function describeInstallStatus(
+  entry: ExtensionHubEntry,
+  language: DashboardLanguageCode = "en",
+): string {
   if (!entry.installed) {
-    return "Available to install";
+    return translateDashboardText(language, "extensions.enum.install.available");
   }
   if (entry.installed.enabled) {
-    return "Installed and enabled";
+    return translateDashboardText(language, "extensions.enum.install.enabled");
   }
-  return "Installed and disabled";
+  return translateDashboardText(language, "extensions.enum.install.disabled");
 }
 
 export function summarizeExtensionGovernance(entries: ExtensionHubEntry[]): GovernanceSummary {
@@ -261,9 +328,9 @@ export function summarizeExtensionGovernance(entries: ExtensionHubEntry[]): Gove
   );
 }
 
-export function describeMarketplaceSourceSyncStatus(source: MarketplaceSourceRecord): string {
+function classifyMarketplaceSourceSyncStatus(source: MarketplaceSourceRecord): MarketplaceSyncTone {
   if (!source.last_sync_status) {
-    return source.source_type === "local_upload" ? "Local packages update on upload" : "No sync recorded yet";
+    return source.source_type === "local_upload" ? "healthy" : "neutral";
   }
 
   const normalized = source.last_sync_status.toLowerCase();
@@ -273,10 +340,30 @@ export function describeMarketplaceSourceSyncStatus(source: MarketplaceSourceRec
     normalized.includes("ready") ||
     normalized.includes("ok")
   ) {
-    return "Synced successfully";
+    return "healthy";
   }
   if (normalized.includes("fail") || normalized.includes("error")) {
-    return "Sync needs attention";
+    return "warning";
+  }
+  return "neutral";
+}
+
+export function describeMarketplaceSourceSyncStatus(
+  source: MarketplaceSourceRecord,
+  language: DashboardLanguageCode = "en",
+): string {
+  if (!source.last_sync_status) {
+    return source.source_type === "local_upload"
+      ? translateDashboardText(language, "extensions.enum.sourceSync.localUpload")
+      : translateDashboardText(language, "extensions.enum.sourceSync.none");
+  }
+
+  const tone = classifyMarketplaceSourceSyncStatus(source);
+  if (tone === "healthy") {
+    return translateDashboardText(language, "extensions.enum.sourceSync.healthy");
+  }
+  if (tone === "warning") {
+    return translateDashboardText(language, "extensions.enum.sourceSync.warning");
   }
   return formatExtensionLabel(source.last_sync_status);
 }
@@ -284,14 +371,14 @@ export function describeMarketplaceSourceSyncStatus(source: MarketplaceSourceRec
 export function summarizeMarketplaceSources(sources: MarketplaceSourceRecord[]): MarketplaceSourceSummary {
   return sources.reduce<MarketplaceSourceSummary>(
     (summary, source) => {
-      const status = describeMarketplaceSourceSyncStatus(source);
+      const tone = classifyMarketplaceSourceSyncStatus(source);
       summary.total += 1;
       if (source.requires_auth) {
         summary.requiresAuth += 1;
       }
-      if (status === "Sync needs attention") {
+      if (tone === "warning") {
         summary.warning += 1;
-      } else if (status === "Synced successfully" || source.source_type === "local_upload") {
+      } else if (tone === "healthy") {
         summary.healthy += 1;
       }
       return summary;

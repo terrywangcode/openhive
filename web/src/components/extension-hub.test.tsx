@@ -6,6 +6,7 @@ import {
   ExtensionCatalogCard,
   SourceObservabilityList,
 } from "./extension-hub";
+import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 import type { ExtensionHubEntry } from "@/lib/extensions-hub";
 import type { MarketplaceSourceRecord } from "@/types/api";
 
@@ -75,6 +76,29 @@ describe("ExtensionCatalogCard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Disable" }));
     expect(onToggleEnabled).toHaveBeenCalledTimes(1);
   });
+
+  it("renders localized action labels when the dashboard language is Chinese", () => {
+    window.localStorage.setItem("openhive.dashboard.language", "zh-CN");
+    render(
+      <DashboardLanguageProvider
+        initialResolvedLanguage={{ preference: "zh-CN", effective: "zh-CN", source: "explicit" }}
+      >
+        <ExtensionCatalogCard
+          entry={entry}
+          detailHref="/extensions/publisher.analytics_bundle"
+          installPending={false}
+          togglePending={false}
+          onInstall={vi.fn()}
+          onToggleEnabled={vi.fn()}
+        />
+      </DashboardLanguageProvider>,
+    );
+
+    expect(screen.getByRole("link", { name: "查看详情" })).toBeInTheDocument();
+    expect(screen.getByText("已安装并启用")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "停用" })).toBeInTheDocument();
+    window.localStorage.removeItem("openhive.dashboard.language");
+  });
 });
 
 describe("DetailFactGrid", () => {
@@ -100,5 +124,20 @@ describe("SourceObservabilityList", () => {
     expect(screen.getByText("Built in catalog")).toBeInTheDocument();
     expect(screen.getByText("Synced successfully")).toBeInTheDocument();
     expect(screen.getByText("No auth required")).toBeInTheDocument();
+  });
+
+  it("renders localized source observability copy", () => {
+    window.localStorage.setItem("openhive.dashboard.language", "zh-CN");
+    render(
+      <DashboardLanguageProvider
+        initialResolvedLanguage={{ preference: "zh-CN", effective: "zh-CN", source: "explicit" }}
+      >
+        <SourceObservabilityList sources={[source]} emptyText="无来源" />
+      </DashboardLanguageProvider>,
+    );
+
+    expect(screen.getByText("同步成功")).toBeInTheDocument();
+    expect(screen.getByText("无需认证")).toBeInTheDocument();
+    window.localStorage.removeItem("openhive.dashboard.language");
   });
 });

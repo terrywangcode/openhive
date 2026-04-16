@@ -24,105 +24,9 @@ const DAY_TABS: readonly TabOption<(typeof DAY_OPTIONS)[number]>[] = DAY_OPTIONS
   label: `${day}d`,
 }));
 
-const COPY = {
-  en: {
-    title: "Usage",
-    subtitle: "Cross-project token usage, model mix, and project-level breakdown across the current account.",
-    usageWindow: "Usage window",
-    loadingTitle: "Loading usage overview",
-    loadingDescription: "Preparing account-level token totals, charts, and project rollups.",
-    errorTitle: "Failed to load usage",
-    errorDescription: "Usage metrics could not be loaded for the selected time window.",
-    boundaryTitle: "Usage surface unavailable",
-    boundaryDescription: "A usage widget failed while rendering. Try again to recover this page section.",
-    overviewEyebrow: "Usage overview",
-    overviewTitle: "Account scope",
-    overviewDescription: "Daily usage by model, project breakdown, and token totals for the current account.",
-    exportCsv: "Export CSV",
-    window: "Window",
-    projects: "Projects",
-    models: "Models",
-    inputTokens: "Input Tokens",
-    outputTokens: "Output Tokens",
-    totalTokens: "Total Tokens",
-    lastDays: "Last {days} days",
-    requests: "requests",
-    activeInWindow: "Active in window",
-    trendEyebrow: "Trend",
-    trendTitle: "Daily usage by model",
-    trendDescription: "Combined daily token totals across all visible projects in the selected window.",
-    rows: "rows",
-    row: "row",
-    noWindowTitle: "No usage data for this window",
-    noWindowDescription: "No model activity was recorded for the selected account window.",
-    dailyAria: "Daily usage by model",
-    breakdownEyebrow: "Usage",
-    breakdownTitle: "Project Breakdown",
-    breakdownDescription: "Per-project rollups for the same time window.",
-    project: "project",
-    noBreakdownTitle: "No cross-project usage data",
-    noBreakdownDescription: "Project rollups will appear here when usage is recorded in the selected window.",
-    breakdownAria: "Project usage breakdown",
-    day: "Day",
-    input: "Input",
-    output: "Output",
-    total: "Total",
-    model: "Model",
-    projectId: "Project ID",
-    cost: "Cost",
-  },
-  "zh-CN": {
-    title: "使用情况",
-    subtitle: "查看当前账户下跨项目的 Token 使用情况、模型分布和项目级拆分。",
-    usageWindow: "使用时间窗口",
-    loadingTitle: "正在加载使用概览",
-    loadingDescription: "正在准备账户级 Token 汇总、图表和项目拆分。",
-    errorTitle: "无法加载使用情况",
-    errorDescription: "所选时间窗口的使用指标暂时无法加载。",
-    boundaryTitle: "使用视图暂不可用",
-    boundaryDescription: "使用情况组件渲染失败，请重试以恢复这一部分页面。",
-    overviewEyebrow: "使用概览",
-    overviewTitle: "账户范围",
-    overviewDescription: "查看当前账户按模型划分的每日使用量、项目拆分和 Token 总量。",
-    exportCsv: "导出 CSV",
-    window: "窗口",
-    projects: "项目",
-    models: "模型",
-    inputTokens: "输入 Token",
-    outputTokens: "输出 Token",
-    totalTokens: "Token 总量",
-    lastDays: "最近 {days} 天",
-    requests: "次请求",
-    activeInWindow: "窗口内活跃",
-    trendEyebrow: "趋势",
-    trendTitle: "按模型查看每日使用量",
-    trendDescription: "汇总所选时间窗口内所有可见项目的每日 Token 总量。",
-    rows: "行",
-    row: "行",
-    noWindowTitle: "该时间窗口暂无使用数据",
-    noWindowDescription: "所选账户时间窗口内尚未记录任何模型活动。",
-    dailyAria: "按模型查看每日使用量",
-    breakdownEyebrow: "使用情况",
-    breakdownTitle: "项目拆分",
-    breakdownDescription: "展示相同时间窗口下的逐项目汇总。",
-    project: "个项目",
-    noBreakdownTitle: "暂无跨项目使用数据",
-    noBreakdownDescription: "当所选时间窗口内记录到使用情况时，这里会显示项目汇总。",
-    breakdownAria: "项目使用量拆分",
-    day: "日期",
-    input: "输入",
-    output: "输出",
-    total: "总计",
-    model: "模型",
-    projectId: "项目 ID",
-    cost: "成本",
-  },
-} as const;
-
 export default function UsageOverviewPage() {
   const [days, setDays] = useState<(typeof DAY_OPTIONS)[number]>(30);
-  const { language } = useDashboardLanguage();
-  const copy = COPY[language];
+  const { language, t } = useDashboardLanguage();
 
   const { data: dailyUsage, isPending, error: dailyUsageError } = useQuery({
     queryKey: ["account-token-usage", days],
@@ -138,27 +42,27 @@ export default function UsageOverviewPage() {
     () => [
       {
         key: "date",
-        header: copy.day,
+        header: t("usage.shared.day"),
         width: "w-[22%] min-w-[9rem]",
         renderCell: (row) => <DataCellText primary={row.date} />,
       },
       {
         key: "input",
-        header: copy.input,
+        header: t("usage.shared.input"),
         width: "w-[18%] min-w-[8rem]",
         align: "right",
         renderCell: (row) => <DataCellText primary={formatDashboardNumber(language, row.input_tokens)} align="right" />,
       },
       {
         key: "output",
-        header: copy.output,
+        header: t("usage.shared.output"),
         width: "w-[18%] min-w-[8rem]",
         align: "right",
         renderCell: (row) => <DataCellText primary={formatDashboardNumber(language, row.output_tokens)} align="right" />,
       },
       {
         key: "total",
-        header: copy.total,
+        header: t("usage.shared.total"),
         width: "w-[18%] min-w-[8rem]",
         align: "right",
         renderCell: (row) => (
@@ -167,19 +71,19 @@ export default function UsageOverviewPage() {
       },
       {
         key: "model",
-        header: copy.model,
+        header: t("usage.shared.model"),
         width: "w-[24%] min-w-[12rem]",
         renderCell: (row) => <DataCellText primary={row.model} primaryTruncate />,
       },
     ],
-    [copy, language],
+    [language, t],
   );
 
   const projectColumns = useMemo<DataTableColumn<TokenUsageScopeRow>[]>(
     () => [
       {
         key: "project",
-        header: copy.projectId,
+        header: t("usage.shared.projectId"),
         width: "w-[34%] min-w-[10.5rem]",
         renderCell: (row) => (
           <DataCellText
@@ -191,27 +95,27 @@ export default function UsageOverviewPage() {
       },
       {
         key: "model",
-        header: copy.model,
+        header: t("usage.shared.model"),
         width: "w-[18%] min-w-[7rem]",
         renderCell: (row) => <DataCellText primary={row.model} primaryTruncate />,
       },
       {
         key: "requests",
-        header: copy.requests,
+        header: t("usage.shared.requests"),
         width: "w-[14%] min-w-[5.75rem]",
         align: "right",
         renderCell: (row) => <DataCellText primary={formatDashboardNumber(language, row.request_count)} align="right" />,
       },
       {
         key: "cost",
-        header: copy.cost,
+        header: t("usage.shared.cost"),
         width: "w-[14%] min-w-[5.75rem]",
         align: "right",
         renderCell: (row) => <DataCellText primary={formatDashboardCurrency(language, row.estimated_cost_usd)} align="right" />,
       },
       {
         key: "total",
-        header: copy.total,
+        header: t("usage.shared.total"),
         width: "w-[20%] min-w-[6.75rem]",
         align: "right",
         renderCell: (row) => (
@@ -219,14 +123,14 @@ export default function UsageOverviewPage() {
         ),
       },
     ],
-    [copy, language],
+    [language, t],
   );
 
   if (isPending) {
     return (
       <PageLoader
-        title={copy.loadingTitle}
-        description={copy.loadingDescription}
+        title={t("usage.account.loadingTitle")}
+        description={t("usage.account.loadingDescription")}
       />
     );
   }
@@ -234,8 +138,8 @@ export default function UsageOverviewPage() {
   if (dailyUsageError || projectUsageError) {
     return (
       <EmptyState
-        title={copy.errorTitle}
-        description={copy.errorDescription}
+        title={t("usage.account.errorTitle")}
+        description={t("usage.account.errorDescription")}
         tone="danger"
       />
     );
@@ -248,6 +152,8 @@ export default function UsageOverviewPage() {
   const requestCount = (projectUsage ?? []).reduce((sum, row) => sum + row.request_count, 0);
   const chartData = buildUsageTrend(dailyUsage ?? []);
   const canExportCsv = (projectUsage?.length ?? 0) > 0;
+  const dailyRowCount = dailyUsage?.length ?? 0;
+  const projectRowCount = projectUsage?.length ?? 0;
 
   const handleExportCsv = () => {
     if (!projectUsage || projectUsage.length === 0) {
@@ -280,60 +186,60 @@ export default function UsageOverviewPage() {
   return (
     <div data-testid="usage-page-container" className="space-y-6">
       <PageHeader
-        kicker={copy.title}
-        title={copy.title}
-        subtitle={copy.subtitle}
-        actions={<Tabs value={days} options={DAY_TABS} onChange={setDays} ariaLabel={copy.usageWindow} />}
+        kicker={t("usage.account.title")}
+        title={t("usage.account.title")}
+        subtitle={t("usage.account.subtitle")}
+        actions={<Tabs value={days} options={DAY_TABS} onChange={setDays} ariaLabel={t("usage.account.windowAriaLabel")} />}
       />
 
       <DashboardErrorBoundary
-        title={copy.boundaryTitle}
-        description={copy.boundaryDescription}
+        title={t("usage.account.boundaryTitle")}
+        description={t("usage.account.boundaryDescription")}
         resetKey={days}
       >
         <Surface tone="tint" padding="compact" className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                {copy.overviewEyebrow}
+                {t("usage.account.overviewEyebrow")}
               </p>
-              <h2 className="mt-1 text-base font-semibold text-[var(--text-primary)]">{copy.overviewTitle}</h2>
+              <h2 className="mt-1 text-base font-semibold text-[var(--text-primary)]">{t("usage.account.overviewTitle")}</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                {copy.overviewDescription}
+                {t("usage.account.overviewDescription")}
               </p>
             </div>
             <Button variant="secondary" size="sm" onClick={handleExportCsv} disabled={!canExportCsv}>
-              {copy.exportCsv}
+              {t("usage.account.exportCsv")}
             </Button>
           </div>
           <div className="grid gap-3 md:grid-cols-3">
-            <UsageMiniStat label={copy.window} value={formatWindowLabel(copy, days)} />
-            <UsageMiniStat label={copy.projects} value={formatDashboardNumber(language, projectCount)} />
-            <UsageMiniStat label={copy.models} value={formatDashboardNumber(language, modelCount)} />
+            <UsageMiniStat label={t("usage.account.window")} value={t("usage.account.lastDays", { days })} />
+            <UsageMiniStat label={t("usage.account.projects")} value={formatDashboardNumber(language, projectCount)} />
+            <UsageMiniStat label={t("usage.account.models")} value={formatDashboardNumber(language, modelCount)} />
           </div>
         </Surface>
 
         <section className="grid gap-3 md:grid-cols-4">
           <MetricCard
-            label={copy.inputTokens}
+            label={t("usage.account.inputTokens")}
             value={formatDashboardNumber(language, totalInput)}
-            helper={copy.lastDays.replace("{days}", String(days))}
+            helper={t("usage.account.lastDays", { days })}
           />
           <MetricCard
-            label={copy.outputTokens}
+            label={t("usage.account.outputTokens")}
             value={formatDashboardNumber(language, totalOutput)}
-            helper={copy.lastDays.replace("{days}", String(days))}
+            helper={t("usage.account.lastDays", { days })}
             tone="accent"
           />
           <MetricCard
-            label={copy.totalTokens}
+            label={t("usage.account.totalTokens")}
             value={formatDashboardNumber(language, totalInput + totalOutput)}
-            helper={`${formatDashboardNumber(language, requestCount)} ${copy.requests}`}
+            helper={`${formatDashboardNumber(language, requestCount)} ${t("usage.shared.requestsUnit")}`}
           />
           <MetricCard
-            label={copy.projects}
+            label={t("usage.account.projects")}
             value={formatDashboardNumber(language, projectCount)}
-            helper={copy.activeInWindow}
+            helper={t("usage.account.activeInWindow")}
           />
         </section>
 
@@ -342,24 +248,24 @@ export default function UsageOverviewPage() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                  {copy.trendEyebrow}
+                  {t("usage.account.trendEyebrow")}
                 </p>
-                <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{copy.trendTitle}</h2>
+                <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("usage.account.trendTitle")}</h2>
                 <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                  {copy.trendDescription}
+                  {t("usage.account.trendDescription")}
                 </p>
               </div>
               <span className="text-xs font-medium text-[var(--text-tertiary)]">
-                {formatDashboardNumber(language, dailyUsage?.length ?? 0)} {(dailyUsage?.length ?? 0) === 1 ? copy.row : copy.rows}
+                {formatDashboardNumber(language, dailyRowCount)} {t(dailyRowCount === 1 ? "usage.account.rowSingular" : "usage.account.rowPlural")}
               </span>
             </div>
 
             <TrendChart data={chartData} title="" color="#202320" height={220} language={language} />
 
-            {(dailyUsage?.length ?? 0) === 0 ? (
+            {dailyRowCount === 0 ? (
               <EmptyState
-                title={copy.noWindowTitle}
-                description={copy.noWindowDescription}
+                title={t("usage.account.noWindowTitle")}
+                description={t("usage.account.noWindowDescription")}
               />
             ) : (
               <>
@@ -368,7 +274,7 @@ export default function UsageOverviewPage() {
                 </div>
                 <div className="hidden md:block">
                   <DataTable
-                    ariaLabel={copy.dailyAria}
+                    ariaLabel={t("usage.account.dailyAria")}
                     columns={dailyColumns}
                     rows={dailyUsage ?? []}
                     getRowKey={(row) => getUsageRowKey(row)}
@@ -383,22 +289,22 @@ export default function UsageOverviewPage() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                  {copy.breakdownEyebrow}
+                  {t("usage.account.breakdownEyebrow")}
                 </p>
-                <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{copy.breakdownTitle}</h2>
+                <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("usage.account.breakdownTitle")}</h2>
                 <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                  {copy.breakdownDescription}
+                  {t("usage.account.breakdownDescription")}
                 </p>
               </div>
               <span className="text-xs font-medium text-[var(--text-tertiary)]">
-                {formatDashboardNumber(language, projectUsage?.length ?? 0)} {copy.project}
+                {formatDashboardNumber(language, projectRowCount)} {t(projectRowCount === 1 ? "usage.account.projectSingular" : "usage.account.projectPlural")}
               </span>
             </div>
 
-            {(projectUsage?.length ?? 0) === 0 ? (
+            {projectRowCount === 0 ? (
               <EmptyState
-                title={copy.noBreakdownTitle}
-                description={copy.noBreakdownDescription}
+                title={t("usage.account.noBreakdownTitle")}
+                description={t("usage.account.noBreakdownDescription")}
               />
             ) : (
               <>
@@ -407,7 +313,7 @@ export default function UsageOverviewPage() {
                 </div>
                 <div className="hidden md:block">
                   <DataTable
-                    ariaLabel={copy.breakdownAria}
+                    ariaLabel={t("usage.account.breakdownAria")}
                     columns={projectColumns}
                     rows={projectUsage ?? []}
                     getRowKey={(row) => getUsageRowKey(row)}
@@ -458,8 +364,4 @@ function UsageMiniStat({ label, value }: { label: string; value: string }) {
       <div className="mt-1.5 text-sm font-semibold text-[var(--text-primary)]">{value}</div>
     </div>
   );
-}
-
-function formatWindowLabel(copy: (typeof COPY)["en"] | (typeof COPY)["zh-CN"], days: number): string {
-  return copy.lastDays.replace("{days}", String(days));
 }

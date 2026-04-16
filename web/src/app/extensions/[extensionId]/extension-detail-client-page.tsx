@@ -18,6 +18,10 @@ import { ApiError, extensionsApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import {
+  describeInstallStatus,
+  describeExtensionRuntime,
+  describeExtensionSourceType,
+  describeExtensionTrustTier,
   describeReviewStatus,
   findMarketplaceSource,
   findExtensionHubEntry,
@@ -28,12 +32,15 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
-import { Surface } from "@/components/ui/surface";
+import { PageLoader } from "@/components/ui/page-loader";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { formatDashboardDateTime } from "@/lib/dashboard-format";
 
 export default function ExtensionDetailClientPage() {
   const params = useParams<{ extensionId: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { language, t } = useDashboardLanguage();
   const { user, isLoading } = useAuth();
   const e2eMocks = useE2eMocks();
   const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
@@ -88,7 +95,7 @@ export default function ExtensionDetailClientPage() {
       ]);
     },
     onError: (error) => {
-      setActionError(error instanceof Error ? error : new Error("Failed to install extension."));
+      setActionError(error instanceof Error ? error : new Error(t("extensions.page.installError")));
     },
   });
 
@@ -104,23 +111,19 @@ export default function ExtensionDetailClientPage() {
       ]);
     },
     onError: (error) => {
-      setActionError(error instanceof Error ? error : new Error("Failed to update extension state."));
+      setActionError(error instanceof Error ? error : new Error(t("extensions.page.updateError")));
     },
   });
 
   if (effectiveLoading || !effectiveUser) {
-    return (
-      <div className="flex min-h-64 items-center justify-center">
-        <div className="text-sm text-[var(--text-secondary)]">Loading extension detail...</div>
-      </div>
-    );
+    return <PageLoader title={t("extensions.page.loadingTitle")} description={t("extensions.page.loadingDescription")} />;
   }
 
   if (catalogQuery.isPending || installedQuery.isPending || sourcesQuery.isPending) {
     return (
       <div className="space-y-4">
-        <ActionLink href="/extensions">Back to Extension Hub</ActionLink>
-        <Surface className="py-10 text-sm text-[var(--text-secondary)]">Loading extension detail...</Surface>
+        <ActionLink href="/extensions">{t("extensions.detail.backToHub")}</ActionLink>
+        <PageLoader title={t("extensions.page.loadingTitle")} description={t("extensions.page.loadingDescription")} />
       </div>
     );
   }
@@ -129,12 +132,12 @@ export default function ExtensionDetailClientPage() {
   if (loadError || !entry) {
     return (
       <div className="space-y-4">
-        <ActionLink href="/extensions">
-          Back to Extension Hub
-        </ActionLink>
+        <ActionLink href="/extensions">{t("extensions.detail.backToHub")}</ActionLink>
         <EmptyState
-          title="Extension not found"
-          description={loadError instanceof Error ? loadError.message : `No catalog entry exists for ${extensionId}.`}
+          title={t("extensions.detail.notFoundTitle")}
+          description={loadError instanceof Error
+            ? loadError.message
+            : t("extensions.detail.notFoundDescription", { extensionId })}
           tone="danger"
         />
       </div>
@@ -144,24 +147,24 @@ export default function ExtensionDetailClientPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="Extensions"
+        kicker={t("extensions.page.kicker")}
         title={entry.catalog.display_name}
         subtitle={entry.catalog.description}
         actions={(
           <>
             <ActionLink href="/extensions" variant="subtle" className="px-3">
-              Back to hub
+              {t("extensions.detail.backToHubShort")}
             </ActionLink>
             {entry.catalog.docs_url ? (
               <ActionLink href={entry.catalog.docs_url} variant="subtle" className="px-3">
-                Open docs
+                {t("extensions.detail.openDocs")}
               </ActionLink>
             ) : null}
           </>
         )}
       />
 
-      <Surface tone="tint" padding="compact" className="space-y-4">
+      <div className="space-y-4 rounded-[1.25rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-tint)] p-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2">
@@ -183,7 +186,7 @@ export default function ExtensionDetailClientPage() {
                 }}
                 disabled={installMutation.isPending}
               >
-                {installMutation.isPending ? "Installing..." : "Install"}
+                {installMutation.isPending ? t("extensions.card.installing") : t("extensions.card.install")}
               </Button>
             ) : (
               <Button
@@ -199,29 +202,29 @@ export default function ExtensionDetailClientPage() {
                     : "border-emerald-700 bg-emerald-700 text-white hover:border-emerald-800 hover:bg-emerald-800"
                 }`}
               >
-                {enableMutation.isPending ? "Saving..." : (entry.installed.enabled ? "Disable" : "Enable")}
+                {enableMutation.isPending
+                  ? t("extensions.card.saving")
+                  : (entry.installed.enabled ? t("extensions.card.disable") : t("extensions.card.enable"))}
               </Button>
             )}
           </div>
         </div>
-      </Surface>
+      </div>
 
       <ExtensionActionError error={(actionError ?? (loadError as Error | null))} />
 
       <ExtensionSection
-        title="Overview"
-        description="The operational snapshot combines catalog metadata with this instance's install state."
+        title={t("extensions.detail.overviewTitle")}
+        description={t("extensions.detail.overviewDescription")}
       >
         <DetailFactGrid
           facts={[
-            { label: "Version", value: entry.catalog.version, mono: true },
-            { label: "Publisher", value: entry.catalog.publisher },
-            { label: "Runtime", value: formatExtensionLabel(entry.catalog.runtime) },
+            { label: t("extensions.detail.version"), value: entry.catalog.version, mono: true },
+            { label: t("extensions.detail.publisher"), value: entry.catalog.publisher },
+            { label: t("extensions.detail.runtime"), value: describeExtensionRuntime(entry.catalog.runtime, language) },
             {
-              label: "Installed state",
-              value: entry.installed
-                ? (entry.installed.enabled ? "Installed and enabled" : "Installed and disabled")
-                : "Not installed",
+              label: t("extensions.detail.installedState"),
+              value: entry.installed ? describeInstallStatus(entry, language) : t("extensions.detail.notInstalled"),
             },
           ]}
         />
@@ -229,38 +232,38 @@ export default function ExtensionDetailClientPage() {
 
       <div className="grid gap-6 xl:grid-cols-2">
         <ExtensionSection
-          title="Source"
-          description="Where this catalog entry came from and which local source identifier it resolves through."
+          title={t("extensions.detail.sourceTitle")}
+          description={t("extensions.detail.sourceDescription")}
         >
           <DetailFactGrid
             facts={[
-              { label: "Source type", value: formatExtensionLabel(entry.catalog.source_type) },
-              { label: "Source id", value: entry.catalog.source_id, mono: true },
-              { label: "Install ref", value: entry.catalog.install_ref ?? "Not published", mono: true },
-              { label: "Docs url", value: entry.catalog.docs_url ?? "No docs link", mono: true },
+              { label: t("extensions.detail.sourceType"), value: describeExtensionSourceType(entry.catalog.source_type, language) },
+              { label: t("extensions.detail.sourceId"), value: entry.catalog.source_id, mono: true },
+              { label: t("extensions.detail.installRef"), value: entry.catalog.install_ref ?? t("extensions.detail.notPublished"), mono: true },
+              { label: t("extensions.detail.docsUrl"), value: entry.catalog.docs_url ?? t("extensions.detail.noDocsLink"), mono: true },
             ]}
           />
         </ExtensionSection>
 
         <ExtensionSection
-          title="Trust and review"
-          description="Trust tier and review status stay visible so operators can quickly judge promotion readiness."
+          title={t("extensions.detail.trustReviewTitle")}
+          description={t("extensions.detail.trustReviewDescription")}
         >
           <DetailFactGrid
             facts={[
-              { label: "Trust tier", value: formatExtensionLabel(entry.catalog.trust_tier) },
-              { label: "Review status", value: describeReviewStatus(entry.catalog.review_status) },
+              { label: t("extensions.detail.trustTier"), value: describeExtensionTrustTier(entry.catalog.trust_tier, language) },
+              { label: t("extensions.detail.reviewStatus"), value: describeReviewStatus(entry.catalog.review_status, language) },
               {
-                label: "Operational stance",
+                label: t("extensions.detail.operationalStance"),
                 value: entry.catalog.trust_tier === "first_party"
-                  ? "Ready for first-party rollout"
-                  : "Review before broader activation",
+                  ? t("extensions.detail.firstPartyRollout")
+                  : t("extensions.detail.reviewBeforeActivation"),
               },
               {
-                label: "Install guidance",
+                label: t("extensions.detail.installGuidance"),
                 value: entry.installed?.enabled
-                  ? "Already active in this instance"
-                  : "Install first, then enable when ready",
+                  ? t("extensions.detail.alreadyActive")
+                  : t("extensions.detail.installThenEnable"),
               },
             ]}
           />
@@ -269,39 +272,30 @@ export default function ExtensionDetailClientPage() {
 
       <div className="grid gap-6 xl:grid-cols-2">
         <ExtensionSection
-          title="Source observability"
-          description="Source sync state stays visible on the detail page so rollout questions can be answered without leaving the hub."
+          title={t("extensions.detail.sourceObservabilityTitle")}
+          description={t("extensions.detail.sourceObservabilityDescription")}
         >
           <SourceObservabilityList
             sources={sourceRecord ? [sourceRecord] : []}
-            emptyText="No source observability record is available for this extension yet."
+            emptyText={t("extensions.detail.noSourceObservability")}
           />
         </ExtensionSection>
 
         <ExtensionSection
-          title="Governance context"
-          description="Use this snapshot to judge rollout readiness, review posture, and operator follow-up."
+          title={t("extensions.detail.governanceContextTitle")}
+          description={t("extensions.detail.governanceContextDescription")}
         >
           <DetailFactGrid
             facts={[
-              { label: "Review status", value: describeReviewStatus(entry.catalog.review_status) },
-              {
-                label: "Required capabilities",
-                value: String((entry.catalog.capabilities_required ?? []).length),
-              },
-              {
-                label: "Published channels",
-                value: String((entry.catalog.supported_channel_providers ?? []).length),
-              },
-              {
-                label: "Audit next step",
-                value: "Audit log tracks install and enable events",
-              },
+              { label: t("extensions.detail.reviewStatus"), value: describeReviewStatus(entry.catalog.review_status, language) },
+              { label: t("extensions.detail.requiredCapabilities"), value: String((entry.catalog.capabilities_required ?? []).length) },
+              { label: t("extensions.detail.publishedChannels"), value: String((entry.catalog.supported_channel_providers ?? []).length) },
+              { label: t("extensions.detail.auditNextStep"), value: t("extensions.detail.auditNextStepValue") },
             ]}
           />
           <div className="mt-4">
             <ActionLink href="/audit" variant="subtle" className="px-3">
-              Open audit log
+              {t("extensions.page.openAuditLog")}
             </ActionLink>
           </div>
         </ExtensionSection>
@@ -309,24 +303,24 @@ export default function ExtensionDetailClientPage() {
 
       <div className="grid gap-6 xl:grid-cols-2">
         <ExtensionSection
-          title="Capabilities"
-          description="Capabilities surface the contract this extension adds or depends on."
+          title={t("extensions.detail.capabilitiesTitle")}
+          description={t("extensions.detail.capabilitiesDescription")}
         >
           <CapabilityList
-            title="Provides"
+            title={t("extensions.detail.provides")}
             items={entry.catalog.capabilities_provided ?? []}
-            emptyText="This preview entry does not publish explicit provided capabilities yet."
+            emptyText={t("extensions.detail.noProvidedCapabilities")}
           />
           <CapabilityList
-            title="Requires"
+            title={t("extensions.detail.requires")}
             items={entry.catalog.capabilities_required ?? []}
-            emptyText="No explicit capability prerequisites are declared."
+            emptyText={t("extensions.detail.noRequiredCapabilities")}
           />
         </ExtensionSection>
 
         <ExtensionSection
-          title="Channels"
-          description="Channel compatibility stays separate from trust so operators can match extensions to deployment channels."
+          title={t("extensions.detail.channelsTitle")}
+          description={t("extensions.detail.channelsDescription")}
         >
           {(entry.catalog.supported_channel_providers ?? []).length > 0 ? (
             <div className="flex flex-wrap gap-2">
@@ -337,34 +331,36 @@ export default function ExtensionDetailClientPage() {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-[var(--text-secondary)]">No channel provider constraints are published.</p>
+            <p className="text-sm text-[var(--text-secondary)]">{t("extensions.detail.noChannelConstraints")}</p>
           )}
         </ExtensionSection>
       </div>
 
       <ExtensionSection
-        title="Install state"
-        description="The Extension Hub keeps the local install record alongside catalog metadata so install and enable actions can be driven from one screen."
+        title={t("extensions.detail.installStateTitle")}
+        description={t("extensions.detail.installStateDescription")}
       >
         <DetailFactGrid
           facts={[
             {
-              label: "Install state",
-              value: entry.installed?.install_state ?? "not_installed",
+              label: t("extensions.detail.installState"),
+              value: entry.installed ? describeInstallStatus(entry, language) : t("extensions.detail.notInstalled"),
               mono: Boolean(entry.installed),
             },
             {
-              label: "Enabled",
+              label: t("extensions.detail.enabled"),
               value: entry.installed ? String(entry.installed.enabled) : "false",
             },
             {
-              label: "Installed at",
-              value: entry.installed?.installed_at ?? "Not installed",
+              label: t("extensions.detail.installedAt"),
+              value: entry.installed?.installed_at
+                ? formatDashboardDateTime(language, entry.installed.installed_at)
+                : t("extensions.detail.notInstalled"),
               mono: Boolean(entry.installed),
             },
             {
-              label: "Installed by",
-              value: entry.installed?.installed_by ?? "Not installed",
+              label: t("extensions.detail.installedBy"),
+              value: entry.installed?.installed_by ?? t("extensions.detail.notInstalled"),
               mono: Boolean(entry.installed),
             },
           ]}

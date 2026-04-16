@@ -1,4 +1,5 @@
 import type { ConversationSessionListItem, LocalChatRoomSummary } from "@/types/api";
+import { translateDashboardText, type DashboardLanguageCode } from "@/lib/dashboard-language";
 
 export type LocalChatActorKey = "operator" | "alice" | "bob" | "custom";
 
@@ -42,11 +43,12 @@ export function buildLocalActorId(senderName: string): string {
 export function resolveLocalChatActor(
   actorKey: LocalChatActorKey,
   customActorName: string,
+  language: DashboardLanguageCode = "en",
 ): { senderId: string; senderName: string } {
   if (actorKey === "custom") {
     const senderName = customActorName.trim();
     if (!senderName) {
-      throw new Error("Enter a sender name for the custom room actor.");
+      throw new Error(translateDashboardText(language, "localChat.errors.customActorNameRequired"));
     }
     return {
       senderId: buildLocalActorId(senderName),
@@ -56,7 +58,7 @@ export function resolveLocalChatActor(
 
   const preset = LOCAL_CHAT_ACTORS.find((actor) => actor.key === actorKey);
   if (!preset) {
-    throw new Error("Unknown Local Chat actor.");
+    throw new Error(translateDashboardText(language, "localChat.errors.unknownActor"));
   }
   return {
     senderId: preset.senderId,

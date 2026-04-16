@@ -51,6 +51,7 @@
 - **Playwright session cookie**: set `httpOnly: false` when injecting a test session cookie via Playwright (httpOnly blocks JS reads but the bigger issue is `sameSite`). Use the Next.js proxy approach instead.
 - **DB seed order**: SQLAlchemy batches inserts in a single flush; FK constraints fail if parent not flushed first. Call `await session.flush()` after each parent row before adding children.
 - **DB model required fields**: `Project.config_path`, `Group.config_path`, `Agent.config_path` are all `nullable=False` — always provide them in seed scripts.
+- **Dashboard i18n shape**: page-local `COPY` dictionaries make locale coverage drift fast once dashboard surfaces expand. Put dashboard strings in centralized `web/src/lib/i18n/` module catalogs, consume them through `translateDashboardText()` / `useDashboardLanguage().t()`, and keep a catalog-parity test so adding a locale like Japanese becomes a structured catalog change instead of a page-by-page hunt.
 
 ## Week 6 — Multi-Channel Refactor
 

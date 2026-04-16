@@ -7,15 +7,6 @@ import type { ProjectDetail } from "@/types/api";
 import { ProjectSummaryStrip } from "./project-summary-strip";
 import { ProjectWorkspaceTabs } from "./project-workspace-tabs";
 
-const COPY = {
-  en: {
-    kicker: "Project workspace",
-  },
-  "zh-CN": {
-    kicker: "项目工作区",
-  },
-} as const;
-
 export function ProjectWorkspaceShell({
   project,
   projectId,
@@ -31,13 +22,12 @@ export function ProjectWorkspaceShell({
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  const { language } = useDashboardLanguage();
-  const copy = COPY[language];
+  const { t } = useDashboardLanguage();
 
   return (
     <div className="space-y-4">
       <PageHeader
-        kicker={copy.kicker}
+        kicker={t("workspace.kicker")}
         title={title}
         subtitle={subtitle}
         actions={actions}

@@ -1,3 +1,16 @@
+import {
+  conversationModuleMessages,
+  auditModuleMessages,
+  extensionsModuleMessages,
+  localChatModuleMessages,
+  projectRunsModuleMessages,
+  projectSessionsModuleMessages,
+  projectUsageModuleMessages,
+  runDetailModuleMessages,
+  usageModuleMessages,
+  workspaceModuleMessages,
+} from "@/lib/i18n/dashboard-module-catalogs";
+
 export const dashboardCatalogs = {
   en: {
     languageLabels: {
@@ -171,6 +184,16 @@ export const dashboardCatalogs = {
     "settings.subtitle": "Account-level security settings for the currently signed-in dashboard user.",
     "settings.title": "Settings",
     "settings.workspaceCount": "{count} accessible project workspaces",
+    ...workspaceModuleMessages.en,
+    ...extensionsModuleMessages.en,
+    ...projectRunsModuleMessages.en,
+    ...projectSessionsModuleMessages.en,
+    ...conversationModuleMessages.en,
+    ...runDetailModuleMessages.en,
+    ...localChatModuleMessages.en,
+    ...usageModuleMessages.en,
+    ...projectUsageModuleMessages.en,
+    ...auditModuleMessages.en,
   },
   },
   "zh-CN": {
@@ -345,6 +368,16 @@ export const dashboardCatalogs = {
     "settings.subtitle": "当前登录控制台用户的账户级安全设置。",
     "settings.title": "设置",
     "settings.workspaceCount": "{count} 个可访问项目工作台",
+    ...workspaceModuleMessages["zh-CN"],
+    ...extensionsModuleMessages["zh-CN"],
+    ...projectRunsModuleMessages["zh-CN"],
+    ...projectSessionsModuleMessages["zh-CN"],
+    ...conversationModuleMessages["zh-CN"],
+    ...runDetailModuleMessages["zh-CN"],
+    ...localChatModuleMessages["zh-CN"],
+    ...usageModuleMessages["zh-CN"],
+    ...projectUsageModuleMessages["zh-CN"],
+    ...auditModuleMessages["zh-CN"],
   },
   },
 } as const;

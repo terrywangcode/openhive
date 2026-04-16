@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { AuditInspectorPanel, AuditMobileRecordList } from "./audit-records";
+import { DASHBOARD_LANGUAGE_STORAGE_KEY } from "@/lib/dashboard-language";
+import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
+import { AuditInspectorPanel, AuditMobileRecordList, getAuditStatusLabel } from "./audit-records";
 import type { ChangeRecord } from "@/types/api";
 
 const baseChange: ChangeRecord = {
@@ -22,7 +24,7 @@ describe("AuditInspectorPanel", () => {
   it("splits long selected-event descriptions into a compact headline and detail block", () => {
     render(<AuditInspectorPanel change={baseChange} />);
 
-    expect(screen.getByText(baseChange.status)).toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
 
     const title = screen.getByRole("heading", {
       name: /BLOCKED discover_capabilities:/i,
@@ -61,6 +63,24 @@ describe("AuditInspectorPanel", () => {
     expect(diffLine).toHaveClass("whitespace-pre-wrap");
     expect(diffLine).toHaveClass("break-words");
   });
+
+  it("uses centralized translated labels for non-English locales", () => {
+    window.localStorage.setItem(DASHBOARD_LANGUAGE_STORAGE_KEY, "zh-CN");
+
+    render(
+      <DashboardLanguageProvider
+        initialResolvedLanguage={{ preference: "zh-CN", effective: "zh-CN", source: "explicit" }}
+      >
+        <AuditInspectorPanel change={baseChange} />
+      </DashboardLanguageProvider>,
+    );
+
+    expect(screen.getByText("失败")).toBeInTheDocument();
+    expect(screen.getByText("2 行")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "打开" })).toHaveLength(2);
+
+    window.localStorage.removeItem(DASHBOARD_LANGUAGE_STORAGE_KEY);
+  });
 });
 
 describe("AuditMobileRecordList", () => {
@@ -88,5 +108,12 @@ describe("AuditMobileRecordList", () => {
       "href",
       "/admin?queenRun=queen-run-1",
     );
+  });
+});
+
+describe("getAuditStatusLabel", () => {
+  it("maps audit statuses through the shared catalog", () => {
+    expect(getAuditStatusLabel("en", "pending")).toBe("Pending");
+    expect(getAuditStatusLabel("zh-CN", "failed")).toBe("失败");
   });
 });

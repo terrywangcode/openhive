@@ -8,6 +8,7 @@ import {
   translateDashboardText,
   writeDashboardLanguagePreference,
 } from "@/lib/dashboard-language";
+import { dashboardCatalogs } from "@/lib/i18n/dashboard-catalogs";
 
 describe("dashboard language helpers", () => {
   it("resolves an explicit language without consulting the browser", () => {
@@ -74,5 +75,13 @@ describe("dashboard language helpers", () => {
     expect(
       translateDashboardText("en", "settings.signedInAs", { username: "terry", role: "pm" }),
     ).toBe("Signed in as terry (pm)");
+  });
+
+  it("keeps every locale catalog aligned with the English message keys", () => {
+    const baseKeys = Object.keys(dashboardCatalogs.en.messages).sort();
+
+    (Object.keys(dashboardCatalogs) as Array<keyof typeof dashboardCatalogs>).forEach((locale) => {
+      expect(Object.keys(dashboardCatalogs[locale].messages).sort()).toEqual(baseKeys);
+    });
   });
 });

@@ -16,25 +16,26 @@ import { Surface } from "@/components/ui/surface";
 import { TableToolbar } from "@/components/ui/table-toolbar";
 import { projectsApi } from "@/lib/api";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { formatDashboardNumber } from "@/lib/dashboard-format";
 import { getSampleRuns } from "@/lib/sample-workspace";
 import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { SampleRunsIntro } from "../sample-workspace-sections";
 import type { AgentRunListItem } from "@/types/api";
 
-const RUN_STATUS_OPTIONS = [
-  { value: "", label: "All statuses" },
-  { value: "completed", label: "Completed" },
-  { value: "failed", label: "Failed" },
-  { value: "running", label: "Running" },
-] as const;
-
 export default function ProjectRunsPage() {
   const params = useParams();
   const projectId = params.id as string;
-  const { language } = useDashboardLanguage();
+  const { language, t } = useDashboardLanguage();
   const { sampleWorkspace } = useSampleWorkspaceState(projectId, language);
   const [agentId, setAgentId] = useState("");
   const [status, setStatus] = useState("");
+
+  const statusOptions = [
+    { value: "", label: t("projectRuns.status.all") },
+    { value: "completed", label: t("projectRuns.status.completed") },
+    { value: "failed", label: t("projectRuns.status.failed") },
+    { value: "running", label: t("projectRuns.status.running") },
+  ];
 
   const { data: project, isPending: projectPending, error: projectError } = useQuery({
     queryKey: ["project", projectId],
@@ -65,12 +66,12 @@ export default function ProjectRunsPage() {
     () => [
       {
         key: "run",
-        header: "Run",
+        header: t("projectRuns.page.run"),
         width: "w-[26%] min-w-[14rem]",
         renderCell: (run) => (
           <DataCellText
             primary={run.run_id}
-            secondary={run.trace_id ? `trace ${run.trace_id}` : "No trace"}
+            secondary={run.trace_id ? `trace ${run.trace_id}` : t("projectRuns.page.noTrace")}
             primaryMono
             secondaryMono
             primaryTruncate
@@ -80,7 +81,7 @@ export default function ProjectRunsPage() {
       },
       {
         key: "agent",
-        header: "Agent",
+        header: t("projectRuns.page.agent"),
         width: "w-[18%] min-w-[11rem]",
         renderCell: (run) => (
           <DataCellText
@@ -88,67 +89,66 @@ export default function ProjectRunsPage() {
             secondary={formatRole(run.role)}
             primaryTruncate
             secondaryTruncate
-            secondaryMono={false}
           />
         ),
       },
       {
         key: "status",
-        header: "Status",
+        header: t("projectRuns.page.status"),
         width: "w-[14%] min-w-[9rem]",
-        renderCell: (run) => <RunStatusChip status={run.status} />,
+        renderCell: (run) => <RunStatusChip status={run.status} label={statusLabel(run.status, t)} />,
       },
       {
         key: "source",
-        header: "Source",
-        width: "w-[16%] min-w-[10rem]",
-        renderCell: (run) => (
-          <DataCellText primary={formatInvocationSource(run.invocation_source)} secondary={run.sender_name ?? "Unknown sender"} />
-        ),
-      },
-      {
-        key: "tokens",
-        header: "Tokens",
+        header: t("projectRuns.page.source"),
         width: "w-[16%] min-w-[10rem]",
         renderCell: (run) => (
           <DataCellText
-            primary={formatNumber(run.total_input_tokens + run.total_output_tokens)}
-            secondary={`${run.llm_calls} LLM / ${run.tool_calls} tool`}
-            align="right"
+            primary={formatInvocationSource(run.invocation_source)}
+            secondary={run.sender_name ?? t("projectRuns.page.unknownSender")}
           />
         ),
       },
       {
+        key: "tokens",
+        header: t("projectRuns.page.tokens"),
+        width: "w-[16%] min-w-[10rem]",
+        renderCell: (run) => {
+          const llmSummaryKey = run.tool_calls === 1
+            ? "projectRuns.page.llmToolSummary"
+            : "projectRuns.page.llmToolSummaryPlural";
+          return (
+            <DataCellText
+              primary={formatDashboardNumber(language, run.total_input_tokens + run.total_output_tokens)}
+              secondary={t(llmSummaryKey, {
+                llm: formatDashboardNumber(language, run.llm_calls),
+                tool: formatDashboardNumber(language, run.tool_calls),
+              })}
+              align="right"
+            />
+          );
+        },
+      },
+      {
         key: "open",
-        header: "Open",
+        header: t("projectRuns.page.open"),
         width: "w-[10%] min-w-[8rem]",
-        renderCell: (run) => <ActionLink href={`/projects/${projectId}/runs/${run.run_id}`}>Open run</ActionLink>,
+        renderCell: (run) => <ActionLink href={`/projects/${projectId}/runs/${run.run_id}`}>{t("projectRuns.page.openRun")}</ActionLink>,
       },
     ],
-    [projectId],
+    [language, projectId, t],
   );
 
   if ((!sampleWorkspace && projectPending) || (!sampleWorkspace && runsPending)) {
-    return (
-      <PageLoader
-        title="Loading run history"
-        description="Preparing run records, status summaries, and trace links for this project."
-      />
-    );
+    return <PageLoader title={t("projectRuns.page.loadingTitle")} description={t("projectRuns.page.loadingDescription")} />;
   }
 
   if (projectError || runsError || !effectiveProject) {
-    return (
-      <EmptyState
-        title="Failed to load runs"
-        description="Project run history could not be loaded."
-        tone="danger"
-      />
-    );
+    return <EmptyState title={t("projectRuns.page.errorTitle")} description={t("projectRuns.page.errorDescription")} tone="danger" />;
   }
 
   const agentOptions = [
-    { value: "", label: "All agents" },
+    { value: "", label: t("projectRuns.page.allAgents") },
     ...effectiveProject.agents.map((agent) => ({
       value: agent.agent_id,
       label: `${formatRole(agent.agent_type)} · ${agent.agent_id}`,
@@ -164,96 +164,95 @@ export default function ProjectRunsPage() {
       project={effectiveProject}
       projectId={projectId}
       title={effectiveProject.project_name}
-      subtitle={sampleWorkspace
-        ? "Trace the sample evidence trail before you move into review and audit."
-        : "Inspect project run history, token totals, and linked trace details from one view."}
-      actions={sampleWorkspace ? <ActionLink href="/audit?scope=project&projectId=sample-customer-signal-monitor">Open audit</ActionLink> : undefined}
+      subtitle={sampleWorkspace ? t("projectRuns.page.sampleSubtitle") : t("projectRuns.page.defaultSubtitle")}
+      actions={sampleWorkspace ? <ActionLink href="/audit?scope=project&projectId=sample-customer-signal-monitor">{t("projectRuns.page.openAudit")}</ActionLink> : undefined}
     >
       <DashboardErrorBoundary
-        title="Run history unavailable"
-        description="A run-history widget failed while rendering. Try again to recover this project view."
+        title={t("projectRuns.page.boundaryTitle")}
+        description={t("projectRuns.page.boundaryDescription")}
         resetKey={`${projectId}:${agentId}:${status}`}
       >
-      {sampleWorkspace ? (
-        <SampleRunsIntro
-          sampleWorkspace={sampleWorkspace}
-          language={language}
-          filteredRuns={effectiveRuns ?? []}
-        />
-      ) : null}
-      <section className="grid gap-4 md:grid-cols-4">
-        <MetricCard label="Runs" value={String(totalRuns)} helper="Current filtered window" />
-        <MetricCard label="Completed" value={String(completedRuns)} helper="Finished successfully" />
-        <MetricCard label="Running" value={String(runningRuns)} helper="Still in progress" />
-        <MetricCard label="Total tokens" value={formatNumber(totalTokens)} helper="Input plus output" />
-      </section>
+        {sampleWorkspace ? (
+          <SampleRunsIntro
+            sampleWorkspace={sampleWorkspace}
+            language={language}
+            filteredRuns={effectiveRuns ?? []}
+          />
+        ) : null}
+        <section className="grid gap-4 md:grid-cols-4">
+          <MetricCard label={t("projectRuns.page.runs")} value={formatDashboardNumber(language, totalRuns)} helper={t("projectRuns.page.currentFilteredWindow")} />
+          <MetricCard label={t("projectRuns.page.completed")} value={formatDashboardNumber(language, completedRuns)} helper={t("projectRuns.page.finishedSuccessfully")} />
+          <MetricCard label={t("projectRuns.page.running")} value={formatDashboardNumber(language, runningRuns)} helper={t("projectRuns.page.stillInProgress")} />
+          <MetricCard label={t("projectRuns.page.totalTokens")} value={formatDashboardNumber(language, totalTokens)} helper={t("projectRuns.page.inputPlusOutput")} />
+        </section>
 
-      <Surface className="space-y-5">
-        <TableToolbar
-          leading={(
-            <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Run history</h2>
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Narrow by agent or status, then open a run to inspect inputs, tool activity, and trace details.
-              </p>
+        <Surface className="space-y-5">
+          <TableToolbar
+            leading={(
+              <div>
+                <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectRuns.page.runHistory")}</h2>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">{t("projectRuns.page.runHistoryDescription")}</p>
+              </div>
+            )}
+            trailing={(
+              <>
+                <Chip tone="neutral">
+                  {language === "zh-CN"
+                    ? `${formatDashboardNumber(language, totalRuns)} ${t("projectRuns.page.runs")}`
+                    : `${formatDashboardNumber(language, totalRuns)} ${totalRuns === 1 ? "run" : "runs"}`}
+                </Chip>
+                <Chip tone={runningRuns > 0 ? "warning" : "success"}>
+                  {formatDashboardNumber(language, runningRuns)} {t("projectRuns.page.running").toLowerCase()}
+                </Chip>
+              </>
+            )}
+          >
+            <SelectField
+              label={t("projectRuns.page.agentLabel")}
+              value={agentId}
+              onChange={(event) => setAgentId(event.target.value)}
+              options={agentOptions}
+              controlSize="sm"
+            />
+            <SelectField
+              label={t("projectRuns.page.status")}
+              value={status}
+              onChange={(event) => setStatus(event.target.value)}
+              options={statusOptions}
+              controlSize="sm"
+            />
+            <div className="flex items-end">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={agentId.length === 0 && status.length === 0}
+                onClick={() => {
+                  setAgentId("");
+                  setStatus("");
+                }}
+              >
+                {t("projectRuns.page.clearFilters")}
+              </Button>
             </div>
-          )}
-          trailing={(
-            <>
-              <Chip tone="neutral">{totalRuns} run{totalRuns === 1 ? "" : "s"}</Chip>
-              <Chip tone={runningRuns > 0 ? "warning" : "success"}>{runningRuns} running</Chip>
-            </>
-          )}
-        >
-          <SelectField
-            label="Agent"
-            value={agentId}
-            onChange={(event) => setAgentId(event.target.value)}
-            options={agentOptions}
-            controlSize="sm"
-          />
-          <SelectField
-            label="Status"
-            value={status}
-            onChange={(event) => setStatus(event.target.value)}
-            options={RUN_STATUS_OPTIONS.map((option) => ({ ...option }))}
-            controlSize="sm"
-          />
-          <div className="flex items-end">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={agentId.length === 0 && status.length === 0}
-              onClick={() => {
-                setAgentId("");
-                setStatus("");
-              }}
-            >
-              Clear filters
-            </Button>
-          </div>
-        </TableToolbar>
+          </TableToolbar>
 
-        {!effectiveRuns || effectiveRuns.length === 0 ? (
-          <EmptyState
-            title="No runs found"
-            description="Run records appear here after this project generates execution history."
-          />
-        ) : (
-          <DataTable
-            ariaLabel="Project runs"
-            columns={runColumns}
-            rows={effectiveRuns}
-            getRowKey={(run) => run.run_id}
-          />
-        )}
-      </Surface>
+          {!effectiveRuns || effectiveRuns.length === 0 ? (
+            <EmptyState title={t("projectRuns.page.noRunsTitle")} description={t("projectRuns.page.noRunsDescription")} />
+          ) : (
+            <DataTable
+              ariaLabel={t("projectRuns.page.ariaLabel")}
+              columns={runColumns}
+              rows={effectiveRuns}
+              getRowKey={(run) => run.run_id}
+            />
+          )}
+        </Surface>
       </DashboardErrorBoundary>
     </ProjectWorkspaceShell>
   );
 }
 
-function RunStatusChip({ status }: { status: string }) {
+function RunStatusChip({ status, label }: { status: string; label: string }) {
   const tone = status === "completed"
     ? "success"
     : status === "failed"
@@ -262,7 +261,7 @@ function RunStatusChip({ status }: { status: string }) {
         ? "warning"
         : "neutral";
 
-  return <Chip tone={tone}>{status}</Chip>;
+  return <Chip tone={tone}>{label}</Chip>;
 }
 
 function MetricCard({
@@ -291,6 +290,11 @@ function formatInvocationSource(source: string) {
   return source.replaceAll("_", " ");
 }
 
-function formatNumber(value: number) {
-  return new Intl.NumberFormat("en-US").format(value);
+function statusLabel(status: string, t: ReturnType<typeof useDashboardLanguage>["t"]) {
+  const map: Record<string, "projectRuns.status.completed" | "projectRuns.status.failed" | "projectRuns.status.running"> = {
+    completed: "projectRuns.status.completed",
+    failed: "projectRuns.status.failed",
+    running: "projectRuns.status.running",
+  };
+  return map[status] ? t(map[status]) : status;
 }

@@ -7,6 +7,9 @@ import type {
 import {
   buildExtensionHubEntries,
   createInstalledExtensionRecord,
+  describeExtensionSourceType,
+  describeExtensionTrustTier,
+  describeExtensionType,
   describeMarketplaceSourceSyncStatus,
   describeReviewStatus,
   describeInstallStatus,
@@ -191,6 +194,7 @@ describe("extensions hub helpers", () => {
 
     expect(installedEntry?.catalog.display_name).toBe("Plugin Alpha");
     expect(describeInstallStatus(installedEntry!)).toBe("Installed and enabled");
+    expect(describeInstallStatus(installedEntry!, "zh-CN")).toBe("已安装并启用");
     expect(describeInstallStatus(notInstalledEntry!)).toBe("Available to install");
     expect(findExtensionHubEntry(catalog, installed, "missing.extension")).toBeNull();
   });
@@ -218,10 +222,19 @@ describe("extensions hub helpers", () => {
   it("formats review and source sync labels for dashboard use", () => {
     expect(describeReviewStatus("first_party")).toBe("First-party reviewed");
     expect(describeReviewStatus("approved")).toBe("Approved for rollout");
+    expect(describeReviewStatus("approved", "zh-CN")).toBe("已批准上线");
     expect(describeMarketplaceSourceSyncStatus(sources[0]!)).toBe("Synced successfully");
     expect(describeMarketplaceSourceSyncStatus(sources[1]!)).toBe("Sync needs attention");
     expect(describeMarketplaceSourceSyncStatus(sources[2]!)).toBe("Local packages update on upload");
+    expect(describeMarketplaceSourceSyncStatus(sources[1]!, "zh-CN")).toBe("同步需要关注");
     expect(findMarketplaceSource(sources, "private")?.display_name).toBe("Private Registry");
     expect(findMarketplaceSource(sources, "missing")).toBeNull();
+  });
+
+  it("formats extension taxonomy labels for both supported dashboard languages", () => {
+    expect(describeExtensionType("bundle")).toBe("Bundle");
+    expect(describeExtensionType("bundle", "zh-CN")).toBe("组合包");
+    expect(describeExtensionSourceType("private_registry", "zh-CN")).toBe("私有仓库");
+    expect(describeExtensionTrustTier("verified_public", "zh-CN")).toBe("已验证公开源");
   });
 });
