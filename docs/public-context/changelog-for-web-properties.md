@@ -55,6 +55,31 @@ Required follow-up:
 Status:
 - pending
 
+### 2026-04-16 - Preview onboarding docs now distinguish optional sandbox setup
+
+Affected surfaces:
+- site
+- marketplace
+- docs
+
+What changed:
+- onboarding and positioning docs now spell out that sandbox-backed dev-task
+  review is optional in the preview local path
+- public wording now reinforces that stronger secret-boundary claims belong to
+  explicitly relay-backed runtime paths, not every local sandbox mode
+
+Public-content impact:
+- getting-started, feature, and trust-language copy should avoid implying that
+  the sandbox is required for first-run setup or that all sandbox modes share
+  the same trust guarantees
+
+Required follow-up:
+- review any downstream setup guides or feature summaries that mention sandbox
+  workflows, preview setup, or relay-backed trust boundaries
+
+Status:
+- pending
+
 ### 2026-04-16 - Shared public context introduced
 
 Affected surfaces:

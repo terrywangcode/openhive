@@ -28,6 +28,7 @@ It combines:
 
 - a unified agent runtime
 - governed workspace execution
+- optional reviewed dev-task workflows for project changes
 - trusted extensions
 - approval and audit flows
 - fleet-style operations for many agents
@@ -212,6 +213,7 @@ Public materials should reinforce these proof points:
 
 - one runtime, multiple configured roles
 - governed workspace execution
+- optional reviewed sandbox dev-task workflow for project changes
 - trusted extension model
 - approvals, audit, and rollback
 - multi-agent coordination under one control plane

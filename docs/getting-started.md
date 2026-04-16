@@ -14,10 +14,11 @@ matrix and ownership boundaries.
 See [`docs/env-ownership.md`](env-ownership.md) for the managed `.env` subset
 that future installer flows may own while preserving unrelated operator keys.
 
-The governed workspace-task sandbox already exists as a runtime surface, but in
-`preview_local` it remains an optional and experimental operator workflow. You
-can run the backend and dashboard without it; start it separately only if you
-want Keeper-driven dev-task flows on `http://127.0.0.1:8091`.
+The governed workspace-task sandbox already exists as a real runtime surface,
+but in `preview_local` it remains an optional operator workflow rather than a
+required onboarding step. You can run the backend and dashboard without it;
+start it separately only if you want Keeper-driven dev-task flows on
+`http://127.0.0.1:8091`.
 
 ## Prerequisites
 
@@ -143,9 +144,10 @@ HIVE_ADMIN_PASSWORD=change-me
 # Local source-based workspace
 HIVE_WORKSPACE=server
 
-# Optional / experimental sandbox for Keeper dev tasks
+# Optional sandbox for Keeper dev tasks
 HIVE_SANDBOX_URL=http://127.0.0.1:8091
 HIVE_INTERNAL_SECRET=dev-task-internal-secret
+# HIVE_SANDBOX_CODING_BACKEND=codex_cli
 # HIVE_SANDBOX_ALLOWLIST_DOMAINS=registry.npmjs.org,pypi.org
 
 # Optional Feishu integration
@@ -210,7 +212,7 @@ Expected response:
 
 ---
 
-## Optional: run the experimental sandbox
+## Optional: run the sandbox
 
 If you want Keeper-driven dev-task workflows locally, start the sandbox API in a
 second terminal:
@@ -240,9 +242,14 @@ Expected response:
 
 Notes:
 
-- This sandbox lane is currently experimental in `preview_local`.
+- This sandbox lane is optional in `preview_local`; it is not required for the
+  baseline backend + dashboard setup.
 - If you do not need Keeper dev-task workflows, you can skip this step.
 - `HIVE_SANDBOX_URL` should point at the sandbox API address shown above.
+- the canonical current coding path is the default
+  `HIVE_SANDBOX_CODING_BACKEND=codex_cli` mode
+- `HIVE_SANDBOX_CODING_BACKEND=relay_helper` is an explicit opt-in proof mode
+  for relay-backed sandbox validation, not the default local path
 - The runtime docs under [`docs/container-runtime-contracts.md`](container-runtime-contracts.md)
   and [`docs/deploy-k8s.md`](deploy-k8s.md) describe the same sandbox surface in
   container/Kubernetes terms; they do not make it a preview-default local step.

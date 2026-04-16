@@ -130,6 +130,24 @@ In new docs, prefer language such as:
 
 This avoids implying that OpenHive is already on a public `v2.0` line.
 
+## Sandbox Interpretation Rule
+
+Docs about the sandbox and dev-task lane should distinguish:
+
+- the baseline `preview_local` onboarding path, which is backend + dashboard
+  from source
+- the optional sandbox operator workflow for Keeper-driven project dev tasks
+- the default `codex_cli` sandbox coding path
+- the explicit `relay_helper` proof path used for stronger relay-backed
+  trust-boundary validation
+
+New docs should not imply that:
+
+- the sandbox is required for first-run preview onboarding
+- every sandbox runtime path is relay-backed
+- gateway-only vendor-secret residency has already been proven for the default
+  local sandbox path
+
 ## Marketplace And Extension Interpretation Rule
 
 Older docs may talk about:

@@ -50,6 +50,7 @@ If a phrase feels stronger than the evidence supporting it:
 - "The marketplace helps users discover extensions and skills."
 - "OpenHive keeps business-specific behavior out of the core runtime."
 - "OpenHive includes an optional governed dev-task workflow for project review."
+- "OpenHive's stronger gateway-only secret-boundary claims apply to explicitly relay-backed runtime paths."
 
 ## Avoid
 

@@ -10,6 +10,8 @@ OpenHive is a general-purpose business agent platform built around a scenario-ag
 - a system centered on a unified `HiveAgent` runtime model
 - a product that separates core runtime behavior from business-specific behavior
 - an extensible platform with public web, marketplace, and documentation surfaces
+- a platform that can expose optional reviewed dev-task workflows without
+  making them part of the required baseline setup
 
 ## Core Platform Principles
 
