@@ -61,6 +61,11 @@ Use the unified validation script from the repo root:
 ```bash
 python3 scripts/validate.py quick
 python3 scripts/validate.py full
+python3 scripts/validate.py quick --profile ci
+python3 scripts/validate.py full --profile release
+make validate-release-scan
+python3 scripts/validate.py full --profile release \
+  --trust-boundary-scan-path /path/to/log-or-artifact-dir
 ```
 
 Modes:
@@ -68,6 +73,20 @@ Modes:
 - `quick` — architecture lint, backend Ruff, backend unit tests, frontend lint,
   frontend unit tests, and shared API contract sync
 - `full` — everything in `quick` plus the production frontend build
+
+Profiles:
+
+- `local` — default contributor baseline
+- `ci` — `local` plus backend `pyright` and frontend `tsc`
+- `release` — `ci` plus release-oriented executable checks such as frontend
+  build, Playwright E2E, trust-boundary verification, and Kubernetes manifest
+  validation
+
+GitHub Actions reuses `python3 scripts/validate.py quick` as the shared CI
+baseline and then adds CI-only checks such as frontend `tsc`, Playwright, and
+Kubernetes manifest validation. Backend `pyright` is wired as the intended CI
+typecheck layer, but the current GitHub job still runs it in advisory mode
+(`continue-on-error`) while the existing type debt is being burned down.
 
 Optional end-to-end API smoke tests:
 
@@ -108,16 +127,69 @@ For most changes:
 
 1. run a narrow test while iterating
 2. run `python3 scripts/validate.py quick`
-3. if the change affects release behavior or dashboard packaging, run
+3. if you want to run the stricter intended CI profile locally, run
+   `python3 scripts/validate.py quick --profile ci`
+4. if the change affects release behavior or dashboard packaging, run
    `python3 scripts/validate.py full`
-4. if the change touches live API flows, auth, routing, or other critical
+5. if you are preparing a release-oriented verification pass, run
+   `python3 scripts/validate.py full --profile release`
+6. if the change touches live API flows, auth, routing, or other critical
    integration paths, add `--include-e2e` when the environment is ready
+
+## Review Workflow
+
+For repository-grounded review or check work, use the repo-local skill:
+
+- `codex-skills/openhive-review-workflow/SKILL.md`
+
+Copy-paste prompts live in:
+
+- `docs/prompts/openhive-review-workflow.md`
+
+Use this workflow when you want review output tied to:
+
+- repo architecture and scoped `AGENTS.md` rules
+- the canonical `scripts/validate.py` profiles
+- release-hardening and trust-boundary docs
+- actionable follow-up issues or doc updates instead of generic review notes
+
+## Public-Surface Workflow
+
+For repository-grounded website, marketplace, and public-doc maintenance, use
+the repo-local skill:
+
+- `codex-skills/openhive-public-surfaces/SKILL.md`
+
+Copy-paste prompts live in:
+
+- `docs/prompts/openhive-public-surfaces.md`
+
+Use this workflow when you want public-surface output tied to:
+
+- `docs/public-context/` as the shared public-truth layer
+- `scripts/update_public_surfaces.py` for scan, validate, sync, and all-in-one runs
+- conservative claims aligned with architecture and marketplace boundaries
+- explicit downstream follow-through for `openhive-site` and `openhive-marketplace`
 
 ## Notes
 
 - Backend tests should use `server/.venv/bin/python`, not `python3.14`.
 - `tests/test_e2e/` require a live server; they are intentionally not part of
   the default quick loop.
+- `--profile ci` is currently stricter than the required hosted CI gate because
+  backend `pyright` remains advisory in `.github/workflows/ci.yml`.
+- `--profile release` runs heavier checks and expects local Playwright/browser
+  and Kubernetes tooling to be available.
+- `scripts/verify/trust_boundary.py` is the current executable entrypoint for
+  release-oriented secret-boundary checks; it runs a targeted pytest suite and
+  can optionally scan supplied log or artifact paths for leak patterns.
+- `--trust-boundary-scan-path` on `scripts/validate.py` passes one or more
+  paths through to the release-profile trust-boundary helper so a release run
+  can check generated logs or artifacts without a separate manual command.
+- `make validate-release-scan` now runs the release profile against the
+  repo-shipped clean fixture under
+  `scripts/verify/fixtures/trust_boundary_scan/clean/`; set `scan_path=...`
+  to override it with a real log or artifact directory.
 - `server/scripts/check_api_contracts.py` fails when `packages/shared/`
   generated artifacts drift from the backend schema. Regenerate them with
   `make sync-types`.

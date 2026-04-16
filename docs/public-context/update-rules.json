@@ -1,0 +1,136 @@
+{
+  "rules": [
+    {
+      "name": "Runtime and agent model",
+      "match": [
+        "server/hive/agent/**",
+        "server/hive/pool/**",
+        "docs/ARCHITECTURE.md",
+        "docs/runtime-contracts.md",
+        "docs/CAPABILITIES.md",
+        "docs/platform-identity-model.md"
+      ],
+      "must_update": [
+        "docs/public-context/product-overview.md",
+        "docs/public-context/capability-matrix.md",
+        "docs/public-context/public-architecture.md",
+        "docs/public-context/faq-source.md"
+      ],
+      "should_review": [
+        "docs/ARCHITECTURE.md",
+        "docs/CAPABILITIES.md",
+        "docs/runtime-contracts.md",
+        "docs/platform-identity-model.md"
+      ],
+      "sync_targets": [
+        "site",
+        "marketplace"
+      ],
+      "notes": [
+        "Confirm public-facing wording still reflects the unified HiveAgent runtime model.",
+        "Avoid turning Keeper, Scout, or Queen into separate runtime architectures in downstream copy."
+      ]
+    },
+    {
+      "name": "Extension and skill model",
+      "match": [
+        "server/hive/plugins/**",
+        "server/hive/skills/**",
+        "server/skills/**",
+        "docs/EXTENSIONS.md",
+        "docs/MARKETPLACE.md",
+        "docs/MARKETPLACE-API.md"
+      ],
+      "must_update": [
+        "docs/public-context/plugin-skill-model.md",
+        "docs/public-context/capability-matrix.md",
+        "docs/public-context/faq-source.md"
+      ],
+      "should_review": [
+        "docs/EXTENSIONS.md",
+        "docs/MARKETPLACE.md",
+        "docs/MARKETPLACE-API.md"
+      ],
+      "sync_targets": [
+        "site",
+        "marketplace"
+      ],
+      "notes": [
+        "Keep plugin and skill vocabulary distinct.",
+        "Review marketplace-facing copy if extension compatibility or listing expectations changed."
+      ]
+    },
+    {
+      "name": "Gateway, channels, and integration boundaries",
+      "match": [
+        "server/hive/gateway/**",
+        "docs/CHANNELS.md",
+        "docs/WEB-CHANNEL.md",
+        "docs/provider-secret-management.md"
+      ],
+      "must_update": [
+        "docs/public-context/integrations-and-boundaries.md",
+        "docs/public-context/public-architecture.md",
+        "docs/public-context/claims-policy.md"
+      ],
+      "should_review": [
+        "docs/CHANNELS.md",
+        "docs/WEB-CHANNEL.md",
+        "docs/provider-secret-management.md"
+      ],
+      "sync_targets": [
+        "site",
+        "marketplace"
+      ],
+      "notes": [
+        "Keep gateway descriptions conservative and consistent with the LLM-free boundary rule.",
+        "Mention specific integrations only when the implementation and docs are both ready."
+      ]
+    },
+    {
+      "name": "Positioning and public narrative",
+      "match": [
+        "docs/positioning.md",
+        "docs/getting-started.md",
+        "docs/current-status.md",
+        "docs/public-doc-promotion-backlog.md"
+      ],
+      "must_update": [
+        "docs/public-context/product-overview.md",
+        "docs/public-context/claims-policy.md",
+        "docs/public-context/changelog-for-web-properties.md"
+      ],
+      "should_review": [
+        "docs/positioning.md",
+        "docs/getting-started.md",
+        "docs/current-status.md"
+      ],
+      "sync_targets": [
+        "site",
+        "marketplace"
+      ],
+      "notes": [
+        "Check whether reusable website or marketplace claims need tightening after product narrative changes."
+      ]
+    },
+    {
+      "name": "Shared context source edits",
+      "match": [
+        "docs/public-context/**"
+      ],
+      "must_update": [
+        "docs/public-context/changelog-for-web-properties.md"
+      ],
+      "should_review": [
+        "docs/DOC-ALIGNMENT.md"
+      ],
+      "sync_targets": [
+        "site",
+        "marketplace"
+      ],
+      "notes": [
+        "Run sync after shared context edits so downstream repos receive the latest wording."
+      ]
+    }
+  ]
+}

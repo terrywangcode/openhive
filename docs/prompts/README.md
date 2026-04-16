@@ -1,0 +1,32 @@
+# OpenHive Prompt Index
+
+This directory stores copy-paste prompts for repeatable OpenHive workflows.
+
+Prefer the matching repo-local skill when you are using Codex inside this
+repository:
+
+- `codex-skills/openhive-review-workflow/SKILL.md`
+- `codex-skills/openhive-public-surfaces/SKILL.md`
+
+## Available Prompt Packs
+
+- `docs/prompts/openhive-review-workflow.md` — review, audit, release-hardening,
+  and issue-shaping prompts
+- `docs/prompts/openhive-public-surfaces.md` — public docs, website,
+  marketplace, and shared-context maintenance prompts
+
+## When To Use Which
+
+- Choose `openhive-review-workflow` when the task is primarily about findings,
+  regressions, architecture checks, release gates, or issue follow-through.
+- Choose `openhive-public-surfaces` when the task is primarily about updating
+  `docs/public-context/`, validating public claims, syncing downstream repos,
+  or auditing public-surface drift.
+
+## Usage Pattern
+
+1. Start with `AGENTS.md`.
+2. Read `LESSONS.md`.
+3. Open the matching skill under `codex-skills/` if one applies.
+4. Use the matching prompt pack here if you want a ready-made prompt instead of
+   writing one from scratch.

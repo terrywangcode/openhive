@@ -17,4 +17,8 @@ Claude-specific usage:
 
 - Use the same commands, constraints, and testing workflow defined in `AGENTS.md`.
 - Prefer `LESSONS.md` for confirmed environment quirks and non-obvious fixes.
+- Prefer repo-local workflows under `codex-skills/` for repeated tasks instead of improvising from scratch.
+- Use `codex-skills/openhive-review-workflow/SKILL.md` for review, audit, and release-hardening tasks.
+- Use `codex-skills/openhive-public-surfaces/SKILL.md` for website, marketplace, and public-doc maintenance.
+- Use `docs/prompts/README.md` if you want copy-paste prompt entrypoints for the repo-local workflows.
 - Keep this file minimal; if a rule matters for all agents, move it to `AGENTS.md`.

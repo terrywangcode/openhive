@@ -1,0 +1,52 @@
+# Claims Policy
+
+## Purpose
+
+This file defines how public-facing content may describe OpenHive.
+
+## Allowed
+
+- precise capability statements
+- qualified descriptions with explicit conditions
+- wording that maps to documented platform behavior
+- simplified explanations that preserve real boundaries
+- conservative architecture explanations based on current public docs
+
+## Not Allowed
+
+- roadmap features presented as current behavior
+- internal experiments presented as supported product capability
+- broad compatibility claims without evidence
+- scale, security, or reliability claims without a published basis
+- autonomy claims such as "fully autonomous" without hard constraints and explanation
+- wording that turns configured agent roles into separate runtime architectures
+
+## Required Writer Behavior
+
+- prefer narrower claims when uncertain
+- preserve conditions and boundaries
+- distinguish platform capability from extension capability
+- distinguish marketplace discovery from platform support
+- keep Keeper, Scout, and Queen consistent with the unified `HiveAgent` model
+- keep gateway wording consistent with documented boundary rules
+
+## Claim Escalation Rule
+
+If a phrase feels stronger than the evidence supporting it:
+- rewrite it more narrowly
+- add a qualification
+- or do not publish it
+
+## Preferred Examples
+
+- "OpenHive uses a unified `HiveAgent` runtime model."
+- "OpenHive supports extension through plugins and skills."
+- "The marketplace helps users discover extensions and skills."
+- "OpenHive keeps business-specific behavior out of the core runtime."
+
+## Avoid
+
+- "OpenHive supports any workflow instantly."
+- "Keeper, Scout, and Queen are separate agent engines."
+- "All marketplace items are verified and compatible."
+- "OpenHive is fully autonomous."

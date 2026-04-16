@@ -31,6 +31,9 @@ Quick links:
 - `docs/ARCHITECTURE.md` — concise architecture rules and boundaries
 - `docs/DEVELOPMENT.md` — canonical install, run, and validation commands
 - `docs/project-layout.md` — repository map
+- `codex-skills/openhive-review-workflow/SKILL.md` — repo-grounded review workflow
+- `codex-skills/openhive-public-surfaces/SKILL.md` — public docs, website, and marketplace sync workflow
+- `docs/prompts/README.md` — copy-paste prompt index for repo-local workflows
 
 Monorepo layout:
 
@@ -109,8 +112,18 @@ Frontend work must import shared API types from `packages/shared/` and use the p
 - `AGENTS.md` files define operating rules and local architectural constraints.
 - `LESSONS.md` stores confirmed environment quirks, migration traps, and non-obvious fixes.
 - `README.md` is for human onboarding, not agent policy.
+- `codex-skills/` stores repo-local workflows that agents should prefer over ad hoc prompt memory for repeated tasks.
+- `docs/prompts/` stores copy-paste prompt companions for those repo-local workflows.
 - `internal-docs/` is a private companion repo for maintainers, planning notes, and the LLM KB; it is not the public source of truth.
 - `CLAUDE.md` is a compatibility shim for Claude Code and must defer to `AGENTS.md`.
+
+## Repo-Local Workflows
+
+Prefer the repo-local workflow files when the task matches them:
+
+- Use `codex-skills/openhive-review-workflow/SKILL.md` for reviews, audits, release-hardening checks, and issue shaping.
+- Use `codex-skills/openhive-public-surfaces/SKILL.md` for public docs, website, marketplace, and shared-context maintenance.
+- Use `docs/prompts/README.md` when you need copy-paste prompt entrypoints instead of free-form prompting.
 
 ## When Editing
 

@@ -1,0 +1,40 @@
+# Product Overview
+
+## One-Sentence Positioning
+
+OpenHive is a general-purpose business agent platform built around a scenario-agnostic runtime and extended through plugins and skills.
+
+## What OpenHive Is
+
+- a platform for building and operating business-facing agent workflows
+- a system centered on a unified `HiveAgent` runtime model
+- a product that separates core runtime behavior from business-specific behavior
+- an extensible platform with public web, marketplace, and documentation surfaces
+
+## Core Platform Principles
+
+- one runtime model instead of multiple unrelated agent runtimes
+- business-specific behavior belongs in plugins or skills
+- scope and boundary rules are first-class platform concerns
+- public-facing product claims should remain aligned with documented behavior
+
+## Public Value Themes
+
+Use these ideas repeatedly across websites and docs:
+- configurable business agent platform
+- extensible without hard-coding every business flow into the core runtime
+- designed with explicit runtime and integration boundaries
+- supports public discovery and adoption through docs and marketplace surfaces
+
+## What OpenHive Is Not
+
+- not a single-purpose agent product for only one business scenario
+- not a collection of separate runtime classes for different agent names
+- not a marketplace-only product
+- not a bundle of unsupported marketing claims about universal automation
+
+## Writer Notes
+
+- keep claims narrower than aspirations
+- prefer precise capability statements over vague AI language
+- do not imply that every scenario or integration is available by default
