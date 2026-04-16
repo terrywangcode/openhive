@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal
 
+from hive.agent.providers.base import ToolCall
 from hive.agent.tools.base import Tool
 
 BatchMode = Literal["concurrent", "exclusive"]
@@ -39,8 +40,8 @@ class ToolExecutionEnvelope:
     compacted: bool = False
     metadata: dict[str, str | int | float | bool] = field(default_factory=dict)
 
-    def to_message(self) -> dict:
-        message = {
+    def to_message(self) -> dict[str, object]:
+        message: dict[str, object] = {
             "role": "tool",
             "tool_use_id": self.tool_use_id,
             "content": self.content,
@@ -52,7 +53,7 @@ class ToolExecutionEnvelope:
 
 @dataclass(slots=True)
 class PreparedToolCall:
-    call: object
+    call: ToolCall
     tool: Tool
 
 

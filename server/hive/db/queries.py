@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import inspect
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Protocol, cast
 
 import structlog
 from packages.shared.api_types import FlatMap
@@ -83,6 +85,250 @@ def _normalize_identity_parts(*, provider: str, external_user_id: str) -> tuple[
     if not normalized_user_id:
         raise ValueError("External user ID must not be empty.")
     return normalized_provider, normalized_user_id
+
+
+class _ProjectPmUserRow(Protocol):
+    pm_user_id: str | None
+
+
+class _AuthorizedUserBindingRow(Protocol):
+    username: str
+    external_identity_provider: str | None
+    external_user_id: str | None
+    feishu_user_id: str | None
+
+
+class _ProjectPmBindingRow(Protocol):
+    username: str
+    provider: str | None
+    external_user_id: str | None
+    feishu_user_id: str | None
+
+
+class _KeeperPairingCodeRow(Protocol):
+    used_by_provider: str | None
+    used_by_external_user_id: str | None
+    used_by_feishu_user_id: str | None
+    used_at: datetime | None
+
+
+class _SandboxRunMutableRow(Protocol):
+    status: str
+    pid: int | None
+    last_heartbeat: datetime | None
+    finished_at: datetime | None
+
+
+class _ConversationSessionRow(Protocol):
+    id: str
+    project_id: str
+    agent_id: str
+    agent_role: str
+    source: str
+    counterparty_id: str | None
+    counterparty_name: str | None
+    group_id: str | None
+    status: str
+    message_count: int
+    started_at: datetime
+    last_message_at: datetime
+    last_trace_id: str | None
+
+
+class _AgentSessionSummaryRow(Protocol):
+    summary_text: str
+    message_count: int
+    refreshed_at: datetime
+
+
+class _AgentRunRow(Protocol):
+    id: str
+    trace_id: str
+    project_id: str
+    agent_id: str
+    role: str
+    invocation_source: str
+    sender_name: str | None
+    status: str
+    llm_calls: int
+    tool_calls: int
+    total_input_tokens: int
+    total_output_tokens: int
+    duration_ms: int | None
+    error_message: str | None
+    started_at: datetime
+    finished_at: datetime | None
+
+
+class _ToolArtifactRow(Protocol):
+    id: str
+    run_id: str
+    trace_id: str
+    project_id: str
+    agent_id: str
+    tool_use_id: str | None
+    tool_name: str
+    execution_context: str
+    execution_name: str
+    artifact_class: str
+    summary_text: str
+    raw_size_chars: int
+    content_sha256: str
+    extra: Mapping[str, object] | None
+    created_at: datetime
+    full_content: str | None
+
+
+class _AgentMemoryEntryRow(Protocol):
+    id: str
+    project_id: str
+    agent_id: str
+    run_id: str | None
+    session_id: str | None
+    trace_id: str
+    source_event: str
+    storage_path: str
+    content_text: str
+    content_hash: str
+    extra: Mapping[str, object] | None
+    created_at: datetime
+
+
+class _ExtensionAssignmentRow(Protocol):
+    project_id: str
+    extension_id: str
+    version: str
+    assignment_type: str
+    agent_id: str | None
+    enabled: bool
+    assigned_by: str
+    assigned_at: datetime
+
+
+class _CapabilityBundleAssignmentRow(Protocol):
+    project_id: str
+    bundle_id: str
+    assignment_type: str
+    agent_id: str | None
+    assigned_by: str
+    assigned_at: datetime
+
+
+class _LlmUsageRow(Protocol):
+    id: str
+    session_id: str | None
+    created_at: datetime
+    agent_id: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+
+
+class _TraceSpanRow(Protocol):
+    trace_id: str
+    agent_id: str
+    operation: str
+    status: str
+    duration_ms: int
+    created_at: datetime
+
+
+def _as_project_pm_user_row(row: object) -> _ProjectPmUserRow:
+    return cast(_ProjectPmUserRow, row)
+
+
+def _as_authorized_user_binding_row(row: PlatformAuthorizedUser) -> _AuthorizedUserBindingRow:
+    return cast(_AuthorizedUserBindingRow, row)
+
+
+def _as_project_pm_binding_row(row: ProjectPmBinding) -> _ProjectPmBindingRow:
+    return cast(_ProjectPmBindingRow, row)
+
+
+def _as_keeper_pairing_code_row(row: KeeperPairingCode) -> _KeeperPairingCodeRow:
+    return cast(_KeeperPairingCodeRow, row)
+
+
+def _as_sandbox_run_mutable_row(row: SandboxRun) -> _SandboxRunMutableRow:
+    return cast(_SandboxRunMutableRow, row)
+
+
+def _as_conversation_session_row(row: object) -> _ConversationSessionRow:
+    return cast(_ConversationSessionRow, row)
+
+
+def _as_agent_session_summary_row(row: AgentSessionSummary) -> _AgentSessionSummaryRow:
+    return cast(_AgentSessionSummaryRow, row)
+
+
+def _as_agent_run_row(row: object) -> _AgentRunRow:
+    return cast(_AgentRunRow, row)
+
+
+def _as_tool_artifact_row(row: ToolArtifact) -> _ToolArtifactRow:
+    return cast(_ToolArtifactRow, row)
+
+
+def _as_agent_memory_entry_row(row: AgentMemoryEntry) -> _AgentMemoryEntryRow:
+    return cast(_AgentMemoryEntryRow, row)
+
+
+def _as_extension_assignment_row(row: ExtensionAssignment) -> _ExtensionAssignmentRow:
+    return cast(_ExtensionAssignmentRow, row)
+
+
+def _as_capability_bundle_assignment_row(row: CapabilityBundleAssignment) -> _CapabilityBundleAssignmentRow:
+    return cast(_CapabilityBundleAssignmentRow, row)
+
+
+def _as_llm_usage_row(row: object) -> _LlmUsageRow:
+    return cast(_LlmUsageRow, row)
+
+
+def _as_trace_span_row(row: object) -> _TraceSpanRow:
+    return cast(_TraceSpanRow, row)
+
+
+def _metadata_dict(value: Mapping[str, object] | None) -> dict[str, object]:
+    if value is None:
+        return {}
+    return {str(key): item for key, item in value.items()}
+
+
+def _to_agent_run_with_usage(row: object) -> AgentRunWithUsage:
+    run = _as_agent_run_row(row)
+    return AgentRunWithUsage(
+        id=run.id,
+        trace_id=run.trace_id,
+        project_id=run.project_id,
+        agent_id=run.agent_id,
+        role=run.role,
+        invocation_source=run.invocation_source,
+        sender_name=run.sender_name,
+        status=run.status,
+        llm_calls=run.llm_calls,
+        tool_calls=run.tool_calls,
+        total_input_tokens=run.total_input_tokens,
+        total_output_tokens=run.total_output_tokens,
+        duration_ms=run.duration_ms,
+        error_message=run.error_message,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+    )
+
+
+def _to_trace_list_row(row: object) -> TraceListRow:
+    span = _as_trace_span_row(row)
+    return TraceListRow(
+        trace_id=span.trace_id,
+        agent_id=span.agent_id,
+        operation=span.operation,
+        status=span.status,
+        duration_ms=span.duration_ms,
+        created_at=span.created_at,
+    )
 
 
 async def _get_project_account_scope_id(
@@ -211,8 +457,9 @@ async def bind_authorized_user_external_identity(
         provider=provider,
         external_user_id=external_user_id,
     )
+    user_row = _as_authorized_user_binding_row(user)
     duplicate_stmt = select(PlatformAuthorizedUser).where(
-        PlatformAuthorizedUser.username != user.username,
+        PlatformAuthorizedUser.username != user_row.username,
         or_(
             and_(
                 PlatformAuthorizedUser.external_identity_provider == normalized_provider,
@@ -227,10 +474,10 @@ async def bind_authorized_user_external_identity(
             f"External identity {normalized_provider}:{normalized_user_id} is already bound to another account."
         )
 
-    user.external_identity_provider = normalized_provider
-    user.external_user_id = normalized_user_id
+    user_row.external_identity_provider = normalized_provider
+    user_row.external_user_id = normalized_user_id
     if normalized_provider == "feishu":
-        user.feishu_user_id = normalized_user_id
+        user_row.feishu_user_id = normalized_user_id
     await session.flush()
     return user
 
@@ -298,13 +545,16 @@ async def get_project_pm_binding(
     stmt = select(Project).where(Project.id == project_id, Project.status == "active")
     result = await session.execute(stmt)
     project = result.scalars().first()
-    if project is None or not project.pm_user_id:
+    if project is None:
+        return project, None
+    project_row = _as_project_pm_user_row(project)
+    if not project_row.pm_user_id:
         return project, None
 
     binding_result = await session.execute(select(ProjectPmBinding).where(ProjectPmBinding.project_id == project_id))
     binding = binding_result.scalars().first()
     if binding is None:
-        binding = ProjectPmBinding(project_id=project_id, username=project.pm_user_id)
+        binding = ProjectPmBinding(project_id=project_id, username=project_row.pm_user_id)
         session.add(binding)
         await session.flush()
     return project, binding
@@ -326,12 +576,13 @@ async def bind_project_pm_external_identity(
     _project, binding = await get_project_pm_binding(session, project_id)
     if binding is None:
         raise ValueError(f"Project {project_id!r} has no PM binding row.")
+    binding_row = _as_project_pm_binding_row(binding)
 
-    binding.username = username
-    binding.provider = normalized_provider
-    binding.external_user_id = normalized_user_id
+    binding_row.username = username
+    binding_row.provider = normalized_provider
+    binding_row.external_user_id = normalized_user_id
     if normalized_provider == "feishu":
-        binding.feishu_user_id = normalized_user_id
+        binding_row.feishu_user_id = normalized_user_id
     await session.flush()
     return binding
 
@@ -345,7 +596,8 @@ async def get_project_pm_feishu_user_id(
     _, binding = await get_project_pm_binding(session, project_id)
     if binding is None:
         return None
-    candidate = binding.external_user_id if binding.provider == "feishu" else binding.feishu_user_id
+    binding_row = _as_project_pm_binding_row(binding)
+    candidate = binding_row.external_user_id if binding_row.provider == "feishu" else binding_row.feishu_user_id
     if not candidate:
         return None
     normalized = candidate.strip()
@@ -394,11 +646,12 @@ async def mark_keeper_pairing_code_used(
         provider=provider,
         external_user_id=external_user_id,
     )
-    row.used_by_provider = normalized_provider
-    row.used_by_external_user_id = normalized_user_id
+    pairing_row = _as_keeper_pairing_code_row(row)
+    pairing_row.used_by_provider = normalized_provider
+    pairing_row.used_by_external_user_id = normalized_user_id
     if normalized_provider == "feishu":
-        row.used_by_feishu_user_id = normalized_user_id
-    row.used_at = used_at
+        pairing_row.used_by_feishu_user_id = normalized_user_id
+    pairing_row.used_at = used_at
     await session.flush()
     return row
 
@@ -735,14 +988,15 @@ async def update_sandbox_run(
     finished_at: datetime | None = None,
 ) -> SandboxRun:
     """Update mutable sandbox run fields in place."""
+    run_row = _as_sandbox_run_mutable_row(row)
     if status is not None:
-        row.status = status
+        run_row.status = status
     if pid is not None:
-        row.pid = pid
+        run_row.pid = pid
     if last_heartbeat is not None:
-        row.last_heartbeat = last_heartbeat
+        run_row.last_heartbeat = last_heartbeat
     if finished_at is not None:
-        row.finished_at = finished_at
+        run_row.finished_at = finished_at
     await session.flush()
     return row
 
@@ -806,22 +1060,23 @@ async def choose_conversation_session(
 
     result = await session.execute(stmt)
     existing = result.scalars().first()
+    existing_row = _as_conversation_session_row(existing) if existing is not None else None
     policy = get_session_policy(source)
 
     rotate_reason: str | None = None
-    if existing is not None:
+    if existing_row is not None:
         if manual_reset:
             rotate_reason = "manual_reset"
-        elif existing.message_count >= policy.max_messages:
+        elif existing_row.message_count >= policy.max_messages:
             rotate_reason = "rotated"
-        elif effective_now - existing.last_message_at >= policy.inactivity_timeout:
+        elif effective_now - existing_row.last_message_at >= policy.inactivity_timeout:
             rotate_reason = "rotated"
 
     if existing is not None and rotate_reason is None:
         return existing
 
-    if existing is not None:
-        existing.status = rotate_reason or "rotated"
+    if existing_row is not None:
+        existing_row.status = rotate_reason or "rotated"
 
     new_session = ConversationSession(
         id=uuid.uuid4().hex,
@@ -860,9 +1115,10 @@ async def append_conversation_message(
 ) -> ConversationMessage:
     """Append one message to a conversation transcript and bump its counters."""
     effective_now = now or datetime.now(UTC).replace(tzinfo=None)
+    conversation_row = _as_conversation_session_row(conversation)
     message = ConversationMessage(
         id=uuid.uuid4().hex,
-        session_id=conversation.id,
+        session_id=conversation_row.id,
         project_id=project_id,
         agent_id=agent_id,
         trace_id=trace_id,
@@ -874,9 +1130,9 @@ async def append_conversation_message(
         message_source_id=message_source_id,
         created_at=effective_now,
     )
-    conversation.message_count = int(conversation.message_count) + 1
-    conversation.last_message_at = effective_now
-    conversation.last_trace_id = trace_id
+    conversation_row.message_count = conversation_row.message_count + 1
+    conversation_row.last_message_at = effective_now
+    conversation_row.last_trace_id = trace_id
     session.add(message)
     await session.flush()
     return message
@@ -975,9 +1231,10 @@ async def upsert_agent_session_summary(
         session_id=session_id,
     )
     if existing is not None:
-        existing.summary_text = summary_text
-        existing.message_count = message_count
-        existing.refreshed_at = effective_refreshed_at
+        existing_row = _as_agent_session_summary_row(existing)
+        existing_row.summary_text = summary_text
+        existing_row.message_count = message_count
+        existing_row.refreshed_at = effective_refreshed_at
         await session.flush()
         return existing
 
@@ -1037,27 +1294,7 @@ async def list_agent_runs(
         stmt = stmt.where(AgentRun.status == status)
     result = await session.execute(stmt)
     rows = result.scalars().all()
-    return [
-        AgentRunWithUsage(
-            id=row.id,
-            trace_id=row.trace_id,
-            project_id=row.project_id,
-            agent_id=row.agent_id,
-            role=row.role,
-            invocation_source=row.invocation_source,
-            sender_name=row.sender_name,
-            status=row.status,
-            llm_calls=int(row.llm_calls),
-            tool_calls=int(row.tool_calls),
-            total_input_tokens=int(row.total_input_tokens),
-            total_output_tokens=int(row.total_output_tokens),
-            duration_ms=row.duration_ms,
-            error_message=row.error_message,
-            started_at=row.started_at,
-            finished_at=row.finished_at,
-        )
-        for row in rows
-    ]
+    return [_to_agent_run_with_usage(row) for row in rows]
 
 
 async def get_agent_run(
@@ -1072,24 +1309,7 @@ async def get_agent_run(
     row = result.scalars().first()
     if row is None:
         return None
-    return AgentRunWithUsage(
-        id=row.id,
-        trace_id=row.trace_id,
-        project_id=row.project_id,
-        agent_id=row.agent_id,
-        role=row.role,
-        invocation_source=row.invocation_source,
-        sender_name=row.sender_name,
-        status=row.status,
-        llm_calls=int(row.llm_calls),
-        tool_calls=int(row.tool_calls),
-        total_input_tokens=int(row.total_input_tokens),
-        total_output_tokens=int(row.total_output_tokens),
-        duration_ms=row.duration_ms,
-        error_message=row.error_message,
-        started_at=row.started_at,
-        finished_at=row.finished_at,
-    )
+    return _to_agent_run_with_usage(row)
 
 
 async def list_agent_run_events(
@@ -1246,66 +1466,70 @@ class AgentMemoryEntryRecord:
 
 
 def _to_tool_artifact_record(row: ToolArtifact, *, include_content: bool) -> ToolArtifactRecord:
+    artifact = _as_tool_artifact_row(row)
     return ToolArtifactRecord(
-        id=row.id,
-        run_id=row.run_id,
-        trace_id=row.trace_id,
-        project_id=row.project_id,
-        agent_id=row.agent_id,
-        tool_use_id=row.tool_use_id,
-        tool_name=row.tool_name,
-        execution_context=row.execution_context,
-        execution_name=row.execution_name,
-        artifact_class=row.artifact_class,
-        summary_text=row.summary_text,
-        raw_size_chars=int(row.raw_size_chars),
-        content_sha256=row.content_sha256,
-        metadata=dict(row.extra or {}),
-        created_at=row.created_at,
-        full_content=row.full_content if include_content else None,
+        id=artifact.id,
+        run_id=artifact.run_id,
+        trace_id=artifact.trace_id,
+        project_id=artifact.project_id,
+        agent_id=artifact.agent_id,
+        tool_use_id=artifact.tool_use_id,
+        tool_name=artifact.tool_name,
+        execution_context=artifact.execution_context,
+        execution_name=artifact.execution_name,
+        artifact_class=artifact.artifact_class,
+        summary_text=artifact.summary_text,
+        raw_size_chars=artifact.raw_size_chars,
+        content_sha256=artifact.content_sha256,
+        metadata=_metadata_dict(artifact.extra),
+        created_at=artifact.created_at,
+        full_content=artifact.full_content if include_content else None,
     )
 
 
 def _to_agent_memory_entry_record(row: AgentMemoryEntry) -> AgentMemoryEntryRecord:
+    memory_entry = _as_agent_memory_entry_row(row)
     return AgentMemoryEntryRecord(
-        id=row.id,
-        project_id=row.project_id,
-        agent_id=row.agent_id,
-        run_id=row.run_id,
-        session_id=row.session_id,
-        trace_id=row.trace_id,
-        source_event=row.source_event,
-        storage_path=row.storage_path,
-        content_text=row.content_text,
-        content_hash=row.content_hash,
-        metadata=dict(row.extra or {}),
-        created_at=row.created_at,
+        id=memory_entry.id,
+        project_id=memory_entry.project_id,
+        agent_id=memory_entry.agent_id,
+        run_id=memory_entry.run_id,
+        session_id=memory_entry.session_id,
+        trace_id=memory_entry.trace_id,
+        source_event=memory_entry.source_event,
+        storage_path=memory_entry.storage_path,
+        content_text=memory_entry.content_text,
+        content_hash=memory_entry.content_hash,
+        metadata=_metadata_dict(memory_entry.extra),
+        created_at=memory_entry.created_at,
     )
 
 
 def _to_extension_assignment_record(row: ExtensionAssignment) -> ExtensionAssignmentRecord:
+    assignment = _as_extension_assignment_row(row)
     return ExtensionAssignmentRecord(
-        project_id=row.project_id,
-        extension_id=row.extension_id,
-        version=row.version,
-        assignment_type=row.assignment_type,
-        agent_id=row.agent_id or None,
-        enabled=bool(row.enabled),
-        assigned_by=row.assigned_by,
-        assigned_at=row.assigned_at,
+        project_id=assignment.project_id,
+        extension_id=assignment.extension_id,
+        version=assignment.version,
+        assignment_type=assignment.assignment_type,
+        agent_id=assignment.agent_id,
+        enabled=assignment.enabled,
+        assigned_by=assignment.assigned_by,
+        assigned_at=assignment.assigned_at,
     )
 
 
 def _to_capability_bundle_assignment_record(
     row: CapabilityBundleAssignment,
 ) -> CapabilityBundleAssignmentRecord:
+    assignment = _as_capability_bundle_assignment_row(row)
     return CapabilityBundleAssignmentRecord(
-        project_id=row.project_id,
-        bundle_id=row.bundle_id,
-        assignment_type=row.assignment_type,
-        agent_id=row.agent_id or None,
-        assigned_by=row.assigned_by,
-        assigned_at=row.assigned_at,
+        project_id=assignment.project_id,
+        bundle_id=assignment.bundle_id,
+        assignment_type=assignment.assignment_type,
+        agent_id=assignment.agent_id,
+        assigned_by=assignment.assigned_by,
+        assigned_at=assignment.assigned_at,
     )
 
 
@@ -1546,13 +1770,14 @@ async def record_llm_usage(
         cache_read_tokens=cache_read_tokens,
         cache_write_tokens=cache_write_tokens,
     )
+    usage_row = _as_llm_usage_row(usage)
     if created_at is not None:
-        usage.created_at = created_at
+        usage_row.created_at = created_at
     session.add(usage)
     if created_at is None:
         await session.flush()
 
-    bucket_start = _token_bucket_start(usage.created_at)
+    bucket_start = _token_bucket_start(usage_row.created_at)
     estimated_cost = estimate_usage_cost_usd(
         model=model,
         input_tokens=input_tokens,
@@ -1651,26 +1876,27 @@ async def bind_trace_llm_usage_to_session(
         return 0
 
     for row in rows:
-        row.session_id = session_id
+        usage_row = _as_llm_usage_row(row)
+        usage_row.session_id = session_id
         await _increment_token_usage_rollup(
             session,
-            bucket_start=_token_bucket_start(row.created_at),
+            bucket_start=_token_bucket_start(usage_row.created_at),
             scope_type="session",
             scope_id=session_id,
             project_id=project_id,
-            agent_id=row.agent_id,
+            agent_id=usage_row.agent_id,
             session_id=session_id,
-            model=row.model,
-            input_tokens=int(row.input_tokens),
-            output_tokens=int(row.output_tokens),
-            cache_read_tokens=int(row.cache_read_tokens),
-            cache_write_tokens=int(row.cache_write_tokens),
+            model=usage_row.model,
+            input_tokens=usage_row.input_tokens,
+            output_tokens=usage_row.output_tokens,
+            cache_read_tokens=usage_row.cache_read_tokens,
+            cache_write_tokens=usage_row.cache_write_tokens,
             request_count=1,
             error_count=0,
             estimated_cost_usd=estimate_usage_cost_usd(
-                model=row.model,
-                input_tokens=int(row.input_tokens),
-                output_tokens=int(row.output_tokens),
+                model=usage_row.model,
+                input_tokens=usage_row.input_tokens,
+                output_tokens=usage_row.output_tokens,
             ),
         )
 
@@ -2004,17 +2230,7 @@ async def list_traces(session: AsyncSession, project_id: str, days: int = 7, lim
         .limit(limit)
     )
     result = await session.execute(stmt)
-    return [
-        TraceListRow(
-            trace_id=row.trace_id,
-            agent_id=row.agent_id,
-            operation=row.operation,
-            status=row.status,
-            duration_ms=row.duration_ms,
-            created_at=row.created_at,
-        )
-        for row in result.scalars().all()
-    ]
+    return [_to_trace_list_row(row) for row in result.scalars().all()]
 
 
 async def get_trace_spans(session: AsyncSession, project_id: str, trace_id: str) -> list[ExecutionSpan]:

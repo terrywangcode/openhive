@@ -1,3 +1,4 @@
+# pyright: reportIncompatibleMethodOverride=false
 """Keeper tool implementations — all registered via @register_tool.
 
 These tools give Keeper the ability to manage Scouts, install Skills,
@@ -16,7 +17,7 @@ import uuid
 from asyncio import to_thread
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, cast
 
 import httpx
 import structlog
@@ -45,6 +46,12 @@ from hive.skills.registry import SkillMeta, SkillRegistry
 from hive.tracing import get_run_id
 
 logger = structlog.get_logger("hive.agent.tools.keeper")
+
+
+class _GroupRow(Protocol):
+    id: str
+    chat_id: str
+    config_path: str
 
 
 # ---------------------------------------------------------------------------
@@ -829,7 +836,7 @@ class DelegateTaskTool(Tool):
             llm_source=llm_source,
         )
 
-    async def _resolve_group_row(self, *, group_id: str | None, scout_agent_id: str | None):
+    async def _resolve_group_row(self, *, group_id: str | None, scout_agent_id: str | None) -> _GroupRow:
         if scout_agent_id:
             parts = scout_agent_id.split(":")
             if len(parts) < 3:
@@ -837,7 +844,7 @@ class DelegateTaskTool(Tool):
             rows = await self.db.query("groups", id=parts[-1])
             if not rows:
                 raise NotFoundError(f"Scout not found: {scout_agent_id!r}")
-            return rows[0]
+            return cast(_GroupRow, rows[0])
 
         assert group_id is not None
         rows = await self.db.query("groups", chat_id=group_id)
@@ -845,7 +852,7 @@ class DelegateTaskTool(Tool):
             raise NotFoundError(f"Scout group not found: {group_id!r}")
         if len(rows) > 1:
             raise NotFoundError(f"Multiple Scouts match group_id {group_id!r}; use scout_agent_id to choose one.")
-        return rows[0]
+        return cast(_GroupRow, rows[0])
 
 
 @register_tool

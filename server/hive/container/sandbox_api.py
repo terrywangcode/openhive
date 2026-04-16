@@ -5,27 +5,34 @@ from __future__ import annotations
 import asyncio
 import base64
 import subprocess
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol, cast
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, status
 from packages.shared.api_types import (
     DevTaskArtifactReadyEventInfo,
+    DevTaskArtifactReadyPayload,
     DevTaskLifecycleEventInfo,
+    DevTaskLifecycleEventPayload,
+    DevTaskLogEventPayload,
     DevTaskRuntimeEventInfo,
     DevTaskRuntimeEventPage,
     DevTaskStderrEventInfo,
     DevTaskStdoutEventInfo,
     FlatMap,
+    FlatMapValue,
     JsonMap,
+    JsonValue,
 )
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import StreamingResponse
 
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus, DevTaskSpec
 from hive.container.dev_task_runtime import SandboxTaskRuntime
-from hive.container.dev_task_workspace import DevTaskWorkspaceManager
+from hive.container.dev_task_workspace import DevTaskWorkspaceLayout, DevTaskWorkspaceManager
 from hive.db.queries import (
     CapabilityBundleAssignmentRecord,
     ExtensionAssignmentRecord,
@@ -42,6 +49,7 @@ from hive.sandbox.api import get_command_service
 from hive.sandbox.api import router as sandbox_command_router
 from hive.sandbox.local_command_service import SandboxLocalCommandService
 from hive.sandbox.service import SandboxCodingBackendMode, SandboxCommandService
+from hive.sandbox.types import ArtifactRef, RuntimeEvent
 from hive.sandbox.workspace_files import (
     WorkspaceFileEntry,
     WorkspaceFileService,
@@ -51,11 +59,6 @@ from hive.sandbox.workspace_files import (
     WorkspaceSearchHit,
     WorkspaceWriteResult,
 )
-
-try:
-    from sqlalchemy.ext.asyncio import AsyncSession
-except ImportError:  # pragma: no cover
-    AsyncSession = object  # type: ignore[assignment,misc]
 
 
 class DevTaskCreateRequest(BaseModel):
@@ -267,6 +270,104 @@ router = APIRouter(tags=["sandbox-dev-tasks"], redirect_slashes=False)
 _workspace_files = WorkspaceFileService()
 
 
+class _DevTaskEventRow(Protocol):
+    id: int
+    event_type: str
+    payload: Mapping[str, object] | None
+    created_at: datetime
+
+
+class _SandboxRunRow(Protocol):
+    backend_run_id: str
+    status: str
+    execution_class: str
+    pid: int | None
+    workspace_path: str | None
+    artifact_root: str | None
+    log_root: str | None
+    last_heartbeat: datetime | None
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class _DevTaskRow(Protocol):
+    id: str
+    project_id: str
+    requested_by: str
+    requested_via_agent_id: str
+    backend: str
+    task_type: str
+    status: str
+    network_mode: str
+    recipe_id: str | None
+    execution_profile_id: str | None
+    workspace_path: str | None
+    target_paths: list[str]
+    prompt: str
+    acceptance_criteria: list[str]
+    result_summary: str | None
+    patch_manifest: JsonMap | None
+    test_summary: JsonMap | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+def _as_event_row(row: object) -> _DevTaskEventRow:
+    return cast(_DevTaskEventRow, row)
+
+
+def _as_sandbox_run_row(row: object) -> _SandboxRunRow:
+    return cast(_SandboxRunRow, row)
+
+
+def _as_dev_task_row(row: object) -> _DevTaskRow:
+    return cast(_DevTaskRow, row)
+
+
+def _json_value(value: object) -> JsonValue:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, list):
+        return [_json_value(item) for item in value]
+    if isinstance(value, Mapping):
+        return {str(key): _json_value(item) for key, item in value.items()}
+    raise TypeError(f"Unsupported JSON value {value!r}.")
+
+
+def _json_map(value: Mapping[str, object] | JsonMap | None) -> JsonMap:
+    if value is None:
+        return {}
+    return {str(key): _json_value(item) for key, item in value.items()}
+
+
+def _flat_map_value(value: object) -> FlatMapValue:
+    if value is None or isinstance(value, (str, bool)):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value
+    if isinstance(value, list):
+        if not value:
+            return cast(list[str], [])
+        if all(isinstance(item, str) for item in value):
+            return list(value)
+        if all(isinstance(item, bool) for item in value):
+            return list(value)
+        if all(isinstance(item, int) and not isinstance(item, bool) for item in value):
+            return [int(item) for item in value]
+        if all(isinstance(item, float) and not isinstance(item, bool) for item in value):
+            return [float(item) for item in value]
+    raise TypeError(f"Unsupported flat payload value {value!r}.")
+
+
+def _flat_map(value: Mapping[str, object] | FlatMap | None) -> FlatMap:
+    if value is None:
+        return {}
+    return {str(key): _flat_map_value(item) for key, item in value.items()}
+
+
 async def get_db_session() -> AsyncSession:
     """Get database session."""
     raise NotImplementedError("Must be overridden by sandbox app wiring")
@@ -285,71 +386,69 @@ def _require_project_scope(x_project_id: str | None = Header(default=None)) -> s
 
 
 def _serialize_event(row: object) -> DevTaskEventInfo:
+    event = _as_event_row(row)
     return DevTaskEventInfo(
-        id=int(row.id),
-        event_type=str(row.event_type),
-        payload=dict(row.payload or {}),
-        created_at=row.created_at,
+        id=int(event.id),
+        event_type=str(event.event_type),
+        payload=_flat_map(event.payload),
+        created_at=event.created_at,
     )
 
 
 def _serialize_runtime(row: object | None) -> DevTaskRuntimeInfo | None:
     if row is None:
         return None
-    backend_run_id = getattr(row, "backend_run_id", None)
-    status = getattr(row, "status", None)
-    execution_class = getattr(row, "execution_class", None)
-    if not isinstance(backend_run_id, str) or not isinstance(status, str) or not isinstance(execution_class, str):
-        return None
+    run = _as_sandbox_run_row(row)
     return DevTaskRuntimeInfo(
-        backend_run_id=backend_run_id,
-        status=status,
-        execution_class=execution_class,
-        pid=getattr(row, "pid", None),
-        workspace_path=getattr(row, "workspace_path", None),
-        artifact_root=getattr(row, "artifact_root", None),
-        log_root=getattr(row, "log_root", None),
-        last_heartbeat=getattr(row, "last_heartbeat", None),
-        started_at=getattr(row, "started_at", None),
-        finished_at=getattr(row, "finished_at", None),
+        backend_run_id=run.backend_run_id,
+        status=run.status,
+        execution_class=run.execution_class,
+        pid=run.pid,
+        workspace_path=run.workspace_path,
+        artifact_root=run.artifact_root,
+        log_root=run.log_root,
+        last_heartbeat=run.last_heartbeat,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
     )
 
 
 def _serialize_task(row: object, latest_event: object | None, *, runtime: object | None = None) -> DevTaskInfo:
+    task = _as_dev_task_row(row)
     return DevTaskInfo(
-        id=str(row.id),
-        project_id=str(row.project_id),
-        requested_by=str(row.requested_by),
-        requested_via_agent_id=str(row.requested_via_agent_id),
-        backend=str(row.backend),
-        task_type=str(row.task_type),
-        status=str(row.status),
-        network_mode=str(row.network_mode),
-        recipe_id=str(row.recipe_id) if getattr(row, "recipe_id", None) else None,
-        execution_profile_id=(str(row.execution_profile_id) if getattr(row, "execution_profile_id", None) else None),
-        workspace_path=row.workspace_path,
-        target_paths=list(row.target_paths or []),
-        prompt=str(row.prompt),
-        acceptance_criteria=list(row.acceptance_criteria or []),
-        result_summary=row.result_summary,
-        patch_manifest=dict(row.patch_manifest) if row.patch_manifest else None,
-        test_summary=dict(row.test_summary) if row.test_summary else None,
-        created_at=row.created_at,
-        started_at=row.started_at,
-        finished_at=row.finished_at,
+        id=task.id,
+        project_id=task.project_id,
+        requested_by=task.requested_by,
+        requested_via_agent_id=task.requested_via_agent_id,
+        backend=task.backend,
+        task_type=task.task_type,
+        status=task.status,
+        network_mode=task.network_mode,
+        recipe_id=task.recipe_id,
+        execution_profile_id=task.execution_profile_id,
+        workspace_path=task.workspace_path,
+        target_paths=list(task.target_paths),
+        prompt=task.prompt,
+        acceptance_criteria=list(task.acceptance_criteria),
+        result_summary=task.result_summary,
+        patch_manifest=_json_map(task.patch_manifest) if task.patch_manifest is not None else None,
+        test_summary=_json_map(task.test_summary) if task.test_summary is not None else None,
+        created_at=task.created_at,
+        started_at=task.started_at,
+        finished_at=task.finished_at,
         latest_event=_serialize_event(latest_event) if latest_event is not None else None,
         runtime=_serialize_runtime(runtime),
     )
 
 
-def _serialize_artifact(row: object) -> DevTaskArtifactInfo:
+def _serialize_artifact(row: ArtifactRef) -> DevTaskArtifactInfo:
     return DevTaskArtifactInfo(
-        artifact_id=str(row.artifact_id),
-        kind=str(row.kind),
-        path=str(row.path),
-        size_bytes=int(row.size_bytes),
-        summary=str(row.summary) if row.summary is not None else None,
-        metadata=dict(row.metadata or {}),
+        artifact_id=row.artifact_id,
+        kind=row.kind,
+        path=row.path,
+        size_bytes=row.size_bytes,
+        summary=row.summary,
+        metadata=_json_map(row.metadata),
     )
 
 
@@ -377,37 +476,37 @@ def _serialize_workspace_patch(result: WorkspacePatchResult) -> WorkspacePatchRe
     return WorkspacePatchResponse(**result.__dict__)
 
 
-def _serialize_runtime_event(row: object) -> DevTaskRuntimeEventInfo:
-    event_kind = str(row.event_kind)
-    payload = dict(row.payload or {})
+def _serialize_runtime_event(row: RuntimeEvent) -> DevTaskRuntimeEventInfo:
+    event_kind = row.event_kind
+    payload = _json_map(row.payload)
 
     if event_kind == "lifecycle":
         return DevTaskLifecycleEventInfo(
-            sequence_no=int(row.sequence_no),
+            sequence_no=row.sequence_no,
             event_kind="lifecycle",
             created_at=row.created_at,
-            payload=payload,
+            payload=cast(DevTaskLifecycleEventPayload, payload),
         )
     if event_kind == "stdout":
         return DevTaskStdoutEventInfo(
-            sequence_no=int(row.sequence_no),
+            sequence_no=row.sequence_no,
             event_kind="stdout",
             created_at=row.created_at,
-            payload=payload,
+            payload=cast(DevTaskLogEventPayload, payload),
         )
     if event_kind == "stderr":
         return DevTaskStderrEventInfo(
-            sequence_no=int(row.sequence_no),
+            sequence_no=row.sequence_no,
             event_kind="stderr",
             created_at=row.created_at,
-            payload=payload,
+            payload=cast(DevTaskLogEventPayload, payload),
         )
     if event_kind == "artifact_ready":
         return DevTaskArtifactReadyEventInfo(
-            sequence_no=int(row.sequence_no),
+            sequence_no=row.sequence_no,
             event_kind="artifact_ready",
             created_at=row.created_at,
-            payload=payload,
+            payload=cast(DevTaskArtifactReadyPayload, payload),
         )
     raise ValueError(f"Unsupported runtime event kind: {event_kind}")
 
@@ -426,65 +525,62 @@ def _artifact_payload(artifacts: list[BackendArtifact]) -> list[JsonMap]:
             "kind": artifact.kind,
             "path": artifact.path,
             "summary": artifact.summary,
-            "metadata": artifact.metadata,
+            "metadata": _json_map(artifact.metadata),
         }
         for artifact in artifacts
     ]
 
 
-def _build_recipe_preview_artifact(task: object, *, artifact_root: Path) -> BackendArtifact | None:
-    recipe_id = getattr(task, "recipe_id", None)
+def _build_recipe_preview_artifact(task: _DevTaskRow, *, artifact_root: Path) -> BackendArtifact | None:
+    recipe_id = task.recipe_id
     if not recipe_id:
         return None
-    recipe_spec = BUILTIN_RECIPE_REGISTRY.get(str(recipe_id))
+    recipe_spec = BUILTIN_RECIPE_REGISTRY.get(recipe_id)
     if recipe_spec is None:
         return None
 
     preview = BUILTIN_RECIPE_REGISTRY.build_preview_artifact(
-        str(recipe_id),
-        objective=str(getattr(task, "prompt", "")),
-        target_paths=[str(item) for item in list(getattr(task, "target_paths", []) or [])],
-        acceptance_criteria=[str(item) for item in list(getattr(task, "acceptance_criteria", []) or [])],
+        recipe_id,
+        objective=task.prompt,
+        target_paths=list(task.target_paths),
+        acceptance_criteria=list(task.acceptance_criteria),
     )
     preview_path = artifact_root / preview.relative_path
     preview_path.parent.mkdir(parents=True, exist_ok=True)
     preview_path.write_text(preview.content, encoding="utf-8")
     return BackendArtifact(
-        task_id=str(task.id),
+        task_id=task.id,
         kind="summary",
         path=str(preview_path),
         summary=preview.summary,
         metadata={
-            "recipe_id": str(recipe_id),
-            "execution_profile_id": (
-                str(task.execution_profile_id) if getattr(task, "execution_profile_id", None) else None
-            ),
+            "recipe_id": recipe_id,
+            "execution_profile_id": task.execution_profile_id,
             "preview": True,
         },
     )
 
 
 def _build_artifact_lineage(
-    task: object,
+    task: _DevTaskRow,
     *,
     extension_assignments: list[ExtensionAssignmentRecord],
     capability_bundle_assignments: list[CapabilityBundleAssignmentRecord],
 ) -> JsonMap:
-    recipe_id = getattr(task, "recipe_id", None)
-    recipe_spec = BUILTIN_RECIPE_REGISTRY.get(str(recipe_id)) if recipe_id else None
+    recipe_id = task.recipe_id
+    recipe_spec = BUILTIN_RECIPE_REGISTRY.get(recipe_id) if recipe_id else None
     capability_ids = list(recipe_spec.required_capability_ids) if recipe_spec is not None else []
-    return {
+    return _json_map(
+        {
         "task": {
-            "task_id": str(task.id),
-            "project_id": str(task.project_id),
-            "task_type": str(task.task_type),
-            "requested_via_agent_id": str(task.requested_via_agent_id),
+            "task_id": task.id,
+            "project_id": task.project_id,
+            "task_type": task.task_type,
+            "requested_via_agent_id": task.requested_via_agent_id,
         },
         "recipe": {
-            "recipe_id": str(recipe_id) if recipe_id else None,
-            "execution_profile_id": (
-                str(task.execution_profile_id) if getattr(task, "execution_profile_id", None) else None
-            ),
+            "recipe_id": recipe_id,
+            "execution_profile_id": task.execution_profile_id,
             "capability_ids": capability_ids,
         },
         "extensions": [
@@ -505,7 +601,8 @@ def _build_artifact_lineage(
             }
             for item in capability_bundle_assignments
         ],
-    }
+        }
+    )
 
 
 def _with_artifact_lineage(
@@ -520,11 +617,11 @@ def _with_artifact_lineage(
         kind=artifact.kind,
         path=artifact.path,
         summary=artifact.summary,
-        metadata=metadata,
+        metadata=_json_map(metadata),
     )
 
 
-def _apply_runtime_status(task: object, runtime_status: BackendStatus) -> None:
+def _apply_runtime_status(task: _DevTaskRow, runtime_status: BackendStatus) -> None:
     task.status = runtime_status.state
     if runtime_status.state == "running" and task.started_at is None:
         task.started_at = runtime_status.updated_at
@@ -535,34 +632,41 @@ def _apply_runtime_status(task: object, runtime_status: BackendStatus) -> None:
             task.result_summary = runtime_status.summary
 
 
-def _task_patch_path(task: object) -> str | None:
-    manifest = task.patch_manifest if isinstance(task.patch_manifest, dict) else {}
+def _task_patch_path(task: _DevTaskRow) -> str | None:
+    manifest = task.patch_manifest or {}
     patch_path = manifest.get("patch_path")
     return patch_path if isinstance(patch_path, str) and patch_path else None
 
 
-def _task_changed_files(task: object) -> list[str]:
-    manifest = task.patch_manifest if isinstance(task.patch_manifest, dict) else {}
+def _task_changed_files(task: _DevTaskRow) -> list[str]:
+    manifest = task.patch_manifest or {}
     raw_changed_files = manifest.get("changed_files")
     if not isinstance(raw_changed_files, list):
         return []
     return [str(item) for item in raw_changed_files if isinstance(item, str)]
 
 
-def _task_artifact_count(task: object) -> int:
-    manifest = task.patch_manifest if isinstance(task.patch_manifest, dict) else {}
+def _task_artifact_count(task: _DevTaskRow) -> int:
+    manifest = task.patch_manifest or {}
     artifacts = manifest.get("artifacts")
     return len(artifacts) if isinstance(artifacts, list) else 0
 
 
-def _task_duration_ms(task: object) -> int | None:
+def _task_artifact_files(metadata: JsonMap) -> list[str]:
+    files = metadata.get("files")
+    if not isinstance(files, list):
+        return []
+    return [item for item in files if isinstance(item, str)]
+
+
+def _task_duration_ms(task: _DevTaskRow) -> int | None:
     if task.started_at is None or task.finished_at is None:
         return None
     return max(int((task.finished_at - task.started_at).total_seconds() * 1000), 0)
 
 
 def _build_event_payload(
-    task: object,
+    task: _DevTaskRow,
     *,
     status: str,
     backend_state: str | None = None,
@@ -574,14 +678,12 @@ def _build_event_payload(
 ) -> FlatMap:
     payload: FlatMap = {
         "status": status,
-        "backend": str(task.backend),
-        "network_mode": str(task.network_mode),
-        "workspace_path": str(task.workspace_path) if task.workspace_path else None,
-        "recipe_id": str(task.recipe_id) if getattr(task, "recipe_id", None) else None,
-        "execution_profile_id": (
-            str(task.execution_profile_id) if getattr(task, "execution_profile_id", None) else None
-        ),
-        "target_count": len(list(task.target_paths or [])),
+        "backend": task.backend,
+        "network_mode": task.network_mode,
+        "workspace_path": task.workspace_path,
+        "recipe_id": task.recipe_id,
+        "execution_profile_id": task.execution_profile_id,
+        "target_count": len(task.target_paths),
         "changed_file_count": len(_task_changed_files(task)),
         "artifact_count": _task_artifact_count(task),
         "patch_path": _task_patch_path(task),
@@ -591,7 +693,7 @@ def _build_event_payload(
     if summary:
         payload["summary"] = summary
     if task.result_summary:
-        payload["result_summary"] = str(task.result_summary)
+        payload["result_summary"] = task.result_summary
     if error:
         payload["error_summary"] = error
     duration_ms = _task_duration_ms(task)
@@ -607,11 +709,11 @@ def _build_event_payload(
 
 
 async def _persist_runtime_artifacts(
-    task: object,
+    task: _DevTaskRow,
     task_runtime: SandboxTaskRuntime,
     session: AsyncSession,
 ) -> None:
-    artifacts = await task_runtime.collect_artifacts(str(task.id))
+    artifacts = await task_runtime.collect_artifacts(task.id)
     layout = _task_layout_for_task(task)
     preview_artifact = next((item for item in artifacts if item.metadata.get("preview") is True), None)
     if preview_artifact is None:
@@ -624,13 +726,13 @@ async def _persist_runtime_artifacts(
 
     extension_assignments = await list_effective_extension_assignments(
         session,
-        project_id=str(task.project_id),
-        agent_id=str(task.requested_via_agent_id),
+        project_id=task.project_id,
+        agent_id=task.requested_via_agent_id,
     )
     capability_bundle_assignments = await list_effective_capability_bundle_assignments(
         session,
-        project_id=str(task.project_id),
-        agent_id=str(task.requested_via_agent_id),
+        project_id=task.project_id,
+        agent_id=task.requested_via_agent_id,
     )
     lineage = _build_artifact_lineage(
         task,
@@ -652,28 +754,32 @@ async def _persist_runtime_artifacts(
     if summary_artifact is not None:
         task.result_summary = summary_artifact.summary
 
-    task.patch_manifest = {
-        "artifacts": _artifact_payload(artifacts),
-        "patch_path": patch_artifact.path if patch_artifact is not None else None,
-        "changed_files": list(changed_files_artifact.metadata.get("files", []))
+    changed_files = (
+        _task_artifact_files(changed_files_artifact.metadata)
         if changed_files_artifact is not None
-        else [],
-        "artifact_count": len(artifacts),
-        "changed_file_count": len(list(changed_files_artifact.metadata.get("files", [])))
-        if changed_files_artifact is not None
-        else 0,
-    }
+        else []
+    )
+
+    task.patch_manifest = _json_map(
+        {
+            "artifacts": _artifact_payload(artifacts),
+            "patch_path": patch_artifact.path if patch_artifact is not None else None,
+            "changed_files": changed_files,
+            "artifact_count": len(artifacts),
+            "changed_file_count": len(changed_files),
+        }
+    )
 
     if test_summary_artifact is not None:
         task.test_summary = {
             "path": test_summary_artifact.path,
             "summary": test_summary_artifact.summary,
-            "metadata": test_summary_artifact.metadata,
+            "metadata": _json_map(test_summary_artifact.metadata),
         }
 
 
 async def _finalize_runtime_status(
-    task: object,
+    task: _DevTaskRow,
     runtime_status: BackendStatus,
     task_runtime: SandboxTaskRuntime,
     session: AsyncSession,
@@ -691,19 +797,19 @@ async def _finalize_runtime_status(
 
 async def _sync_task_status(
     *,
-    task: object,
+    task: _DevTaskRow,
     project_scope: str,
     session: AsyncSession,
     task_runtime: SandboxTaskRuntime,
 ) -> object | None:
     runtime_status = None
     if task.status in {"queued", "running"}:
-        runtime_status = await task_runtime.poll_task(str(task.id))
+        runtime_status = await task_runtime.poll_task(task.id)
     if runtime_status is not None and runtime_status.state != task.status:
         event_type = await _finalize_runtime_status(task, runtime_status, task_runtime, session)
         latest_event = await create_dev_task_event(
             session,
-            task_id=str(task.id),
+            task_id=task.id,
             project_id=project_scope,
             event_type=event_type,
             payload=_build_event_payload(
@@ -716,7 +822,7 @@ async def _sync_task_status(
         )
         await session.commit()
         return latest_event
-    events = await list_dev_task_events(session, project_id=project_scope, task_id=str(task.id))
+    events = await list_dev_task_events(session, project_id=project_scope, task_id=task.id)
     return events[-1] if events else None
 
 
@@ -744,18 +850,18 @@ def _apply_patch_to_workspace(*, workspace_path: str, patch_path: str) -> None:
     )
 
 
-def _task_layout_for_task(task: object):
-    return DevTaskWorkspaceManager().resolve_task_layout(str(task.id))
+def _task_layout_for_task(task: _DevTaskRow) -> DevTaskWorkspaceLayout:
+    return DevTaskWorkspaceManager().resolve_task_layout(task.id)
 
 
-def _task_workspace_root(task: object) -> str:
-    workspace_path = getattr(task, "workspace_path", None)
+def _task_workspace_root(task: _DevTaskRow) -> str:
+    workspace_path = task.workspace_path
     if not workspace_path:
         raise HTTPException(status_code=409, detail="Dev task workspace is unavailable")
-    return str(workspace_path)
+    return workspace_path
 
 
-def _task_apply_target_workspace(task: object) -> str:
+def _task_apply_target_workspace(task: _DevTaskRow) -> str:
     layout = _task_layout_for_task(task)
     source_workspace_path = DevTaskWorkspaceManager().source_workspace_path_for_layout(layout)
     if source_workspace_path:
@@ -763,14 +869,13 @@ def _task_apply_target_workspace(task: object) -> str:
     return _task_workspace_root(task)
 
 
-def _task_writable_paths(task: object) -> list[str]:
-    target_paths = list(getattr(task, "target_paths", []) or [])
-    if target_paths:
-        return [str(item) for item in target_paths]
+def _task_writable_paths(task: _DevTaskRow) -> list[str]:
+    if task.target_paths:
+        return list(task.target_paths)
     return ["."]
 
 
-def _validate_task_patch_storage(task: object) -> str:
+def _validate_task_patch_storage(task: _DevTaskRow) -> str:
     layout = _task_layout_for_task(task)
     patch_path = _task_patch_path(task)
     if not patch_path:
@@ -824,6 +929,7 @@ async def post_dev_task(
         acceptance_criteria=request.acceptance_criteria,
         workspace_path=request.workspace_path,
     )
+    task = _as_dev_task_row(task)
     task.workspace_path = _default_workspace_repo_path(task.id)
     task.recipe_id = recipe_selection.recipe.recipe_id if recipe_selection is not None else None
     task.execution_profile_id = recipe_selection.execution_profile_id if recipe_selection is not None else None
@@ -845,7 +951,7 @@ async def post_dev_task(
                 backend=request.backend,
                 task_type=request.task_type,
                 network_mode=request.network_mode,
-                workspace_path=str(task.workspace_path),
+                workspace_path=task.workspace_path,
                 recipe_id=task.recipe_id,
                 execution_profile_id=task.execution_profile_id,
                 target_paths=request.target_paths,
@@ -882,7 +988,7 @@ async def post_dev_task(
     else:
         task.status = "queued"
     await session.commit()
-    sandbox_run = await get_sandbox_run(session, task_id=str(task.id))
+    sandbox_run = await get_sandbox_run(session, task_id=task.id)
     return _serialize_task(task, event, runtime=sandbox_run)
 
 
@@ -897,6 +1003,7 @@ async def fetch_dev_task(
     task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
+    task = _as_dev_task_row(task)
 
     latest_event = await _sync_task_status(
         task=task,
@@ -919,6 +1026,7 @@ async def list_dev_task_artifacts(
     task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
+    task = _as_dev_task_row(task)
     await _sync_task_status(
         task=task,
         project_scope=project_scope,
@@ -940,6 +1048,7 @@ async def read_dev_task_artifact(
     task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
+    task = _as_dev_task_row(task)
     if task.status in {"queued", "running"}:
         await _sync_task_status(
             task=task,
@@ -964,7 +1073,7 @@ async def read_dev_task_artifact(
         encoding=encoding,
         content=content,
         size_bytes=artifact.size_bytes,
-        metadata=artifact.metadata,
+        metadata=_json_map(artifact.metadata),
     )
 
 
@@ -980,6 +1089,7 @@ async def list_dev_task_runtime_events(
     task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
+    task = _as_dev_task_row(task)
     await _sync_task_status(
         task=task,
         project_scope=project_scope,
@@ -1003,6 +1113,7 @@ async def read_dev_task_workspace_file(
     task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
+    task = _as_dev_task_row(task)
     try:
         result = _workspace_files.read_file(
             workspace_root=_task_workspace_root(task),
@@ -1027,6 +1138,7 @@ async def list_dev_task_workspace_files(
     task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
+    task = _as_dev_task_row(task)
     try:
         items, truncated = _workspace_files.list_files(
             workspace_root=_task_workspace_root(task),
@@ -1054,6 +1166,7 @@ async def search_dev_task_workspace_files(
     task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
+    task = _as_dev_task_row(task)
     try:
         items, truncated = _workspace_files.search_files(
             workspace_root=_task_workspace_root(task),
@@ -1081,6 +1194,7 @@ async def write_dev_task_workspace_file(
     task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
+    task = _as_dev_task_row(task)
     try:
         result = _workspace_files.write_file(
             workspace_root=_task_workspace_root(task),
@@ -1106,6 +1220,7 @@ async def patch_dev_task_workspace_file(
     task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
+    task = _as_dev_task_row(task)
     try:
         result = _workspace_files.patch_file(
             workspace_root=_task_workspace_root(task),
@@ -1133,6 +1248,7 @@ async def stream_dev_task_runtime_events(
     task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
+    task = _as_dev_task_row(task)
     await _sync_task_status(
         task=task,
         project_scope=project_scope,
@@ -1170,6 +1286,7 @@ async def apply_dev_task_patch(
     task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Dev task not found")
+    task = _as_dev_task_row(task)
     if task.status != "awaiting_approval":
         raise HTTPException(status_code=409, detail="Dev task is not awaiting approval")
 

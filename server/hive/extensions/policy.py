@@ -10,6 +10,7 @@ from hive.extensions.models import (
     ExtensionManifestModel,
     ExtensionRuntime,
     TrustTier,
+    unwrap_extension_manifest,
 )
 from hive.policy import PolicyDecision
 
@@ -20,7 +21,7 @@ def extension_installation_decision(
     source_type: MarketplaceSourceType,
 ) -> PolicyDecision:
     """Return a structured policy decision for installing one extension."""
-    extension = manifest.extension if hasattr(manifest, "extension") else manifest
+    extension = unwrap_extension_manifest(manifest)
 
     unknown_capabilities = [
         capability_id
@@ -67,7 +68,7 @@ def extension_enablement_decision(
     manifest: ExtensionManifest | ExtensionManifestModel,
 ) -> PolicyDecision:
     """Return a structured policy decision for enabling one extension."""
-    extension = manifest.extension if hasattr(manifest, "extension") else manifest
+    extension = unwrap_extension_manifest(manifest)
 
     unknown_capabilities = [
         capability_id
@@ -122,7 +123,7 @@ def extension_assignment_decision(
     assignment_type: str,
 ) -> PolicyDecision:
     """Return a structured policy decision for one extension assignment action."""
-    extension = manifest.extension if hasattr(manifest, "extension") else manifest
+    extension = unwrap_extension_manifest(manifest)
 
     if record.install_state != InstallState.INSTALLED:
         return PolicyDecision.deny(

@@ -79,7 +79,11 @@ class ProviderIdentity(BaseModel):
         inferred_provider = (
             _coerce_optional_str(provider) or _coerce_optional_str(getattr(inbound, "provider", None)) or "feishu"
         )
-        inferred_actor_id = getattr(inbound, "sender_id", None)
+        inferred_actor_id = _coerce_optional_str(getattr(inbound, "sender_id", None)) or _coerce_optional_str(
+            getattr(inbound, "sender_name", None)
+        )
+        if inferred_actor_id is None:
+            raise ValueError("Inbound identity is missing sender_id.")
         inferred_app_id = _coerce_optional_str(provider_app_id) or _coerce_optional_str(
             getattr(inbound, "provider_app_id", None)
         )
@@ -146,15 +150,27 @@ class InboundMessage(BaseModel):
         if not isinstance(raw_payload, dict):
             raw_payload = {}
 
+        conversation_id = _coerce_optional_str(getattr(inbound, "conversation_id", None)) or _coerce_optional_str(
+            getattr(inbound, "chat_id", None)
+        )
+        if conversation_id is None:
+            raise ValueError("Inbound message is missing conversation_id/chat_id.")
+        sender_id = _coerce_optional_str(getattr(inbound, "sender_id", None)) or _coerce_optional_str(
+            getattr(inbound, "sender_name", None)
+        )
+        if sender_id is None:
+            raise ValueError("Inbound message is missing sender_id.")
+        text = _coerce_optional_str(getattr(inbound, "text", None))
+        if text is None:
+            raise ValueError("Inbound message is missing text.")
+
         return cls(
             provider=resolved_provider,
             conversation_kind=conversation_kind,
-            conversation_id=_coerce_optional_str(getattr(inbound, "conversation_id", None))
-            or _coerce_optional_str(getattr(inbound, "chat_id", None)),
+            conversation_id=conversation_id,
             message_id=_coerce_optional_str(getattr(inbound, "message_id", None)),
-            sender_id=_coerce_optional_str(getattr(inbound, "sender_id", None))
-            or _coerce_optional_str(getattr(inbound, "sender_name", None)),
-            text=_coerce_optional_str(getattr(inbound, "text", None)),
+            sender_id=sender_id,
+            text=text,
             provider_app_id=resolved_app_id,
             sender_display_name=_coerce_optional_str(getattr(inbound, "sender_display_name", None))
             or _coerce_optional_str(getattr(inbound, "sender_name", None)),

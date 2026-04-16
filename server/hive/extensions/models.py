@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
+from typing import Any
 
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -65,7 +66,7 @@ class TrustModel(StrEnum):
     SCHEDULE_BOUND = "schedule_bound"
 
 
-def _stable_id_field() -> Field:
+def _stable_id_field() -> Any:
     return Field(
         min_length=3,
         max_length=120,
@@ -212,6 +213,13 @@ class BlueprintManifest(BaseModel):
 
 
 ExtensionManifestModel = PluginManifest | SkillPackManifest | BundleManifest | BlueprintManifest
+
+
+def unwrap_extension_manifest(manifest: ExtensionManifest | ExtensionManifestModel) -> ExtensionManifest:
+    """Return the shared extension envelope regardless of concrete manifest wrapper."""
+    if isinstance(manifest, ExtensionManifest):
+        return manifest
+    return manifest.extension
 
 
 def parse_extension_manifest(payload: Mapping[str, object]) -> ExtensionManifestModel:

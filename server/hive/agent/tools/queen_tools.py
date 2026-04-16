@@ -1,3 +1,4 @@
+# pyright: reportIncompatibleMethodOverride=false
 """Queen tool implementations — platform-level monitoring and remediation.
 
 Queen operates at scope project_id=__platform__ and can observe all projects.

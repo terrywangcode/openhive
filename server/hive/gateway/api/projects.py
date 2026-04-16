@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
@@ -30,6 +31,10 @@ from packages.shared.api_types import (
     CreateScoutRequest,
     EffectiveAgentAISettings,
     FeedbackRecord,
+    FlatMap,
+    FlatMapValue,
+    JsonMap,
+    JsonValue,
     KeeperPairingCodeInfo,
     LocalChatRoomDetail,
     LocalChatRoomSummary,
@@ -41,6 +46,7 @@ from packages.shared.api_types import (
     ProjectAISettingsResponse,
     ProjectDetail,
     ProjectSummary,
+    PromptReviewValue,
     PromptTestRecord,
     ScoutInfo,
     SpanDetail,
@@ -126,6 +132,349 @@ logger = structlog.get_logger("hive.gateway.api.projects")
 router = APIRouter(prefix="/api/projects", tags=["projects"], redirect_slashes=False)
 
 _PROJECT_SKILLS_AUDIT_AGENT_ID = "gateway:project-skills"
+
+type _ChangeRiskLevel = Literal["low", "medium", "high"]
+type _ChangeType = Literal[
+    "config_update", "prompt_update", "skill_update", "skill_install", "forager_deploy", "manual"
+]
+type _ChangeTriggeredBy = Literal["keeper", "pm", "system", "validator"]
+type _ChangeStatus = Literal["pending", "approved", "rejected", "applied", "failed", "suppressed"]
+type _ProjectStatus = Literal["active", "paused", "archived"]
+type _AgentStatusLiteral = Literal["active", "idle", "error", "stopped"]
+type _GroupType = Literal["internal", "client"]
+type _FeedbackSeverity = Literal["low", "medium", "high"]
+type _FeedbackStatus = Literal["pending", "processed", "ignored"]
+type _PromptTestStatus = Literal["pending", "approved", "rejected"]
+type _ConversationSource = Literal["feishu_private", "feishu_group", "web_direct", "web_group"]
+type _KeeperPairingStatus = Literal["active", "used", "expired"]
+type _ToolExecutionContext = Literal["tool", "skill"]
+type _ProjectSkillRiskLevel = Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+
+
+class _ProjectRow(Protocol):
+    id: str
+    name: str
+    status: str
+    pm_user_id: str | None
+    created_at: datetime
+
+
+class _AgentRow(Protocol):
+    id: str
+    project_id: str
+    role: str
+    status: str
+    group_id: str | None
+    config_path: str | None
+    deleted_at: datetime | None
+
+
+class _GroupRow(Protocol):
+    id: str
+    project_id: str
+    chat_id: str
+    channel_id: str | None
+    name: str | None
+    group_type: str
+    im_platform: str | None
+    config_path: str | None
+    created_at: datetime
+    deleted_at: datetime | None
+
+
+class _ProjectChannelRow(Protocol):
+    id: str
+    project_id: str
+    feishu_app_id: str
+    feishu_app_secret_enc: str
+    label: str | None
+    is_keeper: bool
+
+
+class _FeedbackQueueRow(Protocol):
+    id: str
+    project_id: str
+    group_id: str
+    raw_content: str
+    feedback_type: str | None
+    severity: str | None
+    processed: bool
+    created_at: datetime
+    processed_at: datetime | None
+
+
+class _PromptTestRow(Protocol):
+    id: str
+    project_id: str
+    forager_id: str
+    run_at: datetime
+    production_prompt: str | None
+    shadow_prompt: str
+    input_sample: list[object] | None
+    production_output: list[object] | None
+    shadow_output: list[object] | None
+    diff_count: int
+    total_count: int
+    status: str
+    created_at: datetime
+
+
+class _KeeperPairingCodeRow(Protocol):
+    code: str
+    expires_at: datetime
+
+
+class _AgentChangeRow(Protocol):
+    id: str
+    project_id: str | None
+    agent_id: str
+    change_type: str
+    description: str | None
+    triggered_by: str | None
+    status: str | None
+    diff_content: str | None
+    proposal_risk_level: str | None
+    proposal_auto_apply: bool | None
+    proposal_application_safe: bool | None
+    proposal_metadata: Mapping[str, object] | None
+    shadow_test_result: Mapping[str, object] | None
+    created_at: datetime
+
+
+class _ConversationSessionRow(Protocol):
+    id: str
+    project_id: str
+    agent_id: str
+    agent_role: str
+    source: str
+    counterparty_id: str | None
+    counterparty_name: str | None
+    group_id: str | None
+    status: str
+    message_count: int
+    started_at: datetime
+    last_message_at: datetime
+    last_trace_id: str | None
+
+
+class _ConversationMessageRow(Protocol):
+    id: str
+    session_id: str
+    project_id: str
+    agent_id: str
+    trace_id: str | None
+    role: str
+    sender_id: str | None
+    sender_name: str | None
+    content_text: str
+    content_json: Mapping[str, object] | None
+    message_source_id: str | None
+    created_at: datetime
+
+
+class _AgentRunEventRow(Protocol):
+    sequence_no: int
+    category: str
+    event_type: str
+    payload: Mapping[str, object] | None
+    created_at: datetime
+
+
+class _ExecutionSpanRow(Protocol):
+    run_id: str | None
+    span_id: str
+    parent_span_id: str | None
+    operation: str
+    status: str
+    start_time: datetime
+    duration_ms: int
+    attributes: Mapping[str, object] | None
+
+
+class _FeishuTenantAccessResponse(Protocol):
+    def success(self) -> bool: ...
+
+
+class _FeishuTenantAccessTokenApi(Protocol):
+    def internal(self, req: object) -> _FeishuTenantAccessResponse: ...
+
+
+class _FeishuAuthV3(Protocol):
+    tenant_access_token: _FeishuTenantAccessTokenApi
+
+
+class _FeishuAuth(Protocol):
+    v3: _FeishuAuthV3
+
+
+def _as_project_row(row: object) -> _ProjectRow:
+    return cast(_ProjectRow, row)
+
+
+def _as_agent_row(row: object) -> _AgentRow:
+    return cast(_AgentRow, row)
+
+
+def _as_group_row(row: object) -> _GroupRow:
+    return cast(_GroupRow, row)
+
+
+def _as_project_channel_row(row: object) -> _ProjectChannelRow:
+    return cast(_ProjectChannelRow, row)
+
+
+def _as_feedback_row(row: object) -> _FeedbackQueueRow:
+    return cast(_FeedbackQueueRow, row)
+
+
+def _as_prompt_test_row(row: object) -> _PromptTestRow:
+    return cast(_PromptTestRow, row)
+
+
+def _as_keeper_pairing_code_row(row: object) -> _KeeperPairingCodeRow:
+    return cast(_KeeperPairingCodeRow, row)
+
+
+def _as_change_row(row: object) -> _AgentChangeRow:
+    return cast(_AgentChangeRow, row)
+
+
+def _as_conversation_session_row(row: object) -> _ConversationSessionRow:
+    return cast(_ConversationSessionRow, row)
+
+
+def _as_conversation_message_row(row: object) -> _ConversationMessageRow:
+    return cast(_ConversationMessageRow, row)
+
+
+def _as_agent_run_event_row(row: object) -> _AgentRunEventRow:
+    return cast(_AgentRunEventRow, row)
+
+
+def _as_execution_span_row(row: object) -> _ExecutionSpanRow:
+    return cast(_ExecutionSpanRow, row)
+
+
+def _json_value(value: object) -> JsonValue:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, list):
+        return [_json_value(item) for item in value]
+    if isinstance(value, Mapping):
+        return {str(key): _json_value(item) for key, item in value.items()}
+    raise TypeError(f"Unsupported JSON value {value!r}.")
+
+
+def _json_map(value: Mapping[str, object] | None) -> JsonMap:
+    if value is None:
+        return {}
+    return {str(key): _json_value(item) for key, item in value.items()}
+
+
+def _flat_map_value(value: object) -> FlatMapValue:
+    if value is None or isinstance(value, (str, bool)):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value
+    if isinstance(value, list):
+        if not value:
+            return cast(list[str], [])
+        if all(isinstance(item, str) for item in value):
+            return list(value)
+        if all(isinstance(item, bool) for item in value):
+            return list(value)
+        if all(isinstance(item, int) and not isinstance(item, bool) for item in value):
+            return [int(item) for item in value]
+        if all(isinstance(item, float) and not isinstance(item, bool) for item in value):
+            return [float(item) for item in value]
+    raise TypeError(f"Unsupported flat value {value!r}.")
+
+
+def _flat_map(value: Mapping[str, object] | None) -> FlatMap:
+    if value is None:
+        return {}
+    return {str(key): _flat_map_value(item) for key, item in value.items()}
+
+
+def _serialize_project_status(value: object) -> _ProjectStatus:
+    if value in {"active", "paused", "archived"}:
+        return cast(_ProjectStatus, value)
+    raise ValueError(f"Unsupported project status: {value!r}")
+
+
+def _serialize_agent_status(value: object) -> _AgentStatusLiteral:
+    if value in {"active", "idle", "error", "stopped"}:
+        return cast(_AgentStatusLiteral, value)
+    raise ValueError(f"Unsupported agent status: {value!r}")
+
+
+def _serialize_group_type(value: object) -> _GroupType:
+    if value in {"internal", "client"}:
+        return cast(_GroupType, value)
+    raise ValueError(f"Unsupported group type: {value!r}")
+
+
+def _serialize_feedback_severity(value: object) -> _FeedbackSeverity:
+    if value in {"low", "medium", "high"}:
+        return cast(_FeedbackSeverity, value)
+    return "low"
+
+
+def _serialize_feedback_status(value: object) -> _FeedbackStatus:
+    if value in {"pending", "processed", "ignored"}:
+        return cast(_FeedbackStatus, value)
+    raise ValueError(f"Unsupported feedback status: {value!r}")
+
+
+def _serialize_prompt_test_status(value: object) -> _PromptTestStatus:
+    if value in {"pending", "approved", "rejected"}:
+        return cast(_PromptTestStatus, value)
+    raise ValueError(f"Unsupported prompt test status: {value!r}")
+
+
+def _serialize_conversation_source(value: object) -> _ConversationSource:
+    normalized = "web_direct" if value == "web" else value
+    if normalized in {"feishu_private", "feishu_group", "web_direct", "web_group"}:
+        return cast(_ConversationSource, normalized)
+    raise ValueError(f"Unsupported conversation source: {value!r}")
+
+
+def _serialize_keeper_pairing_status(value: object) -> _KeeperPairingStatus:
+    if value in {"active", "used", "expired"}:
+        return cast(_KeeperPairingStatus, value)
+    raise ValueError(f"Unsupported keeper pairing status: {value!r}")
+
+
+def _serialize_tool_execution_context(value: object) -> _ToolExecutionContext:
+    if value in {"tool", "skill"}:
+        return cast(_ToolExecutionContext, value)
+    raise ValueError(f"Unsupported execution context: {value!r}")
+
+
+def _serialize_project_skill_risk_level(value: object) -> _ProjectSkillRiskLevel:
+    if value in {"LOW", "MEDIUM", "HIGH", "CRITICAL"}:
+        return cast(_ProjectSkillRiskLevel, value)
+    raise ValueError(f"Unsupported skill risk level: {value!r}")
+
+
+def _serialize_change_type(value: object) -> _ChangeType:
+    if value in {"config_update", "prompt_update", "skill_update", "skill_install", "forager_deploy", "manual"}:
+        return cast(_ChangeType, value)
+    raise ValueError(f"Unsupported change type: {value!r}")
+
+
+def _serialize_change_triggered_by(value: object) -> _ChangeTriggeredBy:
+    if value in {"keeper", "pm", "system", "validator"}:
+        return cast(_ChangeTriggeredBy, value)
+    raise ValueError(f"Unsupported triggered_by: {value!r}")
+
+
+def _serialize_change_status(value: object) -> _ChangeStatus:
+    if value in {"pending", "approved", "rejected", "applied", "failed", "suppressed"}:
+        return cast(_ChangeStatus, value)
+    raise ValueError(f"Unsupported change status: {value!r}")
 
 
 class ProjectSkillDraftRequest(BaseModel):
@@ -220,9 +569,9 @@ def _extract_change_links(diff_content: str | None) -> tuple[str | None, str | N
     return run_id, trace_id
 
 
-def _serialize_proposal_risk_level(value: object) -> str | None:
+def _serialize_proposal_risk_level(value: object) -> _ChangeRiskLevel | None:
     if value in {"low", "medium", "high"}:
-        return str(value)
+        return cast(_ChangeRiskLevel, value)
     return None
 
 
@@ -230,8 +579,8 @@ def _serialize_optional_bool(value: object) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
-def _serialize_optional_json_map(value: object) -> dict[str, object] | None:
-    return value if isinstance(value, dict) else None
+def _serialize_optional_json_map(value: object) -> JsonMap | None:
+    return _json_map(value) if isinstance(value, Mapping) else None
 
 
 def _serialize_applied_at(value: object) -> datetime | None:
@@ -250,26 +599,46 @@ def _serialize_applied_at(value: object) -> datetime | None:
 
 
 def _serialize_change(change: AgentChange) -> ChangeRecord:
-    related_run_id, related_trace_id = _extract_change_links(change.diff_content)
-    proposal_metadata = _serialize_optional_json_map(getattr(change, "proposal_metadata", None))
+    change_row = _as_change_row(change)
+    related_run_id, related_trace_id = _extract_change_links(change_row.diff_content)
+    proposal_metadata = _serialize_optional_json_map(change_row.proposal_metadata)
     return ChangeRecord(
-        change_id=str(change.id),
-        project_id=change.project_id,
-        agent_id=change.agent_id,
-        change_type=change.change_type,
-        description=change.description or "",
-        triggered_by=change.triggered_by or "system",
-        status=change.status or "applied",
-        diff_content=change.diff_content,
-        proposal_risk_level=_serialize_proposal_risk_level(getattr(change, "proposal_risk_level", None)),
-        proposal_auto_apply=_serialize_optional_bool(getattr(change, "proposal_auto_apply", None)),
-        proposal_application_safe=_serialize_optional_bool(getattr(change, "proposal_application_safe", None)),
+        change_id=change_row.id,
+        project_id=change_row.project_id,
+        agent_id=change_row.agent_id,
+        change_type=_serialize_change_type(change_row.change_type),
+        description=change_row.description or "",
+        triggered_by=_serialize_change_triggered_by(change_row.triggered_by or "system"),
+        status=_serialize_change_status(change_row.status or "applied"),
+        diff_content=change_row.diff_content,
+        proposal_risk_level=_serialize_proposal_risk_level(change_row.proposal_risk_level),
+        proposal_auto_apply=_serialize_optional_bool(change_row.proposal_auto_apply),
+        proposal_application_safe=_serialize_optional_bool(change_row.proposal_application_safe),
         proposal_metadata=proposal_metadata,
-        shadow_test_result=_serialize_optional_json_map(getattr(change, "shadow_test_result", None)),
+        shadow_test_result=_serialize_optional_json_map(change_row.shadow_test_result),
         related_run_id=related_run_id,
         related_trace_id=related_trace_id,
-        created_at=change.created_at,
+        created_at=change_row.created_at,
         applied_at=_serialize_applied_at(proposal_metadata),
+    )
+
+
+def _serialize_prompt_test(row: PromptTestResult) -> PromptTestRecord:
+    test_row = _as_prompt_test_row(row)
+    return PromptTestRecord(
+        test_id=test_row.id,
+        project_id=test_row.project_id,
+        forager_id=test_row.forager_id,
+        run_at=test_row.run_at,
+        production_prompt=test_row.production_prompt,
+        shadow_prompt=test_row.shadow_prompt,
+        input_sample=cast(list[PromptReviewValue], test_row.input_sample or []),
+        production_output=cast(list[PromptReviewValue], test_row.production_output or []),
+        shadow_output=cast(list[PromptReviewValue], test_row.shadow_output or []),
+        diff_count=test_row.diff_count,
+        total_count=test_row.total_count,
+        status=_serialize_prompt_test_status(test_row.status),
+        created_at=test_row.created_at,
     )
 
 
@@ -329,32 +698,36 @@ async def _build_local_chat_room_detail(
     scout_agent_id: str | None = None,
 ) -> LocalChatRoomDetail:
     """Return one Local Chat room with its latest transcript."""
+    room_row = _as_group_row(room)
     if conversation is None:
         conversation = await _get_latest_local_chat_room_session(
             session,
-            project_id=room.project_id,
-            room_id=room.id,
+            project_id=room_row.project_id,
+            room_id=room_row.id,
         )
 
     resolved_agent_id = scout_agent_id
     if resolved_agent_id is None:
         agent_result = await session.execute(
             select(Agent).where(
-                Agent.project_id == room.project_id,
+                Agent.project_id == room_row.project_id,
                 Agent.role == "scout",
-                Agent.group_id == room.chat_id,
+                Agent.group_id == room_row.chat_id,
                 Agent.deleted_at.is_(None),
             )
         )
         agent = agent_result.scalars().first()
-        resolved_agent_id = agent.id if agent is not None else f"scout:{room.project_id}:{room.id}"
+        agent_row = _as_agent_row(agent) if agent is not None else None
+        resolved_agent_id = (
+            agent_row.id if agent_row is not None else f"scout:{room_row.project_id}:{room_row.id}"
+        )
 
-    created_at = room.created_at or _utcnow_naive()
+    created_at = room_row.created_at or _utcnow_naive()
     if conversation is None:
         return LocalChatRoomDetail(
-            room_id=room.id,
-            project_id=room.project_id,
-            room_name=room.name or "Local Chat Room",
+            room_id=room_row.id,
+            project_id=room_row.project_id,
+            room_name=room_row.name or "Local Chat Room",
             scout_agent_id=resolved_agent_id,
             transcript_session_id=None,
             message_count=0,
@@ -366,9 +739,9 @@ async def _build_local_chat_room_detail(
 
     session_detail = await _build_conversation_session_detail(session, conversation)
     return LocalChatRoomDetail(
-        room_id=room.id,
-        project_id=room.project_id,
-        room_name=room.name or "Local Chat Room",
+        room_id=room_row.id,
+        project_id=room_row.project_id,
+        room_name=room_row.name or "Local Chat Room",
         scout_agent_id=resolved_agent_id,
         transcript_session_id=session_detail.session_id,
         message_count=session_detail.message_count,
@@ -464,22 +837,23 @@ async def list_projects(
     projects = result.scalars().all()
 
     summaries = []
-    for proj in projects:
+    for project in (_as_project_row(proj) for proj in projects):
         keeper_stmt = select(Agent).where(
-            Agent.project_id == proj.id,
+            Agent.project_id == project.id,
             Agent.role == "keeper",
         )
         keeper_result = await session.execute(keeper_stmt)
         keeper = keeper_result.scalars().first()
+        keeper_row = _as_agent_row(keeper) if keeper is not None else None
 
-        scout_stmt = select(func.count()).select_from(Group).where(Group.project_id == proj.id)
+        scout_stmt = select(func.count()).select_from(Group).where(Group.project_id == project.id)
         scout_count = await session.scalar(scout_stmt) or 0
 
         feedback_stmt = (
             select(func.count())
             .select_from(FeedbackQueue)
             .where(
-                FeedbackQueue.project_id == proj.id,
+                FeedbackQueue.project_id == project.id,
                 FeedbackQueue.processed == False,  # noqa: E712
             )
         )
@@ -487,16 +861,16 @@ async def list_projects(
 
         summaries.append(
             ProjectSummary(
-                project_id=proj.id,
-                project_name=proj.name,
-                status=proj.status,
-                pm_user_id=proj.pm_user_id or "",
-                keeper_status=keeper.status if keeper else "stopped",
+                project_id=project.id,
+                project_name=project.name,
+                status=_serialize_project_status(project.status),
+                pm_user_id=project.pm_user_id or "",
+                keeper_status=_serialize_agent_status(keeper_row.status) if keeper_row is not None else "stopped",
                 scout_count=scout_count,
                 forager_status=None,
                 today_negative_count=0,
                 pending_feedback_count=pending_feedback,
-                created_at=proj.created_at,
+                created_at=project.created_at,
             )
         )
 
@@ -578,18 +952,21 @@ async def create_project(
 
     result = await session.execute(select(Project).where(Project.id == project_id))
     project = result.scalars().first()
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    project_row = _as_project_row(project)
 
     return ProjectSummary(
-        project_id=project.id,
-        project_name=project.name,
-        status=project.status,
-        pm_user_id=project.pm_user_id or "",
+        project_id=project_row.id,
+        project_name=project_row.name,
+        status=_serialize_project_status(project_row.status),
+        pm_user_id=project_row.pm_user_id or "",
         keeper_status="active",
         scout_count=0,
         forager_status=None,
         today_negative_count=0,
         pending_feedback_count=0,
-        created_at=project.created_at,
+        created_at=project_row.created_at,
     )
 
 
@@ -609,8 +986,9 @@ async def get_project_detail(
 
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    project_row = _as_project_row(project)
 
-    if role != "admin" and project.pm_user_id != user_id:
+    if role != "admin" and project_row.pm_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
     agents_result = await session.execute(select(Agent).where(Agent.project_id == project_id))
@@ -618,13 +996,13 @@ async def get_project_detail(
 
     agent_statuses = [
         AgentStatus(
-            agent_id=agent.id,
-            agent_type=agent.role,
-            status=agent.status,
+            agent_id=agent_row.id,
+            agent_type=cast(Literal["keeper", "scout", "forager"], agent_row.role),
+            status=_serialize_agent_status(agent_row.status),
             last_active=None,
             error_message=None,
         )
-        for agent in agents
+        for agent_row in (_as_agent_row(agent) for agent in agents)
     ]
 
     scouts_result = await session.execute(select(Group).where(Group.project_id == project_id))
@@ -633,7 +1011,7 @@ async def get_project_detail(
     # Defensive: synthesize AgentStatus for any scout whose agents-table record is
     # missing (e.g. partial failure during create_scout).
     existing_agent_ids = {a.agent_id for a in agent_statuses}
-    for scout in scouts:
+    for scout in (_as_group_row(item) for item in scouts):
         # Use group UUID for agent_id (matches build_scout_config with group_uuid)
         synthesized_id = f"scout:{project_id}:{scout.id}"
         if synthesized_id not in existing_agent_ids:
@@ -664,7 +1042,7 @@ async def get_project_detail(
             return {}
 
     scout_infos = []
-    for scout in scouts:
+    for scout in (_as_group_row(item) for item in scouts):
         cfg = _read_group_config(scout.config_path, workspace)
         raw_skills: list = cfg.get("installed_skills", [])
         scout_infos.append(
@@ -672,7 +1050,7 @@ async def get_project_detail(
                 agent_id=f"scout:{project_id}:{scout.id}",
                 group_id=scout.chat_id,
                 group_name=scout.name or scout.chat_id,
-                group_type=scout.group_type,
+                group_type=_serialize_group_type(scout.group_type),
                 status="active",
                 installed_skills=[s["name"] if isinstance(s, dict) else str(s) for s in raw_skills],
                 channel_id=scout.channel_id,
@@ -692,11 +1070,11 @@ async def get_project_detail(
     change_records = [_serialize_change(change) for change in changes]
 
     return ProjectDetail(
-        project_id=project.id,
-        project_name=project.name,
-        status=project.status,
-        pm_user_id=project.pm_user_id or "",
-        created_at=project.created_at,
+        project_id=project_row.id,
+        project_name=project_row.name,
+        status=_serialize_project_status(project_row.status),
+        pm_user_id=project_row.pm_user_id or "",
+        created_at=project_row.created_at,
         agents=agent_statuses,
         scouts=scout_infos,
         recent_changes=change_records,
@@ -720,8 +1098,9 @@ async def get_project_metrics(
 
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    project_row = _as_project_row(project)
 
-    if role != "admin" and project.pm_user_id != user_id:
+    if role != "admin" and project_row.pm_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
     agent_ids_result = await session.execute(select(Agent.id).where(Agent.project_id == project_id))
@@ -780,8 +1159,9 @@ async def get_project_changes(
 
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+    project_row = _as_project_row(project)
 
-    if role != "admin" and project.pm_user_id != user_id:
+    if role != "admin" and project_row.pm_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
     stmt = select(AgentChange).where(AgentChange.project_id == project_id)
@@ -871,17 +1251,17 @@ async def get_project_feedback(
 
     return [
         FeedbackRecord(
-            feedback_id=str(feedback.id),
-            project_id=feedback.project_id,
-            group_id=feedback.group_id,
-            raw_content=feedback.raw_content,
-            feedback_type=feedback.feedback_type or "unknown",
-            severity=feedback.severity or "low",
-            status="processed" if feedback.processed else "pending",
-            created_at=feedback.created_at,
-            processed_at=feedback.processed_at,
+            feedback_id=feedback_row.id,
+            project_id=feedback_row.project_id,
+            group_id=feedback_row.group_id,
+            raw_content=feedback_row.raw_content,
+            feedback_type=feedback_row.feedback_type or "unknown",
+            severity=_serialize_feedback_severity(feedback_row.severity),
+            status=_serialize_feedback_status("processed" if feedback_row.processed else "pending"),
+            created_at=feedback_row.created_at,
+            processed_at=feedback_row.processed_at,
         )
-        for feedback in feedbacks
+        for feedback_row in (_as_feedback_row(feedback) for feedback in feedbacks)
     ]
 
 
@@ -917,24 +1297,7 @@ async def list_prompt_tests(
     result = await session.execute(stmt)
     rows = result.scalars().all()
 
-    return [
-        PromptTestRecord(
-            test_id=row.id,
-            project_id=row.project_id,
-            forager_id=row.forager_id,
-            run_at=row.run_at,
-            production_prompt=row.production_prompt,
-            shadow_prompt=row.shadow_prompt,
-            input_sample=row.input_sample or [],
-            production_output=row.production_output or [],
-            shadow_output=row.shadow_output or [],
-            diff_count=row.diff_count,
-            total_count=row.total_count,
-            status=row.status,
-            created_at=row.created_at,
-        )
-        for row in rows
-    ]
+    return [_serialize_prompt_test(row) for row in rows]
 
 
 @router.post("/{project_id}/prompt-tests/{test_id}/approve", response_model=PromptTestRecord)
@@ -946,18 +1309,22 @@ async def approve_prompt_test(
 ):
     """Approve a shadow prompt test — marks it as approved."""
     project = await session.get(Project, project_id)
-    if not project:
+    if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
-    if current_user.get("role") != "admin" and project.pm_user_id != current_user["user_id"]:
+    project_row = _as_project_row(project)
+    if current_user.get("role") != "admin" and project_row.pm_user_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="Access denied")
 
     row = await session.get(PromptTestResult, test_id)
-    if not row or row.project_id != project_id:
+    if row is None:
         raise HTTPException(status_code=404, detail="Prompt test not found")
-    if row.status != "pending":
+    if _as_prompt_test_row(row).project_id != project_id:
+        raise HTTPException(status_code=404, detail="Prompt test not found")
+    row_data = _as_prompt_test_row(row)
+    if row_data.status != "pending":
         raise HTTPException(status_code=409, detail="Prompt test is not awaiting review")
 
-    row.status = "approved"
+    row_data.status = "approved"
     _write_prompt_test_review_audit_event(
         session=session,
         current_user=current_user,
@@ -968,21 +1335,7 @@ async def approve_prompt_test(
     await session.commit()
     await session.refresh(row)
 
-    return PromptTestRecord(
-        test_id=row.id,
-        project_id=row.project_id,
-        forager_id=row.forager_id,
-        run_at=row.run_at,
-        production_prompt=row.production_prompt,
-        shadow_prompt=row.shadow_prompt,
-        input_sample=row.input_sample or [],
-        production_output=row.production_output or [],
-        shadow_output=row.shadow_output or [],
-        diff_count=row.diff_count,
-        total_count=row.total_count,
-        status=row.status,
-        created_at=row.created_at,
-    )
+    return _serialize_prompt_test(row)
 
 
 @router.post("/{project_id}/prompt-tests/{test_id}/reject", response_model=PromptTestRecord)
@@ -994,18 +1347,22 @@ async def reject_prompt_test(
 ):
     """Reject a shadow prompt test — marks it as rejected."""
     project = await session.get(Project, project_id)
-    if not project:
+    if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
-    if current_user.get("role") != "admin" and project.pm_user_id != current_user["user_id"]:
+    project_row = _as_project_row(project)
+    if current_user.get("role") != "admin" and project_row.pm_user_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="Access denied")
 
     row = await session.get(PromptTestResult, test_id)
-    if not row or row.project_id != project_id:
+    if row is None:
         raise HTTPException(status_code=404, detail="Prompt test not found")
-    if row.status != "pending":
+    if _as_prompt_test_row(row).project_id != project_id:
+        raise HTTPException(status_code=404, detail="Prompt test not found")
+    row_data = _as_prompt_test_row(row)
+    if row_data.status != "pending":
         raise HTTPException(status_code=409, detail="Prompt test is not awaiting review")
 
-    row.status = "rejected"
+    row_data.status = "rejected"
     _write_prompt_test_review_audit_event(
         session=session,
         current_user=current_user,
@@ -1016,21 +1373,7 @@ async def reject_prompt_test(
     await session.commit()
     await session.refresh(row)
 
-    return PromptTestRecord(
-        test_id=row.id,
-        project_id=row.project_id,
-        forager_id=row.forager_id,
-        run_at=row.run_at,
-        production_prompt=row.production_prompt,
-        shadow_prompt=row.shadow_prompt,
-        input_sample=row.input_sample or [],
-        production_output=row.production_output or [],
-        shadow_output=row.shadow_output or [],
-        diff_count=row.diff_count,
-        total_count=row.total_count,
-        status=row.status,
-        created_at=row.created_at,
-    )
+    return _serialize_prompt_test(row)
 
 
 def _write_prompt_test_review_audit_event(
@@ -1043,25 +1386,28 @@ def _write_prompt_test_review_audit_event(
 ) -> None:
     actor_role = current_user.get("role") or ("admin" if current_user.get("is_admin") else "pm")
     actor_user_id = current_user.get("user_id", "")
+    row_data = _as_prompt_test_row(row)
+    project_row = _as_project_row(project)
     session.add(
         AgentChange(
-            project_id=project.id,
+            project_id=project_row.id,
             agent_id="gateway:prompt-tests",
             change_type="prompt_test_review",
             description=(
-                f"{decision.capitalize()} prompt test {row.id!r} for project {project.id!r} after explicit review."
+                f"{decision.capitalize()} prompt test {row_data.id!r} "
+                f"for project {project_row.id!r} after explicit review."
             ),
             diff_content=json.dumps(
                 {
                     "event_type": "prompt_test_review",
-                    "project_id": project.id,
-                    "project_name": project.name,
-                    "test_id": row.id,
-                    "forager_id": row.forager_id,
+                    "project_id": project_row.id,
+                    "project_name": project_row.name,
+                    "test_id": row_data.id,
+                    "forager_id": row_data.forager_id,
                     "decision": decision,
                     "previous_status": "pending",
-                    "diff_count": row.diff_count,
-                    "total_count": row.total_count,
+                    "diff_count": row_data.diff_count,
+                    "total_count": row_data.total_count,
                     "actor_role": actor_role,
                     "actor_user_id": actor_user_id,
                 },
@@ -1088,17 +1434,18 @@ def _write_project_skill_evolution_audit_event(
 ) -> None:
     actor_role = current_user.get("role") or ("admin" if current_user.get("is_admin") else "pm")
     actor_user_id = current_user.get("user_id", "")
+    project_row = _as_project_row(project)
     session.add(
         AgentChange(
-            project_id=project.id,
+            project_id=project_row.id,
             agent_id=_PROJECT_SKILLS_AUDIT_AGENT_ID,
             change_type="skill_update",
             description=description,
             diff_content=json.dumps(
                 {
                     **payload,
-                    "project_id": project.id,
-                    "project_name": project.name,
+                    "project_id": project_row.id,
+                    "project_name": project_row.name,
                     "skill_name": skill_name,
                     "action": action,
                     "actor_role": actor_role,
@@ -1125,7 +1472,8 @@ async def _get_project_for_user(project_id: str, current_user: dict, session: As
     project = result.scalars().first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
-    if current_user["role"] != "admin" and project.pm_user_id != current_user["user_id"]:
+    project_row = _as_project_row(project)
+    if current_user["role"] != "admin" and project_row.pm_user_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="Access denied")
     return project
 
@@ -1176,23 +1524,24 @@ async def _resolve_project_agent_ai_settings(
         project_config,
         platform_settings=platform_settings,
     )
+    agent_row = _as_agent_row(agent)
 
     group_id: str | None = None
     group_profile: str | None = None
-    if agent.role == "scout" and agent.group_id:
-        group_config = load_group_config(project_id, agent.group_id, workspace=workspace)
-        group_id = agent.group_id
+    if agent_row.role == "scout" and agent_row.group_id:
+        group_config = load_group_config(project_id, agent_row.group_id, workspace=workspace)
+        group_id = agent_row.group_id
         group_profile = get_group_scout_profile(
             group_config,
             platform_settings=platform_settings,
             project_settings=project_settings,
         )
 
-    agent_override_profile = await get_agent_ai_override_profile(session, agent.id)
+    agent_override_profile = await get_agent_ai_override_profile(session, agent_row.id)
     return resolve_effective_agent_ai_settings(
         project_id=project_id,
-        agent_id=agent.id,
-        role=agent.role,
+        agent_id=agent_row.id,
+        role=cast(Literal["queen", "keeper", "scout", "worker", "forager"], agent_row.role),
         platform_settings=platform_settings,
         project_settings=project_settings,
         group_id=group_id,
@@ -1321,21 +1670,21 @@ async def list_project_sessions(
     )
     return [
         ConversationSessionListItem(
-            session_id=row.id,
-            project_id=row.project_id,
-            agent_id=row.agent_id,
-            agent_role=row.agent_role,
-            source=_public_conversation_source(row.source),
-            counterparty_id=row.counterparty_id,
-            counterparty_name=row.counterparty_name,
-            group_id=row.group_id,
-            status=row.status,
-            message_count=int(row.message_count),
-            started_at=row.started_at,
-            last_message_at=row.last_message_at,
-            last_trace_id=row.last_trace_id or None,
+            session_id=session_row.id,
+            project_id=session_row.project_id,
+            agent_id=session_row.agent_id,
+            agent_role=session_row.agent_role,
+            source=_serialize_conversation_source(session_row.source),
+            counterparty_id=session_row.counterparty_id,
+            counterparty_name=session_row.counterparty_name,
+            group_id=session_row.group_id,
+            status=session_row.status,
+            message_count=session_row.message_count,
+            started_at=session_row.started_at,
+            last_message_at=session_row.last_message_at,
+            last_trace_id=session_row.last_trace_id or None,
         )
-        for row in rows
+        for session_row in (_as_conversation_session_row(row) for row in rows)
     ]
 
 
@@ -1431,25 +1780,25 @@ async def get_project_run_detail(
         error_message=run.error_message,
         events=[
             AgentRunEventItem(
-                sequence_no=int(event.sequence_no),
-                category=event.category,
-                event_type=event.event_type,
-                payload=event.payload or {},
-                created_at=event.created_at,
+                sequence_no=event_row.sequence_no,
+                category=event_row.category,
+                event_type=event_row.event_type,
+                payload=_json_map(event_row.payload),
+                created_at=event_row.created_at,
             )
-            for event in events
+            for event_row in (_as_agent_run_event_row(event) for event in events)
         ],
         spans=[
             SpanDetail(
-                span_id=str(span.span_id),
-                parent_span_id=str(span.parent_span_id) if span.parent_span_id is not None else None,
-                operation=str(span.operation),
-                status=str(span.status),
-                start_time=span.start_time,
-                duration_ms=span.duration_ms,
-                attributes=dict(span.attributes or {}),
+                span_id=span_row.span_id,
+                parent_span_id=span_row.parent_span_id,
+                operation=span_row.operation,
+                status=span_row.status,
+                start_time=span_row.start_time,
+                duration_ms=span_row.duration_ms,
+                attributes=_flat_map(span_row.attributes),
             )
-            for span in span_rows
+            for span_row in (_as_execution_span_row(span) for span in span_rows)
         ],
     )
 
@@ -1485,13 +1834,13 @@ async def list_project_run_artifacts(
             agent_id=artifact.agent_id,
             tool_use_id=artifact.tool_use_id,
             tool_name=artifact.tool_name,
-            execution_context=artifact.execution_context,
+            execution_context=_serialize_tool_execution_context(artifact.execution_context),
             execution_name=artifact.execution_name,
             artifact_class=artifact.artifact_class,
             summary_text=artifact.summary_text,
             raw_size_chars=artifact.raw_size_chars,
             content_sha256=artifact.content_sha256,
-            metadata=artifact.metadata,
+            metadata=_flat_map(artifact.metadata),
             created_at=artifact.created_at,
         )
         for artifact in artifacts
@@ -1529,13 +1878,13 @@ async def get_project_run_artifact(
         agent_id=artifact.agent_id,
         tool_use_id=artifact.tool_use_id,
         tool_name=artifact.tool_name,
-        execution_context=artifact.execution_context,
+        execution_context=_serialize_tool_execution_context(artifact.execution_context),
         execution_name=artifact.execution_name,
         artifact_class=artifact.artifact_class,
         summary_text=artifact.summary_text,
         raw_size_chars=artifact.raw_size_chars,
         content_sha256=artifact.content_sha256,
-        metadata=artifact.metadata,
+        metadata=_flat_map(artifact.metadata),
         created_at=artifact.created_at,
         full_content=artifact.full_content or "",
     )
@@ -1549,19 +1898,21 @@ async def create_project_keeper_pairing_code(
 ):
     """Create a short-lived pairing code for binding a PM to the project Keeper bot."""
     project = await _get_project_for_user(project_id, current_user, session)
+    project_row = _as_project_row(project)
     expires_at = datetime.now() + timedelta(minutes=10)
     code = await create_keeper_pairing_code(
         session,
         project_id=project_id,
-        username=project.pm_user_id or current_user["user_id"],
+        username=project_row.pm_user_id or current_user["user_id"],
         created_by=current_user["user_id"],
         expires_at=expires_at,
     )
     await session.commit()
+    code_row = _as_keeper_pairing_code_row(code)
     return KeeperPairingCodeInfo(
-        code=code.code,
+        code=code_row.code,
         project_id=project_id,
-        expires_at=code.expires_at,
+        expires_at=code_row.expires_at,
         status="active",
     )
 
@@ -1662,14 +2013,15 @@ async def post_project_session_message(
     conversation = await get_conversation_session(session, project_id=project_id, session_id=session_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail="Session not found")
-    if conversation.agent_role != "keeper":
+    conversation_row = _as_conversation_session_row(conversation)
+    if conversation_row.agent_role != "keeper":
         raise HTTPException(status_code=400, detail="Only keeper sessions can be continued from the dashboard")
-    if conversation.source not in {"web", "web_direct"}:
+    if conversation_row.source not in {"web", "web_direct"}:
         raise HTTPException(
             status_code=400,
             detail="Only web direct sessions can be continued from the dashboard",
         )
-    if conversation.status != "active":
+    if conversation_row.status != "active":
         raise HTTPException(status_code=409, detail="This session is no longer active")
 
     content_text = request.content_text.strip()
@@ -1849,6 +2201,7 @@ async def post_local_chat_room_message(
     room = await _get_local_chat_room(session, project_id=project_id, room_id=room_id)
     if room is None:
         raise HTTPException(status_code=404, detail="Local Chat room not found")
+    room_row = _as_group_row(room)
 
     content_text = request.content_text.strip()
     sender_id = request.sender_id.strip()
@@ -1858,7 +2211,7 @@ async def post_local_chat_room_message(
     if not sender_id or not sender_name:
         raise HTTPException(status_code=400, detail="Local Chat room messages require sender_id and sender_name")
 
-    scout_agent_id = f"scout:{project_id}:{room.id}"
+    scout_agent_id = f"scout:{project_id}:{room_row.id}"
 
     conversation = await choose_conversation_session(
         session,
@@ -1867,8 +2220,8 @@ async def post_local_chat_room_message(
         agent_role="scout",
         source="web_group",
         counterparty_id=None,
-        counterparty_name=room.name,
-        group_id=room.id,
+        counterparty_name=room_row.name,
+        group_id=room_row.id,
         manual_reset=False,
     )
     await append_conversation_message(
@@ -1886,20 +2239,20 @@ async def post_local_chat_room_message(
 
     try:
         project_config = load_project_config(project_id, workspace=workspace)
-        group_config = load_group_config(project_id, room.chat_id, workspace=workspace)
+        group_config = load_group_config(project_id, room_row.chat_id, workspace=workspace)
         scout_ai = await resolve_scout_ai_settings(
             session,
             project_id=project_id,
-            group_id=room.chat_id,
+            group_id=room_row.chat_id,
             group_config=group_config,
-            group_uuid=room.id,
+            group_uuid=room_row.id,
             project_config=project_config,
         )
         config = build_scout_config(
             project_id,
-            room.chat_id,
+            room_row.chat_id,
             group_config,
-            group_uuid=room.id,
+            group_uuid=room_row.id,
             project_config=project_config,
             llm=llm_config_from_effective_settings(scout_ai),
             profile_name=scout_ai.effective_profile,
@@ -1911,7 +2264,7 @@ async def post_local_chat_room_message(
         logger.error(
             "projects.local_chat_room_setup_failed",
             project_id=project_id,
-            room_id=room.id,
+            room_id=room_row.id,
             session_id=conversation.id,
             error=str(exc),
         )
@@ -1958,47 +2311,52 @@ async def _build_conversation_session_detail(
     conversation,
 ) -> ConversationSessionDetail:
     """Return a typed session detail payload for the given conversation row."""
+    conversation_row = _as_conversation_session_row(conversation)
     messages = await list_conversation_messages(
         session,
-        project_id=conversation.project_id,
-        session_id=conversation.id,
+        project_id=conversation_row.project_id,
+        session_id=conversation_row.id,
     )
     trace_to_run_id = await map_run_ids_for_trace_ids(
         session,
-        project_id=conversation.project_id,
-        trace_ids=[msg.trace_id for msg in messages if msg.trace_id],
+        project_id=conversation_row.project_id,
+        trace_ids=[
+            message.trace_id
+            for message in (_as_conversation_message_row(msg) for msg in messages)
+            if message.trace_id
+        ],
     )
     return ConversationSessionDetail(
-        session_id=conversation.id,
-        project_id=conversation.project_id,
-        agent_id=conversation.agent_id,
-        agent_role=conversation.agent_role,
-        source=_public_conversation_source(conversation.source),
-        counterparty_id=conversation.counterparty_id,
-        counterparty_name=conversation.counterparty_name,
-        group_id=conversation.group_id,
-        status=conversation.status,
-        message_count=int(conversation.message_count),
-        started_at=conversation.started_at,
-        last_message_at=conversation.last_message_at,
-        last_trace_id=conversation.last_trace_id or None,
+        session_id=conversation_row.id,
+        project_id=conversation_row.project_id,
+        agent_id=conversation_row.agent_id,
+        agent_role=conversation_row.agent_role,
+        source=_serialize_conversation_source(conversation_row.source),
+        counterparty_id=conversation_row.counterparty_id,
+        counterparty_name=conversation_row.counterparty_name,
+        group_id=conversation_row.group_id,
+        status=conversation_row.status,
+        message_count=conversation_row.message_count,
+        started_at=conversation_row.started_at,
+        last_message_at=conversation_row.last_message_at,
+        last_trace_id=conversation_row.last_trace_id or None,
         messages=[
             ConversationMessageItem(
-                message_id=msg.id,
-                session_id=msg.session_id,
-                project_id=msg.project_id,
-                agent_id=msg.agent_id,
-                run_id=trace_to_run_id.get(msg.trace_id or ""),
-                trace_id=msg.trace_id or None,
-                role=msg.role,
-                sender_id=msg.sender_id,
-                sender_name=msg.sender_name,
-                content_text=msg.content_text,
-                content_json=msg.content_json or {},
-                message_source_id=msg.message_source_id,
-                created_at=msg.created_at,
+                message_id=message.id,
+                session_id=message.session_id,
+                project_id=message.project_id,
+                agent_id=message.agent_id,
+                run_id=trace_to_run_id.get(message.trace_id or ""),
+                trace_id=message.trace_id or None,
+                role=message.role,
+                sender_id=message.sender_id,
+                sender_name=message.sender_name,
+                content_text=message.content_text,
+                content_json=_flat_map(message.content_json),
+                message_source_id=message.message_source_id,
+                created_at=message.created_at,
             )
-            for msg in messages
+            for message in (_as_conversation_message_row(msg) for msg in messages)
         ],
     )
 
@@ -2015,7 +2373,8 @@ async def _run_scout_local_room_turn(
     sender_name: str,
 ) -> None:
     """Execute one Local Chat Scout room turn and persist visible outbound messages."""
-    buffered_messenger = _BufferedLocalChatMessenger(expected_group_id=room.chat_id)
+    room_row = _as_group_row(room)
+    buffered_messenger = _BufferedLocalChatMessenger(expected_group_id=room_row.chat_id)
     send_tool = None
     previous_client = None
     if scout.tools and "send_message" in scout.tools._tools:
@@ -2032,7 +2391,7 @@ async def _run_scout_local_room_turn(
         logger.error(
             "projects.local_chat_room_turn_failed",
             project_id=project_id,
-            room_id=room.id,
+            room_id=room_row.id,
             session_id=conversation.id,
             error=str(exc),
         )
@@ -2177,7 +2536,7 @@ def _feishu_test(app_id: str, app_secret: str) -> bool:
     )
     body = InternalTenantAccessTokenRequestBody.builder().app_id(app_id).app_secret(app_secret).build()
     req = InternalTenantAccessTokenRequest.builder().request_body(body).build()
-    resp = client.auth.v3.tenant_access_token.internal(req)
+    resp = cast(_FeishuAuth, client.auth).v3.tenant_access_token.internal(req)
     return resp.success()
 
 
@@ -2286,8 +2645,13 @@ async def list_channels(
     result = await session.execute(select(ProjectChannel).where(ProjectChannel.project_id == project_id))
     channels = result.scalars().all()
     return [
-        ChannelInfo(channel_id=ch.id, feishu_app_id=ch.feishu_app_id, label=ch.label, is_keeper=ch.is_keeper)
-        for ch in channels
+        ChannelInfo(
+            channel_id=channel_row.id,
+            feishu_app_id=channel_row.feishu_app_id,
+            label=channel_row.label,
+            is_keeper=channel_row.is_keeper,
+        )
+        for channel_row in (_as_project_channel_row(ch) for ch in channels)
     ]
 
 
@@ -2328,20 +2692,21 @@ async def create_channel(
     )
     session.add(channel)
     await session.commit()
+    channel_row = _as_project_channel_row(channel)
 
     ws_manager.start_channel(
         channel_id,
         project_id,
         request.feishu_app_id,
         request.app_secret,
-        is_keeper=channel.is_keeper,
+        is_keeper=channel_row.is_keeper,
     )
     logger.info("channel.created", project_id=project_id, channel_id=channel_id, app_id=request.feishu_app_id)
     return ChannelInfo(
         channel_id=channel_id,
         feishu_app_id=request.feishu_app_id,
         label=request.label,
-        is_keeper=channel.is_keeper,
+        is_keeper=channel_row.is_keeper,
     )
 
 
@@ -2364,8 +2729,10 @@ async def update_channel(
 
     await _get_project_for_user(project_id, current_user, session)
     channel = await _get_channel_for_project(channel_id, project_id, session)
+    channel_row = _as_project_channel_row(channel)
 
-    app_id_changed = request.feishu_app_id and request.feishu_app_id != channel.feishu_app_id
+    new_app_id = request.feishu_app_id
+    app_id_changed = new_app_id is not None and new_app_id != channel_row.feishu_app_id
     if app_id_changed and not request.app_secret:
         raise HTTPException(status_code=422, detail="app_secret is required when changing feishu_app_id")
 
@@ -2374,18 +2741,20 @@ async def update_channel(
         dup = await session.execute(
             select(ProjectChannel).where(
                 ProjectChannel.project_id == project_id,
-                ProjectChannel.feishu_app_id == request.feishu_app_id,
+                ProjectChannel.feishu_app_id == new_app_id,
                 ProjectChannel.id != channel_id,
             )
         )
         if dup.scalars().first():
             raise HTTPException(status_code=409, detail="Channel with this app_id already exists")
-        channel.feishu_app_id = request.feishu_app_id
+        if new_app_id is None:
+            raise HTTPException(status_code=422, detail="feishu_app_id is required when updating the channel app id")
+        channel_row.feishu_app_id = new_app_id
 
     if request.app_secret:
-        channel.feishu_app_secret_enc = encrypt_secret(request.app_secret, encryption_key)
+        channel_row.feishu_app_secret_enc = encrypt_secret(request.app_secret, encryption_key)
     if request.label is not None:
-        channel.label = request.label
+        channel_row.label = request.label
     await session.commit()
 
     # Restart WS if credentials changed (need the plaintext secret)
@@ -2393,16 +2762,16 @@ async def update_channel(
         ws_manager.start_channel(
             channel_id,
             project_id,
-            channel.feishu_app_id,
+            channel_row.feishu_app_id,
             request.app_secret,
-            is_keeper=channel.is_keeper,
+            is_keeper=channel_row.is_keeper,
         )
     logger.info("channel.updated", project_id=project_id, channel_id=channel_id)
     return ChannelInfo(
         channel_id=channel_id,
-        feishu_app_id=channel.feishu_app_id,
-        label=channel.label,
-        is_keeper=channel.is_keeper,
+        feishu_app_id=channel_row.feishu_app_id,
+        label=channel_row.label,
+        is_keeper=channel_row.is_keeper,
     )
 
 
@@ -2443,6 +2812,7 @@ async def set_keeper_channel(
 
     await _get_project_for_user(project_id, current_user, session)
     target = await _get_channel_for_project(channel_id, project_id, session)
+    target_row = _as_project_channel_row(target)
 
     # Unset existing keeper channel(s) for this project
     old_keeper_result = await session.execute(
@@ -2453,28 +2823,34 @@ async def set_keeper_channel(
         )
     )
     old_keepers = old_keeper_result.scalars().all()
-    for old in old_keepers:
-        old.is_keeper = False
+    for old_row in (_as_project_channel_row(old) for old in old_keepers):
+        old_row.is_keeper = False
 
-    target.is_keeper = True
+    target_row.is_keeper = True
     await session.commit()
 
     # Restart WS for changed channels so routing takes effect immediately
     for old in old_keepers:
+        old_row = _as_project_channel_row(old)
         try:
-            secret = decrypt_secret(old.feishu_app_secret_enc, encryption_key)
-            ws_manager.start_channel(old.id, project_id, old.feishu_app_id, secret, is_keeper=False)
+            secret = decrypt_secret(old_row.feishu_app_secret_enc, encryption_key)
+            ws_manager.start_channel(old_row.id, project_id, old_row.feishu_app_id, secret, is_keeper=False)
         except Exception as exc:
-            logger.warning("set_keeper.restart_old_failed", channel_id=old.id, error=str(exc))
+            logger.warning("set_keeper.restart_old_failed", channel_id=old_row.id, error=str(exc))
 
     try:
-        secret = decrypt_secret(target.feishu_app_secret_enc, encryption_key)
-        ws_manager.start_channel(channel_id, project_id, target.feishu_app_id, secret, is_keeper=True)
+        secret = decrypt_secret(target_row.feishu_app_secret_enc, encryption_key)
+        ws_manager.start_channel(channel_id, project_id, target_row.feishu_app_id, secret, is_keeper=True)
     except Exception as exc:
         logger.warning("set_keeper.restart_new_failed", channel_id=channel_id, error=str(exc))
 
     logger.info("channel.set_keeper", project_id=project_id, channel_id=channel_id)
-    return ChannelInfo(channel_id=channel_id, feishu_app_id=target.feishu_app_id, label=target.label, is_keeper=True)
+    return ChannelInfo(
+        channel_id=channel_id,
+        feishu_app_id=target_row.feishu_app_id,
+        label=target_row.label,
+        is_keeper=True,
+    )
 
 
 @router.post("/{project_id}/channels/test", response_model=TestChannelResponse)
@@ -2614,6 +2990,7 @@ async def delete_scout(
     group = group_result.scalars().first()
     if not group:
         raise HTTPException(status_code=404, detail="Scout not found")
+    group_row = _as_group_row(group)
 
     # Look up agent by group_id (chat_id) — works for both old (chat_id-based)
     # and new (group-uuid-based) agent_id formats.
@@ -2631,8 +3008,8 @@ async def delete_scout(
 
     now = datetime.now(UTC)
     if agent:
-        agent.deleted_at = now
-    group.deleted_at = now
+        _as_agent_row(agent).deleted_at = now
+    group_row.deleted_at = now
     await session.commit()
     logger.info("scout.deleted", project_id=project_id, chat_id=chat_id)
 
@@ -2664,6 +3041,7 @@ async def update_scout(
     group = group_result.scalars().first()
     if not group:
         raise HTTPException(status_code=404, detail="Scout not found")
+    group_row = _as_group_row(group)
 
     effective_chat_id = chat_id  # may be updated below
 
@@ -2672,7 +3050,7 @@ async def update_scout(
     # channel and incorrectly conflict when two Scouts share the same chat_id on different bots.
     if request.channel_id:
         await _get_channel_for_project(request.channel_id, project_id, session)
-        group.channel_id = request.channel_id
+        group_row.channel_id = request.channel_id
 
     # Handle chat_id change
     if request.chat_id and request.chat_id != chat_id:
@@ -2685,8 +3063,8 @@ async def update_scout(
             select(Group).where(
                 Group.project_id == project_id,
                 Group.chat_id == new_chat_id,
-                Group.channel_id == group.channel_id,
-                Group.id != group.id,
+                Group.channel_id == group_row.channel_id,
+                Group.id != group_row.id,
             )
         )
         if dup.scalars().first():
@@ -2696,8 +3074,8 @@ async def update_scout(
             )
 
         new_config_path = f"projects/{project_id}/groups/{new_chat_id}/config.yaml"
-        group.chat_id = new_chat_id
-        group.config_path = new_config_path
+        group_row.chat_id = new_chat_id
+        group_row.config_path = new_config_path
 
         # Flush now — both chat_id and channel_id are in their final state so the
         # UNIQUE(chat_id, channel_id) constraint is evaluated correctly.
@@ -2724,9 +3102,9 @@ async def update_scout(
         effective_chat_id = new_chat_id
 
     if request.group_name is not None:
-        group.name = request.group_name
+        group_row.name = request.group_name
     if request.group_type is not None:
-        group.group_type = request.group_type
+        group_row.group_type = request.group_type
 
     await session.commit()
 
@@ -2776,15 +3154,15 @@ async def update_scout(
 
     logger.info("scout.updated", project_id=project_id, chat_id=effective_chat_id)
     return ScoutInfo(
-        agent_id=f"scout:{project_id}:{group.id}",
+        agent_id=f"scout:{project_id}:{group_row.id}",
         group_id=effective_chat_id,
-        group_name=group.name or effective_chat_id,
-        group_type=group.group_type,
+        group_name=group_row.name or effective_chat_id,
+        group_type=_serialize_group_type(group_row.group_type),
         status="active",
         installed_skills=[],
-        channel_id=group.channel_id,
+        channel_id=group_row.channel_id,
         role_description=role_description,
-        created_at=group.created_at,
+        created_at=group_row.created_at,
     )
 
 
@@ -2834,15 +3212,15 @@ async def get_trace_detail(
         project_id=project_id,
         spans=[
             SpanDetail(
-                span_id=s.span_id,
-                parent_span_id=s.parent_span_id,
-                operation=s.operation,
-                status=s.status,
-                start_time=s.start_time,
-                duration_ms=s.duration_ms,
-                attributes=s.attributes or {},
+                span_id=span_row.span_id,
+                parent_span_id=span_row.parent_span_id,
+                operation=span_row.operation,
+                status=span_row.status,
+                start_time=span_row.start_time,
+                duration_ms=span_row.duration_ms,
+                attributes=_flat_map(span_row.attributes),
             )
-            for s in spans
+            for span_row in (_as_execution_span_row(s) for s in spans)
         ],
     )
 
@@ -2932,7 +3310,7 @@ async def evaluate_project_skill_draft(
         draft_path=evaluation.draft_path,
         evaluation_path=evaluation.evaluation_path,
         status="ready" if evaluation.promotion_ready else "blocked",
-        risk_level=evaluation.risk_level,
+        risk_level=_serialize_project_skill_risk_level(evaluation.risk_level),
         promotion_ready=evaluation.promotion_ready,
         evaluated_at=evaluation.evaluated_at,
         version=evaluation.metadata.version,
@@ -2998,7 +3376,7 @@ async def promote_project_skill_draft(
         skill_name=promotion.skill_name,
         promoted_path=promotion.promoted_path,
         status="promoted",
-        risk_level=promotion.risk_level,
+        risk_level=_serialize_project_skill_risk_level(promotion.risk_level),
         promoted_at=promotion.promoted_at,
         evaluated_at=promotion.evaluated_at,
     )
@@ -3027,14 +3405,18 @@ async def scan_skill_security(
     from hive.skills.registry import SkillRegistry
 
     project_root = workspace / project_id
+    promoted_dir = project_root / "skills" / "promoted" / skill_name
     draft_dir = project_root / "skills" / "drafts" / skill_name
-    if draft_dir.exists():
+    if promoted_dir.exists():
+        skill_dir = promoted_dir
+        metadata = SkillRegistry.parse_skill_file(promoted_dir / "SKILL.md")
+    elif draft_dir.exists():
         skill_dir = draft_dir
         metadata = SkillRegistry.parse_skill_file(draft_dir / "SKILL.md")
     else:
         registry = SkillRegistry.for_project(project_root)
         try:
-            metadata = registry.get(skill_name)
+            metadata = registry.get(skill_name, provenance="builtin")
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail=f"Skill '{skill_name}' not found") from exc
         skill_dir = metadata.script_path.parent.parent

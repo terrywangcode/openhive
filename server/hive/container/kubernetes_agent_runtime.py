@@ -145,12 +145,15 @@ class KubernetesResourceApi(Protocol):
 
     async def get_pod(self, *, namespace: str, name: str) -> KubernetesPod | None:
         """Return one Pod or ``None`` when it does not exist."""
+        ...
 
     async def create_pod(self, *, namespace: str, pod: KubernetesPod) -> KubernetesPod:
         """Create one Pod resource."""
+        ...
 
     async def delete_pod(self, *, namespace: str, name: str) -> None:
         """Delete one Pod if it exists."""
+        ...
 
     async def list_pods(
         self,
@@ -159,15 +162,19 @@ class KubernetesResourceApi(Protocol):
         label_selector: str | None = None,
     ) -> list[KubernetesPod]:
         """List Pods in one namespace."""
+        ...
 
     async def get_service(self, *, namespace: str, name: str) -> KubernetesService | None:
         """Return one Service or ``None`` when it does not exist."""
+        ...
 
     async def create_service(self, *, namespace: str, service: KubernetesService) -> KubernetesService:
         """Create one Service resource."""
+        ...
 
     async def delete_service(self, *, namespace: str, name: str) -> None:
         """Delete one Service if it exists."""
+        ...
 
 
 class HttpKubernetesResourceApi:
@@ -418,7 +425,7 @@ class KubernetesAgentRuntime:
         }
         if config.scope.group_id:
             annotations[_GROUP_ID_ANNOTATION] = config.scope.group_id
-        volume_mount = KubernetesVolumeMount(name="workspace", mount_path=self._workspace_path)
+        volume_mount = KubernetesVolumeMount(name="workspace", mountPath=self._workspace_path)
         env_vars = [
             KubernetesEnvVar(name="HIVE_WORKSPACE", value=self._workspace_path),
             KubernetesEnvVar(name="HIVE_GATEWAY_URL", value=self._gateway_url),

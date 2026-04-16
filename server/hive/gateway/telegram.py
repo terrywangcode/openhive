@@ -275,7 +275,7 @@ class TelegramIMAdapter:
             raise ValueError(f"Telegram provider cannot bind provider={binding.provider!r}")
 
     async def reply(self, msg: InboundMessage, text: str) -> None:
-        action_payload = {"reply_to_message_id": msg.message_id} if msg.message_id else {}
+        action_payload: dict[str, object] = {"reply_to_message_id": msg.message_id} if msg.message_id else {}
         await self.send_message(
             OutboundMessage(
                 provider="telegram",

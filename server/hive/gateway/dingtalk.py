@@ -299,8 +299,10 @@ class DingTalkWebhookCache:
         expired = [
             conversation_id
             for conversation_id, entry in self._entries.items()
-            if _normalize_expiry_timestamp(entry.get("expires_at")) is None
-            or _normalize_expiry_timestamp(entry.get("expires_at")) <= now
+            if (
+                (expires_at := _normalize_expiry_timestamp(entry.get("expires_at"))) is None
+                or expires_at <= now
+            )
         ]
         for conversation_id in expired:
             self._entries.pop(conversation_id, None)

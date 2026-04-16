@@ -15,6 +15,8 @@ def _unique_tuple(value: object) -> tuple[str, ...]:
     if isinstance(value, str):
         items = (value,)
     else:
+        if not isinstance(value, Iterable):
+            raise TypeError("Expected an iterable of strings.")
         items = tuple(str(item).strip() for item in value)
 
     filtered = tuple(item for item in items if item)

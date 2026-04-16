@@ -1,12 +1,16 @@
 """DingTalk Stream Mode event dispatcher."""
 
+# pyright: reportMissingImports=false
+
 from __future__ import annotations
 
 import asyncio
 import threading
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Coroutine, Mapping
+from concurrent.futures import Future as ConcurrentFuture
 from dataclasses import dataclass
+from typing import cast
 
 import structlog
 
@@ -26,7 +30,11 @@ _SEEN_LOCK = threading.Lock()
 
 _ACK_OK = 0 if dingtalk_stream is None else dingtalk_stream.AckMessage.STATUS_OK
 _ACK_ERROR = 1 if dingtalk_stream is None else dingtalk_stream.AckMessage.STATUS_SYSTEM_EXCEPTION
-_ChatbotHandlerBase = object if dingtalk_stream is None else dingtalk_stream.ChatbotHandler
+if dingtalk_stream is None:
+    class _ChatbotHandlerBase:
+        pass
+else:
+    _ChatbotHandlerBase = dingtalk_stream.ChatbotHandler
 
 
 def _is_duplicate(message_id: str) -> bool:
@@ -42,9 +50,9 @@ def _is_duplicate(message_id: str) -> bool:
 
 
 def schedule_on_loop(
-    coro: Awaitable[None],
+    coro: Coroutine[object, object, None],
     loop: asyncio.AbstractEventLoop,
-) -> asyncio.Future | None:
+) -> ConcurrentFuture[None] | None:
     """Schedule *coro* on the main loop from the SDK thread."""
     if loop.is_closed():
         close = getattr(coro, "close", None)
@@ -52,10 +60,10 @@ def schedule_on_loop(
             close()
         logger.warning("dingtalk_ws.loop_closed_dropping_event")
         return None
-    return asyncio.run_coroutine_threadsafe(coro, loop)
+    return asyncio.run_coroutine_threadsafe(cast(Coroutine[object, object, None], coro), loop)
 
 
-class DingTalkStreamHandler(_ChatbotHandlerBase):
+class DingTalkStreamHandler(_ChatbotHandlerBase):  # pyright: ignore[reportGeneralTypeIssues]
     """Parse DingTalk callbacks and hand them off to the main asyncio loop."""
 
     def __init__(
@@ -63,7 +71,7 @@ class DingTalkStreamHandler(_ChatbotHandlerBase):
         *,
         adapter: DingTalkIMAdapter,
         loop: asyncio.AbstractEventLoop,
-        on_message: Callable[[InboundMessage], Awaitable[None]],
+        on_message: Callable[[InboundMessage], Coroutine[object, object, None]],
         require_mention: bool = False,
     ) -> None:
         super().__init__()
@@ -111,7 +119,7 @@ class DingTalkStreamHandler(_ChatbotHandlerBase):
         return _ACK_OK, "ok"
 
 
-def _log_future_result(future: asyncio.Future) -> None:
+def _log_future_result(future: ConcurrentFuture[None]) -> None:
     try:
         exc = future.exception()
     except (asyncio.CancelledError, asyncio.InvalidStateError):
@@ -127,7 +135,7 @@ def _log_future_result(future: asyncio.Future) -> None:
 def build_event_handler(
     *,
     adapter: DingTalkIMAdapter,
-    on_message: Callable[[InboundMessage], Awaitable[None]],
+    on_message: Callable[[InboundMessage], Coroutine[object, object, None]],
     loop: asyncio.AbstractEventLoop,
     require_mention: bool = False,
 ) -> DingTalkStreamHandler:
@@ -154,7 +162,10 @@ async def _run_stream_loop(
     if not callable(start):
         raise RuntimeError("DingTalk Stream client does not expose start().")
 
-    main_task = asyncio.create_task(start())
+    start_result = start()
+    if not asyncio.iscoroutine(start_result):
+        raise RuntimeError("DingTalk Stream client start() did not return a coroutine.")
+    main_task = asyncio.create_task(start_result)
 
     async def _watch_for_shutdown() -> None:
         while not stop_event.is_set():

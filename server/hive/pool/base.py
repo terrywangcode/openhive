@@ -17,8 +17,15 @@ from hive.agent.config import AgentConfig
 class ManagedAgent(Protocol):
     """Common runtime surface returned by any AgentPool implementation."""
 
-    config: AgentConfig
-    tools: object | None
+    @property
+    def config(self) -> AgentConfig:
+        """Return the immutable runtime config for this agent."""
+        ...
+
+    @property
+    def tools(self) -> object | None:
+        """Return the tool registry bound to this agent, if any."""
+        ...
 
     async def run(
         self,

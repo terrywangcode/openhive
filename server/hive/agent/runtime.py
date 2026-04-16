@@ -28,6 +28,7 @@ from hive.agent.hooks import (
     CompactionHookPayload,
     HookContext,
     HookManager,
+    HookName,
     PromptHookPayload,
     ResponseHookPayload,
 )
@@ -499,7 +500,7 @@ class HiveAgent:
                     agent_id=self.config.agent_id,
                     turn=turn,
                     result_count=len(tool_results),
-                    results_preview=[r.get("content", "")[:60] for r in tool_results],
+                    results_preview=[str(r.get("content") or "")[:60] for r in tool_results],
                 )
                 messages.extend(tool_results)
                 scratch_updated = await self.memory.refresh_session_scratch(messages)
@@ -530,22 +531,23 @@ class HiveAgent:
                     ),
                 )
                 messages = await self.context_mgr.compact_if_needed(system_prompt, messages, memory_system=self.memory)
-                compaction_metadata = self.context_mgr.last_compaction_metadata.to_payload()
+                compaction = self.context_mgr.last_compaction_metadata
+                compaction_metadata = compaction.to_payload()
                 await self._emit_hook(
                     "after_context_compaction",
                     CompactionHookPayload(
                         context=self._build_hook_context(),
                         before_count=pre_compaction_count,
                         after_count=len(messages),
-                        usage_ratio=float(compaction_metadata["usage_ratio"]),
-                        split_strategy=str(compaction_metadata["split_strategy"]),
-                        chunk_count=int(compaction_metadata["chunk_count"]),
-                        fallback_used=bool(compaction_metadata["fallback_used"]),
-                        fallback_chunk_count=int(compaction_metadata["fallback_chunk_count"]),
-                        old_message_count=int(compaction_metadata["old_message_count"]),
-                        recent_message_count=int(compaction_metadata["recent_message_count"]),
-                        old_dialogue_count=int(compaction_metadata["old_dialogue_count"]),
-                        old_tool_result_count=int(compaction_metadata["old_tool_result_count"]),
+                        usage_ratio=compaction.usage_ratio,
+                        split_strategy=compaction.split_strategy,
+                        chunk_count=compaction.chunk_count,
+                        fallback_used=compaction.fallback_used,
+                        fallback_chunk_count=compaction.fallback_chunk_count,
+                        old_message_count=compaction.old_message_count,
+                        recent_message_count=compaction.recent_message_count,
+                        old_dialogue_count=compaction.old_dialogue_count,
+                        old_tool_result_count=compaction.old_tool_result_count,
                     ),
                 )
                 await self._record_run_event(
@@ -645,7 +647,7 @@ class HiveAgent:
             run_id=get_run_id(),
         )
 
-    async def _emit_hook(self, hook_name: str, payload: object) -> None:
+    async def _emit_hook(self, hook_name: HookName, payload: object) -> None:
         dispatch = await self.hooks.emit(hook_name, payload)
         if dispatch.callback_count == 0 and dispatch.failure_count == 0:
             return

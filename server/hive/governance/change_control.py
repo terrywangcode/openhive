@@ -292,7 +292,7 @@ class ChangeApplicationEngine:
                 raise ChangeApplicationError(f"Skill {skill_name!r} is not installed in group {group_id!r}.")
             current_entry = installed_skills[entry_index]
             if isinstance(current_entry, dict):
-                updated_entry = dict(current_entry)
+                updated_entry: dict[str, Any] = dict(current_entry)
             else:
                 updated_entry = {"name": skill_name}
             if isinstance(version, str) and version:

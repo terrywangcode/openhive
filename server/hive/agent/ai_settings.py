@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from inspect import isawaitable
-from typing import Any
+from typing import Any, Literal, Protocol, cast
 
 from packages.shared.api_types import (
     AIProfileDefinition,
@@ -33,8 +33,36 @@ from hive.errors import ConfigError
 
 PLATFORM_AI_CONFIG_ID = "default"
 _DEFAULT_PROJECT_ALLOWED_PROFILES = ("economy", "balanced", "premium")
+_ROLE_NAMES: tuple[Literal["queen", "keeper", "scout", "worker", "forager"], ...] = (
+    "queen",
+    "keeper",
+    "scout",
+    "worker",
+    "forager",
+)
 _KNOWN_PROVIDER_NAMES = {info.get("provider") for info in MODEL_REGISTRY.values()} | {"openai"}
 _KNOWN_PROVIDER_NAMES.discard(None)
+
+RoleName = Literal["queen", "keeper", "scout", "worker", "forager"]
+
+
+class _PlatformAIConfigRow(Protocol):
+    default_profile: str
+    role_defaults: Mapping[str, Any] | None
+    profiles: Mapping[str, Any]
+    updated_by: str | None
+    updated_at: object
+
+
+class _MutablePlatformAIConfigRow(Protocol):
+    default_profile: str
+    role_defaults: dict[str, Any]
+    profiles: dict[str, dict[str, Any]]
+    updated_by: str | None
+
+
+class _AgentAIOverrideRow(Protocol):
+    profile: str
 
 
 _DEFAULT_PLATFORM_AI_SETTINGS = PlatformAISettings(
@@ -117,7 +145,7 @@ def validate_project_ai_settings(
             + ", ".join(sorted(missing_allowed))
         )
 
-    for role_name in ("queen", "keeper", "scout", "worker", "forager"):
+    for role_name in _ROLE_NAMES:
         ref = settings.role_overrides.get_for_role(role_name)
         if ref is not None and ref.profile not in platform_profile_names:
             raise ConfigError(
@@ -155,7 +183,7 @@ def platform_ai_settings_from_row(
 
 async def get_platform_ai_settings(session: AsyncSession) -> PlatformAISettings:
     """Load the validated platform AI settings, or built-in defaults when absent."""
-    row = await _call_session_get(session, PlatformAIConfig, PLATFORM_AI_CONFIG_ID)
+    row = await _get_platform_ai_config(session, PLATFORM_AI_CONFIG_ID)
     catalog = await get_platform_provider_catalog(session)
     return platform_ai_settings_from_row(row, catalog=catalog)
 
@@ -169,23 +197,24 @@ async def upsert_platform_ai_settings(
     """Create or update the singleton platform AI settings row."""
     catalog = await get_platform_provider_catalog(session)
     validated = validate_platform_ai_settings(settings, catalog=catalog)
-    row = await _call_session_get(session, PlatformAIConfig, PLATFORM_AI_CONFIG_ID)
-    if row is None:
-        row = PlatformAIConfig(
+    row_model = await _get_platform_ai_config(session, PLATFORM_AI_CONFIG_ID)
+    if row_model is None:
+        row_model = PlatformAIConfig(
             id=PLATFORM_AI_CONFIG_ID,
             default_profile=validated.default_profile,
             role_defaults=validated.role_defaults.model_dump(exclude_none=True),
             profiles=_dump_profiles(validated.profiles),
             updated_by=updated_by,
         )
-        session.add(row)
+        session.add(row_model)
     else:
+        row = _as_mutable_platform_ai_row(row_model)
         row.default_profile = validated.default_profile
         row.role_defaults = validated.role_defaults.model_dump(exclude_none=True)
         row.profiles = _dump_profiles(validated.profiles)
         row.updated_by = updated_by
     await session.flush()
-    return row
+    return row_model
 
 
 async def get_agent_ai_override_profile(
@@ -193,10 +222,10 @@ async def get_agent_ai_override_profile(
     agent_id: str,
 ) -> str | None:
     """Return the persisted per-agent profile override when one exists."""
-    row = await _call_session_get(session, AgentAIOverride, agent_id)
-    if isinstance(row, AgentAIOverride):
-        return row.profile
-    profile = getattr(row, "profile", None)
+    row = await _get_agent_ai_override(session, agent_id)
+    if row is None:
+        return None
+    profile = _as_agent_ai_override_row(row).profile
     return profile if isinstance(profile, str) else None
 
 
@@ -287,7 +316,7 @@ def resolve_effective_agent_ai_settings(
     *,
     project_id: str,
     agent_id: str,
-    role: str,
+    role: RoleName,
     platform_settings: PlatformAISettings,
     project_settings: ProjectAISettings | None = None,
     group_id: str | None = None,
@@ -517,28 +546,33 @@ async def _call_session_get(
     session: AsyncSession,
     model: type[PlatformAIConfig] | type[AgentAIOverride],
     primary_key: str,
-) -> object:
+) -> PlatformAIConfig | AgentAIOverride | None:
     result = session.get(model, primary_key)
     if isawaitable(result):
         return await result
     return result
 
 
-def _platform_ai_row_payload(row: object) -> dict[str, Any] | None:
-    if isinstance(row, PlatformAIConfig):
-        return {
-            "default_profile": row.default_profile,
-            "role_defaults": row.role_defaults or {},
-            "profiles": row.profiles or {},
-            "updated_at": row.updated_at,
-            "updated_by": row.updated_by,
-        }
+async def _get_platform_ai_config(session: AsyncSession, primary_key: str) -> PlatformAIConfig | None:
+    row = await _call_session_get(session, PlatformAIConfig, primary_key)
+    return cast(PlatformAIConfig | None, row)
 
-    default_profile = getattr(row, "default_profile", None)
+
+async def _get_agent_ai_override(session: AsyncSession, primary_key: str) -> AgentAIOverride | None:
+    row = await _call_session_get(session, AgentAIOverride, primary_key)
+    return cast(AgentAIOverride | None, row)
+
+
+def _platform_ai_row_payload(row: PlatformAIConfig | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+
+    row_view = _as_platform_ai_row(row)
+    default_profile = row_view.default_profile
     role_defaults = getattr(row, "role_defaults", None)
     profiles = getattr(row, "profiles", None)
-    updated_at = getattr(row, "updated_at", None)
-    updated_by = getattr(row, "updated_by", None)
+    updated_at = row_view.updated_at
+    updated_by = row_view.updated_by
 
     if not isinstance(default_profile, str):
         return None
@@ -556,6 +590,18 @@ def _platform_ai_row_payload(row: object) -> dict[str, Any] | None:
         "updated_at": updated_at,
         "updated_by": updated_by,
     }
+
+
+def _as_platform_ai_row(row: PlatformAIConfig) -> _PlatformAIConfigRow:
+    return cast(_PlatformAIConfigRow, row)
+
+
+def _as_mutable_platform_ai_row(row: PlatformAIConfig) -> _MutablePlatformAIConfigRow:
+    return cast(_MutablePlatformAIConfigRow, row)
+
+
+def _as_agent_ai_override_row(row: AgentAIOverride) -> _AgentAIOverrideRow:
+    return cast(_AgentAIOverrideRow, row)
 
 
 def _provider_id_for_model(model_id: str, explicit_provider: str | None) -> str:

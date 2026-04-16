@@ -122,7 +122,7 @@ def create_app(
             "status": "ok",
             "db": db_status,
             "agents_active": agents_active,
-            "version": settings.app_version if hasattr(settings, "app_version") else "0.1.0",
+            "version": getattr(settings, "app_version", "0.1.0"),
         }
 
     # --- Feishu card callback ---

@@ -7,7 +7,7 @@ import shutil
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from hive.container.dev_task_backends import DevTaskSpec
@@ -122,6 +122,7 @@ class DevTaskWorkspaceManager:
             target_paths: list[str]
             prompt: str
             acceptance_criteria: list[str]
+            source_workspace_path: str | None = None
 
         root = self._tasks_root / task_id
         meta_file = root / "meta.json"
@@ -135,7 +136,9 @@ class DevTaskWorkspaceManager:
             if isinstance(stored_repo_path, str) and stored_repo_path:
                 repo_path = Path(stored_repo_path)
         return self.resolve_layout(
-            _TaskLayoutSpec(
+            cast(
+                "DevTaskSpec",
+                _TaskLayoutSpec(
                 task_id=task_id,
                 project_id="unknown",
                 requested_by="sandbox-runtime",
@@ -149,6 +152,7 @@ class DevTaskWorkspaceManager:
                 target_paths=[],
                 prompt="",
                 acceptance_criteria=[],
+                ),
             )
         )
 

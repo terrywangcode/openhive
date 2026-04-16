@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Protocol, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +30,11 @@ class ProviderRuntimeConfig:
 
     api_key: str | None
     base_url_override: str | None
+
+
+class _ProviderRow(Protocol):
+    base_url_override: str | None
+    api_key_secret_enc: str | None
 
 
 def provider_env_key(provider_id: str) -> str | None:
@@ -125,15 +131,16 @@ async def resolve_provider_runtime_config(
         async with session_factory() as session:
             row = await _get_provider_row(session, provider_id)
             if row is not None:
-                base_url_override = row.base_url_override
-                if row.api_key_secret_enc:
+                provider_row = cast(_ProviderRow, row)
+                base_url_override = provider_row.base_url_override
+                if provider_row.api_key_secret_enc:
                     if not encryption_key:
                         raise CredentialUnavailableError(
                             "Cannot resolve stored provider secret for "
                             f"{provider_id!r}: missing gateway encryption key."
                         )
                     try:
-                        stored_secret = decrypt_secret(row.api_key_secret_enc, encryption_key)
+                        stored_secret = decrypt_secret(provider_row.api_key_secret_enc, encryption_key)
                     except Exception as exc:
                         raise CredentialUnavailableError(
                             f"Cannot resolve stored provider secret for {provider_id!r}."

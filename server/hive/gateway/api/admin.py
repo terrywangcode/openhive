@@ -6,9 +6,10 @@ Platform management endpoints - only accessible to admin users.
 from __future__ import annotations
 
 import secrets
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from math import ceil
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
@@ -26,7 +27,11 @@ from packages.shared.api_types import (
     AuthorizedUser,
     ChangeRecord,
     CreateInviteCodeRequest,
+    FlatMap,
+    FlatMapValue,
     InviteCodeInfo,
+    JsonMap,
+    JsonValue,
     MessageResponse,
     PlatformAISettings,
     QueenMonitorStatus,
@@ -37,7 +42,11 @@ from packages.shared.api_types import (
 )
 from sqlalchemy import select
 
-from hive.agent.ai_settings import get_platform_ai_settings, upsert_platform_ai_settings
+from hive.agent.ai_settings import (
+    get_platform_ai_settings,
+    platform_ai_settings_from_row,
+    upsert_platform_ai_settings,
+)
 from hive.agent.config import QUEEN_AGENT_ID, QUEEN_PROJECT_ID
 from hive.agent.provider_catalog import (
     build_default_provider_catalog,
@@ -69,17 +78,169 @@ logger = structlog.get_logger("hive.gateway.api.admin")
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], redirect_slashes=False)
 
+type _AuthorizedUserRole = Literal["pm", "admin"]
+type _AuthorizedUserStatus = Literal["pending_activation", "active", "disabled"]
+type _QueenStatus = Literal["healthy", "running", "delayed", "failed", "never_run"]
+type _ProposalRiskLevel = Literal["low", "medium", "high"]
+type _InviteCodeStatus = Literal["active", "used", "expired"]
+
+
+class _AuthorizedUserRow(Protocol):
+    username: str
+    name: str | None
+    role: str
+    status: str
+    activation_token: str | None
+    activation_expires_at: datetime | None
+    feishu_user_id: str | None
+    invited_by: str | None
+    created_at: datetime
+    external_identity_provider: str | None
+    external_user_id: str | None
+    password_hash: str
+
+
+class _ProviderCatalogRow(Protocol):
+    api_key_secret_enc: str | None
+    secret_last_rotated_at: datetime | None
+    secret_last_rotated_by: str | None
+    secret_binding_mode: str
+    secret_binding_status: str
+    secret_binding_error: str | None
+    secret_last_checked_at: datetime | None
+    updated_by: str | None
+
+
+class _InviteCodeRow(Protocol):
+    code: str
+    created_by: str
+    used_by: str | None
+    used_at: datetime | None
+    expires_at: datetime
+
+
+class _AgentRunSummaryRow(Protocol):
+    started_at: datetime
+    finished_at: datetime | None
+
+
+class _AgentRunEventRow(Protocol):
+    sequence_no: int
+    category: str
+    event_type: str
+    payload: Mapping[str, object] | None
+    created_at: datetime
+
+
+class _ExecutionSpanRow(Protocol):
+    run_id: str | None
+    span_id: str
+    parent_span_id: str | None
+    operation: str
+    status: str
+    start_time: datetime
+    duration_ms: int
+    attributes: Mapping[str, object] | None
+
+
+def _as_authorized_user_row(row: PlatformAuthorizedUser) -> _AuthorizedUserRow:
+    return cast(_AuthorizedUserRow, row)
+
+
+def _as_provider_catalog_row(row: LLMProviderCatalog) -> _ProviderCatalogRow:
+    return cast(_ProviderCatalogRow, row)
+
+
+def _as_invite_code_row(row: InviteCode) -> _InviteCodeRow:
+    return cast(_InviteCodeRow, row)
+
+
+def _as_agent_run_summary_row(row: AgentRun) -> _AgentRunSummaryRow:
+    return cast(_AgentRunSummaryRow, row)
+
+
+def _as_agent_run_event_row(row: object) -> _AgentRunEventRow:
+    return cast(_AgentRunEventRow, row)
+
+
+def _as_execution_span_row(row: object) -> _ExecutionSpanRow:
+    return cast(_ExecutionSpanRow, row)
+
+
+def _json_value(value: object) -> JsonValue:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, list):
+        return [_json_value(item) for item in value]
+    if isinstance(value, Mapping):
+        return {str(key): _json_value(item) for key, item in value.items()}
+    raise TypeError(f"Unsupported JSON value {value!r}.")
+
+
+def _json_map(value: Mapping[str, object] | None) -> JsonMap:
+    if value is None:
+        return {}
+    return {str(key): _json_value(item) for key, item in value.items()}
+
+
+def _flat_map_value(value: object) -> FlatMapValue:
+    if value is None or isinstance(value, (str, bool)):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value
+    if isinstance(value, list):
+        if not value:
+            return cast(list[str], [])
+        if all(isinstance(item, str) for item in value):
+            return list(value)
+        if all(isinstance(item, bool) for item in value):
+            return list(value)
+        if all(isinstance(item, int) and not isinstance(item, bool) for item in value):
+            return [int(item) for item in value]
+        if all(isinstance(item, float) and not isinstance(item, bool) for item in value):
+            return [float(item) for item in value]
+    raise TypeError(f"Unsupported flat value {value!r}.")
+
+
+def _flat_map(value: Mapping[str, object] | None) -> FlatMap:
+    if value is None:
+        return {}
+    return {str(key): _flat_map_value(item) for key, item in value.items()}
+
+
+def _serialize_user_role(value: object) -> _AuthorizedUserRole:
+    if value in {"pm", "admin"}:
+        return cast(_AuthorizedUserRole, value)
+    raise ValueError(f"Unsupported user role: {value!r}")
+
+
+def _serialize_user_status(value: object) -> _AuthorizedUserStatus:
+    if value in {"pending_activation", "active", "disabled"}:
+        return cast(_AuthorizedUserStatus, value)
+    raise ValueError(f"Unsupported user status: {value!r}")
+
+
+def _serialize_invite_status(*, used_by: str | None, expires_at: datetime, now: datetime) -> _InviteCodeStatus:
+    if used_by:
+        return "used"
+    if expires_at < now:
+        return "expired"
+    return "active"
+
 
 def _serialize_authorized_user(user: PlatformAuthorizedUser) -> AuthorizedUser:
+    user_row = _as_authorized_user_row(user)
     return AuthorizedUser(
-        username=user.username,
-        name=user.name,
-        role=user.role,
-        status=user.status,
-        activation_expires_at=user.activation_expires_at,
-        feishu_user_id=user.feishu_user_id,
-        invited_by=user.invited_by,
-        created_at=user.created_at,
+        username=user_row.username,
+        name=user_row.name,
+        role=_serialize_user_role(user_row.role),
+        status=_serialize_user_status(user_row.status),
+        activation_expires_at=user_row.activation_expires_at,
+        feishu_user_id=user_row.feishu_user_id,
+        invited_by=user_row.invited_by,
+        created_at=user_row.created_at,
     )
 
 
@@ -200,7 +361,7 @@ async def set_ai_provider_secret(
     encryption_key: str = Depends(get_encryption_key),
 ):
     """Encrypt and store one gateway-managed provider secret without echoing it back."""
-    provider_row = await _get_or_create_provider_row(session, provider_id)
+    provider_row = _as_provider_catalog_row(await _get_or_create_provider_row(session, provider_id))
     provider_row.api_key_secret_enc = encrypt_secret(request.secret, encryption_key)
     provider_row.secret_last_rotated_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
     provider_row.secret_last_rotated_by = admin["user_id"]
@@ -251,7 +412,7 @@ async def clear_ai_provider_secret(
     encryption_key: str = Depends(get_encryption_key),
 ):
     """Delete the stored provider secret and fall back to env/runtime status."""
-    provider_row = await _get_or_create_provider_row(session, provider_id)
+    provider_row = _as_provider_catalog_row(await _get_or_create_provider_row(session, provider_id))
     provider_row.api_key_secret_enc = None
     provider_row.secret_last_rotated_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
     provider_row.secret_last_rotated_by = admin["user_id"]
@@ -338,7 +499,8 @@ async def update_ai_settings(
     )
     await session.commit()
     await session.refresh(row)
-    return await get_platform_ai_settings(session)
+    catalog = await get_platform_provider_catalog(session)
+    return platform_ai_settings_from_row(row, catalog=catalog)
 
 
 def _serialize_change(change) -> ChangeRecord:
@@ -365,9 +527,9 @@ def _serialize_change(change) -> ChangeRecord:
     )
 
 
-def _serialize_proposal_risk_level(value: object) -> str | None:
+def _serialize_proposal_risk_level(value: object) -> _ProposalRiskLevel | None:
     if value in {"low", "medium", "high"}:
-        return str(value)
+        return cast(_ProposalRiskLevel, value)
     return None
 
 
@@ -375,8 +537,8 @@ def _serialize_optional_bool(value: object) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
-def _serialize_optional_json_map(value: object) -> dict[str, object] | None:
-    return value if isinstance(value, dict) else None
+def _serialize_optional_json_map(value: object) -> JsonMap | None:
+    return _json_map(value) if isinstance(value, Mapping) else None
 
 
 def _serialize_applied_at(value: object) -> datetime | None:
@@ -407,7 +569,7 @@ def _derive_queen_status(
     latest_started_at: datetime | None,
     latest_finished_at: datetime | None,
     now: datetime,
-) -> str:
+) -> _QueenStatus:
     if latest_started_at is None:
         return "never_run"
     if latest_run_status == "running":
@@ -617,23 +779,24 @@ async def reissue_user_activation(
     db_user = result.scalars().first()
     if db_user is None:
         raise HTTPException(status_code=404, detail="User not found")
-    if db_user.status != "pending_activation":
+    user_row = _as_authorized_user_row(db_user)
+    if user_row.status != "pending_activation":
         raise HTTPException(
             status_code=409,
             detail="Only pending-activation users can receive a new activation link",
         )
 
-    db_user.activation_token = secrets.token_urlsafe(24)
-    db_user.activation_expires_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0) + timedelta(hours=24)
+    user_row.activation_token = secrets.token_urlsafe(24)
+    user_row.activation_expires_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0) + timedelta(hours=24)
     await session.commit()
     await session.refresh(db_user)
 
-    activation_url = f"{dashboard_base_url.rstrip('/')}/activate?token={db_user.activation_token}"
+    activation_url = f"{dashboard_base_url.rstrip('/')}/activate?token={user_row.activation_token}"
     logger.info(
         "admin.user_activation_reissued",
         username=username,
         by=admin["user_id"],
-        expires_at=db_user.activation_expires_at,
+        expires_at=user_row.activation_expires_at,
     )
 
     return ReissueActivationResponse(
@@ -654,6 +817,7 @@ async def update_user_feishu_binding(
     db_user = result.scalars().first()
     if db_user is None:
         raise HTTPException(status_code=404, detail="User not found")
+    user_row = _as_authorized_user_row(db_user)
 
     normalized_feishu_user_id = request.feishu_user_id.strip() if request.feishu_user_id else None
     if normalized_feishu_user_id:
@@ -666,11 +830,11 @@ async def update_user_feishu_binding(
             )
         except ExternalIdentityConflictError:
             raise HTTPException(status_code=409, detail="Feishu user ID is already bound to another account")
-        db_user.feishu_user_id = normalized_feishu_user_id
+        user_row.feishu_user_id = normalized_feishu_user_id
     else:
-        db_user.feishu_user_id = None
-        db_user.external_identity_provider = None
-        db_user.external_user_id = None
+        user_row.feishu_user_id = None
+        user_row.external_identity_provider = None
+        user_row.external_user_id = None
     await session.commit()
     await session.refresh(db_user)
 
@@ -681,16 +845,7 @@ async def update_user_feishu_binding(
         by=admin["user_id"],
     )
 
-    return AuthorizedUser(
-        username=db_user.username,
-        name=db_user.name,
-        role=db_user.role,
-        status=db_user.status,
-        activation_expires_at=db_user.activation_expires_at,
-        feishu_user_id=db_user.feishu_user_id,
-        invited_by=db_user.invited_by,
-        created_at=db_user.created_at,
-    )
+    return _serialize_authorized_user(db_user)
 
 
 @router.post("/users/{username}/reset-password", response_model=MessageResponse)
@@ -705,8 +860,9 @@ async def reset_user_password(
     db_user = result.scalars().first()
     if db_user is None:
         raise HTTPException(status_code=404, detail="User not found")
+    user_row = _as_authorized_user_row(db_user)
 
-    db_user.password_hash = hash_password(request.new_password)
+    user_row.password_hash = hash_password(request.new_password)
     await session.commit()
 
     logger.info(
@@ -731,14 +887,18 @@ async def list_invite_codes(
 
     return [
         InviteCodeInfo(
-            code=code.code,
-            created_by=code.created_by,
-            used_by=code.used_by,
-            used_at=code.used_at,
-            expires_at=code.expires_at,
-            status="used" if code.used_by else ("expired" if code.expires_at < now else "active"),
+            code=invite_row.code,
+            created_by=invite_row.created_by,
+            used_by=invite_row.used_by,
+            used_at=invite_row.used_at,
+            expires_at=invite_row.expires_at,
+            status=_serialize_invite_status(
+                used_by=invite_row.used_by,
+                expires_at=invite_row.expires_at,
+                now=now,
+            ),
         )
-        for code in codes
+        for invite_row in (_as_invite_code_row(code) for code in codes)
     ]
 
 
@@ -763,12 +923,13 @@ async def create_invite_code(
 
     logger.info("admin.invite_code_created", code=code, expires_at=expires_at)
 
+    invite_row = _as_invite_code_row(invite)
     return InviteCodeInfo(
-        code=invite.code,
-        created_by=invite.created_by,
+        code=invite_row.code,
+        created_by=invite_row.created_by,
         used_by=None,
         used_at=None,
-        expires_at=invite.expires_at,
+        expires_at=invite_row.expires_at,
         status="active",
     )
 
@@ -799,6 +960,7 @@ async def get_queen_monitor_status(
         .limit(1)
     )
     last_success = success_result.scalars().first()
+    last_success_row = _as_agent_run_summary_row(last_success) if last_success is not None else None
 
     active_agents = await pool.list_agents() if pool is not None else []
     silent_agents = [agent for agent in active_agents if int(agent.get("idle_seconds", 0)) > 30 * 60]
@@ -844,7 +1006,7 @@ async def get_queen_monitor_status(
         restart_actions_in_latest_window=len(restart_actions),
         last_heartbeat_at=latest_run.started_at if latest_run is not None else None,
         last_finished_at=latest_run.finished_at if latest_run is not None else None,
-        last_success_at=last_success.started_at if last_success is not None else None,
+        last_success_at=last_success_row.started_at if last_success_row is not None else None,
         next_scheduled_run_at=_next_queen_run(now),
         last_duration_ms=latest_run.duration_ms if latest_run is not None else None,
         latest_trace_id=latest_run.trace_id if latest_run is not None else None,
@@ -928,25 +1090,25 @@ async def get_queen_run_detail(
         error_message=run.error_message,
         events=[
             AgentRunEventItem(
-                sequence_no=int(event.sequence_no),
-                category=event.category,
-                event_type=event.event_type,
-                payload=event.payload or {},
-                created_at=event.created_at,
+                sequence_no=event_row.sequence_no,
+                category=event_row.category,
+                event_type=event_row.event_type,
+                payload=_json_map(event_row.payload),
+                created_at=event_row.created_at,
             )
-            for event in events
+            for event_row in (_as_agent_run_event_row(event) for event in events)
         ],
         spans=[
             SpanDetail(
-                span_id=str(span.span_id),
-                parent_span_id=str(span.parent_span_id) if span.parent_span_id is not None else None,
-                operation=str(span.operation),
-                status=str(span.status),
-                start_time=span.start_time,
-                duration_ms=span.duration_ms,
-                attributes=dict(span.attributes or {}),
+                span_id=span_row.span_id,
+                parent_span_id=span_row.parent_span_id,
+                operation=span_row.operation,
+                status=span_row.status,
+                start_time=span_row.start_time,
+                duration_ms=span_row.duration_ms,
+                attributes=_flat_map(span_row.attributes),
             )
-            for span in span_rows
+            for span_row in (_as_execution_span_row(span) for span in span_rows)
         ],
     )
 

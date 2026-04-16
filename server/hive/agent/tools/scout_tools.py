@@ -1,3 +1,4 @@
+# pyright: reportIncompatibleMethodOverride=false
 """Scout tool implementations — run_skill, send_message, write_feedback.
 
 Scout tools are a restricted set: Scouts cannot create agents, modify config,

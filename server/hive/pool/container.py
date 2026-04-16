@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import httpx
@@ -226,7 +227,7 @@ class ContainerAgentPool(AgentPool):
         self,
         *,
         runtime: AgentContainerRuntime,
-        client_factory: callable | None = None,
+        client_factory: Callable[[str], AgentRuntimeClient] | None = None,
         controller_id: str = "gateway",
     ) -> None:
         self._runtime = runtime
@@ -302,7 +303,9 @@ class ContainerAgentPool(AgentPool):
 
         runtime_close = getattr(self._runtime, "close", None)
         if callable(runtime_close):
-            await runtime_close()
+            close_result = runtime_close()
+            if isinstance(close_result, Awaitable):
+                await close_result
 
     async def list_agents(self) -> list[dict]:
         runtime_rows = await self._runtime.list_agents()

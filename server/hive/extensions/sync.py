@@ -15,7 +15,7 @@ from hive.extensions.catalog import (
     MarketplaceSourceType,
 )
 from hive.extensions.loader import ManifestFilename
-from hive.extensions.models import ExtensionManifestModel
+from hive.extensions.models import ExtensionManifestModel, unwrap_extension_manifest
 
 _SNAPSHOT_PATH = "/catalog.manifests.json"
 _COMMUNITY_CATALOG_LIST_PATH = "/api/catalog/extensions"
@@ -54,13 +54,11 @@ class SyncedCatalogEntry(BaseModel):
 
     @property
     def extension_id(self) -> str:
-        extension = self.manifest.extension if hasattr(self.manifest, "extension") else self.manifest
-        return extension.extension_id
+        return unwrap_extension_manifest(self.manifest).extension_id
 
     @property
     def version(self) -> str:
-        extension = self.manifest.extension if hasattr(self.manifest, "extension") else self.manifest
-        return extension.version
+        return unwrap_extension_manifest(self.manifest).version
 
 
 class MarketplaceSourceImportPayload(BaseModel):
@@ -89,6 +87,7 @@ class MarketplaceSourceSyncClient(Protocol):
 
     def fetch_catalog(self, source: MarketplaceSourceRecord) -> MarketplaceSourceImportPayload:
         """Fetch and validate a source payload ready to import locally."""
+        ...
 
 
 class CommunityCatalogExtensionRecord(BaseModel):
@@ -321,7 +320,7 @@ def _apply_catalog_record_to_manifest(
     manifest: ExtensionManifestModel,
     record: CommunityCatalogExtensionRecord,
 ) -> ExtensionManifestModel:
-    extension = manifest.extension if hasattr(manifest, "extension") else manifest
+    extension = unwrap_extension_manifest(manifest)
     if extension.extension_id != record.extension_id:
         raise ValueError(
             f"Manifest extension_id {extension.extension_id!r} does not match catalog record {record.extension_id!r}."
@@ -347,9 +346,7 @@ def _apply_catalog_record_to_manifest(
             "capabilities_required": list(record.capabilities_required),
         }
     )
-    if hasattr(manifest, "extension"):
-        return manifest.model_copy(update={"extension": updated_extension})
-    return updated_extension
+    return manifest.model_copy(update={"extension": updated_extension})
 
 
 def _parse_manifest_payload(

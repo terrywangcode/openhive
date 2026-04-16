@@ -14,6 +14,10 @@ class Tool(ABC):
     name: str
     description: str
 
+    def __init__(self, **kwargs: object) -> None:
+        """Allow ToolRegistry to pass shared dependencies through dynamic kwargs."""
+        del kwargs
+
     @classmethod
     def is_concurrency_safe(cls, arguments: dict) -> bool:
         """Return True only for explicitly audited read-only executions."""

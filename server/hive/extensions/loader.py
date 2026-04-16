@@ -15,6 +15,7 @@ from hive.extensions.models import (
     ExtensionManifestModel,
     ExtensionType,
     parse_extension_manifest,
+    unwrap_extension_manifest,
 )
 
 ManifestFilename = Literal[
@@ -59,13 +60,11 @@ class LoadedExtension(BaseModel):
 
     @property
     def extension_id(self) -> str:
-        extension = self.manifest.extension if hasattr(self.manifest, "extension") else self.manifest
-        return extension.extension_id
+        return unwrap_extension_manifest(self.manifest).extension_id
 
     @property
     def extension_type(self) -> ExtensionType:
-        extension = self.manifest.extension if hasattr(self.manifest, "extension") else self.manifest
-        return extension.extension_type
+        return unwrap_extension_manifest(self.manifest).extension_type
 
 
 class ExtensionLoadFailure(BaseModel):
@@ -197,7 +196,7 @@ class ExtensionLoader:
         loaded_by_id = {item.extension_id: item for item in loaded}
 
         for item in loaded:
-            extension = item.manifest.extension if hasattr(item.manifest, "extension") else item.manifest
+            extension = unwrap_extension_manifest(item.manifest)
             for dependency_id in extension.dependencies:
                 if dependency_id not in loaded_by_id:
                     failures.append(

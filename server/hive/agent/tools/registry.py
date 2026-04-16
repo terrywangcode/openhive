@@ -12,9 +12,9 @@ import inspect
 import json
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import Awaitable, Iterable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, cast
 
 import structlog
 
@@ -71,6 +71,16 @@ _TOOL_TO_CHANGE_TYPE: dict[str, str] = {
 _NOTIFY_PM_TOOL = "notify_pm"
 _NOTIFY_PM_AUDIT_TAG = "notify_pm"
 _NOTIFY_PM_DUPLICATE_TEXT = "PM notification already sent for this issue. Duplicate alert suppressed."
+
+
+class _AfterToolCallWithDuration(Protocol):
+    def __call__(
+        self,
+        call: ToolCall,
+        result_message: dict[str, object],
+        *,
+        tool_duration_ms: int,
+    ) -> Awaitable[None]: ...
 
 
 class ToolRegistry:
@@ -314,7 +324,7 @@ class ToolRegistry:
             )
             after_with_duration = getattr(self, "_after_tool_call_with_duration", None)
             if callable(after_with_duration):
-                await after_with_duration(
+                await cast(_AfterToolCallWithDuration, after_with_duration)(
                     prepared.call,
                     envelope.to_message(),
                     tool_duration_ms=duration_ms,

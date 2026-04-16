@@ -13,8 +13,10 @@ import asyncio
 import logging
 import os
 import sys
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
+from typing import Protocol, cast
 
 # Add repo root to sys.path so packages.shared is importable.
 # main.py lives at server/hive/main.py → repo root is three levels up.
@@ -32,10 +34,10 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from packages.shared.api_types import PlatformHealth
+from packages.shared.api_types import AgentPoolHealth, PlatformHealth
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from hive.agent.ai_settings import (
     llm_config_from_effective_settings,
@@ -60,6 +62,7 @@ from hive.gateway.dingtalk import DingTalkIMAdapter
 from hive.gateway.dingtalk_ws import stop_ws_client as stop_dingtalk_ws_client
 from hive.gateway.feishu import FeishuIMAdapter
 from hive.gateway.feishu_ws import stop_ws_client
+from hive.gateway.im_adapter import IMAdapter
 from hive.gateway.project_ws import ProjectWSManager
 from hive.gateway.rate_limiter import (
     ApiRateLimitMiddleware,
@@ -81,6 +84,44 @@ _FULL_RUNTIME_DEFAULT_SECRETS = {
     "DASHBOARD_SESSION_SECRET": "change-me-in-production",
     "HIVE_INTERNAL_SECRET": "dev-task-internal-secret",
 }
+
+
+class _SessionFactory(Protocol):
+    def __call__(self) -> AbstractAsyncContextManager[AsyncSession]: ...
+
+
+class _PendingInboxRow(Protocol):
+    id: int
+    provider: str | None
+    source: str | None
+    role: str
+    project_id: str
+    chat_id: str
+    text: str
+    sender_name: str | None
+    group_id: str | None
+
+
+def _as_pending_inbox_row(row: object) -> _PendingInboxRow:
+    return cast(_PendingInboxRow, row)
+
+
+def _wrap_sessionmaker(maker: async_sessionmaker[AsyncSession]) -> _SessionFactory:
+    @asynccontextmanager
+    async def _session_factory() -> AsyncIterator[AsyncSession]:
+        async with maker() as session:
+            yield session
+
+    return _session_factory
+
+
+def _make_unavailable_session_factory(message: str) -> _SessionFactory:
+    @asynccontextmanager
+    async def _session_factory() -> AsyncIterator[AsyncSession]:
+        raise RuntimeError(message)
+        yield
+
+    return _session_factory
 
 
 class TraceMiddleware:
@@ -107,7 +148,7 @@ class TraceMiddleware:
 
         trace_header = trace_id.encode()
 
-        async def _send_with_trace(message: dict) -> None:
+        async def _send_with_trace(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
                 headers.append((b"x-trace-id", trace_header))
@@ -332,10 +373,10 @@ async def _bootstrap_admin(
 
 
 async def _recover_pending_messages(
-    session_factory,
+    session_factory: _SessionFactory,
     pool,
     workspace,
-    im_adapters,
+    im_adapters: dict[str, IMAdapter],
 ) -> None:
     """Re-dispatch any inbox rows that were still pending at last shutdown.
 
@@ -352,11 +393,12 @@ async def _recover_pending_messages(
     logger.info("main.recovery_start", pending_count=len(rows))
 
     for row in rows:
+        inbox_row = _as_pending_inbox_row(row)
 
-        async def _replay(r=row) -> None:
+        async def _replay(r: _PendingInboxRow = inbox_row) -> None:
             try:
-                provider = getattr(r, "provider", None) or ""
-                if not provider and getattr(r, "source", None):
+                provider = r.provider or ""
+                if not provider and r.source:
                     provider = str(r.source).split("_", 1)[0]
                 normalized_provider = provider or "feishu"
                 adapter = im_adapters.get(normalized_provider)
@@ -394,14 +436,14 @@ async def _recover_pending_messages(
                             project_id=r.project_id,
                             group_id=r.chat_id,
                             group_config=group_config,
-                            group_uuid=r.group_id or "",
+                            group_uuid=r.group_id,
                             project_config=project_config,
                         )
                     config = build_scout_config(
                         r.project_id,
                         r.chat_id,
                         group_config,
-                        group_uuid=r.group_id or "",
+                        group_uuid=r.group_id,
                         project_config=project_config,
                         llm=llm_config_from_effective_settings(resolved_ai),
                         profile_name=resolved_ai.effective_profile,
@@ -468,7 +510,8 @@ async def _lifespan(app: FastAPI):
         if metadata_create_on_startup:
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
-        session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+        session_maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+        session_factory = _wrap_sessionmaker(session_maker)
         await _bootstrap_admin(
             session_factory,
             username=settings.hive_admin_username,
@@ -489,13 +532,7 @@ async def _lifespan(app: FastAPI):
         startup_error_message = (
             "Database startup failed. Check PostgreSQL availability and migration logs, then restart the server."
         )
-        # Provide a stub factory that raises clearly on use
-        from contextlib import asynccontextmanager as _acm
-
-        @_acm
-        async def session_factory():
-            raise RuntimeError(startup_error_message)
-            yield  # unreachable, satisfies async generator protocol
+        session_factory = _make_unavailable_session_factory(startup_error_message)
 
     # Resolve workspace path
     ws = settings.hive_workspace
@@ -534,7 +571,7 @@ async def _lifespan(app: FastAPI):
             webhook_cache_ttl_seconds=settings.dingtalk_webhook_cache_ttl_seconds,
             webhook_cache_path=workspace / "__platform__" / "dingtalk_session_webhooks.json",
         )
-    im_adapters = {"feishu": feishu_client}
+    im_adapters: dict[str, IMAdapter] = {"feishu": feishu_client}
     if telegram_client is not None:
         im_adapters["telegram"] = telegram_client
     if dingtalk_client is not None:
@@ -710,7 +747,7 @@ def _start_feishu_ws(
 
     loop = asyncio.get_running_loop()
 
-    async def on_message(msg):
+    async def on_message(msg) -> None:
         from hive.tracing import generate_trace_id, set_trace_id
 
         structlog.contextvars.clear_contextvars()
@@ -776,7 +813,7 @@ def _start_dingtalk_ws(
 
     loop = asyncio.get_running_loop()
 
-    async def on_message(msg):
+    async def on_message(msg) -> None:
         from hive.tracing import generate_trace_id, set_trace_id
 
         structlog.contextvars.clear_contextvars()
@@ -891,11 +928,11 @@ def _mount_routes(app: FastAPI, **deps) -> None:
 
         active_agents = await pool.list_agents()
 
-        return {
-            "status": "ok" if db_ok else "degraded",
-            "db": "healthy" if db_ok else "unreachable",
-            "agents": {"active": len(active_agents)},
-        }
+        return PlatformHealth(
+            status="ok" if db_ok else "degraded",
+            db="healthy" if db_ok else "unreachable",
+            agents=AgentPoolHealth(active=len(active_agents)),
+        )
 
 
 # Module-level app — uvicorn imports this directly

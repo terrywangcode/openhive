@@ -15,7 +15,8 @@ from __future__ import annotations
 import asyncio
 import inspect
 import time
-from typing import TYPE_CHECKING
+from collections.abc import Awaitable, Callable, Mapping
+from typing import TYPE_CHECKING, Protocol, cast
 
 import structlog
 
@@ -64,6 +65,64 @@ _DIRECT_PROVIDER_UNSUPPORTED_MSG = (
 )
 _SUPPORTED_DIRECT_PROVIDERS = {"feishu", "dingtalk", "telegram"}
 
+class _ProjectRow(Protocol):
+    id: str
+
+
+class _ProjectPmBindingRow(Protocol):
+    external_user_id: str | None
+    feishu_user_id: str | None
+    provider: str | None
+
+
+class _GroupRow(Protocol):
+    id: str
+    project_id: str
+    chat_id: str
+    name: str | None
+    im_platform: str | None
+    feishu_app_id: str | None
+
+
+class _InboxRow(Protocol):
+    id: int
+
+
+class _ConversationRow(Protocol):
+    id: str
+
+
+class _ToolRegistryView(Protocol):
+    _tools: Mapping[str, object]
+
+
+class _BindableSendMessageTool(Protocol):
+    def bind_channel_context(self, *, im_adapter: IMAdapter, thread_id: str | None = None) -> None: ...
+
+
+def _as_project_row(row: object) -> _ProjectRow:
+    return cast(_ProjectRow, row)
+
+
+def _as_project_pm_binding_row(row: object) -> _ProjectPmBindingRow:
+    return cast(_ProjectPmBindingRow, row)
+
+
+def _as_group_row(row: object) -> _GroupRow:
+    return cast(_GroupRow, row)
+
+
+def _as_inbox_row(row: object) -> _InboxRow:
+    return cast(_InboxRow, row)
+
+
+def _as_conversation_row(row: object) -> _ConversationRow:
+    return cast(_ConversationRow, row)
+
+
+def _as_tool_registry_view(value: object) -> _ToolRegistryView:
+    return cast(_ToolRegistryView, value)
+
 
 def _is_manual_session_reset(text: str) -> bool:
     """Return True when the message explicitly asks for a fresh session."""
@@ -75,7 +134,7 @@ def _normalize_inbound(msg: InboundMessage, *, provider_app_id: str | None = Non
     return InboundMessage.from_gateway_message(msg, provider_app_id=provider_app_id)
 
 
-async def _await_if_needed(result) -> object:
+async def _await_if_needed[T](result: T | Awaitable[T]) -> T:
     """Await helper calls only when the patched object is awaitable."""
     if inspect.isawaitable(result):
         return await result
@@ -86,7 +145,7 @@ async def _run_with_typing_reaction(
     *,
     msg: InboundMessage,
     feishu: IMAdapter,
-    operation,
+    operation: Callable[[], Awaitable[None]],
 ) -> None:
     """Show Feishu's transient Typing reaction for one router-handled action."""
     reaction_id: str | None = None
@@ -193,20 +252,21 @@ async def _route_private(
             external_user_id=provider_identity.actor_id,
         )
 
-    matched_projects = [
-        project
-        for project, pm_binding in bound_routes
+    matched_projects: list[_ProjectRow] = []
+    for project, pm_binding in bound_routes:
+        project_row = _as_project_row(project)
+        binding_row = _as_project_pm_binding_row(pm_binding)
         if EndpointBinding.for_keeper(
-            project_id=project.id,
-            actor_id=pm_binding.external_user_id or pm_binding.feishu_user_id,
-            provider=pm_binding.provider or "feishu",
+            project_id=project_row.id,
+            actor_id=binding_row.external_user_id or binding_row.feishu_user_id or provider_identity.actor_id,
+            provider=binding_row.provider or "feishu",
             provider_app_id=provider_identity.provider_app_id,
         ).matches_inbound(
             msg,
             provider=provider_identity.provider,
             provider_app_id=provider_identity.provider_app_id,
-        )
-    ]
+        ):
+            matched_projects.append(project_row)
 
     project = matched_projects[0] if len(matched_projects) == 1 else None
 
@@ -284,7 +344,7 @@ async def _route_private(
             if _row is None:
                 logger.debug("router.private_dedup_by_inbox", message_id=msg.message_id)
                 return
-            inbox_id = _row.id
+            inbox_id = _as_inbox_row(_row).id
         async with session_factory() as _s:
             conversation = await queries.choose_conversation_session(
                 _s,
@@ -310,7 +370,7 @@ async def _route_private(
                 message_source_id=msg.message_id,
             )
             await _s.commit()
-            conversation_id = conversation.id
+            conversation_id = _as_conversation_row(conversation).id
 
         async def _run_keeper() -> None:
             async def _keeper_operation() -> None:
@@ -487,12 +547,13 @@ async def _route_group(
         # Unregistered group — silently ignore
         return
 
+    group_row = _as_group_row(group)
     binding = EndpointBinding.for_scout_group(
-        project_id=group.project_id,
-        group_binding_id=getattr(group, "id", msg.chat_id),
-        conversation_id=group.chat_id,
-        provider=getattr(group, "im_platform", None) or getattr(msg, "provider", None) or "feishu",
-        provider_app_id=getattr(group, "feishu_app_id", None),
+        project_id=group_row.project_id,
+        group_binding_id=group_row.id,
+        conversation_id=group_row.chat_id,
+        provider=group_row.im_platform or msg.provider or "feishu",
+        provider_app_id=group_row.feishu_app_id,
     )
     if not binding.matches_inbound(
         msg,
@@ -500,8 +561,8 @@ async def _route_group(
     ):
         logger.warning(
             "router.group_binding_mismatch",
-            group_id=group.id,
-            chat_id=group.chat_id,
+            group_id=group_row.id,
+            chat_id=group_row.chat_id,
             app_id=app_id or getattr(msg, "provider_app_id", None),
             binding_app_id=binding.provider_app_id,
         )
@@ -519,25 +580,25 @@ async def _route_group(
         )
         return  # Drop silently; PM notification is a Phase 2 enhancement
 
-    group_config = load_group_config(group.project_id, group.chat_id, workspace=workspace)
+    group_config = load_group_config(group_row.project_id, group_row.chat_id, workspace=workspace)
     try:
-        project_config = load_project_config(group.project_id, workspace=workspace)
+        project_config = load_project_config(group_row.project_id, workspace=workspace)
     except NotFoundError:
         project_config = {}
     async with session_factory() as _s:
         scout_ai = await resolve_scout_ai_settings(
             _s,
-            project_id=group.project_id,
-            group_id=group.chat_id,
+            project_id=group_row.project_id,
+            group_id=group_row.chat_id,
             group_config=group_config,
-            group_uuid=group.id,
+            group_uuid=group_row.id,
             project_config=project_config,
         )
     config = build_scout_config(
-        group.project_id,
-        group.chat_id,
+        group_row.project_id,
+        group_row.chat_id,
         group_config,
-        group_uuid=group.id,
+        group_uuid=group_row.id,
         project_config=project_config,
         llm=llm_config_from_effective_settings(scout_ai),
         profile_name=scout_ai.effective_profile,
@@ -561,29 +622,29 @@ async def _route_group(
                 text=_text_for_scout,
                 is_private=False,
                 role="scout",
-                project_id=group.project_id,
-                group_id=group.id,
+                project_id=group_row.project_id,
+                group_id=group_row.id,
             )
         if _row is None:
             logger.debug("router.group_dedup_by_inbox", message_id=msg.message_id)
             return
-        scout_inbox_id = _row.id
+        scout_inbox_id = _as_inbox_row(_row).id
     async with session_factory() as _s:
         conversation = await queries.choose_conversation_session(
             _s,
-            project_id=group.project_id,
+            project_id=group_row.project_id,
             agent_id=config.agent_id,
             agent_role="scout",
             source=msg.conversation_source,
             counterparty_id=None,
-            counterparty_name=group.name,
-            group_id=group.id,
+            counterparty_name=group_row.name,
+            group_id=group_row.id,
             manual_reset=_is_manual_session_reset(msg.text),
         )
         await queries.append_conversation_message(
             _s,
             conversation=conversation,
-            project_id=group.project_id,
+            project_id=group_row.project_id,
             agent_id=config.agent_id,
             trace_id=get_trace_id(),
             role="user",
@@ -593,50 +654,52 @@ async def _route_group(
             message_source_id=msg.message_id,
         )
         await _s.commit()
-        conversation_id = conversation.id
+        conversation_id = _as_conversation_row(conversation).id
 
     # Inject the active IM adapter into send_message so Scout can send follow-up messages.
     _send_msg_tool = None
-    if scout.tools and "send_message" in scout.tools._tools:
-        _send_msg_tool = scout.tools._tools["send_message"]
+    tool_registry = _as_tool_registry_view(scout.tools) if scout.tools is not None else None
+    if tool_registry is not None and "send_message" in tool_registry._tools:
+        _send_msg_tool = tool_registry._tools["send_message"]
         if hasattr(_send_msg_tool, "bind_channel_context"):
-            _send_msg_tool.bind_channel_context(im_adapter=feishu, thread_id=msg.thread_id)
+            _bindable_tool = cast(_BindableSendMessageTool, _send_msg_tool)
+            _bindable_tool.bind_channel_context(im_adapter=feishu, thread_id=msg.thread_id)
         else:  # pragma: no cover - compatibility shim for older tool instances
-            _send_msg_tool._im_adapter = feishu
+            setattr(_send_msg_tool, "_im_adapter", feishu)
 
     async def _run_scout() -> None:
         send_flag_token = send_message_fired.set(False)
 
         async def _scout_operation() -> None:
             try:
-                logger.info("router.scout_start", group_id=group.id, message=_text_for_scout[:50])
+                logger.info("router.scout_start", group_id=group_row.id, message=_text_for_scout[:50])
                 reply = await scout.run(_text_for_scout, sender=msg.sender_name, session_id=conversation_id)
                 if conversation_id is not None:
                     async with session_factory() as _s:
                         await _await_if_needed(
                             queries.bind_trace_llm_usage_to_session(
                                 _s,
-                                project_id=group.project_id,
+                                project_id=group_row.project_id,
                                 trace_id=get_trace_id(),
                                 session_id=conversation_id,
                             )
                         )
                 if reply:
                     if send_message_fired.get():
-                        logger.info("router.scout_reply_suppressed_after_tool_send", group_id=group.id)
+                        logger.info("router.scout_reply_suppressed_after_tool_send", group_id=group_row.id)
                     else:
                         await _reply_to_inbound(adapter=feishu, msg=msg, text=reply)
-                        logger.info("router.scout_reply_sent", group_id=group.id, reply_length=len(reply))
+                        logger.info("router.scout_reply_sent", group_id=group_row.id, reply_length=len(reply))
                         if conversation_id is not None:
                             async with session_factory() as _s:
                                 conversation = await queries.get_conversation_session(
-                                    _s, project_id=group.project_id, session_id=conversation_id
+                                    _s, project_id=group_row.project_id, session_id=conversation_id
                                 )
                                 if conversation is not None:
                                     await queries.append_conversation_message(
                                         _s,
                                         conversation=conversation,
-                                        project_id=group.project_id,
+                                        project_id=group_row.project_id,
                                         agent_id=config.agent_id,
                                         trace_id=get_trace_id(),
                                         role="assistant",
@@ -648,7 +711,7 @@ async def _route_group(
                                     await _s.commit()
                 elif _send_msg_tool and send_message_fired.get():
                     # Scout already delivered the reply via send_message — no fallback needed.
-                    logger.info("router.scout_replied_via_tool", group_id=group.id)
+                    logger.info("router.scout_replied_via_tool", group_id=group_row.id)
                 else:
                     # Scout produced no text reply and didn't call send_message — send fallback.
                     fallback_msg = (
@@ -656,17 +719,17 @@ async def _route_group(
                         "querying data, and recording feedback. If needed, please contact the Keeper."
                     )
                     await _reply_to_inbound(adapter=feishu, msg=msg, text=fallback_msg)
-                    logger.info("router.scout_fallback", group_id=group.id)
+                    logger.info("router.scout_fallback", group_id=group_row.id)
                     if conversation_id is not None:
                         async with session_factory() as _s:
                             conversation = await queries.get_conversation_session(
-                                _s, project_id=group.project_id, session_id=conversation_id
+                                _s, project_id=group_row.project_id, session_id=conversation_id
                             )
                             if conversation is not None:
                                 await queries.append_conversation_message(
                                     _s,
                                     conversation=conversation,
-                                    project_id=group.project_id,
+                                    project_id=group_row.project_id,
                                     agent_id=config.agent_id,
                                     trace_id=get_trace_id(),
                                     role="assistant",
@@ -680,13 +743,13 @@ async def _route_group(
                     async with session_factory() as _s:
                         await queries.mark_inbox_done(_s, scout_inbox_id)
             except Exception as exc:
-                logger.error("router.scout_error", group_id=group.id, error=str(exc), exc_info=True)
+                logger.error("router.scout_error", group_id=group_row.id, error=str(exc), exc_info=True)
                 if conversation_id is not None:
                     async with session_factory() as _s:
                         await _await_if_needed(
                             queries.bind_trace_llm_usage_to_session(
                                 _s,
-                                project_id=group.project_id,
+                                project_id=group_row.project_id,
                                 trace_id=get_trace_id(),
                                 session_id=conversation_id,
                             )
@@ -701,13 +764,13 @@ async def _route_group(
                     if conversation_id is not None:
                         async with session_factory() as _s:
                             conversation = await queries.get_conversation_session(
-                                _s, project_id=group.project_id, session_id=conversation_id
+                                _s, project_id=group_row.project_id, session_id=conversation_id
                             )
                             if conversation is not None:
                                 await queries.append_conversation_message(
                                     _s,
                                     conversation=conversation,
-                                    project_id=group.project_id,
+                                    project_id=group_row.project_id,
                                     agent_id=config.agent_id,
                                     trace_id=get_trace_id(),
                                     role="assistant",

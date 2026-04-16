@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Protocol, cast
 
 import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -25,6 +26,10 @@ from hive.db import queries
 from hive.tracing import clear_trace_id, generate_trace_id, get_trace_id, set_trace_id
 
 logger = structlog.get_logger("hive.gateway.scheduler")
+
+
+class _ProjectRow(Protocol):
+    id: str
 
 
 class HiveScheduler:
@@ -142,12 +147,13 @@ class HiveScheduler:
             projects = await queries.list_active_projects(session)
 
         for project in projects:
+            project_row = cast(_ProjectRow, project)
             try:
-                config = load_project_config(project.id, workspace=self._workspace)
+                config = load_project_config(project_row.id, workspace=self._workspace)
             except Exception as exc:
                 logger.warning(
                     "scheduler.config_load_failed",
-                    project_id=project.id,
+                    project_id=project_row.id,
                     error=str(exc),
                 )
                 continue
@@ -156,11 +162,11 @@ class HiveScheduler:
                 cron_expr = task_config.get("cron")
                 if not cron_expr:
                     continue
-                job_id = f"{project.id}:{task_name}"
+                job_id = f"{project_row.id}:{task_name}"
                 self._scheduler.add_job(
                     self._execute_task,
                     trigger=CronTrigger.from_crontab(cron_expr),
-                    args=[project.id, task_name, task_config],
+                    args=[project_row.id, task_name, task_config],
                     id=job_id,
                     replace_existing=True,
                 )

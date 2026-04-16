@@ -5,12 +5,13 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 
 from packaging.version import Version
 from pydantic import BaseModel, ConfigDict, Field
 
 from hive.extensions.loader import ExtensionLoader, ExtensionLoadFailure, ExtensionSource
-from hive.extensions.models import ExtensionManifestModel, TrustTier
+from hive.extensions.models import ExtensionManifestModel, TrustTier, unwrap_extension_manifest
 
 
 class MarketplaceSourceType(StrEnum):
@@ -167,7 +168,7 @@ class LocalExtensionCatalogService:
         source: MarketplaceSourceRecord,
         manifest_path: Path,
     ) -> ExtensionCatalogRecord:
-        extension = manifest.extension if hasattr(manifest, "extension") else manifest
+        extension = unwrap_extension_manifest(manifest)
         record = ExtensionCatalogRecord(
             extension_id=extension.extension_id,
             extension_type=extension.extension_type.value,
@@ -204,7 +205,7 @@ class LocalExtensionCatalogService:
         )
 
 
-def _loader_source_type_for(source_type: MarketplaceSourceType) -> str:
+def _loader_source_type_for(source_type: MarketplaceSourceType) -> Literal["builtin", "local", "private"]:
     if source_type == MarketplaceSourceType.BUILT_IN:
         return "builtin"
     if source_type == MarketplaceSourceType.PRIVATE_REGISTRY:

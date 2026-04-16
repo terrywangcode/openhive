@@ -57,6 +57,16 @@ class GatewayBot:
             raise RuntimeError(f"No IM adapter is configured for provider {msg.provider!r}.")
         return adapter
 
+    def _require_auth(self) -> AuthChecker:
+        if self.auth is None:
+            raise RuntimeError("GatewayBot requires AuthChecker for invite and activation flows.")
+        return self.auth
+
+    def _require_session_factory(self):
+        if self._session_factory is None:
+            raise RuntimeError("GatewayBot requires a session factory for DB-backed routing.")
+        return self._session_factory
+
     def _detect_intent(self, text: str) -> str:
         """Return the intent label for *text* using rule matching (no LLM)."""
         if any(p in text for p in self.CREATE_PATTERNS):
@@ -98,7 +108,7 @@ class GatewayBot:
             return False
 
         code = match.group(1)
-        result = await self.auth.redeem_invite_code(ProviderIdentity.from_inbound(msg), code)
+        result = await self._require_auth().redeem_invite_code(ProviderIdentity.from_inbound(msg), code)
         adapter = self._adapter_for(msg)
         if result is not None:
             if result.status == "pending_activation" and result.activation_url:
@@ -132,7 +142,7 @@ class GatewayBot:
         from hive.db import queries
 
         provider_identity = ProviderIdentity.from_inbound(msg)
-        async with self._session_factory() as session:
+        async with self._require_session_factory() as session:
             user = await queries.get_authorized_user_by_external_identity(
                 session,
                 provider=provider_identity.provider,
@@ -176,7 +186,7 @@ class GatewayBot:
             return
 
         provider_identity = ProviderIdentity.from_inbound(msg)
-        async with self._session_factory() as session:
+        async with self._require_session_factory() as session:
             project = await queries.get_project_by_pm_external_identity(
                 session,
                 provider=provider_identity.provider,

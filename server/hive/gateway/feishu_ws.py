@@ -11,7 +11,9 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
+from concurrent.futures import Future as ConcurrentFuture
+from typing import cast
 
 import lark_oapi as lark
 import structlog
@@ -78,7 +80,7 @@ def _is_duplicate(msg: InboundMessage) -> bool:
 def schedule_on_loop(
     coro: Awaitable,
     loop: asyncio.AbstractEventLoop,
-) -> asyncio.Future | None:
+) -> ConcurrentFuture[object] | None:
     """Schedule *coro* on *loop* from a sync thread.
 
     Returns the ``Future`` on success, or ``None`` if the loop is already
@@ -90,7 +92,7 @@ def schedule_on_loop(
             close()
         logger.warning("feishu_ws.loop_closed_dropping_event")
         return None
-    return asyncio.run_coroutine_threadsafe(coro, loop)
+    return asyncio.run_coroutine_threadsafe(cast(Coroutine[object, object, object], coro), loop)
 
 
 # Lock protects patching ws_client_module.loop — must be held from the
@@ -116,7 +118,7 @@ def _detach_expiring_cache_cron(client: lark.ws.Client | None) -> None:
 
     if isinstance(cron, asyncio.Task) and not cron.done():
         cron.cancel()
-    cache._cron = _NoopCancelable()
+    setattr(cache, "_cron", _NoopCancelable())
 
 
 def _sdk_event_to_raw_payload(event: P2ImMessageReceiveV1) -> dict[str, object] | None:
@@ -211,7 +213,7 @@ def build_event_handler(
         The asyncio event loop on which to schedule async callbacks.
     """
 
-    def _log_future_error(future: asyncio.Future) -> None:
+    def _log_future_error(future: ConcurrentFuture[object]) -> None:
         """Log any exception from a coroutine scheduled via run_coroutine_threadsafe."""
         try:
             exc = future.exception()

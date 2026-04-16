@@ -14,9 +14,12 @@ class ChannelProvider(Protocol):
 
     async def parse_inbound(self, raw_payload: Mapping[str, object]) -> InboundMessage:
         """Parse one provider payload into the normalized channel message shape."""
+        ...
 
     async def send_message(self, outbound: OutboundMessage) -> Mapping[str, object]:
         """Send one provider-neutral outbound message."""
+        ...
 
     async def bind_endpoint(self, binding: EndpointBinding) -> None:
         """Bind an agent endpoint to one provider-native identity or conversation."""
+        ...

@@ -10,6 +10,7 @@ import asyncio
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import cast
 
 import lark_oapi as lark
 import structlog
@@ -62,6 +63,8 @@ def _extract_text_from_post(content: Mapping[str, object]) -> str:
                 break
         else:
             paragraphs = []
+    if not isinstance(paragraphs, list):
+        paragraphs = []
 
     parts: list[str] = []
     for paragraph in paragraphs:
@@ -175,6 +178,13 @@ class FeishuClient:
             .build()
         )
 
+    def _im_v1(self):
+        client_im = getattr(self._client, "im", None)
+        message_api = getattr(client_im, "v1", None)
+        if message_api is None:
+            raise RuntimeError("Feishu SDK client is missing im.v1 bindings.")
+        return message_api
+
     async def reply(self, msg: FeishuMessage, text: str) -> None:
         """Send a text reply to the same chat as *msg*."""
         await self.send_text(msg.chat_id, text)
@@ -193,7 +203,7 @@ class FeishuClient:
             )
             .build()
         )
-        resp = await asyncio.to_thread(self._client.im.v1.message.create, request)
+        resp = await asyncio.to_thread(self._im_v1().message.create, request)
         if not resp.success():
             logger.error(
                 "feishu.send_failed",
@@ -219,7 +229,7 @@ class FeishuClient:
             )
             .build()
         )
-        resp = await asyncio.to_thread(self._client.im.v1.message.create, request)
+        resp = await asyncio.to_thread(self._im_v1().message.create, request)
         if not resp.success():
             logger.error(
                 "feishu.send_card_failed",
@@ -233,10 +243,14 @@ class FeishuClient:
         request = (
             CreateMessageReactionRequest.builder()
             .message_id(message_id)
-            .request_body(CreateMessageReactionRequestBody.builder().reaction_type({"emoji_type": emoji_type}).build())
+            .request_body(
+                CreateMessageReactionRequestBody.builder()
+                .reaction_type(cast(object, {"emoji_type": emoji_type}))  # pyright: ignore[reportArgumentType]
+                .build()
+            )
             .build()
         )
-        resp = await asyncio.to_thread(self._client.im.v1.message_reaction.create, request)
+        resp = await asyncio.to_thread(self._im_v1().message_reaction.create, request)
         if not resp.success():
             logger.debug("feishu.add_reaction_failed", code=resp.code, msg=resp.msg)
             return None
@@ -245,7 +259,7 @@ class FeishuClient:
     async def remove_reaction(self, message_id: str, reaction_id: str) -> None:
         """Remove a reaction from a message."""
         request = DeleteMessageReactionRequest.builder().message_id(message_id).reaction_id(reaction_id).build()
-        resp = await asyncio.to_thread(self._client.im.v1.message_reaction.delete, request)
+        resp = await asyncio.to_thread(self._im_v1().message_reaction.delete, request)
         if not resp.success():
             logger.debug("feishu.remove_reaction_failed", code=resp.code, msg=resp.msg)
 
