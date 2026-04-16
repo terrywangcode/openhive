@@ -19,7 +19,7 @@ Related docs:
 
 ## Status Date
 
-- Snapshot date: April 15, 2026
+- Snapshot date: April 16, 2026
 
 ## Completed Preview Sprint Work
 
@@ -39,18 +39,18 @@ That means the repository already contains the first implementation pass for:
 
 ## Current Active Workstreams
 
-The open issue stream has moved beyond the original preview sprint.
+The current execution focus has moved beyond the original preview sprint.
 
-Primary current themes:
+Primary themes on the current development line:
 
-- admin-managed provider catalog and secret-binding work (`#250` through `#257`)
-- hook bus and runtime hardening (`#283`)
-- provider and channel expansion (`#268`, `#276` through `#280`)
-- Kubernetes productization and deployment readiness (`#285` through `#294`)
-- harness alignment and release-grade validation hardening (`#309` through `#312`)
+- admin-managed provider catalog and secret-binding work
+- hook bus and runtime hardening
+- provider and channel expansion
+- Kubernetes productization and deployment readiness
+- trust-boundary proof expansion and release-hardening follow-through
 
-This is the active execution focus even though the roadmap and sprint plan
-still describe the earlier preview sprint in detail.
+This remains the active engineering focus even though the roadmap and sprint
+plan still describe the earlier preview sprint in detail.
 
 ## Recently Closed With Coverage
 
@@ -70,7 +70,7 @@ the current repository state and should no longer be treated as active blockers.
 - API coverage exists for draft preference, promoted preference, and missing
   skill handling
 
-### 3. Canonical quick validation is green again
+### 3. Validation profiles and baseline harness are in place
 
 - `python3 scripts/validate.py quick` now passes on the current development
   branch
@@ -79,6 +79,9 @@ the current repository state and should no longer be treated as active blockers.
 - the validation model now has explicit `local`, `ci`, and `release` profiles
   in `scripts/validate.py`, with repo tests covering both the profile mapping
   and the main CI workflow baseline wiring
+- repo docs now point at the same profile names and intended usage, while
+  backend `pyright` remains a separate advisory hosted-CI job instead of part
+  of the profile contract
 
 ### 4. Full draft -> evaluate -> promote -> install -> execute acceptance path
 
@@ -88,25 +91,23 @@ the current repository state and should no longer be treated as active blockers.
   `security-scan` path through the realistic draft -> evaluate -> promote API
   lifecycle, so this is no longer an active governance gap
 
+### 5. Release-oriented trust-boundary gate is executable
+
+- `scripts/verify/trust_boundary.py` now gives the release flow one concrete
+  trust-boundary entrypoint instead of relying on intent-only doc claims
+- the targeted subset covers relay bootstrap, secret-env scrubbing,
+  vendor-egress fail-closed checks, and optional leak scans over supplied
+  logs/artifacts
+- `python3 scripts/validate.py full --profile release` wires that helper into
+  the release-oriented harness, and `make validate-release-scan` provides the
+  repo-shipped clean fixture override path
+
 ## Remaining Active Hardening Gaps
 
 The active follow-up work is now narrower and should be treated as release and
 trust-boundary hardening, not as missing baseline functionality.
 
-### 1. Validation profile follow-through
-
-- the repo now has explicit `local`, `ci`, and `release` validation profiles,
-  and GitHub Actions reuses `python3 scripts/validate.py quick` as the shared
-  baseline
-- the hosted CI workflow now covers the credential-boundary acceptance slice
-  from the intended `--profile ci` contract
-- the remaining mismatch is narrower: backend `pyright` is still part of the
-  intended `--profile ci` contract, but the hosted CI workflow runs that job in
-  advisory mode while existing type debt is being burned down
-- release-oriented checks are now represented in the harness, but some release
-  checklist items remain environment-dependent and still need human execution
-  or future automation
-### 2. Secret-isolation contract gap
+### 1. Secret-isolation topology gap
 
 - public docs and repo-facing copy still imply that real provider secrets never
   reach agents
@@ -130,7 +131,7 @@ trust-boundary hardening, not as missing baseline functionality.
   for explicitly relay-backed isolated runtimes, but not yet for the default
   `preview_local` in-process topology or the current `codex` sandbox CLI
 
-### 3. Least-privilege credential enforcement proof gap
+### 2. Broader end-to-end trust-boundary proof gap
 
 - `CredentialProxy` has per-agent permission registration and single-use token
   primitives, but the default runtime path still relies on direct synchronous
@@ -139,21 +140,19 @@ trust-boundary hardening, not as missing baseline functionality.
   skill-declared `required_credentials`
 - auxiliary helper paths such as `memory_search` now use injected or
   deterministic embedding behavior instead of reading provider API keys
-- the remaining gap is release-grade proof: leak scans, relay-bypass tests, and
-  end-to-end coverage still need to demonstrate the policy instead of relying on
-  implementation intent alone
+- the remaining gap is broader end-to-end and deployment proof for the
+  documented trust boundary, especially where human-run release checks or
+  environment-specific smoke paths still supplement the executable harness
 
 ## Required Follow-Up
 
 The next hardening slice should cover:
 
-1. unify the repo-root validation path with GitHub Actions and define explicit
-   CI and release validation profiles
-2. add API-backed governance coverage for the promoted project-local skill scan
-   path
-3. add release-grade secret-boundary validation for isolated runtimes, leak
-   scans, and the remaining preview-local/sandbox trust-boundary gaps
-4. remove any remaining direct agent-side secret reads and prove the runtime
+1. remove the remaining preview-topology overclaims so repo-facing docs stay
+   precise about which runtime lanes are truly relay-backed today
+2. expand end-to-end and deployment proof for the secret boundary beyond the
+   current targeted release helper and acceptance slice
+3. remove any remaining direct agent-side secret reads and prove the runtime
    secret boundary with integration, e2e, and smoke coverage
 
 See `docs/issue-drafts/skill-governance-and-validation-gaps.md` for
