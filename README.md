@@ -328,7 +328,7 @@ Use it when you need a quick directory-level guide to:
 - dashboard pages and components under `web/src/`
 - shared API contracts under `packages/shared/`
 - public docs under `docs/` and, for maintainers only, an optional private
-  companion checkout at `internal-docs/`
+  companion checkout at `../openhive-internal-docs/`
 
 ---
 

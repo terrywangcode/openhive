@@ -13,7 +13,7 @@ OpenHive uses two documentation surfaces:
 - `docs/` in this repository for public, contributor-facing, and operator-facing
   documentation
 - a private companion docs repo that is typically checked out locally at
-  `internal-docs/`
+  `../openhive-internal-docs/`
 
 The public repository must stay understandable without the private companion
 repo being present.
@@ -42,11 +42,11 @@ Typical private material:
 - partner-specific or customer-specific context
 - unpublished security and deployment detail
 - pre-commit planning drafts and internal checklists
-- the LLM-maintained knowledge base under `internal-docs/kb`
+- the LLM-maintained knowledge base under `../openhive-internal-docs/kb`
 
 ## KB Policy
 
-`internal-docs/kb` should stay private by default.
+`../openhive-internal-docs/kb` should stay private by default.
 
 Reasons:
 
@@ -82,9 +82,10 @@ Private notes may lead the thinking, but `docs/` must carry the public result.
 The recommended local layout is:
 
 ```text
-openhive/
-  docs/
-  internal-docs/   # private companion repo checkout
+parent/
+  openhive/
+  openhive-internal-docs/
+  openhive-maintainer.code-workspace
 ```
 
 KB tooling also supports overrides through:
@@ -93,3 +94,7 @@ KB tooling also supports overrides through:
 - `OPENHIVE_KB_ROOT`
 
 Use those variables if the private repo lives somewhere else on disk.
+
+Maintainers using VSCode should prefer a multi-root workspace that opens both
+`openhive/` and `openhive-internal-docs/` rather than moving the private repo
+back under the public repo.

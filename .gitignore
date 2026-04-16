@@ -23,7 +23,7 @@ server/projects/*/groups/
 # Keep project config template
 !server/projects/GLOBAL.md
 
-# Private companion docs repo checkout (kept out of the public repo)
+# Legacy in-repo companion docs checkout (the recommended layout is now a sibling repo)
 internal-docs/
 
 # Personal workflow (not for public repo)

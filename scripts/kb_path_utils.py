@@ -18,8 +18,8 @@ def default_kb_root(repo_root: Path) -> Path:
         return Path(explicit_internal_docs_root).expanduser() / "kb"
 
     candidates = [
-        repo_root / "internal-docs" / "kb",
         repo_root.parent / "openhive-internal-docs" / "kb",
+        repo_root / "internal-docs" / "kb",
     ]
     for candidate in candidates:
         if candidate.exists():

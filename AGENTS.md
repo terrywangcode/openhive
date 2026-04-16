@@ -10,7 +10,7 @@ Before making changes, read in this order:
 1. This `AGENTS.md`
 2. `LESSONS.md`
 3. The nearest scoped `AGENTS.md` in the directory you will edit
-4. The local `internal-docs/` companion repo, if present, when the task depends on unpublished architecture or product context
+4. The private companion docs repo, usually checked out at `../openhive-internal-docs/` or referenced by `OPENHIVE_INTERNAL_DOCS_ROOT`, when the task depends on unpublished architecture or product context
 
 Instruction precedence is:
 
@@ -41,7 +41,7 @@ Monorepo layout:
 - `web/` — Next.js dashboard
 - `packages/shared/` — shared API types
 - `docs/` — public technical docs
-- `internal-docs/` — optional local checkout of the private companion docs repo
+- `../openhive-internal-docs/` — recommended sibling checkout of the private companion docs repo for maintainers
 
 Current implementation priority is backend correctness first. Frontend work must
 still preserve API contracts and shared types.
@@ -114,7 +114,7 @@ Frontend work must import shared API types from `packages/shared/` and use the p
 - `README.md` is for human onboarding, not agent policy.
 - `codex-skills/` stores repo-local workflows that agents should prefer over ad hoc prompt memory for repeated tasks.
 - `docs/prompts/` stores copy-paste prompt companions for those repo-local workflows.
-- `internal-docs/` is a private companion repo for maintainers, planning notes, and the LLM KB; it is not the public source of truth.
+- `../openhive-internal-docs/` is the recommended local path for the private companion repo used for maintainer-only planning notes and the LLM KB; it is not the public source of truth.
 - `CLAUDE.md` is a compatibility shim for Claude Code and must defer to `AGENTS.md`.
 
 ## Repo-Local Workflows

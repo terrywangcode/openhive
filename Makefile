@@ -86,8 +86,8 @@ verify-api:
 # - KB root resolution order:
 #   1. $OPENHIVE_KB_ROOT
 #   2. $OPENHIVE_INTERNAL_DOCS_ROOT/kb
-#   3. ./internal-docs/kb
-#   4. ../openhive-internal-docs/kb
+#   3. ../openhive-internal-docs/kb
+#   4. ./internal-docs/kb (legacy in-repo checkout)
 # Prerequisite:
 # - optionally install the shared skill under `$CODEX_HOME/skills/llm-knowledge-base`
 #   or `~/.codex/skills/llm-knowledge-base`
