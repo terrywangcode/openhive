@@ -98,8 +98,10 @@ trust-boundary hardening, not as missing baseline functionality.
 - the repo now has explicit `local`, `ci`, and `release` validation profiles,
   and GitHub Actions reuses `python3 scripts/validate.py quick` as the shared
   baseline
-- the remaining mismatch is narrower: backend `pyright` is part of the intended
-  `--profile ci` contract, but the hosted CI workflow still runs that job in
+- the hosted CI workflow now covers the credential-boundary acceptance slice
+  from the intended `--profile ci` contract
+- the remaining mismatch is narrower: backend `pyright` is still part of the
+  intended `--profile ci` contract, but the hosted CI workflow runs that job in
   advisory mode while existing type debt is being burned down
 - release-oriented checks are now represented in the harness, but some release
   checklist items remain environment-dependent and still need human execution

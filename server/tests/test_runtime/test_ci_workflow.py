@@ -40,20 +40,26 @@ def test_ci_workflow_keeps_additive_checks_separate_from_baseline() -> None:
     workflow = _load_workflow()
 
     backend_typecheck = workflow["jobs"]["backend-typecheck"]
+    credential_boundary = workflow["jobs"]["credential-boundary"]
     frontend_typecheck = workflow["jobs"]["frontend-typecheck"]
     e2e = workflow["jobs"]["e2e"]
     k8s = workflow["jobs"]["k8s"]
 
     backend_steps = backend_typecheck["steps"]
+    credential_steps = credential_boundary["steps"]
     frontend_steps = frontend_typecheck["steps"]
     e2e_steps = e2e["steps"]
 
     pyright_step = next(step for step in backend_steps if step.get("name") == "Type check (pyright)")
+    credential_step = next(
+        step for step in credential_steps if step.get("name") == "Run credential boundary acceptance"
+    )
     tsc_step = next(step for step in frontend_steps if step.get("name") == "Type check (tsc)")
     playwright_step = next(step for step in e2e_steps if step.get("name") == "Run E2E tests")
 
     assert pyright_step["run"] == "uv run pyright hive/"
     assert pyright_step["continue-on-error"] == "true"
+    assert credential_step["run"] == "uv run pytest tests/test_acceptance/test_relay_secret_boundary.py -q"
     assert tsc_step["run"] == "npx tsc --noEmit"
     assert playwright_step["run"] == "npx playwright test"
     assert e2e["needs"] == ["baseline", "frontend-typecheck"]

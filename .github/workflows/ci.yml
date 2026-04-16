@@ -98,6 +98,30 @@ jobs:
         run: uv run pyright hive/
         continue-on-error: true   # remove once pyright strict is fully clean
 
+  credential-boundary:
+    name: Credential boundary acceptance (Python 3.12)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+
+      - name: Install dependencies
+        working-directory: server
+        run: uv sync --all-extras
+
+      - name: Run credential boundary acceptance
+        working-directory: server
+        run: uv run pytest tests/test_acceptance/test_relay_secret_boundary.py -q
+
   frontend-typecheck:
     name: Frontend typecheck (Node 20)
     runs-on: ubuntu-latest
