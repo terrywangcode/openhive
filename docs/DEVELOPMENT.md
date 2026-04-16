@@ -147,6 +147,18 @@ cd web && npm run build
 cd web && npm run test:e2e
 ```
 
+## Local Artifacts
+
+Keep local runtime byproducts out of the repo root.
+
+- Put screenshots, debug logs, traces, and similar ad hoc outputs under
+  `.artifacts/`.
+- Prefer scoped subdirectories such as `.artifacts/screenshots/`,
+  `.artifacts/logs/`, and `.artifacts/traces/`.
+- When writing one-off Claude/Codex helper scripts for local debugging, use
+  `.artifacts/` as the default output root unless the task already has a more
+  specific repo-owned artifact location.
+
 ## Recommended Workflow
 
 For most changes:

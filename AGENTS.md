@@ -65,6 +65,8 @@ still preserve API contracts and shared types.
 - Use Pydantic v2 at external boundaries. Do not mutate Pydantic models after construction; use `model_copy(update=...)`.
 - Keep abstractions minimal. Build only what the current task requires.
 - Public-repo changes must remain understandable without private companion docs; promote contributor-relevant conclusions into `docs/`.
+- Put local runtime byproducts such as screenshots, ad hoc logs, traces, and debug captures under `.artifacts/` instead of the repo root or other source directories.
+- When Claude/Codex scripts need a default output location for local debugging artifacts, prefer scoped subdirectories such as `.artifacts/screenshots/`, `.artifacts/logs/`, or `.artifacts/traces/`.
 
 ## Backend Commands
 

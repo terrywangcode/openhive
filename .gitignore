@@ -42,4 +42,4 @@ htmlcov/
 .playwright-mcp/
 
 # Local runtime artifacts
-.artifacts/screenshots/
+.artifacts/
