@@ -1,7 +1,7 @@
 # OpenHive Sprint Plan
 
-This document turns the `0.x -> 1.0` roadmap into an execution-ready sprint
-plan tied to live GitHub issues.
+This document turns the `0.x -> 1.0` roadmap into a public sprint structure
+aligned with the issue set that shaped the preview build-out.
 
 It assumes:
 
@@ -32,11 +32,12 @@ Current status on April 14, 2026:
 
 Use `docs/current-status.md` for the live status summary and
 `docs/issue-drafts/skill-governance-and-validation-gaps.md` for the
-gap-driven follow-up work discovered after the preview sprint closed.
+gap-driven follow-up identified after the preview sprint closed.
 
 ## Planning Rules
 
-- Sprint scope is defined by GitHub issues, not only by narrative roadmap text.
+- Sprint scope is defined by the tracked issue set, not only by narrative
+  roadmap text.
 - `openhive` remains the platform runtime repo.
 - `openhive-marketplace` remains the separate community marketplace project.
 - `1.0.0` hardening work is intentionally outside the three-week preview sprint

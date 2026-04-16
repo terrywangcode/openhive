@@ -23,10 +23,10 @@ server/projects/*/groups/
 # Keep project config template
 !server/projects/GLOBAL.md
 
-# Legacy in-repo companion docs checkout (the recommended layout is now a sibling repo)
+# Legacy private-docs leftovers; keep ignored so accidental in-repo recreations never get committed
 internal-docs/
 
-# Personal workflow (not for public repo)
+# Maintainer workflow notes belong in the sibling private docs repo, not this public repo
 DASHBOARD.md
 sprints/
 

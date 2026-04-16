@@ -17,8 +17,9 @@ Related docs:
 - `docs/MARKETPLACE.md` for the local/community marketplace split
 - `docs/MARKETPLACE-API.md` for the marketplace contract shape
 - `docs/CHANNELS.md` for the provider-neutral channel model
-- `docs/IMPLEMENTATION-BACKLOG.md` for issue-ready execution slices
-- `docs/ISSUE-DRAFTS.md` for copy-ready issue drafts
+- `docs/IMPLEMENTATION-BACKLOG.md` for execution slices derived from the public
+  roadmap
+- `docs/ISSUE-DRAFTS.md` for public follow-up draft scopes
 - `docs/DOC-ALIGNMENT.md` for how to read older early-prototype documents
 - `docs/ARCHITECTURE.md` for the current architecture invariants
 

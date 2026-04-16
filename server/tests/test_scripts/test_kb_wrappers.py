@@ -76,14 +76,12 @@ def test_kb_create_output_preserves_equals_style_args(monkeypatch) -> None:
     assert "internal-docs/kb" not in recorded
 
 
-def test_default_kb_root_prefers_sibling_private_repo(tmp_path, monkeypatch) -> None:
+def test_default_kb_root_uses_sibling_private_repo(tmp_path, monkeypatch) -> None:
     module = _load_module("scripts/kb_path_utils.py")
     repo_root = tmp_path / "openhive"
     repo_root.mkdir()
     sibling_kb = tmp_path / "openhive-internal-docs" / "kb"
     sibling_kb.mkdir(parents=True)
-    legacy_kb = repo_root / "internal-docs" / "kb"
-    legacy_kb.mkdir(parents=True)
 
     monkeypatch.delenv("OPENHIVE_KB_ROOT", raising=False)
     monkeypatch.delenv("OPENHIVE_INTERNAL_DOCS_ROOT", raising=False)

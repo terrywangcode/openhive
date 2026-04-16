@@ -1,19 +1,15 @@
 # OpenHive Issue Drafts
 
-This document converts the current platform backlog into issue-ready drafts that
-can be copied into GitHub with minimal editing.
+This document converts the current platform backlog into public follow-up drafts
+that can be adapted into issue tracker entries with minimal rewriting.
 
 It is intentionally split across two project surfaces:
 
 - `openhive` - the main runtime, dashboard, local marketplace, and channel work
 - `openhive-marketplace` - the separate community marketplace project
 
-Use this file when maintainers want to:
-
-- create milestone boards
-- batch-create issues
-- coordinate parallel AI coding streams
-- keep issue wording aligned with the current public docs
+Use this file when public planning needs a more concrete follow-up shape while
+staying aligned with the current docs.
 
 ## Related Docs
 
@@ -27,62 +23,10 @@ Use this file when maintainers want to:
 - `docs/issue-drafts/kubernetes-productization.md`
 - `docs/kubernetes-scope-guardrail.md`
 
-## Recommended Milestones
-
-### Main Repo: `openhive`
-
-- `0.3.x Runtime Base`
-- `0.5.x Extension Base`
-- `0.7.x Channel Base`
-- `0.8.x Marketplace And Governance Base`
-- `0.9.x External Preview`
-- `1.0.0 GA Hardening`
-
-### Separate Repo: `openhive-marketplace`
-
-- `0.1 Catalog Contract`
-- `0.2 Marketplace Service Base`
-- `0.3 Review And Publisher Flow`
-
-## Recommended Labels
-
-Use a consistent label system to keep issue triage fast.
-
-### Area Labels
-
-- `area:sandbox`
-- `area:workspace`
-- `area:capabilities`
-- `area:policy`
-- `area:extensions`
-- `area:marketplace-local`
-- `area:marketplace-community`
-- `area:channels`
-- `area:identity`
-- `area:audit`
-- `area:dashboard`
-- `area:k8s`
-
-### Type Labels
-
-- `type:epic`
-- `type:feature`
-- `type:api`
-- `type:data-model`
-- `type:ui`
-- `type:docs`
-- `type:hardening`
-
-### Priority Labels
-
-- `P0`
-- `P1`
-- `P2`
-
 ## Dependency Legend
 
-When copying these into GitHub, keep the dependency order explicit in issue
-descriptions.
+When adapting these drafts into issue tracker entries, keep the dependency
+order explicit in the resulting descriptions.
 
 Short form used below:
 
@@ -1553,48 +1497,6 @@ Depends on:
 
 - OM-02
 
-## Suggested First Issue Creation Batch
-
-If maintainers want the best first execution batch, open these first:
-
-- OH-01
-- OH-04
-- OH-06
-- OH-09
-- OH-11
-- OH-16
-- OM-01
-
-These establish the contracts that most of the platform work depends on.
-
-When the public-repositioning and Local Chat work starts, add:
-
-- OH-36
-- OH-37
-
-## Suggested Second Batch
-
-After the first contract batch is in progress, open:
-
-- OH-02
-- OH-03
-- OH-08
-- OH-10
-- OH-12
-- OH-17
-- OM-02
-
-## Notes For GitHub Conversion
-
-When turning these into GitHub issues:
-
-- preserve the milestone mapping
-- preserve dependency notes in issue bodies
-- keep acceptance criteria explicit
-- use the repo split strictly for community marketplace work
-
-In particular:
-
-- do not put community marketplace service implementation into the main
-  `openhive` runtime issue board
-- do not block local marketplace work on a fully polished external service
+Detailed issue batching, board setup, label choreography, and GitHub
+conversion workflow belong in the private companion docs repo rather than this
+public draft set.

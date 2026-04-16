@@ -13,7 +13,8 @@ Related docs:
 - `docs/VERSIONING.md` for the current preview-to-GA release policy
 - `docs/MARKETPLACE.md` for the two-layer marketplace architecture
 - `docs/MARKETPLACE-API.md` for the local and community marketplace API shape
-- `docs/IMPLEMENTATION-BACKLOG.md` for issue-ready implementation slices
+- `docs/IMPLEMENTATION-BACKLOG.md` for implementation slices derived from the
+  public extension roadmap
 - `docs/DOC-ALIGNMENT.md` for how extension terminology relates to older
   "skill marketplace" wording
 - `docs/ARCHITECTURE.md` for the rule that core runtime stays scenario-agnostic

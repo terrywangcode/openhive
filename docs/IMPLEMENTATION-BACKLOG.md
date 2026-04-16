@@ -1,14 +1,13 @@
 # OpenHive Implementation Backlog
 
-This document translates the current platform design into an issue-ready
-backlog for the next implementation phase.
+This document translates the current platform design into a structured backlog
+for the next implementation phase.
 
-It is written as a tracked planning document so maintainers can:
+It is written as a tracked planning document so readers can:
 
-- convert items into GitHub issues
-- group work into milestones and sprints
-- assign parallel AI coding streams
-- avoid drifting away from the public docs
+- translate roadmap themes into issue-sized implementation slices
+- understand the intended dependency structure between major workstreams
+- keep follow-on execution aligned with the public docs
 
 ## Related Docs
 
@@ -30,7 +29,7 @@ Treat each backlog item below as one of:
 - or a tightly related issue cluster
 
 The wording is intentionally close to issue titles and acceptance criteria so
-it can be moved into GitHub with minimal rewriting.
+the public implementation direction stays easy to follow.
 
 ## Milestone Overview
 
@@ -598,48 +597,10 @@ Acceptance:
 - remote catalog sync/import regressions are covered
 - trust and review handling is covered
 
-## Suggested Parallel AI Coding Tracks
-
-When work is parallelized, use these tracks:
-
-- Track A:
-  - workspace tasks
-  - recipes
-  - execution profiles
-- Track B:
-  - capabilities
-  - policy
-  - audit
-- Track C:
-  - extension manifests
-  - local marketplace
-  - Extension Hub APIs
-- Track D:
-  - channel abstraction
-  - Feishu migration
-  - first-party local chat
-  - second external provider proof of concept
-- Track E:
-  - official bundles
-  - demo blueprints
-  - docs
-- Track F:
-  - community marketplace project
-
-## Recommended First Issue Batch
-
-If maintainers want the smallest high-leverage first wave, start with:
-
-1. Freeze workspace task models and APIs
-2. Create capability registry and core capability models
-3. Freeze extension manifest models
-4. Add local marketplace catalog models and list API
-5. Add channel core models
-6. Refactor Feishu behind the channel interface
-
-These items establish the contracts that the rest of the platform depends on.
-
 ## Explicit Non-Goals For The First Backlog Wave
+
+Detailed issue sequencing, batching, and parallel execution choreography
+belong in the private companion docs repo rather than this public backlog.
 
 Do not block the first implementation wave on:
 

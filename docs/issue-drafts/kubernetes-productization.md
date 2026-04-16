@@ -1,7 +1,7 @@
 # Kubernetes Productization Issue Drafts
 
-These drafts turn the Kubernetes readiness review into copy-ready GitHub issues
-for the main `openhive` repository.
+These drafts turn the Kubernetes readiness review into public issue-ready
+follow-up slices for the main `openhive` repository.
 
 Related docs:
 
@@ -10,22 +10,6 @@ Related docs:
 - `docs/kubernetes-productization-spec.md`
 - `docs/kubernetes-productization-acceptance.md`
 - `docs/kubernetes-productization-implementation-plan.md`
-
-## Recommended Labels
-
-- `area:k8s`
-- `backend`
-- `frontend`
-- `documentation`
-- `P0`
-- `P1`
-- `type:epic`
-- `type:feature`
-- `type:hardening`
-- `type:docs`
-
-All issues in this document should carry `area:k8s` in addition to the normal
-type, priority, and product-surface labels.
 
 ## Epic - Make OpenHive Fully Deployable On Kubernetes Beyond The Preview Baseline
 

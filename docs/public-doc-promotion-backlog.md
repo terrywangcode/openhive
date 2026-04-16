@@ -6,7 +6,7 @@ docs repo should be promoted into public documentation under `docs/`.
 Use it when:
 
 - a private design note contains contributor-relevant conclusions
-- a maintainer wants to turn internal architecture work into public contracts
+- internal architecture work needs to become a clear public contract
 - the project needs a prioritized queue for public doc upgrades
 
 Use this together with:

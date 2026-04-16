@@ -156,7 +156,7 @@ The next public hardening themes are:
 3. remove any remaining direct agent-side secret reads and prove the runtime
    secret boundary with integration, e2e, and smoke coverage
 
-See `docs/issue-drafts/skill-governance-and-validation-gaps.md` for
-issue-ready versions of the skill/runtime governance gaps.
+See `docs/issue-drafts/skill-governance-and-validation-gaps.md` for more
+concrete draft scopes for the skill/runtime governance gaps.
 See `docs/issue-drafts/credential-isolation-and-relay-hardening.md` for the
-secret-boundary and relay hardening follow-up set.
+secret-boundary and relay-hardening draft scopes.

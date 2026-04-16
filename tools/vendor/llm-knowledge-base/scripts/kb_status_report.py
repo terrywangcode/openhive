@@ -14,7 +14,7 @@ from pathlib import Path
 VALID_STATUS_LABELS = {"current-state", "partial", "roadmap", "source-note"}
 STATUS_RE = re.compile(r"^Status:\s*(.+?)\s*$", re.MULTILINE)
 PATH_RE = re.compile(
-    r"`((?:\.\./openhive-internal-docs|internal-docs|docs|server|web|packages|README\.md|kb)[^`\n]*)`"
+    r"`((?:\.\./openhive-internal-docs|docs|server|web|packages|README\.md|kb)[^`\n]*)`"
 )
 WIKILINK_RE = re.compile(r"\[\[([^\]]+)\]\]")
 
