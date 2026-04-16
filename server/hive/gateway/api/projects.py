@@ -192,7 +192,7 @@ class _ProjectChannelRow(Protocol):
 
 
 class _FeedbackQueueRow(Protocol):
-    id: str
+    id: str | int
     project_id: str
     group_id: str
     raw_content: str
@@ -225,7 +225,7 @@ class _KeeperPairingCodeRow(Protocol):
 
 
 class _AgentChangeRow(Protocol):
-    id: str
+    id: str | int
     project_id: str | None
     agent_id: str
     change_type: str
@@ -583,6 +583,14 @@ def _serialize_optional_json_map(value: object) -> JsonMap | None:
     return _json_map(value) if isinstance(value, Mapping) else None
 
 
+def _serialize_record_id(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, int):
+        return str(value)
+    raise TypeError(f"Expected a string or integer record id, got {type(value).__name__}.")
+
+
 def _serialize_applied_at(value: object) -> datetime | None:
     if not isinstance(value, dict):
         return None
@@ -603,7 +611,7 @@ def _serialize_change(change: AgentChange) -> ChangeRecord:
     related_run_id, related_trace_id = _extract_change_links(change_row.diff_content)
     proposal_metadata = _serialize_optional_json_map(change_row.proposal_metadata)
     return ChangeRecord(
-        change_id=change_row.id,
+        change_id=_serialize_record_id(change_row.id),
         project_id=change_row.project_id,
         agent_id=change_row.agent_id,
         change_type=_serialize_change_type(change_row.change_type),
@@ -1251,7 +1259,7 @@ async def get_project_feedback(
 
     return [
         FeedbackRecord(
-            feedback_id=feedback_row.id,
+            feedback_id=_serialize_record_id(feedback_row.id),
             project_id=feedback_row.project_id,
             group_id=feedback_row.group_id,
             raw_content=feedback_row.raw_content,

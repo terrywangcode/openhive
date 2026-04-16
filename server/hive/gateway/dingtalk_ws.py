@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable, Coroutine, Mapping
 from concurrent.futures import Future as ConcurrentFuture
 from dataclasses import dataclass
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import structlog
 
@@ -30,11 +30,15 @@ _SEEN_LOCK = threading.Lock()
 
 _ACK_OK = 0 if dingtalk_stream is None else dingtalk_stream.AckMessage.STATUS_OK
 _ACK_ERROR = 1 if dingtalk_stream is None else dingtalk_stream.AckMessage.STATUS_SYSTEM_EXCEPTION
-if dingtalk_stream is None:
+if TYPE_CHECKING:
     class _ChatbotHandlerBase:
-        pass
+        async def process(self, callback: object) -> tuple[int, str]: ...
 else:
-    _ChatbotHandlerBase = dingtalk_stream.ChatbotHandler
+    if dingtalk_stream is None:
+        class _ChatbotHandlerBase:
+            pass
+    else:
+        _ChatbotHandlerBase = dingtalk_stream.ChatbotHandler
 
 
 def _is_duplicate(message_id: str) -> bool:
@@ -207,7 +211,11 @@ def start_ws_client(
 
     credential = dingtalk_stream.Credential(client_id, client_secret)
     client = dingtalk_stream.DingTalkStreamClient(credential)
-    client.register_callback_handler(dingtalk_stream.ChatbotMessage.TOPIC, handler)
+    register_callback_handler = cast(
+        Callable[[object, object], object],
+        getattr(client, "register_callback_handler"),
+    )
+    register_callback_handler(dingtalk_stream.ChatbotMessage.TOPIC, handler)
 
     stop_event = threading.Event()
 

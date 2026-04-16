@@ -1505,6 +1505,12 @@ def _to_agent_memory_entry_record(row: AgentMemoryEntry) -> AgentMemoryEntryReco
     )
 
 
+def _normalize_assignment_agent_id(agent_id: str | None) -> str | None:
+    if agent_id in {None, ""}:
+        return None
+    return agent_id
+
+
 def _to_extension_assignment_record(row: ExtensionAssignment) -> ExtensionAssignmentRecord:
     assignment = _as_extension_assignment_row(row)
     return ExtensionAssignmentRecord(
@@ -1512,7 +1518,7 @@ def _to_extension_assignment_record(row: ExtensionAssignment) -> ExtensionAssign
         extension_id=assignment.extension_id,
         version=assignment.version,
         assignment_type=assignment.assignment_type,
-        agent_id=assignment.agent_id,
+        agent_id=_normalize_assignment_agent_id(assignment.agent_id),
         enabled=assignment.enabled,
         assigned_by=assignment.assigned_by,
         assigned_at=assignment.assigned_at,
@@ -1527,7 +1533,7 @@ def _to_capability_bundle_assignment_record(
         project_id=assignment.project_id,
         bundle_id=assignment.bundle_id,
         assignment_type=assignment.assignment_type,
-        agent_id=assignment.agent_id,
+        agent_id=_normalize_assignment_agent_id(assignment.agent_id),
         assigned_by=assignment.assigned_by,
         assigned_at=assignment.assigned_at,
     )
