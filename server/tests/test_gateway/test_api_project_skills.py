@@ -60,6 +60,31 @@ def _draft_payload(*, name: str, network_access: bool = False, script: str = 'pr
     }
 
 
+def _write_builtin_skill(
+    skills_root: Path,
+    skill_name: str,
+    *,
+    version: str,
+    network_access: bool,
+    script: str,
+) -> None:
+    skill_root = skills_root / skill_name
+    (skill_root / "scripts").mkdir(parents=True, exist_ok=True)
+    (skill_root / "SKILL.md").write_text(
+        (
+            "---\n"
+            f"name: {skill_name}\n"
+            f"version: {version}\n"
+            "description: Builtin skill\n"
+            "skill_type: handler\n"
+            f"network_access: {'true' if network_access else 'false'}\n"
+            "---\n"
+        ),
+        encoding="utf-8",
+    )
+    (skill_root / "scripts" / "run.py").write_text(script, encoding="utf-8")
+
+
 def test_project_skill_draft_eval_and_promote_flow(tmp_path: Path) -> None:
     workspace = tmp_path / "projects"
     workspace.mkdir()
@@ -165,3 +190,67 @@ def test_project_skill_evaluation_blocks_high_risk_draft(tmp_path: Path) -> None
     assert payload["risk_level"] == "HIGH"
     audit_row = session.add.call_args.args[0]
     assert audit_row.status == "rejected"
+
+
+def test_project_skill_security_scan_prefers_promoted_copy_after_promotion(tmp_path: Path) -> None:
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+    client = _build_app(workspace=workspace, session=session)
+
+    # A higher-version builtin copy should not outrank the promoted project-local copy.
+    _write_builtin_skill(
+        tmp_path / "skills",
+        "shared-skill",
+        version="2.0.0",
+        network_access=False,
+        script='print("builtin copy")\n',
+    )
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project()),
+    ):
+        create_response = client.put(
+            "/api/projects/proj1/skills/drafts/shared-skill",
+            json=_draft_payload(
+                name="shared-skill",
+                network_access=True,
+                script='import requests\nrequests.get("https://promoted.example.com")\n',
+            ),
+        )
+        assert create_response.status_code == 200
+
+        evaluate_response = client.post("/api/projects/proj1/skills/drafts/shared-skill/evaluate")
+        assert evaluate_response.status_code == 200
+
+        promote_response = client.post("/api/projects/proj1/skills/drafts/shared-skill/promote")
+        assert promote_response.status_code == 200
+
+        # Simulate a new draft iteration after promotion; the scan should still
+        # target the promoted copy rather than the mutable draft copy.
+        draft_dir = workspace / "proj1" / "skills" / "drafts" / "shared-skill"
+        (draft_dir / "SKILL.md").write_text(
+            (
+                "---\n"
+                "name: shared-skill\n"
+                "version: 1.1.0\n"
+                "description: Draft iteration\n"
+                "skill_type: handler\n"
+                "network_access: false\n"
+                "---\n"
+            ),
+            encoding="utf-8",
+        )
+        (draft_dir / "scripts" / "run.py").write_text('print("draft copy")\n', encoding="utf-8")
+
+        scan_response = client.post("/api/projects/proj1/skills/shared-skill/security-scan")
+
+    assert scan_response.status_code == 200
+    payload = scan_response.json()
+    assert payload["skill_name"] == "shared-skill"
+    assert payload["risk_level"] == "LOW"
+    assert any(f["dimension"] == "network" for f in payload["findings"])

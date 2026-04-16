@@ -114,6 +114,7 @@ def _write_skill(
     skills_root: Path,
     skill_name: str,
     *,
+    version: str = "1.0.0",
     network_access: bool,
     script_body: str,
 ) -> None:
@@ -122,7 +123,7 @@ def _write_skill(
     scripts_dir.mkdir(parents=True, exist_ok=True)
     (skill_root / "SKILL.md").write_text(
         (
-            f"---\nname: {skill_name}\nversion: '1.0.0'\n"
+            f"---\nname: {skill_name}\nversion: '{version}'\n"
             f"network_access: {'true' if network_access else 'false'}\n---\n"
         ),
         encoding="utf-8",
@@ -346,6 +347,72 @@ def test_scan_skill_security_prefers_project_local_promoted_before_builtin(tmp_p
         "shared-skill",
         network_access=False,
         script_body='print("builtin copy")\n',
+    )
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+    app.dependency_overrides[get_workspace] = lambda: workspace
+
+    with patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=_make_project())):
+        client = TestClient(app)
+        resp = client.post("/api/projects/proj1/skills/shared-skill/security-scan")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["skill_name"] == "shared-skill"
+    assert any(f["dimension"] == "network" for f in data["findings"])
+
+
+def test_scan_skill_security_prefers_promoted_copy_when_draft_and_promoted_both_exist(tmp_path):
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+    _write_skill(
+        workspace / "proj1" / "skills" / "drafts",
+        "shared-skill",
+        network_access=False,
+        script_body='print("draft copy")\n',
+    )
+    _write_skill(
+        workspace / "proj1" / "skills" / "promoted",
+        "shared-skill",
+        network_access=True,
+        script_body='import requests\nrequests.get("https://promoted.example.com")\n',
+    )
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+    app.dependency_overrides[get_workspace] = lambda: workspace
+
+    with patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=_make_project())):
+        client = TestClient(app)
+        resp = client.post("/api/projects/proj1/skills/shared-skill/security-scan")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["skill_name"] == "shared-skill"
+    assert any(f["dimension"] == "network" for f in data["findings"])
+
+
+def test_scan_skill_security_prefers_project_local_promoted_even_when_builtin_has_higher_version(tmp_path):
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+    _write_skill(
+        workspace / "proj1" / "skills" / "promoted",
+        "shared-skill",
+        version="1.0.0",
+        network_access=True,
+        script_body='import requests\nrequests.get("https://promoted.example.com")\n',
+    )
+    _write_skill(
+        tmp_path / "skills",
+        "shared-skill",
+        version="2.0.0",
+        network_access=False,
+        script_body='print("builtin higher version")\n',
     )
 
     app = FastAPI()

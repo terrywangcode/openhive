@@ -189,7 +189,7 @@ class ProjectSkillEvolutionService:
             promoted_path=self._relative_to_project(paths.promoted_dir),
             status="promoted",
             promoted_at=promoted_at,
-            evaluated_at=datetime.fromisoformat(evaluation["evaluated_at"]),
+            evaluated_at=datetime.fromisoformat(_require_evaluation_str(evaluation, "evaluated_at")),
             risk_level=str(evaluation["risk_level"]),
         )
 
@@ -244,3 +244,10 @@ class ProjectSkillEvolutionService:
 
     def _relative_to_project(self, path: Path) -> str:
         return path.relative_to(self._project_root).as_posix()
+
+
+def _require_evaluation_str(evaluation: dict[str, object], key: str) -> str:
+    value = evaluation.get(key)
+    if not isinstance(value, str) or not value:
+        raise ProjectSkillPromotionConflictError(f"Draft skill evaluation is missing a valid {key!r} field.")
+    return value
