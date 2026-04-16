@@ -1,0 +1,3 @@
+Trust-boundary release fixture
+- relay-backed runtime checks passed
+- no credential material should appear in this fixture

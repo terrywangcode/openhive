@@ -19,7 +19,7 @@ Related docs:
 
 ## Status Date
 
-- Snapshot date: April 14, 2026
+- Snapshot date: April 15, 2026
 
 ## Completed Preview Sprint Work
 
@@ -47,44 +47,64 @@ Primary current themes:
 - hook bus and runtime hardening (`#283`)
 - provider and channel expansion (`#268`, `#276` through `#280`)
 - Kubernetes productization and deployment readiness (`#285` through `#294`)
+- harness alignment and release-grade validation hardening (`#309` through `#312`)
 
 This is the active execution focus even though the roadmap and sprint plan
 still describe the earlier preview sprint in detail.
 
-## Gap Snapshot From Repository Review
+## Recently Closed With Coverage
 
-The repo review on April 14, 2026 found several follow-up gaps that should be
-treated as hardening work, not as roadmap theory.
+The April 14 review identified several hardening gaps that are now covered in
+the current repository state and should no longer be treated as active blockers.
 
-### 1. Skill execution governance gap
+### 1. Skill execution governance deny path
 
-- `RunSkillTool` currently resolves executable skills from the registry even
-  when a Scout does not have that skill installed in `installed_skills`
-- this weakens the intended install -> assign -> execute governance path
+- Scout `run_skill` now refuses execution when the requested skill is not
+  installed in the Scout assignment set
+- acceptance coverage exists for the deny path and the installed success path
 
-### 2. Project-local skill security-scan gap
+### 2. Project-local skill security-scan resolution
 
-- the dashboard API for skill security scanning does not resolve project-local
-  draft and promoted skills through the same path model used by skill
-  evolution
-- this creates a risk of scanning the wrong skill tree or returning a false
-  not-found response
+- the dashboard/API skill security scan now prefers project-local draft and
+  promoted copies before builtin fallback
+- API coverage exists for draft preference, promoted preference, and missing
+  skill handling
 
-### 3. Validation drift
+### 3. Canonical quick validation is green again
 
-- `python3 scripts/validate.py quick` is documented as the canonical entry
-  point
-- the current repo state still fails that validation path because of test-tree
-  Ruff violations
+- `python3 scripts/validate.py quick` now passes on the current development
+  branch
+- architecture lint and API contract sync also have repo-level tests that prove
+  the current tree is in sync
+- the validation model now has explicit `local`, `ci`, and `release` profiles
+  in `scripts/validate.py`, with repo tests covering both the profile mapping
+  and the main CI workflow baseline wiring
 
-### 4. Incomplete acceptance coverage for the full skill lifecycle
+### 4. Full draft -> evaluate -> promote -> install -> execute acceptance path
 
-- the current acceptance coverage proves draft, evaluate, promote, and install
-- it does not yet prove the full privileged path all the way to a Scout
-  successfully executing the newly promoted project-local skill after
-  installation
+- acceptance coverage now proves the privileged lifecycle all the way through a
+  Scout executing the promoted project-local skill after installation
+- dashboard/API coverage now also exercises the promoted-skill
+  `security-scan` path through the realistic draft -> evaluate -> promote API
+  lifecycle, so this is no longer an active governance gap
 
-### 5. Secret-isolation contract gap
+## Remaining Active Hardening Gaps
+
+The active follow-up work is now narrower and should be treated as release and
+trust-boundary hardening, not as missing baseline functionality.
+
+### 1. Validation profile follow-through
+
+- the repo now has explicit `local`, `ci`, and `release` validation profiles,
+  and GitHub Actions reuses `python3 scripts/validate.py quick` as the shared
+  baseline
+- the remaining mismatch is narrower: backend `pyright` is part of the intended
+  `--profile ci` contract, but the hosted CI workflow still runs that job in
+  advisory mode while existing type debt is being burned down
+- release-oriented checks are now represented in the harness, but some release
+  checklist items remain environment-dependent and still need human execution
+  or future automation
+### 2. Secret-isolation contract gap
 
 - public docs and repo-facing copy still imply that real provider secrets never
   reach agents
@@ -108,7 +128,7 @@ treated as hardening work, not as roadmap theory.
   for explicitly relay-backed isolated runtimes, but not yet for the default
   `preview_local` in-process topology or the current `codex` sandbox CLI
 
-### 6. Least-privilege credential enforcement gap
+### 3. Least-privilege credential enforcement proof gap
 
 - `CredentialProxy` has per-agent permission registration and single-use token
   primitives, but the default runtime path still relies on direct synchronous
@@ -125,15 +145,14 @@ treated as hardening work, not as roadmap theory.
 
 The next hardening slice should cover:
 
-1. enforce installed-skill assignment checks before Scout `run_skill`
-2. fix project-local security-scan resolution and add API coverage
-3. restore `scripts/validate.py quick` to a green default state
-4. add end-to-end acceptance coverage for draft -> evaluate -> promote ->
-   install -> execute
-5. add release-grade secret-boundary validation for isolated runtimes, leak
+1. unify the repo-root validation path with GitHub Actions and define explicit
+   CI and release validation profiles
+2. add API-backed governance coverage for the promoted project-local skill scan
+   path
+3. add release-grade secret-boundary validation for isolated runtimes, leak
    scans, and the remaining preview-local/sandbox trust-boundary gaps
-6. remove direct agent-side secret reads and prove the runtime secret boundary
-   with integration, e2e, and smoke coverage
+4. remove any remaining direct agent-side secret reads and prove the runtime
+   secret boundary with integration, e2e, and smoke coverage
 
 See `docs/issue-drafts/skill-governance-and-validation-gaps.md` for
 issue-ready versions of the skill/runtime governance gaps.

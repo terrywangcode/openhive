@@ -1,4 +1,4 @@
-.PHONY: run run-sandbox test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate k8s-preview-plan k8s-preview-install validate validate-full verify-api kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
+.PHONY: run run-sandbox test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate k8s-preview-plan k8s-preview-install validate validate-full validate-ci validate-release validate-release-scan verify-api kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
 
 # === Backend ===
 run:
@@ -65,6 +65,15 @@ validate:
 
 validate-full:
 	python3 scripts/validate.py full
+
+validate-ci:
+	python3 scripts/validate.py quick --profile ci
+
+validate-release:
+	python3 scripts/validate.py full --profile release
+
+validate-release-scan:
+	python3 scripts/validate.py full --profile release $(if $(scan_path),--trust-boundary-scan-path "$(scan_path)")
 
 verify-api:
 	python3 scripts/verify/api_smoke.py

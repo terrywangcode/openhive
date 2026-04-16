@@ -16,6 +16,7 @@ const scout: ScoutInfo = {
     "workflow-summarizer",
     "handoff-recommendations",
   ],
+  created_at: "2026-04-15T00:00:00Z",
 };
 
 describe("ScoutGroupCell", () => {

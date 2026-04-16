@@ -74,25 +74,97 @@ def _base_steps(repo_root: Path) -> tuple[list[ValidationStep], list[ValidationS
     return backend_steps, frontend_steps
 
 
+def _ci_additive_steps(repo_root: Path) -> tuple[list[ValidationStep], list[ValidationStep]]:
+    backend_root = repo_root / "server"
+    web_root = repo_root / "web"
+    backend_python = _backend_python(repo_root)
+
+    backend_steps = [
+        ValidationStep(
+            name="Backend typecheck",
+            command=["uv", "run", "pyright", "hive/"],
+            cwd=backend_root,
+        ),
+        ValidationStep(
+            name="Credential boundary acceptance",
+            command=[backend_python, "-m", "pytest", "tests/test_acceptance/test_relay_secret_boundary.py", "-q"],
+            cwd=backend_root,
+        ),
+    ]
+    frontend_steps = [
+        ValidationStep(
+            name="Frontend typecheck",
+            command=["npx", "tsc", "--noEmit"],
+            cwd=web_root,
+        )
+    ]
+    return backend_steps, frontend_steps
+
+
+def _release_additive_steps(
+    repo_root: Path,
+    *,
+    trust_boundary_scan_paths: Sequence[str],
+) -> list[ValidationStep]:
+    command = [_backend_python(repo_root), "scripts/verify/trust_boundary.py"]
+    for path in trust_boundary_scan_paths:
+        command.extend(["--scan-path", path])
+    return [
+        ValidationStep(
+            name="Trust-boundary verification",
+            command=command,
+            cwd=repo_root,
+        )
+    ]
+
+
 def _build_steps(
     repo_root: Path,
     *,
     mode: str,
+    profile: str,
     scope: str,
     include_e2e: bool,
+    trust_boundary_scan_paths: Sequence[str],
 ) -> list[ValidationStep]:
     backend_steps, frontend_steps = _base_steps(repo_root)
+    ci_backend_steps, ci_frontend_steps = _ci_additive_steps(repo_root)
+    release_steps = _release_additive_steps(
+        repo_root,
+        trust_boundary_scan_paths=trust_boundary_scan_paths,
+    )
     steps: list[ValidationStep] = []
     if scope in {"all", "backend"}:
         steps.extend(backend_steps)
+        if profile in {"ci", "release"}:
+            steps.extend(ci_backend_steps)
     if scope in {"all", "frontend"}:
         steps.extend(frontend_steps)
-    if mode == "full" and scope in {"all", "frontend"}:
+        if profile in {"ci", "release"}:
+            steps.extend(ci_frontend_steps)
+    if (mode == "full" or profile == "release") and scope in {"all", "frontend"}:
         steps.append(
             ValidationStep(
                 name="Frontend build",
                 command=["npm", "run", "build"],
                 cwd=repo_root / "web",
+            )
+        )
+    if profile == "release" and scope in {"all", "frontend"}:
+        steps.append(
+            ValidationStep(
+                name="Frontend E2E",
+                command=["npm", "run", "test:e2e"],
+                cwd=repo_root / "web",
+            )
+        )
+    if profile == "release" and scope == "all":
+        steps.extend(release_steps)
+        steps.append(
+            ValidationStep(
+                name="K8s manifests",
+                command=["make", "k8s-validate"],
+                cwd=repo_root,
             )
         )
     if include_e2e:
@@ -128,6 +200,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("quick", "full"), nargs="?", default="quick")
     parser.add_argument(
+        "--profile",
+        choices=("local", "ci", "release"),
+        default="local",
+        help="Choose the validation profile: local baseline, CI-ready, or release-oriented.",
+    )
+    parser.add_argument(
         "--scope",
         choices=("all", "backend", "frontend"),
         default="all",
@@ -138,14 +216,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="Run backend API smoke tests that require a live server.",
     )
+    parser.add_argument(
+        "--trust-boundary-scan-path",
+        action="append",
+        default=[],
+        help=(
+            "Optional file or directory to pass through to "
+            "`scripts/verify/trust_boundary.py --scan-path` during release-profile runs. "
+            "May be passed multiple times."
+        ),
+    )
     args = parser.parse_args(argv)
 
     repo_root = _repo_root()
     steps = _build_steps(
         repo_root,
         mode=args.mode,
+        profile=args.profile,
         scope=args.scope,
         include_e2e=args.include_e2e,
+        trust_boundary_scan_paths=args.trust_boundary_scan_path,
     )
 
     if not steps:
@@ -153,7 +243,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     print(
-        f"Running OpenHive validation: mode={args.mode}, scope={args.scope}, "
+        f"Running OpenHive validation: mode={args.mode}, profile={args.profile}, scope={args.scope}, "
         f"include_e2e={args.include_e2e}",
         flush=True,
     )
