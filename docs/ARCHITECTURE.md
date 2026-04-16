@@ -10,10 +10,10 @@ For contributor-facing rationale and navigation, read:
 - [`docs/runtime-contracts.md`](runtime-contracts.md)
 - [`docs/private-docs-boundary.md`](private-docs-boundary.md)
 
-Maintainers may also consult the private companion docs repo checked out locally
-at `../openhive-internal-docs/` or exposed through
-`OPENHIVE_INTERNAL_DOCS_ROOT`, but public-repo changes must not depend on that
-repo being available.
+Maintainers may also consult the private companion docs repo when needed, but
+public-repo changes must not depend on that repo being available. See
+[`docs/private-docs-boundary.md`](private-docs-boundary.md) for the local
+layout convention and environment-variable overrides.
 
 For current platform direction and public terminology, also read:
 

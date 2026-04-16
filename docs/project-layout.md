@@ -102,7 +102,7 @@ openhive/
 - Start in `web/src/app/` if you are changing dashboard pages or flows.
 - Check `packages/shared/` first before changing API contracts.
 - Use `docs/` for public documentation and contributor-facing contracts.
-- Use the sibling `../openhive-internal-docs/` repo only when maintainer work
-  needs unpublished planning or KB context.
+- Use the private companion docs repo only when maintainer work needs
+  unpublished planning or KB context.
 - See `docs/ARCHITECTURE.md` for the supported public memory contract before
   changing runtime project files or related docs.

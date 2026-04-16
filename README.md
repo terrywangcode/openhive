@@ -327,8 +327,8 @@ Use it when you need a quick directory-level guide to:
 - backend runtime and gateway code under `server/hive/`
 - dashboard pages and components under `web/src/`
 - shared API contracts under `packages/shared/`
-- public docs under `docs/` and, for maintainers only, an optional private
-  companion checkout at `../openhive-internal-docs/`
+- public docs under `docs/`; maintainer-only private notes and KB live in a
+  separate companion repo outside this public checkout
 
 ---
 

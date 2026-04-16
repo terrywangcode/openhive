@@ -3,8 +3,7 @@
 This document records the current alignment rules between:
 
 - public, tracked product/platform docs under `docs/`
-- historical design and planning material in the private companion docs repo,
-  usually checked out locally at `../openhive-internal-docs/`
+- historical design and planning material in the private companion docs repo
 
 It exists because OpenHive is transitioning from a private, channel-specific
 prototype into a broader extension-driven platform preview, while some older

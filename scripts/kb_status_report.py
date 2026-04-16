@@ -28,7 +28,9 @@ def _vendored_target() -> Path:
 
 
 def _resolve_target() -> Path:
-    for candidate in (_shared_target(), _vendored_target()):
+    # Prefer the repo vendored copy so OpenHive can pin wrapper behavior even
+    # when a globally installed shared skill has drifted.
+    for candidate in (_vendored_target(), _shared_target()):
         if candidate.exists():
             return candidate
     raise SystemExit(

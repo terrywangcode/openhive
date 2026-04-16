@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -57,7 +58,13 @@ def _snapshot(kb_root: Path) -> Snapshot:
     )
 
 
-def _markdown(snapshot: Snapshot) -> str:
+def _repo_relative_path(path: Path, repo_root: Path) -> str:
+    return Path(os.path.relpath(path, repo_root)).as_posix()
+
+
+def _markdown(snapshot: Snapshot, repo_root: Path, kb_root: Path) -> str:
+    index_path = _repo_relative_path(kb_root / "wiki" / "indexes" / "index.md", repo_root)
+    repo_map_path = _repo_relative_path(kb_root / "wiki" / "indexes" / "repo-map.md", repo_root)
     lines = [
         "# KB Snapshot",
         "",
@@ -84,8 +91,8 @@ def _markdown(snapshot: Snapshot) -> str:
             "",
             "## Related KB pages",
             "",
-            "- [[index]] - `internal-docs/kb/wiki/indexes/index.md`",
-            "- [[repo-map]] - `internal-docs/kb/wiki/indexes/repo-map.md`",
+            f"- [[index]] - `{index_path}`",
+            f"- [[repo-map]] - `{repo_map_path}`",
         ]
     )
     return "\n".join(lines)
@@ -100,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
 
     repo_root = Path(args.repo_root).resolve()
     kb_root = (repo_root / args.kb_root).resolve()
-    content = _markdown(_snapshot(kb_root))
+    content = _markdown(_snapshot(kb_root), repo_root, kb_root)
     if not args.write:
         print(content)
         return 0
