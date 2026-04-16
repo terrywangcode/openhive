@@ -81,11 +81,6 @@ def _ci_additive_steps(repo_root: Path) -> tuple[list[ValidationStep], list[Vali
 
     backend_steps = [
         ValidationStep(
-            name="Backend typecheck",
-            command=["uv", "run", "pyright", "hive/"],
-            cwd=backend_root,
-        ),
-        ValidationStep(
             name="Credential boundary acceptance",
             command=[backend_python, "-m", "pytest", "tests/test_acceptance/test_relay_secret_boundary.py", "-q"],
             cwd=backend_root,

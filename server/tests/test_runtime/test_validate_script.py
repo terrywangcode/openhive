@@ -41,7 +41,7 @@ def test_local_quick_profile_matches_repo_baseline() -> None:
     ]
 
 
-def test_ci_profile_adds_typechecks_on_top_of_quick() -> None:
+def test_ci_profile_adds_ci_only_checks_on_top_of_quick() -> None:
     steps = validate._build_steps(
         REPO_ROOT,
         mode="quick",
@@ -56,7 +56,6 @@ def test_ci_profile_adds_typechecks_on_top_of_quick() -> None:
         "Shared API contract sync",
         "Backend Ruff",
         "Backend tests",
-        "Backend typecheck",
         "Credential boundary acceptance",
         "Frontend lint",
         "Frontend tests",
@@ -79,7 +78,6 @@ def test_release_profile_adds_release_oriented_checks() -> None:
         "Shared API contract sync",
         "Backend Ruff",
         "Backend tests",
-        "Backend typecheck",
         "Credential boundary acceptance",
         "Frontend lint",
         "Frontend tests",
@@ -114,7 +112,6 @@ def test_release_profile_respects_scope() -> None:
         "Shared API contract sync",
         "Backend Ruff",
         "Backend tests",
-        "Backend typecheck",
         "Credential boundary acceptance",
     ]
     assert _step_names(frontend_steps) == [

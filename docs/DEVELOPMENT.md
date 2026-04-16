@@ -77,17 +77,17 @@ Modes:
 Profiles:
 
 - `local` — default contributor baseline
-- `ci` — `local` plus backend `pyright` and frontend `tsc`
+- `ci` — `local` plus frontend `tsc` and the credential-boundary acceptance slice
 - `release` — `ci` plus release-oriented executable checks such as frontend
   build, Playwright E2E, trust-boundary verification, and Kubernetes manifest
   validation
 
 GitHub Actions reuses `python3 scripts/validate.py quick` as the shared CI
 baseline and then adds CI-only checks such as frontend `tsc`, Playwright, and
-Kubernetes manifest validation. The hosted workflow now also runs the
-credential-boundary acceptance slice from the intended `--profile ci` contract.
-Backend `pyright` remains the only advisory CI-profile delta in hosted CI while
-the existing type debt is being burned down.
+Kubernetes manifest validation. The hosted workflow also runs the
+credential-boundary acceptance slice from the `--profile ci` contract, while
+backend `pyright` remains a separate advisory job until the existing type debt
+is burned down.
 
 Optional end-to-end API smoke tests:
 
@@ -177,8 +177,8 @@ Use this workflow when you want public-surface output tied to:
 - Backend tests should use `server/.venv/bin/python`, not `python3.14`.
 - `tests/test_e2e/` require a live server; they are intentionally not part of
   the default quick loop.
-- `--profile ci` is now aligned with hosted CI except that backend `pyright`
-  remains advisory in `.github/workflows/ci.yml`.
+- `--profile ci` now matches the repo's required CI-profile contract; backend
+  `pyright` remains a separate advisory job in `.github/workflows/ci.yml`.
 - `--profile release` runs heavier checks and expects local Playwright/browser
   and Kubernetes tooling to be available.
 - `scripts/verify/trust_boundary.py` is the current executable entrypoint for

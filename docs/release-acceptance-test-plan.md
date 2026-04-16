@@ -36,14 +36,8 @@ Supplements the existing checklists:
 Executable harness entry points:
 
 - local baseline: `python3 scripts/validate.py quick`
-- stricter CI-profile run: `python3 scripts/validate.py quick --profile ci`
+- CI-profile run: `python3 scripts/validate.py quick --profile ci`
 - release-oriented harness run: `python3 scripts/validate.py full --profile release`
-
-Current caveat: the hosted GitHub Actions workflow now matches the executable
-credential-boundary slice from the intended `--profile ci` contract, but
-backend `pyright` still remains advisory while the repository burns down
-existing type debt. That makes local `--profile ci` stricter only in the
-typecheck dimension today.
 
 ```
 Phase 1 — Baseline
