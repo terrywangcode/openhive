@@ -22,6 +22,8 @@ Use this guide together with:
 - [`docs/kubernetes-scope-guardrail.md`](kubernetes-scope-guardrail.md) for
   `area:k8s` scope checks and stop rules
 - [`docs/release-workflow.md`](release-workflow.md) for shipped-version fixes
+- [`docs/prompts/openhive-review-workflow.md`](prompts/openhive-review-workflow.md)
+  for repeatable repo-grounded check/review prompts
 
 ## Maintainer roles
 
@@ -169,6 +171,24 @@ Recommended default:
 - ask contributors to separate refactors from bug fixes
 - ask contributors to split server, web, and shared-contract changes when they
   are not tightly coupled
+
+## Repeatable AI Review Workflow
+
+When using Codex or another coding agent for repo-grounded review, prefer the
+OpenHive review workflow instead of a generic "review this PR" prompt.
+
+Primary entrypoints:
+
+- `codex-skills/openhive-review-workflow/SKILL.md`
+- `docs/prompts/openhive-review-workflow.md`
+
+Recommended uses:
+
+- `pr-review` for bug, regression, architecture, and validation review
+- `harness-check` for docs/CI/validation alignment checks
+- `release-hardening` for release and trust-boundary review
+- `issue-shaping` or `review-and-follow-through` to turn findings into durable
+  follow-up issues without creating duplicates
 
 ## Review checklist
 

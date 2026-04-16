@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpenHive Review Workflow"
+  short_description: "Repo-grounded OpenHive check and review skill"
+  default_prompt: "Use $openhive-review-workflow to review OpenHive changes against repo rules, validation profiles, and release hardening priorities."
