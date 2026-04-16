@@ -15,7 +15,9 @@ from typing import Iterable, Sequence
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TEST_TARGETS = (
     "server/tests/test_agent/test_memory_search.py::test_text_embedder_uses_fallback_without_reading_settings",
+    "server/tests/test_agent/test_tools/test_project_command_executor.py::test_rejects_vendor_api_egress_even_when_allowlisted",
     "server/tests/test_container/test_agent_runtime_bootstrap.py::test_build_agent_runtime_from_env_uses_relay_without_plaintext_api_key",
+    "server/tests/test_container/test_sandbox_command_api.py::test_command_api_rejects_vendor_registry_even_when_allowlisted",
     "server/tests/test_pool/test_local_pool.py::test_get_or_create_uses_relay_without_passing_api_key",
     "server/tests/test_container/test_local_agent_runtime.py::test_local_subprocess_runtime_scrubs_sensitive_parent_env_by_default",
     "server/tests/test_container/test_dev_task_backends.py::test_codex_adapter_scrubs_sensitive_env_before_launch",

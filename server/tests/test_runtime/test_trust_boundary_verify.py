@@ -23,12 +23,20 @@ def test_build_pytest_command_uses_expected_targets() -> None:
     assert command[:3] == ["/tmp/python", "-m", "pytest"]
     assert command[-1] == "-q"
     assert (
+        "server/tests/test_agent/test_tools/test_project_command_executor.py::"
+        "test_rejects_vendor_api_egress_even_when_allowlisted"
+    ) in command
+    assert (
         "server/tests/test_agent/test_memory_search.py::"
         "test_text_embedder_uses_fallback_without_reading_settings"
     ) in command
     assert (
         "server/tests/test_container/test_agent_runtime_bootstrap.py::"
         "test_build_agent_runtime_from_env_uses_relay_without_plaintext_api_key"
+    ) in command
+    assert (
+        "server/tests/test_container/test_sandbox_command_api.py::"
+        "test_command_api_rejects_vendor_registry_even_when_allowlisted"
     ) in command
     assert (
         "server/tests/test_k8s/test_manifests.py::"

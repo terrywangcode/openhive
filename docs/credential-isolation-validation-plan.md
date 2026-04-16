@@ -118,8 +118,10 @@ Current state:
 - the experimental sandbox relay-helper mode now has API/runtime and acceptance
   coverage, but it remains opt-in
 - the isolated Keeper/Scout runtime now has constructor/env-level proof points
-  plus the combined relay proof above, but it still lacks the full release-grade
-  leak-scan and bypass matrix
+  plus the combined relay proof above, and the release helper now exercises a
+  targeted leak-scan plus vendor-egress fail-closed subset
+- the remaining proof gap is broader end-to-end and deployment coverage, not
+  the absence of any executable release gate
 - default `preview_local` still does not have process-boundary proof because it
   remains an in-process topology
 

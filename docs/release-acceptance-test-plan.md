@@ -287,7 +287,7 @@ the April 14, 2026 repository review.
 | Integration | Isolated runtime relay bootstrap | `server/tests/test_container/test_agent_runtime_bootstrap.py` | Separated agent runtimes rebuild with `api_key=None` and a gateway relay client instead of direct provider keys |
 | E2E | Gateway-only vendor-secret residency | `server/tests/test_container/test_local_agent_runtime.py` | Keeper and Scout succeed in a separated subprocess without long-lived vendor keys in agent env/process memory |
 | Smoke | Relay bypass and deployment boundary | `server/tests/test_k8s/test_manifests.py` | Agent manifests inject no vendor API keys and do not declare broad external egress |
-| Release helper | Trust-boundary executable subset | `python3 scripts/verify/trust_boundary.py` | Targeted relay/bootstrap/secret-scrub checks stay green and optional output-path scans report no secret leaks |
+| Release helper | Trust-boundary executable subset | `python3 scripts/verify/trust_boundary.py` | Targeted relay/bootstrap, vendor-egress fail-closed, and secret-scrub checks stay green; optional output-path scans report no secret leaks |
 | Smoke | Preview messaging truthfulness | `README.md` + preview docs review | Docs no longer claim completed secret isolation for the in-process preview path |
 | E2E | Registry bypass prevention | `server/tests/test_acceptance/test_scenario_scout_skill.py` | Registry-discoverable but uninstalled skills are denied |
 
