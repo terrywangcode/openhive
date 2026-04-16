@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import cast
 
 from hive.capabilities.registry import BUILTIN_CAPABILITY_REGISTRY, CapabilityRegistry
 
@@ -17,7 +18,7 @@ def _unique_tuple(value: object) -> tuple[str, ...]:
     else:
         if not isinstance(value, Iterable):
             raise TypeError("Expected an iterable of strings.")
-        items = tuple(str(item).strip() for item in value)
+        items = tuple(str(item).strip() for item in cast(Iterable[object], value))
 
     filtered = tuple(item for item in items if item)
     if len(filtered) != len(set(filtered)):
