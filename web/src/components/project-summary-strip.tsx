@@ -1,3 +1,6 @@
+"use client";
+
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import type { ProjectDetail } from "@/types/api";
 
 type ProjectWorkspaceProject = Pick<
@@ -5,11 +8,32 @@ type ProjectWorkspaceProject = Pick<
   "project_id" | "status" | "pm_user_id" | "created_at" | "agents" | "scouts" | "recent_changes"
 >;
 
-const PROJECT_STATUS_LABEL: Record<ProjectDetail["status"], string> = {
-  active: "Active",
-  paused: "Paused",
-  archived: "Archived",
-};
+const PROJECT_STATUS_LABEL = {
+  en: {
+    active: "Active",
+    paused: "Paused",
+    archived: "Archived",
+    notConfigured: "Not configured",
+    status: "Status",
+    pm: "PM",
+    keeper: "Keeper",
+    scouts: "Scouts",
+    recentChanges: "Recent changes",
+    projectId: "Project ID",
+  },
+  "zh-CN": {
+    active: "活跃",
+    paused: "暂停",
+    archived: "已归档",
+    notConfigured: "未配置",
+    status: "状态",
+    pm: "PM",
+    keeper: "Keeper",
+    scouts: "Scout",
+    recentChanges: "最近变更",
+    projectId: "项目 ID",
+  },
+} as const;
 
 const PROJECT_STATUS_STYLES: Record<ProjectDetail["status"], string> = {
   active: "border-[#dbe9e2] bg-[#edf5f1] text-[#114f3d]",
@@ -18,21 +42,28 @@ const PROJECT_STATUS_STYLES: Record<ProjectDetail["status"], string> = {
 };
 
 export function ProjectSummaryStrip({ project }: { project: ProjectWorkspaceProject }) {
+  const { language } = useDashboardLanguage();
+  const labels = PROJECT_STATUS_LABEL[language];
   const keeper = project.agents.find((agent) => agent.agent_type === "keeper");
-  const keeperLabel = keeper ? capitalize(keeper.status) : "Not configured";
+  const keeperLabel = keeper ? capitalize(keeper.status, language) : labels.notConfigured;
+  const projectStatusLabel = {
+    active: labels.active,
+    paused: labels.paused,
+    archived: labels.archived,
+  };
 
   return (
     <div className="flex flex-wrap gap-2">
       <SummaryPill
-        label="Status"
-        value={PROJECT_STATUS_LABEL[project.status]}
+        label={labels.status}
+        value={projectStatusLabel[project.status]}
         className={PROJECT_STATUS_STYLES[project.status]}
       />
-      <SummaryPill label="PM" value={project.pm_user_id} />
-      <SummaryPill label="Keeper" value={keeperLabel} helper={keeper?.agent_id} />
-      <SummaryPill label="Scouts" value={String(project.scouts.length)} />
-      <SummaryPill label="Recent changes" value={String(project.recent_changes.length)} />
-      <SummaryPill label="Project ID" value={project.project_id} mono />
+      <SummaryPill label={labels.pm} value={project.pm_user_id} />
+      <SummaryPill label={labels.keeper} value={keeperLabel} helper={keeper?.agent_id} />
+      <SummaryPill label={labels.scouts} value={String(project.scouts.length)} />
+      <SummaryPill label={labels.recentChanges} value={String(project.recent_changes.length)} />
+      <SummaryPill label={labels.projectId} value={project.project_id} mono />
     </div>
   );
 }
@@ -68,6 +99,10 @@ function SummaryPill({
   );
 }
 
-function capitalize(value: string) {
+function capitalize(value: string, language: "en" | "zh-CN") {
+  if (language === "zh-CN") {
+    return value === "active" ? "活跃" : value === "paused" ? "暂停" : value === "archived" ? "已归档" : value;
+  }
+
   return value.charAt(0).toUpperCase() + value.slice(1);
 }

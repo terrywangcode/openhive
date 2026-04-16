@@ -40,8 +40,14 @@ const DashboardLanguageContext = createContext<DashboardLanguageContextValue>({
   applyLanguagePreference: () => {},
 });
 
-export function DashboardLanguageProvider({ children }: { children: ReactNode }) {
-  const [resolvedLanguage, setResolvedLanguage] = useState<ResolvedDashboardLanguage>(DEFAULT_RESOLVED_LANGUAGE);
+export function DashboardLanguageProvider({
+  children,
+  initialResolvedLanguage = DEFAULT_RESOLVED_LANGUAGE,
+}: {
+  children: ReactNode;
+  initialResolvedLanguage?: ResolvedDashboardLanguage;
+}) {
+  const [resolvedLanguage, setResolvedLanguage] = useState<ResolvedDashboardLanguage>(initialResolvedLanguage);
 
   useEffect(() => {
     const applyResolvedLanguage = (preference: ResolvedDashboardLanguage["preference"]) => {

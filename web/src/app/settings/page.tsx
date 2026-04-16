@@ -15,6 +15,7 @@ import {
   translateDashboardText,
   type DashboardLanguagePreference,
   writeDashboardLanguagePreference,
+  writeDashboardLanguagePreferenceCookie,
 } from "@/lib/dashboard-language";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -120,6 +121,7 @@ export default function SettingsPage() {
 
     try {
       writeDashboardLanguagePreference(window.localStorage, languagePreference);
+      writeDashboardLanguagePreferenceCookie(document, languagePreference);
       setSavedLanguagePreference(languagePreference);
       dispatchDashboardLanguageChanged(window);
       setLanguageNotice(

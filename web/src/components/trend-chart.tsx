@@ -1,5 +1,7 @@
 "use client";
 
+import { formatDashboardNumber } from "@/lib/dashboard-format";
+import type { DashboardLanguageCode } from "@/lib/dashboard-language";
 import ReactECharts from "echarts-for-react";
 import type { MetricsDataPoint } from "@/types/api";
 
@@ -8,6 +10,7 @@ interface TrendChartProps {
   title?: string;
   color?: string;
   height?: number;
+  language?: DashboardLanguageCode;
 }
 
 export function TrendChart({
@@ -15,6 +18,7 @@ export function TrendChart({
   title = "Trend",
   color = "#141816",
   height = 300,
+  language = "en",
 }: TrendChartProps) {
   const dates = data.map((p) => p.date);
   const values = data.map((p) => p.value);
@@ -45,7 +49,7 @@ export function TrendChart({
       },
       formatter: (params: unknown[]) => {
         const p = params[0] as { name: string; value: number };
-        return `${p.name}<br/><span style="font-size:13px;font-weight:600">${new Intl.NumberFormat("en-US").format(p.value)}</span>`;
+        return `${p.name}<br/><span style="font-size:13px;font-weight:600">${formatDashboardNumber(language, p.value)}</span>`;
       },
     },
     grid: {
@@ -88,12 +92,14 @@ export function TrendChart({
         smooth: false,
         symbol: "circle",
         symbolSize: data.length <= 1 ? 9 : 8,
-        showSymbol: true,
-        lineStyle: { color, width: 3, cap: "round", join: "round" },
-        itemStyle: { color: pointFill, borderColor: color, borderWidth: 2 },
-        emphasis: {
-          scale: true,
-          itemStyle: { color: pointFill, borderColor: color, borderWidth: 2.25 },
+        lineStyle: {
+          color,
+          width: 2,
+        },
+        itemStyle: {
+          color,
+          borderColor: pointFill,
+          borderWidth: 2,
         },
         areaStyle: {
           color: {
@@ -112,61 +118,10 @@ export function TrendChart({
     ],
   };
 
-  if (data.length === 0) {
-    return (
-      <div
-        className="flex items-center justify-center rounded-[1.2rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] text-sm text-[var(--text-secondary)]"
-        style={{ height }}
-      >
-        No data available
-      </div>
-    );
-  }
-
-  return (
-    <div className="overflow-hidden rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-2 py-2">
-      <ReactECharts
-        option={option}
-        style={{ height }}
-        notMerge
-        opts={{ renderer: "svg" }}
-      />
-    </div>
-  );
-}
-
-interface RangeSelectorProps {
-  value: number;
-  onChange: (days: number) => void;
-}
-
-export function TrendRangeSelector({ value, onChange }: RangeSelectorProps) {
-  const options = [
-    { label: "7D", days: 7 },
-    { label: "30D", days: 30 },
-  ];
-
-  return (
-    <div className="flex gap-1">
-      {options.map(({ label, days }) => (
-        <button
-          key={days}
-          type="button"
-          onClick={() => onChange(days)}
-          className={`h-8 cursor-pointer rounded-full px-[11px] text-[0.84rem] font-medium leading-[1.2] shadow-[var(--dashboard-shadow-soft)] transition-colors ${
-            value === days
-              ? "border border-[var(--border-strong)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
-              : "border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  );
+  return <ReactECharts option={option} style={{ height }} opts={{ renderer: "svg" }} />;
 }
 
 function formatShortDateLabel(value: string) {
-  const [, month, day] = value.split("-");
-  return `${month}-${day}`;
+  const date = new Date(value);
+  return `${date.getMonth() + 1}/${date.getDate()}`;
 }

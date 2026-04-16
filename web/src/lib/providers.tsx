@@ -4,8 +4,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { AuthProvider } from "@/lib/auth-context";
 import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
+import type { ResolvedDashboardLanguage } from "@/lib/dashboard-language";
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({
+  children,
+  initialResolvedLanguage,
+}: {
+  children: React.ReactNode;
+  initialResolvedLanguage: ResolvedDashboardLanguage;
+}) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -20,7 +27,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <DashboardLanguageProvider>
+      <DashboardLanguageProvider initialResolvedLanguage={initialResolvedLanguage}>
         <AuthProvider>{children}</AuthProvider>
       </DashboardLanguageProvider>
     </QueryClientProvider>

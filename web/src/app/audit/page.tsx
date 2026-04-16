@@ -27,13 +27,12 @@ import { FIELD_BASE_STYLES, FIELD_LABEL_STYLES, FIELD_SIZE_STYLES } from "@/comp
 import {
   AuditInspectorPanel,
   AuditMobileRecordList,
-  CHANGE_TYPE_LABELS,
   formatDateTime,
   getActorLabel,
+  getChangeTypeLabel,
   getQueenRunHref,
   QUEEN_AGENT_ID,
   STATUS_TONES,
-  TRIGGERED_BY_LABELS,
 } from "./audit-records";
 import type { ChangeRecord } from "@/types/api";
 
@@ -203,7 +202,7 @@ function AuditPageStateful({
     { value: "", label: "All types" },
     ...CHANGE_TYPES.map((type) => ({
       value: type,
-      label: CHANGE_TYPE_LABELS[type],
+      label: getChangeTypeLabel(language, type),
     })),
   ], []);
 
@@ -211,7 +210,7 @@ function AuditPageStateful({
     { value: "", label: "All actors" },
     ...TRIGGERED_BY.map((actor) => ({
       value: actor,
-      label: TRIGGERED_BY_LABELS[actor],
+      label: getActorLabel({ agent_id: "", triggered_by: actor } as ChangeRecord, language),
     })),
   ], []);
 
@@ -230,7 +229,7 @@ function AuditPageStateful({
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <Chip tone={change.project_id == null ? "accent" : "neutral"}>
-                {CHANGE_TYPE_LABELS[change.change_type]}
+                {getChangeTypeLabel(language, change.change_type)}
               </Chip>
               <StatusBadge label={change.status} tone={STATUS_TONES[change.status]} />
             </div>
@@ -252,7 +251,7 @@ function AuditPageStateful({
         renderCell: (change) => (
           <div className="min-w-0">
             <p className="text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
-              {getActorLabel(change)}
+              {getActorLabel(change, language)}
             </p>
             <p className="mt-1 break-all font-mono text-[11px] leading-5 text-[var(--text-secondary)]">
               {change.agent_id}
@@ -266,8 +265,8 @@ function AuditPageStateful({
         width: "w-[17%] min-w-[8.5rem]",
         renderCell: (change) => (
           <DataCellText
-            primary={formatDateTime(change.created_at)}
-            secondary={change.applied_at ? `Applied ${formatDateTime(change.applied_at)}` : "Awaiting apply timestamp"}
+            primary={formatDateTime(change.created_at, language)}
+            secondary={change.applied_at ? `Applied ${formatDateTime(change.applied_at, language)}` : "Awaiting apply timestamp"}
           />
         ),
       },
@@ -310,7 +309,7 @@ function AuditPageStateful({
         ),
       },
     ],
-    [activeChangeId],
+    [activeChangeId, language],
   );
 
   const emptyDescription = platformMode

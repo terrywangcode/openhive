@@ -1,8 +1,34 @@
 "use client";
 
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { formatDashboardCurrency, formatDashboardNumber } from "@/lib/dashboard-format";
 import type { TokenUsageDayRow, TokenUsageScopeRow } from "@/types/api";
 
+const COPY = {
+  en: {
+    day: "Day",
+    project: "Project",
+    input: "Input",
+    output: "Output",
+    total: "Total",
+    requests: "Requests",
+    cost: "Cost",
+  },
+  "zh-CN": {
+    day: "日期",
+    project: "项目",
+    input: "输入",
+    output: "输出",
+    total: "总计",
+    requests: "请求数",
+    cost: "成本",
+  },
+} as const;
+
 export function UsageDailyMobileList({ rows }: { rows: TokenUsageDayRow[] }) {
+  const { language } = useDashboardLanguage();
+  const copy = COPY[language];
+
   return (
     <div className="space-y-3">
       {rows.map((row) => (
@@ -13,7 +39,7 @@ export function UsageDailyMobileList({ rows }: { rows: TokenUsageDayRow[] }) {
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
-                Day
+                {copy.day}
               </p>
               <p className="mt-1 text-sm font-semibold text-[var(--text-primary)]">{row.date}</p>
             </div>
@@ -22,9 +48,9 @@ export function UsageDailyMobileList({ rows }: { rows: TokenUsageDayRow[] }) {
             </span>
           </div>
           <div className="mt-4 grid gap-2 sm:grid-cols-3">
-            <UsageMetaCard label="Input" value={formatNumber(row.input_tokens)} />
-            <UsageMetaCard label="Output" value={formatNumber(row.output_tokens)} />
-            <UsageMetaCard label="Total" value={formatNumber(row.input_tokens + row.output_tokens)} />
+            <UsageMetaCard label={copy.input} value={formatDashboardNumber(language, row.input_tokens)} />
+            <UsageMetaCard label={copy.output} value={formatDashboardNumber(language, row.output_tokens)} />
+            <UsageMetaCard label={copy.total} value={formatDashboardNumber(language, row.input_tokens + row.output_tokens)} />
           </div>
         </article>
       ))}
@@ -33,6 +59,9 @@ export function UsageDailyMobileList({ rows }: { rows: TokenUsageDayRow[] }) {
 }
 
 export function UsageProjectMobileList({ rows }: { rows: TokenUsageScopeRow[] }) {
+  const { language } = useDashboardLanguage();
+  const copy = COPY[language];
+
   return (
     <div className="space-y-3">
       {rows.map((row) => (
@@ -42,7 +71,7 @@ export function UsageProjectMobileList({ rows }: { rows: TokenUsageScopeRow[] })
         >
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
-              Project
+              {copy.project}
             </p>
             <p className="mt-1 break-all font-mono text-xs font-semibold leading-5 text-[var(--text-primary)]">
               {row.scope_id}
@@ -54,9 +83,9 @@ export function UsageProjectMobileList({ rows }: { rows: TokenUsageScopeRow[] })
             </span>
           </div>
           <div className="mt-4 grid gap-2 sm:grid-cols-3">
-            <UsageMetaCard label="Requests" value={formatNumber(row.request_count)} />
-            <UsageMetaCard label="Cost" value={formatCost(row.estimated_cost_usd)} />
-            <UsageMetaCard label="Total" value={formatNumber(row.input_tokens + row.output_tokens)} />
+            <UsageMetaCard label={copy.requests} value={formatDashboardNumber(language, row.request_count)} />
+            <UsageMetaCard label={copy.cost} value={formatDashboardCurrency(language, row.estimated_cost_usd)} />
+            <UsageMetaCard label={copy.total} value={formatDashboardNumber(language, row.input_tokens + row.output_tokens)} />
           </div>
         </article>
       ))}
@@ -80,18 +109,4 @@ function getUsageRowKey(row: TokenUsageDayRow | TokenUsageScopeRow) {
     return `${row.date}-${row.model}`;
   }
   return `${row.scope_id}-${row.model}`;
-}
-
-function formatNumber(value: number) {
-  return new Intl.NumberFormat("en-US").format(value);
-}
-
-function formatCost(value: number | null | undefined) {
-  if (value == null) {
-    return "-";
-  }
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(value);
 }
