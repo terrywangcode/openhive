@@ -86,6 +86,8 @@ Current state:
 - the authenticated project-scoped Gateway review path now has integration
   coverage against that sandbox app for PM-facing create, inspect, and approve
   actions
+- the dashboard review route now has Playwright coverage for inspect and
+  approve flows against the typed Gateway-backed mock API surface
 - the experimental relay-helper path now has acceptance coverage through the
   real sandbox API/runtime composition, but it is still an explicit opt-in mode
   rather than the default `codex_cli` execution path
@@ -103,6 +105,7 @@ Current anchors:
 - `server/tests/test_acceptance/test_scenario_dev_task.py::TestDevTaskScenarioAcceptance::test_dev_task_lifecycle_against_real_sandbox`
 - `server/tests/test_acceptance/test_scenario_dev_task.py::test_keeper_tools_drive_relay_helper_sandbox_path`
 - `server/tests/test_gateway/test_api_projects.py::test_project_dev_task_gateway_flow_reaches_awaiting_approval_and_applies_patch`
+- `web/e2e/project-workspace.spec.ts::lets an operator approve an awaiting sandbox patch from the dashboard`
 - `server/tests/test_acceptance/test_relay_secret_boundary.py::test_sandbox_relay_helper_uses_short_lived_relay_bootstrap_without_parent_secrets`
 
 ### 4. Smoke / Deployment

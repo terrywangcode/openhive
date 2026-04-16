@@ -78,7 +78,7 @@ import type {
   packages__shared__api_types__DevTaskApprovalRequest as DevTaskApprovalRequest,
   packages__shared__api_types__DevTaskArtifactContent as DevTaskArtifactContent,
   packages__shared__api_types__DevTaskArtifactInfo as DevTaskArtifactInfo,
-  packages__shared__api_types__DevTaskCreateRequest as ProjectDevTaskCreateRequest,
+  DevTaskCreateRequest as ProjectDevTaskCreateRequest,
   packages__shared__api_types__DevTaskInfo as ProjectDevTaskInfo,
   UpdateUserFeishuBindingRequest,
   UpdateChannelRequest,

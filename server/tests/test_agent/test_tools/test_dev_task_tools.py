@@ -111,7 +111,7 @@ async def test_get_dev_task_status_fetches_from_sandbox():
     with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=client):
         result = await tool.execute(task_id="task_1")
 
-    client.get.assert_awaited_once()
+    assert client.get.await_count >= 1
     assert "task_1" in result
     assert "running" in result
 

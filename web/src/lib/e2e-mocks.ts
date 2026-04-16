@@ -1316,6 +1316,11 @@ const STATIC_E2E_MOCKS: E2eMocks = {
   ],
 };
 
+export const defaultMockDevTasks = STATIC_E2E_MOCKS.mockDevTasks;
+export const defaultMockDevTaskArtifacts = STATIC_E2E_MOCKS.mockDevTaskArtifacts;
+export const defaultMockDevTaskArtifactContents = STATIC_E2E_MOCKS.mockDevTaskArtifactContents;
+export const defaultMockDevTaskRuntimeEvents = STATIC_E2E_MOCKS.mockDevTaskRuntimeEvents;
+
 declare global {
   interface Window {
     __OPENHIVE_E2E_MOCKS__?: E2eMocks;

@@ -42,6 +42,14 @@ const routes = [
     assertion: "Agent Breakdown",
     assertionKind: "heading",
   },
+  {
+    name: "dev tasks",
+    path: "/projects/proj-001/dev-tasks",
+    tab: "Dev Tasks",
+    heading: "Dev task review",
+    assertion: "Approval gate",
+    assertionKind: "heading",
+  },
 ] as const;
 
 test.describe("Project workspace routes", () => {
@@ -64,4 +72,25 @@ test.describe("Project workspace routes", () => {
       }
     });
   }
+
+  test("lets an operator approve an awaiting sandbox patch from the dashboard", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/projects/proj-001/dev-tasks");
+
+    await expect(page.getByRole("heading", { name: "Dev task review" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("button", { name: /modify_project_asset task-002/i })).toBeVisible({
+      timeout: 10000,
+    });
+    await expect(page.getByText("Review the generated summary and patch output before deciding")).toBeVisible({
+      timeout: 10000,
+    });
+
+    await page.getByRole("button", { name: "Approve patch" }).click();
+
+    await expect(page.getByRole("button", { name: "Approve patch" })).toHaveCount(0);
+    await expect(page.getByText("Patch is not applied yet.")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /modify_project_asset task-002 applied/i })).toBeVisible({
+      timeout: 10000,
+    });
+  });
 });

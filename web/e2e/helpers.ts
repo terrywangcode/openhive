@@ -10,7 +10,13 @@
  */
 
 import { Page } from "@playwright/test";
-import type { E2eMocks } from "@/lib/e2e-mocks";
+import {
+  defaultMockDevTaskArtifactContents,
+  defaultMockDevTaskArtifacts,
+  defaultMockDevTaskRuntimeEvents,
+  defaultMockDevTasks,
+  type E2eMocks,
+} from "@/lib/e2e-mocks";
 import {
   mockAiModels,
   mockAiProviders,
@@ -98,6 +104,11 @@ export async function mockApi(
     mockLocalChatRooms,
     mockProjectRuns,
     mockPromptTests,
+    mockDevTasks: overrides?.mockDevTasks ?? defaultMockDevTasks,
+    mockDevTaskArtifacts: overrides?.mockDevTaskArtifacts ?? defaultMockDevTaskArtifacts,
+    mockDevTaskArtifactContents:
+      overrides?.mockDevTaskArtifactContents ?? defaultMockDevTaskArtifactContents,
+    mockDevTaskRuntimeEvents: overrides?.mockDevTaskRuntimeEvents ?? defaultMockDevTaskRuntimeEvents,
     mockTokenUsage: mockProjectTokenUsage,
     mockAgentTokenUsage: mockProjectAgentTokenUsage,
     mockSessionTokenUsage: mockProjectSessionTokenUsage,

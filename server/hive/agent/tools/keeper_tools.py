@@ -10,6 +10,7 @@ All filesystem writes are within the project directory (projects/{project_id}/).
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 import subprocess
@@ -46,6 +47,9 @@ from hive.skills.registry import SkillMeta, SkillRegistry
 from hive.tracing import get_run_id
 
 logger = structlog.get_logger("hive.agent.tools.keeper")
+
+_DEV_TASK_STATUS_FAST_POLL_ATTEMPTS = 6
+_DEV_TASK_STATUS_FAST_POLL_DELAY_SECONDS = 0.05
 
 
 class _GroupRow(Protocol):
@@ -385,18 +389,28 @@ class GetDevTaskStatusTool(Tool):
     async def execute(self, task_id: str, **_: Any) -> str:
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                response = await client.get(
-                    f"{_sandbox_base_url()}/dev-tasks/{task_id}",
-                    headers={"X-Project-Id": self.scope.project_id},
-                )
-                response.raise_for_status()
+                response = None
+                task: dict[str, Any] | None = None
+                for attempt in range(_DEV_TASK_STATUS_FAST_POLL_ATTEMPTS):
+                    response = await client.get(
+                        f"{_sandbox_base_url()}/dev-tasks/{task_id}",
+                        headers={"X-Project-Id": self.scope.project_id},
+                    )
+                    response.raise_for_status()
+                    task = cast(dict[str, Any], response.json())
+                    if task.get("status") not in {"queued", "running"}:
+                        break
+                    if attempt + 1 < _DEV_TASK_STATUS_FAST_POLL_ATTEMPTS:
+                        # Give the sandbox runtime a short window to publish a freshly completed state.
+                        await asyncio.sleep(_DEV_TASK_STATUS_FAST_POLL_DELAY_SECONDS)
         except httpx.HTTPStatusError as exc:
             detail = exc.response.text[:200]
             return f"Failed to fetch dev task {task_id}: sandbox returned {exc.response.status_code}. {detail}"
         except httpx.HTTPError as exc:
             return f"Failed to fetch dev task {task_id}: sandbox unavailable ({exc})."
 
-        task = response.json()
+        if task is None:
+            return f"Failed to fetch dev task {task_id}: sandbox returned an empty response."
         summary = _format_dev_task_summary(task)
         if task.get("status") in {"awaiting_approval", "applied", "rejected"}:
             summary += _format_dev_task_review(task)

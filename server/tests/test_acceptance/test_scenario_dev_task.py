@@ -200,6 +200,45 @@ class TestGetDevTaskStatusTool:
         assert "router.py" in result
         assert "2 passed" in result or "test" in result.lower()
 
+    async def test_get_dev_task_status_retries_briefly_for_completed_state(self):
+        """A short bounded retry window keeps the real sandbox acceptance path deterministic."""
+        scope = _scope()
+        tool = GetDevTaskStatusTool(scope=scope)
+
+        running_response = _mock_httpx_response(
+            status_code=200,
+            json_data={
+                "id": "dt-001",
+                "status": "running",
+                "backend": "codex",
+                "task_type": "modify_project_asset",
+            },
+        )
+        awaiting_response = _mock_httpx_response(
+            status_code=200,
+            json_data={
+                "id": "dt-001",
+                "status": "awaiting_approval",
+                "backend": "codex",
+                "task_type": "modify_project_asset",
+                "patch_manifest": {"changed_files": ["tracked.txt"]},
+                "test_summary": {"summary": "1 passed, 0 failed"},
+            },
+        )
+
+        client = MagicMock()
+        client.get = AsyncMock(side_effect=[running_response, awaiting_response])
+        ctx = MagicMock()
+        ctx.__aenter__ = AsyncMock(return_value=client)
+        ctx.__aexit__ = AsyncMock(return_value=None)
+
+        with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=ctx):
+            result = await tool.execute(task_id="dt-001")
+
+        assert client.get.await_count == 2
+        assert "awaiting_approval" in result
+        assert "tracked.txt" in result
+
 
 # ---------------------------------------------------------------------------
 # Layer 1 — ApplyDevTaskPatchTool
