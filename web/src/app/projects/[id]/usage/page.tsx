@@ -14,6 +14,11 @@ import { projectsApi } from "@/lib/api";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { formatDashboardCurrency, formatDashboardNumber } from "@/lib/dashboard-format";
 import type { TokenUsageDayRow, TokenUsageScopeRow } from "@/types/api";
+import {
+  ProjectUsageBreakdownGrid,
+  ProjectUsageScopeMobileList,
+  UsageScopeCell,
+} from "./usage-layout";
 
 const DAY_OPTIONS = [7, 14, 30] as const;
 const DAY_TABS: readonly TabOption<(typeof DAY_OPTIONS)[number]>[] = DAY_OPTIONS.map((day) => ({
@@ -91,41 +96,41 @@ export default function ProjectUsagePage() {
       {
         key: "scope",
         header: t("projectUsage.scope"),
-        width: "w-[28%] min-w-[14rem]",
-        renderCell: (row) => <DataCellText primary={row.scope_id} secondary={row.model} primaryMono secondaryTruncate />,
+        width: "w-[34%] min-w-[10rem]",
+        renderCell: (row) => <UsageScopeCell row={row} />,
       },
       {
         key: "requests",
         header: t("projectUsage.requests"),
-        width: "w-[14%] min-w-[8rem]",
+        width: "w-[13%] min-w-[5.75rem]",
         align: "right",
         renderCell: (row) => <DataCellText primary={formatDashboardNumber(language, row.request_count)} align="right" />,
       },
       {
         key: "input",
         header: t("usage.shared.input"),
-        width: "w-[14%] min-w-[8rem]",
+        width: "w-[13%] min-w-[5.75rem]",
         align: "right",
         renderCell: (row) => <DataCellText primary={formatDashboardNumber(language, row.input_tokens)} align="right" />,
       },
       {
         key: "output",
         header: t("usage.shared.output"),
-        width: "w-[14%] min-w-[8rem]",
+        width: "w-[13%] min-w-[5.75rem]",
         align: "right",
         renderCell: (row) => <DataCellText primary={formatDashboardNumber(language, row.output_tokens)} align="right" />,
       },
       {
         key: "cost",
         header: t("usage.shared.cost"),
-        width: "w-[14%] min-w-[8rem]",
+        width: "w-[13%] min-w-[5.75rem]",
         align: "right",
         renderCell: (row) => <DataCellText primary={formatDashboardCurrency(language, row.estimated_cost_usd)} align="right" />,
       },
       {
         key: "total",
         header: t("usage.shared.total"),
-        width: "w-[16%] min-w-[9rem]",
+        width: "w-[14%] min-w-[6.5rem]",
         align: "right",
         renderCell: (row) => <DataCellText primary={formatDashboardNumber(language, row.input_tokens + row.output_tokens)} align="right" />,
       },
@@ -191,26 +196,28 @@ export default function ProjectUsagePage() {
         trailing={<Chip tone="neutral">{t("projectUsage.dayWindow", { days })}</Chip>}
       />
 
-      <section className="grid gap-6 xl:grid-cols-2">
+      <ProjectUsageBreakdownGrid>
         <UsageSurface
           title={t("projectUsage.agentTitle")}
           description={t("projectUsage.agentDescription")}
-          rows={agentUsage ?? []}
-          ariaLabel={t("projectUsage.agentAria")}
-          columns={scopeColumns}
-          emptyTitle={t("projectUsage.noAgentTitle")}
-          emptyDescription={t("projectUsage.noAgentDescription")}
-        />
+        rows={agentUsage ?? []}
+        ariaLabel={t("projectUsage.agentAria")}
+        columns={scopeColumns}
+        mobileContent={<ProjectUsageScopeMobileList rows={agentUsage ?? []} />}
+        emptyTitle={t("projectUsage.noAgentTitle")}
+        emptyDescription={t("projectUsage.noAgentDescription")}
+      />
         <UsageSurface
           title={t("projectUsage.sessionTitle")}
           description={t("projectUsage.sessionDescription")}
-          rows={sessionUsage ?? []}
-          ariaLabel={t("projectUsage.sessionAria")}
-          columns={scopeColumns}
-          emptyTitle={t("projectUsage.noSessionTitle")}
-          emptyDescription={t("projectUsage.noSessionDescription")}
-        />
-      </section>
+        rows={sessionUsage ?? []}
+        ariaLabel={t("projectUsage.sessionAria")}
+        columns={scopeColumns}
+        mobileContent={<ProjectUsageScopeMobileList rows={sessionUsage ?? []} />}
+        emptyTitle={t("projectUsage.noSessionTitle")}
+        emptyDescription={t("projectUsage.noSessionDescription")}
+      />
+      </ProjectUsageBreakdownGrid>
     </ProjectWorkspaceShell>
   );
 }
@@ -221,6 +228,7 @@ function UsageSurface<Row extends TokenUsageDayRow | TokenUsageScopeRow>({
   rows,
   ariaLabel,
   columns,
+  mobileContent,
   emptyTitle,
   emptyDescription,
   trailing,
@@ -230,12 +238,13 @@ function UsageSurface<Row extends TokenUsageDayRow | TokenUsageScopeRow>({
   rows: Row[];
   ariaLabel: string;
   columns: DataTableColumn<Row>[];
+  mobileContent?: ReactNode;
   emptyTitle: string;
   emptyDescription: string;
   trailing?: ReactNode;
 }) {
   return (
-    <Surface className="space-y-4">
+    <Surface className="min-w-0 space-y-4">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">{title}</h2>
@@ -246,7 +255,12 @@ function UsageSurface<Row extends TokenUsageDayRow | TokenUsageScopeRow>({
       {rows.length === 0 ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />
       ) : (
-        <DataTable ariaLabel={ariaLabel} columns={columns} rows={rows} getRowKey={getUsageRowKey} />
+        <>
+          {mobileContent ? <div className="lg:hidden">{mobileContent}</div> : null}
+          <div className={mobileContent ? "hidden lg:block" : undefined}>
+            <DataTable ariaLabel={ariaLabel} columns={columns} rows={rows} getRowKey={getUsageRowKey} />
+          </div>
+        </>
       )}
     </Surface>
   );
