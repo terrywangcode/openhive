@@ -31,8 +31,9 @@ def test_ci_workflow_reuses_repo_validation_as_shared_baseline() -> None:
 
     assert baseline_job["env"]["DATABASE_URL"] == "postgresql+asyncpg://openhive:openhive@localhost:5432/openhive_test"
     assert baseline_job["env"]["LLM_API_KEY"] == "test-key"
-    assert any(step.get("uses") == "actions/setup-python@v5" for step in steps)
-    assert any(step.get("uses") == "actions/setup-node@v4" for step in steps)
+    assert any(step.get("uses") == "actions/setup-python@v6" for step in steps)
+    assert any(step.get("uses") == "actions/setup-node@v6" for step in steps)
+    assert any(step.get("uses") == "astral-sh/setup-uv@v8" for step in steps)
     assert run_step["run"] == "python3 scripts/validate.py quick"
 
 
@@ -54,12 +55,14 @@ def test_ci_workflow_keeps_additive_checks_separate_from_baseline() -> None:
     credential_step = next(
         step for step in credential_steps if step.get("name") == "Run credential boundary acceptance"
     )
+    kubectl_step = next(step for step in k8s["steps"] if step.get("name") == "Install kubectl")
     tsc_step = next(step for step in frontend_steps if step.get("name") == "Type check (tsc)")
     playwright_step = next(step for step in e2e_steps if step.get("name") == "Run E2E tests")
 
     assert pyright_step["run"] == "uv run pyright hive/"
     assert pyright_step["continue-on-error"] == "true"
     assert credential_step["run"] == "uv run pytest tests/test_acceptance/test_relay_secret_boundary.py -q"
+    assert "https://dl.k8s.io/release/${version}/bin/linux/amd64/kubectl" in kubectl_step["run"]
     assert tsc_step["run"] == "npx tsc --noEmit"
     assert playwright_step["run"] == "npx playwright test"
     assert e2e["needs"] == ["baseline", "frontend-typecheck"]

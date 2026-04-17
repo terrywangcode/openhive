@@ -6,7 +6,7 @@ test.describe("Audit log page", () => {
     await loginAs(page);
     await page.goto("/audit");
 
-    const container = page.getByTestId("audit-page-container");
+    const container = page.locator('[data-testid="audit-page-container"]:visible').first();
     await expect(container).toBeVisible({ timeout: 10000 });
 
     const box = await container.boundingBox();

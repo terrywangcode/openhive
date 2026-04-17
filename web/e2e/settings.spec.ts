@@ -32,7 +32,7 @@ test.describe("Settings page", () => {
 
     await expect(page.getByText(/已将 简体中文 保存为当前控制台语言/i)).toBeVisible({ timeout: 10000 });
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
-    await expect(page.getByText("个人")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("link", { name: "设置" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "设置" })).toBeVisible({ timeout: 10000 });
 
     await page.goto("/projects");
