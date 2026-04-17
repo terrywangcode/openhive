@@ -45,7 +45,7 @@ Before cutting `0.9.0-preview`, verify all of the following:
 - `cd web && npm test`
 - `cd web && npm run build`
 - `README.md`, `docs/getting-started.md`, and `.env.example` all describe the same login/bootstrap flow
-- the source-based local path uses `HIVE_WORKSPACE=server`
+- the source-based local path uses `HIVE_WORKSPACE=.runtime`
 - sandbox-facing docs describe one consistent local operator story:
   - sandbox is optional and experimental in `preview_local`
   - `HIVE_SANDBOX_URL` defaults to `http://127.0.0.1:8091`

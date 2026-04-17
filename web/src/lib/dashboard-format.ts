@@ -70,6 +70,5 @@ export function formatDashboardRelativeTargetTime(language: DashboardLanguageCod
     return formatter.format(Math.round(deltaMs / 3600000), "hour");
   }
 
-  const absoluteDays = Math.round(absoluteHours / 24);
   return formatter.format(Math.round(deltaMs / 86400000), "day");
 }

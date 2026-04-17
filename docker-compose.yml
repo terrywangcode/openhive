@@ -25,13 +25,13 @@ services:
       - "8080:8080"
     env_file: .env
     volumes:
-      - ./server/projects:/data/projects
+      - ./.runtime:/data/hive
       - ./server/skills:/data/skills
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      HIVE_WORKSPACE: /data
+      HIVE_WORKSPACE: /data/hive
 
   backup:
     image: postgres:16
@@ -41,11 +41,11 @@ services:
       DB_HOST: postgres
       DB_NAME: hive
       DB_USER: hive
-      HIVE_PROJECTS_DIR: /data/projects
+      HIVE_PROJECTS_DIR: /data/hive/projects
       HIVE_BACKUP_DIR: /backups
     volumes:
       - ./scripts/backup.sh:/scripts/backup.sh:ro
-      - ./server/projects:/data/projects:ro
+      - ./.runtime:/data/hive:ro
       - backups:/backups
     depends_on:
       postgres:

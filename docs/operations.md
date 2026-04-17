@@ -88,7 +88,7 @@ DB_PORT=5432
 DB_NAME=hive
 DB_USER=hive
 DB_PASSWORD=<your-password>
-HIVE_PROJECTS_DIR=/opt/openhive/server/projects
+HIVE_PROJECTS_DIR=/opt/openhive/.runtime/projects
 HIVE_BACKUP_DIR=/var/backups/hive
 ```
 
@@ -126,7 +126,7 @@ docker compose start gateway
 # Decompress the archive into the correct location
 tar --extract --gzip \
     --file=/var/backups/hive/projects/projects-TIMESTAMP.tar.gz \
-    --directory=/opt/openhive/server/
+    --directory=/opt/openhive/.runtime/
 ```
 
 ---
@@ -253,5 +253,5 @@ du -sh /var/backups/hive/db/* /var/backups/hive/projects/*
 docker system df -v | grep pgdata
 
 # Projects directory
-du -sh server/projects/
+du -sh .runtime/projects/
 ```

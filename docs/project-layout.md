@@ -52,8 +52,9 @@ openhive/
 │   │   ├── detectors/            # feedback-detector-sentiment
 │   │   ├── handlers/             # data-query-basic
 │   │   └── pipeline-skills/      # sentiment-classifier, alert-sender-feishu, report-generator-daily
-│   ├── projects/                 # Runtime project data such as IDENTITY.md, MEMORY.md, HEARTBEAT.md, registries, and logs
+│   ├── runtime-seeds/            # Versioned runtime seeds and templates copied into the mutable workspace
 │   └── tests/                    # Backend tests (pytest + pytest-asyncio)
+├── .runtime/                     # Generated local runtime workspace (`projects/`, `extensions/`), ignored by Git
 ├── web/
 │   └── src/
 │       ├── app/
@@ -106,3 +107,5 @@ openhive/
   unpublished planning or KB context.
 - See `docs/ARCHITECTURE.md` for the supported public memory contract before
   changing runtime project files or related docs.
+- For source-based local development, mutable runtime state lives under
+  `.runtime/`; versioned bootstrap content lives under `server/runtime-seeds/`.

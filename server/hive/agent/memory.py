@@ -18,6 +18,7 @@ from hive.agent.config import MemoryConfig
 from hive.agent.memory_store import FileMemoryStore, MemoryStore
 from hive.agent.runtime_policy import MemoryRuntimePolicy, RuntimePolicy, build_runtime_policy
 from hive.db.scoped import ScopedDB
+from hive.runtime_workspace import render_runtime_template
 
 if TYPE_CHECKING:
     from hive.agent.memory_search import HybridMemorySearch, MemorySearchResult
@@ -266,7 +267,7 @@ class MemorySystem:
         self.path = Path(config.path)
         self.project_dir = self.path.parent  # projects/{project_id}/
         self.vector_store = vector_store  # Phase 2: PgVectorStore; MVP: None
-        self._llm_client = llm_client    # injected by HiveAgent for compact support
+        self._llm_client = llm_client  # injected by HiveAgent for compact support
         self._scope = scope
         self._session_factory = session_factory
         self.store = store or FileMemoryStore()
@@ -298,11 +299,7 @@ class MemorySystem:
             "recent_logs": RecentLogsMemoryLoader(),
             "global_memory": GlobalMemoryLoader(),
         }
-        return [
-            loader_map[name]
-            for name in self.memory_policy.loader_order
-            if name in loader_map
-        ]
+        return [loader_map[name] for name in self.memory_policy.loader_order if name in loader_map]
 
     async def load_layers(self) -> list[MemoryLayer]:
         """Return structured memory layers in prompt-injection order."""
@@ -398,16 +395,13 @@ class MemorySystem:
             return False
         if (
             not force
-            and len(messages) - self._session_scratch_message_count
-            < self.memory_policy.session_scratch_message_delta
+            and len(messages) - self._session_scratch_message_count < self.memory_policy.session_scratch_message_delta
         ):
             return False
 
         recent_messages = messages[-16:]
         conversation_text = "\n".join(
-            f"[{m['role']}] {str(m.get('content', ''))[:500]}"
-            for m in recent_messages
-            if m.get("content")
+            f"[{m['role']}] {str(m.get('content', ''))[:500]}" for m in recent_messages if m.get("content")
         )
         prior_scratch = self._session_scratch or "<empty>"
         try:
@@ -431,8 +425,7 @@ class MemorySystem:
                     {
                         "role": "user",
                         "content": (
-                            f"Prior scratch summary:\n{prior_scratch}\n\n"
-                            f"Recent conversation:\n{conversation_text}"
+                            f"Prior scratch summary:\n{prior_scratch}\n\nRecent conversation:\n{conversation_text}"
                         ),
                     },
                 ]
@@ -479,9 +472,7 @@ class MemorySystem:
             return
 
         conversation_text = "\n".join(
-            f"[{m['role']}] {str(m.get('content', ''))[:400]}"
-            for m in recent_messages[-20:]
-            if m.get("content")
+            f"[{m['role']}] {str(m.get('content', ''))[:400]}" for m in recent_messages[-20:] if m.get("content")
         )
         try:
             resp = await self._llm_client.chat(
@@ -528,10 +519,7 @@ class MemorySystem:
                 return
 
             today_log = self._today_log_path()
-            log_block = "\n".join(
-                f"- [{entry.bucket}/{entry.fact_key}] {entry.summary}"
-                for entry in entries
-            )
+            log_block = "\n".join(f"- [{entry.bucket}/{entry.fact_key}] {entry.summary}" for entry in entries)
             await self._append_document(today_log, f"\n<!-- save_on_release -->\n{log_block}\n")
             await self._merge_scout_memory(entries)
             await self._persist_scout_memory_entries(
@@ -555,9 +543,7 @@ class MemorySystem:
             return []
 
         conversation_text = "\n".join(
-            f"[{m['role']}] {str(m.get('content', ''))[:400]}"
-            for m in recent_messages[-20:]
-            if m.get("content")
+            f"[{m['role']}] {str(m.get('content', ''))[:400]}" for m in recent_messages[-20:] if m.get("content")
         )
         resp = await self._llm_client.chat(
             [
@@ -680,7 +666,7 @@ class MemorySystem:
         brace_start = stripped.find("{")
         brace_end = stripped.rfind("}")
         if brace_start != -1 and brace_end > brace_start:
-            candidates.append(stripped[brace_start:brace_end + 1])
+            candidates.append(stripped[brace_start : brace_end + 1])
 
         for candidate in candidates:
             if not candidate:
@@ -1001,6 +987,7 @@ class MemorySystem:
             if compacted:
                 # Sanitize before writing to MEMORY.md (cloud-safe version)
                 from hive.security.memory_sanitizer import MemorySanitizer
+
                 sanitized = MemorySanitizer().sanitize(compacted)
                 self.store.write_text(self.path, sanitized)
                 await self.store.persist_pending()
@@ -1043,15 +1030,7 @@ class MemorySystem:
         The PM edits this file to customise proactive health checks.
         The scheduler reads it as a prompt_file every 30 minutes.
         """
-        stub = (
-            "# Inspection Checklist\n\n"
-            "> Keeper runs this checklist every 30 minutes automatically.\n"
-            "> Edit the items below to customise what Keeper monitors.\n\n"
-            "- [ ] Check all Scouts responded within the last hour\n"
-            "- [ ] Check `feedback_queue` for unprocessed urgent items\n"
-            "- [ ] Verify last Forager pipeline execution succeeded\n"
-            "- [ ] If anomalies found, notify PM with a brief summary\n"
-        )
+        stub = render_runtime_template("project/HEARTBEAT_CHECKLIST.md.tpl")
         try:
             self.store.write_text(path, stub)
             logger.info("memory.heartbeat_md_created", path=str(path))
@@ -1065,13 +1044,9 @@ class MemorySystem:
         agents always have a Layer 0 section even on a fresh project.
         """
         project_name = self.project_dir.name  # best guess from directory name
-        stub = (
-            f"# Agent Identity\n\n"
-            f"**Project**: {project_name}\n"
-            f"**Role**: Keeper (PM Agent)\n"
-            f"**Style**: Professional, concise, data-driven\n\n"
-            f"> Edit this file to customise the agent's name, personality, and key context.\n"
-            f"> This file is never compacted — all content here persists permanently.\n"
+        stub = render_runtime_template(
+            "project/IDENTITY.md.tpl",
+            {"project_name": project_name},
         )
         try:
             self.store.write_text(path, stub)

@@ -32,6 +32,7 @@ from hive.extensions.sync import (
     SyncedCatalogEntry,
 )
 from hive.policy import PolicyDecision, PolicyEffect
+from hive.runtime_workspace import extensions_root_from_projects_root
 
 
 class ExtensionMarketplaceError(Exception):
@@ -405,7 +406,7 @@ def build_default_marketplace_sources(
     private_registry_base_url: str | None = None,
 ) -> list[MarketplaceSourceRecord]:
     """Return the preview-era local marketplace source layout for one workspace."""
-    runtime_root = workspace.parent / "extensions"
+    runtime_root = extensions_root_from_projects_root(workspace)
     builtin_root = runtime_root / "builtin"
     if not builtin_root.exists():
         repo_builtin_root = _REPO_ROOT / "extensions" / "builtin"
@@ -462,7 +463,7 @@ def build_local_extension_marketplace_service(
     private_registry_base_url: str | None = None,
 ) -> LocalExtensionMarketplaceService:
     """Construct the default local marketplace service for one workspace root."""
-    runtime_root = workspace.parent / "extensions"
+    runtime_root = extensions_root_from_projects_root(workspace)
     install_store = InstalledExtensionStateStore(runtime_root / "installed.json")
     source_state_store = MarketplaceSourceStateStore(runtime_root / "sources.json")
     return LocalExtensionMarketplaceService(
@@ -550,9 +551,7 @@ def _resolve_synced_entry_dir(
 
     relative_path = PurePosixPath(relative_dir)
     if relative_path.is_absolute() or any(part in {"", ".", ".."} for part in relative_path.parts):
-        raise ValueError(
-            f"Synced catalog entry {entry.extension_id!r} has an invalid relative_dir {relative_dir!r}."
-        )
+        raise ValueError(f"Synced catalog entry {entry.extension_id!r} has an invalid relative_dir {relative_dir!r}.")
 
     target = (root / Path(*relative_path.parts)).resolve()
     try:

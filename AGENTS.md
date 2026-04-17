@@ -67,6 +67,8 @@ still preserve API contracts and shared types.
 - Public-repo changes must remain understandable without private companion docs; promote contributor-relevant conclusions into `docs/`.
 - Put local runtime byproducts such as screenshots, ad hoc logs, traces, and debug captures under `.artifacts/` instead of the repo root or other source directories.
 - When Claude/Codex scripts need a default output location for local debugging artifacts, prefer scoped subdirectories such as `.artifacts/screenshots/`, `.artifacts/logs/`, or `.artifacts/traces/`.
+- Treat repo-local runtime state as instance data, not source code. Runtime-generated project files, extension state, uploads, logs, and other mutable workspace contents must live under the configured runtime workspace root (for source-based local development, prefer a dedicated path such as `.runtime/`) and must not be committed to Git.
+- Versioned defaults for runtime state must live outside the runtime workspace as seeds or templates. Files such as `GLOBAL.md`, platform memory stubs, default project scaffolds, and similar bootstrap content should be copied into the runtime workspace only when missing; once materialized there, the runtime copies are mutable instance state and must remain out of Git.
 
 ## Backend Commands
 

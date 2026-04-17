@@ -9,6 +9,7 @@ from pathlib import Path
 import structlog
 
 from hive.forager.runner import ForagerRunner
+from hive.runtime_workspace import projects_root_from_workspace_root
 
 logger = structlog.get_logger("hive.forager.job_entrypoint")
 
@@ -19,7 +20,8 @@ async def _run_once() -> int:
         raise RuntimeError("FORAGER_PROJECT_ID must be set for the Forager workload entrypoint.")
 
     workspace_value = os.getenv("HIVE_WORKSPACE", "").strip()
-    workspace = Path(workspace_value) if workspace_value else Path("projects")
+    workspace_root = Path(workspace_value) if workspace_value else None
+    workspace = projects_root_from_workspace_root(workspace_root)
 
     result = await ForagerRunner(workspace=workspace).run(project_id)
     logger.info(

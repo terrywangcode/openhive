@@ -141,8 +141,8 @@ DASHBOARD_SESSION_SECRET=change-me-in-production
 HIVE_ADMIN_USERNAME=admin
 HIVE_ADMIN_PASSWORD=change-me
 
-# Local source-based workspace
-HIVE_WORKSPACE=server
+# Local source-based runtime workspace
+HIVE_WORKSPACE=.runtime
 
 # Optional sandbox for Keeper dev tasks
 HIVE_SANDBOX_URL=http://127.0.0.1:8091
@@ -157,7 +157,7 @@ HIVE_INTERNAL_SECRET=dev-task-internal-secret
 # FEISHU_ENCRYPT_KEY=your_encrypt_key
 ```
 
-Why `HIVE_WORKSPACE=server`? In the source-based setup, OpenHive expects repo-local project files under `server/projects`. The containerized gateway overrides this to `/data`.
+Why `HIVE_WORKSPACE=.runtime`? In the source-based setup, OpenHive keeps mutable runtime state under repo-local `.runtime/projects` and `.runtime/extensions`, while versioned defaults stay in the source tree. The containerized gateway overrides this to `/data/hive`.
 
 ---
 
@@ -379,7 +379,7 @@ The repository includes a `backup` service in `docker-compose.yml` that runs `sc
 It backs up:
 
 - PostgreSQL database dumps
-- `server/projects/` contents such as `MEMORY.md`, `config.yaml`, and runtime registries
+- `.runtime/projects/` contents such as `MEMORY.md`, `config.yaml`, and runtime registries
 
 The most important runtime project files are:
 

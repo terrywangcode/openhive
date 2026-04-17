@@ -798,7 +798,7 @@ class InstallerService:
             dashboard_session_secret=options.dashboard_session_secret
             or env_values.get("DASHBOARD_SESSION_SECRET", ""),
             hive_internal_secret=options.hive_internal_secret or env_values.get("HIVE_INTERNAL_SECRET", ""),
-            hive_workspace=options.hive_workspace or env_values.get("HIVE_WORKSPACE", "server"),
+            hive_workspace=options.hive_workspace or env_values.get("HIVE_WORKSPACE", ".runtime"),
             hive_max_active_agents=options.hive_max_active_agents
             or int(env_values.get("HIVE_MAX_ACTIVE_AGENTS", "20")),
             hive_agent_idle_timeout=options.hive_agent_idle_timeout

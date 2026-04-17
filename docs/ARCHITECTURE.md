@@ -124,7 +124,7 @@ contracts defined in `packages/shared/`.
 
 OpenHive's supported memory contract has three distinct surfaces:
 
-- project-shared durable files under `server/projects/<project_id>/`
+- project-shared durable files under `projects/<project_id>/` within the configured runtime workspace
 - agent-scoped durable continuity state stored by the runtime
 - session-local working memory used only for the active run
 

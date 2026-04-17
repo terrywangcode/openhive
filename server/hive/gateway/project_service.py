@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 import structlog
 import yaml
 
+from hive.runtime_workspace import render_runtime_template
+
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -144,9 +146,7 @@ async def create_project(
                 error=str(exc),
             )
 
-    (project_dir / "config.yaml").write_text(
-        yaml.dump(config, allow_unicode=True), encoding="utf-8"
-    )
+    (project_dir / "config.yaml").write_text(yaml.dump(config, allow_unicode=True), encoding="utf-8")
 
     # Write pipeline.yaml from template steps when available
     if template and template.pipeline_steps:
@@ -161,17 +161,15 @@ async def create_project(
             yaml.dump(pipeline_config, allow_unicode=True), encoding="utf-8"
         )
     (project_dir / "MEMORY.md").write_text(
-        f"# {project_name}\n\n> Project just created, no memories yet.\n",
+        render_runtime_template("project/MEMORY.md.tpl", {"project_name": project_name}),
         encoding="utf-8",
     )
     (project_dir / "HEARTBEAT.md").write_text(
-        "# Keeper Checklist\n\n"
-        "- [ ] Check feedback queue for unprocessed items\n"
-        "- [ ] Check Pipeline run status\n",
+        render_runtime_template("project/HEARTBEAT.md.tpl"),
         encoding="utf-8",
     )
     (project_dir / "SCOUTS_REGISTRY.md").write_text(
-        "# Scout Registry\n\n> No Scouts created yet.\n",
+        render_runtime_template("project/SCOUTS_REGISTRY.md.tpl"),
         encoding="utf-8",
     )
 

@@ -380,7 +380,7 @@ def build_preview_local_install_state(
         ),
         paths=InstallPaths(
             repo_root=".",
-            projects_dir="server/projects",
+            projects_dir=".runtime/projects",
             backup_dir=".openhive/backups",
         ),
         managed_resources=ManagedResources(

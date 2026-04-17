@@ -15,7 +15,7 @@ from hive.installer.service import InstallerService
 def _make_repo(tmp_path: Path) -> Path:
     (tmp_path / "server").mkdir()
     (tmp_path / "web").mkdir()
-    (tmp_path / "server" / "projects").mkdir(parents=True)
+    (tmp_path / ".runtime" / "projects").mkdir(parents=True)
     return tmp_path
 
 
@@ -93,7 +93,7 @@ def test_purge_requires_typed_confirmation(monkeypatch: pytest.MonkeyPatch, tmp_
 def test_purge_removes_only_managed_resources(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     repo_root = _make_repo(tmp_path)
     service = _seed_installation(monkeypatch, repo_root)
-    project_note = repo_root / "server" / "projects" / "keep.txt"
+    project_note = repo_root / ".runtime" / "projects" / "keep.txt"
     project_note.write_text("keep me", encoding="utf-8")
 
     result = service.purge_installation(repo_root, confirmation="PURGE OPENHIVE")

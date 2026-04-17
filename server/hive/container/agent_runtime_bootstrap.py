@@ -34,6 +34,7 @@ from hive.agent.scope import AgentScope
 from hive.container.gateway_relay_client import GatewayRelayClient
 from hive.container.task_relay_client import GatewayTaskRelayHTTPClient
 from hive.plugins.deployment.factory import build_deployment_plugin
+from hive.runtime_workspace import projects_root_from_workspace_root
 from hive.skills.assignments import normalize_skill_assignments
 
 
@@ -134,11 +135,7 @@ def build_agent_runtime_from_env() -> tuple[HiveAgent | None, AsyncEngine | None
     workspace_value = os.getenv("HIVE_WORKSPACE", "").strip()
     workspace_root = Path(workspace_value) if workspace_value else None
     config = decode_agent_config(raw_payload, workspace_root=workspace_root)
-    workspace = (
-        workspace_root / "projects"
-        if workspace_root is not None and workspace_root != Path("projects")
-        else Path("projects")
-    )
+    workspace = projects_root_from_workspace_root(workspace_root)
 
     database_url = os.getenv("DATABASE_URL", "").strip()
     engine = None

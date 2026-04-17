@@ -222,100 +222,97 @@ function AuditPageStateful({
     { value: QUEEN_AGENT_ID, label: getActorLabel({ agent_id: QUEEN_AGENT_ID, triggered_by: "system" } as ChangeRecord, language) },
   ], [language, t]);
 
-  const tableColumns = useMemo<DataTableColumn<ChangeRecord>[]>(
-    () => [
-      {
-        key: "event",
-        header: t("audit.page.table.event"),
-        width: "w-[31%] min-w-[11.5rem]",
-        renderCell: (change) => (
-          <div className="min-w-0 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Chip tone={change.project_id == null ? "accent" : "neutral"}>
-                {getChangeTypeLabel(language, change.change_type)}
-              </Chip>
-              <StatusBadge label={getAuditStatusLabel(language, change.status)} tone={STATUS_TONES[change.status]} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-medium leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">
-                {change.description || t("audit.records.noDescription")}
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-                {change.project_id ? t("audit.records.projectScope", { projectId: change.project_id }) : t("audit.records.platformScope")}
-              </p>
-            </div>
+  const tableColumns: DataTableColumn<ChangeRecord>[] = [
+    {
+      key: "event",
+      header: t("audit.page.table.event"),
+      width: "w-[31%] min-w-[11.5rem]",
+      renderCell: (change) => (
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone={change.project_id == null ? "accent" : "neutral"}>
+              {getChangeTypeLabel(language, change.change_type)}
+            </Chip>
+            <StatusBadge label={getAuditStatusLabel(language, change.status)} tone={STATUS_TONES[change.status]} />
           </div>
-        ),
-      },
-      {
-        key: "actor",
-        header: t("audit.page.table.actor"),
-        width: "w-[14%] min-w-[7.5rem]",
-        renderCell: (change) => (
           <div className="min-w-0">
-            <p className="text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
-              {getActorLabel(change, language)}
+            <p className="text-sm font-medium leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">
+              {change.description || t("audit.records.noDescription")}
             </p>
-            <p className="mt-1 break-all font-mono text-[11px] leading-5 text-[var(--text-secondary)]">
-              {change.agent_id}
-            </p>
-          </div>
-        ),
-      },
-      {
-        key: "timeline",
-        header: t("audit.page.table.timeline"),
-        width: "w-[17%] min-w-[8.5rem]",
-        renderCell: (change) => (
-          <DataCellText
-            primary={formatDateTime(change.created_at, language)}
-            secondary={change.applied_at
-              ? t("audit.page.timelineApplied", { time: formatDateTime(change.applied_at, language) })
-              : t("audit.page.timelineAwaiting")}
-          />
-        ),
-      },
-      {
-        key: "trace",
-        header: t("audit.page.table.trace"),
-        width: "w-[17%] min-w-[8rem]",
-        renderCell: (change) => (
-          <div className="min-w-0">
-            <p className="break-all font-mono text-[11px] font-medium leading-5 text-[var(--text-primary)]">
-              {change.related_run_id ?? t("audit.page.noLinkedRun")}
-            </p>
-            <p className="mt-1 break-all font-mono text-[11px] leading-5 text-[var(--text-secondary)]">
-              {change.related_trace_id ?? t("audit.page.noTraceAttached")}
+            <p className="mt-1 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+              {change.project_id ? t("audit.records.projectScope", { projectId: change.project_id }) : t("audit.records.platformScope")}
             </p>
           </div>
-        ),
-      },
-      {
-        key: "actions",
-        header: t("audit.page.table.actions"),
-        width: "w-[6%] min-w-[5.75rem]",
-        renderCell: (change) => (
-          <div className="flex justify-end" onClick={(event) => event.stopPropagation()}>
-            {getQueenRunHref(change) ? (
-              <ActionLink href={getQueenRunHref(change) ?? "/admin"} variant="subtle" className="px-2.5 text-[0.78rem] whitespace-nowrap">
-                {t("audit.page.openRun")}
-              </ActionLink>
-            ) : (
-              <Button
-                variant={activeChangeId === change.change_id ? "primary" : "secondary"}
-                size="sm"
-                className="min-w-[5.6rem]"
-                onClick={() => setSelectedChangeId(change.change_id)}
-              >
-                {activeChangeId === change.change_id ? t("audit.page.selected") : t("audit.page.inspect")}
-              </Button>
-            )}
-          </div>
-        ),
-      },
-    ],
-    [activeChangeId, language, t],
-  );
+        </div>
+      ),
+    },
+    {
+      key: "actor",
+      header: t("audit.page.table.actor"),
+      width: "w-[14%] min-w-[7.5rem]",
+      renderCell: (change) => (
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
+            {getActorLabel(change, language)}
+          </p>
+          <p className="mt-1 break-all font-mono text-[11px] leading-5 text-[var(--text-secondary)]">
+            {change.agent_id}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "timeline",
+      header: t("audit.page.table.timeline"),
+      width: "w-[17%] min-w-[8.5rem]",
+      renderCell: (change) => (
+        <DataCellText
+          primary={formatDateTime(change.created_at, language)}
+          secondary={change.applied_at
+            ? t("audit.page.timelineApplied", { time: formatDateTime(change.applied_at, language) })
+            : t("audit.page.timelineAwaiting")}
+        />
+      ),
+    },
+    {
+      key: "trace",
+      header: t("audit.page.table.trace"),
+      width: "w-[17%] min-w-[8rem]",
+      renderCell: (change) => (
+        <div className="min-w-0">
+          <p className="break-all font-mono text-[11px] font-medium leading-5 text-[var(--text-primary)]">
+            {change.related_run_id ?? t("audit.page.noLinkedRun")}
+          </p>
+          <p className="mt-1 break-all font-mono text-[11px] leading-5 text-[var(--text-secondary)]">
+            {change.related_trace_id ?? t("audit.page.noTraceAttached")}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "actions",
+      header: t("audit.page.table.actions"),
+      width: "w-[6%] min-w-[5.75rem]",
+      renderCell: (change) => (
+        <div className="flex justify-end" onClick={(event) => event.stopPropagation()}>
+          {getQueenRunHref(change) ? (
+            <ActionLink href={getQueenRunHref(change) ?? "/admin"} variant="subtle" className="px-2.5 text-[0.78rem] whitespace-nowrap">
+              {t("audit.page.openRun")}
+            </ActionLink>
+          ) : (
+            <Button
+              variant={activeChangeId === change.change_id ? "primary" : "secondary"}
+              size="sm"
+              className="min-w-[5.6rem]"
+              onClick={() => setSelectedChangeId(change.change_id)}
+            >
+              {activeChangeId === change.change_id ? t("audit.page.selected") : t("audit.page.inspect")}
+            </Button>
+          )}
+        </div>
+      ),
+    },
+  ];
 
   const emptyDescription = platformMode
     ? t("audit.page.platformEmptyDescription")

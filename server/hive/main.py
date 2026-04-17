@@ -75,6 +75,7 @@ from hive.gateway.telegram import TelegramIMAdapter
 from hive.plugins.deployment.factory import build_deployment_plugin, deployment_backend_env
 from hive.pool.container import ContainerAgentPool
 from hive.pool.local import LocalAgentPool
+from hive.runtime_workspace import bootstrap_runtime_workspace, projects_root_from_workspace_root
 
 logger = structlog.get_logger("hive.main")
 
@@ -535,8 +536,8 @@ async def _lifespan(app: FastAPI):
         session_factory = _make_unavailable_session_factory(startup_error_message)
 
     # Resolve workspace path
-    ws = settings.hive_workspace
-    workspace = ws / "projects" if ws != Path("projects") else Path("projects")
+    workspace = projects_root_from_workspace_root(settings.hive_workspace)
+    bootstrap_runtime_workspace(workspace)
     deployment_plugin, deployment_backend = build_deployment_plugin(settings=settings, workspace=workspace)
     deployment_env = deployment_backend_env(settings)
     logger.info("main.deployment_backend_selected", backend=deployment_backend)
@@ -699,15 +700,6 @@ async def _lifespan(app: FastAPI):
         workspace=workspace,
         forager_manager=forager_manager,
     )
-
-    # Ensure Queen's memory directory exists before her first heartbeat
-    queen_dir = workspace / "__platform__"
-    queen_dir.mkdir(parents=True, exist_ok=True)
-    if not (queen_dir / "MEMORY.md").exists():
-        (queen_dir / "MEMORY.md").write_text(
-            "# Queen — Platform Monitor\n\n> No memories yet.\n",
-            encoding="utf-8",
-        )
 
     await pool.start_idle_cleanup()
     try:

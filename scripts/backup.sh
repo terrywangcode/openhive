@@ -21,7 +21,7 @@
 #   DB_NAME      — Database name        (default: hive)
 #   DB_USER      — Database user        (default: hive)
 #   DB_PASSWORD  — Database password    (required)
-#   HIVE_PROJECTS_DIR — path to projects/ dir (default: ./server/projects)
+#   HIVE_PROJECTS_DIR — path to projects/ dir (default: ./.runtime/projects)
 
 set -euo pipefail
 
@@ -39,7 +39,7 @@ DB_NAME="${DB_NAME:-hive}"
 DB_USER="${DB_USER:-hive}"
 DB_PASSWORD="${DB_PASSWORD:?DB_PASSWORD must be set}"
 
-PROJECTS_DIR="${HIVE_PROJECTS_DIR:-$(dirname "$0")/../server/projects}"
+PROJECTS_DIR="${HIVE_PROJECTS_DIR:-$(dirname "$0")/../.runtime/projects}"
 
 DB_BACKUP_DIR="${BACKUP_DIR}/db"
 PROJECTS_BACKUP_DIR="${BACKUP_DIR}/projects"

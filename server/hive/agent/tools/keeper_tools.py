@@ -35,6 +35,7 @@ from hive.governance.change_control import GovernedChangeService
 from hive.plugins.base import ChangeProposal
 from hive.plugins.evolution.sentiment import SentimentEvolutionPlugin
 from hive.pool.base import ChildAgentTaskStatus, DelegationContext
+from hive.runtime_workspace import render_runtime_template
 from hive.security.command_executor import (
     CommandExecutionError,
     ControlledCommandExecutor,
@@ -149,10 +150,7 @@ def _ensure_skill_role_compatible(skill_meta: SkillMeta, *, agent_role: str, ski
         return None
     compatible_roles = ", ".join(skill_meta.compatible_agent_roles) or "(none)"
     role_label = "Keeper" if agent_role == "keeper" else "Scout"
-    return (
-        f"Skill '{skill_name}' is not compatible with {role_label}. "
-        f"Compatible agent roles: {compatible_roles}."
-    )
+    return f"Skill '{skill_name}' is not compatible with {role_label}. Compatible agent roles: {compatible_roles}."
 
 
 def _scan_skill_for_install(skill_meta: SkillMeta) -> tuple[object, Path]:
@@ -702,7 +700,7 @@ class CreateScoutTool(Tool):
 
         # 3. Initialise groups/{group_id}/MEMORY.md
         (group_dir / "MEMORY.md").write_text(
-            f"# {group_name}\n\n> Scout just created, no memories yet.\n",
+            render_runtime_template("group/MEMORY.md.tpl", {"group_name": group_name}),
             encoding="utf-8",
         )
 
@@ -1247,10 +1245,7 @@ class InstallKeeperSkillTool(Tool):
     """Install a Skill into the Keeper's project configuration."""
 
     name = "install_keeper_skill"
-    description = (
-        "Install a Skill into this project's Keeper. "
-        "Provide the skill name and optional config overrides."
-    )
+    description = "Install a Skill into this project's Keeper. Provide the skill name and optional config overrides."
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
         self.scope = scope

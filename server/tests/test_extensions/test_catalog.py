@@ -257,9 +257,9 @@ def test_repo_builtin_catalog_includes_shipped_first_party_bundle_families() -> 
         assert bundle.docs_url is not None
 
 
-def test_server_workspace_uses_repo_builtin_catalog_with_runtime_state_dirs() -> None:
+def test_runtime_workspace_uses_repo_builtin_catalog_with_runtime_state_dirs() -> None:
     repo_root = Path(__file__).resolve().parents[3]
-    workspace = repo_root / "server" / "projects"
+    workspace = repo_root / ".runtime" / "projects"
 
     sources = build_default_marketplace_sources(workspace)
 
@@ -267,4 +267,4 @@ def test_server_workspace_uses_repo_builtin_catalog_with_runtime_state_dirs() ->
     uploaded = next(item for item in sources if item.source_id == "uploaded")
 
     assert builtin.root_path == repo_root / "extensions" / "builtin"
-    assert uploaded.root_path == repo_root / "server" / "extensions" / "uploaded"
+    assert uploaded.root_path == repo_root / ".runtime" / "extensions" / "uploaded"
