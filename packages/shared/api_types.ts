@@ -1680,7 +1680,7 @@ export interface paths {
     post: { parameters: { path: { project_id: string; test_id: string } }; responses: { 200: { content: { "application/json": PromptTestRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/runs": {
-    get: { parameters: { path: { project_id: string }; query?: { agent_id?: string | null; status?: string | null; limit?: number } }; responses: { 200: { content: { "application/json": AgentRunListItem[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    get: { parameters: { path: { project_id: string }; query?: { agent_id?: string | null; status?: string | null; limit?: number; offset?: number } }; responses: { 200: { content: { "application/json": AgentRunListItem[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/runs/{run_id}": {
     get: { parameters: { path: { project_id: string; run_id: string } }; responses: { 200: { content: { "application/json": AgentRunDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
@@ -1699,7 +1699,7 @@ export interface paths {
     patch: { parameters: { path: { project_id: string; chat_id: string } }; requestBody: { content: { "application/json": UpdateScoutRequest } }; responses: { 200: { content: { "application/json": ScoutInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/sessions": {
-    get: { parameters: { path: { project_id: string }; query?: { agent_id?: string | null; source?: string | null; limit?: number } }; responses: { 200: { content: { "application/json": ConversationSessionListItem[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    get: { parameters: { path: { project_id: string }; query?: { agent_id?: string | null; source?: string | null; limit?: number; offset?: number } }; responses: { 200: { content: { "application/json": ConversationSessionListItem[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/sessions/{session_id}": {
     get: { parameters: { path: { project_id: string; session_id: string } }; responses: { 200: { content: { "application/json": ConversationSessionDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };

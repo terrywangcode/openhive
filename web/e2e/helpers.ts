@@ -305,12 +305,29 @@ export async function mockApi(
       const projectId = path.split("/")[3] ?? "";
       const agentId = url.searchParams.get("agent_id");
       const status = url.searchParams.get("status");
+      const limit = Number(url.searchParams.get("limit") ?? "50");
+      const offset = Number(url.searchParams.get("offset") ?? "0");
+      const filteredRuns = mockPayload.mockProjectRuns
+        .filter((run) => run.project_id === projectId)
+        .filter((run) => (agentId ? run.agent_id === agentId : true))
+        .filter((run) => (status ? run.status === status : true));
       await fulfillJson(
-        mockPayload.mockProjectRuns
-          .filter((run) => run.project_id === projectId)
-          .filter((run) => (agentId ? run.agent_id === agentId : true))
-          .filter((run) => (status ? run.status === status : true)),
+        filteredRuns.slice(offset, offset + limit),
       );
+      return;
+    }
+
+    if (path.match(/^\/api\/projects\/[^/]+\/sessions$/) && method === "GET") {
+      const projectId = path.split("/")[3] ?? "";
+      const agentId = url.searchParams.get("agent_id");
+      const source = url.searchParams.get("source");
+      const limit = Number(url.searchParams.get("limit") ?? "50");
+      const offset = Number(url.searchParams.get("offset") ?? "0");
+      const filteredSessions = mockPayload.mockProjectSessions
+        .filter((session) => session.project_id === projectId)
+        .filter((session) => (agentId ? session.agent_id === agentId : true))
+        .filter((session) => (source ? session.source === source : true));
+      await fulfillJson(filteredSessions.slice(offset, offset + limit));
       return;
     }
 

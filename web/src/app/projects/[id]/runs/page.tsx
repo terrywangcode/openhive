@@ -13,6 +13,7 @@ import { DashboardErrorBoundary } from "@/components/ui/error-boundary";
 import { PageLoader } from "@/components/ui/page-loader";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
+import { TablePagination } from "@/components/ui/table-pagination";
 import { TableToolbar } from "@/components/ui/table-toolbar";
 import { projectsApi } from "@/lib/api";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
@@ -22,6 +23,8 @@ import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { SampleRunsIntro } from "../sample-workspace-sections";
 import type { AgentRunListItem } from "@/types/api";
 
+const PAGE_SIZE = 100;
+
 export default function ProjectRunsPage() {
   const params = useParams();
   const projectId = params.id as string;
@@ -29,6 +32,8 @@ export default function ProjectRunsPage() {
   const { sampleWorkspace } = useSampleWorkspaceState(projectId, language);
   const [agentId, setAgentId] = useState("");
   const [status, setStatus] = useState("");
+  const [page, setPage] = useState(1);
+  const offset = (page - 1) * PAGE_SIZE;
 
   const statusOptions = [
     { value: "", label: t("projectRuns.status.all") },
@@ -44,23 +49,34 @@ export default function ProjectRunsPage() {
   });
 
   const { data: runs, isPending: runsPending, error: runsError } = useQuery({
-    queryKey: ["project-runs", projectId, agentId, status],
+    queryKey: ["project-runs", projectId, agentId, status, page],
     queryFn: () =>
       projectsApi.listRuns(projectId, {
         agentId: agentId || undefined,
         status: status || undefined,
-        limit: 100,
+        limit: PAGE_SIZE,
+        offset,
       }),
     enabled: !sampleWorkspace,
   });
 
   const effectiveProject = sampleWorkspace?.project ?? project;
+  const filteredSampleRuns = useMemo(() => (
+    sampleWorkspace
+      ? getSampleRuns(sampleWorkspace).filter((run) => (
+        (agentId.length === 0 || run.agent_id === agentId)
+        && (status.length === 0 || run.status === status)
+      ))
+      : []
+  ), [agentId, sampleWorkspace, status]);
   const effectiveRuns = sampleWorkspace
-    ? getSampleRuns(sampleWorkspace).filter((run) => (
-      (agentId.length === 0 || run.agent_id === agentId)
-      && (status.length === 0 || run.status === status)
-    ))
+    ? filteredSampleRuns.slice(offset, offset + PAGE_SIZE)
     : runs;
+  const paginationTotal = sampleWorkspace
+    ? filteredSampleRuns.length
+    : (effectiveRuns?.length ?? 0) < PAGE_SIZE
+      ? offset + (effectiveRuns?.length ?? 0)
+      : offset + PAGE_SIZE + 1;
 
   const runColumns = useMemo<DataTableColumn<AgentRunListItem>[]>(
     () => [
@@ -170,7 +186,7 @@ export default function ProjectRunsPage() {
       <DashboardErrorBoundary
         title={t("projectRuns.page.boundaryTitle")}
         description={t("projectRuns.page.boundaryDescription")}
-        resetKey={`${projectId}:${agentId}:${status}`}
+        resetKey={`${projectId}:${agentId}:${status}:${page}`}
       >
         {sampleWorkspace ? (
           <SampleRunsIntro
@@ -210,14 +226,20 @@ export default function ProjectRunsPage() {
             <SelectField
               label={t("projectRuns.page.agentLabel")}
               value={agentId}
-              onChange={(event) => setAgentId(event.target.value)}
+              onChange={(event) => {
+                setAgentId(event.target.value);
+                setPage(1);
+              }}
               options={agentOptions}
               controlSize="sm"
             />
             <SelectField
               label={t("projectRuns.page.status")}
               value={status}
-              onChange={(event) => setStatus(event.target.value)}
+              onChange={(event) => {
+                setStatus(event.target.value);
+                setPage(1);
+              }}
               options={statusOptions}
               controlSize="sm"
             />
@@ -229,6 +251,7 @@ export default function ProjectRunsPage() {
                 onClick={() => {
                   setAgentId("");
                   setStatus("");
+                  setPage(1);
                 }}
               >
                 {t("projectRuns.page.clearFilters")}
@@ -246,6 +269,16 @@ export default function ProjectRunsPage() {
               getRowKey={(run) => run.run_id}
             />
           )}
+
+          {effectiveRuns && effectiveRuns.length > 0 ? (
+            <TablePagination
+              page={page}
+              pageSize={PAGE_SIZE}
+              total={paginationTotal}
+              onPageChange={setPage}
+              itemLabel={t("projectRuns.page.paginationLabel")}
+            />
+          ) : null}
         </Surface>
       </DashboardErrorBoundary>
     </ProjectWorkspaceShell>

@@ -870,11 +870,14 @@ async function resolveE2eMock<T>(
     const projectId = path.split("/")[3] ?? "";
     const source = url.searchParams.get("source");
     const agentId = url.searchParams.get("agent_id");
+    const limit = Number(url.searchParams.get("limit") ?? "50");
+    const offset = Number(url.searchParams.get("offset") ?? "0");
     const items = mocks.mockProjectSessions
       .filter((session) => session.project_id === projectId)
       .filter((session) => (source ? session.source === source : true))
       .filter((session) => (agentId ? session.agent_id === agentId : true))
       .sort((left, right) => Date.parse(right.last_message_at) - Date.parse(left.last_message_at))
+      .slice(offset, offset + limit)
       .map(buildSessionListItem);
     return cloneMock(items) as T;
   }
@@ -1012,11 +1015,14 @@ async function resolveE2eMock<T>(
     const projectId = path.split("/")[3] ?? "";
     const agentId = url.searchParams.get("agent_id");
     const status = url.searchParams.get("status");
+    const limit = Number(url.searchParams.get("limit") ?? "50");
+    const offset = Number(url.searchParams.get("offset") ?? "0");
     const items = mocks.mockProjectRuns
       .filter((run) => run.project_id === projectId)
       .filter((run) => (agentId ? run.agent_id === agentId : true))
       .filter((run) => (status ? run.status === status : true))
-      .sort((left, right) => Date.parse(right.started_at) - Date.parse(left.started_at));
+      .sort((left, right) => Date.parse(right.started_at) - Date.parse(left.started_at))
+      .slice(offset, offset + limit);
     return cloneMock(items) as T;
   }
 
@@ -1712,7 +1718,7 @@ export const projectsApi = {
 
   listSessions: (
     id: string,
-    params?: { agentId?: string; source?: string; limit?: number },
+    params?: { agentId?: string; source?: string; limit?: number; offset?: number },
   ): Promise<ConversationSessionListItem[]> => {
     return apiClient.GET("/api/projects/{project_id}/sessions", {
       params: {
@@ -1721,6 +1727,7 @@ export const projectsApi = {
           agent_id: params?.agentId,
           source: params?.source,
           limit: params?.limit,
+          offset: params?.offset,
         },
       },
     });
@@ -1733,7 +1740,7 @@ export const projectsApi = {
 
   listRuns: (
     id: string,
-    params?: { agentId?: string; status?: string; limit?: number },
+    params?: { agentId?: string; status?: string; limit?: number; offset?: number },
   ): Promise<AgentRunListItem[]> => {
     return apiClient.GET("/api/projects/{project_id}/runs", {
       params: {
@@ -1742,6 +1749,7 @@ export const projectsApi = {
           agent_id: params?.agentId,
           status: params?.status,
           limit: params?.limit,
+          offset: params?.offset,
         },
       },
     });

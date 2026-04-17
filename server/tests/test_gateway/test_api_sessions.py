@@ -150,6 +150,20 @@ def test_list_project_sessions_returns_session_rows():
     assert body[0]["source"] == "web_direct"
 
 
+def test_list_project_sessions_forwards_offset():
+    db = AsyncMock()
+    db.execute.return_value = _scalar_result([_project()])
+    list_sessions = AsyncMock(return_value=[_session_row(source="web")])
+
+    with patch("hive.gateway.api.projects.list_conversation_sessions", list_sessions):
+        client = _client(db, {"user_id": "pm_user", "role": "pm"})
+        resp = client.get("/api/projects/proj1/sessions?limit=100&offset=100")
+
+    assert resp.status_code == 200
+    assert list_sessions.await_args.kwargs["limit"] == 100
+    assert list_sessions.await_args.kwargs["offset"] == 100
+
+
 def test_get_project_session_detail_returns_messages():
     db = AsyncMock()
     db.execute.return_value = _scalar_result([_project()])
@@ -349,6 +363,20 @@ def test_list_project_runs_returns_rows():
     body = resp.json()
     assert body[0]["run_id"] == "run_1"
     assert body[0]["agent_id"] == "keeper:proj1"
+
+
+def test_list_project_runs_forwards_offset():
+    db = AsyncMock()
+    db.execute.return_value = _scalar_result([_project()])
+    list_runs = AsyncMock(return_value=[_run_row()])
+
+    with patch("hive.gateway.api.projects.list_agent_runs", list_runs):
+        client = _client(db, {"user_id": "pm_user", "role": "pm"})
+        resp = client.get("/api/projects/proj1/runs?limit=100&offset=200")
+
+    assert resp.status_code == 200
+    assert list_runs.await_args.kwargs["limit"] == 100
+    assert list_runs.await_args.kwargs["offset"] == 200
 
 
 def test_get_project_run_detail_returns_events_and_spans():

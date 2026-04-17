@@ -2233,6 +2233,7 @@ async def list_project_sessions(
     agent_id: str | None = None,
     source: str | None = None,
     limit: int = 50,
+    offset: int = 0,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
@@ -2244,6 +2245,7 @@ async def list_project_sessions(
         agent_id=agent_id,
         source=source,
         limit=limit,
+        offset=offset,
     )
     return [
         ConversationSessionListItem(
@@ -2287,6 +2289,7 @@ async def list_project_runs(
     agent_id: str | None = None,
     status: str | None = None,
     limit: int = 50,
+    offset: int = 0,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
@@ -2298,6 +2301,7 @@ async def list_project_runs(
         agent_id=agent_id,
         status=status,
         limit=limit,
+        offset=offset,
     )
     return [
         AgentRunListItem(

@@ -13,6 +13,7 @@ import { DashboardErrorBoundary } from "@/components/ui/error-boundary";
 import { PageLoader } from "@/components/ui/page-loader";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
+import { TablePagination } from "@/components/ui/table-pagination";
 import { TableToolbar } from "@/components/ui/table-toolbar";
 import { projectsApi } from "@/lib/api";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
@@ -22,6 +23,8 @@ import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { SampleSessionsIntro } from "../sample-workspace-sections";
 import { SessionConversationCell } from "./session-conversation-cell";
 import type { ConversationSessionListItem } from "@/types/api";
+
+const PAGE_SIZE = 100;
 
 export default function ProjectSessionsPage() {
   const params = useParams();
@@ -33,6 +36,8 @@ export default function ProjectSessionsPage() {
   const [source, setSource] = useState<string>("");
   const [agentId, setAgentId] = useState<string>("");
   const [draft, setDraft] = useState("");
+  const [page, setPage] = useState(1);
+  const offset = (page - 1) * PAGE_SIZE;
 
   const sourceOptions = [
     { value: "", label: t("projectSessions.source.all") },
@@ -49,12 +54,13 @@ export default function ProjectSessionsPage() {
   });
 
   const { data: sessions, isPending: sessionsPending, error: sessionsError } = useQuery({
-    queryKey: ["project-sessions", projectId, source, agentId],
+    queryKey: ["project-sessions", projectId, source, agentId, page],
     queryFn: () =>
       projectsApi.listSessions(projectId, {
         source: source || undefined,
         agentId: agentId || undefined,
-        limit: 100,
+        limit: PAGE_SIZE,
+        offset,
       }),
     enabled: !sampleWorkspace,
   });
@@ -70,12 +76,22 @@ export default function ProjectSessionsPage() {
   });
 
   const effectiveProject = sampleWorkspace?.project ?? project;
+  const filteredSampleSessions = useMemo(() => (
+    sampleWorkspace
+      ? getSampleSessionListItems(sampleWorkspace).filter((session) => (
+        (source.length === 0 || session.source === source)
+        && (agentId.length === 0 || session.agent_id === agentId)
+      ))
+      : []
+  ), [agentId, sampleWorkspace, source]);
   const effectiveSessions = sampleWorkspace
-    ? getSampleSessionListItems(sampleWorkspace).filter((session) => (
-      (source.length === 0 || session.source === source)
-      && (agentId.length === 0 || session.agent_id === agentId)
-    ))
+    ? filteredSampleSessions.slice(offset, offset + PAGE_SIZE)
     : sessions;
+  const paginationTotal = sampleWorkspace
+    ? filteredSampleSessions.length
+    : (effectiveSessions?.length ?? 0) < PAGE_SIZE
+      ? offset + (effectiveSessions?.length ?? 0)
+      : offset + PAGE_SIZE + 1;
 
   const sessionColumns = useMemo<DataTableColumn<ConversationSessionListItem>[]>(
     () => [
@@ -171,7 +187,7 @@ export default function ProjectSessionsPage() {
       <DashboardErrorBoundary
         title={t("projectSessions.page.boundaryTitle")}
         description={t("projectSessions.page.boundaryDescription")}
-        resetKey={`${projectId}:${source}:${agentId}`}
+        resetKey={`${projectId}:${source}:${agentId}:${page}`}
       >
         {sampleWorkspace ? (
           <SampleSessionsIntro
@@ -244,14 +260,20 @@ export default function ProjectSessionsPage() {
             <SelectField
               label={t("projectSessions.page.source")}
               value={source}
-              onChange={(event) => setSource(event.target.value)}
+              onChange={(event) => {
+                setSource(event.target.value);
+                setPage(1);
+              }}
               options={sourceOptions}
               controlSize="sm"
             />
             <SelectField
               label={t("projectSessions.page.agent")}
               value={agentId}
-              onChange={(event) => setAgentId(event.target.value)}
+              onChange={(event) => {
+                setAgentId(event.target.value);
+                setPage(1);
+              }}
               options={agentOptions}
               controlSize="sm"
             />
@@ -263,6 +285,7 @@ export default function ProjectSessionsPage() {
                 onClick={() => {
                   setSource("");
                   setAgentId("");
+                  setPage(1);
                 }}
               >
                 {t("projectSessions.page.clearFilters")}
@@ -280,6 +303,16 @@ export default function ProjectSessionsPage() {
               getRowKey={(session) => session.session_id}
             />
           )}
+
+          {effectiveSessions && effectiveSessions.length > 0 ? (
+            <TablePagination
+              page={page}
+              pageSize={PAGE_SIZE}
+              total={paginationTotal}
+              onPageChange={setPage}
+              itemLabel={t("projectSessions.page.paginationLabel")}
+            />
+          ) : null}
         </Surface>
       </DashboardErrorBoundary>
     </ProjectWorkspaceShell>

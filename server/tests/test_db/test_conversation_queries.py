@@ -268,6 +268,19 @@ async def test_list_conversation_sessions_returns_rows():
 
 
 @pytest.mark.asyncio
+async def test_list_conversation_sessions_applies_offset():
+    db = _make_session()
+    row = _session_row()
+    db.execute.return_value = _scalar_result([row])
+
+    await list_conversation_sessions(db, project_id="proj_1", limit=20, offset=40)
+
+    statement = db.execute.await_args.args[0]
+    compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert "OFFSET 40" in compiled
+
+
+@pytest.mark.asyncio
 async def test_list_conversation_messages_returns_rows():
     db = _make_session()
     row = _message_row()
@@ -383,6 +396,35 @@ async def test_list_agent_runs_returns_rows():
     assert isinstance(rows[0], AgentRunWithUsage)
     assert rows[0].id == "run_1"
     assert rows[0].status == "completed"
+
+
+@pytest.mark.asyncio
+async def test_list_agent_runs_applies_offset():
+    db = _make_session()
+    row = MagicMock()
+    row.id = "run_1"
+    row.trace_id = "trace_1"
+    row.project_id = "proj_1"
+    row.agent_id = "keeper:proj_1"
+    row.role = "keeper"
+    row.invocation_source = "human"
+    row.sender_name = "PM"
+    row.status = "completed"
+    row.llm_calls = 2
+    row.tool_calls = 1
+    row.total_input_tokens = 100
+    row.total_output_tokens = 50
+    row.duration_ms = 1200
+    row.error_message = None
+    row.started_at = datetime(2026, 4, 1, 8, 0, 0)
+    row.finished_at = datetime(2026, 4, 1, 8, 0, 1)
+    db.execute.return_value = _scalar_result([row])
+
+    await list_agent_runs(db, project_id="proj_1", limit=20, offset=60)
+
+    statement = db.execute.await_args.args[0]
+    compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert "OFFSET 60" in compiled
 
 
 @pytest.mark.asyncio

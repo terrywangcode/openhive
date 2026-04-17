@@ -1161,6 +1161,7 @@ async def list_conversation_sessions(
     agent_id: str | None = None,
     source: str | None = None,
     limit: int = 50,
+    offset: int = 0,
 ) -> list[ConversationSession]:
     """Return stored sessions for a project, newest first."""
     stmt = (
@@ -1168,6 +1169,7 @@ async def list_conversation_sessions(
         .where(ConversationSession.project_id == project_id)
         .order_by(ConversationSession.last_message_at.desc())
         .limit(limit)
+        .offset(offset)
     )
     if agent_id:
         stmt = stmt.where(ConversationSession.agent_id == agent_id)
@@ -1301,9 +1303,16 @@ async def list_agent_runs(
     agent_id: str | None = None,
     status: str | None = None,
     limit: int = 50,
+    offset: int = 0,
 ) -> list[AgentRunWithUsage]:
     """Return ordered agent runs for one project."""
-    stmt = select(AgentRun).where(AgentRun.project_id == project_id).order_by(AgentRun.started_at.desc()).limit(limit)
+    stmt = (
+        select(AgentRun)
+        .where(AgentRun.project_id == project_id)
+        .order_by(AgentRun.started_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
     if agent_id:
         stmt = stmt.where(AgentRun.agent_id == agent_id)
     if status:
