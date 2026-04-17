@@ -59,14 +59,8 @@ export function PlatformAppbar({
 
   return (
     <header data-testid="platform-appbar" className="bg-[var(--surface-app)]">
-      <div className="flex flex-col gap-3 px-4 pb-3 pt-3 sm:px-5 lg:flex-row lg:items-center lg:justify-between lg:px-6 xl:px-8">
-        <div className="flex items-center gap-3 text-[0.9rem] font-semibold">
-          <span className="text-[var(--text-primary)]">{t("app.personal")}</span>
-          <span className="text-[var(--text-tertiary)]">/</span>
-          <span className="text-[var(--text-secondary)]">{t("app.platform")}</span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-4 lg:justify-end">
+      <div className="flex justify-end px-4 py-2 sm:px-5 lg:px-6 xl:px-8">
+        <div className="flex items-center gap-4">
           {user ? (
             <details className="group relative [&_summary::-webkit-details-marker]:hidden">
               <summary className="grid h-[34px] w-[34px] cursor-pointer list-none place-items-center rounded-full bg-[#141816] text-[0.74rem] font-bold tracking-[0.08em] text-white shadow-[0_1px_1px_rgba(20,24,22,0.05)] transition hover:-translate-y-px">

@@ -20,6 +20,7 @@ import { formatDashboardDateTime, formatDashboardNumber } from "@/lib/dashboard-
 import { getSampleSessionListItems, SAMPLE_AUDIT_PATH } from "@/lib/sample-workspace";
 import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { SampleSessionsIntro } from "../sample-workspace-sections";
+import { SessionConversationCell } from "./session-conversation-cell";
 import type { ConversationSessionListItem } from "@/types/api";
 
 export default function ProjectSessionsPage() {
@@ -81,15 +82,10 @@ export default function ProjectSessionsPage() {
       {
         key: "conversation",
         header: t("projectSessions.page.conversation"),
-        width: "w-[34%] min-w-[15rem]",
+        width: "w-[34%] min-w-0",
+        className: "min-w-0",
         renderCell: (session) => (
-          <DataCellText
-            primary={getSessionCounterparty(session, t)}
-            secondary={`${formatSessionRole(session.agent_role)} · ${session.agent_id}`}
-            primaryTruncate
-            secondaryTruncate
-            secondaryMono
-          />
+          <SessionConversationCell session={session} />
         ),
       },
       {
@@ -299,13 +295,6 @@ function SessionSourceBadge({ source, label }: { source: ConversationSessionList
   };
 
   return <Chip tone={tones[source]}>{label}</Chip>;
-}
-
-function getSessionCounterparty(
-  session: ConversationSessionListItem,
-  t: ReturnType<typeof useDashboardLanguage>["t"],
-) {
-  return session.counterparty_name ?? session.counterparty_id ?? session.group_id ?? t("projectSessions.page.unknownCounterparty");
 }
 
 function sourceLabel(

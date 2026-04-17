@@ -10,7 +10,7 @@ const pmUser: CurrentUser = {
 };
 
 describe("PlatformAppbar", () => {
-  it("renders the prototype-style workspace context without the deprecated dashboard link", () => {
+  it("renders account controls without placeholder workspace text", () => {
     render(
       <PlatformAppbar
         routeContext={{
@@ -23,8 +23,8 @@ describe("PlatformAppbar", () => {
       />,
     );
 
-    expect(screen.getByText("Personal")).toBeInTheDocument();
-    expect(screen.getByText("OpenHive Platform")).toBeInTheDocument();
+    expect(screen.queryByText("Personal")).not.toBeInTheDocument();
+    expect(screen.queryByText("OpenHive Platform")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "API Docs" })).not.toBeInTheDocument();
     expect(screen.getByText("TW")).toBeInTheDocument();

@@ -281,6 +281,8 @@ def test_extensions_catalog_returns_object(admin_client: httpx.Client):
     assert isinstance(payload, dict)
     assert isinstance(payload["items"], list)
     assert isinstance(payload["total"], int)
+    assert payload["total"] >= 1
+    assert any(item.get("source_id") == "builtin" for item in payload["items"])
 
 
 @pytest.mark.integration
@@ -301,6 +303,57 @@ def test_extensions_sources_returns_object(admin_client: httpx.Client):
     payload = resp.json()
     assert isinstance(payload, dict)
     assert isinstance(payload["items"], list)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_extensions_install_enable_round_trip(admin_client: httpx.Client):
+    catalog_resp = admin_client.get("/api/extensions/catalog")
+    assert catalog_resp.status_code == 200
+    catalog_items = catalog_resp.json()["items"]
+    target = next((item for item in catalog_items if item.get("extension_id") == "bundle.trend.monitor"), None)
+    assert target is not None
+    assert target["source_id"] == "builtin"
+
+    try:
+        install_resp = admin_client.post(
+            "/api/extensions/install",
+            json={
+                "source_id": target["source_id"],
+                "extension_id": target["extension_id"],
+                "version": target["version"],
+            },
+        )
+        assert install_resp.status_code == 200
+        assert install_resp.json() == {
+            "extension_id": target["extension_id"],
+            "version": target["version"],
+            "install_state": "installed",
+        }
+
+        enable_resp = admin_client.post(
+            f"/api/extensions/{target['extension_id']}/enable",
+            json={"enabled": True},
+        )
+        assert enable_resp.status_code == 200
+        assert enable_resp.json() == {
+            "extension_id": target["extension_id"],
+            "version": target["version"],
+            "install_state": "installed",
+            "enabled": True,
+        }
+
+        installed_resp = admin_client.get("/api/extensions/installed")
+        assert installed_resp.status_code == 200
+        installed_item = next(
+            (item for item in installed_resp.json()["items"] if item.get("extension_id") == target["extension_id"]),
+            None,
+        )
+        assert installed_item is not None
+        assert installed_item["installed_from_source_id"] == "builtin"
+        assert installed_item["enabled"] is True
+    finally:
+        admin_client.delete(f"/api/extensions/{target['extension_id']}")
 
 
 @pytest.mark.integration

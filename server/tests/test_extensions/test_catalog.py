@@ -255,3 +255,16 @@ def test_repo_builtin_catalog_includes_shipped_first_party_bundle_families() -> 
         bundle = next(item for item in result.items if item.extension_id == extension_id)
         assert bundle.source_id == "builtin"
         assert bundle.docs_url is not None
+
+
+def test_server_workspace_uses_repo_builtin_catalog_with_runtime_state_dirs() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    workspace = repo_root / "server" / "projects"
+
+    sources = build_default_marketplace_sources(workspace)
+
+    builtin = next(item for item in sources if item.source_id == "builtin")
+    uploaded = next(item for item in sources if item.source_id == "uploaded")
+
+    assert builtin.root_path == repo_root / "extensions" / "builtin"
+    assert uploaded.root_path == repo_root / "server" / "extensions" / "uploaded"

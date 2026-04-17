@@ -9,10 +9,10 @@ import os
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from typing import Callable, Sequence
+from typing import Callable, Optional, Sequence, Tuple
 
 
-RequestFn = Callable[[str, str | None], tuple[int, object]]
+RequestFn = Callable[[str, Optional[str]], Tuple[int, object]]
 
 
 @dataclass(frozen=True)
@@ -85,12 +85,17 @@ def evaluate_smoke(
             )
 
         status, payload = request_fn(f"{server_url}/api/extensions/catalog", admin_token)
-        if status != 200 or not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+        items = payload.get("items") if isinstance(payload, dict) else None
+        has_builtin = isinstance(items, list) and any(
+            isinstance(item, dict) and item.get("source_id") == "builtin" for item in items
+        )
+        if status != 200 or not isinstance(payload, dict) or not isinstance(items, list) or not has_builtin:
             issues.append(
                 SmokeIssue(
                     name="extensions-catalog",
                     detail=(
-                        "Expected 200/object-with-items for /api/extensions/catalog, "
+                        "Expected 200/object-with-items including a builtin entry for "
+                        "/api/extensions/catalog, "
                         f"got {status}/{payload!r}"
                     ),
                 )

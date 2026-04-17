@@ -9,9 +9,12 @@ test.describe("Dashboard shell", () => {
 
     const shell = page.getByTestId("dashboard-shell");
     const sidebar = page.getByTestId("sidebar-nav");
+    const appbar = page.getByTestId("platform-appbar");
 
     await expect(shell).toBeVisible({ timeout: 10000 });
-    await expect(page.getByTestId("platform-appbar")).toBeVisible({ timeout: 10000 });
+    await expect(appbar).toBeVisible({ timeout: 10000 });
+    await expect(appbar.getByText("Personal")).toHaveCount(0);
+    await expect(appbar.getByText("OpenHive Platform")).toHaveCount(0);
     await expect(sidebar).toHaveAttribute("data-sidebar-collapsed", "false");
 
     await page.getByRole("button", { name: "Collapse sidebar" }).click();

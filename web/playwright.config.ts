@@ -8,6 +8,15 @@ const standaloneServerCommand = [
   "cp -R .next/static .next/standalone/.next/static",
   `${NODE_BIN} .next/standalone/server.js`,
 ].join(" && ");
+const reuseExistingServer = process.env.PLAYWRIGHT_REUSE_EXISTING_SERVER === "1";
+const webServer = reuseExistingServer
+  ? undefined
+  : {
+      command: `HOSTNAME=127.0.0.1 PORT=3000 ${standaloneServerCommand}`,
+      port: 3000,
+      reuseExistingServer: false,
+      timeout: 120_000,
+    };
 
 export default defineConfig({
   testDir: "./e2e",
@@ -27,10 +36,5 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
-  webServer: {
-    command: `HOSTNAME=127.0.0.1 PORT=3000 ${standaloneServerCommand}`,
-    port: 3000,
-    reuseExistingServer: false,
-    timeout: 120_000,
-  },
+  webServer,
 });

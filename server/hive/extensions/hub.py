@@ -70,6 +70,9 @@ class MarketplaceSourceSyncError(ExtensionMarketplaceError):
     """Raised when a marketplace source sync/import operation fails."""
 
 
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
 @dataclass(frozen=True)
 class ExtensionCatalogQuery:
     """Optional filters for the merged catalog listing."""
@@ -402,7 +405,12 @@ def build_default_marketplace_sources(
     private_registry_base_url: str | None = None,
 ) -> list[MarketplaceSourceRecord]:
     """Return the preview-era local marketplace source layout for one workspace."""
-    root = workspace.parent / "extensions"
+    runtime_root = workspace.parent / "extensions"
+    builtin_root = runtime_root / "builtin"
+    if not builtin_root.exists():
+        repo_builtin_root = _REPO_ROOT / "extensions" / "builtin"
+        if repo_builtin_root.exists():
+            builtin_root = repo_builtin_root
     community_base_url = (
         community_registry_base_url
         if isinstance(community_registry_base_url, str) and community_registry_base_url.strip()
@@ -418,14 +426,14 @@ def build_default_marketplace_sources(
             source_id="builtin",
             source_type=MarketplaceSourceType.BUILT_IN,
             display_name="Built-in",
-            root_path=root / "builtin",
+            root_path=builtin_root,
             priority=10,
         ),
         MarketplaceSourceRecord(
             source_id="community",
             source_type=MarketplaceSourceType.COMMUNITY_REGISTRY,
             display_name="Community",
-            root_path=root / "community",
+            root_path=runtime_root / "community",
             base_url=community_base_url,
             priority=30,
         ),
@@ -433,7 +441,7 @@ def build_default_marketplace_sources(
             source_id="private",
             source_type=MarketplaceSourceType.PRIVATE_REGISTRY,
             display_name="Private",
-            root_path=root / "private",
+            root_path=runtime_root / "private",
             base_url=private_base_url,
             priority=40,
         ),
@@ -441,7 +449,7 @@ def build_default_marketplace_sources(
             source_id="uploaded",
             source_type=MarketplaceSourceType.LOCAL_UPLOAD,
             display_name="Uploaded",
-            root_path=root / "uploaded",
+            root_path=runtime_root / "uploaded",
             priority=60,
         ),
     ]
@@ -454,9 +462,9 @@ def build_local_extension_marketplace_service(
     private_registry_base_url: str | None = None,
 ) -> LocalExtensionMarketplaceService:
     """Construct the default local marketplace service for one workspace root."""
-    root = workspace.parent / "extensions"
-    install_store = InstalledExtensionStateStore(root / "installed.json")
-    source_state_store = MarketplaceSourceStateStore(root / "sources.json")
+    runtime_root = workspace.parent / "extensions"
+    install_store = InstalledExtensionStateStore(runtime_root / "installed.json")
+    source_state_store = MarketplaceSourceStateStore(runtime_root / "sources.json")
     return LocalExtensionMarketplaceService(
         sources=build_default_marketplace_sources(
             workspace,
