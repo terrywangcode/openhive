@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
+from urllib.parse import quote_plus
 
 import pytest
 
 from hive.installer.cli import main
+from hive.installer.envfile import EnvDocument
 from hive.installer.errors import InstallerError
 from hive.installer.models import SetupOptions
 from hive.installer.service import InstallerService
@@ -122,3 +124,125 @@ def test_cli_setup_writes_files(
 
 async def _async_noop(*_args, **_kwargs) -> None:
     return None
+
+
+def test_setup_failure_during_postgres_start_leaves_no_install_markers(tmp_path: Path) -> None:
+    repo_root = _make_repo(tmp_path)
+
+    def failing_runner(argv: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        if argv[:3] == ["docker", "compose", "ps"]:
+            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+        if argv[:4] == ["docker", "compose", "up", "-d"]:
+            return subprocess.CompletedProcess(argv, 1, stdout="", stderr="docker unavailable")
+        raise AssertionError(f"Unexpected command: {argv} in {cwd}")
+
+    service = InstallerService(command_runner=failing_runner)
+
+    with pytest.raises(InstallerError) as exc_info:
+        service.setup(SetupOptions(repo_root=repo_root, admin_password="change-me-now"))
+
+    assert exc_info.value.code == "OH-SETUP-003"
+    assert not (repo_root / ".env").exists()
+    assert not (repo_root / ".openhive" / "install-state.json").exists()
+
+
+def test_setup_failure_during_migrations_leaves_no_install_markers(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    repo_root = _make_repo(tmp_path)
+    commands: list[list[str]] = []
+
+    def tracking_runner(argv: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        commands.append(argv)
+        if argv[:3] == ["docker", "compose", "ps"]:
+            return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+        if argv[:4] == ["docker", "compose", "up", "-d"]:
+            return subprocess.CompletedProcess(argv, 0, stdout="postgres", stderr="")
+        if argv[:3] == ["docker", "compose", "stop"]:
+            return subprocess.CompletedProcess(argv, 0, stdout="stopped", stderr="")
+        raise AssertionError(f"Unexpected command: {argv} in {cwd}")
+
+    service = InstallerService(command_runner=tracking_runner)
+    monkeypatch.setattr(service, "_wait_for_postgres", lambda *_args, **_kwargs: _async_noop())
+    monkeypatch.setattr(
+        service,
+        "_run_migrations",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            InstallerError("OH-SETUP-005", "Failed to apply database migrations: boom")
+        ),
+    )
+
+    with pytest.raises(InstallerError) as exc_info:
+        service.setup(SetupOptions(repo_root=repo_root, admin_password="change-me-now"))
+
+    assert exc_info.value.code == "OH-SETUP-005"
+    assert not (repo_root / ".env").exists()
+    assert not (repo_root / ".openhive" / "install-state.json").exists()
+    assert ["docker", "compose", "stop", "postgres"] in commands
+
+
+def test_setup_can_rerun_cleanly_after_failed_first_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    repo_root = _make_repo(tmp_path)
+    running = False
+    migration_attempts = 0
+
+    def stateful_runner(argv: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+        nonlocal running
+        if argv[:3] == ["docker", "compose", "ps"]:
+            stdout = "postgres\n" if running else ""
+            return subprocess.CompletedProcess(argv, 0, stdout=stdout, stderr="")
+        if argv[:4] == ["docker", "compose", "up", "-d"]:
+            running = True
+            return subprocess.CompletedProcess(argv, 0, stdout="postgres", stderr="")
+        if argv[:3] == ["docker", "compose", "stop"]:
+            running = False
+            return subprocess.CompletedProcess(argv, 0, stdout="stopped", stderr="")
+        raise AssertionError(f"Unexpected command: {argv} in {cwd}")
+
+    service = InstallerService(command_runner=stateful_runner)
+    monkeypatch.setattr(service, "_wait_for_postgres", lambda *_args, **_kwargs: _async_noop())
+
+    def flaky_migrations(*_args, **_kwargs) -> None:
+        nonlocal migration_attempts
+        migration_attempts += 1
+        if migration_attempts == 1:
+            raise InstallerError("OH-SETUP-005", "Failed to apply database migrations: boom")
+
+    monkeypatch.setattr(service, "_run_migrations", flaky_migrations)
+
+    with pytest.raises(InstallerError):
+        service.setup(SetupOptions(repo_root=repo_root, admin_password="change-me-now"))
+
+    result = service.setup(SetupOptions(repo_root=repo_root, admin_password="change-me-now"))
+
+    assert result.install_state.installed is True
+    assert (repo_root / ".env").exists()
+    assert (repo_root / ".openhive" / "install-state.json").exists()
+
+
+def test_setup_quotes_reserved_db_password_characters(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    repo_root = _make_repo(tmp_path)
+    service = InstallerService(command_runner=_runner)
+    monkeypatch.setattr(service, "_wait_for_postgres", lambda *_args, **_kwargs: _async_noop())
+    monkeypatch.setattr(service, "_run_migrations", lambda *_args, **_kwargs: None)
+    password = "p@ss word/with:+?#[]"
+
+    service.setup(
+        SetupOptions(
+            repo_root=repo_root,
+            admin_password="change-me-now",
+            db_password=password,
+        )
+    )
+
+    env_values = EnvDocument.from_path(repo_root / ".env").values
+    assert env_values["DATABASE_URL"] == (
+        f"postgresql+asyncpg://hive:{quote_plus(password)}@localhost:5432/hive"
+    )

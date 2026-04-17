@@ -45,6 +45,13 @@ from hive.installer.models import (
 )
 
 
+def build_database_url(*, password: str, port: int) -> str:
+    """Build the managed local PostgreSQL URL with safe password quoting."""
+
+    encoded_password = quote_plus(password)
+    return f"postgresql+asyncpg://hive:{encoded_password}@localhost:{port}/hive"
+
+
 class CommandRunner(Protocol):
     """Callable subprocess runner used for shell-backed setup steps."""
 
@@ -85,19 +92,24 @@ class InstallerService:
 
         state = build_preview_local_install_state(options)
         env_values = self._build_env_values(options)
-        self._write_env_file(repo_root / ".env", env_values)
-        self._write_install_state(repo_root / ".openhive" / "install-state.json", state)
-
         warnings: list[str] = []
-        if not options.skip_postgres_start:
-            self._start_postgres(repo_root)
-            asyncio.run(self._wait_for_postgres(env_values["DATABASE_URL"]))
-        else:
-            warnings.append("PostgreSQL bootstrap skipped.")
-        if not options.skip_migrate:
-            self._run_migrations(env_values["DATABASE_URL"], repo_root / "server")
-        else:
-            warnings.append("Database migrations skipped.")
+        postgres_started = False
+        try:
+            if not options.skip_postgres_start:
+                self._start_postgres(repo_root)
+                postgres_started = True
+                asyncio.run(self._wait_for_postgres(env_values["DATABASE_URL"]))
+            else:
+                warnings.append("PostgreSQL bootstrap skipped.")
+            if not options.skip_migrate:
+                self._run_migrations(env_values["DATABASE_URL"], repo_root / "server")
+            else:
+                warnings.append("Database migrations skipped.")
+            self._write_env_file(repo_root / ".env", env_values)
+            self._write_install_state(repo_root / ".openhive" / "install-state.json", state)
+        except Exception:
+            self._rollback_failed_setup(repo_root, postgres_started=postgres_started)
+            raise
 
         return SetupResult(
             install_state=state,
@@ -564,9 +576,7 @@ class InstallerService:
         db_password = options.db_password or generate_secret()
         dashboard_base_url = options.dashboard_base_url or f"http://localhost:{options.dashboard_port}"
         return {
-            "DATABASE_URL": (
-                f"postgresql+asyncpg://hive:{db_password}@localhost:{options.postgres_port}/hive"
-            ),
+            "DATABASE_URL": build_database_url(password=db_password, port=options.postgres_port),
             "DB_PASSWORD": db_password,
             "ANTHROPIC_API_KEY": options.anthropic_api_key,
             "OPENAI_API_KEY": options.openai_api_key,
@@ -595,6 +605,16 @@ class InstallerService:
     def _write_install_state(self, path: Path, state) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(state.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+    def _rollback_failed_setup(self, repo_root: Path, *, postgres_started: bool) -> None:
+        env_path = repo_root / ".env"
+        install_state_path = repo_root / ".openhive" / "install-state.json"
+        if env_path.exists():
+            env_path.unlink()
+        if install_state_path.exists():
+            install_state_path.unlink()
+        if postgres_started:
+            self._command_runner(["docker", "compose", "stop", "postgres"], cwd=repo_root)
 
     def _load_install_state(self, repo_root: Path) -> InstallState:
         state_path = repo_root / ".openhive" / "install-state.json"
@@ -654,11 +674,10 @@ class InstallerService:
         dashboard_port = options.dashboard_port or state.ports.dashboard
         postgres_port = options.postgres_port or state.ports.postgres or 5432
         db_password = env_values.get("DB_PASSWORD", "")
-        encoded_password = quote_plus(db_password)
         return self._apply_env_updates(
             env_values,
             {
-                "DATABASE_URL": f"postgresql+asyncpg://hive:{encoded_password}@localhost:{postgres_port}/hive",
+                "DATABASE_URL": build_database_url(password=db_password, port=postgres_port),
                 "DASHBOARD_BASE_URL": options.dashboard_base_url or f"http://localhost:{dashboard_port}",
             },
         )
