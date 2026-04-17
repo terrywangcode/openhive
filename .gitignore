@@ -23,6 +23,10 @@ server/projects/*/groups/
 # Keep project config template
 !server/projects/GLOBAL.md
 
+# Local real-project runtime data should stay out of the public repo
+server/projects/xiaomi_auto/
+server/projects/xiaomi_auto_sentiment_monitor/
+
 # Legacy private-docs leftovers; keep ignored so accidental in-repo recreations never get committed
 internal-docs/
 
