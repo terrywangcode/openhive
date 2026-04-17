@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -29,6 +30,29 @@ def _call(name: str, call_id: str, **arguments):
     call.id = call_id
     call.arguments = arguments
     return call
+
+
+def _write_skill(
+    root: Path,
+    *,
+    skill_name: str,
+    version: str,
+    description: str,
+    capabilities: list[str] | None = None,
+) -> None:
+    skill_dir = root / skill_name
+    (skill_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    capabilities_block = ""
+    if capabilities:
+        capabilities_block = "capabilities:\n" + "".join(f"  - {capability}\n" for capability in capabilities)
+    (skill_dir / "SKILL.md").write_text(
+        (
+            f"---\nname: {skill_name}\nversion: {version}\ndescription: {description}\n"
+            f"skill_type: handler\n{capabilities_block}---\n"
+        ),
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
 
 
 def test_schemas_hide_discoverable_keeper_tools_until_discovered():
@@ -93,3 +117,53 @@ async def test_discover_capabilities_searches_installed_skills():
     assert payload["matched_tools"] == []
     assert payload["matched_skills"][0]["name"] == "feedback-detector-sentiment"
     assert "feedback" in payload["matched_skills"][0]["description"].lower()
+
+
+@pytest.mark.asyncio
+async def test_discover_capabilities_uses_exact_installed_skill_assignment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.chdir(tmp_path)
+    builtin_root = tmp_path / "skills"
+    project_root = tmp_path / "projects" / "proj_caps" / "skills" / "promoted"
+    _write_skill(
+        builtin_root,
+        skill_name="shared-skill",
+        version="2.0.0",
+        description="builtin analytics summary",
+        capabilities=["analytics"],
+    )
+    _write_skill(
+        project_root,
+        skill_name="shared-skill",
+        version="1.0.0",
+        description="legacy feedback recovery workflow",
+        capabilities=["feedback-recovery"],
+    )
+
+    registry = ToolRegistry(
+        tool_names=["run_skill", "send_message"],
+        scope=_scout_scope(),
+        skills=[{"name": "shared-skill", "version": "1.0.0", "source": "project-local"}],
+    )
+    registry._validator.validate = MagicMock(return_value=(True, ""))
+    registry._before_tool_call = AsyncMock(return_value=None)
+    registry._after_tool_call = AsyncMock(return_value=None)
+
+    results = await registry.execute_envelopes(
+        [_call("discover_capabilities", "disc_3", query="feedback recovery", kind="skills")]
+    )
+
+    payload = json.loads(results[0].content)
+
+    assert payload["matched_tools"] == []
+    assert payload["matched_skills"] == [
+        {
+            "name": "shared-skill",
+            "version": "1.0.0",
+            "source": "project-local",
+            "description": "legacy feedback recovery workflow",
+            "capabilities": ["feedback-recovery"],
+        }
+    ]

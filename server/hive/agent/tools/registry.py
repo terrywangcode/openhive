@@ -153,7 +153,7 @@ class ToolRegistry:
         self._installed_skills = normalize_skill_assignments(skills)
         self._installed_skill_names = [assignment.name for assignment in self._installed_skills]
         project_root = Path("projects") / scope.project_id
-        self._skill_registry = SkillRegistry.for_project(project_root) if self._installed_skill_names else None
+        self._skill_registry = SkillRegistry.for_project(project_root) if self._installed_skills else None
         self._tools: dict[str, Tool] = {}
         self._tool_order: list[str] = []
         self._exposed_tool_names: set[str] = set()
@@ -220,6 +220,7 @@ class ToolRegistry:
                     {
                         "name": meta.name,
                         "version": meta.version,
+                        "source": meta.provenance,
                         "description": meta.description,
                         "capabilities": list(meta.capabilities),
                     }
@@ -480,9 +481,13 @@ class ToolRegistry:
         if self._skill_registry is None:
             return []
         ranked: list[tuple[int, SkillMeta]] = []
-        for skill_name in self._installed_skill_names:
+        for assignment in self._installed_skills:
             try:
-                meta = self._skill_registry.get(skill_name)
+                meta = self._skill_registry.get(
+                    assignment.name,
+                    version=assignment.version,
+                    provenance=assignment.source,
+                )
             except Exception:
                 continue
             score = self._search_score(
@@ -494,7 +499,7 @@ class ToolRegistry:
             if score <= 0:
                 continue
             ranked.append((score, meta))
-        ranked.sort(key=lambda item: (-item[0], item[1].name))
+        ranked.sort(key=lambda item: (-item[0], item[1].name, item[1].version, item[1].provenance))
         return ranked
 
     @staticmethod
