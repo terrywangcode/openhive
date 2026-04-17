@@ -7,6 +7,7 @@ import { DevTaskReviewPanel } from "@/components/dev-task-review-panel";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageLoader } from "@/components/ui/page-loader";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { projectsApi } from "@/lib/api";
 
 export default function ProjectDevTasksPage() {
@@ -14,6 +15,7 @@ export default function ProjectDevTasksPage() {
   const projectId = params.id as string;
   const queryClient = useQueryClient();
   const [manualSelectedTaskId, setManualSelectedTaskId] = useState<string | null>(null);
+  const { t } = useDashboardLanguage();
 
   const { data: project, isPending: projectPending, error: projectError } = useQuery({
     queryKey: ["project", projectId],
@@ -93,8 +95,8 @@ export default function ProjectDevTasksPage() {
   if (projectPending || tasksPending) {
     return (
       <PageLoader
-        title="Loading dev tasks"
-        description="Preparing the sandbox task queue, evidence, and approval state for this project."
+        title={t("devTasks.page.loadingTitle")}
+        description={t("devTasks.page.loadingDescription")}
       />
     );
   }
@@ -102,8 +104,8 @@ export default function ProjectDevTasksPage() {
   if (projectError || tasksError || !project) {
     return (
       <EmptyState
-        title="Failed to load dev tasks"
-        description="The project sandbox review surface could not be loaded."
+        title={t("devTasks.page.failedTitle")}
+        description={t("devTasks.page.failedDescription")}
         tone="danger"
       />
     );
@@ -120,7 +122,7 @@ export default function ProjectDevTasksPage() {
       project={project}
       projectId={projectId}
       title={project.project_name}
-      subtitle="Inspect sandbox-backed coding tasks, review the generated evidence, and approve or reject changes from one project workspace."
+      subtitle={t("devTasks.page.subtitle")}
     >
       <DevTaskReviewPanel
         tasks={effectiveTasks}

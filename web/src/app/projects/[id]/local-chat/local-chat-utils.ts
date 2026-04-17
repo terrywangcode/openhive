@@ -4,32 +4,40 @@ import { translateDashboardText, type DashboardLanguageCode } from "@/lib/dashbo
 export type LocalChatActorKey = "operator" | "alice" | "bob" | "custom";
 
 export type LocalChatActor = {
-  key: LocalChatActorKey;
+  key: Exclude<LocalChatActorKey, "custom">;
   label: string;
   senderId: string;
   senderName: string;
 };
 
-export const LOCAL_CHAT_ACTORS: readonly LocalChatActor[] = [
-  {
-    key: "operator",
-    label: "Operator",
-    senderId: "local:operator",
-    senderName: "Operator",
-  },
-  {
-    key: "alice",
-    label: "Alice",
-    senderId: "local:alice",
-    senderName: "Alice",
-  },
-  {
-    key: "bob",
-    label: "Bob",
-    senderId: "local:bob",
-    senderName: "Bob",
-  },
-] as const;
+const LOCAL_CHAT_ACTOR_SENDER_NAMES = {
+  operator: "Operator",
+  alice: "Alice",
+  bob: "Bob",
+} as const;
+
+export function getLocalChatActors(language: DashboardLanguageCode): readonly LocalChatActor[] {
+  return [
+    {
+      key: "operator",
+      label: translateDashboardText(language, "localChat.actor.operator"),
+      senderId: "local:operator",
+      senderName: LOCAL_CHAT_ACTOR_SENDER_NAMES.operator,
+    },
+    {
+      key: "alice",
+      label: translateDashboardText(language, "localChat.actor.alice"),
+      senderId: "local:alice",
+      senderName: LOCAL_CHAT_ACTOR_SENDER_NAMES.alice,
+    },
+    {
+      key: "bob",
+      label: translateDashboardText(language, "localChat.actor.bob"),
+      senderId: "local:bob",
+      senderName: LOCAL_CHAT_ACTOR_SENDER_NAMES.bob,
+    },
+  ] as const;
+}
 
 export function buildLocalActorId(senderName: string): string {
   const normalized = senderName
@@ -56,7 +64,7 @@ export function resolveLocalChatActor(
     };
   }
 
-  const preset = LOCAL_CHAT_ACTORS.find((actor) => actor.key === actorKey);
+  const preset = getLocalChatActors(language).find((actor) => actor.key === actorKey);
   if (!preset) {
     throw new Error(translateDashboardText(language, "localChat.errors.unknownActor"));
   }

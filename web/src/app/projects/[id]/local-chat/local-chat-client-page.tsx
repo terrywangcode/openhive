@@ -14,8 +14,10 @@ import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { TextField } from "@/components/ui/text-field";
 import { projectsApi } from "@/lib/api";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { formatDashboardDate } from "@/lib/dashboard-format";
 import {
-  LOCAL_CHAT_ACTORS,
+  getLocalChatActors,
   type LocalChatActorKey,
   pickLatestRoomId,
   pickLatestSessionId,
@@ -62,6 +64,7 @@ export default function LocalChatClientPage() {
   const [roomDraft, setRoomDraft] = useState("");
   const [actorKey, setActorKey] = useState<LocalChatActorKey>("operator");
   const [customActorName, setCustomActorName] = useState("");
+  const { language, t } = useDashboardLanguage();
 
   const { data: project, isPending: projectPending, error: projectError } = useQuery({
     queryKey: ["project", projectId],
@@ -108,7 +111,7 @@ export default function LocalChatClientPage() {
     mutationFn: async (contentText: string) => {
       const trimmed = contentText.trim();
       if (!trimmed) {
-        throw new Error("Enter a message for Keeper.");
+        throw new Error(t("localChat.errors.emptyKeeperMessage"));
       }
       if (activeKeeperSessionId) {
         return projectsApi.postSessionMessage(projectId, activeKeeperSessionId, {
@@ -131,7 +134,7 @@ export default function LocalChatClientPage() {
     mutationFn: async () => {
       const roomName = newRoomName.trim();
       if (!roomName) {
-        throw new Error("Enter a room name before creating a Scout room.");
+        throw new Error(t("localChat.errors.emptyRoomName"));
       }
       return projectsApi.createLocalChatRoom(projectId, {
         room_name: roomName,
@@ -150,13 +153,13 @@ export default function LocalChatClientPage() {
   const sendRoomMessage = useMutation({
     mutationFn: async (contentText: string) => {
       if (!activeRoomId) {
-        throw new Error("Create or select a Scout room first.");
+        throw new Error(t("localChat.errors.roomRequired"));
       }
       const trimmed = contentText.trim();
       if (!trimmed) {
-        throw new Error("Enter a room message before sending.");
+        throw new Error(t("localChat.errors.emptyRoomMessage"));
       }
-      const actor = resolveLocalChatActor(actorKey, customActorName);
+      const actor = resolveLocalChatActor(actorKey, customActorName, language);
       return projectsApi.postLocalChatRoomMessage(projectId, activeRoomId, {
         sender_id: actor.senderId,
         sender_name: actor.senderName,
@@ -173,7 +176,7 @@ export default function LocalChatClientPage() {
   if (projectPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--text-secondary)]">Loading Local Chat...</div>
+        <div className="text-[var(--text-secondary)]">{t("localChat.page.loading")}</div>
       </div>
     );
   }
@@ -181,19 +184,20 @@ export default function LocalChatClientPage() {
   if (projectError || !project) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--danger-primary)]">Failed to load Local Chat.</div>
+        <div className="text-[var(--danger-primary)]">{t("localChat.page.failed")}</div>
       </div>
     );
   }
 
   const activeRoomCount = rooms.length;
   const keeperMessageCount = keeperSession?.messages.length ?? 0;
+  const localActors = getLocalChatActors(language);
   const senderOptions = [
-    ...LOCAL_CHAT_ACTORS.map((actor) => ({
+    ...localActors.map((actor) => ({
       value: actor.key,
       label: actor.label,
     })),
-    { value: "custom", label: "Custom name" },
+    { value: "custom", label: t("localChat.actor.custom") },
   ];
 
   return (
@@ -201,11 +205,11 @@ export default function LocalChatClientPage() {
       project={project}
       projectId={projectId}
       title={project.project_name}
-      subtitle="Run Keeper and Scout conversations inside the dashboard before enabling connected channels."
+      subtitle={t("localChat.page.subtitle")}
       actions={(
         <>
-          <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle">Session Archive</ActionLink>
-          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">Project Settings</ActionLink>
+          <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle">{t("localChat.page.sessionArchive")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("localChat.page.projectSettings")}</ActionLink>
         </>
       )}
     >
@@ -213,34 +217,37 @@ export default function LocalChatClientPage() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-              Local workflow
+              {t("localChat.page.workflowEyebrow")}
             </p>
-            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Local Chat</h2>
+            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("localChat.page.title")}</h2>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--text-secondary)]">
-              Start with Keeper DM, open Scout rooms, and validate the project setup inside the dashboard
-              before turning on any connected channel.
+              {t("localChat.page.description")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Chip tone="neutral">{keeperSessions.length} Keeper session{keeperSessions.length === 1 ? "" : "s"}</Chip>
-            <Chip tone="neutral">{activeRoomCount} Scout room{activeRoomCount === 1 ? "" : "s"}</Chip>
+            <Chip tone="neutral">
+              {keeperSessions.length} {t(keeperSessions.length === 1 ? "localChat.page.keeperSessionSingular" : "localChat.page.keeperSessionPlural")}
+            </Chip>
+            <Chip tone="neutral">
+              {activeRoomCount} {t(activeRoomCount === 1 ? "localChat.page.scoutRoomSingular" : "localChat.page.scoutRoomPlural")}
+            </Chip>
           </div>
         </div>
         <div className="grid gap-3 md:grid-cols-3">
           <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Keeper DM</p>
-            <p className="text-sm font-semibold text-[var(--text-primary)]">Plan the work first</p>
-            <p className="text-xs leading-5 text-[var(--text-secondary)]">Use Keeper to frame the task, then open a Scout room only when the work needs shared context.</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("localChat.page.stats.keeper.kicker")}</p>
+            <p className="text-sm font-semibold text-[var(--text-primary)]">{t("localChat.page.stats.keeper.title")}</p>
+            <p className="text-xs leading-5 text-[var(--text-secondary)]">{t("localChat.page.stats.keeper.description")}</p>
           </Surface>
           <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Scout Rooms</p>
-            <p className="text-sm font-semibold text-[var(--text-primary)]">Simulate shared context</p>
-            <p className="text-xs leading-5 text-[var(--text-secondary)]">Post messages with explicit sender identity so Scout behavior can be validated before channel routing goes live.</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("localChat.page.stats.rooms.kicker")}</p>
+            <p className="text-sm font-semibold text-[var(--text-primary)]">{t("localChat.page.stats.rooms.title")}</p>
+            <p className="text-xs leading-5 text-[var(--text-secondary)]">{t("localChat.page.stats.rooms.description")}</p>
           </Surface>
           <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Next Step</p>
-            <p className="text-sm font-semibold text-[var(--text-primary)]">Open project settings</p>
-            <p className="text-xs leading-5 text-[var(--text-secondary)]">Once the local setup looks right, move to Project Settings and configure connected channels.</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("localChat.page.stats.next.kicker")}</p>
+            <p className="text-sm font-semibold text-[var(--text-primary)]">{t("localChat.page.stats.next.title")}</p>
+            <p className="text-xs leading-5 text-[var(--text-secondary)]">{t("localChat.page.stats.next.description")}</p>
           </Surface>
         </div>
       </Surface>
@@ -249,29 +256,36 @@ export default function LocalChatClientPage() {
         <Surface className="space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Keeper DM</h2>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("localChat.page.keeper.title")}</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Send direct messages to Keeper without pairing an external account.
+                {t("localChat.page.keeper.description")}
               </p>
             </div>
             {activeKeeperSessionId ? (
               <ActionLink href={`/projects/${projectId}/sessions/${activeKeeperSessionId}`} variant="subtle">
-                Open session detail
+                {t("localChat.page.openSessionDetail")}
               </ActionLink>
             ) : null}
           </div>
 
           {keeperSessions.length > 0 ? (
             <div className="flex flex-wrap gap-2">
-              {keeperSessions.map((session) => (
-                <SessionPill
-                  key={session.session_id}
-                  active={session.session_id === activeKeeperSessionId}
-                  onClick={() => setSelectedKeeperSessionId(session.session_id)}
-                >
-                  {`${new Date(session.last_message_at).toLocaleDateString()} · ${session.message_count} msg${session.message_count === 1 ? "" : "s"}`}
-                </SessionPill>
-              ))}
+              {keeperSessions.map((session) => {
+                const sessionUnit = t(session.message_count === 1 ? "localChat.page.msgSingular" : "localChat.page.msgPlural");
+                return (
+                  <SessionPill
+                    key={session.session_id}
+                    active={session.session_id === activeKeeperSessionId}
+                    onClick={() => setSelectedKeeperSessionId(session.session_id)}
+                  >
+                    {t("localChat.page.sessionPill", {
+                      date: formatDashboardDate(language, session.last_message_at),
+                      count: session.message_count,
+                      unit: sessionUnit,
+                    })}
+                  </SessionPill>
+                );
+              })}
             </div>
           ) : null}
 
@@ -286,12 +300,12 @@ export default function LocalChatClientPage() {
             }}
           >
             <label className="block">
-              <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">Message to Keeper</span>
+              <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{t("localChat.page.messageToKeeper")}</span>
               <textarea
                 value={keeperDraft}
                 onChange={(event) => setKeeperDraft(event.target.value)}
                 rows={4}
-                placeholder="Ask Keeper what to evaluate, which Scout room to create, or how to inspect a run."
+                placeholder={t("localChat.page.messageToKeeperPlaceholder")}
                 className={TEXTAREA_CLASS}
               />
             </label>
@@ -305,10 +319,10 @@ export default function LocalChatClientPage() {
                 disabled={sendKeeperMessage.isPending || keeperDraft.trim().length === 0}
               >
                 {sendKeeperMessage.isPending
-                  ? "Sending..."
+                  ? t("localChat.page.sending")
                   : activeKeeperSessionId
-                    ? "Send to Keeper"
-                    : "Start Keeper Chat"}
+                    ? t("localChat.page.sendToKeeper")
+                    : t("localChat.page.startKeeperChat")}
               </Button>
             </div>
           </form>
@@ -316,12 +330,14 @@ export default function LocalChatClientPage() {
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Transcript</p>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("localChat.page.transcript")}</p>
                 <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                  Review the current Keeper thread without leaving the project.
+                  {t("localChat.page.transcriptDescription")}
                 </p>
               </div>
-              <Chip tone="neutral">{keeperMessageCount} message{keeperMessageCount === 1 ? "" : "s"}</Chip>
+              <Chip tone="neutral">
+                {keeperMessageCount} {t(keeperMessageCount === 1 ? "localChat.page.messageCountSingular" : "localChat.page.messageCountPlural")}
+              </Chip>
             </div>
             <ConversationTranscript messages={keeperSession?.messages ?? []} projectId={projectId} />
           </div>
@@ -330,14 +346,14 @@ export default function LocalChatClientPage() {
         <Surface className="space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Scout Rooms</h2>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("localChat.page.room.title")}</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Create local collaboration rooms with explicit sender identity so Scout can react before channel routing is enabled.
+                {t("localChat.page.room.description")}
               </p>
             </div>
             {activeRoom?.transcript_session_id ? (
               <ActionLink href={`/projects/${projectId}/sessions/${activeRoom.transcript_session_id}`} variant="subtle">
-                Open session detail
+                {t("localChat.page.openSessionDetail")}
               </ActionLink>
             ) : null}
           </div>
@@ -345,12 +361,12 @@ export default function LocalChatClientPage() {
           <Surface tone="muted" padding="compact" className="space-y-4 shadow-none">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">New room</p>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("localChat.page.newRoom")}</p>
                 <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                  Define the room name and optional Scout role before creating a local room.
+                  {t("localChat.page.newRoomDescription")}
                 </p>
               </div>
-              <Chip tone="neutral">Local only</Chip>
+              <Chip tone="neutral">{t("localChat.page.localOnly")}</Chip>
             </div>
 
             <form
@@ -364,18 +380,18 @@ export default function LocalChatClientPage() {
               }}
             >
               <TextField
-                label="Room name"
+                label={t("localChat.page.roomName")}
                 value={newRoomName}
                 onChange={(event) => setNewRoomName(event.target.value)}
-                placeholder="Operations review"
+                placeholder={t("localChat.page.roomNamePlaceholder")}
               />
               <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">Scout role (optional)</span>
+                <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{t("localChat.page.scoutRoleOptional")}</span>
                 <textarea
                   value={newRoomDescription}
                   onChange={(event) => setNewRoomDescription(event.target.value)}
                   rows={2}
-                  placeholder="Coordinate a scoped workflow, record assumptions, and capture the next actions for this room."
+                  placeholder={t("localChat.page.scoutRolePlaceholder")}
                   className={TEXTAREA_CLASS}
                 />
               </label>
@@ -388,7 +404,7 @@ export default function LocalChatClientPage() {
                   size="sm"
                   disabled={createRoom.isPending || newRoomName.trim().length === 0}
                 >
-                  {createRoom.isPending ? "Creating..." : "Create Scout Room"}
+                  {createRoom.isPending ? t("localChat.page.creating") : t("localChat.page.createScoutRoom")}
                 </Button>
               </div>
             </form>
@@ -396,8 +412,8 @@ export default function LocalChatClientPage() {
 
           {rooms.length === 0 ? (
             <EmptyState
-              title="No Scout rooms yet"
-              description="Create a room, pick a sender identity, and Scout will keep the whole transcript in one local flow."
+              title={t("localChat.page.noScoutRoomsTitle")}
+              description={t("localChat.page.noScoutRoomsDescription")}
             />
           ) : (
             <div className="space-y-4">
@@ -419,16 +435,16 @@ export default function LocalChatClientPage() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                          Active room
+                          {t("localChat.page.activeRoom")}
                         </p>
                         <h3 className="mt-1 text-base font-semibold text-[var(--text-primary)]">{activeRoom.room_name}</h3>
                         <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                          Scout agent {activeRoom.scout_agent_id} handles this room on the same transcript flow.
+                          {t("localChat.page.scoutAgentHandles", { agentId: activeRoom.scout_agent_id })}
                         </p>
                       </div>
                       <div className="text-right text-xs text-[var(--text-secondary)]">
-                        <div>{activeRoom.message_count ?? 0} messages</div>
-                        <div>Latest trace {activeRoom.last_trace_id ?? "pending"}</div>
+                        <div>{activeRoom.message_count ?? 0} {t((activeRoom.message_count ?? 0) === 1 ? "localChat.page.messageCountSingular" : "localChat.page.messageCountPlural")}</div>
+                        <div>{t("localChat.page.latestTrace", { traceId: activeRoom.last_trace_id ?? t("localChat.page.pending") })}</div>
                       </div>
                     </div>
                   </Surface>
@@ -438,26 +454,26 @@ export default function LocalChatClientPage() {
                   <Surface tone="muted" padding="compact" className="space-y-4 shadow-none">
                     <div>
                       <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                        Post a room message
+                        {t("localChat.page.postRoomMessage")}
                       </p>
                       <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                        Choose the sender identity, then post the next local room message for Scout.
+                        {t("localChat.page.postRoomMessageDescription")}
                       </p>
                     </div>
 
                     <div className="grid gap-3 md:grid-cols-[220px_minmax(0,1fr)]">
                       <SelectField
-                        label="Sender"
+                        label={t("localChat.page.sender")}
                         value={actorKey}
                         onChange={(event) => setActorKey(event.target.value as LocalChatActorKey)}
                         options={senderOptions}
                       />
                       {actorKey === "custom" ? (
                         <TextField
-                          label="Custom sender name"
+                          label={t("localChat.page.customSenderName")}
                           value={customActorName}
                           onChange={(event) => setCustomActorName(event.target.value)}
-                          placeholder="Research Partner"
+                          placeholder={t("localChat.page.customSenderPlaceholder")}
                         />
                       ) : (
                         <div />
@@ -475,12 +491,12 @@ export default function LocalChatClientPage() {
                       }}
                     >
                       <label className="block">
-                        <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">Room message</span>
+                        <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{t("localChat.page.roomMessage")}</span>
                         <textarea
                           value={roomDraft}
                           onChange={(event) => setRoomDraft(event.target.value)}
                           rows={4}
-                          placeholder="Post a room message for Scout to analyze or coordinate around."
+                          placeholder={t("localChat.page.roomMessagePlaceholder")}
                           className={TEXTAREA_CLASS}
                         />
                       </label>
@@ -493,7 +509,7 @@ export default function LocalChatClientPage() {
                           size="sm"
                           disabled={sendRoomMessage.isPending || roomDraft.trim().length === 0}
                         >
-                          {sendRoomMessage.isPending ? "Sending..." : "Send Room Message"}
+                          {sendRoomMessage.isPending ? t("localChat.page.sending") : t("localChat.page.sendRoomMessage")}
                         </Button>
                       </div>
                     </form>

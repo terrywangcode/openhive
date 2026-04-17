@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -8,6 +9,7 @@ import {
   QueenRunsMobileList,
   UsersMobileList,
 } from "./admin-client-page";
+import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 import type {
   AIProviderEntry,
   AgentRunListItem,
@@ -116,10 +118,18 @@ const basePlatformSettings: PlatformAISettings_Output = {
   updated_by: "admin",
 };
 
+function renderWithDashboardLanguage(ui: ReactElement) {
+  return render(
+    <DashboardLanguageProvider>
+      {ui}
+    </DashboardLanguageProvider>,
+  );
+}
+
 describe("QueenRunsMobileList", () => {
   it("renders compact mobile cards with summary metadata and active state copy", async () => {
     const onSelectRun = vi.fn();
-    render(
+    renderWithDashboardLanguage(
       <QueenRunsMobileList
         runs={[baseRun]}
         activeRunId={null}
@@ -139,7 +149,7 @@ describe("QueenRunsMobileList", () => {
 
 describe("UsersMobileList", () => {
   it("renders wrapped metadata cards and full-width action buttons", () => {
-    render(
+    renderWithDashboardLanguage(
       <UsersMobileList
         users={[baseUser]}
         onBind={vi.fn()}
@@ -164,7 +174,7 @@ describe("UsersMobileList", () => {
 
 describe("InviteCodesMobileList", () => {
   it("renders invitation metadata cards and a full-width copy action", () => {
-    render(
+    renderWithDashboardLanguage(
       <InviteCodesMobileList
         codes={[baseCode]}
         copiedCommandCode={null}

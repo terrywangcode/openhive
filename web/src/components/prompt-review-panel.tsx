@@ -6,6 +6,8 @@ import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
 import { cx } from "@/components/ui/cx";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { formatDashboardDateTime } from "@/lib/dashboard-format";
 import type { PromptTestRecord } from "@/types/api";
 
 type PromptReviewPanelProps = {
@@ -46,6 +48,7 @@ export function PromptReviewPanel({
   busy,
 }: PromptReviewPanelProps) {
   const [showChangedOnly, setShowChangedOnly] = useState(true);
+  const { language, t } = useDashboardLanguage();
 
   const selectedTest =
     tests.find((test) => test.test_id === selectedTestId) ??
@@ -58,8 +61,8 @@ export function PromptReviewPanel({
   const rejectedCount = tests.filter((test) => test.status === "rejected").length;
 
   const comparisons = useMemo(
-    () => (selectedTest ? buildPromptSampleComparisons(selectedTest) : []),
-    [selectedTest],
+    () => (selectedTest ? buildPromptSampleComparisons(selectedTest, t) : []),
+    [selectedTest, t],
   );
   const visibleComparisons = showChangedOnly
     ? comparisons.filter((comparison) => comparison.changed)
@@ -76,19 +79,18 @@ export function PromptReviewPanel({
       <Surface className="overflow-hidden p-0">
         <div className="border-b border-[var(--border-subtle)] px-5 py-5">
           <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--text-tertiary)]">
-            Review Queue
+            {t("promptReview.panel.queueEyebrow")}
           </div>
-          <h2 className="mt-2 text-xl font-semibold text-[var(--text-primary)]">Prompt decisions</h2>
+          <h2 className="mt-2 text-xl font-semibold text-[var(--text-primary)]">{t("promptReview.panel.queueTitle")}</h2>
           <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
-            Review shadow runs, inspect changed outputs, then approve or reject the candidate
-            prompt.
+            {t("promptReview.panel.queueDescription")}
           </p>
         </div>
 
         <div className="grid grid-cols-3 gap-2 border-b border-[var(--border-subtle)] px-5 py-4 text-center">
-          <QueueMetric label="Pending" value={pendingCount} tone={COUNT_TONES.pending} />
-          <QueueMetric label="Approved" value={approvedCount} tone={COUNT_TONES.approved} />
-          <QueueMetric label="Rejected" value={rejectedCount} tone={COUNT_TONES.rejected} />
+          <QueueMetric label={t("promptReview.panel.metric.pending")} value={pendingCount} tone={COUNT_TONES.pending} />
+          <QueueMetric label={t("promptReview.panel.metric.approved")} value={approvedCount} tone={COUNT_TONES.approved} />
+          <QueueMetric label={t("promptReview.panel.metric.rejected")} value={rejectedCount} tone={COUNT_TONES.rejected} />
         </div>
 
         <div className="max-h-[720px] space-y-2 overflow-y-auto p-3">
@@ -111,14 +113,14 @@ export function PromptReviewPanel({
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="truncate text-sm font-semibold text-[var(--text-primary)]">{test.forager_id}</div>
-                    <div className="mt-1 text-xs text-[var(--text-tertiary)]">{formatDateTime(test.run_at)}</div>
+                    <div className="mt-1 text-xs text-[var(--text-tertiary)]">{formatDateTime(language, test.run_at)}</div>
                   </div>
-                  <StatusBadge label={formatStatusLabel(test.status)} tone={STATUS_TONES[test.status]} />
+                  <StatusBadge label={formatStatusLabel(test.status, t)} tone={STATUS_TONES[test.status]} />
                 </div>
 
                 <div className="mt-4 grid grid-cols-2 gap-2">
-                  <CompactStat label="Diff rate" value={`${rate}%`} accent={isSelected} />
-                  <CompactStat label="Changed" value={changed} accent={isSelected} />
+                  <CompactStat label={t("promptReview.panel.metric.diffRate")} value={`${rate}%`} accent={isSelected} />
+                  <CompactStat label={t("promptReview.panel.metric.changed")} value={changed} accent={isSelected} />
                 </div>
               </button>
             );
@@ -132,55 +134,55 @@ export function PromptReviewPanel({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--text-tertiary)]">
-                  Decision Flow
+                  {t("promptReview.panel.flowEyebrow")}
                 </div>
                 <h2 className="mt-2 text-xl font-semibold text-[var(--text-primary)]">
                   {selectedTest.forager_id}
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
                   {selectedTest.status === "pending"
-                    ? "Inspect the prompt delta, review changed samples, then decide whether the candidate is safe to promote."
-                    : "Review the evidence and recorded outcome for this shadow run."}
+                    ? t("promptReview.panel.pendingDescription")
+                    : t("promptReview.panel.decidedDescription")}
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <StatusBadge label={formatStatusLabel(selectedTest.status)} tone={STATUS_TONES[selectedTest.status]} />
-                <Chip tone="neutral">Run at {formatDateTime(selectedTest.run_at)}</Chip>
+                <StatusBadge label={formatStatusLabel(selectedTest.status, t)} tone={STATUS_TONES[selectedTest.status]} />
+                <Chip tone="neutral">{t("promptReview.panel.runAt", { time: formatDateTime(language, selectedTest.run_at) })}</Chip>
               </div>
             </div>
           </div>
 
           <div className="grid gap-4 px-6 py-5 md:grid-cols-4">
             <ReviewMetricCard
-              label="Changed outputs"
+              label={t("promptReview.panel.metric.changedOutputs")}
               value={`${selectedTest.diff_count}`}
-              hint={`${sampleCount} samples reviewed`}
+              hint={t("promptReview.panel.metric.samplesReviewed", { count: sampleCount })}
               tone="warning"
             />
             <ReviewMetricCard
-              label="Diff rate"
+              label={t("promptReview.panel.metric.diffRateLabel")}
               value={`${diffRate}%`}
-              hint={`${Math.max(selectedTest.total_count - selectedTest.diff_count, 0)} matched outputs`}
+              hint={t("promptReview.panel.metric.matchedOutputs", { count: Math.max(selectedTest.total_count - selectedTest.diff_count, 0) })}
               tone="info"
             />
             <ReviewMetricCard
-              label="Shadow samples"
+              label={t("promptReview.panel.metric.shadowSamples")}
               value={`${sampleCount}`}
-              hint="Inputs with production and candidate output pairs"
+              hint={t("promptReview.panel.metric.shadowSamplesHint")}
               tone="success"
             />
             <ReviewMetricCard
-              label="Decision state"
-              value={formatStatusLabel(selectedTest.status)}
-              hint={selectedTest.status === "pending" ? "Awaiting PM review" : "Decision recorded"}
+              label={t("promptReview.panel.metric.decisionState")}
+              value={formatStatusLabel(selectedTest.status, t)}
+              hint={selectedTest.status === "pending" ? t("promptReview.panel.metric.awaitingPm") : t("promptReview.panel.metric.recorded")}
               tone="neutral"
             />
           </div>
 
           <div className="grid gap-4 px-6 pb-6 xl:grid-cols-2">
-            <PromptCard eyebrow="Production prompt" tone="default" content={selectedTest.production_prompt ?? "(not recorded)"} />
-            <PromptCard eyebrow="Candidate prompt" tone="tint" content={selectedTest.shadow_prompt} />
+            <PromptCard eyebrow={t("promptReview.panel.productionPrompt")} tone="default" content={selectedTest.production_prompt ?? t("promptReview.panel.notRecorded")} />
+            <PromptCard eyebrow={t("promptReview.panel.candidatePrompt")} tone="tint" content={selectedTest.shadow_prompt} />
           </div>
         </Surface>
 
@@ -188,14 +190,13 @@ export function PromptReviewPanel({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-6 py-4">
             <div>
               <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--text-tertiary)]">
-                Output Comparison
+                {t("promptReview.panel.outputEyebrow")}
               </div>
               <h3 className="mt-2 text-lg font-semibold text-[var(--text-primary)]">
-                Relevant samples for review
+                {t("promptReview.panel.outputTitle")}
               </h3>
               <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
-                Changed samples bubble to the top so approval is grounded in the exact differences
-                this prompt introduces.
+                {t("promptReview.panel.outputDescription")}
               </p>
             </div>
 
@@ -205,7 +206,7 @@ export function PromptReviewPanel({
               variant={showChangedOnly ? "primary" : "secondary"}
               onClick={() => setShowChangedOnly((value) => !value)}
             >
-              {showChangedOnly ? "Showing changed only" : "Showing all samples"}
+              {showChangedOnly ? t("promptReview.panel.showChangedOnly") : t("promptReview.panel.showAllSamples")}
             </Button>
           </div>
 
@@ -213,8 +214,7 @@ export function PromptReviewPanel({
             {visibleComparisons.length === 0 ? (
               <Surface tone="muted" padding="compact" className="border-dashed text-center shadow-none">
                 <p className="text-sm leading-6 text-[var(--text-secondary)]">
-                  No changed samples in this run. Expand to all samples if you want to inspect the
-                  full review set.
+                  {t("promptReview.panel.noChangedSamples")}
                 </p>
               </Surface>
             ) : (
@@ -229,14 +229,13 @@ export function PromptReviewPanel({
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--text-tertiary)]">
-                Decision
+                {t("promptReview.panel.decisionEyebrow")}
               </div>
               <h3 className="mt-2 text-lg font-semibold text-[var(--text-primary)]">
-                Approve only after reviewing changed outputs
+                {t("promptReview.panel.decisionTitle")}
               </h3>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
-                Use the candidate prompt diff, the changed samples, and the roll-up metrics above as
-                the basis for your decision.
+                {t("promptReview.panel.decisionDescription")}
               </p>
             </div>
 
@@ -248,18 +247,18 @@ export function PromptReviewPanel({
                   onClick={() => onReject(selectedTest.test_id)}
                   disabled={busy}
                 >
-                  Reject candidate
+                  {t("promptReview.panel.reject")}
                 </Button>
                 <Button
                   type="button"
                   onClick={() => onApprove(selectedTest.test_id)}
                   disabled={busy}
                 >
-                  Approve and promote
+                  {t("promptReview.panel.approve")}
                 </Button>
               </div>
             ) : (
-              <Chip tone="neutral">Decision already recorded for this prompt test.</Chip>
+              <Chip tone="neutral">{t("promptReview.panel.decisionRecorded")}</Chip>
             )}
           </div>
         </Surface>
@@ -364,6 +363,8 @@ function PromptCard({
 }
 
 function SampleComparisonCard({ comparison }: { comparison: PromptSampleComparison }) {
+  const { t } = useDashboardLanguage();
+
   return (
     <Surface
       tone={comparison.changed ? "tint" : "default"}
@@ -373,18 +374,18 @@ function SampleComparisonCard({ comparison }: { comparison: PromptSampleComparis
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm font-semibold text-[var(--text-primary)]">{comparison.key}</div>
         <Chip tone={comparison.changed ? "warning" : "neutral"}>
-          {comparison.changed ? "Changed" : "Matched"}
+          {comparison.changed ? t("promptReview.panel.sample.changed") : t("promptReview.panel.sample.matched")}
         </Chip>
       </div>
 
       <Surface tone="default" padding="compact" className="space-y-3 shadow-none">
-        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--text-tertiary)]">Input context</div>
+        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--text-tertiary)]">{t("promptReview.panel.sample.input")}</div>
         <pre className="whitespace-pre-wrap text-sm leading-6 text-[var(--text-primary)]">{comparison.input}</pre>
       </Surface>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <OutputCard label="Production output" tone="default" content={comparison.production} />
-        <OutputCard label="Candidate output" tone="tint" content={comparison.shadow} />
+        <OutputCard label={t("promptReview.panel.sample.productionOutput")} tone="default" content={comparison.production} />
+        <OutputCard label={t("promptReview.panel.sample.candidateOutput")} tone="tint" content={comparison.shadow} />
       </div>
     </Surface>
   );
@@ -409,18 +410,21 @@ function OutputCard({
   );
 }
 
-export function buildPromptSampleComparisons(test: PromptTestRecord): PromptSampleComparison[] {
+export function buildPromptSampleComparisons(
+  test: PromptTestRecord,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): PromptSampleComparison[] {
   const inputs = test.input_sample ?? [];
   const production = test.production_output ?? [];
   const shadow = test.shadow_output ?? [];
   const count = Math.max(inputs.length, production.length, shadow.length);
 
   return Array.from({ length: count }, (_, index) => {
-    const inputValue = formatReviewValue(inputs[index]);
-    const productionValue = formatReviewValue(production[index]);
-    const shadowValue = formatReviewValue(shadow[index]);
+    const inputValue = formatReviewValue(inputs[index], t);
+    const productionValue = formatReviewValue(production[index], t);
+    const shadowValue = formatReviewValue(shadow[index], t);
     return {
-      key: `Sample ${index + 1}`,
+      key: t("promptReview.panel.sampleKey", { index: index + 1 }),
       input: inputValue,
       production: productionValue,
       shadow: shadowValue,
@@ -429,9 +433,12 @@ export function buildPromptSampleComparisons(test: PromptTestRecord): PromptSamp
   }).sort((left, right) => Number(right.changed) - Number(left.changed));
 }
 
-function formatReviewValue(value: unknown): string {
+function formatReviewValue(
+  value: unknown,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
   if (value == null) {
-    return "(not available)";
+    return t("promptReview.panel.notAvailable");
   }
   if (typeof value === "string") {
     return value;
@@ -450,10 +457,19 @@ function getDiffRate(test: PromptTestRecord): number {
   return Math.round((test.diff_count / test.total_count) * 100);
 }
 
-function formatDateTime(value: string): string {
-  return new Date(value).toLocaleString();
+function formatDateTime(language: string, value: string): string {
+  return formatDashboardDateTime(language === "zh-CN" ? "zh-CN" : "en", value);
 }
 
-function formatStatusLabel(status: PromptTestRecord["status"]): string {
-  return status.charAt(0).toUpperCase() + status.slice(1);
+function formatStatusLabel(
+  status: PromptTestRecord["status"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  if (status === "pending") {
+    return t("promptReview.status.pending");
+  }
+  if (status === "approved") {
+    return t("promptReview.status.approved");
+  }
+  return t("promptReview.status.rejected");
 }

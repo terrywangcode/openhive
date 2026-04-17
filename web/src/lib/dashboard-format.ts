@@ -55,3 +55,21 @@ export function formatDashboardRelativeTime(language: DashboardLanguageCode, val
   const deltaDays = Math.round(deltaHours / 24);
   return formatter.format(-deltaDays, "day");
 }
+
+export function formatDashboardRelativeTargetTime(language: DashboardLanguageCode, value: string): string {
+  const formatter = new Intl.RelativeTimeFormat(getIntlLocale(language), { numeric: "auto" });
+  const deltaMs = new Date(value).getTime() - Date.now();
+  const absoluteMinutes = Math.round(Math.abs(deltaMs) / 60000);
+
+  if (absoluteMinutes < 60) {
+    return formatter.format(Math.round(deltaMs / 60000), "minute");
+  }
+
+  const absoluteHours = Math.round(absoluteMinutes / 60);
+  if (absoluteHours < 24) {
+    return formatter.format(Math.round(deltaMs / 3600000), "hour");
+  }
+
+  const absoluteDays = Math.round(absoluteHours / 24);
+  return formatter.format(Math.round(deltaMs / 86400000), "day");
+}

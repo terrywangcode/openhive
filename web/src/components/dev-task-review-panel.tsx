@@ -1,8 +1,12 @@
+"use client";
+
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Surface } from "@/components/ui/surface";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { formatDashboardDate, formatDashboardDateTime } from "@/lib/dashboard-format";
 import { summarizeDevTaskRuntimeEvent } from "@/lib/dev-task-runtime-events";
 import type {
   DevTaskRuntimeEventInfo,
@@ -37,6 +41,7 @@ export function DevTaskReviewPanel({
   onApprove,
   onReject,
 }: DevTaskReviewPanelProps) {
+  const { language, t } = useDashboardLanguage();
   const selectedTask =
     tasks.find((task) => task.id === selectedTaskId) ??
     selectDefaultTask(tasks) ??
@@ -45,8 +50,8 @@ export function DevTaskReviewPanel({
   if (selectedTask == null) {
     return (
       <EmptyState
-        title="No dev tasks available"
-        description="Keeper-backed sandbox tasks will appear here after a project starts using the sandbox flow."
+        title={t("devTasks.panel.emptyTitle")}
+        description={t("devTasks.panel.emptyDescription")}
       />
     );
   }
@@ -69,19 +74,18 @@ export function DevTaskReviewPanel({
       <Surface className="overflow-hidden p-0">
         <div className="border-b border-[var(--border-subtle)] px-5 py-5">
           <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--text-tertiary)]">
-            Review Queue
+            {t("devTasks.panel.queueEyebrow")}
           </div>
-          <h2 className="mt-2 text-xl font-semibold text-[var(--text-primary)]">Dev task review</h2>
+          <h2 className="mt-2 text-xl font-semibold text-[var(--text-primary)]">{t("devTasks.panel.queueTitle")}</h2>
           <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
-            Inspect sandbox-backed coding tasks, verify the generated evidence, and record an explicit
-            PM approval or rejection before code is applied.
+            {t("devTasks.panel.queueDescription")}
           </p>
         </div>
 
         <div className="grid grid-cols-3 gap-2 border-b border-[var(--border-subtle)] px-5 py-4 text-center">
-          <QueueMetric label="Queued" value={queuedCount} tone="neutral" />
-          <QueueMetric label="Running" value={runningCount} tone="warning" />
-          <QueueMetric label="Review" value={reviewCount} tone="info" />
+          <QueueMetric label={t("devTasks.panel.metric.queued")} value={queuedCount} tone="neutral" />
+          <QueueMetric label={t("devTasks.panel.metric.running")} value={runningCount} tone="warning" />
+          <QueueMetric label={t("devTasks.panel.metric.review")} value={reviewCount} tone="info" />
         </div>
 
         <div className="max-h-[720px] space-y-2 overflow-y-auto p-3">
@@ -105,14 +109,14 @@ export function DevTaskReviewPanel({
                     <div className="truncate text-sm font-semibold text-[var(--text-primary)]">{task.task_type}</div>
                     <div className="mt-1 font-mono text-[11px] text-[var(--text-tertiary)]">{task.id}</div>
                   </div>
-                  <StatusBadge label={formatStatusLabel(task.status)} tone={statusTone(task.status)} />
+                  <StatusBadge label={formatStatusLabel(task.status, t)} tone={statusTone(task.status)} />
                 </div>
 
-                <div className="mt-3 text-sm text-[var(--text-secondary)]">{formatDateTime(task.created_at)}</div>
+                <div className="mt-3 text-sm text-[var(--text-secondary)]">{formatDateTime(language, task.created_at)}</div>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <Chip tone="neutral">{task.backend}</Chip>
                   <Chip tone={changedCount > 0 ? "warning" : "neutral"}>
-                    {changedCount} changed
+                    {t("devTasks.panel.changedFiles", { count: changedCount })}
                   </Chip>
                 </div>
               </button>
@@ -127,7 +131,7 @@ export function DevTaskReviewPanel({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--text-tertiary)]">
-                  Selected Task
+                  {t("devTasks.panel.selectedEyebrow")}
                 </div>
                 <h2 className="mt-2 text-xl font-semibold text-[var(--text-primary)]">{selectedTask.task_type}</h2>
                 <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--text-secondary)]">
@@ -136,7 +140,7 @@ export function DevTaskReviewPanel({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <StatusBadge label={formatStatusLabel(selectedTask.status)} tone={statusTone(selectedTask.status)} />
+                <StatusBadge label={formatStatusLabel(selectedTask.status, t)} tone={statusTone(selectedTask.status)} />
                 <Chip tone="neutral">{selectedTask.backend}</Chip>
                 <Chip tone="neutral">{selectedTask.network_mode}</Chip>
               </div>
@@ -145,65 +149,65 @@ export function DevTaskReviewPanel({
 
           <div className="grid gap-4 px-6 py-5 md:grid-cols-4">
             <ReviewMetricCard
-              label="Changed files"
+              label={t("devTasks.panel.metric.changedFiles")}
               value={String(changedFiles.length)}
-              hint={changedFiles.length > 0 ? "Patch impact captured" : "No patch recorded yet"}
+              hint={changedFiles.length > 0 ? t("devTasks.panel.metric.patchImpact") : t("devTasks.panel.metric.noPatch")}
               tone={changedFiles.length > 0 ? "warning" : "neutral"}
             />
             <ReviewMetricCard
-              label="Artifacts"
+              label={t("devTasks.panel.metric.artifacts")}
               value={String(artifactCount)}
-              hint="Summary, patch, and test outputs"
+              hint={t("devTasks.panel.metric.artifactsHint")}
               tone={artifactCount > 0 ? "info" : "neutral"}
             />
             <ReviewMetricCard
-              label="Requested by"
+              label={t("devTasks.panel.metric.requestedBy")}
               value={selectedTask.requested_by}
               hint={selectedTask.requested_via_agent_id}
               tone="neutral"
             />
             <ReviewMetricCard
-              label="Created"
-              value={formatCompactDateTime(selectedTask.created_at)}
-              hint={selectedTask.runtime?.execution_class ?? "Runtime not attached"}
+              label={t("devTasks.panel.metric.created")}
+              value={formatCompactDateTime(language, selectedTask.created_at)}
+              hint={selectedTask.runtime?.execution_class ?? t("devTasks.panel.metric.runtimeMissing")}
               tone="neutral"
             />
           </div>
 
           <div className="grid gap-4 px-6 pb-6 xl:grid-cols-2">
             <DetailListCard
-              title="Acceptance criteria"
+              title={t("devTasks.panel.acceptanceCriteria")}
               items={acceptanceCriteria}
-              emptyCopy="No acceptance criteria were recorded for this task."
+              emptyCopy={t("devTasks.panel.noAcceptanceCriteria")}
             />
             <DetailListCard
-              title="Target paths"
+              title={t("devTasks.panel.targetPaths")}
               items={targetPaths}
-              emptyCopy="This task did not declare explicit target paths."
+              emptyCopy={t("devTasks.panel.noTargetPaths")}
               mono
             />
           </div>
 
           <div className="grid gap-4 border-t border-[var(--border-subtle)] px-6 py-5 xl:grid-cols-2">
             <DetailListCard
-              title="Changed files"
+              title={t("devTasks.panel.changedFilesTitle")}
               items={changedFiles}
-              emptyCopy="No changed files have been recorded yet."
+              emptyCopy={t("devTasks.panel.noChangedFiles")}
               mono
             />
             <Surface tone="muted" padding="compact" className="space-y-3 shadow-none">
               <div>
                 <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                  Latest summary
+                  {t("devTasks.panel.latestSummary")}
                 </div>
                 <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
-                  {latestSummary ?? "No roll-up summary is available yet."}
+                  {latestSummary ?? t("devTasks.panel.noLatestSummary")}
                 </p>
               </div>
               {testSummary ? (
                 <div>
                   <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                    Test summary
+                    {t("devTasks.panel.testSummary")}
                   </div>
                   <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">{testSummary}</p>
                 </div>
@@ -215,31 +219,31 @@ export function DevTaskReviewPanel({
         <Surface className="overflow-hidden p-0">
           <div className="border-b border-[var(--border-subtle)] px-6 py-4">
             <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--text-tertiary)]">
-              Evidence
+              {t("devTasks.panel.evidenceEyebrow")}
             </div>
-            <h3 className="mt-2 text-lg font-semibold text-[var(--text-primary)]">Artifact previews</h3>
+            <h3 className="mt-2 text-lg font-semibold text-[var(--text-primary)]">{t("devTasks.panel.evidenceTitle")}</h3>
             <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
-              Review the generated summary and patch output before deciding whether the workspace change is safe to apply.
+              {t("devTasks.panel.evidenceDescription")}
             </p>
           </div>
 
           <div className="grid gap-4 p-6 xl:grid-cols-2">
             <ArtifactPreviewCard
-              title="Summary"
+              title={t("devTasks.panel.summary")}
               artifact={summaryArtifact}
-              emptyCopy="No summary artifact is available for this task yet."
+              emptyCopy={t("devTasks.panel.noSummaryArtifact")}
             />
             <ArtifactPreviewCard
-              title="Patch preview"
+              title={t("devTasks.panel.patchPreview")}
               artifact={patchArtifact}
-              emptyCopy="No patch artifact is available for this task yet."
+              emptyCopy={t("devTasks.panel.noPatchArtifact")}
               mono
             />
           </div>
 
           <div className="border-t border-[var(--border-subtle)] px-6 py-5">
             <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-              Artifact inventory
+              {t("devTasks.panel.artifactInventory")}
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
               {artifacts.length > 0 ? (
@@ -249,7 +253,7 @@ export function DevTaskReviewPanel({
                   </Chip>
                 ))
               ) : (
-                <p className="text-sm text-[var(--text-secondary)]">No artifacts have been published yet.</p>
+                <p className="text-sm text-[var(--text-secondary)]">{t("devTasks.panel.noArtifacts")}</p>
               )}
             </div>
           </div>
@@ -258,9 +262,9 @@ export function DevTaskReviewPanel({
         <Surface className="overflow-hidden p-0">
           <div className="border-b border-[var(--border-subtle)] px-6 py-4">
             <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--text-tertiary)]">
-              Runtime
+              {t("devTasks.panel.runtimeEyebrow")}
             </div>
-            <h3 className="mt-2 text-lg font-semibold text-[var(--text-primary)]">Recent runtime events</h3>
+            <h3 className="mt-2 text-lg font-semibold text-[var(--text-primary)]">{t("devTasks.panel.runtimeTitle")}</h3>
           </div>
 
           <div className="space-y-3 p-6">
@@ -275,13 +279,13 @@ export function DevTaskReviewPanel({
                       {summarizeDevTaskRuntimeEvent(event)}
                     </div>
                     <div className="font-mono text-[11px] text-[var(--text-tertiary)]">
-                      #{event.sequence_no} · {formatDateTime(event.created_at)}
+                      #{event.sequence_no} · {formatDateTime(language, event.created_at)}
                     </div>
                   </div>
                 </div>
               ))
             ) : (
-              <p className="text-sm text-[var(--text-secondary)]">No runtime events have been recorded yet.</p>
+              <p className="text-sm text-[var(--text-secondary)]">{t("devTasks.panel.noRuntimeEvents")}</p>
             )}
           </div>
         </Surface>
@@ -290,25 +294,25 @@ export function DevTaskReviewPanel({
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--text-tertiary)]">
-                Decision
+                {t("devTasks.panel.decisionEyebrow")}
               </div>
-              <h3 className="mt-2 text-lg font-semibold text-[var(--text-primary)]">Approval gate</h3>
+              <h3 className="mt-2 text-lg font-semibold text-[var(--text-primary)]">{t("devTasks.panel.decisionTitle")}</h3>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
-                Only approve a task after the summary, patch preview, changed files, and runtime evidence look correct for this project.
+                {t("devTasks.panel.decisionDescription")}
               </p>
             </div>
 
             {selectedTask.status === "awaiting_approval" ? (
               <div className="flex flex-wrap gap-3">
                 <Button type="button" variant="secondary" disabled={busy} onClick={() => onReject(selectedTask.id)}>
-                  Reject patch
+                  {t("devTasks.panel.reject")}
                 </Button>
                 <Button type="button" disabled={busy} onClick={() => onApprove(selectedTask.id)}>
-                  Approve patch
+                  {t("devTasks.panel.approve")}
                 </Button>
               </div>
             ) : (
-              <StatusBadge label={formatStatusLabel(selectedTask.status)} tone={statusTone(selectedTask.status)} />
+              <StatusBadge label={formatStatusLabel(selectedTask.status, t)} tone={statusTone(selectedTask.status)} />
             )}
           </div>
         </Surface>
@@ -413,6 +417,8 @@ function ArtifactPreviewCard({
   emptyCopy: string;
   mono?: boolean;
 }) {
+  const { t } = useDashboardLanguage();
+
   return (
     <Surface tone="muted" padding="compact" className="space-y-3 shadow-none">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -426,7 +432,7 @@ function ArtifactPreviewCard({
             mono ? "font-mono text-xs" : "",
           ].join(" ")}
         >
-          {artifact.encoding === "utf-8" ? artifact.content : "Binary artifact content is encoded as base64."}
+          {artifact.encoding === "utf-8" ? artifact.content : t("devTasks.panel.binaryArtifact")}
         </pre>
       ) : (
         <p className="text-sm text-[var(--text-secondary)]">{emptyCopy}</p>
@@ -451,27 +457,40 @@ function statusTone(status: string): "success" | "warning" | "danger" | "neutral
   return "neutral";
 }
 
-function formatStatusLabel(status: string): string {
+function formatStatusLabel(status: string, t: ReturnType<typeof useDashboardLanguage>["t"]): string {
+  if (status === "queued") {
+    return t("devTasks.status.queued");
+  }
+  if (status === "running") {
+    return t("devTasks.status.running");
+  }
+  if (status === "awaiting_approval") {
+    return t("devTasks.status.awaiting_approval");
+  }
+  if (status === "applied") {
+    return t("devTasks.status.applied");
+  }
+  if (status === "completed") {
+    return t("devTasks.status.completed");
+  }
+  if (status === "failed") {
+    return t("devTasks.status.failed");
+  }
+  if (status === "rejected") {
+    return t("devTasks.status.rejected");
+  }
+  if (status === "cancelled") {
+    return t("devTasks.status.cancelled");
+  }
   return status.replaceAll("_", " ");
 }
 
-function formatDateTime(value: string): string {
-  return new Intl.DateTimeFormat("en", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
+function formatDateTime(language: string, value: string): string {
+  return formatDashboardDateTime(language === "zh-CN" ? "zh-CN" : "en", value);
 }
 
-function formatCompactDateTime(value: string): string {
-  return new Intl.DateTimeFormat("en", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
+function formatCompactDateTime(language: string, value: string): string {
+  return formatDashboardDate(language === "zh-CN" ? "zh-CN" : "en", value);
 }
 
 function getString(value: Record<string, unknown> | JsonMap | undefined | null, key: string): string | null {

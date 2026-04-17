@@ -10,8 +10,9 @@ import { Chip } from "@/components/ui/chip";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { TextField } from "@/components/ui/text-field";
-import { buildOverrideOptions, buildProfileOptions, formatAiSourceLabel, summarizeProfile } from "@/lib/ai-settings";
+import { buildOverrideOptionsWithTranslator, buildProfileOptionsWithTranslator } from "@/lib/ai-settings";
 import { ApiError, channelsApi, projectsApi, scoutsApi } from "@/lib/api";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import type {
   ChannelInfo,
   CreateScoutRequest,
@@ -30,6 +31,7 @@ const DANGER_GHOST_BUTTON_CLASS =
 export default function ProjectSettingsPage() {
   const params = useParams();
   const projectId = params.id as string;
+  const { t } = useDashboardLanguage();
 
   const { data: channels, isPending: channelsPending, error: channelsError } = useQuery({
     queryKey: ["project-channels", projectId],
@@ -45,7 +47,7 @@ export default function ProjectSettingsPage() {
   if (channelsPending || projectPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--text-secondary)]">Loading settings...</div>
+        <div className="text-[var(--text-secondary)]">{t("projectSettings.page.loading")}</div>
       </div>
     );
   }
@@ -53,24 +55,24 @@ export default function ProjectSettingsPage() {
   if (channelsError || projectError || !project) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--danger-primary)]">Failed to load project settings.</div>
+        <div className="text-[var(--danger-primary)]">{t("projectSettings.page.failed")}</div>
       </div>
     );
   }
 
-  const scouts = project?.scouts ?? [];
+  const scouts = project.scouts ?? [];
 
   return (
     <ProjectWorkspaceShell
       project={project}
       projectId={projectId}
       title={project.project_name}
-      subtitle="Manage project channels, Keeper handoff, Scout routing, and AI settings from one place."
+      subtitle={t("projectSettings.page.subtitle")}
     >
       <div>
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">Project Settings</h2>
+        <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.page.title")}</h2>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">
-          Keep channel setup, Keeper handoff, Scout routing, and AI policy aligned for this project.
+          {t("projectSettings.page.description")}
         </p>
       </div>
 
@@ -99,6 +101,7 @@ function ProjectSetupStatus({
   channels: ChannelInfo[];
   scouts: ScoutInfo[];
 }) {
+  const { t } = useDashboardLanguage();
   const hasChannels = channels.length > 0;
   const hasKeeperChannel = channels.some((channel) => channel.is_keeper);
   const nextStepHref = hasKeeperChannel
@@ -109,9 +112,9 @@ function ProjectSetupStatus({
     <Surface tone="tint" className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Setup progress</h2>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.setup.title")}</h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Finish channel setup here, then return to the project page to complete Keeper pairing.
+            {t("projectSettings.setup.description")}
           </p>
         </div>
         <ActionLink
@@ -119,45 +122,44 @@ function ProjectSetupStatus({
           variant="accent"
           className="min-w-[11.75rem] justify-center"
         >
-          {hasKeeperChannel ? "Return to Keeper Pairing" : "Return to Project Overview"}
+          {hasKeeperChannel ? t("projectSettings.setup.returnKeeperPairing") : t("projectSettings.setup.returnOverview")}
         </ActionLink>
       </div>
 
       <div className="mt-5 grid gap-4 md:grid-cols-3">
         <SetupStatusCard
-          title="1. Project channel"
+          title={t("projectSettings.setup.stepChannelTitle")}
           status={hasChannels ? "complete" : "action"}
           description={
             hasChannels
-              ? `${channels.length} channel${channels.length === 1 ? "" : "s"} configured for this project.`
-              : "Add at least one project channel so Keeper and Scouts can receive traffic."
+              ? t(channels.length === 1 ? "projectSettings.setup.channelsConfiguredSingular" : "projectSettings.setup.channelsConfiguredPlural", { count: channels.length })
+              : t("projectSettings.setup.channelRequired")
           }
         />
         <SetupStatusCard
-          title="2. Keeper channel"
+          title={t("projectSettings.setup.stepKeeperTitle")}
           status={hasKeeperChannel ? "complete" : "action"}
           description={
             hasKeeperChannel
-              ? "A Keeper channel is ready for PM direct messages."
-              : "Choose one channel as the Keeper channel before pairing a PM account."
+              ? t("projectSettings.setup.keeperReady")
+              : t("projectSettings.setup.keeperRequired")
           }
         />
         <SetupStatusCard
-          title="3. Next step"
+          title={t("projectSettings.setup.stepNextTitle")}
           status={hasKeeperChannel ? "ready" : "upcoming"}
           description={
             hasKeeperChannel
-              ? "Go back to the project page and generate a one-time `pair ...` command for Keeper."
+              ? t("projectSettings.setup.nextReady")
               : scouts.length > 0
-                ? "Scouts are optional, but Keeper pairing still waits on a Keeper channel."
-                : "Scouts are optional. After channel setup, return to the project page for Keeper pairing."
+                ? t("projectSettings.setup.nextWaitWithScouts")
+                : t("projectSettings.setup.nextWaitWithoutScouts")
           }
         />
       </div>
 
       <p className="text-xs text-[var(--text-secondary)]">
-        Scouts are optional. The next required handoff after Settings is pairing your PM account with
-        this project&apos;s Keeper bot.
+        {t("projectSettings.setup.footer")}
       </p>
     </Surface>
   );
@@ -172,25 +174,20 @@ function SetupStatusCard({
   description: string;
   status: "complete" | "action" | "ready" | "upcoming";
 }) {
+  const { t } = useDashboardLanguage();
   const tones = {
     complete: "border-emerald-200 bg-emerald-50 text-emerald-800",
     action: "border-amber-200 bg-amber-50 text-amber-800",
     ready: "border-blue-200 bg-blue-50 text-blue-800",
     upcoming: "border-slate-200 bg-white text-slate-700",
-  };
-  const labels = {
-    complete: "Complete",
-    action: "Action needed",
-    ready: "Ready",
-    upcoming: "Next",
-  };
+  } as const;
 
   return (
     <div className={`rounded-xl border p-4 ${tones[status]}`}>
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-semibold">{title}</h3>
         <span className="rounded-full border border-current/20 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide">
-          {labels[status]}
+          {t(`projectSettings.setup.status.${status}` as const)}
         </span>
       </div>
       <p className="mt-3 text-sm leading-6 text-current/90">{description}</p>
@@ -208,6 +205,7 @@ function ProjectAiSettingsSection({
   const queryClient = useQueryClient();
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState<ProjectAISettingsResponse["settings"] | null>(null);
+  const { t } = useDashboardLanguage();
 
   const settingsQuery = useQuery({
     queryKey: ["project-ai-settings", projectId],
@@ -236,7 +234,7 @@ function ProjectAiSettingsSection({
     mutationFn: (payload: ProjectAISettingsResponse["settings"]) => projectsApi.updateAiSettings(projectId, payload),
     onSuccess: async (data) => {
       setDraft(data.settings);
-      setSaveNotice("Project AI settings saved.");
+      setSaveNotice(t("projectSettings.ai.saved"));
       await queryClient.invalidateQueries({ queryKey: ["project-ai-settings", projectId] });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["project-ai-effective", projectId, `keeper:${projectId}`] }),
@@ -248,14 +246,18 @@ function ProjectAiSettingsSection({
   if (!settings || !form) {
     return (
       <Surface className="space-y-3">
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">Project AI Settings</h2>
-        <div className="text-sm text-[var(--text-secondary)]">Loading AI settings...</div>
+        <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.title")}</h2>
+        <div className="text-sm text-[var(--text-secondary)]">{t("projectSettings.ai.loading")}</div>
       </Surface>
     );
   }
 
-  const profileOptions = buildProfileOptions(settings.available_profiles ?? {});
-  const roleOverrideOptions = buildOverrideOptions(settings.available_profiles ?? {}, "Inherit project default");
+  const profileOptions = buildProfileOptionsWithTranslator(settings.available_profiles ?? {}, t);
+  const roleOverrideOptions = buildOverrideOptionsWithTranslator(
+    settings.available_profiles ?? {},
+    t("projectSettings.ai.inheritProjectDefault"),
+    t,
+  );
   const effectiveItems = effectiveQueries
     .map((query) => query.data)
     .filter((item): item is EffectiveAgentAISettings => !!item);
@@ -302,15 +304,15 @@ function ProjectAiSettingsSection({
     <Surface className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Project AI Settings</h2>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.title")}</h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Choose which approved AI profiles this project can use, then review the effective runtime source for Keeper and each Scout.
+            {t("projectSettings.ai.description")}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Chip tone="neutral">Allowed profiles: {form.allowed_profiles?.length ?? 0}</Chip>
+          <Chip tone="neutral">{t("projectSettings.ai.allowedProfilesCount", { count: form.allowed_profiles?.length ?? 0 })}</Chip>
           <Button variant="secondary" onClick={() => saveMutation.mutate(form)} disabled={saveMutation.isPending}>
-            {saveMutation.isPending ? "Saving..." : "Save AI Settings"}
+            {saveMutation.isPending ? t("projectSettings.ai.saving") : t("projectSettings.ai.save")}
           </Button>
         </div>
       </div>
@@ -328,10 +330,10 @@ function ProjectAiSettingsSection({
 
       <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
         <Surface tone="muted" className="space-y-4">
-          <h3 className="text-base font-semibold text-[var(--text-primary)]">Project defaults</h3>
+          <h3 className="text-base font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.defaultsTitle")}</h3>
           <div className="grid gap-4 md:grid-cols-2">
             <SelectField
-              label="Project default profile"
+              label={t("projectSettings.ai.defaultProfile")}
               options={profileOptions.filter((option) => form.allowed_profiles?.includes(option.value))}
               value={form.default_profile}
               onChange={(event) =>
@@ -340,35 +342,35 @@ function ProjectAiSettingsSection({
                   return base ? { ...base, default_profile: event.target.value } : current;
                 })
               }
-              helperText="Used when a role override or group override does not win."
+              helperText={t("projectSettings.ai.defaultProfileHelper")}
             />
             <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
-              <div className="text-sm font-semibold text-[var(--text-primary)]">Platform default</div>
+              <div className="text-sm font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.platformDefault")}</div>
               <p className="mt-1 text-xs text-[var(--text-tertiary)]">
-                Platform default: <span className="font-medium text-[var(--text-primary)]">{settings.platform_default_profile}</span>
+                {t("projectSettings.ai.platformDefaultLabel", { profile: settings.platform_default_profile })}
               </p>
             </div>
             <SelectField
-              label="Keeper override"
+              label={t("projectSettings.ai.keeperOverride")}
               options={roleOverrideOptions.filter((option) => !option.value || form.allowed_profiles?.includes(option.value))}
               value={form.role_overrides?.keeper?.profile ?? ""}
               onChange={(event) => updateRoleOverride("keeper", event.target.value)}
-              helperText="Use when Keepers need a more capable profile than Scouts."
+              helperText={t("projectSettings.ai.keeperOverrideHelper")}
             />
             <SelectField
-              label="Scout override"
+              label={t("projectSettings.ai.scoutOverride")}
               options={roleOverrideOptions.filter((option) => !option.value || form.allowed_profiles?.includes(option.value))}
               value={form.role_overrides?.scout?.profile ?? ""}
               onChange={(event) => updateRoleOverride("scout", event.target.value)}
-              helperText="Group-level Scout YAML can still override this for one chat."
+              helperText={t("projectSettings.ai.scoutOverrideHelper")}
             />
           </div>
         </Surface>
 
         <Surface tone="muted" className="space-y-4">
-          <h3 className="text-base font-semibold text-[var(--text-primary)]">Allowed profiles</h3>
+          <h3 className="text-base font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.allowedProfilesTitle")}</h3>
           <p className="text-sm text-[var(--text-secondary)]">
-            Raw model IDs stay managed centrally. This project only chooses which approved profiles remain available.
+            {t("projectSettings.ai.allowedProfilesDescription")}
           </p>
           <div className="grid gap-3">
             {Object.entries(settings.available_profiles ?? {}).map(([profileName, profile]) => {
@@ -386,7 +388,7 @@ function ProjectAiSettingsSection({
                   />
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-[var(--text-primary)]">{profileName}</div>
-                    <div className="mt-1 text-xs text-[var(--text-tertiary)]">{summarizeProfile(profileName, profile)}</div>
+                    <div className="mt-1 text-xs text-[var(--text-tertiary)]">{summarizeProjectProfile(profileName, profile, t)}</div>
                   </div>
                 </label>
               );
@@ -397,35 +399,35 @@ function ProjectAiSettingsSection({
 
       <Surface tone="muted" className="space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <h3 className="text-base font-semibold text-[var(--text-primary)]">Effective runtime settings</h3>
-          <Chip tone="neutral">Source chain visible</Chip>
+          <h3 className="text-base font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.effectiveRuntime")}</h3>
+          <Chip tone="neutral">{t("projectSettings.ai.sourceChainVisible")}</Chip>
         </div>
         <div className="grid gap-4 xl:grid-cols-2">
           {effectiveItems.map((item) => (
             <div key={item.agent_id} className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="text-sm font-semibold text-[var(--text-primary)]">{item.role === "keeper" ? "Keeper" : item.agent_id}</div>
+                  <div className="text-sm font-semibold text-[var(--text-primary)]">{item.role === "keeper" ? t("projectSettings.ai.role.keeper") : item.agent_id}</div>
                   <div className="mt-1 text-xs text-[var(--text-tertiary)]">
-                    Effective profile <span className="font-medium text-[var(--text-primary)]">{item.effective_profile}</span>
+                    {t("projectSettings.ai.effectiveProfile", { profile: item.effective_profile })}
                   </div>
                 </div>
-                <Chip tone="accent">{formatAiSourceLabel(item.effective_source)}</Chip>
+                <Chip tone="accent">{getProjectAiSourceLabel(item.effective_source, t)}</Chip>
               </div>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <div className="rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Model</div>
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("projectSettings.ai.model")}</div>
                   <div className="mt-1 text-sm font-medium text-[var(--text-primary)]">{item.llm_config.model}</div>
                 </div>
                 <div className="rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Provider</div>
-                  <div className="mt-1 text-sm font-medium text-[var(--text-primary)]">{item.llm_config.provider ?? "auto"}</div>
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("projectSettings.ai.provider")}</div>
+                  <div className="mt-1 text-sm font-medium text-[var(--text-primary)]">{item.llm_config.provider ?? t("projectSettings.ai.providerAuto")}</div>
                 </div>
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
                 {item.source_chain?.map((entry) => (
                   <Chip key={`${item.agent_id}-${entry.layer}`} tone={entry.selected ? "accent" : "neutral"}>
-                    {formatAiSourceLabel(entry.layer)}: {entry.profile}
+                    {getProjectAiSourceLabel(entry.layer, t)}: {entry.profile}
                   </Chip>
                 ))}
               </div>
@@ -436,10 +438,6 @@ function ProjectAiSettingsSection({
     </Surface>
   );
 }
-
-// ============================================================================
-// Channels Section
-// ============================================================================
 
 function ChannelsSection({
   projectId,
@@ -452,8 +450,8 @@ function ChannelsSection({
 }) {
   const [showForm, setShowForm] = useState(channels.length === 0);
   const hasKeeper = channels.some((ch) => ch.is_keeper);
+  const { t } = useDashboardLanguage();
 
-  // Build channel_id → scout names map
   const channelScouts = new Map<string, string[]>();
   for (const ch of channels) channelScouts.set(ch.channel_id, []);
   for (const s of scouts) {
@@ -463,21 +461,19 @@ function ChannelsSection({
   return (
     <Surface className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">Feishu Channels</h2>
-        <span className="text-xs text-[var(--text-tertiary)]">{channels.length} configured</span>
+        <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.channels.title")}</h2>
+        <span className="text-xs text-[var(--text-tertiary)]">{t("projectSettings.channels.configuredCount", { count: channels.length })}</span>
       </div>
       <p className="text-sm text-[var(--text-secondary)]">
-        Each channel stores one Feishu app credential set. Mark one as the <strong>Keeper channel</strong> for PM direct messages.
-        Other channels can route Scout traffic only.
+        {t("projectSettings.channels.description")}
       </p>
       <p className="text-xs text-[var(--text-secondary)]">
-        These project bots stay separate from the platform GatewayBot used for onboarding and invite-code admission.
+        {t("projectSettings.channels.gatewayBotNote")}
       </p>
 
       {channels.length > 0 && !hasKeeper && (
         <div className="rounded-[1rem] border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
-          ⚠️ No Keeper channel configured. PM cannot message Keeper until one channel is designated.
-          Click <strong>Set as Keeper</strong> on the channel you want the PM to use.
+          {t("projectSettings.channels.noKeeperWarning")}
         </div>
       )}
 
@@ -502,7 +498,7 @@ function ChannelsSection({
         />
       ) : (
         <Button type="button" variant="ghost" size="sm" onClick={() => setShowForm(true)}>
-          + Add channel
+          {t("projectSettings.channels.add")}
         </Button>
       )}
     </Surface>
@@ -524,6 +520,7 @@ function ChannelRow({
   const [newSecret, setNewSecret] = useState("");
   const [newLabel, setNewLabel] = useState(channel.label ?? "");
   const [error, setError] = useState("");
+  const { t } = useDashboardLanguage();
 
   const appIdChanged = newAppId.trim() !== channel.feishu_app_id;
   const canSave = newLabel !== (channel.label ?? "") || appIdChanged || newSecret.length > 0;
@@ -543,7 +540,7 @@ function ChannelRow({
       setNewSecret("");
       setError("");
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : "Update failed"),
+    onError: (err) => setError(err instanceof ApiError ? err.message : t("projectSettings.channels.errors.updateFailed")),
   });
 
   const remove = useMutation({
@@ -552,7 +549,7 @@ function ChannelRow({
       void queryClient.invalidateQueries({ queryKey: ["project-channels", projectId] });
       void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : "Delete failed"),
+    onError: (err) => setError(err instanceof ApiError ? err.message : t("projectSettings.channels.errors.deleteFailed")),
   });
 
   const setKeeper = useMutation({
@@ -560,7 +557,7 @@ function ChannelRow({
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["project-channels", projectId] });
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : "Failed to set Keeper channel"),
+    onError: (err) => setError(err instanceof ApiError ? err.message : t("projectSettings.channels.errors.setKeeperFailed")),
   });
 
   if (editing) {
@@ -571,26 +568,26 @@ function ChannelRow({
         ) : null}
         <div className="grid gap-3 lg:grid-cols-3">
           <TextField
-            label="App ID"
+            label={t("projectSettings.channels.appId")}
             value={newAppId}
             onChange={(event) => setNewAppId(event.target.value)}
             mono
           />
           <TextField
-            label={appIdChanged ? "App Secret *" : "App Secret"}
+            label={appIdChanged ? t("projectSettings.channels.appSecretRequired") : t("projectSettings.channels.appSecret")}
             type="password"
             value={newSecret}
             onChange={(event) => setNewSecret(event.target.value)}
-            placeholder={appIdChanged ? "Required when changing App ID" : "••••••••••••••••"}
+            placeholder={appIdChanged ? t("projectSettings.channels.appSecretPlaceholderChanged") : t("projectSettings.channels.appSecretPlaceholderMasked")}
             autoComplete="off"
             mono
-            helperText={appIdChanged ? "Required when changing App ID." : "Leave blank to keep the existing secret."}
+            helperText={appIdChanged ? t("projectSettings.channels.appSecretHelperChanged") : t("projectSettings.channels.appSecretHelperKeep")}
           />
           <TextField
-            label="Label"
+            label={t("projectSettings.channels.label")}
             value={newLabel}
             onChange={(event) => setNewLabel(event.target.value)}
-            placeholder="e.g. Collector Bot"
+            placeholder={t("projectSettings.channels.labelPlaceholderCollector")}
           />
         </div>
         <div className="flex flex-wrap gap-2 pt-1">
@@ -599,7 +596,7 @@ function ChannelRow({
             onClick={() => update.mutate()}
             disabled={!canSave || secretRequired || update.isPending}
           >
-            {update.isPending ? "Saving..." : "Save"}
+            {update.isPending ? t("projectSettings.channels.saving") : t("projectSettings.channels.save")}
           </Button>
           <Button
             type="button"
@@ -613,11 +610,11 @@ function ChannelRow({
               setError("");
             }}
           >
-            Cancel
+            {t("projectSettings.channels.cancel")}
           </Button>
         </div>
         {secretRequired && (
-          <p className="text-xs text-amber-700">App Secret is required when changing App ID.</p>
+          <p className="text-xs text-amber-700">{t("projectSettings.channels.secretRequiredNotice")}</p>
         )}
       </div>
     );
@@ -631,11 +628,11 @@ function ChannelRow({
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {channel.is_keeper ? (
             <span className="inline-flex min-h-7 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
-              ✓ Keeper channel
+              ✓ {t("projectSettings.channels.keeperBadge")}
             </span>
           ) : (
             <Button type="button" variant="secondary" size="sm" onClick={() => setKeeper.mutate()} disabled={setKeeper.isPending}>
-              {setKeeper.isPending ? "Setting..." : "Set as Keeper"}
+              {setKeeper.isPending ? t("projectSettings.channels.settingKeeper") : t("projectSettings.channels.setKeeper")}
             </Button>
           )}
           {scoutNames.map((name) => (
@@ -651,7 +648,7 @@ function ChannelRow({
       </div>
       <div className="mt-0.5 flex shrink-0 flex-wrap gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(true)}>
-          Edit
+          {t("projectSettings.channels.edit")}
         </Button>
         <Button
           type="button"
@@ -661,7 +658,7 @@ function ChannelRow({
           disabled={remove.isPending}
           className={DANGER_GHOST_BUTTON_CLASS}
         >
-          {remove.isPending ? "Deleting..." : "Delete"}
+          {remove.isPending ? t("projectSettings.channels.deleting") : t("projectSettings.channels.delete")}
         </Button>
       </div>
     </div>
@@ -684,6 +681,7 @@ function AddChannelForm({
   const [error, setError] = useState("");
   const [testResult, setTestResult] = useState<{ valid: boolean; message: string } | null>(null);
   const [testing, setTesting] = useState(false);
+  const { t } = useDashboardLanguage();
 
   const create = useMutation({
     mutationFn: () =>
@@ -697,7 +695,7 @@ function AddChannelForm({
       void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
       onSuccess();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : "Failed to create channel"),
+    onError: (err) => setError(err instanceof ApiError ? err.message : t("projectSettings.channels.errors.createFailed")),
   });
 
   async function handleTest() {
@@ -708,7 +706,7 @@ function AddChannelForm({
       const result = await channelsApi.test(projectId, { app_id: appId.trim(), app_secret: appSecret });
       setTestResult(result);
     } catch {
-      setTestResult({ valid: false, message: "Test request failed. Please try again." });
+      setTestResult({ valid: false, message: t("projectSettings.channels.testFailed") });
     } finally {
       setTesting(false);
     }
@@ -729,59 +727,55 @@ function AddChannelForm({
               : "border-rose-200 bg-rose-50 text-rose-700"
           }`}
         >
-          {testResult.valid ? "Valid: " : "Failed: "}
+          {testResult.valid ? t("projectSettings.channels.validPrefix") : t("projectSettings.channels.failedPrefix")}
           {testResult.message}
         </div>
       )}
       <div className="grid gap-3 lg:grid-cols-3">
         <TextField
-          label="App ID"
+          label={t("projectSettings.channels.appId")}
           value={appId}
           onChange={(event) => setAppId(event.target.value)}
-          placeholder="cli_xxxxxxxxxxxxxxxx"
+          placeholder={t("projectSettings.channels.appIdPlaceholder")}
           mono
         />
         <TextField
-          label="App Secret"
+          label={t("projectSettings.channels.appSecret")}
           type="password"
           value={appSecret}
           onChange={(event) => setAppSecret(event.target.value)}
-          placeholder="Enter App Secret"
+          placeholder={t("projectSettings.channels.appSecretPlaceholderEnter")}
           autoComplete="off"
           mono
         />
         <TextField
-          label="Label"
+          label={t("projectSettings.channels.label")}
           value={label}
           onChange={(event) => setLabel(event.target.value)}
-          placeholder="Default"
-          helperText="Optional, for example Collector Bot."
+          placeholder={t("projectSettings.channels.labelPlaceholderDefault")}
+          helperText={t("projectSettings.channels.labelHelperOptional")}
         />
       </div>
       <div className="flex flex-wrap gap-2 pt-1">
         <Button type="button" variant="secondary" size="sm" onClick={handleTest} disabled={!canSave || testing}>
-          {testing ? "Testing..." : "Test Connection"}
+          {testing ? t("projectSettings.channels.testing") : t("projectSettings.channels.test")}
         </Button>
         <Button type="button" size="sm" onClick={() => create.mutate()} disabled={!canSave || create.isPending}>
-          {create.isPending ? "Adding..." : "Add Channel"}
+          {create.isPending ? t("projectSettings.channels.adding") : t("projectSettings.channels.addAction")}
         </Button>
         {onCancel && (
           <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-            Cancel
+            {t("projectSettings.channels.cancel")}
           </Button>
         )}
       </div>
       <div className="space-y-1 border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--text-tertiary)]">
-        <p>· App Secret is encrypted before storage and never exposed via the API.</p>
-        <p>· Find credentials in <strong>Feishu Open Platform</strong> → App credentials.</p>
+        <p>- {t("projectSettings.channels.secretEncrypted")}</p>
+        <p>- {t("projectSettings.channels.findCredentials")}</p>
       </div>
     </div>
   );
 }
-
-// ============================================================================
-// Scouts Section
-// ============================================================================
 
 function ScoutsSection({
   projectId,
@@ -794,15 +788,16 @@ function ScoutsSection({
 }) {
   const [showForm, setShowForm] = useState(false);
   const channelLabel = new Map(channels.map((ch) => [ch.channel_id, ch.label ?? ch.feishu_app_id]));
+  const { t } = useDashboardLanguage();
 
   return (
     <Surface className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">Scouts</h2>
-        <span className="text-xs text-[var(--text-tertiary)]">{scouts.length} bound</span>
+        <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.scouts.title")}</h2>
+        <span className="text-xs text-[var(--text-tertiary)]">{t("projectSettings.scouts.boundCount", { count: scouts.length })}</span>
       </div>
       <p className="text-sm text-[var(--text-secondary)]">
-        Each Scout monitors one Feishu group. Select which channel (bot) the Scout uses.
+        {t("projectSettings.scouts.description")}
       </p>
 
       {scouts.length > 0 && (
@@ -821,7 +816,7 @@ function ScoutsSection({
 
       {channels.length === 0 ? (
         <p className="rounded-[1rem] border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
-          Configure a Feishu channel above before adding Scouts.
+          {t("projectSettings.scouts.configureChannelFirst")}
         </p>
       ) : showForm ? (
         <AddScoutForm
@@ -832,7 +827,7 @@ function ScoutsSection({
         />
       ) : (
         <Button type="button" variant="ghost" size="sm" onClick={() => setShowForm(true)}>
-          + Add Scout
+          {t("projectSettings.scouts.add")}
         </Button>
       )}
     </Surface>
@@ -858,6 +853,7 @@ function ScoutRow({
   const [roleDescription, setRoleDescription] = useState(scout.role_description ?? "");
   const [channelId, setChannelId] = useState(scout.channel_id ?? channels[0]?.channel_id ?? "");
   const [error, setError] = useState("");
+  const { t } = useDashboardLanguage();
 
   const update = useMutation({
     mutationFn: () => {
@@ -865,8 +861,9 @@ function ScoutRow({
       if (chatId.trim() !== scout.group_id) payload.chat_id = chatId.trim();
       if (groupName.trim() !== scout.group_name) payload.group_name = groupName.trim();
       if (groupType !== scout.group_type) payload.group_type = groupType;
-      if (roleDescription.trim() && roleDescription.trim() !== (scout.role_description ?? ""))
+      if (roleDescription.trim() && roleDescription.trim() !== (scout.role_description ?? "")) {
         payload.role_description = roleDescription.trim();
+      }
       if (channelId !== scout.channel_id) payload.channel_id = channelId;
       return scoutsApi.update(projectId, scout.group_id, payload);
     },
@@ -875,18 +872,18 @@ function ScoutRow({
       setEditing(false);
       setError("");
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : "Update failed"),
+    onError: (err) => setError(err instanceof ApiError ? err.message : t("projectSettings.scouts.errors.updateFailed")),
   });
 
   const remove = useMutation({
     mutationFn: () => scoutsApi.delete(projectId, scout.group_id),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["project", projectId] }),
-    onError: (err) => setError(err instanceof ApiError ? err.message : "Delete failed"),
+    onError: (err) => setError(err instanceof ApiError ? err.message : t("projectSettings.scouts.errors.deleteFailed")),
   });
 
   const channelDisplay = scout.channel_id
     ? (channelLabel.get(scout.channel_id) ?? scout.channel_id)
-    : "—";
+    : t("projectSettings.scouts.channelFallback");
 
   if (editing) {
     return (
@@ -895,25 +892,25 @@ function ScoutRow({
           <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>
         ) : null}
         <TextField
-          label="Group Chat ID"
+          label={t("projectSettings.scouts.groupChatId")}
           value={chatId}
           onChange={(event) => setChatId(event.target.value)}
-          placeholder="oc_xxxxxxxxxxxxxxxx"
+          placeholder={t("projectSettings.scouts.groupChatIdPlaceholder")}
           mono
         />
         {chatId.trim() !== scout.group_id ? (
           <p className="text-xs text-amber-700">
-            Changing this updates the routing key. Make sure it matches the real Feishu group.
+            {t("projectSettings.scouts.routingWarning")}
           </p>
         ) : null}
         <div className="grid gap-3 lg:grid-cols-2">
           <TextField
-            label="Group Name"
+            label={t("projectSettings.scouts.groupName")}
             value={groupName}
             onChange={(event) => setGroupName(event.target.value)}
           />
           <SelectField
-            label="Channel (Bot)"
+            label={t("projectSettings.scouts.channelBot")}
             value={channelId}
             onChange={(event) => setChannelId(event.target.value)}
             options={channels.map((channelItem) => ({
@@ -923,17 +920,17 @@ function ScoutRow({
           />
         </div>
         <SelectField
-          label="Group Type"
+          label={t("projectSettings.scouts.groupType")}
           value={groupType}
           onChange={(event) => setGroupType(event.target.value as "internal" | "client")}
           options={[
-            { value: "internal", label: "Internal" },
-            { value: "client", label: "Client" },
+            { value: "internal", label: t("projectSettings.scouts.groupTypeInternal") },
+            { value: "client", label: t("projectSettings.scouts.groupTypeClient") },
           ]}
         />
         <label className="block">
           <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">
-            Role Description
+            {t("projectSettings.scouts.roleDescription")}
           </span>
           <textarea
             value={roleDescription}
@@ -941,11 +938,11 @@ function ScoutRow({
             rows={2}
             className={FORM_TEXTAREA_CLASS}
           />
-          <span className="mt-1.5 block text-xs text-[var(--text-tertiary)]">Leave blank to keep the existing value.</span>
+          <span className="mt-1.5 block text-xs text-[var(--text-tertiary)]">{t("projectSettings.scouts.roleDescriptionKeep")}</span>
         </label>
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" onClick={() => update.mutate()} disabled={update.isPending}>
-            {update.isPending ? "Saving..." : "Save"}
+            {update.isPending ? t("projectSettings.scouts.saving") : t("projectSettings.scouts.save")}
           </Button>
           <Button
             type="button"
@@ -961,7 +958,7 @@ function ScoutRow({
               setError("");
             }}
           >
-            Cancel
+            {t("projectSettings.scouts.cancel")}
           </Button>
         </div>
       </div>
@@ -976,14 +973,14 @@ function ScoutRow({
           <span className="font-mono text-xs text-[var(--text-tertiary)]">{scout.group_id}</span>
         </div>
         <div className="mt-0.5 flex items-center gap-3 text-xs text-[var(--text-secondary)]">
-          <span>Channel: <span className="text-[var(--text-primary)]">{channelDisplay}</span></span>
-          <span className="capitalize">{scout.group_type}</span>
+          <span>{t("projectSettings.scouts.channelPrefix", { channel: channelDisplay })}</span>
+          <span>{groupType === "internal" ? t("projectSettings.scouts.groupTypeInternal") : t("projectSettings.scouts.groupTypeClient")}</span>
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">
         {error ? <span className="text-xs text-[var(--danger-primary)]">{error}</span> : null}
         <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(true)}>
-          Edit
+          {t("projectSettings.scouts.edit")}
         </Button>
         <Button
           type="button"
@@ -993,7 +990,7 @@ function ScoutRow({
           disabled={remove.isPending}
           className={DANGER_GHOST_BUTTON_CLASS}
         >
-          {remove.isPending ? "Deleting..." : "Delete"}
+          {remove.isPending ? t("projectSettings.scouts.deleting") : t("projectSettings.scouts.delete")}
         </Button>
       </div>
     </div>
@@ -1018,6 +1015,7 @@ function AddScoutForm({
   const [roleDescription, setRoleDescription] = useState("");
   const [channelId, setChannelId] = useState(channels[0]?.channel_id ?? "");
   const [error, setError] = useState("");
+  const { t } = useDashboardLanguage();
 
   const create = useMutation({
     mutationFn: () =>
@@ -1032,7 +1030,7 @@ function AddScoutForm({
       void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
       onSuccess();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : "Failed to create Scout"),
+    onError: (err) => setError(err instanceof ApiError ? err.message : t("projectSettings.scouts.errors.createFailed")),
   });
 
   const canSave = chatId.trim() && groupName.trim() && roleDescription.trim() && channelId;
@@ -1040,38 +1038,37 @@ function AddScoutForm({
   return (
     <div className="space-y-3 pt-2">
       <div className="rounded-[1rem] border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-        Scout security model: a Scout bot only responds inside the specific Feishu group you register here.
-        Private DM to a Scout-only bot is ignored, and unregistered groups are ignored even if the bot is invited.
+        {t("projectSettings.scouts.securityModel")}
       </div>
       {error ? (
         <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div>
       ) : null}
       <TextField
-        label="Group Chat ID *"
+        label={t("projectSettings.scouts.groupChatIdRequired")}
         value={chatId}
         onChange={(event) => setChatId(event.target.value)}
-        placeholder="oc_xxxxxxxxxxxxxxxx"
-        helperText="Get this from Feishu group info or bot events."
+        placeholder={t("projectSettings.scouts.groupChatIdPlaceholder")}
+        helperText={t("projectSettings.scouts.groupChatIdHelper")}
         mono
       />
       <TextField
-        label="Group Name *"
+        label={t("projectSettings.scouts.groupNameRequired")}
         value={groupName}
         onChange={(event) => setGroupName(event.target.value)}
-        placeholder="e.g. Xiaomi Auto User Feedback Group"
+        placeholder={t("projectSettings.scouts.groupNamePlaceholder")}
       />
       <div className="grid gap-3 lg:grid-cols-2">
         <SelectField
-          label="Group Type"
+          label={t("projectSettings.scouts.groupType")}
           value={groupType}
           onChange={(event) => setGroupType(event.target.value as "internal" | "client")}
           options={[
-            { value: "internal", label: "Internal (team)" },
-            { value: "client", label: "Client" },
+            { value: "internal", label: t("projectSettings.scouts.groupTypeInternalTeam") },
+            { value: "client", label: t("projectSettings.scouts.groupTypeClient") },
           ]}
         />
         <SelectField
-          label="Channel (Bot)"
+          label={t("projectSettings.scouts.channelBot")}
           value={channelId}
           onChange={(event) => setChannelId(event.target.value)}
           options={channels.map((channelItem) => ({
@@ -1081,23 +1078,49 @@ function AddScoutForm({
         />
       </div>
       <label className="block">
-        <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">Role Description *</span>
+        <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{t("projectSettings.scouts.roleDescriptionRequired")}</span>
         <textarea
           value={roleDescription}
           onChange={(event) => setRoleDescription(event.target.value)}
           rows={3}
-          placeholder="Describe what this Scout should do for the registered Feishu group."
+          placeholder={t("projectSettings.scouts.roleDescriptionPlaceholder")}
           className={FORM_TEXTAREA_CLASS}
         />
       </label>
       <div className="flex flex-wrap gap-2 pt-1">
         <Button type="button" size="sm" onClick={() => create.mutate()} disabled={!canSave || create.isPending}>
-          {create.isPending ? "Creating..." : "Create Scout"}
+          {create.isPending ? t("projectSettings.scouts.creating") : t("projectSettings.scouts.create")}
         </Button>
         <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
-          Cancel
+          {t("projectSettings.scouts.cancel")}
         </Button>
       </div>
     </div>
   );
+}
+
+function summarizeProjectProfile(
+  profileName: string,
+  profile: { model: string; provider?: string | null },
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  if (profile.provider) {
+    return t("projectSettings.ai.profileSummary.withProvider", {
+      profile: profileName,
+      model: profile.model,
+      provider: profile.provider,
+    });
+  }
+
+  return t("projectSettings.ai.profileSummary.withoutProvider", {
+    profile: profileName,
+    model: profile.model,
+  });
+}
+
+function getProjectAiSourceLabel(
+  source: EffectiveAgentAISettings["effective_source"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  return t(`projectSettings.ai.source.${source}` as const);
 }

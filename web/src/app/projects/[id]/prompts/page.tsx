@@ -7,6 +7,7 @@ import { PromptReviewPanel } from "@/components/prompt-review-panel";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { Surface } from "@/components/ui/surface";
 import { projectsApi } from "@/lib/api";
 
@@ -15,6 +16,7 @@ export default function PromptTestsPage() {
   const projectId = params.id as string;
   const queryClient = useQueryClient();
   const [manualSelectedTestId, setManualSelectedTestId] = useState<string | null>(null);
+  const { t } = useDashboardLanguage();
 
   const { data: project, isPending: projectPending, error: projectError } = useQuery({
     queryKey: ["project", projectId],
@@ -47,7 +49,7 @@ export default function PromptTestsPage() {
   if (projectPending || testsPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--text-secondary)]">Loading prompt review...</div>
+        <div className="text-[var(--text-secondary)]">{t("promptReview.page.loading")}</div>
       </div>
     );
   }
@@ -55,7 +57,7 @@ export default function PromptTestsPage() {
   if (projectError || testsError || !project) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--danger-primary)]">Failed to load prompt tests.</div>
+        <div className="text-[var(--danger-primary)]">{t("promptReview.page.failed")}</div>
       </div>
     );
   }
@@ -69,27 +71,27 @@ export default function PromptTestsPage() {
       project={project}
       projectId={projectId}
       title={project.project_name}
-      subtitle="Review prompt variants, output deltas, and publish decisions from one project view."
+      subtitle={t("promptReview.page.subtitle")}
     >
       <Surface className="space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-3xl">
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Prompt review</h2>
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("promptReview.page.title")}</h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Compare current and proposed prompts, inspect output deltas, and record a clear publish decision without leaving the project.
+              {t("promptReview.page.description")}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Chip tone="warning">{pendingCount} pending</Chip>
-            <Chip tone="success">{approvedCount} approved</Chip>
-            <Chip tone="danger">{rejectedCount} rejected</Chip>
+            <Chip tone="warning">{t("promptReview.page.pendingCount", { count: pendingCount })}</Chip>
+            <Chip tone="success">{t("promptReview.page.approvedCount", { count: approvedCount })}</Chip>
+            <Chip tone="danger">{t("promptReview.page.rejectedCount", { count: rejectedCount })}</Chip>
           </div>
         </div>
 
         {!tests || tests.length === 0 ? (
           <EmptyState
-            title="No prompt review items"
-            description="Add a prompt variant to a step. The next run will create a side-by-side review item here."
+            title={t("promptReview.page.emptyTitle")}
+            description={t("promptReview.page.emptyDescription")}
           />
         ) : (
           <PromptReviewPanel

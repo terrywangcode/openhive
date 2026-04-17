@@ -20,9 +20,15 @@ import { Tabs, type TabOption } from "@/components/ui/tabs";
 import { TextField } from "@/components/ui/text-field";
 import { Tooltip } from "@/components/ui/tooltip";
 import { IconButton } from "@/components/ui/icon-button";
-import { buildOverrideOptions, buildProfileOptions, summarizeProfile } from "@/lib/ai-settings";
+import {
+  buildOverrideOptionsWithTranslator,
+  buildProfileOptionsWithTranslator,
+  summarizeProfileWithTranslator,
+} from "@/lib/ai-settings";
 import { adminApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { formatDashboardDate, formatDashboardDateTime, formatDashboardNumber, formatDashboardRelativeTargetTime } from "@/lib/dashboard-format";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import type {
   AIModelCatalogEntry,
@@ -41,12 +47,8 @@ import type {
 const EMPTY_RUNS: AgentRunListItem[] = [];
 type ActivationMode = NonNullable<AddUserRequest["activation_mode"]>;
 
-const ACTIVATION_MODE_TABS: readonly TabOption<ActivationMode>[] = [
-  { value: "pending_activation", label: "Require activation" },
-  { value: "active", label: "Set password now" },
-];
-
 export default function AdminPage() {
+  const { t, language } = useDashboardLanguage();
   const { user, isLoading } = useAuth();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -75,7 +77,7 @@ export default function AdminPage() {
   if (effectiveLoading || !effectiveUser || effectiveUser.role !== "admin") {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--text-secondary)]">Loading...</div>
+        <div className="text-[var(--text-secondary)]">{t("admin.page.loading")}</div>
       </div>
     );
   }
@@ -97,16 +99,16 @@ export default function AdminPage() {
   return (
     <div data-testid="admin-page-container" className="space-y-6">
       <PageHeader
-        kicker="Admin"
-        title="Admin"
-        subtitle="Queen monitoring, platform AI governance, user activation, and GatewayBot admission stay together in one admin surface."
+        kicker={t("admin.page.kicker")}
+        title={t("admin.page.title")}
+        subtitle={t("admin.page.subtitle")}
         actions={(
           <>
             <ActionLink href="/audit?scope=platform" variant="subtle" className="px-3">
-              Platform audit
+              {t("admin.page.platformAudit")}
             </ActionLink>
             <Button size="sm" onClick={() => void handleRefresh()} disabled={isRefreshing}>
-              {isRefreshing ? "Refreshing..." : "Refresh"}
+              {isRefreshing ? t("admin.page.refreshing") : t("admin.page.refresh")}
             </Button>
           </>
         )}
@@ -115,27 +117,33 @@ export default function AdminPage() {
       <Surface tone="tint" className="space-y-5">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-            Admin overview
+            {t("admin.overview.kicker")}
           </p>
-          <h2 className="mt-1 text-base font-semibold text-[var(--text-primary)]">Platform controls</h2>
+          <h2 className="mt-1 text-base font-semibold text-[var(--text-primary)]">{t("admin.overview.title")}</h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Queen monitoring, admission controls, and user activation stay together in one compact admin surface.
+            {t("admin.overview.description")}
           </p>
         </div>
         <div className="grid gap-3 md:grid-cols-3">
           <AdminStatCard
-            label="Authorized users"
-            value={`${overviewUsers.length} account(s)`}
+            label={t("admin.overview.authorizedUsers")}
+            value={t("admin.overview.authorizedUsersValue", {
+              count: formatDashboardNumber(language, overviewUsers.length),
+            })}
             tone="neutral"
           />
           <AdminStatCard
-            label="Pending activation"
-            value={`${pendingActivationCount} user(s)`}
+            label={t("admin.overview.pendingActivation")}
+            value={t("admin.overview.pendingActivationValue", {
+              count: formatDashboardNumber(language, pendingActivationCount),
+            })}
             tone={pendingActivationCount > 0 ? "warning" : "success"}
           />
           <AdminStatCard
-            label="Active invite codes"
-            value={`${activeInviteCodeCount} code(s)`}
+            label={t("admin.overview.activeInviteCodes")}
+            value={t("admin.overview.activeInviteCodesValue", {
+              count: formatDashboardNumber(language, activeInviteCodeCount),
+            })}
             tone={activeInviteCodeCount > 0 ? "info" : "neutral"}
           />
         </div>
@@ -151,6 +159,7 @@ export default function AdminPage() {
 }
 
 function QueenMonitorSection() {
+  const { t, language } = useDashboardLanguage();
   const searchParams = useSearchParams();
   const e2eMocks = useE2eMocks();
   const queenRunParam = searchParams.get("queenRun");
@@ -189,31 +198,42 @@ function QueenMonitorSection() {
   const runColumns = useMemo<DataTableColumn<AgentRunListItem>[]>(() => [
     {
       key: "started",
-      header: "Started",
+      header: t("admin.queen.runs.table.started"),
       width: "w-[24%] min-w-[9.5rem]",
-      renderCell: (run) => <DataCellText primary={formatTimestamp(run.started_at)} secondary={run.run_id} secondaryMono />,
+      renderCell: (run) => (
+        <DataCellText
+          primary={formatTimestamp(language, run.started_at)}
+          secondary={run.run_id}
+          secondaryMono
+        />
+      ),
     },
     {
       key: "status",
-      header: "Status",
+      header: t("admin.shared.status"),
       width: "w-[14%] min-w-[7rem]",
-      renderCell: (run) => <StatusBadge label={run.status} tone={runStatusTone(run.status)} />,
+      renderCell: (run) => <StatusBadge label={formatRunStatusLabel(run.status, t)} tone={runStatusTone(run.status)} />,
     },
     {
       key: "duration",
-      header: "Duration",
+      header: t("admin.queen.runs.table.duration"),
       width: "w-[12%] min-w-[6rem]",
-      renderCell: (run) => <DataCellText primary={formatDuration(run.duration_ms)} />,
+      renderCell: (run) => <DataCellText primary={formatDuration(run.duration_ms, t)} />,
     },
     {
       key: "usage",
-      header: "Usage",
+      header: t("admin.queen.runs.table.usage"),
       width: "w-[18%] min-w-[8rem]",
-      renderCell: (run) => <DataCellText primary={`${run.llm_calls} LLM`} secondary={`${run.tool_calls} tool`} />,
+      renderCell: (run) => (
+        <DataCellText
+          primary={t("admin.queen.runs.usage.llm", { count: formatDashboardNumber(language, run.llm_calls) })}
+          secondary={t("admin.queen.runs.usage.tool", { count: formatDashboardNumber(language, run.tool_calls) })}
+        />
+      ),
     },
     {
       key: "trace",
-      header: "Trace",
+      header: t("admin.queen.runs.table.trace"),
       width: "w-[32%] min-w-[9rem]",
       renderCell: (run) => (
         <p className="break-all font-mono text-xs leading-5 text-[var(--text-primary)]">
@@ -221,7 +241,7 @@ function QueenMonitorSection() {
         </p>
       ),
     },
-  ], []);
+  ], [language, t]);
 
   return (
     <section className="space-y-6">
@@ -229,11 +249,11 @@ function QueenMonitorSection() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-              Platform monitor
+              {t("admin.queen.kicker")}
             </p>
-            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Queen Monitor</h2>
+            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("admin.queen.title")}</h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Admins verify Queen heartbeat health, recent runs, and linked platform audit events from this page.
+              {t("admin.queen.description")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -243,18 +263,18 @@ function QueenMonitorSection() {
               variant="subtle"
               className="px-3"
             >
-              Open platform audit
+              {t("admin.queen.openPlatformAudit")}
             </ActionLink>
           </div>
         </div>
 
         {!status ? (
           statusQuery.isPending ? (
-            <div className="py-12 text-center text-sm text-[var(--text-secondary)]">Loading Queen status...</div>
+            <div className="py-12 text-center text-sm text-[var(--text-secondary)]">{t("admin.queen.loadingStatus")}</div>
           ) : (
             <EmptyState
-              title="Failed to load Queen Monitor"
-              description={statusQuery.error instanceof ApiError ? statusQuery.error.message : "Failed to load Queen monitor status."}
+              title={t("admin.queen.loadFailedTitle")}
+              description={statusQuery.error instanceof ApiError ? statusQuery.error.message : t("admin.queen.loadFailedDescription")}
               tone="danger"
             />
           )
@@ -262,61 +282,72 @@ function QueenMonitorSection() {
           <>
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
               <MetricCard
-                label="Last heartbeat"
-                value={formatTimestamp(status.last_heartbeat_at)}
-                helper="Latest observed heartbeat"
+                label={t("admin.queen.metrics.lastHeartbeat")}
+                value={formatTimestamp(language, status.last_heartbeat_at)}
+                helper={t("admin.queen.metrics.lastHeartbeatHelper")}
               />
               <MetricCard
-                label="Next scheduled run"
-                value={formatTimestamp(status.next_scheduled_run_at)}
-                helper={status.current_status === "delayed" ? "Monitor is delayed" : "Scheduler is on time"}
+                label={t("admin.queen.metrics.nextScheduledRun")}
+                value={formatTimestamp(language, status.next_scheduled_run_at)}
+                helper={status.current_status === "delayed" ? t("admin.queen.metrics.monitorDelayed") : t("admin.queen.metrics.schedulerOnTime")}
                 tone={status.current_status === "delayed" ? "warning" : "default"}
               />
               <MetricCard
-                label="Latest anomaly window"
-                value={`${status.anomalies_in_latest_window} event(s)`}
-                helper={`${failedOfLastTwelve} of ${recentWindowSize} recent runs failed`}
+                label={t("admin.queen.metrics.latestAnomalyWindow")}
+                value={t("admin.queen.metrics.latestAnomalyWindowValue", {
+                  count: formatDashboardNumber(language, status.anomalies_in_latest_window),
+                })}
+                helper={t("admin.queen.metrics.recentFailures", {
+                  failed: formatDashboardNumber(language, failedOfLastTwelve),
+                  window: formatDashboardNumber(language, recentWindowSize),
+                })}
                 tone={status.anomalies_in_latest_window > 0 || failedOfLastTwelve > 0 ? "warning" : "default"}
               />
               <MetricCard
-                label="Latest trace"
+                label={t("admin.queen.metrics.latestTrace")}
                 value={status.latest_trace_id ?? "--"}
-                helper={`Last duration ${formatDuration(status.last_duration_ms)}`}
+                helper={t("admin.queen.metrics.lastDuration", {
+                  duration: formatDuration(status.last_duration_ms, t),
+                })}
                 mono
               />
             </div>
 
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
               <AdminStatCard
-                label="Pool residency"
-                value={status.loaded_in_pool ? "loaded" : "not loaded"}
+                label={t("admin.queen.metrics.poolResidency")}
+                value={status.loaded_in_pool ? t("admin.queen.metrics.loaded") : t("admin.queen.metrics.notLoaded")}
                 tone={status.loaded_in_pool ? "success" : "warning"}
               />
               <AdminStatCard
-                label="Last success"
-                value={formatRelativeMinutes(status.last_success_at)}
+                label={t("admin.queen.metrics.lastSuccess")}
+                value={formatRelativeMinutes(language, status.last_success_at)}
                 tone="success"
               />
               <AdminStatCard
-                label="Consecutive healthy"
-                value={`${consecutiveHealthyRuns} run(s)`}
+                label={t("admin.queen.metrics.consecutiveHealthy")}
+                value={t("admin.queen.metrics.runCount", {
+                  count: formatDashboardNumber(language, consecutiveHealthyRuns),
+                })}
                 tone={consecutiveHealthyRuns >= 3 ? "success" : "warning"}
               />
               <AdminStatCard
-                label="Silent Keepers"
-                value={`${status.silent_keeper_count}`}
+                label={t("admin.queen.metrics.silentKeepers")}
+                value={formatDashboardNumber(language, status.silent_keeper_count)}
                 tone={status.silent_keeper_count > 0 ? "warning" : "success"}
               />
               <AdminStatCard
-                label="Missed runs in 24h"
-                value={`${missedRunsLast24h}`}
+                label={t("admin.queen.metrics.missedRuns24h")}
+                value={formatDashboardNumber(language, missedRunsLast24h)}
                 tone={missedRunsLast24h > 0 ? "warning" : "success"}
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Chip tone="neutral">{describeQueenSla(status)}</Chip>
-              <Chip tone="neutral">{runs.length} recent run{runs.length === 1 ? "" : "s"}</Chip>
+              <Chip tone="neutral">{describeQueenSla(status, language, t)}</Chip>
+              <Chip tone="neutral">
+                {t("admin.queen.recentRunsCount", { count: formatDashboardNumber(language, runs.length) })}
+              </Chip>
             </div>
 
             {status.latest_error_message ? <Notice tone="danger">{status.latest_error_message}</Notice> : null}
@@ -328,17 +359,17 @@ function QueenMonitorSection() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-              Recent heartbeat runs
+              {t("admin.queen.runs.kicker")}
             </p>
-            <h3 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Queen runs</h3>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">Select a run to open the shared detail panel.</p>
+            <h3 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("admin.queen.runs.title")}</h3>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">{t("admin.queen.runs.description")}</p>
           </div>
-          <Chip tone="neutral">{runs.length} recent run{runs.length === 1 ? "" : "s"}</Chip>
+          <Chip tone="neutral">{t("admin.queen.recentRunsCount", { count: formatDashboardNumber(language, runs.length) })}</Chip>
         </div>
         {runsQuery.isPending && !e2eMocks ? (
-          <div className="py-8 text-sm text-[var(--text-secondary)]">Loading recent Queen runs...</div>
+          <div className="py-8 text-sm text-[var(--text-secondary)]">{t("admin.queen.runs.loading")}</div>
         ) : runs.length === 0 ? (
-          <EmptyState title="No Queen runs recorded yet" description="Queen run history will appear here once the monitor completes its first heartbeat." />
+          <EmptyState title={t("admin.queen.runs.emptyTitle")} description={t("admin.queen.runs.emptyDescription")} />
         ) : (
           <>
             <div className="md:hidden">
@@ -350,7 +381,7 @@ function QueenMonitorSection() {
             </div>
             <div className="hidden md:block">
               <DataTable
-                ariaLabel="Recent Queen heartbeat runs"
+                ariaLabel={t("admin.queen.runs.ariaLabel")}
                 columns={runColumns}
                 rows={runs}
                 getRowKey={(run) => run.run_id}
@@ -376,6 +407,7 @@ function QueenMonitorSection() {
 }
 
 function PlatformAiSettingsSection() {
+  const { t, language } = useDashboardLanguage();
   const e2eMocks = useE2eMocks();
   const queryClient = useQueryClient();
   const [isExpanded, setIsExpanded] = useState(false);
@@ -402,15 +434,15 @@ function PlatformAiSettingsSection() {
     mutationFn: (data: PlatformAISettings_Output) => adminApi.updateAiSettings(data),
     onSuccess: async (data) => {
       setDraft(data);
-      setSaveNotice("Platform AI settings saved.");
+      setSaveNotice(t("admin.ai.saveNotice"));
       await queryClient.invalidateQueries({ queryKey: ["admin", "ai-settings"] });
     },
   });
 
   const profileMap = form?.profiles ?? {};
-  const profileOptions = buildProfileOptions(profileMap);
-  const roleOverrideOptions = buildOverrideOptions(profileMap, "Use platform default");
-  const modelOptions = buildModelOptions(models);
+  const profileOptions = buildProfileOptionsWithTranslator(profileMap, t);
+  const roleOverrideOptions = buildOverrideOptionsWithTranslator(profileMap, t("admin.ai.inheritPlatformDefault"), t);
+  const modelOptions = buildModelOptions(models, t);
   const shouldShowDetails = isExpanded || saveNotice != null || saveMutation.error instanceof ApiError;
 
   const updateRoleDefault = (role: keyof NonNullable<PlatformAISettings_Output["role_defaults"]>, value: string) => {
@@ -466,22 +498,22 @@ function PlatformAiSettingsSection() {
         <TableToolbar
           leading={(
             <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Platform AI Settings</h2>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("admin.ai.title")}</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Manage the shared AI profile catalog and the platform-level defaults that project workspaces inherit from.
+                {t("admin.ai.description")}
               </p>
             </div>
           )}
           trailing={(
             <div className="flex flex-wrap items-center gap-2">
-              <Chip tone="neutral">Profiles: {Object.keys(profileMap).length}</Chip>
-              <Chip tone="neutral">Models approved: {approvedModelCount}</Chip>
+              <Chip tone="neutral">{t("admin.ai.profilesCount", { count: formatDashboardNumber(language, Object.keys(profileMap).length) })}</Chip>
+              <Chip tone="neutral">{t("admin.ai.modelsApprovedCount", { count: formatDashboardNumber(language, approvedModelCount) })}</Chip>
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={() => setIsExpanded((current) => !current)}
               >
-                {shouldShowDetails ? "Hide details" : "Manage AI settings"}
+                {shouldShowDetails ? t("admin.shared.hideDetails") : t("admin.ai.manage")}
               </Button>
             </div>
           )}
@@ -489,11 +521,11 @@ function PlatformAiSettingsSection() {
 
         {!form ? (
           settingsQuery.isPending || modelsQuery.isPending ? (
-            <div className="py-12 text-center text-sm text-[var(--text-secondary)]">Loading platform AI settings...</div>
+            <div className="py-12 text-center text-sm text-[var(--text-secondary)]">{t("admin.ai.loading")}</div>
           ) : (
             <EmptyState
-              title="Failed to load platform AI settings"
-              description={settingsQuery.error instanceof ApiError ? settingsQuery.error.message : "Check the admin AI settings API."}
+              title={t("admin.ai.loadFailedTitle")}
+              description={settingsQuery.error instanceof ApiError ? settingsQuery.error.message : t("admin.ai.loadFailedDescription")}
               tone="danger"
             />
           )
@@ -501,18 +533,18 @@ function PlatformAiSettingsSection() {
           <>
             <div className="grid gap-3 md:grid-cols-3">
               <AdminStatCard
-                label="Default profile"
+                label={t("admin.ai.stats.defaultProfile")}
                 value={form.default_profile}
                 tone="info"
               />
               <AdminStatCard
-                label="Catalog profiles"
-                value={`${Object.keys(profileMap).length}`}
+                label={t("admin.ai.stats.catalogProfiles")}
+                value={formatDashboardNumber(language, Object.keys(profileMap).length)}
                 tone="neutral"
               />
               <AdminStatCard
-                label="Approved models"
-                value={`${approvedModelCount}`}
+                label={t("admin.ai.stats.approvedModels")}
+                value={formatDashboardNumber(language, approvedModelCount)}
                 tone="neutral"
               />
             </div>
@@ -520,10 +552,10 @@ function PlatformAiSettingsSection() {
             {!shouldShowDetails ? (
               <Surface tone="muted" padding="compact" className="space-y-3">
                 <p className="text-sm text-[var(--text-secondary)]">
-                  Platform defaults are quiet by default so the Admin page keeps the same compact operational rhythm as the prototype. Expand this section when you need to edit inherited profiles, approved models, or runtime envelopes.
+                  {t("admin.ai.collapsedDescription")}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Chip tone="accent">Default profile: {form.default_profile}</Chip>
+                  <Chip tone="accent">{t("admin.ai.defaultProfileChip", { profile: form.default_profile })}</Chip>
                   {Object.entries(profileMap).slice(0, 3).map(([profileName, profile]) => (
                     <Chip key={profileName} tone="neutral">
                       {profileName}: {profile.model}
@@ -540,10 +572,10 @@ function PlatformAiSettingsSection() {
 
             <div className="grid gap-4 md:grid-cols-[1.2fr_0.8fr]">
               <Surface tone="muted" padding="compact" className="space-y-4">
-                <h3 className="text-base font-semibold text-[var(--text-primary)]">Inheritance defaults</h3>
+                <h3 className="text-base font-semibold text-[var(--text-primary)]">{t("admin.ai.inheritanceTitle")}</h3>
                 <div className="grid gap-4 md:grid-cols-2">
                   <SelectField
-                    label="Platform default profile"
+                    label={t("admin.ai.platformDefaultProfile")}
                     options={profileOptions}
                     value={form.default_profile}
                     onChange={(event) =>
@@ -552,44 +584,44 @@ function PlatformAiSettingsSection() {
                         return base ? { ...base, default_profile: event.target.value } : current;
                       })
                     }
-                    helperText="Used when no role, project, group, or agent override wins."
+                    helperText={t("admin.ai.platformDefaultProfileHelper")}
                   />
                   <SelectField
-                    label="Keeper role default"
+                    label={t("admin.ai.keeperDefault")}
                     options={roleOverrideOptions}
                     value={form.role_defaults?.keeper?.profile ?? ""}
                     onChange={(event) => updateRoleDefault("keeper", event.target.value)}
-                    helperText="Applied before project-level Keeper overrides."
+                    helperText={t("admin.ai.keeperDefaultHelper")}
                   />
                   <SelectField
-                    label="Scout role default"
+                    label={t("admin.ai.scoutDefault")}
                     options={roleOverrideOptions}
                     value={form.role_defaults?.scout?.profile ?? ""}
                     onChange={(event) => updateRoleDefault("scout", event.target.value)}
-                    helperText="Applied before project-level Scout overrides."
+                    helperText={t("admin.ai.scoutDefaultHelper")}
                   />
                   <SelectField
-                    label="Queen role default"
+                    label={t("admin.ai.queenDefault")}
                     options={roleOverrideOptions}
                     value={form.role_defaults?.queen?.profile ?? ""}
                     onChange={(event) => updateRoleDefault("queen", event.target.value)}
-                    helperText="Reserved for the platform monitor agent."
+                    helperText={t("admin.ai.queenDefaultHelper")}
                   />
                 </div>
               </Surface>
 
               <Surface tone="muted" padding="compact" className="space-y-4">
-                <h3 className="text-base font-semibold text-[var(--text-primary)]">Catalog status</h3>
+                <h3 className="text-base font-semibold text-[var(--text-primary)]">{t("admin.ai.catalogStatusTitle")}</h3>
                 <div className="space-y-3">
                   {Object.entries(profileMap).map(([profileName, profile]) => (
                     <div key={profileName} className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
                       <div className="flex items-center justify-between gap-3">
                         <div>
                           <div className="text-sm font-semibold text-[var(--text-primary)]">{profileName}</div>
-                          <div className="mt-1 text-xs text-[var(--text-tertiary)]">{summarizeProfile(profileName, profile)}</div>
+                          <div className="mt-1 text-xs text-[var(--text-tertiary)]">{summarizeProfileWithTranslator(profileName, profile, t)}</div>
                         </div>
                         <Chip tone={form.default_profile === profileName ? "accent" : "neutral"}>
-                          {form.default_profile === profileName ? "Default" : profile.model}
+                          {form.default_profile === profileName ? t("admin.ai.defaultBadge") : profile.model}
                         </Chip>
                       </div>
                     </div>
@@ -601,9 +633,9 @@ function PlatformAiSettingsSection() {
             <Surface tone="muted" padding="compact" className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h3 className="text-base font-semibold text-[var(--text-primary)]">Profile bindings</h3>
+                  <h3 className="text-base font-semibold text-[var(--text-primary)]">{t("admin.ai.profileBindingsTitle")}</h3>
                   <p className="text-sm text-[var(--text-secondary)]">
-                    Each named profile maps to one approved model and its runtime envelope. PMs reference these names instead of raw model ids.
+                    {t("admin.ai.profileBindingsDescription")}
                   </p>
                 </div>
                 <Button
@@ -612,7 +644,7 @@ function PlatformAiSettingsSection() {
                   onClick={handleSave}
                   disabled={!form || saveMutation.isPending}
                 >
-                  {saveMutation.isPending ? "Saving..." : "Save AI Settings"}
+                  {saveMutation.isPending ? t("admin.shared.saving") : t("admin.ai.save")}
                 </Button>
               </div>
               <div className="grid gap-4 xl:grid-cols-3">
@@ -620,25 +652,25 @@ function PlatformAiSettingsSection() {
                   <div key={profileName} className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
                     <div className="mb-4 flex items-center justify-between gap-2">
                       <div className="text-sm font-semibold text-[var(--text-primary)]">{profileName}</div>
-                      <Chip tone="neutral">{profile.provider ?? "auto"}</Chip>
+                      <Chip tone="neutral">{profile.provider ?? t("admin.shared.auto")}</Chip>
                     </div>
                     <div className="space-y-3">
                       <SelectField
-                        label="Backing model"
+                        label={t("admin.ai.backingModel")}
                         options={modelOptions}
                         value={profile.model}
                         onChange={(event) => updateProfile(profileName, "model", event.target.value)}
                       />
                       <div className="grid gap-3 sm:grid-cols-2">
                         <TextField
-                          label="Max tokens"
+                          label={t("admin.ai.maxTokens")}
                           type="number"
                           min={1}
                           value={String(profile.max_tokens)}
                           onChange={(event) => updateProfile(profileName, "max_tokens", Number(event.target.value))}
                         />
                         <TextField
-                          label="Temperature"
+                          label={t("admin.ai.temperature")}
                           type="number"
                           min={0}
                           max={2}
@@ -662,6 +694,7 @@ function PlatformAiSettingsSection() {
 }
 
 function ProviderCatalogSection() {
+  const { t, language } = useDashboardLanguage();
   const e2eMocks = useE2eMocks();
   const queryClient = useQueryClient();
   const [isExpanded, setIsExpanded] = useState(false);
@@ -701,7 +734,7 @@ function ProviderCatalogSection() {
     mutationFn: (data: AIProviderCatalogUpdateRequest) => adminApi.updateAiProviders(data),
     onSuccess: async (data) => {
       setDraftProviders(data.providers ?? []);
-      setSaveNotice("Provider catalog saved.");
+      setSaveNotice(t("admin.providers.saveNotice"));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["admin", "ai-providers"] }),
         queryClient.invalidateQueries({ queryKey: ["admin", "ai-models"] }),
@@ -747,7 +780,7 @@ function ProviderCatalogSection() {
         ...current,
         [provider.provider_id]: {
           tone: "success",
-          message: "Gateway-managed secret stored with masked reads only.",
+          message: t("admin.providers.secret.saved"),
         },
       }));
     },
@@ -756,7 +789,7 @@ function ProviderCatalogSection() {
         ...current,
         [variables.providerId]: {
           tone: "danger",
-          message: error instanceof ApiError ? error.message : "Failed to store the provider secret.",
+          message: error instanceof ApiError ? error.message : t("admin.providers.secret.saveFailed"),
         },
       }));
     },
@@ -782,7 +815,7 @@ function ProviderCatalogSection() {
         ...current,
         [provider.provider_id]: {
           tone: "success",
-          message: "Gateway-managed secret cleared. The provider now falls back to env or runtime binding.",
+          message: t("admin.providers.secret.cleared"),
         },
       }));
     },
@@ -791,7 +824,7 @@ function ProviderCatalogSection() {
         ...current,
         [providerId]: {
           tone: "danger",
-          message: error instanceof ApiError ? error.message : "Failed to clear the provider secret.",
+          message: error instanceof ApiError ? error.message : t("admin.providers.secret.clearFailed"),
         },
       }));
     },
@@ -811,30 +844,40 @@ function ProviderCatalogSection() {
         <TableToolbar
           leading={(
             <div>
-              <h2 className="text-lg font-semibold text-[var(--text-primary)]">Provider management</h2>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("admin.providers.title")}</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Review provider availability, endpoint overrides, and approved-model posture next to platform profiles without exposing raw secrets.
+                {t("admin.providers.description")}
               </p>
             </div>
           )}
           trailing={(
             <div className="flex flex-wrap items-center gap-2">
-              <Chip tone="neutral">Providers online: {enabledProviderCount}/{providers.length}</Chip>
-              <Chip tone="neutral">Models approved: {enabledModelCount}/{totalModelCount}</Chip>
+              <Chip tone="neutral">
+                {t("admin.providers.providersOnlineCount", {
+                  enabled: formatDashboardNumber(language, enabledProviderCount),
+                  total: formatDashboardNumber(language, providers.length),
+                })}
+              </Chip>
+              <Chip tone="neutral">
+                {t("admin.providers.modelsApprovedCount", {
+                  enabled: formatDashboardNumber(language, enabledModelCount),
+                  total: formatDashboardNumber(language, totalModelCount),
+                })}
+              </Chip>
               <Button
                 variant={isDirty ? "primary" : "secondary"}
                 size="sm"
                 onClick={handleSave}
                 disabled={!shouldShowDetails || !isDirty || saveMutation.isPending}
               >
-                {saveMutation.isPending ? "Saving..." : "Save providers"}
+                {saveMutation.isPending ? t("admin.shared.saving") : t("admin.providers.save")}
               </Button>
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={() => setIsExpanded((current) => !current)}
               >
-                {shouldShowDetails ? "Hide details" : "Manage providers"}
+                {shouldShowDetails ? t("admin.shared.hideDetails") : t("admin.providers.manage")}
               </Button>
             </div>
           )}
@@ -842,32 +885,51 @@ function ProviderCatalogSection() {
 
         {!settings || providersQuery.isPending || settingsQuery.isPending ? (
           providersQuery.isPending || settingsQuery.isPending ? (
-            <div className="py-12 text-center text-sm text-[var(--text-secondary)]">Loading provider catalog...</div>
+            <div className="py-12 text-center text-sm text-[var(--text-secondary)]">{t("admin.providers.loading")}</div>
           ) : (
             <EmptyState
-              title="Failed to load provider catalog"
-              description={providerLoadError instanceof ApiError ? providerLoadError.message : "Check the admin provider catalog API."}
+              title={t("admin.providers.loadFailedTitle")}
+              description={providerLoadError instanceof ApiError ? providerLoadError.message : t("admin.providers.loadFailedDescription")}
               tone="danger"
             />
           )
         ) : (
           <>
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-              <AdminStatCard label="Providers enabled" value={`${enabledProviderCount}/${providers.length}`} tone="info" />
-              <AdminStatCard label="Approved models" value={`${enabledModelCount}/${totalModelCount}`} tone="neutral" />
-              <AdminStatCard label="Ready secret bindings" value={`${readySecretCount}/${providers.length}`} tone={readySecretCount === providers.length ? "success" : "warning"} />
-              <AdminStatCard label="Active profiles" value={`${Object.keys(settings.profiles ?? {}).length}`} tone="neutral" />
+              <AdminStatCard
+                label={t("admin.providers.stats.providersEnabled")}
+                value={`${formatDashboardNumber(language, enabledProviderCount)}/${formatDashboardNumber(language, providers.length)}`}
+                tone="info"
+              />
+              <AdminStatCard
+                label={t("admin.providers.stats.approvedModels")}
+                value={`${formatDashboardNumber(language, enabledModelCount)}/${formatDashboardNumber(language, totalModelCount)}`}
+                tone="neutral"
+              />
+              <AdminStatCard
+                label={t("admin.providers.stats.readySecretBindings")}
+                value={`${formatDashboardNumber(language, readySecretCount)}/${formatDashboardNumber(language, providers.length)}`}
+                tone={readySecretCount === providers.length ? "success" : "warning"}
+              />
+              <AdminStatCard
+                label={t("admin.providers.stats.activeProfiles")}
+                value={formatDashboardNumber(language, Object.keys(settings.profiles ?? {}).length)}
+                tone="neutral"
+              />
             </div>
 
             {!shouldShowDetails ? (
               <Surface tone="muted" padding="compact" className="space-y-3">
                 <p className="text-sm text-[var(--text-secondary)]">
-                  Keep provider controls collapsed until you need to inspect endpoint posture, approved-model availability, or secret readiness. Project workspaces still inherit profile names only.
+                  {t("admin.providers.collapsedDescription")}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   {providers.slice(0, 4).map((provider) => (
                     <Chip key={provider.provider_id} tone={provider.enabled ? "accent" : "neutral"}>
-                      {provider.display_name}: {(provider.models ?? []).filter((model) => model.enabled ?? true).length} approved
+                      {t("admin.providers.providerChip", {
+                        name: provider.display_name,
+                        count: formatDashboardNumber(language, (provider.models ?? []).filter((model) => model.enabled ?? true).length),
+                      })}
                     </Chip>
                   ))}
                 </div>
@@ -881,11 +943,11 @@ function ProviderCatalogSection() {
                 {warningEntries.length > 0 ? (
                   <Notice tone="warning">
                     <div className="space-y-2">
-                      <p className="font-medium">Active platform profiles still reference provider entries that this draft disables.</p>
+                      <p className="font-medium">{t("admin.providers.warningTitle")}</p>
                       <div className="space-y-1 text-sm">
                         {warningEntries.map((warning) => (
                           <p key={warning.providerId}>
-                            {formatProviderWarning(warning)}
+                            {formatProviderWarning(warning, t)}
                           </p>
                         ))}
                       </div>
@@ -917,26 +979,29 @@ function ProviderCatalogSection() {
                               <h3 className="text-base font-semibold text-[var(--text-primary)]">{provider.display_name}</h3>
                               <Chip tone="neutral">{provider.provider_id}</Chip>
                               <StatusBadge
-                                label={provider.enabled ? "enabled" : "disabled"}
+                                label={provider.enabled ? t("admin.shared.enabled") : t("admin.shared.disabled")}
                                 tone={provider.enabled ? "success" : "warning"}
                               />
                             </div>
                             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                              {provider.adapter_type} adapter with {enabledModels}/{(provider.models ?? []).length} approved model
-                              {(provider.models ?? []).length === 1 ? "" : "s"}.
+                              {t("admin.providers.providerSummary", {
+                                adapter: provider.adapter_type,
+                                enabled: formatDashboardNumber(language, enabledModels),
+                                total: formatDashboardNumber(language, (provider.models ?? []).length),
+                              })}
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <Chip tone="neutral">{describeEndpointMode(provider)}</Chip>
+                            <Chip tone="neutral">{describeEndpointMode(provider, t)}</Chip>
                             <StatusBadge
-                              label={provider.secret_binding_status.replace(/_/g, " ")}
+                              label={formatSecretBindingStatus(provider.secret_binding_status, t)}
                               tone={secretBindingTone(provider.secret_binding_status)}
                             />
                           </div>
                         </div>
 
                         {providerWarning ? (
-                          <Notice tone="warning">{formatProviderWarning(providerWarning)}</Notice>
+                          <Notice tone="warning">{formatProviderWarning(providerWarning, t)}</Notice>
                         ) : null}
                         {providerSecretNotice ? (
                           <Notice tone={providerSecretNotice.tone}>{providerSecretNotice.message}</Notice>
@@ -944,59 +1009,59 @@ function ProviderCatalogSection() {
 
                         <div className="grid gap-4 md:grid-cols-2">
                           <SelectField
-                            label={`${provider.display_name} status`}
+                            label={t("admin.providers.fields.providerStatus", { name: provider.display_name })}
                             controlSize="sm"
                             value={provider.enabled ? "enabled" : "disabled"}
                             options={[
-                              { value: "enabled", label: "Enabled" },
-                              { value: "disabled", label: "Disabled" },
+                              { value: "enabled", label: t("admin.shared.enabled") },
+                              { value: "disabled", label: t("admin.shared.disabled") },
                             ]}
                             onChange={(event) => updateProvider(provider.provider_id, (current) => ({
                               ...current,
                               enabled: event.target.value === "enabled",
                             }))}
-                            helperText="Disabling a provider keeps profiles intact but blocks their backing models."
+                            helperText={t("admin.providers.fields.providerStatusHelper")}
                           />
                           <TextField
-                            label={`${provider.display_name} display name`}
+                            label={t("admin.providers.fields.displayName", { name: provider.display_name })}
                             controlSize="sm"
                             value={provider.display_name}
                             onChange={(event) => updateProvider(provider.provider_id, (current) => ({
                               ...current,
                               display_name: event.target.value,
                             }))}
-                            placeholder="Provider display name"
+                            placeholder={t("admin.providers.fields.displayNamePlaceholder")}
                           />
                           <TextField
-                            label={`${provider.display_name} base URL override`}
+                            label={t("admin.providers.fields.baseUrlOverride", { name: provider.display_name })}
                             controlSize="sm"
                             value={provider.base_url_override ?? ""}
                             onChange={(event) => updateProvider(provider.provider_id, (current) => ({
                               ...current,
                               base_url_override: event.target.value.trim() ? event.target.value : null,
                             }))}
-                            placeholder="Use provider default endpoint"
-                            helperText="Leave empty to use each model's default endpoint."
+                            placeholder={t("admin.providers.fields.baseUrlOverridePlaceholder")}
+                            helperText={t("admin.providers.fields.baseUrlOverrideHelper")}
                             mono
                           />
                           <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
                             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
-                              Secret binding
+                              {t("admin.providers.secret.title")}
                             </p>
                             <div className="mt-3 flex flex-wrap items-center gap-2">
-                              <Chip tone="neutral">Mode: {provider.secret_binding_mode.replace(/_/g, " ")}</Chip>
-                              <Chip tone="neutral">Checked: {formatTimestamp(provider.secret_last_checked_at)}</Chip>
-                              <Chip tone="neutral">Rotated: {formatTimestamp(provider.secret_last_rotated_at)}</Chip>
-                              <Chip tone="neutral">By: {provider.secret_last_rotated_by ?? "--"}</Chip>
-                              {provider.secret_masked_value ? <Chip tone="neutral">Stored key: {provider.secret_masked_value}</Chip> : null}
+                              <Chip tone="neutral">{t("admin.providers.secret.mode", { value: formatSecretBindingMode(provider.secret_binding_mode, t) })}</Chip>
+                              <Chip tone="neutral">{t("admin.providers.secret.checked", { value: formatTimestamp(language, provider.secret_last_checked_at) })}</Chip>
+                              <Chip tone="neutral">{t("admin.providers.secret.rotated", { value: formatTimestamp(language, provider.secret_last_rotated_at) })}</Chip>
+                              <Chip tone="neutral">{t("admin.providers.secret.by", { value: provider.secret_last_rotated_by ?? "--" })}</Chip>
+                              {provider.secret_masked_value ? <Chip tone="neutral">{t("admin.providers.secret.storedKey", { value: provider.secret_masked_value })}</Chip> : null}
                             </div>
                             <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                              Status-first UI keeps secret posture visible here. Secret values stay write-only and never render in the dashboard.
+                              {t("admin.providers.secret.description")}
                             </p>
                             {providerSupportsManagedSecret ? (
                               <div className="mt-4 space-y-3">
                                 <TextField
-                                  label={`${provider.display_name} gateway-managed API key`}
+                                  label={t("admin.providers.secret.apiKeyLabel", { name: provider.display_name })}
                                   controlSize="sm"
                                   type="password"
                                   value={secretDraft}
@@ -1004,8 +1069,8 @@ function ProviderCatalogSection() {
                                     ...current,
                                     [provider.provider_id]: event.target.value,
                                   }))}
-                                  placeholder="Paste a new API key to encrypt at rest"
-                                  helperText="Saving stores the key inside the gateway with masked reads only. Clearing removes the stored key and falls back to env binding."
+                                  placeholder={t("admin.providers.secret.apiKeyPlaceholder")}
+                                  helperText={t("admin.providers.secret.apiKeyHelper")}
                                   mono
                                 />
                                 <div className="flex flex-wrap gap-2">
@@ -1018,7 +1083,7 @@ function ProviderCatalogSection() {
                                     })}
                                     disabled={!secretDraft.trim() || isSecretMutationPending}
                                   >
-                                    {isSecretMutationPending && setSecretMutation.isPending ? "Saving..." : "Save secret"}
+                                    {isSecretMutationPending && setSecretMutation.isPending ? t("admin.shared.saving") : t("admin.providers.secret.save")}
                                   </Button>
                                   <Button
                                     variant="secondary"
@@ -1026,13 +1091,13 @@ function ProviderCatalogSection() {
                                     onClick={() => clearSecretMutation.mutate(provider.provider_id)}
                                     disabled={!provider.secret_masked_value || isSecretMutationPending}
                                   >
-                                    {isSecretMutationPending && clearSecretMutation.isPending ? "Clearing..." : "Clear managed secret"}
+                                    {isSecretMutationPending && clearSecretMutation.isPending ? t("admin.providers.secret.clearing") : t("admin.providers.secret.clear")}
                                   </Button>
                                 </div>
                               </div>
                             ) : (
                               <p className="mt-4 text-sm text-[var(--text-secondary)]">
-                                This provider runs without a gateway-managed API key. Keep the binding in runtime mode and manage endpoint reachability separately.
+                                {t("admin.providers.secret.unmanagedDescription")}
                               </p>
                             )}
                           </div>
@@ -1041,18 +1106,23 @@ function ProviderCatalogSection() {
                         <div className="space-y-3">
                           <div className="flex flex-wrap items-center justify-between gap-3">
                             <div>
-                              <h4 className="text-sm font-semibold text-[var(--text-primary)]">Approved models</h4>
+                              <h4 className="text-sm font-semibold text-[var(--text-primary)]">{t("admin.providers.models.title")}</h4>
                               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                                Model-level availability stays separate from profile naming so operators can retire entries without changing PM-facing profile names immediately.
+                                {t("admin.providers.models.description")}
                               </p>
                             </div>
-                            <Chip tone="neutral">{enabledModels}/{(provider.models ?? []).length} enabled</Chip>
+                            <Chip tone="neutral">
+                              {t("admin.providers.models.enabledCount", {
+                                enabled: formatDashboardNumber(language, enabledModels),
+                                total: formatDashboardNumber(language, (provider.models ?? []).length),
+                              })}
+                            </Chip>
                           </div>
 
                           {(provider.models ?? []).length === 0 ? (
                             <EmptyState
-                              title="No built-in models"
-                              description="This provider has no built-in models in the current catalog snapshot."
+                              title={t("admin.providers.models.emptyTitle")}
+                              description={t("admin.providers.models.emptyDescription")}
                             />
                           ) : (
                             <div className="space-y-3">
@@ -1073,25 +1143,27 @@ function ProviderCatalogSection() {
                                         </div>
                                       </div>
                                       <StatusBadge
-                                        label={model.enabled ? "approved" : "disabled"}
+                                        label={model.enabled ? t("admin.providers.models.approved") : t("admin.shared.disabled")}
                                         tone={model.enabled ? "success" : "warning"}
                                       />
                                     </div>
 
                                     {modelWarning ? (
                                       <p className="mt-3 text-sm text-amber-900">
-                                        Active profile{modelWarning.profiles.length === 1 ? "" : "s"} {modelWarning.profiles.join(", ")} still reference this model.
+                                        {t("admin.providers.models.warning", {
+                                          profiles: modelWarning.profiles.join(", "),
+                                        })}
                                       </p>
                                     ) : null}
 
                                     <div className="mt-4 grid gap-3 md:grid-cols-[0.75fr_1.25fr]">
                                       <SelectField
-                                        label={`${model.model_id} status`}
+                                        label={t("admin.providers.fields.modelStatus", { id: model.model_id })}
                                         controlSize="sm"
                                         value={model.enabled ? "enabled" : "disabled"}
                                         options={[
-                                          { value: "enabled", label: "Enabled" },
-                                          { value: "disabled", label: "Disabled" },
+                                          { value: "enabled", label: t("admin.shared.enabled") },
+                                          { value: "disabled", label: t("admin.shared.disabled") },
                                         ]}
                                         onChange={(event) => updateProvider(provider.provider_id, (current) => ({
                                           ...current,
@@ -1103,7 +1175,7 @@ function ProviderCatalogSection() {
                                         }))}
                                       />
                                       <TextField
-                                        label={`${model.model_id} display name`}
+                                        label={t("admin.providers.fields.modelDisplayName", { id: model.model_id })}
                                         controlSize="sm"
                                         value={model.display_name ?? ""}
                                         onChange={(event) => updateProvider(provider.provider_id, (current) => ({
@@ -1114,14 +1186,14 @@ function ProviderCatalogSection() {
                                               : currentModel
                                           )),
                                         }))}
-                                        placeholder="Use model id in selectors"
+                                        placeholder={t("admin.providers.fields.modelDisplayNamePlaceholder")}
                                       />
                                     </div>
 
                                     <div className="mt-4 flex flex-wrap items-center gap-2">
-                                      <Chip tone="neutral">Context: {formatNumericValue(model.context_window)}</Chip>
-                                      <Chip tone="neutral">Max output: {formatNumericValue(model.max_output)}</Chip>
-                                      <Chip tone="neutral">{provider.base_url_override ? "Uses provider override" : `Endpoint: ${model.base_url ?? "default"}`}</Chip>
+                                      <Chip tone="neutral">{t("admin.providers.models.context", { value: formatNumericValue(language, model.context_window) })}</Chip>
+                                      <Chip tone="neutral">{t("admin.providers.models.maxOutput", { value: formatNumericValue(language, model.max_output) })}</Chip>
+                                      <Chip tone="neutral">{provider.base_url_override ? t("admin.providers.models.usesProviderOverride") : t("admin.providers.models.endpoint", { value: model.base_url ?? t("admin.shared.default") })}</Chip>
                                     </div>
                                   </div>
                                 );
@@ -1143,6 +1215,7 @@ function ProviderCatalogSection() {
 }
 
 function UsersSection() {
+  const { t, language } = useDashboardLanguage();
   const queryClient = useQueryClient();
   const e2eMocks = useE2eMocks();
   const [showCreateUserForm, setShowCreateUserForm] = useState(false);
@@ -1172,6 +1245,10 @@ function UsersSection() {
   const isPending = e2eMocks ? false : usersQuery.isPending;
   const error = e2eMocks ? null : usersQuery.error;
   const visibleActivationNotice = activationNotice;
+  const activationModeTabs: readonly TabOption<ActivationMode>[] = [
+    { value: "pending_activation", label: t("admin.users.form.activationMode.requireActivation") },
+    { value: "active", label: t("admin.users.form.activationMode.setPasswordNow") },
+  ];
 
   const addUser = useMutation({
     mutationFn: (data: AddUserRequest) => adminApi.addUser(data),
@@ -1197,7 +1274,7 @@ function UsersSection() {
       setActivationNotice(null);
       setCopiedActivationUsername(null);
       setActivationCopyError(false);
-      setFormError(result instanceof ApiError ? result.message : "Failed to add user");
+      setFormError(result instanceof ApiError ? result.message : t("admin.users.errors.addFailed"));
     },
   });
 
@@ -1216,40 +1293,40 @@ function UsersSection() {
       setFormError(null);
     },
     onError: (result) => {
-      setFormError(result instanceof ApiError ? result.message : "Failed to reissue activation");
+      setFormError(result instanceof ApiError ? result.message : t("admin.users.errors.reissueFailed"));
     },
   });
 
   const userColumns: DataTableColumn<AuthorizedUser>[] = [
     {
       key: "username",
-      header: "Username",
+      header: t("admin.users.table.username"),
       width: "w-[14%] min-w-[7rem]",
       renderCell: (user) => <DataCellText primary={user.username} primaryMono />,
     },
     {
       key: "role",
-      header: "Role",
+      header: t("admin.users.table.role"),
       width: "w-[10%] min-w-[6rem]",
       renderCell: (user) => <RoleBadge role={user.role} />,
     },
     {
       key: "status",
-      header: "Status",
+      header: t("admin.shared.status"),
       width: "w-[14%] min-w-[7rem]",
       renderCell: (user) => <UserStatusBadge status={user.status ?? "active"} />,
     },
     {
       key: "activation",
-      header: "Activation",
+      header: t("admin.users.table.activation"),
       width: "w-[16%] min-w-[9rem]",
       renderCell: (user) => user.status === "pending_activation" && user.activation_expires_at
-        ? <DataCellText primary="Expires" secondary={formatTimestamp(user.activation_expires_at)} secondaryMono />
+        ? <DataCellText primary={t("admin.users.activation.expires")} secondary={formatTimestamp(language, user.activation_expires_at)} secondaryMono />
         : <DataCellText primary="--" />,
     },
     {
       key: "identity",
-      header: "Feishu / Invited by",
+      header: t("admin.users.table.identity"),
       width: "w-[18%] min-w-[9rem]",
       renderCell: (user) => (
         <div className="min-w-0">
@@ -1264,22 +1341,22 @@ function UsersSection() {
     },
     {
       key: "added",
-      header: "Added",
+      header: t("admin.users.table.added"),
       width: "w-[10%] min-w-[6.5rem]",
-      renderCell: (user) => <DataCellText primary={formatDateOnly(user.created_at)} />,
+      renderCell: (user) => <DataCellText primary={formatDateOnly(language, user.created_at)} />,
     },
     {
       key: "actions",
-      header: "Actions",
+      header: t("admin.shared.actions"),
       width: "w-[18%] min-w-[10.5rem]",
       renderCell: (user) => (
         <div className="flex max-w-[11rem] flex-wrap items-center justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={() => setBindingTarget(user)}>
-            {user.feishu_user_id ? "Edit Feishu ID" : "Bind Feishu ID"}
+            {user.feishu_user_id ? t("admin.users.actions.editFeishuId") : t("admin.users.actions.bindFeishuId")}
           </Button>
           {user.status === "pending_activation" ? <FeishuBindingTooltip /> : null}
           <Button variant="ghost" size="sm" onClick={() => setResetTarget(user)}>
-            Reset Password
+            {t("admin.users.actions.resetPassword")}
           </Button>
           {user.status === "pending_activation" ? (
             <Button
@@ -1288,7 +1365,7 @@ function UsersSection() {
               disabled={reissueActivation.isPending}
               onClick={() => reissueActivation.mutate(user.username)}
             >
-              {reissueActivation.isPending ? "Reissuing..." : "Reissue Activation"}
+              {reissueActivation.isPending ? t("admin.users.actions.reissuing") : t("admin.users.actions.reissueActivation")}
             </Button>
           ) : null}
         </div>
@@ -1335,23 +1412,23 @@ function UsersSection() {
           leading={(
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                Authorized Users
+                {t("admin.users.kicker")}
               </p>
-              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Activation and Feishu binding</h2>
+              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("admin.users.title")}</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                New PM users should usually start as pending activation so they finish account setup in the Dashboard with the same flow used after GatewayBot invite admission.
+                {t("admin.users.description")}
               </p>
             </div>
           )}
           trailing={(
             <div className="flex flex-wrap items-center gap-2">
-              {users.length > 0 ? <Chip tone="neutral">{users.length} user{users.length === 1 ? "" : "s"}</Chip> : null}
+              {users.length > 0 ? <Chip tone="neutral">{t("admin.users.count", { count: formatDashboardNumber(language, users.length) })}</Chip> : null}
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={() => setShowCreateUserForm((current) => !current)}
               >
-                {showCreateUserForm ? "Hide form" : "Add user"}
+                {showCreateUserForm ? t("admin.shared.hideForm") : t("admin.users.add")}
               </Button>
             </div>
           )}
@@ -1361,50 +1438,50 @@ function UsersSection() {
           <Surface tone="tint" padding="compact" className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-semibold text-[var(--text-primary)]">Create authorized user</h3>
+                <h3 className="text-base font-semibold text-[var(--text-primary)]">{t("admin.users.form.title")}</h3>
                 <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                  Keep first-time setup aligned with Dashboard activation unless you intentionally need an immediate password.
+                  {t("admin.users.form.description")}
                 </p>
               </div>
-              <Chip tone="neutral">PM access only</Chip>
+              <Chip tone="neutral">{t("admin.users.form.pmAccessOnly")}</Chip>
             </div>
 
             <Tabs
               value={formData.activation_mode}
-              options={ACTIVATION_MODE_TABS}
+              options={activationModeTabs}
               onChange={(value) => setFormData((current) => ({ ...current, activation_mode: value, password: value === "active" ? current.password : "" }))}
-              ariaLabel="User activation mode"
+              ariaLabel={t("admin.users.form.activationModeAriaLabel")}
             />
 
             <form onSubmit={handleSubmit} className="grid gap-4 lg:grid-cols-[1fr_1fr_auto]">
               <TextField
-                label="Username"
+                label={t("admin.users.form.username")}
                 value={formData.username}
                 onChange={(event) => setFormData((current) => ({ ...current, username: event.target.value }))}
-                placeholder="viewer"
+                placeholder={t("admin.users.form.usernamePlaceholder")}
                 autoComplete="off"
                 required
               />
               {formData.activation_mode === "active" ? (
                 <TextField
-                  label="Temporary password"
+                  label={t("admin.users.form.temporaryPassword")}
                   type="password"
                   value={formData.password ?? ""}
                   onChange={(event) => setFormData((current) => ({ ...current, password: event.target.value }))}
-                  placeholder="At least 8 characters"
+                  placeholder={t("admin.users.form.temporaryPasswordPlaceholder")}
                   required
                 />
               ) : (
                 <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3 text-sm text-[var(--text-secondary)]">
-                  <p className="font-medium text-[var(--text-primary)]">Recommended flow</p>
+                  <p className="font-medium text-[var(--text-primary)]">{t("admin.users.form.recommendedFlowTitle")}</p>
                   <p className="mt-2">
-                    Pending activation keeps first-time setup consistent with the GatewayBot invite flow and sends the user through the Dashboard activation page.
+                    {t("admin.users.form.recommendedFlowDescription")}
                   </p>
                 </div>
               )}
               <div className="flex items-end">
               <Button type="submit" size="sm" disabled={addUser.isPending} className="w-full lg:w-auto">
-                {addUser.isPending ? "Adding..." : "Add User"}
+                {addUser.isPending ? t("admin.users.adding") : t("admin.users.add")}
               </Button>
               </div>
             </form>
@@ -1417,15 +1494,23 @@ function UsersSection() {
           <Surface tone="tint" className="space-y-4">
             <div>
               <p className="text-sm font-medium text-[var(--text-primary)]">
-                User `{visibleActivationNotice.user.username}` {visibleActivationNotice.context === "created" ? "created" : "updated"} as {visibleActivationNotice.user.status === "pending_activation" ? "pending activation" : "active"}.
+                {t("admin.users.notice.summary", {
+                  username: visibleActivationNotice.user.username,
+                  context: visibleActivationNotice.context === "created"
+                    ? t("admin.users.notice.contextCreated")
+                    : t("admin.users.notice.contextUpdated"),
+                  status: visibleActivationNotice.user.status === "pending_activation"
+                    ? t("admin.users.notice.statusPending")
+                    : t("admin.users.notice.statusActive"),
+                })}
               </p>
               {visibleActivationNotice.activation_url ? (
                 <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                  Share this activation link with the user so they can finish setup in the Dashboard.
+                  {t("admin.users.notice.shareActivationLink")}
                 </p>
               ) : (
                 <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                  This account can sign in immediately with the password you set.
+                  {t("admin.users.notice.canSignInImmediately")}
                 </p>
               )}
             </div>
@@ -1434,16 +1519,16 @@ function UsersSection() {
               <>
                 <div className="flex flex-wrap items-center gap-3">
                   <Button type="button" size="sm" variant="secondary" onClick={() => void copyActivationLink()}>
-                    {copiedActivationUsername === visibleActivationNotice.user.username ? "Copied" : "Copy Link"}
+                    {copiedActivationUsername === visibleActivationNotice.user.username ? t("admin.shared.copied") : t("admin.users.notice.copyLink")}
                   </Button>
                   <span className="text-xs text-[var(--text-secondary)]">
-                    Send this link to the user so they can complete account setup.
+                    {t("admin.users.notice.sendLinkHelper")}
                   </span>
                 </div>
                 <p className="break-all rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3 font-mono text-xs text-[var(--text-primary)]">
                   {visibleActivationNotice.activation_url}
                 </p>
-                {activationCopyError ? <Notice tone="danger">Failed to copy. Please copy the activation link manually.</Notice> : null}
+                {activationCopyError ? <Notice tone="danger">{t("admin.users.notice.copyFailed")}</Notice> : null}
               </>
             ) : null}
           </Surface>
@@ -1451,15 +1536,15 @@ function UsersSection() {
 
         <Surface padding="compact" className="space-y-4">
           <p className="text-sm text-[var(--text-secondary)]">
-            Pending users can receive a fresh activation link from the Admin page if the original one expires or gets lost.
+            {t("admin.users.pendingHelp")}
           </p>
 
           {isPending ? (
-            <div className="py-8 text-sm text-[var(--text-secondary)]">Loading users...</div>
+            <div className="py-8 text-sm text-[var(--text-secondary)]">{t("admin.users.loading")}</div>
           ) : error ? (
-            <EmptyState title="Failed to load users" description="Admin access is required to review authorized users." tone="danger" />
+            <EmptyState title={t("admin.users.loadFailedTitle")} description={t("admin.users.loadFailedDescription")} tone="danger" />
         ) : users.length === 0 ? (
-          <EmptyState title="No authorized users" description="Create the first PM or admin account from the normalized management controls above." />
+          <EmptyState title={t("admin.users.emptyTitle")} description={t("admin.users.emptyDescription")} />
         ) : (
             <>
               <div className="md:hidden">
@@ -1473,7 +1558,7 @@ function UsersSection() {
               </div>
               <div className="hidden md:block">
                 <DataTable
-                  ariaLabel="Authorized users"
+                  ariaLabel={t("admin.users.ariaLabel")}
                   columns={userColumns}
                   rows={users}
                   getRowKey={(user) => user.username}
@@ -1492,6 +1577,7 @@ function UsersSection() {
 }
 
 function InviteCodesSection() {
+  const { t, language } = useDashboardLanguage();
   const queryClient = useQueryClient();
   const e2eMocks = useE2eMocks();
   const [expiresHours, setExpiresHours] = useState("72");
@@ -1522,32 +1608,32 @@ function InviteCodesSection() {
       setCreatedCode(null);
       setCopiedCommandCode(null);
       setCopyErrorCode(null);
-      setCreateError(result instanceof ApiError ? result.message : "Failed to create invite code");
+      setCreateError(result instanceof ApiError ? result.message : t("admin.invites.errors.createFailed"));
     },
   });
 
   const inviteColumns = useMemo<DataTableColumn<InviteCodeInfo>[]>(() => [
     {
       key: "code",
-      header: "Code",
+      header: t("admin.invites.table.code"),
       width: "w-[18%] min-w-[8rem]",
       renderCell: (code) => <DataCellText primary={code.code} primaryMono />,
     },
     {
       key: "status",
-      header: "Status",
+      header: t("admin.shared.status"),
       width: "w-[14%] min-w-[6.5rem]",
       renderCell: (code) => <InviteStatusBadge status={code.status} />,
     },
     {
       key: "expires",
-      header: "Expires",
+      header: t("admin.invites.table.expires"),
       width: "w-[24%] min-w-[9.5rem]",
-      renderCell: (code) => <DataCellText primary={formatTimestamp(code.expires_at)} />,
+      renderCell: (code) => <DataCellText primary={formatTimestamp(language, code.expires_at)} />,
     },
     {
       key: "usedBy",
-      header: "Used by",
+      header: t("admin.invites.table.usedBy"),
       width: "w-[18%] min-w-[7.5rem]",
       renderCell: (code) => (
         <p className="break-all font-mono text-xs leading-5 text-[var(--text-primary)]">
@@ -1557,21 +1643,21 @@ function InviteCodesSection() {
     },
     {
       key: "actions",
-      header: "Actions",
+      header: t("admin.shared.actions"),
       width: "w-[26%] min-w-[9.5rem]",
       renderCell: (code) => code.status === "active" ? (
         <div className="max-w-[11rem] space-y-2 text-right">
           <Button type="button" variant="secondary" size="sm" onClick={() => void copyInviteCommand(code.code, setCopiedCommandCode, setCopyErrorCode)}>
-            {copiedCommandCode === code.code ? "Copied" : "Copy Command"}
+            {copiedCommandCode === code.code ? t("admin.shared.copied") : t("admin.invites.copyCommand")}
           </Button>
-          <div className="text-[11px] text-[var(--text-secondary)]">Share with the user to send to GatewayBot.</div>
-          {copyErrorCode === code.code ? <div className="text-[11px] text-rose-700">Failed to copy. Please copy the full command manually.</div> : null}
+          <div className="text-[11px] text-[var(--text-secondary)]">{t("admin.invites.shareHelper")}</div>
+          {copyErrorCode === code.code ? <div className="text-[11px] text-rose-700">{t("admin.invites.copyFailed")}</div> : null}
         </div>
       ) : (
         <DataCellText primary="--" />
       ),
     },
-  ], [copiedCommandCode, copyErrorCode]);
+  ], [copiedCommandCode, copyErrorCode, language, t]);
 
   return (
     <section>
@@ -1580,31 +1666,31 @@ function InviteCodesSection() {
           leading={(
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                Invite Codes
+                {t("admin.invites.kicker")}
               </p>
-              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">GatewayBot admission</h2>
+              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("admin.invites.title")}</h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                Invite codes are for platform admission through GatewayBot. Generate a code, then send the full command to the user so they can paste it into a private chat with GatewayBot. They are not the same as project Keeper pairing codes.
+                {t("admin.invites.description")}
               </p>
             </div>
           )}
-          trailing={codes.length > 0 ? <Chip tone="neutral">{codes.length} code{codes.length === 1 ? "" : "s"}</Chip> : undefined}
+          trailing={codes.length > 0 ? <Chip tone="neutral">{t("admin.invites.count", { count: formatDashboardNumber(language, codes.length) })}</Chip> : undefined}
         />
 
         <Surface tone="tint" className="grid gap-4 md:grid-cols-[18rem_auto] md:items-end">
           <SelectField
-            label="Invite code expiry"
+            label={t("admin.invites.expiry")}
             value={expiresHours}
             onChange={(event) => setExpiresHours(event.target.value)}
             options={[
-              { value: "24", label: "24 hours" },
-              { value: "72", label: "72 hours" },
-              { value: "168", label: "7 days" },
+              { value: "24", label: t("admin.invites.expiry24Hours") },
+              { value: "72", label: t("admin.invites.expiry72Hours") },
+              { value: "168", label: t("admin.invites.expiry7Days") },
             ]}
           />
           <div className="flex justify-start md:justify-end">
             <Button type="button" size="sm" onClick={() => createCode.mutate()} disabled={createCode.isPending}>
-              {createCode.isPending ? "Generating..." : "Generate Code"}
+              {createCode.isPending ? t("admin.invites.generating") : t("admin.invites.generate")}
             </Button>
           </div>
         </Surface>
@@ -1615,18 +1701,18 @@ function InviteCodesSection() {
           <Surface tone="tint" className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Send This Exact Message</p>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("admin.invites.created.sendExactMessage")}</p>
                 <div className="mt-2 rounded-[1rem] bg-[var(--text-primary)] px-4 py-3 font-mono text-lg font-semibold text-white">
                   {`invite code ${createdCode.code}`}
                 </div>
                 <p className="mt-3 text-sm text-[var(--text-secondary)]">
-                  Send it to the user and ask them to paste it into a private chat with GatewayBot in Feishu exactly as shown.
+                  {t("admin.invites.created.sendInstruction")}
                 </p>
                 <p className="mt-1 text-xs text-[var(--text-tertiary)]">
-                  After GatewayBot verifies the invite code, the user receives an activation link to finish Dashboard account setup.
+                  {t("admin.invites.created.afterVerify")}
                 </p>
                 <p className="mt-1 text-xs text-[var(--text-tertiary)]">
-                  Do not send this to Keeper. Invite codes are for GatewayBot platform admission, not project pairing.
+                  {t("admin.invites.created.notKeeper")}
                 </p>
               </div>
               <Button
@@ -1635,27 +1721,27 @@ function InviteCodesSection() {
                 variant="secondary"
                 onClick={() => void copyInviteCommand(createdCode.code, setCopiedCommandCode, setCopyErrorCode)}
               >
-                {copiedCommandCode === createdCode.code ? "Copied" : "Copy Command"}
+                {copiedCommandCode === createdCode.code ? t("admin.shared.copied") : t("admin.invites.copyCommand")}
               </Button>
             </div>
             <div className="text-sm text-[var(--text-secondary)]">
-              {copiedCommandCode === createdCode.code ? "Invite command copied." : null}
-              {copyErrorCode === createdCode.code ? "Failed to copy. Please copy the full command manually." : null}
+              {copiedCommandCode === createdCode.code ? t("admin.invites.created.copiedNotice") : null}
+              {copyErrorCode === createdCode.code ? t("admin.invites.copyFailed") : null}
             </div>
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Raw One-Time Code</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("admin.invites.created.rawCode")}</p>
               <p className="mt-2 font-mono text-lg font-semibold tracking-[0.18em] text-[var(--text-primary)]">{createdCode.code}</p>
-              <p className="mt-2 text-sm text-[var(--text-secondary)]">Expires at {formatTimestamp(createdCode.expires_at)}</p>
+              <p className="mt-2 text-sm text-[var(--text-secondary)]">{t("admin.invites.created.expiresAt", { value: formatTimestamp(language, createdCode.expires_at) })}</p>
             </div>
           </Surface>
         ) : null}
 
         {isPending ? (
-          <div className="py-8 text-sm text-[var(--text-secondary)]">Loading codes...</div>
+          <div className="py-8 text-sm text-[var(--text-secondary)]">{t("admin.invites.loading")}</div>
         ) : error ? (
-          <EmptyState title="Failed to load invite codes" description="Invite code status could not be loaded." tone="danger" />
+          <EmptyState title={t("admin.invites.loadFailedTitle")} description={t("admin.invites.loadFailedDescription")} tone="danger" />
         ) : codes.length === 0 ? (
-          <EmptyState title="No invite codes yet" description="Generate the first GatewayBot admission code from the controls above." />
+          <EmptyState title={t("admin.invites.emptyTitle")} description={t("admin.invites.emptyDescription")} />
         ) : (
           <>
             <div className="md:hidden">
@@ -1667,7 +1753,7 @@ function InviteCodesSection() {
               />
             </div>
             <div className="hidden md:block">
-              <DataTable ariaLabel="Invite codes" columns={inviteColumns} rows={codes} getRowKey={(code) => code.code} />
+              <DataTable ariaLabel={t("admin.invites.ariaLabel")} columns={inviteColumns} rows={codes} getRowKey={(code) => code.code} />
             </div>
           </>
         )}
@@ -1685,6 +1771,7 @@ export function QueenRunsMobileList({
   activeRunId: string | null;
   onSelectRun: (runId: string) => void;
 }) {
+  const { t, language } = useDashboardLanguage();
   return (
     <div className="space-y-3">
       {runs.map((run) => {
@@ -1707,21 +1794,27 @@ export function QueenRunsMobileList({
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                    Queen run
+                    {t("admin.queen.runs.mobile.label")}
                   </p>
                   <p className="mt-1 text-sm font-medium text-[var(--text-primary)]">
-                    {formatTimestamp(run.started_at)}
+                    {formatTimestamp(language, run.started_at)}
                   </p>
                 </div>
-                <StatusBadge label={run.status} tone={runStatusTone(run.status)} className="shrink-0" />
+                <StatusBadge label={formatRunStatusLabel(run.status, t)} tone={runStatusTone(run.status)} className="shrink-0" />
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
-                <MobileMetaCard label="Duration" value={formatDuration(run.duration_ms)} />
-                <MobileMetaCard label="Usage" value={`${run.llm_calls} LLM · ${run.tool_calls} tool`} />
+                <MobileMetaCard label={t("admin.queen.runs.table.duration")} value={formatDuration(run.duration_ms, t)} />
+                <MobileMetaCard
+                  label={t("admin.queen.runs.table.usage")}
+                  value={t("admin.queen.runs.usage.mobile", {
+                    llm: formatDashboardNumber(language, run.llm_calls),
+                    tool: formatDashboardNumber(language, run.tool_calls),
+                  })}
+                />
               </div>
               <div className="rounded-[0.95rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-3">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
-                  Trace
+                  {t("admin.queen.runs.table.trace")}
                 </p>
                 <p className="mt-2 break-all font-mono text-xs leading-5 text-[var(--text-primary)]">
                   {run.trace_id ?? "--"}
@@ -1729,7 +1822,7 @@ export function QueenRunsMobileList({
               </div>
               <div className="flex justify-end">
                 <span className="inline-flex rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                  {isActive ? "Selected run" : "Open details"}
+                  {isActive ? t("admin.shared.selectedRun") : t("admin.shared.openDetails")}
                 </span>
               </div>
             </button>
@@ -1753,6 +1846,7 @@ export function UsersMobileList({
   onReissue: (username: string) => void;
   reissuingUsername: string | null;
 }) {
+  const { t, language } = useDashboardLanguage();
   return (
     <div className="space-y-3">
       {users.map((user) => (
@@ -1763,7 +1857,7 @@ export function UsersMobileList({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                Authorized user
+                {t("admin.users.mobile.label")}
               </p>
               <h3 className="mt-1 break-all font-mono text-sm font-semibold text-[var(--text-primary)]">
                 {user.username}
@@ -1773,25 +1867,25 @@ export function UsersMobileList({
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <UserStatusBadge status={user.status ?? "active"} />
-            <Chip tone="neutral">Added {formatDateOnly(user.created_at)}</Chip>
+            <Chip tone="neutral">{t("admin.users.mobile.added", { value: formatDateOnly(language, user.created_at) })}</Chip>
           </div>
           <div className="mt-4 grid gap-2 sm:grid-cols-2">
-            <MobileMetaCard label="Feishu" value={user.feishu_user_id ?? "--"} mono />
-            <MobileMetaCard label="Invited by" value={user.invited_by ?? "--"} mono />
+            <MobileMetaCard label={t("admin.users.mobile.feishu")} value={user.feishu_user_id ?? "--"} mono />
+            <MobileMetaCard label={t("admin.users.mobile.invitedBy")} value={user.invited_by ?? "--"} mono />
             {user.status === "pending_activation" && user.activation_expires_at ? (
               <MobileMetaCard
-                label="Activation"
-                value={`Expires ${formatTimestamp(user.activation_expires_at)}`}
+                label={t("admin.users.mobile.activation")}
+                value={t("admin.users.mobile.activationExpires", { value: formatTimestamp(language, user.activation_expires_at) })}
                 className="sm:col-span-2"
               />
             ) : null}
           </div>
           <div className="mt-4 grid gap-2 sm:grid-cols-2">
             <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => onBind(user)}>
-              {user.feishu_user_id ? "Edit Feishu ID" : "Bind Feishu ID"}
+              {user.feishu_user_id ? t("admin.users.actions.editFeishuId") : t("admin.users.actions.bindFeishuId")}
             </Button>
             <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => onReset(user)}>
-              Reset Password
+              {t("admin.users.actions.resetPassword")}
             </Button>
             {user.status === "pending_activation" ? (
               <Button
@@ -1800,7 +1894,7 @@ export function UsersMobileList({
                 className="w-full justify-center sm:col-span-2"
                 onClick={() => onReissue(user.username)}
               >
-                {reissuingUsername === user.username ? "Reissuing..." : "Reissue Activation"}
+                {reissuingUsername === user.username ? t("admin.users.actions.reissuing") : t("admin.users.actions.reissueActivation")}
               </Button>
             ) : null}
           </div>
@@ -1821,6 +1915,7 @@ export function InviteCodesMobileList({
   copyErrorCode: string | null;
   onCopy: (code: string) => void;
 }) {
+  const { t, language } = useDashboardLanguage();
   return (
     <div className="space-y-3">
       {codes.map((code) => (
@@ -1831,7 +1926,7 @@ export function InviteCodesMobileList({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                Invite code
+                {t("admin.invites.mobile.label")}
               </p>
               <p className="mt-1 break-all font-mono text-sm font-semibold text-[var(--text-primary)]">
                 {code.code}
@@ -1840,8 +1935,8 @@ export function InviteCodesMobileList({
             <InviteStatusBadge status={code.status} />
           </div>
           <div className="mt-4 grid gap-2 sm:grid-cols-2">
-            <MobileMetaCard label="Expires" value={formatTimestamp(code.expires_at)} />
-            <MobileMetaCard label="Used by" value={code.used_by ?? "--"} mono />
+            <MobileMetaCard label={t("admin.invites.table.expires")} value={formatTimestamp(language, code.expires_at)} />
+            <MobileMetaCard label={t("admin.invites.table.usedBy")} value={code.used_by ?? "--"} mono />
           </div>
           {code.status === "active" ? (
             <div className="mt-4 space-y-2">
@@ -1852,11 +1947,11 @@ export function InviteCodesMobileList({
                 className="w-full justify-center"
                 onClick={() => onCopy(code.code)}
               >
-                {copiedCommandCode === code.code ? "Copied" : "Copy Command"}
+                {copiedCommandCode === code.code ? t("admin.shared.copied") : t("admin.invites.copyCommand")}
               </Button>
-              <p className="text-[11px] text-[var(--text-secondary)]">Share with the user to send to GatewayBot.</p>
+              <p className="text-[11px] text-[var(--text-secondary)]">{t("admin.invites.shareHelper")}</p>
               {copyErrorCode === code.code ? (
-                <p className="text-[11px] text-rose-700">Failed to copy. Please copy the full command manually.</p>
+                <p className="text-[11px] text-rose-700">{t("admin.invites.copyFailed")}</p>
               ) : null}
             </div>
           ) : null}
@@ -1892,25 +1987,30 @@ function MobileMetaCard({
 }
 
 function RoleBadge({ role }: { role: "pm" | "admin" }) {
-  return <Chip tone={role === "admin" ? "accent" : "neutral"}>{role.toUpperCase()}</Chip>;
+  const { t } = useDashboardLanguage();
+  return <Chip tone={role === "admin" ? "accent" : "neutral"}>{role === "admin" ? t("admin.shared.adminRole") : t("admin.shared.pmRole")}</Chip>;
 }
 
 function QueenStatusBadge({ status }: { status: QueenMonitorStatus["current_status"] }) {
-  return <StatusBadge label={status.replace("_", " ")} tone={queenStatusTone(status)} />;
+  const { t } = useDashboardLanguage();
+  return <StatusBadge label={formatQueenStatusLabel(status, t)} tone={queenStatusTone(status)} />;
 }
 
 function UserStatusBadge({ status }: { status: "pending_activation" | "active" | "disabled" }) {
-  return <StatusBadge label={USER_STATUS_LABELS[status]} tone={USER_STATUS_TONES[status]} />;
+  const { t } = useDashboardLanguage();
+  return <StatusBadge label={formatUserStatusLabel(status, t)} tone={USER_STATUS_TONES[status]} />;
 }
 
 function InviteStatusBadge({ status }: { status: "active" | "used" | "expired" }) {
-  return <StatusBadge label={status} tone={INVITE_STATUS_TONES[status]} />;
+  const { t } = useDashboardLanguage();
+  return <StatusBadge label={formatInviteStatusLabel(status, t)} tone={INVITE_STATUS_TONES[status]} />;
 }
 
 function FeishuBindingTooltip() {
+  const { t } = useDashboardLanguage();
   return (
-    <Tooltip content="Use Feishu binding only as an admin override. Normal onboarding should go through Dashboard activation and existing-account binding first.">
-      <IconButton aria-label="Feishu binding guidance" icon={<span className="text-[13px] font-semibold">i</span>} />
+    <Tooltip content={t("admin.users.binding.tooltip")}>
+      <IconButton aria-label={t("admin.users.binding.tooltipAriaLabel")} icon={<span className="text-[13px] font-semibold">i</span>} />
     </Tooltip>
   );
 }
@@ -1922,6 +2022,7 @@ function FeishuBindingModal({
   user: AuthorizedUser;
   onClose: () => void;
 }) {
+  const { t } = useDashboardLanguage();
   const queryClient = useQueryClient();
   const [feishuUserId, setFeishuUserId] = useState(user.feishu_user_id ?? "");
   const [error, setError] = useState("");
@@ -1939,39 +2040,39 @@ function FeishuBindingModal({
       await queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
     },
     onError: (result) => {
-      setError(result instanceof ApiError ? result.message : "Failed to update Feishu binding");
+      setError(result instanceof ApiError ? result.message : t("admin.users.binding.errors.updateFailed"));
     },
   });
 
   return (
     <Modal
       open
-      title="Bind Feishu User"
-      description={`Update the Feishu user ID for ${user.username}.`}
+      title={t("admin.users.binding.title")}
+      description={t("admin.users.binding.description", { username: user.username })}
       onClose={onClose}
       footer={(
         <>
-          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="secondary" onClick={onClose}>{t("admin.shared.cancel")}</Button>
           <Button type="button" onClick={() => updateBinding.mutate()} disabled={updateBinding.isPending}>
-            {updateBinding.isPending ? "Saving..." : "Save Binding"}
+            {updateBinding.isPending ? t("admin.shared.saving") : t("admin.users.binding.save")}
           </Button>
         </>
       )}
     >
       <div className="space-y-4">
-        <Notice tone="warning">Use this only as an admin override when the normal activation flow cannot complete the binding.</Notice>
-        {success ? <Notice tone="success">Feishu binding updated.</Notice> : null}
+        <Notice tone="warning">{t("admin.users.binding.warning")}</Notice>
+        {success ? <Notice tone="success">{t("admin.users.binding.saved")}</Notice> : null}
         {error ? <Notice tone="danger">{error}</Notice> : null}
         <TextField
-          label="Feishu user id"
+          label={t("admin.users.binding.fieldLabel")}
           value={feishuUserId}
           onChange={(event) => setFeishuUserId(event.target.value)}
-          placeholder="ou_xxxxxxxxxxxxx"
+          placeholder={t("admin.users.binding.fieldPlaceholder")}
           autoFocus
           mono
         />
         <p className="text-xs text-[var(--text-secondary)]">
-          Leave empty to clear the binding. Manual binding changes the external Feishu identity linked to this platform account, but it does not replace the normal activation flow.
+          {t("admin.users.binding.fieldHelper")}
         </p>
       </div>
     </Modal>
@@ -1985,6 +2086,7 @@ function ResetPasswordModal({
   user: AuthorizedUser;
   onClose: () => void;
 }) {
+  const { t } = useDashboardLanguage();
   const [newPassword, setNewPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
@@ -1996,18 +2098,18 @@ function ResetPasswordModal({
     },
     onSuccess: () => setSuccess(true),
     onError: (result) => {
-      setError(result instanceof ApiError ? result.message : "Failed to reset password");
+      setError(result instanceof ApiError ? result.message : t("admin.users.password.errors.resetFailed"));
     },
   });
 
   const handleSubmit = () => {
     setError("");
     if (newPassword.length < 8) {
-      setError("Password must be at least 8 characters");
+      setError(t("admin.users.password.errors.minLength"));
       return;
     }
     if (newPassword !== confirm) {
-      setError("Passwords do not match");
+      setError(t("admin.users.password.errors.mismatch"));
       return;
     }
     reset.mutate();
@@ -2016,38 +2118,38 @@ function ResetPasswordModal({
   return (
     <Modal
       open
-      title="Reset Password"
-      description={`Set a new password for ${user.username}.`}
+      title={t("admin.users.password.title")}
+      description={t("admin.users.password.description", { username: user.username })}
       onClose={onClose}
-      footer={success ? <Button type="button" variant="secondary" onClick={onClose}>Close</Button> : (
+      footer={success ? <Button type="button" variant="secondary" onClick={onClose}>{t("admin.shared.close")}</Button> : (
         <>
-          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="secondary" onClick={onClose}>{t("admin.shared.cancel")}</Button>
           <Button type="button" onClick={handleSubmit} disabled={reset.isPending}>
-            {reset.isPending ? "Resetting..." : "Reset Password"}
+            {reset.isPending ? t("admin.users.password.resetting") : t("admin.users.actions.resetPassword")}
           </Button>
         </>
       )}
     >
       <div className="space-y-4">
         {success ? (
-          <Notice tone="success">Password reset successfully. Share the new password with the user through your secure channel.</Notice>
+          <Notice tone="success">{t("admin.users.password.saved")}</Notice>
         ) : (
           <>
             {error ? <Notice tone="danger">{error}</Notice> : null}
             <TextField
-              label="New password"
+              label={t("admin.users.password.newPassword")}
               type="password"
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
-              placeholder="New password (min 8 chars)"
+              placeholder={t("admin.users.password.newPasswordPlaceholder")}
               autoFocus
             />
             <TextField
-              label="Confirm new password"
+              label={t("admin.users.password.confirmPassword")}
               type="password"
               value={confirm}
               onChange={(event) => setConfirm(event.target.value)}
-              placeholder="Confirm new password"
+              placeholder={t("admin.users.password.confirmPasswordPlaceholder")}
             />
           </>
         )}
@@ -2076,10 +2178,15 @@ function AdminStatCard({
   );
 }
 
-function buildModelOptions(models: AIModelCatalogEntry[]) {
+function buildModelOptions(
+  models: AIModelCatalogEntry[],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
   return models.map((model) => {
     const label = model.display_name ? `${model.display_name} - ${model.provider}` : `${model.model_id} - ${model.provider}`;
-    const availability = (model.enabled ?? true) && (model.provider_enabled ?? true) ? "" : " (disabled)";
+    const availability = (model.enabled ?? true) && (model.provider_enabled ?? true)
+      ? ""
+      : t("admin.providers.models.disabledSuffix");
     return {
       value: model.model_id,
       label: `${label}${availability}`,
@@ -2208,34 +2315,40 @@ function mergeProviderSecretState(
   ));
 }
 
-function formatProviderWarning(warning: ProviderUsageWarning): string {
+function formatProviderWarning(warning: ProviderUsageWarning, t: ReturnType<typeof useDashboardLanguage>["t"]): string {
   const messages: string[] = [];
   if (warning.disabledProviderProfiles.length > 0) {
     messages.push(
-      `${warning.providerDisplayName} is still used by profile${warning.disabledProviderProfiles.length === 1 ? "" : "s"} ${warning.disabledProviderProfiles.join(", ")}`,
+      t("admin.providers.warning.providerProfiles", {
+        provider: warning.providerDisplayName,
+        profiles: warning.disabledProviderProfiles.join(", "),
+      }),
     );
   }
   for (const modelWarning of warning.disabledModels) {
     messages.push(
-      `${modelWarning.modelDisplayName} is still referenced by profile${modelWarning.profiles.length === 1 ? "" : "s"} ${modelWarning.profiles.join(", ")}`,
+      t("admin.providers.warning.modelProfiles", {
+        model: modelWarning.modelDisplayName,
+        profiles: modelWarning.profiles.join(", "),
+      }),
     );
   }
   return messages.join(". ");
 }
 
-function describeEndpointMode(provider: AIProviderEntry): string {
-  return provider.base_url_override ? "Custom endpoint override" : "Uses model defaults";
+function describeEndpointMode(provider: AIProviderEntry, t: ReturnType<typeof useDashboardLanguage>["t"]): string {
+  return provider.base_url_override ? t("admin.providers.endpoint.customOverride") : t("admin.providers.endpoint.modelDefaults");
 }
 
 function canManageProviderSecret(provider: AIProviderEntry): boolean {
   return provider.provider_id !== "ollama";
 }
 
-function formatNumericValue(value: number | null | undefined): string {
+function formatNumericValue(language: ReturnType<typeof useDashboardLanguage>["language"], value: number | null | undefined): string {
   if (value == null) {
     return "--";
   }
-  return value.toLocaleString();
+  return formatDashboardNumber(language, value);
 }
 
 function isSecretBindingReady(status: string): boolean {
@@ -2254,12 +2367,6 @@ function secretBindingTone(status: string): "success" | "warning" | "danger" | "
   }
   return "neutral";
 }
-
-const USER_STATUS_LABELS = {
-  pending_activation: "Pending activation",
-  active: "Active",
-  disabled: "Disabled",
-} as const;
 
 const USER_STATUS_TONES = {
   pending_activation: "warning",
@@ -2301,53 +2408,138 @@ function runStatusTone(status: AgentRunListItem["status"]) {
   return tones[status];
 }
 
-function formatTimestamp(value: string | null | undefined): string {
+function formatTimestamp(language: ReturnType<typeof useDashboardLanguage>["language"], value: string | null | undefined): string {
   if (!value) {
     return "--";
   }
-  return new Date(value).toLocaleString();
+  return formatDashboardDateTime(language, value);
 }
 
-function formatDateOnly(value: string): string {
-  return new Date(value).toLocaleDateString();
+function formatDateOnly(language: ReturnType<typeof useDashboardLanguage>["language"], value: string): string {
+  return formatDashboardDate(language, value);
 }
 
-function formatDuration(durationMs: number | null | undefined): string {
+function formatDuration(durationMs: number | null | undefined, t: ReturnType<typeof useDashboardLanguage>["t"]): string {
   if (durationMs == null) {
     return "--";
   }
   if (durationMs < 1000) {
-    return `${durationMs} ms`;
+    return t("admin.shared.durationMs", { value: durationMs });
   }
-  return `${(durationMs / 1000).toFixed(1)} s`;
+  return t("admin.shared.durationSeconds", { value: (durationMs / 1000).toFixed(1) });
 }
 
-function formatRelativeMinutes(targetAt: string | null | undefined): string {
+function formatRelativeMinutes(language: ReturnType<typeof useDashboardLanguage>["language"], targetAt: string | null | undefined): string {
   if (!targetAt) {
     return "--";
   }
-  const deltaMs = new Date(targetAt).getTime() - Date.now();
-  const deltaMinutes = Math.round(Math.abs(deltaMs) / 60000);
-  if (deltaMinutes === 0) {
-    return "now";
-  }
-  return deltaMs >= 0 ? `in ${deltaMinutes}m` : `${deltaMinutes}m ago`;
+  return formatDashboardRelativeTargetTime(language, targetAt);
 }
 
-function describeQueenSla(status: QueenMonitorStatus): string {
+function describeQueenSla(
+  status: QueenMonitorStatus,
+  language: ReturnType<typeof useDashboardLanguage>["language"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
   if (status.current_status === "healthy") {
-    return `On schedule. Next heartbeat ${formatRelativeMinutes(status.next_scheduled_run_at)}.`;
+    return t("admin.queen.sla.healthy", { relative: formatRelativeMinutes(language, status.next_scheduled_run_at) });
   }
   if (status.current_status === "running") {
-    return `Heartbeat currently running. Started ${formatRelativeMinutes(status.last_heartbeat_at)}.`;
+    return t("admin.queen.sla.running", { relative: formatRelativeMinutes(language, status.last_heartbeat_at) });
   }
   if (status.current_status === "delayed") {
-    return `Heartbeat overdue. Expected ${formatRelativeMinutes(status.next_scheduled_run_at)}.`;
+    return t("admin.queen.sla.delayed", { relative: formatRelativeMinutes(language, status.next_scheduled_run_at) });
   }
   if (status.current_status === "failed") {
-    return `Latest heartbeat failed ${formatRelativeMinutes(status.last_finished_at ?? status.last_heartbeat_at)}.`;
+    return t("admin.queen.sla.failed", { relative: formatRelativeMinutes(language, status.last_finished_at ?? status.last_heartbeat_at) });
   }
-  return "No heartbeat has completed yet.";
+  return t("admin.queen.sla.neverRun");
+}
+
+function formatRunStatusLabel(
+  status: AgentRunListItem["status"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  const labels: Record<AgentRunListItem["status"], string> = {
+    completed: t("admin.shared.runStatus.completed"),
+    running: t("admin.shared.runStatus.running"),
+    failed: t("admin.shared.runStatus.failed"),
+  };
+  return labels[status];
+}
+
+function formatQueenStatusLabel(
+  status: QueenMonitorStatus["current_status"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  const labels: Record<QueenMonitorStatus["current_status"], string> = {
+    healthy: t("admin.shared.queenStatus.healthy"),
+    running: t("admin.shared.queenStatus.running"),
+    delayed: t("admin.shared.queenStatus.delayed"),
+    failed: t("admin.shared.queenStatus.failed"),
+    never_run: t("admin.shared.queenStatus.neverRun"),
+  };
+  return labels[status];
+}
+
+function formatUserStatusLabel(
+  status: "pending_activation" | "active" | "disabled",
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  const labels = {
+    pending_activation: t("admin.shared.userStatus.pendingActivation"),
+    active: t("admin.shared.userStatus.active"),
+    disabled: t("admin.shared.userStatus.disabled"),
+  } as const;
+  return labels[status];
+}
+
+function formatInviteStatusLabel(
+  status: "active" | "used" | "expired",
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  const labels = {
+    active: t("admin.shared.inviteStatus.active"),
+    used: t("admin.shared.inviteStatus.used"),
+    expired: t("admin.shared.inviteStatus.expired"),
+  } as const;
+  return labels[status];
+}
+
+function formatSecretBindingMode(
+  mode: string,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  const labels: Record<string, string> = {
+    env: t("admin.shared.secretBindingMode.env"),
+    runtime: t("admin.shared.secretBindingMode.runtime"),
+    gateway_managed: t("admin.shared.secretBindingMode.gatewayManaged"),
+    managed: t("admin.shared.secretBindingMode.managed"),
+  };
+  return labels[mode] ?? humanizeEnumLabel(mode);
+}
+
+function formatSecretBindingStatus(
+  status: string,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  const labels: Record<string, string> = {
+    bound: t("admin.shared.secretBindingStatus.bound"),
+    configured: t("admin.shared.secretBindingStatus.configured"),
+    ready: t("admin.shared.secretBindingStatus.ready"),
+    healthy: t("admin.shared.secretBindingStatus.healthy"),
+    missing: t("admin.shared.secretBindingStatus.missing"),
+    failed: t("admin.shared.secretBindingStatus.failed"),
+    error: t("admin.shared.secretBindingStatus.error"),
+    unknown: t("admin.shared.secretBindingStatus.unknown"),
+    unchecked: t("admin.shared.secretBindingStatus.unchecked"),
+    pending: t("admin.shared.secretBindingStatus.pending"),
+  };
+  return labels[status] ?? humanizeEnumLabel(status);
+}
+
+function humanizeEnumLabel(value: string): string {
+  return value.replace(/_/g, " ");
 }
 
 async function copyInviteCommand(
