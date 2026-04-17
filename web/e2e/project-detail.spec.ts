@@ -79,4 +79,30 @@ test.describe("Project detail page", () => {
     await expect(page.getByRole("heading", { name: "Configure project channels" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("link", { name: "Open Settings" }).first()).toBeVisible({ timeout: 10000 });
   });
+
+  test("review queue exposes an operator path with linked follow-up surfaces", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/projects/proj-001");
+    await expect(page.getByText("Loading project…")).not.toBeVisible({ timeout: 15000 });
+
+    const reviewButton = page.getByRole("button", { name: "Review item" });
+    await expect(reviewButton).toBeVisible({ timeout: 10000 });
+
+    await reviewButton.click();
+
+    await expect(page.getByRole("heading", { name: "Selected review item" })).toBeVisible({
+      timeout: 10000,
+    });
+    await expect(
+      page.locator("#review-queue-detail").getByText("App keeps crashing on startup"),
+    ).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("link", { name: "Open sessions" })).toHaveAttribute(
+      "href",
+      "/projects/proj-001/sessions",
+    );
+    await expect(page.getByRole("link", { name: "Open audit" })).toHaveAttribute(
+      "href",
+      "/audit?scope=project&projectId=proj-001",
+    );
+  });
 });

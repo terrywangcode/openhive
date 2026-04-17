@@ -36,6 +36,7 @@ export default function ProjectDetailPage() {
   const [pairingCode, setPairingCode] = useState<KeeperPairingCodeInfo | null>(null);
   const [pairingError, setPairingError] = useState<string | null>(null);
   const [pairingCopyState, setPairingCopyState] = useState<"idle" | "copied" | "error">("idle");
+  const [selectedFeedbackId, setSelectedFeedbackId] = useState<string | null>(null);
 
   const projectQuery = useQuery({
     queryKey: ["project", projectId],
@@ -117,11 +118,13 @@ export default function ProjectDetailPage() {
     },
   ], [t]);
 
-  const feedbackColumns = useMemo<DataTableColumn<FeedbackRecord>[]>(() => [
+  const activeFeedback = feedback?.find((item) => item.feedback_id === selectedFeedbackId) ?? feedback?.[0] ?? null;
+
+  const feedbackColumns: DataTableColumn<FeedbackRecord>[] = [
     {
       key: "content",
       header: t("projectOverview.reviewQueue.table.item"),
-      width: "w-[52%] min-w-[18rem]",
+      width: "w-[40%] min-w-[15rem]",
       renderCell: (item) => (
         <DataCellText
           primary={item.raw_content}
@@ -135,7 +138,7 @@ export default function ProjectDetailPage() {
     {
       key: "severity",
       header: t("projectOverview.reviewQueue.table.severity"),
-      width: "w-[16%] min-w-[8rem]",
+      width: "w-[14%] min-w-[8rem]",
       renderCell: (item) => (
         <Chip tone={FEEDBACK_SEVERITY_TONE[item.severity]}>{formatFeedbackSeverityLabel(item.severity, t)}</Chip>
       ),
@@ -143,7 +146,7 @@ export default function ProjectDetailPage() {
     {
       key: "type",
       header: t("projectOverview.reviewQueue.table.recordType"),
-      width: "w-[16%] min-w-[10rem]",
+      width: "w-[14%] min-w-[10rem]",
       renderCell: (item) => (
         <DataCellText
           primary={item.feedback_type.replace(/_/g, " ")}
@@ -154,12 +157,23 @@ export default function ProjectDetailPage() {
     {
       key: "created",
       header: t("projectOverview.reviewQueue.table.created"),
-      width: "w-[16%] min-w-[10rem]",
+      width: "w-[14%] min-w-[10rem]",
       renderCell: (item) => (
         <DataCellText primary={formatDashboardDateTime(language, item.created_at)} secondary={item.project_id} secondaryMono />
       ),
     },
-  ], [language, t]);
+    {
+      key: "actions",
+      header: t("projectOverview.reviewQueue.table.actions"),
+      width: "w-[18%] min-w-[9rem]",
+      renderCell: (item) => (
+        <ReviewQueueActionCell
+          active={activeFeedback?.feedback_id === item.feedback_id}
+          onReview={() => setSelectedFeedbackId(item.feedback_id)}
+        />
+      ),
+    },
+  ];
 
   if (projectPending) {
     return (
@@ -269,12 +283,20 @@ export default function ProjectDetailPage() {
           {!feedback || feedback.length === 0 ? (
             <EmptyState title={t("projectOverview.reviewQueue.emptyTitle")} description={t("projectOverview.reviewQueue.emptyDescription")} />
           ) : (
-            <DataTable
-              ariaLabel={t("projectOverview.reviewQueue.ariaLabel")}
-              columns={feedbackColumns}
-              rows={feedback}
-              getRowKey={(item) => item.feedback_id}
-            />
+            <div className="space-y-4">
+              <DataTable
+                ariaLabel={t("projectOverview.reviewQueue.ariaLabel")}
+                columns={feedbackColumns}
+                rows={feedback}
+                getRowKey={(item) => item.feedback_id}
+              />
+              {activeFeedback ? (
+                <ReviewQueueDetailPanel
+                  item={activeFeedback}
+                  projectId={projectId}
+                />
+              ) : null}
+            </div>
           )}
         </Surface>
       </section>
@@ -577,6 +599,116 @@ export function ScoutSkillsCell({ scout }: { scout: ScoutInfo }) {
       )}
       <p className="mt-1 break-all font-mono text-xs leading-5 text-[var(--text-secondary)]">
         {scout.group_id}
+      </p>
+    </div>
+  );
+}
+
+export function ReviewQueueActionCell({
+  active,
+  onReview,
+}: {
+  active: boolean;
+  onReview: () => void;
+}) {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <div className="flex min-w-0 justify-start">
+      <Button
+        variant={active ? "primary" : "secondary"}
+        size="sm"
+        onClick={onReview}
+      >
+        {t("projectOverview.reviewQueue.actions.review")}
+      </Button>
+    </div>
+  );
+}
+
+export function ReviewQueueDetailPanel({
+  item,
+  projectId,
+}: {
+  item: FeedbackRecord;
+  projectId: string;
+}) {
+  const { language, t } = useDashboardLanguage();
+
+  return (
+    <Surface id="review-queue-detail" tone="muted" padding="compact" className="space-y-4 shadow-none">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="max-w-3xl">
+          <h3 className="text-base font-semibold text-[var(--text-primary)]">
+            {t("projectOverview.reviewQueue.detail.title")}
+          </h3>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            {t("projectOverview.reviewQueue.detail.description")}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle">
+            {t("projectOverview.reviewQueue.detail.openSessions")}
+          </ActionLink>
+          <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">
+            {t("projectOverview.reviewQueue.detail.openAudit")}
+          </ActionLink>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Chip tone={FEEDBACK_SEVERITY_TONE[item.severity]}>{formatFeedbackSeverityLabel(item.severity, t)}</Chip>
+        <Chip tone="neutral">{formatFeedbackStatusLabel(item.status, t)}</Chip>
+        <Chip tone="accent">{item.feedback_type.replace(/_/g, " ")}</Chip>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <DetailCard
+          label={t("projectOverview.reviewQueue.detail.group")}
+          value={item.group_id}
+          mono
+          breakAll
+        />
+        <DetailCard
+          label={t("projectOverview.reviewQueue.detail.created")}
+          value={formatDashboardDateTime(language, item.created_at)}
+        />
+        <DetailCard
+          label={t("projectOverview.reviewQueue.detail.status")}
+          value={formatFeedbackStatusLabel(item.status, t)}
+        />
+      </div>
+
+      <div className="space-y-2">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+          {t("projectOverview.reviewQueue.detail.fullContent")}
+        </p>
+        <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
+          <p className="whitespace-pre-wrap break-words text-sm leading-6 text-[var(--text-primary)]">
+            {item.raw_content}
+          </p>
+        </div>
+      </div>
+    </Surface>
+  );
+}
+
+function DetailCard({
+  label,
+  value,
+  mono = false,
+  breakAll = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  breakAll?: boolean;
+}) {
+  return (
+    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{label}</p>
+      <p className={`mt-2 text-sm text-[var(--text-primary)] ${mono ? "font-mono" : ""} ${breakAll ? "break-all" : "[overflow-wrap:anywhere]"}`}>
+        {value}
       </p>
     </div>
   );
