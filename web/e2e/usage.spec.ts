@@ -21,6 +21,6 @@ test.describe("Usage overview", () => {
 
     await page.getByRole("tab", { name: "14d" }).click();
     await expect(page.getByRole("tab", { name: "14d" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByText("14 days", { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Last 14 days", { exact: true }).first()).toBeVisible({ timeout: 10000 });
   });
 });

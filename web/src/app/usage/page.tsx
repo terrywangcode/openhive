@@ -26,6 +26,7 @@ const DAY_TABS: readonly TabOption<(typeof DAY_OPTIONS)[number]>[] = DAY_OPTIONS
 
 export default function UsageOverviewPage() {
   const [days, setDays] = useState<(typeof DAY_OPTIONS)[number]>(30);
+  const [mobileTrendExpanded, setMobileTrendExpanded] = useState(false);
   const { language, t } = useDashboardLanguage();
 
   const { data: dailyUsage, isPending, error: dailyUsageError } = useQuery({
@@ -260,8 +261,6 @@ export default function UsageOverviewPage() {
               </span>
             </div>
 
-            <TrendChart data={chartData} title="" color="#202320" height={220} language={language} />
-
             {dailyRowCount === 0 ? (
               <EmptyState
                 title={t("usage.account.noWindowTitle")}
@@ -270,9 +269,25 @@ export default function UsageOverviewPage() {
             ) : (
               <>
                 <div className="md:hidden">
+                  <div className="mb-3 flex items-center justify-end">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setMobileTrendExpanded((current) => !current)}
+                    >
+                      {mobileTrendExpanded ? t("usage.account.hideTrend") : t("usage.account.showTrend")}
+                    </Button>
+                  </div>
+                  {mobileTrendExpanded ? (
+                    <div className="mb-4">
+                      <TrendChart data={chartData} title="" color="#202320" height={200} language={language} />
+                    </div>
+                  ) : null}
                   <UsageDailyMobileList rows={dailyUsage ?? []} />
                 </div>
                 <div className="hidden md:block">
+                  <TrendChart data={chartData} title="" color="#202320" height={220} language={language} />
                   <DataTable
                     ariaLabel={t("usage.account.dailyAria")}
                     columns={dailyColumns}

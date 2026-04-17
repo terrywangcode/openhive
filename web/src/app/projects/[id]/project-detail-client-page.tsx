@@ -71,6 +71,7 @@ export default function ProjectDetailPage() {
   const isNewlyCreated = searchParams.get("setup") === "created";
   const createdFromSample = searchParams.get("source") === "sample";
   const hasChannels = Boolean(channels && channels.length > 0);
+  const [setupDetailsExpanded, setSetupDetailsExpanded] = useState(false);
 
   const createPairingCode = useMutation({
     mutationFn: () => projectsApi.createKeeperPairingCode(projectId),
@@ -190,6 +191,7 @@ export default function ProjectDetailPage() {
   }
 
   const pairingCommand = pairingCode ? `pair ${pairingCode.code}` : "";
+  const showSetupDetails = setupDetailsExpanded || isNewlyCreated || pairingCode != null || pairingError != null;
 
   async function copyPairingCommand() {
     if (!pairingCommand) {
@@ -222,87 +224,19 @@ export default function ProjectDetailPage() {
     >
       {isNewlyCreated ? <ProjectCreatedNotice projectId={projectId} createdFromSample={createdFromSample} /> : null}
 
-      <ProjectSetupChecklist projectId={projectId} hasChannels={hasChannels} />
-
-      {!hasChannels ? <ChannelSetupBanner projectId={projectId} /> : null}
-
-      <Surface id="keeper-pairing" tone="tint" className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-3xl">
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectOverview.pairing.title")}</h2>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">{t("projectOverview.pairing.description")}</p>
-            <p className="mt-2 text-xs text-[var(--text-tertiary)]">{t("projectOverview.pairing.helper")}</p>
-          </div>
-          <Button onClick={() => createPairingCode.mutate()} disabled={createPairingCode.isPending}>
-            {createPairingCode.isPending ? t("projectOverview.shared.generating") : t("projectOverview.pairing.generate")}
-          </Button>
-        </div>
-
-        {pairingError ? (
-          <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-            {pairingError}
-          </div>
-        ) : null}
-
-        {pairingCode ? (
-          <div className="rounded-[1.25rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                  {t("projectOverview.pairing.sendExactMessage")}
-                </div>
-                <div className="mt-2 rounded-[1rem] bg-[var(--text-primary)] px-4 py-3 font-mono text-xl font-semibold text-white">
-                  {pairingCommand}
-                </div>
-                <div className="mt-2 text-sm text-[var(--text-secondary)]">
-                  {t("projectOverview.pairing.sendFullCommandPrefix")} <span className="font-mono">pair ...</span> {t("projectOverview.pairing.sendFullCommandSuffix")}
-                </div>
-              </div>
-              <Button variant={pairingCopyState === "copied" ? "secondary" : "primary"} onClick={() => void copyPairingCommand()}>
-                {pairingCopyState === "copied" ? t("projectOverview.shared.copied") : t("projectOverview.shared.copyCommand")}
-              </Button>
-            </div>
-            <div className="mt-3 text-sm text-[var(--text-secondary)]">
-              {pairingCopyState === "copied" ? t("projectOverview.pairing.copied") : null}
-              {pairingCopyState === "error" ? t("projectOverview.shared.copyFailed") : null}
-            </div>
-            <div className="mt-4 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("projectOverview.pairing.rawCode")}</div>
-            <div className="mt-1 font-mono text-lg font-semibold tracking-[0.2em] text-[var(--text-primary)]">
-              {pairingCode.code}
-            </div>
-            <div className="mt-2 text-sm text-[var(--text-secondary)]">
-              {t("projectOverview.pairing.expiresAt", { time: formatDashboardDateTime(language, pairingCode.expires_at) })}
-            </div>
-          </div>
-        ) : null}
-      </Surface>
-
-      <Surface className="space-y-4">
-        <SectionHeading title={t("projectOverview.agents.title")} description={t("projectOverview.agents.description")} />
-        {project.agents.length === 0 ? (
-          <EmptyState title={t("projectOverview.agents.emptyTitle")} description={t("projectOverview.agents.emptyDescription")} />
-        ) : (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {project.agents.map((agent) => (
-              <AgentCard key={agent.agent_id} agent={agent} />
-            ))}
-          </div>
-        )}
-      </Surface>
-
-      <Surface className="space-y-4">
-        <SectionHeading title={t("projectOverview.scouts.title")} description={t("projectOverview.scouts.description")} />
-        {project.scouts.length === 0 ? (
-          <EmptyState title={t("projectOverview.scouts.emptyTitle")} description={t("projectOverview.scouts.emptyDescription")} />
-        ) : (
-          <DataTable
-            ariaLabel={t("projectOverview.scouts.ariaLabel")}
-            columns={scoutColumns}
-            rows={project.scouts}
-            getRowKey={(scout) => scout.agent_id}
-          />
-        )}
-      </Surface>
+      <ProjectSetupPanel
+        projectId={projectId}
+        hasChannels={hasChannels}
+        showDetails={showSetupDetails}
+        onToggleDetails={() => setSetupDetailsExpanded((current) => !current)}
+        pairingCode={pairingCode}
+        pairingCommand={pairingCommand}
+        pairingError={pairingError}
+        pairingCopyState={pairingCopyState}
+        onGeneratePairing={() => createPairingCode.mutate()}
+        generatingPairing={createPairingCode.isPending}
+        onCopyPairing={() => void copyPairingCommand()}
+      />
 
       <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
         <Surface className="space-y-4">
@@ -344,6 +278,33 @@ export default function ProjectDetailPage() {
           )}
         </Surface>
       </section>
+
+      <Surface className="space-y-4">
+        <SectionHeading title={t("projectOverview.agents.title")} description={t("projectOverview.agents.description")} />
+        {project.agents.length === 0 ? (
+          <EmptyState title={t("projectOverview.agents.emptyTitle")} description={t("projectOverview.agents.emptyDescription")} />
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {project.agents.map((agent) => (
+              <AgentCard key={agent.agent_id} agent={agent} />
+            ))}
+          </div>
+        )}
+      </Surface>
+
+      <Surface className="space-y-4">
+        <SectionHeading title={t("projectOverview.scouts.title")} description={t("projectOverview.scouts.description")} />
+        {project.scouts.length === 0 ? (
+          <EmptyState title={t("projectOverview.scouts.emptyTitle")} description={t("projectOverview.scouts.emptyDescription")} />
+        ) : (
+          <DataTable
+            ariaLabel={t("projectOverview.scouts.ariaLabel")}
+            columns={scoutColumns}
+            rows={project.scouts}
+            getRowKey={(scout) => scout.agent_id}
+          />
+        )}
+      </Surface>
     </ProjectWorkspaceShell>
   );
 }
@@ -360,23 +321,6 @@ function SectionHeading({
       <h2 className="text-lg font-semibold text-[var(--text-primary)]">{title}</h2>
       <p className="mt-1 text-sm text-[var(--text-secondary)]">{description}</p>
     </div>
-  );
-}
-
-function ChannelSetupBanner({ projectId }: { projectId: string }) {
-  const { t } = useDashboardLanguage();
-
-  return (
-    <Surface padding="compact" className="border-amber-200 bg-amber-50 shadow-none">
-      <div className="flex flex-wrap items-center justify-between gap-4 text-sm text-amber-800">
-        <span>
-          <strong>{t("projectOverview.channelBanner.title")}</strong> {t("projectOverview.channelBanner.description")}
-        </span>
-        <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="border-amber-300 bg-white text-amber-800">
-          {t("projectOverview.setupChecklist.openSettings")}
-        </ActionLink>
-      </div>
-    </Surface>
   );
 }
 
@@ -409,51 +353,149 @@ function ProjectCreatedNotice({
   );
 }
 
-function ProjectSetupChecklist({
+function ProjectSetupPanel({
   projectId,
   hasChannels,
+  showDetails,
+  onToggleDetails,
+  pairingCode,
+  pairingCommand,
+  pairingError,
+  pairingCopyState,
+  onGeneratePairing,
+  generatingPairing,
+  onCopyPairing,
 }: {
   projectId: string;
   hasChannels: boolean;
+  showDetails: boolean;
+  onToggleDetails: () => void;
+  pairingCode: KeeperPairingCodeInfo | null;
+  pairingCommand: string;
+  pairingError: string | null;
+  pairingCopyState: "idle" | "copied" | "error";
+  onGeneratePairing: () => void;
+  generatingPairing: boolean;
+  onCopyPairing: () => void;
 }) {
-  const { t } = useDashboardLanguage();
+  const { language, t } = useDashboardLanguage();
 
   return (
-    <Surface className="space-y-5">
+    <Surface id="keeper-pairing" className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="max-w-3xl">
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectOverview.setupChecklist.title")}</h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">{t("projectOverview.setupChecklist.description")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>
           <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onGeneratePairing}
+            disabled={generatingPairing}
+          >
+            {generatingPairing ? t("projectOverview.shared.generating") : t("projectOverview.pairing.generate")}
+          </Button>
+          <Button type="button" variant="secondary" onClick={onToggleDetails}>
+            {showDetails ? t("projectOverview.setupChecklist.hideDetails") : t("projectOverview.setupChecklist.showDetails")}
+          </Button>
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <SetupStepCard
-          step={t("projectOverview.setupChecklist.step1")}
-          title={t("projectOverview.setupChecklist.step1Title")}
-          description={t("projectOverview.setupChecklist.step1Description")}
-          tone="active"
-          statusText={t("projectOverview.setupChecklist.step1Status")}
-        />
-        <SetupStepCard
-          step={t("projectOverview.setupChecklist.step2")}
-          title={t("projectOverview.setupChecklist.step2Title")}
-          description={t("projectOverview.setupChecklist.step2Description")}
-          tone="active"
-          statusText={t("projectOverview.setupChecklist.step2Status")}
-        />
-        <SetupStepCard
-          step={t("projectOverview.setupChecklist.step3")}
-          title={t("projectOverview.setupChecklist.step3Title")}
-          description={t("projectOverview.setupChecklist.step3Description")}
-          tone={hasChannels ? "complete" : "upcoming"}
-          statusText={hasChannels ? t("projectOverview.setupChecklist.step3StatusComplete") : t("projectOverview.setupChecklist.step3StatusOptional")}
-        />
+      {!hasChannels ? (
+        <div className="rounded-[1rem] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <strong>{t("projectOverview.channelBanner.title")}</strong> {t("projectOverview.channelBanner.description")}
+        </div>
+      ) : null}
+
+      <div className="grid gap-3 md:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+        <Surface tone="muted" padding="compact" className="space-y-3 shadow-none">
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone="neutral">{t("projectOverview.setupChecklist.step1Status")}</Chip>
+            <Chip tone="neutral">{t("projectOverview.setupChecklist.step2Status")}</Chip>
+            <Chip tone={hasChannels ? "success" : "warning"}>
+              {hasChannels ? t("projectOverview.setupChecklist.step3StatusComplete") : t("projectOverview.setupChecklist.step3StatusOptional")}
+            </Chip>
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">{t("projectOverview.pairing.title")}</h3>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">{t("projectOverview.pairing.description")}</p>
+            <p className="mt-2 text-xs text-[var(--text-tertiary)]">{t("projectOverview.pairing.helper")}</p>
+          </div>
+        </Surface>
+
+        {pairingCode ? (
+          <Surface tone="tint" padding="compact" className="space-y-3 shadow-none">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                  {t("projectOverview.pairing.sendExactMessage")}
+                </div>
+                <div className="mt-2 rounded-[1rem] bg-[var(--text-primary)] px-4 py-3 font-mono text-base font-semibold text-white">
+                  {pairingCommand}
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant={pairingCopyState === "copied" ? "secondary" : "primary"}
+                onClick={onCopyPairing}
+              >
+                {pairingCopyState === "copied" ? t("projectOverview.shared.copied") : t("projectOverview.shared.copyCommand")}
+              </Button>
+            </div>
+            <div className="text-sm text-[var(--text-secondary)]">
+              {pairingCopyState === "copied" ? t("projectOverview.pairing.copied") : null}
+              {pairingCopyState === "error" ? t("projectOverview.shared.copyFailed") : null}
+            </div>
+            <div className="text-sm text-[var(--text-secondary)]">
+              {t("projectOverview.pairing.expiresAt", {
+                time: formatDashboardDateTime(language, pairingCode.expires_at),
+              })}
+            </div>
+          </Surface>
+        ) : (
+          <Surface tone="muted" padding="compact" className="space-y-3 shadow-none">
+            <p className="text-sm text-[var(--text-secondary)]">
+              {t("projectOverview.pairing.sendFullCommandPrefix")} <span className="font-mono">pair ...</span> {t("projectOverview.pairing.sendFullCommandSuffix")}
+            </p>
+            <p className="text-xs text-[var(--text-tertiary)]">{t("projectOverview.pairing.rawCode")}</p>
+          </Surface>
+        )}
       </div>
+
+      {pairingError ? (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {pairingError}
+        </div>
+      ) : null}
+
+      {showDetails ? (
+        <div className="grid gap-4 md:grid-cols-3">
+          <SetupStepCard
+            step={t("projectOverview.setupChecklist.step1")}
+            title={t("projectOverview.setupChecklist.step1Title")}
+            description={t("projectOverview.setupChecklist.step1Description")}
+            tone="active"
+            statusText={t("projectOverview.setupChecklist.step1Status")}
+          />
+          <SetupStepCard
+            step={t("projectOverview.setupChecklist.step2")}
+            title={t("projectOverview.setupChecklist.step2Title")}
+            description={t("projectOverview.setupChecklist.step2Description")}
+            tone="active"
+            statusText={t("projectOverview.setupChecklist.step2Status")}
+          />
+          <SetupStepCard
+            step={t("projectOverview.setupChecklist.step3")}
+            title={t("projectOverview.setupChecklist.step3Title")}
+            description={t("projectOverview.setupChecklist.step3Description")}
+            tone={hasChannels ? "complete" : "upcoming"}
+            statusText={hasChannels ? t("projectOverview.setupChecklist.step3StatusComplete") : t("projectOverview.setupChecklist.step3StatusOptional")}
+          />
+        </div>
+      ) : null}
     </Surface>
   );
 }

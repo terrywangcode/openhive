@@ -51,7 +51,7 @@ test.describe("Admin page", () => {
 
     await qwenCard.getByLabel("qwen3-max status").selectOption("disabled");
     await expect(
-      qwenCard.getByText(/Qwen3 Max is still referenced by profile balanced/i),
+      qwenCard.getByText(/Qwen3 Max is still referenced by profiles? balanced/i),
     ).toBeVisible({ timeout: 10000 });
 
     await page.getByRole("button", { name: "Save providers" }).click();

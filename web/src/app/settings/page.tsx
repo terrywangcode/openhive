@@ -22,7 +22,11 @@ import { PageHeader } from "@/components/ui/page-header";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { TextField } from "@/components/ui/text-field";
-import { isLanguagePreferenceDirty, isPasswordFormDirty } from "./state";
+import {
+  isLanguagePreferenceDirty,
+  isPasswordFormDirty,
+  shouldShowPasswordForm,
+} from "./state";
 
 export default function SettingsPage() {
   const { user, isLoading } = useAuth();
@@ -35,6 +39,7 @@ export default function SettingsPage() {
   const [passwordError, setPasswordError] = useState("");
   const [passwordSuccess, setPasswordSuccess] = useState(false);
   const [submittingPassword, setSubmittingPassword] = useState(false);
+  const [passwordFormExpanded, setPasswordFormExpanded] = useState(false);
 
   const [languagePreference, setLanguagePreference] = useState<DashboardLanguagePreference>("system");
   const [savedLanguagePreference, setSavedLanguagePreference] = useState<DashboardLanguagePreference>("system");
@@ -68,6 +73,11 @@ export default function SettingsPage() {
   }, [languagePreference]);
   const passwordFormDirty = isPasswordFormDirty(currentPassword, newPassword, confirmPassword);
   const languagePreferenceDirty = isLanguagePreferenceDirty(languagePreference, savedLanguagePreference);
+  const passwordEditorVisible = shouldShowPasswordForm(
+    passwordFormExpanded,
+    passwordFormDirty,
+    passwordSuccess || passwordError.length > 0,
+  );
 
   if (isLoading || !languageReady) {
     return (
@@ -146,16 +156,27 @@ export default function SettingsPage() {
 
       <div className="grid gap-6 xl:grid-cols-[1.08fr_0.72fr]">
         <Surface className="space-y-5">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-              {t("settings.account")}
-            </p>
-            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">
-              {t("settings.signedInAs", { username: user.username, role: user.role })}
-            </h2>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              {t("settings.accountDescription")}
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                {t("settings.account")}
+              </p>
+              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">
+                {t("settings.signedInAs", { username: user.username, role: user.role })}
+              </h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                {t("settings.accountDescription")}
+              </p>
+            </div>
+            {!passwordEditorVisible ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setPasswordFormExpanded(true)}
+              >
+                {t("settings.showPasswordForm")}
+              </Button>
+            ) : null}
           </div>
 
           {passwordSuccess ? (
@@ -163,45 +184,75 @@ export default function SettingsPage() {
           ) : null}
           {passwordError ? <Notice tone="danger">{passwordError}</Notice> : null}
 
-          <form onSubmit={handlePasswordSubmit} className="space-y-4">
-            <TextField
-              label={t("settings.currentPassword")}
-              type="password"
-              value={currentPassword}
-              onChange={(event) => setCurrentPassword(event.target.value)}
-              autoComplete="current-password"
-              required
-            />
-            <TextField
-              label={t("settings.newPassword")}
-              type="password"
-              value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
-              autoComplete="new-password"
-              helperText={t("settings.newPasswordHelper")}
-              required
-            />
-            <TextField
-              label={t("settings.confirmPassword")}
-              type="password"
-              value={confirmPassword}
-              onChange={(event) => setConfirmPassword(event.target.value)}
-              autoComplete="new-password"
-              required
-            />
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          {!passwordEditorVisible ? (
+            <Surface tone="muted" padding="compact" className="space-y-3 shadow-none">
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                  {t("settings.passwordPanelTitle")}
+                </h3>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  {t("settings.passwordPanelDescription")}
+                </p>
+              </div>
               <p className="text-xs text-[var(--text-tertiary)]">
                 {t("settings.passwordFootnote")}
               </p>
-              <Button
-                type="submit"
-                variant={passwordFormDirty ? "primary" : "secondary"}
-                disabled={submittingPassword || !passwordFormDirty}
-              >
-                {submittingPassword ? t("settings.changingPassword") : t("settings.changePassword")}
-              </Button>
-            </div>
-          </form>
+            </Surface>
+          ) : (
+            <form onSubmit={handlePasswordSubmit} className="space-y-4">
+              <TextField
+                label={t("settings.currentPassword")}
+                type="password"
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                autoComplete="current-password"
+                required
+              />
+              <TextField
+                label={t("settings.newPassword")}
+                type="password"
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+                autoComplete="new-password"
+                helperText={t("settings.newPasswordHelper")}
+                required
+              />
+              <TextField
+                label={t("settings.confirmPassword")}
+                type="password"
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                autoComplete="new-password"
+                required
+              />
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <p className="text-xs text-[var(--text-tertiary)]">
+                  {t("settings.passwordFootnote")}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      setPasswordFormExpanded(false);
+                      setPasswordError("");
+                      setPasswordSuccess(false);
+                    }}
+                    disabled={submittingPassword}
+                  >
+                    {t("settings.hidePasswordForm")}
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant={passwordFormDirty ? "primary" : "secondary"}
+                    disabled={submittingPassword || !passwordFormDirty}
+                  >
+                    {submittingPassword ? t("settings.changingPassword") : t("settings.changePassword")}
+                  </Button>
+                </div>
+              </div>
+            </form>
+          )}
         </Surface>
 
         <div>

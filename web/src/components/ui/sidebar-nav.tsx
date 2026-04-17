@@ -128,8 +128,12 @@ export function SidebarNav({
             <p className="text-[0.74rem] text-[var(--text-secondary)]">{routeLabel}</p>
           </div>
         </div>
-        <nav aria-label="Mobile dashboard navigation" className="overflow-x-auto px-4 pb-4">
-          <div className="flex gap-2">
+        <nav
+          aria-label="Mobile dashboard navigation"
+          data-testid="mobile-dashboard-nav"
+          className="px-4 pb-4"
+        >
+          <div className="flex flex-wrap gap-2">
             {mobileItems.map((item) => (
               <MobileNavLink key={item.href} item={item} pathname={pathname} />
             ))}

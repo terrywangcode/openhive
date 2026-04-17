@@ -52,4 +52,21 @@ describe("SidebarNav", () => {
     expect(label).not.toHaveClass("2xl:inline");
     expect(within(sidebar).getByRole("button", { name: "Collapse sidebar" })).toHaveClass("xl:grid");
   });
+
+  it("wraps mobile navigation chips instead of relying on horizontal scrolling", () => {
+    render(
+      <SidebarNav
+        sections={getDashboardNavSections(pmUser)}
+        pathname="/projects"
+        user={pmUser}
+        routeLabel="Projects"
+        isCollapsed={false}
+        onToggleCollapsed={vi.fn()}
+      />,
+    );
+
+    const mobileNav = screen.getByTestId("mobile-dashboard-nav");
+    expect(mobileNav).not.toHaveClass("overflow-x-auto");
+    expect(mobileNav.firstElementChild).toHaveClass("flex-wrap");
+  });
 });

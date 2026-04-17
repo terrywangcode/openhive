@@ -728,7 +728,7 @@ function ProviderCatalogSection() {
   );
   const readySecretCount = providers.filter((provider) => isSecretBindingReady(provider.secret_binding_status)).length;
   const isDirty = draftProviders !== null && !providerCatalogEquals(draftProviders, sourceProviders);
-  const shouldShowDetails = isExpanded || isDirty || saveNotice != null || warningEntries.length > 0;
+  const shouldShowDetails = isExpanded || isDirty || saveNotice != null;
 
   const saveMutation = useMutation({
     mutationFn: (data: AIProviderCatalogUpdateRequest) => adminApi.updateAiProviders(data),
@@ -838,6 +838,14 @@ function ProviderCatalogSection() {
     saveMutation.mutate(buildProviderCatalogUpdateRequest(providers));
   };
 
+  const focusProviderCard = (providerId: string) => {
+    setIsExpanded(true);
+    window.requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>(`[data-testid="provider-card-${providerId}"]`);
+      target?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  };
+
   return (
     <section className="space-y-6">
       <Surface padding="compact" className="space-y-5">
@@ -919,36 +927,74 @@ function ProviderCatalogSection() {
             </div>
 
             {!shouldShowDetails ? (
-              <Surface tone="muted" padding="compact" className="space-y-3">
-                <p className="text-sm text-[var(--text-secondary)]">
-                  {t("admin.providers.collapsedDescription")}
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  {providers.slice(0, 4).map((provider) => (
-                    <Chip key={provider.provider_id} tone={provider.enabled ? "accent" : "neutral"}>
-                      {t("admin.providers.providerChip", {
-                        name: provider.display_name,
-                        count: formatDashboardNumber(language, (provider.models ?? []).filter((model) => model.enabled ?? true).length),
-                      })}
-                    </Chip>
-                  ))}
-                </div>
-              </Surface>
-            ) : null}
-
-            {shouldShowDetails ? (
+              <>
+                {warningEntries.length > 0 ? (
+                  <Notice tone="warning">
+                    <div className="space-y-3">
+                      <p className="font-medium">{t("admin.providers.warningTitle")}</p>
+                      <div className="space-y-1 text-sm">
+                        {warningEntries.map((warning) => (
+                          <p key={warning.providerId}>{formatProviderWarning(warning, t)}</p>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {warningEntries.map((warning) => (
+                          <Button
+                            key={warning.providerId}
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => focusProviderCard(warning.providerId)}
+                          >
+                            {warning.providerDisplayName}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  </Notice>
+                ) : null}
+                <Surface tone="muted" padding="compact" className="space-y-3">
+                  <p className="text-sm text-[var(--text-secondary)]">
+                    {t("admin.providers.collapsedDescription")}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {providers.slice(0, 4).map((provider) => (
+                      <Chip key={provider.provider_id} tone={provider.enabled ? "accent" : "neutral"}>
+                        {t("admin.providers.providerChip", {
+                          name: provider.display_name,
+                          count: formatDashboardNumber(language, (provider.models ?? []).filter((model) => model.enabled ?? true).length),
+                        })}
+                      </Chip>
+                    ))}
+                  </div>
+                </Surface>
+              </>
+            ) : (
               <>
                 {saveNotice ? <Notice tone="success">{saveNotice}</Notice> : null}
                 {saveMutation.error instanceof ApiError ? <Notice tone="danger">{saveMutation.error.message}</Notice> : null}
                 {warningEntries.length > 0 ? (
                   <Notice tone="warning">
-                    <div className="space-y-2">
+                    <div className="space-y-3">
                       <p className="font-medium">{t("admin.providers.warningTitle")}</p>
                       <div className="space-y-1 text-sm">
                         {warningEntries.map((warning) => (
                           <p key={warning.providerId}>
                             {formatProviderWarning(warning, t)}
                           </p>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {warningEntries.map((warning) => (
+                          <Button
+                            key={warning.providerId}
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => focusProviderCard(warning.providerId)}
+                          >
+                            {warning.providerDisplayName}
+                          </Button>
                         ))}
                       </div>
                     </div>
@@ -1206,7 +1252,7 @@ function ProviderCatalogSection() {
                   })}
                 </div>
               </>
-            ) : null}
+            )}
           </>
         )}
       </Surface>

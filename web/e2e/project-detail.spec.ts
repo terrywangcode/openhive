@@ -72,6 +72,8 @@ test.describe("Project detail page", () => {
 
     await expect(page.getByRole("heading", { name: "Setup checklist" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/Move from local validation to connected messaging/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("button", { name: "Show setup details" })).toBeVisible({ timeout: 10000 });
+    await page.getByRole("button", { name: "Show setup details" }).click();
     await expect(page.getByRole("heading", { name: "Open Local Chat" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Create a Scout room" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Configure project channels" })).toBeVisible({ timeout: 10000 });

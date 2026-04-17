@@ -150,6 +150,7 @@ export default function ProjectsPage() {
   const attentionCount = projects.filter(
     (project) => (project.pending_feedback_count ?? 0) > 0 || (project.today_negative_count ?? 0) > 0,
   ).length;
+  const showPlatformStatusWidget = health != null && health.status !== "ok";
   const availableTemplates = useMemo<TemplateInfo[]>(() => {
     if (!sampleCreateDraft) {
       return templates;
@@ -280,7 +281,7 @@ export default function ProjectsPage() {
         title={t("projects.surfaceUnavailableTitle")}
         description={t("projects.surfaceUnavailableDescription")}
       >
-        {health ? <PlatformStatusWidget health={health} projectCount={projects.length} /> : null}
+        {showPlatformStatusWidget ? <PlatformStatusWidget health={health} projectCount={projects.length} /> : null}
 
       {projects.length === 0 ? (
         <ProjectsFirstRunWelcome

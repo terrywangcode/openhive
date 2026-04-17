@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { isLanguagePreferenceDirty, isPasswordFormDirty } from "./state";
+import {
+  isLanguagePreferenceDirty,
+  isPasswordFormDirty,
+  shouldShowPasswordForm,
+} from "./state";
 
 describe("settings action state helpers", () => {
   it("treats the password form as pristine when all fields are empty", () => {
@@ -16,5 +20,12 @@ describe("settings action state helpers", () => {
     expect(isLanguagePreferenceDirty("system", "system")).toBe(false);
     expect(isLanguagePreferenceDirty("zh-CN", "system")).toBe(true);
     expect(isLanguagePreferenceDirty("en", "zh-CN")).toBe(true);
+  });
+
+  it("shows the password form when expanded, dirty, or displaying feedback", () => {
+    expect(shouldShowPasswordForm(false, false, false)).toBe(false);
+    expect(shouldShowPasswordForm(true, false, false)).toBe(true);
+    expect(shouldShowPasswordForm(false, true, false)).toBe(true);
+    expect(shouldShowPasswordForm(false, false, true)).toBe(true);
   });
 });
