@@ -222,3 +222,50 @@ def test_list_names_triggers_scan(tmp_path):
     names = registry.list_names()
     assert "skill-x" in names
     assert "skill-y" in names
+
+
+def test_get_usage_hint_reads_bounded_skill_body_on_demand(tmp_path):
+    skill_dir = tmp_path / "guided-skill"
+    (skill_dir / "scripts").mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\n"
+        "name: guided-skill\n"
+        "version: 1.0.0\n"
+        "description: x\n"
+        "skill_type: handler\n"
+        "---\n"
+        "# guided-skill\n\n"
+        "Ask for the affected order number first.\n"
+        "- Confirm the user's target environment.\n"
+        "- Summarize the next action before execution.\n",
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text("", encoding="utf-8")
+
+    registry = SkillRegistry(skills_root=tmp_path)
+
+    hint = registry.get_usage_hint("guided-skill")
+
+    assert "Ask for the affected order number first." in hint.text
+    assert "Summarize the next action before execution." in hint.text
+    assert hint.truncated is False
+
+
+def test_get_usage_hint_truncates_large_skill_body(tmp_path):
+    skill_dir = tmp_path / "large-skill"
+    (skill_dir / "scripts").mkdir(parents=True)
+    body = "\n".join(f"- step {index}: collect detailed context before acting" for index in range(1, 12))
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: large-skill\nversion: 1.0.0\ndescription: x\nskill_type: handler\n---\n"
+        f"{body}\n",
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text("", encoding="utf-8")
+
+    registry = SkillRegistry(skills_root=tmp_path)
+
+    hint = registry.get_usage_hint("large-skill", max_lines=3, max_chars=80)
+
+    assert hint.truncated is True
+    assert hint.text.endswith("…")
+    assert "step 1" in hint.text

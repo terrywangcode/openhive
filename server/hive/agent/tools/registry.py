@@ -216,6 +216,15 @@ class ToolRegistry:
 
         if normalized_kind in {"all", "skills"}:
             for _, meta in self._rank_skill_matches(query)[:max_results]:
+                usage_hint = (
+                    self._skill_registry.get_usage_hint(
+                        meta.name,
+                        version=meta.version,
+                        provenance=meta.provenance,
+                    )
+                    if self._skill_registry is not None
+                    else None
+                )
                 skill_matches.append(
                     {
                         "name": meta.name,
@@ -223,6 +232,8 @@ class ToolRegistry:
                         "source": meta.provenance,
                         "description": meta.description,
                         "capabilities": list(meta.capabilities),
+                        "usage_hint": usage_hint.text if usage_hint is not None else "",
+                        "usage_hint_truncated": usage_hint.truncated if usage_hint is not None else False,
                     }
                 )
 

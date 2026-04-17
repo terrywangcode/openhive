@@ -35,6 +35,8 @@ logger = structlog.get_logger("hive.skills.registry")
 _FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---", re.DOTALL)
 _DEFAULT_PROVENANCE = "builtin"
 _PROJECT_LOCAL_PROVENANCE = "project-local"
+_DEFAULT_USAGE_HINT_MAX_LINES = 12
+_DEFAULT_USAGE_HINT_MAX_CHARS = 600
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,14 @@ class SkillMeta:
     def supports_agent_role(self, agent_role: str) -> bool:
         """Return True when this skill explicitly supports the given agent role."""
         return agent_role in self.compatible_agent_roles
+
+
+@dataclass(frozen=True)
+class SkillUsageHint:
+    """Bounded usage guidance loaded from the SKILL.md body on demand."""
+
+    text: str
+    truncated: bool
 
 
 class SkillRegistry:
@@ -183,6 +193,21 @@ class SkillRegistry:
             f"Skill not found for agent role: {skill_name!r} version={version!r} "
             f"provenance={provenance!r} agent_role={agent_role!r}"
         )
+
+    def get_usage_hint(
+        self,
+        skill_name: str,
+        version: str = "latest",
+        *,
+        provenance: str | None = None,
+        max_lines: int = _DEFAULT_USAGE_HINT_MAX_LINES,
+        max_chars: int = _DEFAULT_USAGE_HINT_MAX_CHARS,
+    ) -> SkillUsageHint:
+        """Return a bounded excerpt from the skill markdown body on explicit request."""
+        meta = self.get(skill_name, version=version, provenance=provenance)
+        skill_md_path = meta.script_path.parent.parent / "SKILL.md"
+        body = self._extract_skill_body(skill_md_path.read_text(encoding="utf-8"))
+        return self._build_usage_hint(body, max_lines=max_lines, max_chars=max_chars)
 
     def list_names(self) -> list[str]:
         """Return unique skill names across all configured roots."""
@@ -315,6 +340,56 @@ class SkillRegistry:
             candidates,
             key=lambda meta: self._priority_by_provenance.get(meta.provenance, len(self._layers)),
         )
+
+    @staticmethod
+    def _extract_skill_body(content: str) -> str:
+        match = _FRONTMATTER_RE.match(content)
+        if not match:
+            raise SkillError("No YAML frontmatter found while extracting skill body.")
+        return content[match.end() :].strip()
+
+    @classmethod
+    def _build_usage_hint(cls, body: str, *, max_lines: int, max_chars: int) -> SkillUsageHint:
+        if max_lines <= 0 or max_chars <= 0:
+            raise SkillError("Usage hint limits must be positive integers.")
+
+        trimmed_body = body.strip()
+        if not trimmed_body:
+            return SkillUsageHint(text="", truncated=False)
+
+        normalized_lines = cls._normalize_usage_lines(trimmed_body.splitlines())
+        truncated = len(normalized_lines) > max_lines
+        excerpt_lines = normalized_lines[:max_lines]
+        hint_text = "\n".join(excerpt_lines).strip()
+
+        if len(hint_text) > max_chars:
+            hint_text = hint_text[: max_chars - 1].rstrip() + "…"
+            truncated = True
+        elif truncated:
+            hint_text = hint_text.rstrip()
+            if not hint_text.endswith("…"):
+                hint_text += "…"
+
+        return SkillUsageHint(text=hint_text, truncated=truncated)
+
+    @staticmethod
+    def _normalize_usage_lines(lines: list[str]) -> list[str]:
+        normalized: list[str] = []
+        previous_blank = False
+        for raw_line in lines:
+            line = raw_line.rstrip()
+            if not line.strip():
+                if normalized and not previous_blank:
+                    normalized.append("")
+                previous_blank = True
+                continue
+            normalized.append(line)
+            previous_blank = False
+        while normalized and normalized[0] == "":
+            normalized.pop(0)
+        while normalized and normalized[-1] == "":
+            normalized.pop()
+        return normalized
 
     def _parse_skill_md(self, skill_md_path: Path, *, provenance: str) -> SkillMeta:
         content = skill_md_path.read_text(encoding="utf-8")

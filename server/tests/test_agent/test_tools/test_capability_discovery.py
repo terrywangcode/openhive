@@ -141,6 +141,16 @@ async def test_discover_capabilities_uses_exact_installed_skill_assignment(
         description="legacy feedback recovery workflow",
         capabilities=["feedback-recovery"],
     )
+    (project_root / "shared-skill" / "SKILL.md").write_text(
+        (
+            "---\nname: shared-skill\nversion: 1.0.0\ndescription: legacy feedback recovery workflow\n"
+            "skill_type: handler\ncapabilities:\n  - feedback-recovery\n---\n"
+            "# shared-skill\n\n"
+            "Ask for the failed workflow ID before taking recovery steps.\n"
+            "- Confirm whether the incident is still active.\n"
+        ),
+        encoding="utf-8",
+    )
 
     registry = ToolRegistry(
         tool_names=["run_skill", "send_message"],
@@ -156,8 +166,10 @@ async def test_discover_capabilities_uses_exact_installed_skill_assignment(
     )
 
     payload = json.loads(results[0].content)
+    schema_dump = json.dumps(registry.schemas(), ensure_ascii=False)
 
     assert payload["matched_tools"] == []
+    assert "Ask for the failed workflow ID" not in schema_dump
     assert payload["matched_skills"] == [
         {
             "name": "shared-skill",
@@ -165,5 +177,11 @@ async def test_discover_capabilities_uses_exact_installed_skill_assignment(
             "source": "project-local",
             "description": "legacy feedback recovery workflow",
             "capabilities": ["feedback-recovery"],
+            "usage_hint": (
+                "# shared-skill\n\n"
+                "Ask for the failed workflow ID before taking recovery steps.\n"
+                "- Confirm whether the incident is still active."
+            ),
+            "usage_hint_truncated": False,
         }
     ]
