@@ -1,9 +1,0 @@
-group:
-  id: oc_d70b3c14909a6ff176c94eb6aa726ed7
-  name: xiaomi_auto_scout 2
-  type: internal
-scout:
-  role: 'Monitor social media discussions about Xiaomi Auto, including keywords: Xiaomi
-    Auto, 小米汽车, Xiaomi SU7, 小米SU7 on platforms Weibo, Douban, Zhihu, and Xiaohongshu.
-    Report sentiment trends and notable mentions.'
-installed_skills: []

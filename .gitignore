@@ -47,3 +47,6 @@ htmlcov/
 
 # Local runtime artifacts
 .artifacts/
+
+# Legacy repo-root runtime workspace; source-based development uses server/projects instead
+projects/
