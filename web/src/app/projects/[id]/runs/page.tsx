@@ -71,7 +71,7 @@ export default function ProjectRunsPage() {
         renderCell: (run) => (
           <DataCellText
             primary={run.run_id}
-            secondary={run.trace_id ? `trace ${run.trace_id}` : t("projectRuns.page.noTrace")}
+            secondary={run.trace_id ? t("projectRuns.page.traceLabel", { traceId: run.trace_id }) : t("projectRuns.page.noTrace")}
             primaryMono
             secondaryMono
             primaryTruncate
@@ -86,7 +86,7 @@ export default function ProjectRunsPage() {
         renderCell: (run) => (
           <DataCellText
             primary={run.agent_id}
-            secondary={formatRole(run.role)}
+            secondary={formatRole(run.role, t)}
             primaryTruncate
             secondaryTruncate
           />
@@ -151,7 +151,7 @@ export default function ProjectRunsPage() {
     { value: "", label: t("projectRuns.page.allAgents") },
     ...effectiveProject.agents.map((agent) => ({
       value: agent.agent_id,
-      label: `${formatRole(agent.agent_type)} · ${agent.agent_id}`,
+      label: `${formatRole(agent.agent_type, t)} · ${agent.agent_id}`,
     })),
   ];
   const totalRuns = effectiveRuns?.length ?? 0;
@@ -197,9 +197,9 @@ export default function ProjectRunsPage() {
             trailing={(
               <>
                 <Chip tone="neutral">
-                  {language === "zh-CN"
-                    ? `${formatDashboardNumber(language, totalRuns)} ${t("projectRuns.page.runs")}`
-                    : `${formatDashboardNumber(language, totalRuns)} ${totalRuns === 1 ? "run" : "runs"}`}
+                  {t(totalRuns === 1 ? "projectRuns.page.runCountSingular" : "projectRuns.page.runCount", {
+                    count: formatDashboardNumber(language, totalRuns),
+                  })}
                 </Chip>
                 <Chip tone={runningRuns > 0 ? "warning" : "success"}>
                   {formatDashboardNumber(language, runningRuns)} {t("projectRuns.page.running").toLowerCase()}
@@ -282,8 +282,13 @@ function MetricCard({
   );
 }
 
-function formatRole(role: string) {
-  return role.charAt(0).toUpperCase() + role.slice(1);
+function formatRole(role: string, t: ReturnType<typeof useDashboardLanguage>["t"]) {
+  const labels: Record<string, string> = {
+    keeper: t("projectCommon.agentType.keeper"),
+    scout: t("projectCommon.agentType.scout"),
+    forager: t("projectCommon.agentType.forager"),
+  };
+  return labels[role] ?? (role.charAt(0).toUpperCase() + role.slice(1));
 }
 
 function formatInvocationSource(source: string) {

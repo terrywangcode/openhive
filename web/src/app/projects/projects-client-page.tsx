@@ -338,7 +338,7 @@ export default function ProjectsPage() {
                   containerClassName="min-w-[14rem] flex-1"
                 />
                 <SelectField
-                  label="Project status"
+                  label={t("projects.filters.projectStatus")}
                   value={statusFilter}
                   onChange={(event) => {
                     setStatusFilter(event.target.value as ProjectStatusFilter);
@@ -356,7 +356,7 @@ export default function ProjectsPage() {
                 >
                 </SelectField>
                 <SelectField
-                  label="Keeper status"
+                  label={t("projects.filters.keeperStatus")}
                   value={keeperFilter}
                   onChange={(event) => {
                     setKeeperFilter(event.target.value as KeeperFilter);
@@ -442,6 +442,17 @@ export default function ProjectsPage() {
       />
       </DashboardErrorBoundary>
     </div>
+  );
+}
+
+export function ProjectsPageLoader() {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <PageLoader
+      title={t("projects.page.loadingTitle")}
+      description={t("projects.page.loadingDescription")}
+    />
   );
 }
 

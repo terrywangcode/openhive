@@ -11,7 +11,6 @@ export type LocalChatActor = {
 };
 
 const LOCAL_CHAT_ACTOR_SENDER_NAMES = {
-  operator: "Operator",
   alice: "Alice",
   bob: "Bob",
 } as const;
@@ -22,7 +21,7 @@ export function getLocalChatActors(language: DashboardLanguageCode): readonly Lo
       key: "operator",
       label: translateDashboardText(language, "localChat.actor.operator"),
       senderId: "local:operator",
-      senderName: LOCAL_CHAT_ACTOR_SENDER_NAMES.operator,
+      senderName: translateDashboardText(language, "localChat.actor.operator"),
     },
     {
       key: "alice",

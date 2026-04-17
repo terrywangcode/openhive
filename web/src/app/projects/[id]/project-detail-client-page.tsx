@@ -3,19 +3,20 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "next/navigation";
-import { channelsApi, projectsApi } from "@/lib/api";
 import { AgentCard, AgentStatusBadge } from "@/components/agent-status";
 import { ChangeDiff } from "@/components/change-diff";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
-import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
-import { useE2eMocks } from "@/lib/e2e-mocks";
-import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Surface } from "@/components/ui/surface";
+import { channelsApi, projectsApi } from "@/lib/api";
+import { formatDashboardDateTime } from "@/lib/dashboard-format";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { useE2eMocks } from "@/lib/e2e-mocks";
+import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { SampleProjectOverview } from "./sample-workspace-sections";
 import type { FeedbackRecord, KeeperPairingCodeInfo, ScoutInfo } from "@/types/api";
 
@@ -25,17 +26,11 @@ const FEEDBACK_SEVERITY_TONE: Record<FeedbackRecord["severity"], "danger" | "war
   low: "neutral",
 };
 
-const FEEDBACK_SEVERITY_LABEL: Record<FeedbackRecord["severity"], string> = {
-  high: "High",
-  medium: "Medium",
-  low: "Low",
-};
-
 export default function ProjectDetailPage() {
   const params = useParams();
   const searchParams = useSearchParams();
   const projectId = params.id as string;
-  const { language } = useDashboardLanguage();
+  const { language, t } = useDashboardLanguage();
   const e2eMocks = useE2eMocks();
   const { sampleWorkspace } = useSampleWorkspaceState(projectId, language);
   const [pairingCode, setPairingCode] = useState<KeeperPairingCodeInfo | null>(null);
@@ -85,41 +80,46 @@ export default function ProjectDetailPage() {
       setPairingCopyState("idle");
     },
     onError: (error) => {
-      setPairingError(error instanceof Error ? error.message : "Failed to generate pairing code.");
+      setPairingError(error instanceof Error ? error.message : t("projectOverview.pairing.generateFailed"));
     },
   });
 
   const scoutColumns = useMemo<DataTableColumn<ScoutInfo>[]>(() => [
     {
       key: "group",
-      header: "Group",
+      header: t("projectOverview.scouts.table.group"),
       width: "w-[38%] min-w-[12rem]",
       renderCell: (scout) => <ScoutGroupCell scout={scout} />,
     },
     {
       key: "type",
-      header: "Type",
+      header: t("projectOverview.scouts.table.type"),
       width: "w-[14%] min-w-[7.25rem]",
-      renderCell: (scout) => <DataCellText primary={capitalize(scout.group_type)} secondary={scout.channel_id ?? "No channel"} />,
+      renderCell: (scout) => (
+        <DataCellText
+          primary={formatScoutGroupTypeLabel(scout.group_type, t)}
+          secondary={scout.channel_id ?? t("projectOverview.scouts.noChannel")}
+        />
+      ),
     },
     {
       key: "status",
-      header: "Status",
+      header: t("projectOverview.shared.status"),
       width: "w-[14%] min-w-[7rem]",
       renderCell: (scout) => <AgentStatusBadge status={scout.status} />,
     },
     {
       key: "skills",
-      header: "Skills",
+      header: t("projectOverview.scouts.table.skills"),
       width: "w-[34%] min-w-[11rem]",
       renderCell: (scout) => <ScoutSkillsCell scout={scout} />,
     },
-  ], []);
+  ], [t]);
 
   const feedbackColumns = useMemo<DataTableColumn<FeedbackRecord>[]>(() => [
     {
       key: "content",
-      header: "Item",
+      header: t("projectOverview.reviewQueue.table.item"),
       width: "w-[52%] min-w-[18rem]",
       renderCell: (item) => (
         <DataCellText
@@ -133,28 +133,37 @@ export default function ProjectDetailPage() {
     },
     {
       key: "severity",
-      header: "Severity",
+      header: t("projectOverview.reviewQueue.table.severity"),
       width: "w-[16%] min-w-[8rem]",
-      renderCell: (item) => <Chip tone={FEEDBACK_SEVERITY_TONE[item.severity]}>{FEEDBACK_SEVERITY_LABEL[item.severity]}</Chip>,
+      renderCell: (item) => (
+        <Chip tone={FEEDBACK_SEVERITY_TONE[item.severity]}>{formatFeedbackSeverityLabel(item.severity, t)}</Chip>
+      ),
     },
     {
       key: "type",
-      header: "Record type",
+      header: t("projectOverview.reviewQueue.table.recordType"),
       width: "w-[16%] min-w-[10rem]",
-      renderCell: (item) => <DataCellText primary={item.feedback_type.replace("_", " ")} secondary={item.status} />,
+      renderCell: (item) => (
+        <DataCellText
+          primary={item.feedback_type.replace(/_/g, " ")}
+          secondary={formatFeedbackStatusLabel(item.status, t)}
+        />
+      ),
     },
     {
       key: "created",
-      header: "Created",
+      header: t("projectOverview.reviewQueue.table.created"),
       width: "w-[16%] min-w-[10rem]",
-      renderCell: (item) => <DataCellText primary={formatDateTime(item.created_at)} secondary={item.project_id} secondaryMono />,
+      renderCell: (item) => (
+        <DataCellText primary={formatDashboardDateTime(language, item.created_at)} secondary={item.project_id} secondaryMono />
+      ),
     },
-  ], []);
+  ], [language, t]);
 
   if (projectPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--text-secondary)]">Loading project...</div>
+        <div className="text-[var(--text-secondary)]">{t("projectOverview.page.loading")}</div>
       </div>
     );
   }
@@ -163,8 +172,8 @@ export default function ProjectDetailPage() {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-center">
-          <div className="mb-2 text-[var(--danger-primary)]">Project not found or access denied.</div>
-          <ActionLink href="/projects">Back to Projects</ActionLink>
+          <div className="mb-2 text-[var(--danger-primary)]">{t("projectOverview.page.notFound")}</div>
+          <ActionLink href="/projects">{t("projectOverview.page.backToProjects")}</ActionLink>
         </div>
       </div>
     );
@@ -203,11 +212,11 @@ export default function ProjectDetailPage() {
       project={project}
       projectId={projectId}
       title={project.project_name}
-      subtitle="Review setup status, pairing, recent activity, prompt changes, settings, and usage for this project."
+      subtitle={t("projectOverview.page.subtitle")}
       actions={(
         <>
-          <ActionLink href="#keeper-pairing" variant="subtle">Pair Keeper</ActionLink>
-          <ActionLink href={`/projects/${projectId}/prompts`} variant="accent">Prompt Review</ActionLink>
+          <ActionLink href="#keeper-pairing" variant="subtle">{t("projectOverview.page.pairKeeper")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/prompts`} variant="accent">{t("projectOverview.page.promptReview")}</ActionLink>
         </>
       )}
     >
@@ -220,16 +229,12 @@ export default function ProjectDetailPage() {
       <Surface id="keeper-pairing" tone="tint" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-3xl">
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">Keeper pairing</h2>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Use pairing when this project needs direct Keeper access through a connected channel. Local Chat remains available without it.
-            </p>
-            <p className="mt-2 text-xs text-[var(--text-tertiary)]">
-              This links your account to this project&apos;s Keeper bot. It is separate from platform-level account activation.
-            </p>
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectOverview.pairing.title")}</h2>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">{t("projectOverview.pairing.description")}</p>
+            <p className="mt-2 text-xs text-[var(--text-tertiary)]">{t("projectOverview.pairing.helper")}</p>
           </div>
           <Button onClick={() => createPairingCode.mutate()} disabled={createPairingCode.isPending}>
-            {createPairingCode.isPending ? "Generating..." : "Generate Pairing Code"}
+            {createPairingCode.isPending ? t("projectOverview.shared.generating") : t("projectOverview.pairing.generate")}
           </Button>
         </div>
 
@@ -244,41 +249,38 @@ export default function ProjectDetailPage() {
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                  Send This Exact Message
+                  {t("projectOverview.pairing.sendExactMessage")}
                 </div>
                 <div className="mt-2 rounded-[1rem] bg-[var(--text-primary)] px-4 py-3 font-mono text-xl font-semibold text-white">
                   {pairingCommand}
                 </div>
                 <div className="mt-2 text-sm text-[var(--text-secondary)]">
-                  Do not send only the code. Keeper expects the full <span className="font-mono">pair ...</span> command.
+                  {t("projectOverview.pairing.sendFullCommandPrefix")} <span className="font-mono">pair ...</span> {t("projectOverview.pairing.sendFullCommandSuffix")}
                 </div>
               </div>
               <Button variant={pairingCopyState === "copied" ? "secondary" : "primary"} onClick={() => void copyPairingCommand()}>
-                {pairingCopyState === "copied" ? "Copied" : "Copy Command"}
+                {pairingCopyState === "copied" ? t("projectOverview.shared.copied") : t("projectOverview.shared.copyCommand")}
               </Button>
             </div>
             <div className="mt-3 text-sm text-[var(--text-secondary)]">
-              {pairingCopyState === "copied" ? "Pairing command copied." : null}
-              {pairingCopyState === "error" ? "Failed to copy. Please copy the full command manually." : null}
+              {pairingCopyState === "copied" ? t("projectOverview.pairing.copied") : null}
+              {pairingCopyState === "error" ? t("projectOverview.shared.copyFailed") : null}
             </div>
-            <div className="mt-4 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">Raw One-Time Code</div>
+            <div className="mt-4 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("projectOverview.pairing.rawCode")}</div>
             <div className="mt-1 font-mono text-lg font-semibold tracking-[0.2em] text-[var(--text-primary)]">
               {pairingCode.code}
             </div>
             <div className="mt-2 text-sm text-[var(--text-secondary)]">
-              Expires at {formatDateTime(pairingCode.expires_at)}
+              {t("projectOverview.pairing.expiresAt", { time: formatDashboardDateTime(language, pairingCode.expires_at) })}
             </div>
           </div>
         ) : null}
       </Surface>
 
       <Surface className="space-y-4">
-        <SectionHeading
-          title="Agents"
-          description="Keeper, Scouts, and other active agents currently loaded for this project."
-        />
+        <SectionHeading title={t("projectOverview.agents.title")} description={t("projectOverview.agents.description")} />
         {project.agents.length === 0 ? (
-          <EmptyState title="No agents running" description="No agents are active for this project yet." />
+          <EmptyState title={t("projectOverview.agents.emptyTitle")} description={t("projectOverview.agents.emptyDescription")} />
         ) : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {project.agents.map((agent) => (
@@ -289,18 +291,12 @@ export default function ProjectDetailPage() {
       </Surface>
 
       <Surface className="space-y-4">
-        <SectionHeading
-          title="Scouts"
-          description="Monitor active group coverage, role descriptions, and installed skills."
-        />
+        <SectionHeading title={t("projectOverview.scouts.title")} description={t("projectOverview.scouts.description")} />
         {project.scouts.length === 0 ? (
-          <EmptyState
-            title="No Scouts yet"
-            description="Create a Scout when this project needs additional group coverage."
-          />
+          <EmptyState title={t("projectOverview.scouts.emptyTitle")} description={t("projectOverview.scouts.emptyDescription")} />
         ) : (
           <DataTable
-            ariaLabel="Project scouts"
+            ariaLabel={t("projectOverview.scouts.ariaLabel")}
             columns={scoutColumns}
             rows={project.scouts}
             getRowKey={(scout) => scout.agent_id}
@@ -312,13 +308,13 @@ export default function ProjectDetailPage() {
         <Surface className="space-y-4">
           <div className="flex items-start justify-between gap-3">
             <SectionHeading
-              title="Recent Changes"
-              description="Review the latest project-level configuration and operational activity."
+              title={t("projectOverview.recentChanges.title")}
+              description={t("projectOverview.recentChanges.description")}
             />
-            {changes && changes.length > 0 ? <Chip tone="neutral">{changes.length} recent</Chip> : null}
+            {changes && changes.length > 0 ? <Chip tone="neutral">{t("projectOverview.recentChanges.count", { count: changes.length })}</Chip> : null}
           </div>
           {!changes || changes.length === 0 ? (
-            <EmptyState title="No recent changes" description="New reviewable changes will appear here automatically." />
+            <EmptyState title={t("projectOverview.recentChanges.emptyTitle")} description={t("projectOverview.recentChanges.emptyDescription")} />
           ) : (
             <div className="space-y-2">
               {changes.map((change) => (
@@ -331,16 +327,16 @@ export default function ProjectDetailPage() {
         <Surface className="space-y-4">
           <div className="flex items-start justify-between gap-3">
             <SectionHeading
-              title="Review queue"
-              description="Open items that still need operator review or a next action."
+              title={t("projectOverview.reviewQueue.title")}
+              description={t("projectOverview.reviewQueue.description")}
             />
-            {feedback && feedback.length > 0 ? <Chip tone="warning">{feedback.length} open</Chip> : null}
+            {feedback && feedback.length > 0 ? <Chip tone="warning">{t("projectOverview.reviewQueue.count", { count: feedback.length })}</Chip> : null}
           </div>
           {!feedback || feedback.length === 0 ? (
-            <EmptyState title="No open review items" description="New review items will appear here automatically." />
+            <EmptyState title={t("projectOverview.reviewQueue.emptyTitle")} description={t("projectOverview.reviewQueue.emptyDescription")} />
           ) : (
             <DataTable
-              ariaLabel="Review queue"
+              ariaLabel={t("projectOverview.reviewQueue.ariaLabel")}
               columns={feedbackColumns}
               rows={feedback}
               getRowKey={(item) => item.feedback_id}
@@ -368,14 +364,16 @@ function SectionHeading({
 }
 
 function ChannelSetupBanner({ projectId }: { projectId: string }) {
+  const { t } = useDashboardLanguage();
+
   return (
     <Surface padding="compact" className="border-amber-200 bg-amber-50 shadow-none">
       <div className="flex flex-wrap items-center justify-between gap-4 text-sm text-amber-800">
         <span>
-          <strong>Channel access is not configured yet.</strong> Continue in Local Chat, or add project channels when connected messaging is needed.
+          <strong>{t("projectOverview.channelBanner.title")}</strong> {t("projectOverview.channelBanner.description")}
         </span>
         <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="border-amber-300 bg-white text-amber-800">
-          Open settings
+          {t("projectOverview.setupChecklist.openSettings")}
         </ActionLink>
       </div>
     </Surface>
@@ -418,42 +416,42 @@ function ProjectSetupChecklist({
   projectId: string;
   hasChannels: boolean;
 }) {
+  const { t } = useDashboardLanguage();
+
   return (
     <Surface className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">Setup checklist</h2>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Move from local validation to connected messaging in the order below.
-          </p>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectOverview.setupChecklist.title")}</h2>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">{t("projectOverview.setupChecklist.description")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">Open Local Chat</ActionLink>
-          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">Open Settings</ActionLink>
+          <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>
         </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
         <SetupStepCard
-          step="1. Local validation"
-          title="Open Local Chat"
-          description="Send the first message to Keeper and confirm the core project setup."
+          step={t("projectOverview.setupChecklist.step1")}
+          title={t("projectOverview.setupChecklist.step1Title")}
+          description={t("projectOverview.setupChecklist.step1Description")}
           tone="active"
-          statusText="Start here"
+          statusText={t("projectOverview.setupChecklist.step1Status")}
         />
         <SetupStepCard
-          step="2. Scout coverage"
-          title="Create a Scout room"
-          description="Create a room, post sample activity, and verify Scout coverage."
+          step={t("projectOverview.setupChecklist.step2")}
+          title={t("projectOverview.setupChecklist.step2Title")}
+          description={t("projectOverview.setupChecklist.step2Description")}
           tone="active"
-          statusText="Local validation"
+          statusText={t("projectOverview.setupChecklist.step2Status")}
         />
         <SetupStepCard
-          step="3. External channels"
-          title="Configure project channels"
-          description="Add channel credentials and complete Keeper pairing when connected messaging is required."
+          step={t("projectOverview.setupChecklist.step3")}
+          title={t("projectOverview.setupChecklist.step3Title")}
+          description={t("projectOverview.setupChecklist.step3Description")}
           tone={hasChannels ? "complete" : "upcoming"}
-          statusText={hasChannels ? "Channel configured" : "Optional until needed"}
+          statusText={hasChannels ? t("projectOverview.setupChecklist.step3StatusComplete") : t("projectOverview.setupChecklist.step3StatusOptional")}
         />
       </div>
     </Surface>
@@ -508,10 +506,12 @@ export function ScoutGroupCell({ scout }: { scout: ScoutInfo }) {
 }
 
 export function ScoutSkillsCell({ scout }: { scout: ScoutInfo }) {
+  const { t } = useDashboardLanguage();
+
   return (
     <div className="min-w-0">
       <p className="text-sm font-medium leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">
-        {scout.installed_skills.length > 0 ? scout.installed_skills.join(", ") : "No skills installed"}
+        {scout.installed_skills.length > 0 ? scout.installed_skills.join(", ") : t("projectOverview.scouts.noSkills")}
       </p>
       <p className="mt-1 break-all font-mono text-xs leading-5 text-[var(--text-secondary)]">
         {scout.group_id}
@@ -520,8 +520,40 @@ export function ScoutSkillsCell({ scout }: { scout: ScoutInfo }) {
   );
 }
 
-function formatDateTime(value: string) {
-  return new Date(value).toLocaleString();
+function formatFeedbackSeverityLabel(
+  severity: FeedbackRecord["severity"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  const labels = {
+    high: t("projectOverview.reviewQueue.severity.high"),
+    medium: t("projectOverview.reviewQueue.severity.medium"),
+    low: t("projectOverview.reviewQueue.severity.low"),
+  } as const;
+  return labels[severity];
+}
+
+function formatFeedbackStatusLabel(
+  status: FeedbackRecord["status"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  const labels: Record<FeedbackRecord["status"], string> = {
+    pending: t("projectCommon.feedbackStatus.pending"),
+    processed: t("projectCommon.feedbackStatus.processed"),
+    ignored: t("projectCommon.feedbackStatus.ignored"),
+  };
+  return labels[status];
+}
+
+function formatScoutGroupTypeLabel(
+  value: ScoutInfo["group_type"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  const labels: Record<string, string> = {
+    internal: t("projectOverview.scouts.groupType.internal"),
+    internal_team: t("projectOverview.scouts.groupType.internalTeam"),
+    client: t("projectOverview.scouts.groupType.client"),
+  };
+  return labels[value] ?? capitalize(value);
 }
 
 function capitalize(value: string) {

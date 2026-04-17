@@ -10,14 +10,14 @@ import { SampleReviewPageContent } from "../sample-workspace-sections";
 export default function ProjectReviewPage() {
   const params = useParams();
   const projectId = params.id as string;
-  const { language } = useDashboardLanguage();
+  const { language, t } = useDashboardLanguage();
   const { sampleWorkspace, reviewDecision, setReviewDecision } = useSampleWorkspaceState(projectId, language);
 
   if (sampleWorkspace == null) {
     return (
       <EmptyState
-        title="Review surface unavailable"
-        description="This project does not expose the guided sample review surface."
+        title={t("projectReview.unavailableTitle")}
+        description={t("projectReview.unavailableDescription")}
       />
     );
   }
@@ -25,8 +25,8 @@ export default function ProjectReviewPage() {
   if (!sampleWorkspace.project) {
     return (
       <PageLoader
-        title="Loading sample review"
-        description="Preparing the pending change summary and linked evidence for this sample project."
+        title={t("projectReview.loadingTitle")}
+        description={t("projectReview.loadingDescription")}
       />
     );
   }

@@ -3,6 +3,8 @@ import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
+import { formatDashboardDateTime } from "@/lib/dashboard-format";
+import { translateDashboardText } from "@/lib/dashboard-language";
 import {
   getSampleAuditSnapshot,
   getSampleHighlightedRun,
@@ -74,10 +76,12 @@ export function SampleProjectOverview({
             {sampleWorkspace.narrative.recommendedPath.map((step) => (
               <div key={step.step} className="flex items-start justify-between gap-4 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">Step {step.step}</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+                    {interpolate(copy.ui.pathStepLabel, { step: String(step.step) })}
+                  </p>
                   <p className="mt-1 text-sm font-medium text-[var(--text-primary)]">{step.title}</p>
                 </div>
-                <ActionLink href={step.href} variant="subtle">Open</ActionLink>
+                <ActionLink href={step.href} variant="subtle">{copy.ui.openAction}</ActionLink>
               </div>
             ))}
           </div>
@@ -143,11 +147,11 @@ export function SampleProjectOverview({
                     <p className="text-sm font-medium text-[var(--text-primary)]">{activity.title}</p>
                     <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">{activity.description}</p>
                   </div>
-                  <div className="text-right text-xs text-[var(--text-tertiary)]">{formatDateTime(activity.timestamp)}</div>
+                  <div className="text-right text-xs text-[var(--text-tertiary)]">{formatDateTime(language, activity.timestamp)}</div>
                 </div>
                 {activity.href ? (
                   <div className="mt-3">
-                    <ActionLink href={activity.href} variant="subtle">Open</ActionLink>
+                    <ActionLink href={activity.href} variant="subtle">{copy.ui.openAction}</ActionLink>
                   </div>
                 ) : null}
               </div>
@@ -165,11 +169,15 @@ export function SampleProjectOverview({
           {auditSnapshot.map((entry) => (
             <div key={entry.change_id} className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
               <div className="flex flex-wrap items-center gap-2">
-                <Chip tone={entry.status === "pending" ? "warning" : "neutral"}>{entry.status}</Chip>
-                <Chip tone={entry.change_type === "manual" ? "accent" : "neutral"}>{entry.change_type.replace("_", " ")}</Chip>
+                <Chip tone={entry.status === "pending" ? "warning" : "neutral"}>
+                  {formatSampleChangeStatusLabel(entry.status, language)}
+                </Chip>
+                <Chip tone={entry.change_type === "manual" ? "accent" : "neutral"}>
+                  {formatSampleChangeTypeLabel(entry.change_type, language)}
+                </Chip>
               </div>
               <p className="mt-3 text-sm font-medium leading-6 text-[var(--text-primary)]">{entry.description}</p>
-              <p className="mt-2 text-xs text-[var(--text-secondary)]">{formatDateTime(entry.created_at)}</p>
+              <p className="mt-2 text-xs text-[var(--text-secondary)]">{formatDateTime(language, entry.created_at)}</p>
             </div>
           ))}
         </div>
@@ -205,9 +213,9 @@ export function SampleRunsIntro({
 
       <section className="grid gap-4 md:grid-cols-4">
         <MetricCard label={copy.ui.runsMetrics.total} value={String(filteredRuns.length)} helper={copy.ui.runsSubtitle} />
-        <MetricCard label={copy.ui.runsMetrics.keeper} value={String(keeperRuns)} helper="Keeper" />
-        <MetricCard label={copy.ui.runsMetrics.scouts} value={String(scoutRuns)} helper="Scouts" />
-        <MetricCard label={copy.ui.runsMetrics.reviewLinked} value={String(reviewLinkedRuns)} helper="Linked" />
+        <MetricCard label={copy.ui.runsMetrics.keeper} value={String(keeperRuns)} helper={copy.ui.runsMetricKeeperHelper} />
+        <MetricCard label={copy.ui.runsMetrics.scouts} value={String(scoutRuns)} helper={copy.ui.runsMetricScoutsHelper} />
+        <MetricCard label={copy.ui.runsMetrics.reviewLinked} value={String(reviewLinkedRuns)} helper={copy.ui.runsMetricReviewLinkedHelper} />
       </section>
 
       {highlightedRun ? (
@@ -215,16 +223,16 @@ export function SampleRunsIntro({
           <div className="flex flex-wrap items-start justify-between gap-4">
             <SectionHeading title={copy.ui.runsHighlightTitle} description={copy.ui.runsHighlightDescription} />
             <div className="flex flex-wrap gap-2">
-              <ActionLink href={`/projects/${sampleWorkspace.project.project_id}/runs/${highlightedRun.run_id}`} variant="accent">Open run</ActionLink>
+              <ActionLink href={`/projects/${sampleWorkspace.project.project_id}/runs/${highlightedRun.run_id}`} variant="accent">{copy.ui.openRun}</ActionLink>
               <ActionLink href={SAMPLE_REVIEW_PATH} variant="subtle">{copy.ui.openReview}</ActionLink>
               <ActionLink href={SAMPLE_AUDIT_PATH} variant="subtle">{copy.ui.openAudit}</ActionLink>
             </div>
           </div>
           <div className="grid gap-3 md:grid-cols-4">
-            <InfoBlock label="Run" value={highlightedRun.run_id} mono />
-            <InfoBlock label="Status" value={highlightedRun.status} />
-            <InfoBlock label="Source" value={highlightedRun.invocation_source} />
-            <InfoBlock label="Tokens" value={String(highlightedRun.total_input_tokens + highlightedRun.total_output_tokens)} />
+            <InfoBlock label={copy.ui.runInfoRunLabel} value={highlightedRun.run_id} mono />
+            <InfoBlock label={copy.ui.runInfoStatusLabel} value={highlightedRun.status} />
+            <InfoBlock label={copy.ui.runInfoSourceLabel} value={highlightedRun.invocation_source} />
+            <InfoBlock label={copy.ui.runInfoTokensLabel} value={String(highlightedRun.total_input_tokens + highlightedRun.total_output_tokens)} />
           </div>
           <InfoBlock label={sampleWorkspace.review.title} value={sampleWorkspace.review.rationale} />
         </Surface>
@@ -260,9 +268,9 @@ export function SampleSessionsIntro({
       </Surface>
 
       <section className="grid gap-4 md:grid-cols-3">
-        <MetricCard label="Sessions" value={String(filteredSessions.length)} helper={copy.ui.sessionsSubtitle} />
-        <MetricCard label="Local" value={String(localSessions)} helper="web_* sources" />
-        <MetricCard label="Messages" value={String(filteredSessions.reduce((sum, session) => sum + session.message_count, 0))} helper="Across sample sessions" />
+        <MetricCard label={copy.ui.sessionsMetricTotalLabel} value={String(filteredSessions.length)} helper={copy.ui.sessionsSubtitle} />
+        <MetricCard label={copy.ui.sessionsMetricLocalLabel} value={String(localSessions)} helper={copy.ui.sessionsMetricLocalHelper} />
+        <MetricCard label={copy.ui.sessionsMetricMessagesLabel} value={String(filteredSessions.reduce((sum, session) => sum + session.message_count, 0))} helper={copy.ui.sessionsMetricMessagesHelper} />
       </section>
 
       {highlightedSession ? (
@@ -270,15 +278,15 @@ export function SampleSessionsIntro({
           <div className="flex flex-wrap items-start justify-between gap-4">
             <SectionHeading title={copy.ui.sessionsHighlightTitle} description={copy.ui.sessionsHighlightDescription} />
             <div className="flex flex-wrap gap-2">
-              <ActionLink href={`/projects/${sampleWorkspace.project.project_id}/sessions/${highlightedSession.session_id}`} variant="accent">Open transcript</ActionLink>
+              <ActionLink href={`/projects/${sampleWorkspace.project.project_id}/sessions/${highlightedSession.session_id}`} variant="accent">{copy.ui.openTranscript}</ActionLink>
               <ActionLink href={SAMPLE_REVIEW_PATH} variant="subtle">{copy.ui.openReview}</ActionLink>
             </div>
           </div>
           <div className="grid gap-3 md:grid-cols-4">
-            <InfoBlock label="Conversation" value={highlightedSession.counterparty_name ?? highlightedSession.agent_id} />
-            <InfoBlock label="Source" value={highlightedSession.source} />
-            <InfoBlock label="Messages" value={String(highlightedSession.message_count)} />
-            <InfoBlock label="Last trace" value={highlightedSession.last_trace_id ?? "-"} mono />
+            <InfoBlock label={copy.ui.sessionInfoConversationLabel} value={highlightedSession.counterparty_name ?? highlightedSession.agent_id} />
+            <InfoBlock label={copy.ui.sessionInfoSourceLabel} value={highlightedSession.source} />
+            <InfoBlock label={copy.ui.sessionInfoMessagesLabel} value={String(highlightedSession.message_count)} />
+            <InfoBlock label={copy.ui.sessionInfoLastTraceLabel} value={highlightedSession.last_trace_id ?? "-"} mono />
           </div>
           <InfoBlock label={sampleWorkspace.review.title} value={highlightedSession.messages.at(-1)?.content_text ?? sampleWorkspace.review.rationale} />
         </Surface>
@@ -362,11 +370,11 @@ export function SampleReviewPageContent({
         <Surface className="space-y-4">
           <SectionHeading title={copy.ui.reviewEvidenceTitle} description={copy.ui.reviewEvidenceDescription} />
           <div className="grid gap-3">
-            <InfoBlock label="Run" value={sampleWorkspace.review.linkedRunId} mono />
-            <InfoBlock label="Session" value={sampleWorkspace.review.linkedSessionId} mono />
+            <InfoBlock label={copy.ui.reviewEvidenceRunLabel} value={sampleWorkspace.review.linkedRunId} mono />
+            <InfoBlock label={copy.ui.reviewEvidenceSessionLabel} value={sampleWorkspace.review.linkedSessionId} mono />
             <div className="flex flex-wrap gap-2">
-              <ActionLink href={`/projects/${projectId}/runs/${sampleWorkspace.review.linkedRunId}`} variant="subtle">Open run</ActionLink>
-              <ActionLink href={`/projects/${projectId}/sessions/${sampleWorkspace.review.linkedSessionId}`} variant="subtle">Open transcript</ActionLink>
+              <ActionLink href={`/projects/${projectId}/runs/${sampleWorkspace.review.linkedRunId}`} variant="subtle">{copy.ui.openRun}</ActionLink>
+              <ActionLink href={`/projects/${projectId}/sessions/${sampleWorkspace.review.linkedSessionId}`} variant="subtle">{copy.ui.openTranscript}</ActionLink>
               <ActionLink href={SAMPLE_AUDIT_PATH} variant="subtle">{copy.ui.openAudit}</ActionLink>
             </div>
           </div>
@@ -451,8 +459,8 @@ function MetricCard({ label, value, helper }: { label: string; value: string; he
   );
 }
 
-function formatDateTime(value: string) {
-  return new Date(value).toLocaleString();
+function formatDateTime(language: SampleWorkspaceLanguageCode, value: string) {
+  return formatDashboardDateTime(language, value);
 }
 
 function getReviewStatusLabel(status: SampleWorkspaceFixture["review"]["status"], language: SampleWorkspaceLanguageCode) {
@@ -464,4 +472,59 @@ function getReviewStatusLabel(status: SampleWorkspaceFixture["review"]["status"]
     return copy.ui.reviewStatusRejected;
   }
   return copy.ui.reviewStatusPending;
+}
+
+function formatSampleChangeStatusLabel(
+  status: SampleWorkspaceFixture["auditEntries"][number]["status"],
+  language: SampleWorkspaceLanguageCode,
+) {
+  const keyMap: Record<
+    SampleWorkspaceFixture["auditEntries"][number]["status"],
+    | "projectCommon.change.status.pending"
+    | "projectCommon.change.status.approved"
+    | "projectCommon.change.status.rejected"
+    | "projectCommon.change.status.applied"
+    | "projectCommon.change.status.failed"
+    | "projectCommon.change.status.suppressed"
+  > = {
+    pending: "projectCommon.change.status.pending",
+    approved: "projectCommon.change.status.approved",
+    rejected: "projectCommon.change.status.rejected",
+    applied: "projectCommon.change.status.applied",
+    failed: "projectCommon.change.status.failed",
+    suppressed: "projectCommon.change.status.suppressed",
+  };
+
+  return translateDashboardText(language, keyMap[status]);
+}
+
+function formatSampleChangeTypeLabel(
+  changeType: SampleWorkspaceFixture["auditEntries"][number]["change_type"],
+  language: SampleWorkspaceLanguageCode,
+) {
+  const keyMap: Record<
+    SampleWorkspaceFixture["auditEntries"][number]["change_type"],
+    | "projectCommon.change.type.configUpdate"
+    | "projectCommon.change.type.promptUpdate"
+    | "projectCommon.change.type.skillUpdate"
+    | "projectCommon.change.type.skillInstall"
+    | "projectCommon.change.type.foragerDeploy"
+    | "projectCommon.change.type.manual"
+  > = {
+    config_update: "projectCommon.change.type.configUpdate",
+    prompt_update: "projectCommon.change.type.promptUpdate",
+    skill_update: "projectCommon.change.type.skillUpdate",
+    skill_install: "projectCommon.change.type.skillInstall",
+    forager_deploy: "projectCommon.change.type.foragerDeploy",
+    manual: "projectCommon.change.type.manual",
+  };
+
+  return translateDashboardText(language, keyMap[changeType]);
+}
+
+function interpolate(template: string, values: Record<string, string>) {
+  return Object.entries(values).reduce(
+    (result, [key, value]) => result.replaceAll(`{${key}}`, value),
+    template,
+  );
 }

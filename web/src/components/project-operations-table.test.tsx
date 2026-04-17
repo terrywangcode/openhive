@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { ProjectOperationsTable } from "./project-operations-table";
+import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 import type { ProjectSummary } from "@/types/api";
 
 const baseProject: ProjectSummary = {
@@ -16,9 +18,13 @@ const baseProject: ProjectSummary = {
   created_at: "2024-01-15T08:00:00Z",
 };
 
+function renderWithLanguage(ui: ReactElement) {
+  return render(<DashboardLanguageProvider>{ui}</DashboardLanguageProvider>);
+}
+
 describe("ProjectOperationsTable", () => {
   it("renders project identity and operational metrics in the list layout", () => {
-    render(<ProjectOperationsTable projects={[baseProject]} currentProjectId="proj-abc" />);
+    renderWithLanguage(<ProjectOperationsTable projects={[baseProject]} currentProjectId="proj-abc" />);
 
     expect(screen.getByText("Xiaomi Auto")).toBeInTheDocument();
     expect(screen.getByText("Current project")).toBeInTheDocument();
@@ -29,7 +35,7 @@ describe("ProjectOperationsTable", () => {
   });
 
   it("renders explicit row actions instead of wrapping the full row in one link", () => {
-    render(<ProjectOperationsTable projects={[baseProject]} />);
+    renderWithLanguage(<ProjectOperationsTable projects={[baseProject]} />);
 
     expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", "/projects/proj-abc");
     expect(screen.getByRole("link", { name: "Audit" })).toHaveAttribute("href", "/audit?projectId=proj-abc");
@@ -37,7 +43,7 @@ describe("ProjectOperationsTable", () => {
   });
 
   it("renders the not-configured summary for projects without a forager", () => {
-    render(<ProjectOperationsTable projects={[{ ...baseProject, forager_status: null }]} />);
+    renderWithLanguage(<ProjectOperationsTable projects={[{ ...baseProject, forager_status: null }]} />);
 
     expect(screen.getByText(/Forager is not configured yet/i)).toBeInTheDocument();
   });

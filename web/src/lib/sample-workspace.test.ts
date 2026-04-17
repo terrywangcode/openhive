@@ -15,6 +15,7 @@ import {
   SAMPLE_TEMPLATE_KEY,
   SAMPLE_WORKSPACE,
 } from "@/lib/sample-workspace";
+import { sampleWorkspaceCatalogs } from "@/lib/i18n/sample-workspace-catalogs";
 import { isSampleProjectId, loadSampleWorkspace } from "@/lib/sample-workspace-loader";
 
 describe("sample workspace fixture", () => {
@@ -89,6 +90,14 @@ describe("sample workspace loader", () => {
     expect(localized?.project.project_name).toBe("客户信号监控");
     expect(localized?.review.title).toBe("收紧安全投诉的升级阈值");
     expect(localized?.narrative.headline).toBe("通过一个项目看懂 OpenHive 如何运行与治理");
+  });
+
+  it("keeps every localized sample catalog aligned with the English keys", () => {
+    const baseUiKeys = Object.keys(sampleWorkspaceCatalogs.en.ui).sort();
+
+    (Object.keys(sampleWorkspaceCatalogs) as Array<keyof typeof sampleWorkspaceCatalogs>).forEach((locale) => {
+      expect(Object.keys(sampleWorkspaceCatalogs[locale].ui).sort()).toEqual(baseUiKeys);
+    });
   });
 });
 

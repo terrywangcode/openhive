@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { ProjectSummaryStrip } from "./project-summary-strip";
+import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 import type { ProjectDetail } from "@/types/api";
 
 const project: ProjectDetail = {
@@ -22,9 +24,13 @@ const project: ProjectDetail = {
   recent_changes: [],
 };
 
+function renderWithLanguage(ui: ReactElement) {
+  return render(<DashboardLanguageProvider>{ui}</DashboardLanguageProvider>);
+}
+
 describe("ProjectSummaryStrip", () => {
   it("renders the shared project metrics", () => {
-    render(<ProjectSummaryStrip project={project} />);
+    renderWithLanguage(<ProjectSummaryStrip project={project} />);
 
     expect(screen.getByText("Status")).toBeInTheDocument();
     expect(screen.getByText("PM")).toBeInTheDocument();

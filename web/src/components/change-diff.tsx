@@ -4,6 +4,8 @@ import { useState } from "react";
 import { ActionLink } from "@/components/ui/action-link";
 import { Chip } from "@/components/ui/chip";
 import { cx } from "@/components/ui/cx";
+import { formatDashboardDateTime } from "@/lib/dashboard-format";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import type { ChangeRecord } from "@/types/api";
 
 const CHANGE_TYPE_TONES: Record<ChangeRecord["change_type"], "info" | "accent" | "warning" | "neutral"> = {
@@ -24,24 +26,18 @@ const STATUS_COLORS: Record<ChangeRecord["status"], string> = {
   suppressed: "text-amber-700",
 };
 
-const TRIGGERED_BY_LABELS: Record<ChangeRecord["triggered_by"], string> = {
-  keeper: "Keeper",
-  pm: "PM",
-  system: "System",
-  validator: "Validator",
-};
-
 interface ChangeDiffProps {
   change: ChangeRecord;
 }
 
 export function ChangeDiff({ change }: ChangeDiffProps) {
   const [expanded, setExpanded] = useState(false);
+  const { language, t } = useDashboardLanguage();
   const hasDiff = !!change.diff_content;
   const triggeredByLabel = (
     change.agent_id === "queen:__platform__"
-      ? "Queen"
-      : TRIGGERED_BY_LABELS[change.triggered_by]
+      ? t("projectCommon.change.triggeredBy.queen")
+      : formatChangeTriggeredByLabel(change.triggered_by, t)
   );
   const queenRunHref = (
     change.agent_id === "queen:__platform__" && change.related_run_id
@@ -62,32 +58,34 @@ export function ChangeDiff({ change }: ChangeDiffProps) {
       >
         <div className="flex items-start gap-3">
           <Chip tone={CHANGE_TYPE_TONES[change.change_type]}>
-            {change.change_type.replace("_", " ")}
+            {formatChangeTypeLabel(change.change_type, t)}
           </Chip>
 
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-medium text-[var(--text-primary)]">
-                {change.description || "No description"}
+                {change.description || t("projectCommon.change.noDescription")}
               </span>
               <span className={`text-xs font-medium ${STATUS_COLORS[change.status]}`}>
-                {change.status}
+                {formatChangeStatusLabel(change.status, t)}
               </span>
             </div>
             <div className="mt-0.5 text-xs text-[var(--text-tertiary)]">
               {triggeredByLabel} ·{" "}
-              {new Date(change.created_at).toLocaleString()}
-              {change.project_id ? <> · project {change.project_id}</> : <> · platform scope</>}
+              {formatDashboardDateTime(language, change.created_at)}
+              {change.project_id
+                ? <> · {t("projectCommon.change.projectScope", { projectId: change.project_id })}</>
+                : <> · {t("projectCommon.change.platformScope")}</>}
               {change.agent_id && <> · {change.agent_id}</>}
               {change.applied_at && (
-                <> · applied {new Date(change.applied_at).toLocaleString()}</>
+                <> · {t("projectCommon.change.appliedAt", { time: formatDashboardDateTime(language, change.applied_at) })}</>
               )}
             </div>
           </div>
 
           {hasDiff && (
             <span className="mt-1 shrink-0 text-xs text-[var(--text-tertiary)]">
-              {expanded ? "▲ hide diff" : "▼ show diff"}
+              {expanded ? `▲ ${t("projectCommon.change.hideDiff")}` : `▼ ${t("projectCommon.change.showDiff")}`}
             </span>
           )}
         </div>
@@ -96,7 +94,7 @@ export function ChangeDiff({ change }: ChangeDiffProps) {
       {queenRunHref && (
         <div className="border-t border-[var(--border-subtle)] px-4 py-2">
           <ActionLink href={queenRunHref} variant="inline" className="text-xs font-medium">
-            Open Queen run detail
+            {t("projectCommon.change.openQueenRunDetail")}
           </ActionLink>
         </div>
       )}
@@ -110,6 +108,49 @@ export function ChangeDiff({ change }: ChangeDiffProps) {
       )}
     </div>
   );
+}
+
+function formatChangeTypeLabel(
+  changeType: ChangeRecord["change_type"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  const labels: Record<ChangeRecord["change_type"], string> = {
+    config_update: t("projectCommon.change.type.configUpdate"),
+    prompt_update: t("projectCommon.change.type.promptUpdate"),
+    skill_update: t("projectCommon.change.type.skillUpdate"),
+    skill_install: t("projectCommon.change.type.skillInstall"),
+    forager_deploy: t("projectCommon.change.type.foragerDeploy"),
+    manual: t("projectCommon.change.type.manual"),
+  };
+  return labels[changeType];
+}
+
+function formatChangeStatusLabel(
+  status: ChangeRecord["status"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  const labels: Record<ChangeRecord["status"], string> = {
+    pending: t("projectCommon.change.status.pending"),
+    approved: t("projectCommon.change.status.approved"),
+    rejected: t("projectCommon.change.status.rejected"),
+    applied: t("projectCommon.change.status.applied"),
+    failed: t("projectCommon.change.status.failed"),
+    suppressed: t("projectCommon.change.status.suppressed"),
+  };
+  return labels[status];
+}
+
+function formatChangeTriggeredByLabel(
+  triggeredBy: ChangeRecord["triggered_by"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  const labels: Record<ChangeRecord["triggered_by"], string> = {
+    keeper: t("projectCommon.change.triggeredBy.keeper"),
+    pm: t("projectCommon.change.triggeredBy.pm"),
+    system: t("projectCommon.change.triggeredBy.system"),
+    validator: t("projectCommon.change.triggeredBy.validator"),
+  };
+  return labels[triggeredBy];
 }
 
 function renderDiff(raw: string): React.ReactNode {

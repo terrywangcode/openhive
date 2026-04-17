@@ -120,10 +120,15 @@ export default function ProjectSessionsPage() {
         width: "w-[14%] min-w-[10rem]",
         renderCell: (session) => (
           <DataCellText
-            primary={language === "zh-CN"
-              ? `${formatDashboardNumber(language, session.message_count)} 条消息`
-              : `${formatDashboardNumber(language, session.message_count)} message${session.message_count === 1 ? "" : "s"}`}
-            secondary={session.last_trace_id ? `trace ${session.last_trace_id}` : t("projectSessions.page.noTraceYet")}
+            primary={t(
+              session.message_count === 1
+                ? "projectSessions.page.messageCountSingular"
+                : "projectSessions.page.messageCount",
+              { count: formatDashboardNumber(language, session.message_count) },
+            )}
+            secondary={session.last_trace_id
+              ? t("projectSessions.page.traceLabel", { traceId: session.last_trace_id })
+              : t("projectSessions.page.noTraceYet")}
             secondaryTruncate
             secondaryMono
           />
@@ -229,9 +234,12 @@ export default function ProjectSessionsPage() {
             trailing={(
               <>
                 <Chip tone="neutral">
-                  {language === "zh-CN"
-                    ? `${formatDashboardNumber(language, totalSessions)} 个会话`
-                    : `${formatDashboardNumber(language, totalSessions)} session${totalSessions === 1 ? "" : "s"}`}
+                  {t(
+                    totalSessions === 1
+                      ? "projectSessions.page.sessionCountSingular"
+                      : "projectSessions.page.sessionCount",
+                    { count: formatDashboardNumber(language, totalSessions) },
+                  )}
                 </Chip>
                 <Chip tone="neutral">{formatDashboardNumber(language, localSessions)} {t("projectSessions.page.local")}</Chip>
               </>

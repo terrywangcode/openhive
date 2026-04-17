@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import userEvent from "@testing-library/user-event";
 import { ChangeDiff } from "./change-diff";
+import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 import type { ChangeRecord } from "@/types/api";
 
 const baseChange: ChangeRecord = {
@@ -17,36 +19,40 @@ const baseChange: ChangeRecord = {
   applied_at: null,
 };
 
+function renderWithLanguage(ui: ReactElement) {
+  return render(<DashboardLanguageProvider>{ui}</DashboardLanguageProvider>);
+}
+
 describe("ChangeDiff", () => {
   it("renders description and change_type badge", () => {
-    render(<ChangeDiff change={baseChange} />);
+    renderWithLanguage(<ChangeDiff change={baseChange} />);
     expect(screen.getByText("Update prompt template")).toBeInTheDocument();
     expect(screen.getByText("config update")).toBeInTheDocument();
   });
 
   it("renders triggered_by and status", () => {
-    render(<ChangeDiff change={baseChange} />);
+    renderWithLanguage(<ChangeDiff change={baseChange} />);
     expect(screen.getByText(/Keeper/)).toBeInTheDocument();
     expect(screen.getByText("applied")).toBeInTheDocument();
   });
 
   it("renders validator-triggered changes", () => {
-    render(<ChangeDiff change={{ ...baseChange, triggered_by: "validator" }} />);
+    renderWithLanguage(<ChangeDiff change={{ ...baseChange, triggered_by: "validator" }} />);
     expect(screen.getByText(/Validator/)).toBeInTheDocument();
   });
 
   it("renders suppressed statuses", () => {
-    render(<ChangeDiff change={{ ...baseChange, status: "suppressed" }} />);
+    renderWithLanguage(<ChangeDiff change={{ ...baseChange, status: "suppressed" }} />);
     expect(screen.getByText("suppressed")).toBeInTheDocument();
   });
 
   it("shows diff toggle when diff_content is present", () => {
-    render(<ChangeDiff change={baseChange} />);
+    renderWithLanguage(<ChangeDiff change={baseChange} />);
     expect(screen.getByText(/show diff/)).toBeInTheDocument();
   });
 
   it("expands diff on click", async () => {
-    render(<ChangeDiff change={baseChange} />);
+    renderWithLanguage(<ChangeDiff change={baseChange} />);
     const toggle = screen.getByRole("button");
     await userEvent.click(toggle);
     expect(screen.getByText(/hide diff/)).toBeInTheDocument();
@@ -54,7 +60,7 @@ describe("ChangeDiff", () => {
   });
 
   it("collapses diff on second click", async () => {
-    render(<ChangeDiff change={baseChange} />);
+    renderWithLanguage(<ChangeDiff change={baseChange} />);
     const toggle = screen.getByRole("button");
     await userEvent.click(toggle);
     await userEvent.click(toggle);
@@ -64,7 +70,7 @@ describe("ChangeDiff", () => {
 
   it("shows no diff toggle when diff_content is null", () => {
     const noDoc: ChangeRecord = { ...baseChange, diff_content: null };
-    render(<ChangeDiff change={noDoc} />);
+    renderWithLanguage(<ChangeDiff change={noDoc} />);
     expect(screen.queryByText(/show diff/)).not.toBeInTheDocument();
   });
 
@@ -73,7 +79,7 @@ describe("ChangeDiff", () => {
       ...baseChange,
       applied_at: "2026-03-01T11:00:00Z",
     };
-    render(<ChangeDiff change={withApplied} />);
+    renderWithLanguage(<ChangeDiff change={withApplied} />);
     // The applied_at section renders "· applied <date>" — at least 2 matches
     // for /applied/ (status badge + applied_at line). Check count >= 2.
     const matches = screen.getAllByText(/applied/);
@@ -89,7 +95,7 @@ describe("ChangeDiff", () => {
       related_run_id: "queen-run-1",
       related_trace_id: "trace-queen-1",
     };
-    render(<ChangeDiff change={queenChange} />);
+    renderWithLanguage(<ChangeDiff change={queenChange} />);
     const link = screen.getByRole("link", { name: "Open Queen run detail" });
     expect(link).toHaveAttribute("href", "/admin?queenRun=queen-run-1");
   });

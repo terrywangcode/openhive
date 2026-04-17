@@ -60,10 +60,10 @@ export default function SessionDetailPage() {
   const sendMessage = useMutation({
     mutationFn: async (contentText: string) => {
       if (!session) {
-        throw new Error("Session not loaded");
+        throw new Error(t("projectSessions.detail.sessionNotLoaded"));
       }
       if (session.agent_role !== "keeper") {
-        throw new Error("Only Keeper sessions can be continued from the dashboard.");
+        throw new Error(t("projectSessions.detail.onlyKeeperContinuable"));
       }
       if (session.source === "web_direct") {
         return projectsApi.postSessionMessage(projectId, sessionId, { content_text: contentText });

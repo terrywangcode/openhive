@@ -1,4 +1,8 @@
+"use client";
+
 import Link from "next/link";
+import { formatDashboardDate, formatDashboardRelativeTime } from "@/lib/dashboard-format";
+import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { cx } from "@/components/ui/cx";
 import type { ProjectSummary } from "@/types/api";
@@ -16,14 +20,16 @@ export function ProjectOperationsTable({
   projects: ProjectSummary[];
   currentProjectId?: string | null;
 }) {
+  const { language, t } = useDashboardLanguage();
+
   return (
     <div className="overflow-hidden rounded-[1.25rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)]">
       <div className="hidden grid-cols-[minmax(0,2.2fr)_minmax(8rem,0.9fr)_minmax(8rem,0.9fr)_minmax(8rem,0.9fr)_auto] gap-4 border-b border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-5 py-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)] lg:grid">
-        <div>Project</div>
-        <div>Signals</div>
-        <div>Setup</div>
-        <div>Activity</div>
-        <div>Actions</div>
+        <div>{t("projectsTable.columns.project")}</div>
+        <div>{t("projectsTable.columns.signals")}</div>
+        <div>{t("projectsTable.columns.setup")}</div>
+        <div>{t("projectsTable.columns.activity")}</div>
+        <div>{t("projectsTable.columns.actions")}</div>
       </div>
 
       <div className="space-y-3 bg-[var(--surface-panel-muted)] p-3">
@@ -52,54 +58,47 @@ export function ProjectOperationsTable({
                   >
                     {project.project_name}
                   </Link>
-                  <div className="flex flex-wrap items-start justify-end gap-1.5">
+                <div className="flex flex-wrap items-start justify-end gap-1.5">
                     {isCurrent ? <CurrentProjectChip /> : null}
-                    <StatusBadge label={project.status} tone={PROJECT_STATUS_TONE[project.status]} />
+                    <StatusBadge label={formatProjectStatusLabel(project.status, t)} tone={PROJECT_STATUS_TONE[project.status]} />
                   </div>
                 </div>
 
                 <p className="max-w-3xl text-[0.82rem] leading-6 text-[var(--text-secondary)]">
-                  {buildProjectSummary(project)}
+                  {buildProjectSummary(project, t)}
                 </p>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <ProjectMetaChip label="project_id" value={project.project_id} mono />
-                  <ProjectMetaChip label="pm_user_id" value={project.pm_user_id} />
-                  <ProjectMetaChip label="created" value={formatDate(project.created_at)} />
+                  <ProjectMetaChip label={t("projectsTable.meta.projectId")} value={project.project_id} mono />
+                  <ProjectMetaChip label={t("projectsTable.meta.pm")} value={project.pm_user_id} />
+                  <ProjectMetaChip label={t("projectsTable.meta.created")} value={formatDashboardDate(language, project.created_at)} />
                 </div>
               </div>
 
               <ProjectStatCell
-                label="Signals"
-                primary={`${project.today_negative_count ?? 0} flagged`}
-                secondary={`${project.pending_feedback_count ?? 0} pending review`}
+                label={t("projectsTable.columns.signals")}
+                primary={t("projectsTable.signals.flagged", { count: project.today_negative_count ?? 0 })}
+                secondary={t("projectsTable.signals.pendingReview", { count: project.pending_feedback_count ?? 0 })}
               />
 
               <ProjectStatCell
-                label="Setup"
-                primary={project.keeper_status === "active" ? "Keeper pairing" : "Keeper needs setup"}
-                secondary={`${project.scout_count} scout${project.scout_count === 1 ? "" : "s"}`}
+                label={t("projectsTable.columns.setup")}
+                primary={project.keeper_status === "active" ? t("projectsTable.setup.keeperPairing") : t("projectsTable.setup.keeperNeedsSetup")}
+                secondary={t("projectsTable.setup.scouts", { count: project.scout_count })}
               />
 
               <ProjectStatCell
-                label="Activity"
-                primary={formatRelativeDate(project.created_at)}
-                secondary={`${activeAgentCount} active agent${activeAgentCount === 1 ? "" : "s"}`}
+                label={t("projectsTable.columns.activity")}
+                primary={formatDashboardRelativeTime(language, project.created_at)}
+                secondary={t("projectsTable.activity.activeAgents", { count: activeAgentCount })}
               />
 
               <div className="flex flex-wrap items-center gap-[7px] lg:flex-col lg:items-end lg:justify-center">
-                <ProjectActionLink
-                  href={`/projects/${project.project_id}`}
-                  icon="open"
-                  primary
-                >
-                  Open
+                <ProjectActionLink href={`/projects/${project.project_id}`} icon="open" primary>
+                  {t("projectsTable.actions.open")}
                 </ProjectActionLink>
-                <ProjectActionLink
-                  href={`/audit?projectId=${encodeURIComponent(project.project_id)}`}
-                  icon="audit"
-                >
-                  Audit
+                <ProjectActionLink href={`/audit?projectId=${encodeURIComponent(project.project_id)}`} icon="audit">
+                  {t("projectsTable.actions.audit")}
                 </ProjectActionLink>
               </div>
             </article>
@@ -131,9 +130,11 @@ function ProjectStatCell({
 }
 
 function CurrentProjectChip() {
+  const { t } = useDashboardLanguage();
+
   return (
     <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#e8f4ee] px-2 py-[3px] text-[0.72rem] font-semibold tracking-[0.02em] text-[#13533f]">
-      Current project
+      {t("projectsTable.currentProject")}
     </span>
   );
 }
@@ -209,30 +210,29 @@ function countEstimatedActiveAgents(project: ProjectSummary) {
   return count;
 }
 
-function buildProjectSummary(project: ProjectSummary) {
+function buildProjectSummary(project: ProjectSummary, t: ReturnType<typeof useDashboardLanguage>["t"]) {
   const keeperSummary = project.keeper_status === "active"
-    ? "Keeper is online."
-    : "Keeper still needs setup.";
+    ? t("projectsTable.summary.keeperOnline")
+    : t("projectsTable.summary.keeperNeedsSetup");
   const foragerSummary = project.forager_status === "running"
-    ? "Forager is monitoring."
-    : "Forager is not configured yet.";
+    ? t("projectsTable.summary.foragerMonitoring")
+    : t("projectsTable.summary.foragerNotConfigured");
 
-  return `${keeperSummary} ${foragerSummary} PM ${project.pm_user_id} owns this workspace.`;
+  return t("projectsTable.summary.full", {
+    keeper: keeperSummary,
+    forager: foragerSummary,
+    owner: project.pm_user_id,
+  });
 }
 
-function formatDate(value: string) {
-  return new Date(value).toLocaleDateString();
-}
-
-function formatRelativeDate(value: string) {
-  const target = new Date(value).getTime();
-  const diffDays = Math.max(0, Math.round((Date.now() - target) / (24 * 60 * 60 * 1000)));
-
-  if (diffDays === 0) {
-    return "Today";
-  }
-  if (diffDays === 1) {
-    return "1 day ago";
-  }
-  return `${diffDays} days ago`;
+function formatProjectStatusLabel(
+  status: ProjectSummary["status"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  const labels: Record<ProjectSummary["status"], string> = {
+    active: t("projectsTable.status.active"),
+    paused: t("projectsTable.status.paused"),
+    archived: t("projectsTable.status.archived"),
+  };
+  return labels[status];
 }

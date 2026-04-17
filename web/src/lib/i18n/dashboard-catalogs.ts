@@ -17,6 +17,7 @@ import {
   adminModuleMessages,
   aiSettingsModuleMessages,
 } from "@/lib/i18n/dashboard-admin-module-catalogs";
+import { projectOverviewModuleMessages } from "@/lib/i18n/dashboard-project-module-catalogs";
 
 export const dashboardCatalogs = {
   en: {
@@ -206,6 +207,7 @@ export const dashboardCatalogs = {
     ...projectUsageModuleMessages.en,
     ...auditModuleMessages.en,
     ...adminModuleMessages.en,
+    ...projectOverviewModuleMessages.en,
   },
   },
   "zh-CN": {
@@ -395,6 +397,7 @@ export const dashboardCatalogs = {
     ...projectUsageModuleMessages["zh-CN"],
     ...auditModuleMessages["zh-CN"],
     ...adminModuleMessages["zh-CN"],
+    ...projectOverviewModuleMessages["zh-CN"],
   },
   },
 } as const;
