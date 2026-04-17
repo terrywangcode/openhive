@@ -43,3 +43,17 @@ spec:
           port: 443
         - protocol: TCP
           port: 5432
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              openhive.io/namespace-role: agents
+      ports:
+        - protocol: TCP
+          port: 8090
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              openhive.io/namespace-role: sandbox
+      ports:
+        - protocol: TCP
+          port: 8091

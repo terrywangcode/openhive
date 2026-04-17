@@ -240,7 +240,9 @@ class TestFullGatewayRuntimeOverlay:
         patch = yaml.safe_load(
             (K8S_OVERLAY_FULL_GATEWAY_RUNTIME_DIR / "gateway-deployment-patch.yaml").read_text(encoding="utf-8")
         )
-        container = patch["spec"]["template"]["spec"]["containers"][0]
+        pod_spec = patch["spec"]["template"]["spec"]
+        container = pod_spec["containers"][0]
+        assert pod_spec["serviceAccountName"] == "hive-gateway-runtime"
         assert container["command"][3] == "hive.main:app"
         env = {item["name"]: item for item in container["env"]}
         assert env["HIVE_STRICT_STARTUP"]["value"] == "true"
@@ -253,6 +255,7 @@ class TestFullGatewayRuntimeOverlay:
         assert env["HIVE_K8S_AGENT_NAMESPACE"]["value"] == "hive-agents"
         assert env["HIVE_FORAGER_IMAGE"]["value"] == "ghcr.io/terrywongcode/openhive-sandbox:latest"
         assert env["HIVE_K8S_FORAGER_NAMESPACE"]["value"] == "hive-sandbox"
+        assert env["HIVE_SANDBOX_URL"]["value"] == "http://hive-sandbox.hive-sandbox.svc.cluster.local:8091"
         assert env["HIVE_STARTUP_MIGRATION_MODE"]["value"] == "check"
         assert env["HIVE_METADATA_CREATE_ON_STARTUP"]["value"] == "false"
         assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "openhive-platform-secrets"
@@ -279,6 +282,15 @@ class TestFullGatewayRuntimeOverlay:
         egress_rules = patch["spec"]["egress"]
         assert any(any(port.get("port") == 5432 for port in rule.get("ports", [])) for rule in egress_rules)
         assert any(any(port.get("port") == 443 for port in rule.get("ports", [])) for rule in egress_rules)
+        assert any(any(port.get("port") == 8090 for port in rule.get("ports", [])) for rule in egress_rules)
+        assert any(any(port.get("port") == 8091 for port in rule.get("ports", [])) for rule in egress_rules)
+
+    def test_base_kustomization_packages_gateway_runtime_rbac(self):
+        kustomization = yaml.safe_load((K8S_BASE_DIR / "kustomization.yaml").read_text(encoding="utf-8"))
+
+        assert "gateway-serviceaccount.yaml" in kustomization["resources"]
+        assert "gateway-rbac-agents.yaml" in kustomization["resources"]
+        assert "gateway-rbac-sandbox.yaml" in kustomization["resources"]
 
 
 class TestExternalPostgresMigrationJob:

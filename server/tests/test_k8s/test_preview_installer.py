@@ -64,6 +64,8 @@ def test_preview_installer_render_writes_expected_values(tmp_path: Path) -> None
     assert "ghcr.io/example/openhive-gateway:preview" in gateway_text
     assert "ghcr.io/example/openhive-agent:preview" in gateway_text
     assert "ghcr.io/example/openhive-forager:preview" in gateway_text
+    assert "name: HIVE_SANDBOX_URL" in gateway_text
+    assert "http://hive-sandbox.hive-sandbox.svc.cluster.local:8091" in gateway_text
     assert "key: admin-password" in gateway_text
     ingress_text = ingress_patch.read_text(encoding="utf-8")
     assert "openhive.example.com" in ingress_text

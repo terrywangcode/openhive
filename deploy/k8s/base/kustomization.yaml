@@ -5,6 +5,9 @@ resources:
   - namespace-openhive.yaml
   - namespace-hive-agents.yaml
   - namespace-hive-sandbox.yaml
+  - gateway-serviceaccount.yaml
+  - gateway-rbac-agents.yaml
+  - gateway-rbac-sandbox.yaml
   - gateway-deployment.yaml
   - gateway-service.yaml
   - agent-config-pvc.yaml

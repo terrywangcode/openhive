@@ -148,6 +148,7 @@ This overlay keeps the same Service and image, but patches the Gateway
 deployment to:
 
 - start `hive.main:app`
+- run under the dedicated `hive-gateway-runtime` ServiceAccount, with namespace-scoped RBAC in `hive-agents` and `hive-sandbox`
 - mount a writable workspace at `/data/hive`
 - select `HIVE_POOL_BACKEND=container` with
   `HIVE_CONTAINER_RUNTIME_BACKEND=kubernetes` so Gateway creates isolated agent
@@ -156,6 +157,7 @@ deployment to:
   `HIVE_AGENT_RUNTIME_GATEWAY_URL=http://hive-gateway.openhive.svc.cluster.local:8080`
 - declare `HIVE_AGENT_RUNTIME_IMAGE=ghcr.io/terrywongcode/openhive-agent:latest` and
   `HIVE_K8S_AGENT_NAMESPACE=hive-agents` for the first supported lifecycle path
+- declare `HIVE_SANDBOX_URL=http://hive-sandbox.hive-sandbox.svc.cluster.local:8091` so the full runtime path reaches the in-cluster sandbox service explicitly
 - enable `HIVE_STRICT_STARTUP=true` so missing secrets or DB startup failures
   crash the pod instead of serving a degraded control plane
 - switch startup into `HIVE_STARTUP_MIGRATION_MODE=check`, which requires the
@@ -166,6 +168,8 @@ deployment to:
   complete before liveness checks take over
 - widen Gateway ingress to the `openhive` namespace so an in-cluster dashboard
   can reach the API
+- allow Gateway egress to TCP `8090` so it can reach per-agent runtime Services
+- allow Gateway egress to TCP `8091` so it can reach the shared sandbox Service
 - allow Gateway egress to TCP `5432` for the first external PostgreSQL target
 - allow Gateway egress to TCP `443` so container-pool mode can reach the Kubernetes API and the normal HTTPS upstreams used by the full control plane
 
@@ -196,6 +200,7 @@ Minimum env/secret surface for the full runtime overlay:
 - `HIVE_DEPLOYMENT_BACKEND=kubernetes`
 - `HIVE_FORAGER_IMAGE=ghcr.io/terrywongcode/openhive-sandbox:latest`
 - `HIVE_K8S_FORAGER_NAMESPACE=hive-sandbox`
+- `HIVE_SANDBOX_URL=http://hive-sandbox.hive-sandbox.svc.cluster.local:8091`
 - `HIVE_STRICT_STARTUP=true`
 - `HIVE_STARTUP_MIGRATION_MODE=check`
 - `HIVE_METADATA_CREATE_ON_STARTUP=false`
