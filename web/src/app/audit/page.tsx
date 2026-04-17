@@ -9,7 +9,6 @@ import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import { getSampleWorkspaceCatalog } from "@/lib/i18n/sample-workspace-catalogs";
 import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
-import { isSampleProjectId } from "@/lib/sample-workspace-loader";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -35,11 +34,10 @@ import {
   QUEEN_AGENT_ID,
   STATUS_TONES,
 } from "./audit-records";
+import { normalizeAuditScope, resolveEffectiveAuditProjectId, type AuditScope } from "./page-state";
 import type { ChangeRecord } from "@/types/api";
 
 const PAGE_SIZE = 20;
-
-type AuditScope = "project" | "platform";
 
 const CHANGE_TYPES: ChangeRecord["change_type"][] = [
   "config_update",
@@ -69,16 +67,21 @@ export default function AuditPage() {
 
 function AuditPageContent() {
   const searchParams = useSearchParams();
+  const e2eMocks = useE2eMocks();
+  const { user } = useAuth();
   const scopeParam = searchParams.get("scope");
   const projectIdParam = searchParams.get("projectId");
   const agentParam = searchParams.get("agent");
+  const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
+  const isAdmin = effectiveUser?.role === "admin";
 
   return (
     <AuditPageStateful
-      key={`${scopeParam ?? ""}:${projectIdParam ?? ""}:${agentParam ?? ""}`}
+      key={`${scopeParam ?? ""}:${projectIdParam ?? ""}:${agentParam ?? ""}:${isAdmin ? "admin" : "nonadmin"}`}
       scopeParam={scopeParam}
       projectIdParam={projectIdParam}
       agentParam={agentParam}
+      isAdmin={isAdmin}
     />
   );
 }
@@ -87,21 +90,17 @@ function AuditPageStateful({
   scopeParam,
   projectIdParam,
   agentParam,
+  isAdmin,
 }: {
   scopeParam: string | null;
   projectIdParam: string | null;
   agentParam: string | null;
+  isAdmin: boolean;
 }) {
-  const e2eMocks = useE2eMocks();
   const { language, t } = useDashboardLanguage();
   const sampleCopy = getSampleWorkspaceCatalog(language);
-  const { user } = useAuth();
-  const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
-  const isAdmin = effectiveUser?.role === "admin";
 
-  const [scope, setScope] = useState<AuditScope>(() => (
-    scopeParam === "platform" ? "platform" : "project"
-  ));
+  const [scope, setScope] = useState<AuditScope>(() => normalizeAuditScope(scopeParam, isAdmin));
   const [projectId, setProjectId] = useState(() => projectIdParam ?? "");
   const [changeType, setChangeType] = useState("");
   const [agentId, setAgentId] = useState(() => (
@@ -121,24 +120,12 @@ function AuditPageStateful({
   });
 
   const platformMode = scope === "platform" && isAdmin;
-  const effectiveProjectId = useMemo(() => {
-    if (scope !== "project") {
-      return "";
-    }
-    if (projectId) {
-      return projectId;
-    }
-    if (projectIdParam && isSampleProjectId(projectIdParam)) {
-      return projectIdParam;
-    }
-    if (!projects || projects.length === 0) {
-      return "";
-    }
-    if (projectIdParam && projects.some((project) => project.project_id === projectIdParam)) {
-      return projectIdParam;
-    }
-    return projects[0]?.project_id ?? "";
-  }, [projectId, projectIdParam, projects, scope]);
+  const effectiveProjectId = useMemo(() => resolveEffectiveAuditProjectId({
+    scope,
+    explicitProjectId: projectId,
+    projectIdParam,
+    projects,
+  }), [projectId, projectIdParam, projects, scope]);
   const { sampleWorkspace } = useSampleWorkspaceState(effectiveProjectId, language);
   const canQuery = platformMode || !!effectiveProjectId;
 

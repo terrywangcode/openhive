@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { DASHBOARD_LANGUAGE_STORAGE_KEY } from "@/lib/dashboard-language";
 import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
+import { SAMPLE_PROJECT_ID } from "@/lib/sample-workspace";
+import { normalizeAuditScope, resolveEffectiveAuditProjectId } from "./page-state";
 import { AuditInspectorPanel, AuditMobileRecordList, getAuditStatusLabel } from "./audit-records";
-import type { ChangeRecord } from "@/types/api";
+import type { ChangeRecord, ProjectSummary } from "@/types/api";
 
 const baseChange: ChangeRecord = {
   change_id: "chg-1",
@@ -145,5 +147,71 @@ describe("getAuditStatusLabel", () => {
   it("maps audit statuses through the shared catalog", () => {
     expect(getAuditStatusLabel("en", "pending")).toBe("Pending");
     expect(getAuditStatusLabel("zh-CN", "failed")).toBe("失败");
+  });
+});
+
+describe("audit page normalization", () => {
+  const projects: ProjectSummary[] = [
+    {
+      project_id: "proj-001",
+      project_name: "A",
+      status: "active",
+      pm_user_id: "pm-a",
+      keeper_status: "active",
+      scout_count: 1,
+      forager_status: null,
+      today_negative_count: 0,
+      pending_feedback_count: 0,
+      created_at: "2026-04-10T00:00:00Z",
+    },
+    {
+      project_id: "proj-002",
+      project_name: "B",
+      status: "active",
+      pm_user_id: "pm-b",
+      keeper_status: "idle",
+      scout_count: 2,
+      forager_status: "running",
+      today_negative_count: 1,
+      pending_feedback_count: 1,
+      created_at: "2026-04-11T00:00:00Z",
+    },
+  ];
+
+  it("normalizes platform scope back to project for non-admin viewers", () => {
+    expect(normalizeAuditScope("platform", false)).toBe("project");
+    expect(normalizeAuditScope("platform", true)).toBe("platform");
+  });
+
+  it("requires an explicit project selection instead of falling back to the first project", () => {
+    expect(resolveEffectiveAuditProjectId({
+      scope: "project",
+      explicitProjectId: "",
+      projectIdParam: null,
+      projects,
+    })).toBe("");
+  });
+
+  it("keeps a valid explicit or sample project selection and clears stale ids", () => {
+    expect(resolveEffectiveAuditProjectId({
+      scope: "project",
+      explicitProjectId: SAMPLE_PROJECT_ID,
+      projectIdParam: null,
+      projects: [],
+    })).toBe(SAMPLE_PROJECT_ID);
+
+    expect(resolveEffectiveAuditProjectId({
+      scope: "project",
+      explicitProjectId: "",
+      projectIdParam: "proj-002",
+      projects,
+    })).toBe("proj-002");
+
+    expect(resolveEffectiveAuditProjectId({
+      scope: "project",
+      explicitProjectId: "missing-project",
+      projectIdParam: null,
+      projects,
+    })).toBe("");
   });
 });

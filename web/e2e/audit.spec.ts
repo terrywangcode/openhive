@@ -19,8 +19,26 @@ test.describe("Audit log page", () => {
     await page.goto("/audit");
     await expect(page.getByRole("heading", { name: "Audit Log" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("tab", { name: "Project scope" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue("proj-001");
-    await expect(page.getByRole("heading", { name: "Audit records" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue("");
+    await expect(page.getByText("Start with a project")).toBeVisible({ timeout: 10000 });
+  });
+
+  test("recovers a non-admin platform URL back to explicit project selection", async ({ page }) => {
+    await loginAs(page, {
+      overrides: {
+        mockUser: {
+          username: "pm-user",
+          role: "pm",
+          projects: ["proj-001"],
+        },
+      },
+    });
+    await page.goto("/audit?scope=platform&agent=queen%3A__platform__");
+
+    await expect(page.getByRole("combobox", { name: "Project" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue("");
+    await expect(page.getByText("Start with a project")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("tab", { name: "Platform scope" })).toHaveCount(0);
   });
 
   test("can open platform events for Queen", async ({ page }) => {
