@@ -124,6 +124,28 @@ def test_parses_compatible_group_types(tmp_path):
     assert meta.compatible_group_types == ["internal"]
 
 
+def test_parses_compatible_agent_roles(tmp_path):
+    skill_dir = tmp_path / "keeper-skill"
+    (skill_dir / "scripts").mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: keeper-skill\nversion: 1.0.0\ndescription: x\n"
+        "skill_type: handler\ncompatible_agent_roles:\n  - keeper\n  - scout\n---\n",
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text("", encoding="utf-8")
+    registry = SkillRegistry(skills_root=tmp_path)
+    meta = registry.get("keeper-skill")
+    assert meta.compatible_agent_roles == ["keeper", "scout"]
+    assert meta.supports_agent_role("keeper") is True
+
+
+def test_compatible_agent_roles_default_to_scout(tmp_path):
+    _make_skill(tmp_path, "default-role-skill")
+    registry = SkillRegistry(skills_root=tmp_path)
+    meta = registry.get("default-role-skill")
+    assert meta.compatible_agent_roles == ["scout"]
+
+
 def test_parses_rich_runtime_metadata(tmp_path):
     skill_dir = tmp_path / "rich-skill"
     (skill_dir / "scripts").mkdir(parents=True)

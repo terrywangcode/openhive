@@ -58,6 +58,7 @@ class SkillMeta:
     config_schema: dict = field(default_factory=dict)
     pipeline_stage: str | None = None
     compatible_group_types: list[str] = field(default_factory=lambda: ["internal", "client"])
+    compatible_agent_roles: list[str] = field(default_factory=lambda: ["scout"])
     trigger_intent: str = "*"
     network_access: bool = False
     required_credentials: list[str] = field(default_factory=list)
@@ -74,6 +75,10 @@ class SkillMeta:
     def effective_timeout_seconds(self, default_timeout: int) -> int:
         """Return the configured timeout hint or the pipeline default."""
         return self.timeout_seconds if self.timeout_seconds is not None else default_timeout
+
+    def supports_agent_role(self, agent_role: str) -> bool:
+        """Return True when this skill explicitly supports the given agent role."""
+        return agent_role in self.compatible_agent_roles
 
 
 class SkillRegistry:
@@ -139,6 +144,45 @@ class SkillRegistry:
             return match
 
         raise NotFoundError(f"Skill not found: {skill_name!r} version={version!r} provenance={provenance!r}")
+
+    def get_for_agent_role(
+        self,
+        skill_name: str,
+        *,
+        agent_role: str,
+        version: str = "latest",
+        provenance: str | None = None,
+    ) -> SkillMeta:
+        """Return the best skill candidate that supports the requested agent role."""
+        if not self._cache:
+            self._lazy_scan()
+
+        if version == "latest":
+            return self._resolve_latest_for_agent_role(skill_name, agent_role=agent_role, provenance=provenance)
+
+        match = self._resolve_exact_for_agent_role(
+            skill_name,
+            version,
+            agent_role=agent_role,
+            provenance=provenance,
+        )
+        if match is not None:
+            return match
+
+        self._lazy_scan(force=True)
+        match = self._resolve_exact_for_agent_role(
+            skill_name,
+            version,
+            agent_role=agent_role,
+            provenance=provenance,
+        )
+        if match is not None:
+            return match
+
+        raise NotFoundError(
+            f"Skill not found for agent role: {skill_name!r} version={version!r} "
+            f"provenance={provenance!r} agent_role={agent_role!r}"
+        )
 
     def list_names(self) -> list[str]:
         """Return unique skill names across all configured roots."""
@@ -220,6 +264,52 @@ class SkillRegistry:
 
         return max(candidates, key=_sort_key)
 
+    def _resolve_exact_for_agent_role(
+        self,
+        skill_name: str,
+        version: str,
+        *,
+        agent_role: str,
+        provenance: str | None,
+    ) -> SkillMeta | None:
+        candidates = [
+            meta
+            for (name, cached_version, cached_provenance), meta in self._cache.items()
+            if name == skill_name
+            and cached_version == version
+            and (provenance is None or cached_provenance == provenance)
+            and meta.supports_agent_role(agent_role)
+        ]
+        if not candidates:
+            return None
+        return self._pick_preferred_candidate(candidates)
+
+    def _resolve_latest_for_agent_role(
+        self,
+        skill_name: str,
+        *,
+        agent_role: str,
+        provenance: str | None,
+    ) -> SkillMeta:
+        candidates = [
+            meta
+            for (name, _, cached_provenance), meta in self._cache.items()
+            if name == skill_name
+            and (provenance is None or cached_provenance == provenance)
+            and meta.supports_agent_role(agent_role)
+        ]
+        if not candidates:
+            raise NotFoundError(f"Skill not found for agent role: {skill_name!r} role={agent_role!r}")
+
+        def _sort_key(meta: SkillMeta) -> tuple[Version, int]:
+            try:
+                parsed = Version(meta.version)
+            except Exception:
+                parsed = Version("0.0.0")
+            return parsed, -self._priority_by_provenance.get(meta.provenance, len(self._layers))
+
+        return max(candidates, key=_sort_key)
+
     def _pick_preferred_candidate(self, candidates: list[SkillMeta]) -> SkillMeta:
         return min(
             candidates,
@@ -243,6 +333,7 @@ class SkillRegistry:
         pipeline_stage = self._parse_optional_string(data, "pipeline_stage")
         required_credentials = self._parse_string_list(data, "required_credentials")
         required_tools = self._parse_string_list(data, "required_tools")
+        compatible_agent_roles = self._parse_string_list(data, "compatible_agent_roles") or ["scout"]
         timeout_seconds = self._parse_optional_int(data, "timeout_seconds")
         estimated_cost = self._parse_optional_string(data, "estimated_cost") or "unknown"
         preferred_model = self._parse_optional_string(data, "preferred_model")
@@ -260,6 +351,7 @@ class SkillRegistry:
             config_schema=data.get("config_schema", {}),
             pipeline_stage=pipeline_stage,
             compatible_group_types=data.get("compatible_group_types", ["internal", "client"]),
+            compatible_agent_roles=compatible_agent_roles,
             trigger_intent=data.get("trigger_intent", "*"),
             network_access=bool(data.get("network_access", False)),
             required_credentials=required_credentials,

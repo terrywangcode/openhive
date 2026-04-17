@@ -81,6 +81,36 @@ describe("AuditInspectorPanel", () => {
 
     window.localStorage.removeItem(DASHBOARD_LANGUAGE_STORAGE_KEY);
   });
+
+  it("renders structured skill assignment audit details when the payload is a skill mutation", () => {
+    const skillChange: ChangeRecord = {
+      ...baseChange,
+      change_id: "chg-skill-1",
+      change_type: "skill_update",
+      description: "Removed skill 'intent-classifier' for scout in project 'proj-001'.",
+      diff_content: JSON.stringify({
+        event_type: "skill_assignment_remove",
+        target_agent_role: "scout",
+        group_id: "oc_grp1",
+        skill_name: "intent-classifier",
+        requested_version: null,
+        version: "1.0.0",
+        source: "builtin",
+        previous_version: "1.0.0",
+        previous_source: "builtin",
+        install_mode: "catalog",
+        override_reason: null,
+        message: "Skill 'intent-classifier' removed from Scout oc_grp1.",
+      }),
+    };
+
+    render(<AuditInspectorPanel change={skillChange} />);
+
+    expect(screen.getByText("Remove")).toBeInTheDocument();
+    expect(screen.getByText("Group oc_grp1")).toBeInTheDocument();
+    expect(screen.getAllByText("Built-in").length).toBeGreaterThan(0);
+    expect(screen.getByText("Current 1.0.0")).toBeInTheDocument();
+  });
 });
 
 describe("AuditMobileRecordList", () => {

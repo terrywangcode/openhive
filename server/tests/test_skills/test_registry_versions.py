@@ -34,6 +34,25 @@ def _make_skill_versioned(root: Path, name: str, dir_suffix: str, version: str) 
     return skill_dir
 
 
+def _make_skill_versioned_with_roles(
+    root: Path,
+    name: str,
+    dir_suffix: str,
+    version: str,
+    compatible_roles: list[str],
+) -> Path:
+    skill_dir = root / f"{name}-{dir_suffix}"
+    (skill_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    role_lines = "".join(f"  - {role}\n" for role in compatible_roles)
+    (skill_dir / "SKILL.md").write_text(
+        f"---\nname: {name}\nversion: {version}\ndescription: Test skill v{version}\n"
+        f"skill_type: handler\ncompatible_agent_roles:\n{role_lines}---\n",
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text("print('ok')", encoding="utf-8")
+    return skill_dir
+
+
 # ---------------------------------------------------------------------------
 # load_all returns (name, version, provenance) keyed dict
 # ---------------------------------------------------------------------------
@@ -131,6 +150,20 @@ def test_get_can_resolve_project_local_skill_by_provenance(tmp_path):
 
     assert registry.get("shared-skill", version="1.0.0", provenance="builtin").provenance == "builtin"
     assert registry.get("shared-skill", version="1.0.0", provenance="project-local").provenance == "project-local"
+
+
+def test_get_for_agent_role_prefers_compatible_candidate(tmp_path):
+    builtin_root = tmp_path / "skills"
+    project_root = tmp_path / "project" / "skills" / "promoted"
+    _make_skill_versioned_with_roles(builtin_root, "shared-skill", "builtin", "1.0.0", ["keeper"])
+    _make_skill_versioned_with_roles(project_root, "shared-skill", "local", "2.0.0", ["scout"])
+
+    registry = SkillRegistry.for_project(tmp_path / "project", builtin_root=builtin_root)
+
+    meta = registry.get_for_agent_role("shared-skill", agent_role="keeper")
+
+    assert meta.version == "1.0.0"
+    assert meta.provenance == "builtin"
 
 
 def test_get_prefers_project_local_layer_when_versions_match(tmp_path):

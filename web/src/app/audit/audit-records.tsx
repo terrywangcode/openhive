@@ -3,6 +3,7 @@
 import { ActionLink } from "@/components/ui/action-link";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
+import { SkillAssignmentAuditSummary } from "@/components/skill-assignment-audit-summary";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Surface } from "@/components/ui/surface";
 import {
@@ -182,6 +183,8 @@ export function AuditInspectorPanel({ change }: { change: ChangeRecord | null })
         <InspectorField label={t("audit.records.time")} value={formatRelativeTime(change.created_at, language)} />
         <InspectorField label={t("audit.records.changeId")} value={change.change_id} mono />
       </div>
+
+      <SkillAssignmentAuditSummary change={change} />
 
       <div className="space-y-3">
         <div>

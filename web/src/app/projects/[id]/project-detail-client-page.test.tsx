@@ -16,6 +16,11 @@ const scout: ScoutInfo = {
     "workflow-summarizer",
     "handoff-recommendations",
   ],
+  installed_skill_assignments: [
+    { name: "intent-classifier", version: "1.0.0", source: "builtin" },
+    { name: "workflow-summarizer", version: "2.1.0", source: "project-local" },
+    { name: "handoff-recommendations", version: "3.0.0", source: "builtin" },
+  ],
   created_at: "2026-04-15T00:00:00Z",
 };
 
@@ -32,13 +37,15 @@ describe("ScoutGroupCell", () => {
 });
 
 describe("ScoutSkillsCell", () => {
-  it("wraps long installed-skills text and breaks long group ids", () => {
+  it("renders version and source badges for installed skills and breaks long group ids", () => {
     render(<ScoutSkillsCell scout={scout} />);
 
-    const skills = screen.getByText(/intent-classifier, workflow-summarizer, handoff-recommendations/i);
+    const skillBadge = screen.getByText("intent-classifier v1.0.0");
+    const projectLocalBadge = screen.getByText("Project-local");
     const groupId = screen.getByText(/oc_very_long_group_identifier_for_wrapping_checks/i);
 
-    expect(skills).toHaveClass("[overflow-wrap:anywhere]");
+    expect(skillBadge).toHaveClass("[overflow-wrap:anywhere]");
+    expect(projectLocalBadge).toBeInTheDocument();
     expect(groupId).toHaveClass("break-all");
   });
 });

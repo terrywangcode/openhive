@@ -4,7 +4,7 @@ Inspired by HiClaw's Higress Consumer model:
   - Each agent has a set of allowed credential keys.
   - Agents obtain credentials via a one-time token issued by the proxy.
   - Tokens are single-use and expire immediately after the first ``get_credential`` call.
-  - Keeper can access all project credentials; Scout is limited to Skill-declared ones.
+  - Keeper and Scout credential access is derived from installed skill metadata.
 """
 
 import secrets

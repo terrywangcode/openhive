@@ -7,13 +7,16 @@ role_whitelist:
     - apply_dev_task_patch
     - create_scout
     - deploy_forager
+    - install_keeper_skill
     - install_skill
+    - run_keeper_skill
     - update_config
     - approve_change
     - query_data
     - get_forager_status
     - notify_pm
     - run_project_command
+    - upgrade_keeper_skill
     - recall_memory
   scout:
     - run_skill
@@ -24,6 +27,7 @@ role_whitelist:
 arg_safety:
   checked_tools:
     - query_data
+    - run_keeper_skill
     - run_skill
     - run_project_command
   forbidden_patterns:

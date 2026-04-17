@@ -60,7 +60,11 @@ _TOOL_TO_CHANGE_TYPE: dict[str, str] = {
     "upsert_draft": "skill_update",
     "evaluate_draft": "skill_update",
     "promote_draft": "skill_update",
+    "install_keeper_skill": "skill_update",
     "install_skill": "skill_update",
+    "remove_keeper_skill": "skill_update",
+    "remove_skill": "skill_update",
+    "upgrade_keeper_skill": "skill_update",
     "upgrade_skill": "skill_update",
     "deploy_forager": "config_update",
     "update_config": "config_update",
@@ -100,10 +104,14 @@ class ToolRegistry:
             "upsert_draft",
             "evaluate_draft",
             "promote_draft",
+            "install_keeper_skill",
             "start_dev_task",
             "get_dev_task_status",
             "apply_dev_task_patch",
             "install_skill",
+            "remove_keeper_skill",
+            "remove_skill",
+            "upgrade_keeper_skill",
             "upgrade_skill",
             "deploy_forager",
             "update_config",
@@ -253,7 +261,7 @@ class ToolRegistry:
                     agent_id=self.scope.agent_id,
                     reason=reject_reason,
                 )
-                if call.name == "run_skill":
+                if call.name in {"run_skill", "run_keeper_skill"}:
                     await self._emit_runtime_event(
                         "skill_policy_rejected",
                         {
@@ -354,7 +362,11 @@ class ToolRegistry:
                 )
             )
             async with span("tool.execute", tool_name=call.name):
-                extra_kwargs = {"tool_use_id": call.id} if call.name in {"run_skill", "delegate_task"} else {}
+                extra_kwargs = (
+                    {"tool_use_id": call.id}
+                    if call.name in {"run_skill", "run_keeper_skill", "delegate_task"}
+                    else {}
+                )
                 output = await tool.execute(**call.arguments, **extra_kwargs)
             envelope = ToolExecutionEnvelope(
                 tool_use_id=call.id,
@@ -399,8 +411,8 @@ class ToolRegistry:
             "concurrency_safe": tool_is_concurrency_safe(tool, call.arguments) if tool is not None else False,
             "interrupt_behavior": tool_interrupt_behavior(tool) if tool is not None else "block",
         }
-        if call.name == "run_skill":
-            skill_name = str(call.arguments.get("skill_name") or "run_skill")
+        if call.name in {"run_skill", "run_keeper_skill"}:
+            skill_name = str(call.arguments.get("skill_name") or call.name)
             metadata["execution_context"] = "skill"
             metadata["execution_name"] = skill_name
             metadata["skill_name"] = skill_name

@@ -91,6 +91,26 @@ the current repository state and should no longer be treated as active blockers.
   `security-scan` path through the realistic draft -> evaluate -> promote API
   lifecycle, so this is no longer an active governance gap
 
+### 5. Keeper-installed skill foundation
+
+- Keeper now supports project-level installed skill assignments in its own
+  runtime config
+- Keeper can install, upgrade, and execute compatible builtin or promoted
+  project-local skills through auditable tool paths
+- project detail responses now expose Keeper-installed skill names for
+  dashboard visibility
+
+### 6. Actor-aware install grants and Keeper/Scout credential derivation
+
+- project config now supports actor-aware install grants for Keeper and Scout
+  assignment changes, including explicit override mode
+- install and upgrade flows for Keeper and Scout now enforce the configured
+  actor -> target-agent grant policy
+- dashboard API now exposes both the filtered installable skill catalog and
+  the admin-managed project skill-policy surface for Keeper and Scout grants
+- Keeper and Scout credential allowlists are now both derived from installed
+  skill metadata rather than a Keeper wildcard fallback
+
 ### 5. Release-oriented trust-boundary gate is executable
 
 - `scripts/verify/trust_boundary.py` now gives the release flow one concrete

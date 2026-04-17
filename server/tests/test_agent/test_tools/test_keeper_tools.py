@@ -258,6 +258,50 @@ async def test_install_skill_missing_group(tmp_path):
     assert "not found" in result.lower() or "Create" in result
 
 
+@pytest.mark.asyncio
+async def test_install_skill_honors_project_skill_policy_allowlist(tmp_path):
+    scope = _scope()
+
+    project_dir = tmp_path / "test_proj"
+    group_dir = project_dir / "groups" / "oc_g1"
+    group_dir.mkdir(parents=True)
+    project_config = {
+        "project": {"id": "test_proj"},
+        "skill_policy": {
+            "install_grants": {
+                "pm": {
+                    "scout": {
+                        "allow_any": False,
+                        "allow_override": False,
+                        "allowed_skills": ["allowed-skill"],
+                    }
+                }
+            }
+        },
+    }
+    (project_dir / "config.yaml").write_text(yaml.dump(project_config), encoding="utf-8")
+    (group_dir / "config.yaml").write_text(
+        yaml.dump({"group": {"id": "oc_g1"}, "scout": {"role": "x"}, "installed_skills": []}),
+        encoding="utf-8",
+    )
+
+    skill_dir = project_dir / "skills" / "promoted" / "blocked-skill"
+    (skill_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: blocked-skill\nversion: 1.0.0\ndescription: x\nskill_type: handler\n"
+        "compatible_agent_roles:\n  - scout\n---\n",
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
+
+    tool = InstallSkillTool(scope=scope, workspace=tmp_path)
+
+    result = await tool.execute(group_id="oc_g1", skill_name="blocked-skill", source="project-local")
+
+    assert "Policy denied" in result
+    assert "allowed-skill" in result
+
+
 # ---------------------------------------------------------------------------
 # UpdateConfigTool
 # ---------------------------------------------------------------------------

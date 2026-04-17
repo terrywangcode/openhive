@@ -274,11 +274,13 @@ the April 14, 2026 repository review.
 | Level | Target gap | Suggested test surface | Pass criteria |
 |-------|------------|------------------------|---------------|
 | Smoke | Project-local skill lifecycle | Manual API or dashboard flow | Draft, evaluate, scan, promote, install, and execute all succeed in sequence |
+| Integration | Keeper-installed skill foundation | `server/tests/test_agent/test_config.py` + `server/tests/test_agent/test_tools/test_keeper_skill_runtime.py` | Keeper loads installed skill assignments, rejects incompatible installs, and runs only installed Keeper skills |
+| Integration | Actor-aware skill grant policy | `server/tests/test_skills/test_assignment_policy.py` + Keeper install tool tests | PM allowlists are enforced, admin override installs require explicit reason, and effective install catalogs follow the configured grants |
 | Integration | Installed-skill enforcement | `server/tests/test_agent/test_tools/test_scout_tools.py` | Uninstalled skills are rejected before subprocess launch |
 | Integration | Project-local security-scan routing | `server/tests/test_gateway/test_api_project_skills.py` | Draft and promoted skills resolve from the correct project tree |
 | Integration | Validation entry point | `python3 scripts/validate.py quick` | Canonical quick validation passes without local exceptions |
 | E2E | Full privileged lifecycle | `server/tests/test_acceptance/test_scenario_skill_lifecycle.py` | Draft -> evaluate -> promote -> install -> execute is green end to end |
-| Integration | Scout least-privilege credential set | pool + skill metadata tests | Installed skill `required_credentials` drive the allowed key set; no hardcoded provider-key fallback remains |
+| Integration | Keeper and Scout least-privilege credential sets | pool + skill metadata tests | Installed skill `required_credentials` drive the allowed key set for Keeper and Scout; no wildcard Keeper fallback remains |
 | Integration | Agent-side auxiliary secret reads | `server/tests/test_agent/test_memory_search.py` and related runtime tests | No cloud secret is read directly from settings inside agent-only helper paths |
 | Integration | Isolated runtime relay bootstrap | `server/tests/test_container/test_agent_runtime_bootstrap.py` | Separated agent runtimes rebuild with `api_key=None` and a gateway relay client instead of direct provider keys |
 | E2E | Gateway-only vendor-secret residency | `server/tests/test_container/test_local_agent_runtime.py` | Keeper and Scout succeed in a separated subprocess without long-lived vendor keys in agent env/process memory |

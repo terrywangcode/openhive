@@ -24,6 +24,7 @@ import type {
   PlatformAISettings_Output,
   ProjectDetail,
   ProjectAISettingsResponse,
+  ProjectSkillPolicyInfo,
   PromptTestRecord,
   ProjectSummary,
   QueenMonitorStatus,
@@ -71,6 +72,10 @@ export const mockProjectDetail: ProjectDetail = {
   status: "active",
   pm_user_id: "admin",
   created_at: "2025-01-01T00:00:00Z",
+  keeper_installed_skills: ["project-planner"],
+  keeper_skill_assignments: [
+    { name: "project-planner", version: "2.0.0", source: "project-local" },
+  ],
   agents: [
     {
       agent_id: "keeper:proj-001",
@@ -88,6 +93,9 @@ export const mockProjectDetail: ProjectDetail = {
       group_type: "client",
       status: "active",
       installed_skills: ["intent-classifier"],
+      installed_skill_assignments: [
+        { name: "intent-classifier", version: "1.0.0", source: "builtin" },
+      ],
       channel_id: "ch-001",
       role_description: "Monitor customer feedback in the group.",
       created_at: "2025-01-15T00:00:00Z",
@@ -439,6 +447,47 @@ export const mockProjectAiSettings: ProjectAISettingsResponse = {
   available_profiles: mockPlatformAiSettings.profiles,
   platform_default_profile: "balanced",
   platform_role_defaults: mockPlatformAiSettings.role_defaults,
+};
+
+export const mockProjectSkillPolicy: ProjectSkillPolicyInfo = {
+  install_grants: {
+    pm: {
+      keeper: {
+        allow_any: false,
+        allow_override: false,
+        allowed_skills: ["project-planner"],
+      },
+      scout: {
+        allow_any: false,
+        allow_override: false,
+        allowed_skills: ["intent-classifier", "feedback-detector"],
+      },
+    },
+    admin: {
+      keeper: {
+        allow_any: true,
+        allow_override: true,
+        allowed_skills: [],
+      },
+      scout: {
+        allow_any: true,
+        allow_override: true,
+        allowed_skills: [],
+      },
+    },
+    system: {
+      keeper: {
+        allow_any: true,
+        allow_override: true,
+        allowed_skills: [],
+      },
+      scout: {
+        allow_any: true,
+        allow_override: true,
+        allowed_skills: [],
+      },
+    },
+  },
 };
 
 export const mockEffectiveAgentAiSettings: EffectiveAgentAISettings[] = [

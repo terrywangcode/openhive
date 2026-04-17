@@ -11,6 +11,11 @@ _SAMPLE_PROJECT_CONFIG = {
     "project": {"id": "test_proj", "name": "Test Project", "status": "active"},
     "pm_user_id": "ou_test",
     "keeper_identity": {"name": "TestKeeper", "vibe": "professional"},
+    "keeper": {
+        "installed_skills": [
+            {"name": "project-planner", "version": "2.0.0", "source": "project-local"},
+        ]
+    },
     "business_config": {"keywords": {"primary": ["test"]}},
     "rate_limits": {
         "default": {"requests_per_minute": 30, "tokens_per_hour": 10_000},
@@ -47,8 +52,16 @@ def test_build_keeper_config():
     assert "upsert_draft" in cfg.tools
     assert "evaluate_draft" in cfg.tools
     assert "promote_draft" in cfg.tools
+    assert "install_keeper_skill" in cfg.tools
     assert "deploy_forager" in cfg.tools
+    assert "remove_keeper_skill" in cfg.tools
+    assert "upgrade_keeper_skill" in cfg.tools
+    assert "remove_skill" in cfg.tools
+    assert "run_keeper_skill" in cfg.tools
     assert "upgrade_skill" in cfg.tools
+    assert cfg.skills[0].name == "project-planner"
+    assert cfg.skills[0].version == "2.0.0"
+    assert cfg.skills[0].source == "project-local"
     assert cfg.delegation.allow_child_agents is True
     assert cfg.delegation.max_child_depth == 1
     assert cfg.delegation.scheduling_mode == "serial"

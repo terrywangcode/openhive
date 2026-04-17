@@ -507,12 +507,32 @@ export function ScoutGroupCell({ scout }: { scout: ScoutInfo }) {
 
 export function ScoutSkillsCell({ scout }: { scout: ScoutInfo }) {
   const { t } = useDashboardLanguage();
+  const assignments = (scout.installed_skill_assignments && scout.installed_skill_assignments.length > 0
+    ? scout.installed_skill_assignments
+    : scout.installed_skills.map((name) => ({ name, version: "latest", source: "builtin" as const })));
 
   return (
     <div className="min-w-0">
-      <p className="text-sm font-medium leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">
-        {scout.installed_skills.length > 0 ? scout.installed_skills.join(", ") : t("projectOverview.scouts.noSkills")}
-      </p>
+      {assignments.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {assignments.map((assignment) => (
+            <div key={`${assignment.name}-${assignment.version}-${assignment.source}`} className="flex flex-wrap items-center gap-1.5">
+              <Chip tone="accent" className="[overflow-wrap:anywhere]">
+                {assignment.name} v{assignment.version}
+              </Chip>
+              <Chip tone={assignment.source === "project-local" ? "info" : "neutral"}>
+                {assignment.source === "project-local"
+                  ? t("projectSettings.skills.source.project-local")
+                  : t("projectSettings.skills.source.builtin")}
+              </Chip>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm font-medium leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">
+          {t("projectOverview.scouts.noSkills")}
+        </p>
+      )}
       <p className="mt-1 break-all font-mono text-xs leading-5 text-[var(--text-secondary)]">
         {scout.group_id}
       </p>

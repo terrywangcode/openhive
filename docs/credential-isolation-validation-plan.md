@@ -64,7 +64,7 @@ Treat credential isolation as complete only when all of the following are true:
    trusted secret-holder role
 2. Keeper and Scout do not receive reusable vendor API keys in env vars,
    constructor args, or persisted runtime payloads
-3. Scout credential permissions are derived from installed skill metadata
+3. Keeper and Scout credential permissions are derived from installed skill metadata
 4. direct agent-side helper paths do not read provider secrets from settings
 5. integration, e2e, and smoke coverage prove the secret boundary rather than
    only describing it
@@ -143,7 +143,7 @@ Suggested anchors:
 
 | ID | Layer | Scenario | Setup | Pass Criteria |
 | --- | --- | --- | --- | --- |
-| CI-01 | unit | Scout allowed credential set is derived from installed skill metadata | pool config + installed skill assignments | resulting allowlist equals the union of installed skill `required_credentials` |
+| CI-01 | unit | Agent allowed credential set is derived from installed skill metadata | pool config + installed skill assignments | resulting allowlist equals the union of installed skill `required_credentials` for Keeper and Scout |
 | CI-02 | unit | `CredentialProxy` token flow remains single-use and TTL-bound | existing proxy fixture | invalid/expired tokens fail closed |
 | CI-03 | unit | Relay token budgets and model allowlists are enforced | gateway relay service | disallowed model or over-budget request is rejected before provider call |
 | CI-04 | unit | Auxiliary agent helpers do not read provider secrets directly | `memory_search` with patched settings/env | helper uses relay or deterministic fallback; no direct `*_API_KEY` read is required |
@@ -151,7 +151,7 @@ Suggested anchors:
 | CI-06 | integration | Direct vendor access from the isolated runtime fails closed | network-restricted or stubbed env | direct SDK/vendor egress attempt fails; relay-backed call succeeds |
 | CI-07 | integration | Gateway-issued relay credentials are scoped to project/agent/model budgets | gateway + relay + one runtime instance | token cannot be replayed across another agent/project/model set |
 | CI-08 | e2e | Keeper run succeeds with gateway-only vendor-secret residency | separated agent runtime + gateway relay | one real or mocked model-backed Keeper flow succeeds without long-lived vendor key in agent runtime |
-| CI-09 | e2e | Scout run succeeds with least-privilege credential access | Scout with installed skills declaring credentials | only declared credentials are reachable; undeclared credential fetch fails |
+| CI-09 | e2e | Installed-skill runs succeed with least-privilege credential access | Keeper or Scout with installed skills declaring credentials | only declared credentials are reachable; undeclared credential fetch fails |
 | CI-10 | e2e | Sandbox and agent isolated paths both rely on gateway relay | gateway + sandbox + isolated agent runtime | both lanes succeed via relay and neither runtime can bypass to vendor directly |
 | CI-11 | smoke | Preview docs match the real trust boundary | docs review + local startup | docs describe sandbox relay truthfully and do not overclaim in-process agent isolation |
 | CI-12 | smoke | K8s/isolated runtime network policy blocks direct vendor egress from agent pods | cluster smoke or manifest test | agent may reach gateway, but vendor endpoints are not reachable directly |

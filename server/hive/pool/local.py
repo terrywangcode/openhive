@@ -379,17 +379,15 @@ class LocalAgentPool(AgentPool):
 
     def _get_allowed_credentials(self, config: AgentConfig) -> set[str]:
         """Derive the credential access set for a given agent config."""
-        if config.role == "keeper":
-            # Keeper: access all project-level credentials
-            return {"*"}
-        if config.role == "scout":
-            # Scout: only the credentials declared by installed skills
+        if config.role in {"keeper", "scout"}:
+            # Keeper and Scout skill execution use only credentials declared by
+            # the installed skill assignment set.
             return self._get_skill_credentials(config)
         # Default: empty (no credential access)
         return set()
 
     def _get_skill_credentials(self, config: AgentConfig) -> set[str]:
-        """Collect the union of skill-declared credentials for one Scout."""
+        """Collect the union of skill-declared credentials for one agent."""
         from hive.skills.registry import SkillRegistry
 
         project_root = self._workspace / config.scope.project_id

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 import httpx
 import structlog
+import yaml
 from fastapi import APIRouter, Depends, HTTPException
 from packages.shared.api_types import (
     AgentRunDetail,
@@ -41,6 +42,7 @@ from packages.shared.api_types import (
     FeedbackRecord,
     FlatMap,
     FlatMapValue,
+    InstalledSkillAssignmentInfo,
     JsonMap,
     JsonValue,
     KeeperPairingCodeInfo,
@@ -158,6 +160,7 @@ type _ConversationSource = Literal["feishu_private", "feishu_group", "web_direct
 type _KeeperPairingStatus = Literal["active", "used", "expired"]
 type _ToolExecutionContext = Literal["tool", "skill"]
 type _ProjectSkillRiskLevel = Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+type _ProjectSkillMutationAction = Literal["install", "upgrade", "remove"]
 
 
 class _ProjectRow(Protocol):
@@ -590,6 +593,130 @@ class ProjectSkillSecurityScanInfo(BaseModel):
     findings: list[ProjectSkillFindingInfo] = Field(default_factory=list)
 
 
+class ProjectSkillCatalogItem(BaseModel):
+    """One installable project skill catalog item for a target agent role."""
+
+    skill_name: str
+    version: str
+    source: Literal["builtin", "project-local"]
+    description: str
+    compatible_agent_roles: list[str] = Field(default_factory=list)
+
+
+class ProjectSkillCatalogResponse(BaseModel):
+    """Filtered installable skill catalog for one actor/target pair."""
+
+    actor_role: Literal["pm", "admin", "system"]
+    target_agent_role: Literal["keeper", "scout"]
+    items: list[ProjectSkillCatalogItem] = Field(default_factory=list)
+    total: int
+
+
+class ProjectSkillInstallGrantInfo(BaseModel):
+    """One actor -> target-agent skill install grant."""
+
+    allow_any: bool
+    allow_override: bool
+    allowed_skills: list[str] = Field(default_factory=list)
+
+
+class ProjectSkillActorGrantInfo(BaseModel):
+    """Skill install grants for both Keeper and Scout targets."""
+
+    keeper: ProjectSkillInstallGrantInfo
+    scout: ProjectSkillInstallGrantInfo
+
+
+class ProjectSkillInstallGrantMatrix(BaseModel):
+    """Full actor-role grant matrix for project skill installs."""
+
+    pm: ProjectSkillActorGrantInfo
+    admin: ProjectSkillActorGrantInfo
+    system: ProjectSkillActorGrantInfo
+
+
+class ProjectSkillPolicyInfo(BaseModel):
+    """Resolved project skill install policy."""
+
+    install_grants: ProjectSkillInstallGrantMatrix
+
+
+class ProjectSkillPolicyUpdateRequest(BaseModel):
+    """Full replacement payload for project skill install policy."""
+
+    install_grants: ProjectSkillInstallGrantMatrix
+
+
+class ProjectSkillInstallRequest(BaseModel):
+    """Request to install one skill for Keeper or one Scout."""
+
+    target_agent_role: Literal["keeper", "scout"]
+    group_id: str | None = None
+    skill_name: str = Field(min_length=1)
+    version: str | None = None
+    source: Literal["builtin", "project-local"] | None = None
+    install_mode: Literal["catalog", "override"] = "catalog"
+    override_reason: str | None = None
+
+
+class ProjectSkillInstallResponse(BaseModel):
+    """Result of one explicit skill install action."""
+
+    target_agent_role: Literal["keeper", "scout"]
+    group_id: str | None = None
+    skill_name: str
+    version: str
+    source: Literal["builtin", "project-local"]
+    status: Literal["installed", "already_installed"]
+    message: str
+
+
+class ProjectSkillUpgradeRequest(BaseModel):
+    """Request to change the pinned version for one installed skill assignment."""
+
+    target_agent_role: Literal["keeper", "scout"]
+    group_id: str | None = None
+    skill_name: str = Field(min_length=1)
+    target_version: str = Field(min_length=1)
+    install_mode: Literal["catalog", "override"] = "catalog"
+    override_reason: str | None = None
+
+
+class ProjectSkillUpgradeResponse(BaseModel):
+    """Result of one explicit skill upgrade action."""
+
+    target_agent_role: Literal["keeper", "scout"]
+    group_id: str | None = None
+    skill_name: str
+    previous_version: str
+    version: str
+    source: Literal["builtin", "project-local"]
+    status: Literal["upgraded", "already_at_version"]
+    message: str
+
+
+class ProjectSkillRemoveRequest(BaseModel):
+    """Request to remove one installed skill assignment."""
+
+    target_agent_role: Literal["keeper", "scout"]
+    group_id: str | None = None
+    skill_name: str = Field(min_length=1)
+    install_mode: Literal["catalog", "override"] = "catalog"
+    override_reason: str | None = None
+
+
+class ProjectSkillRemoveResponse(BaseModel):
+    """Result of one explicit skill removal action."""
+
+    target_agent_role: Literal["keeper", "scout"]
+    group_id: str | None = None
+    skill_name: str
+    version: str | None = None
+    source: Literal["builtin", "project-local"] | None = None
+    status: Literal["removed", "not_installed"]
+    message: str
+
+
 class _BufferedLocalChatMessenger:
     """Capture Local Chat room tool sends so they can be persisted in transcript order."""
 
@@ -632,6 +759,38 @@ def _serialize_optional_bool(value: object) -> bool | None:
 
 def _serialize_optional_json_map(value: object) -> JsonMap | None:
     return _json_map(value) if isinstance(value, Mapping) else None
+
+
+def _serialize_installed_skill_assignments(entries: object) -> list[InstalledSkillAssignmentInfo]:
+    """Normalize installed_skills config entries into typed dashboard payload items."""
+    if not isinstance(entries, list):
+        return []
+
+    assignments: list[InstalledSkillAssignmentInfo] = []
+    for entry in entries:
+        if isinstance(entry, dict):
+            name = entry.get("name")
+            if not isinstance(name, str) or not name:
+                continue
+            version = entry.get("version")
+            source = entry.get("source")
+            assignments.append(
+                InstalledSkillAssignmentInfo(
+                    name=name,
+                    version=version if isinstance(version, str) and version else "latest",
+                    source="project-local" if source == "project-local" else "builtin",
+                )
+            )
+            continue
+        if isinstance(entry, str) and entry:
+            assignments.append(
+                InstalledSkillAssignmentInfo(
+                    name=entry,
+                    version="latest",
+                    source="builtin",
+                )
+            )
+    return assignments
 
 
 def _serialize_record_id(value: object) -> str:
@@ -1103,7 +1262,8 @@ async def get_project_detail(
     scout_infos = []
     for scout in (_as_group_row(item) for item in scouts):
         cfg = _read_group_config(scout.config_path, workspace)
-        raw_skills: list = cfg.get("installed_skills", [])
+        raw_skills = cfg.get("installed_skills", [])
+        installed_skill_assignments = _serialize_installed_skill_assignments(raw_skills)
         scout_infos.append(
             ScoutInfo(
                 agent_id=f"scout:{project_id}:{scout.id}",
@@ -1111,12 +1271,22 @@ async def get_project_detail(
                 group_name=scout.name or scout.chat_id,
                 group_type=_serialize_group_type(scout.group_type),
                 status="active",
-                installed_skills=[s["name"] if isinstance(s, dict) else str(s) for s in raw_skills],
+                installed_skills=[assignment.name for assignment in installed_skill_assignments],
+                installed_skill_assignments=installed_skill_assignments,
                 channel_id=scout.channel_id,
                 role_description=cfg.get("scout", {}).get("role"),
                 created_at=scout.created_at,
             )
         )
+
+    try:
+        project_config = load_project_config(project_id, workspace=workspace)
+    except NotFoundError:
+        project_config = {}
+    keeper_skill_assignments = _serialize_installed_skill_assignments(
+        project_config.get("keeper", {}).get("installed_skills", [])
+    )
+    keeper_installed_skills = [assignment.name for assignment in keeper_skill_assignments]
 
     changes_result = await session.execute(
         select(AgentChange)
@@ -1135,6 +1305,8 @@ async def get_project_detail(
         pm_user_id=project_row.pm_user_id or "",
         created_at=project_row.created_at,
         agents=agent_statuses,
+        keeper_installed_skills=keeper_installed_skills,
+        keeper_skill_assignments=keeper_skill_assignments,
         scouts=scout_infos,
         recent_changes=change_records,
     )
@@ -1516,6 +1688,221 @@ def _write_project_skill_evolution_audit_event(
             triggered_by=actor_role,
             approved_by=actor_user_id or None,
             status=status,
+        )
+    )
+
+
+def _normalize_allowed_skill_names(names: list[str]) -> list[str]:
+    """Return unique, non-empty skill names while preserving order."""
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for name in names:
+        item = name.strip()
+        if not item or item in seen:
+            continue
+        seen.add(item)
+        normalized.append(item)
+    return normalized
+
+
+def _build_skill_policy_response(project_config: dict) -> ProjectSkillPolicyInfo:
+    """Return the resolved actor-aware skill install policy for one project."""
+    from hive.skills.assignment_policy import resolve_skill_install_grant
+
+    def _grant(
+        actor_role: Literal["pm", "admin", "system"],
+        target_role: Literal["keeper", "scout"],
+    ) -> ProjectSkillInstallGrantInfo:
+        grant = resolve_skill_install_grant(
+            project_config,
+            actor_role=actor_role,
+            target_agent_role=target_role,
+        )
+        return ProjectSkillInstallGrantInfo(
+            allow_any=grant.allow_any,
+            allow_override=grant.allow_override,
+            allowed_skills=list(grant.allowed_skills),
+        )
+
+    return ProjectSkillPolicyInfo(
+        install_grants=ProjectSkillInstallGrantMatrix(
+            pm=ProjectSkillActorGrantInfo(
+                keeper=_grant("pm", "keeper"),
+                scout=_grant("pm", "scout"),
+            ),
+            admin=ProjectSkillActorGrantInfo(
+                keeper=_grant("admin", "keeper"),
+                scout=_grant("admin", "scout"),
+            ),
+            system=ProjectSkillActorGrantInfo(
+                keeper=_grant("system", "keeper"),
+                scout=_grant("system", "scout"),
+            ),
+        )
+    )
+
+
+def _serialize_skill_policy_update(request: ProjectSkillPolicyUpdateRequest) -> dict[str, object]:
+    """Convert one validated skill policy request into config.yaml payload shape."""
+
+    def _grant_payload(grant: ProjectSkillInstallGrantInfo) -> dict[str, object]:
+        return {
+            "allow_any": grant.allow_any,
+            "allow_override": grant.allow_override,
+            "allowed_skills": _normalize_allowed_skill_names(grant.allowed_skills),
+        }
+
+    matrix = request.install_grants
+    return {
+        "pm": {
+            "keeper": _grant_payload(matrix.pm.keeper),
+            "scout": _grant_payload(matrix.pm.scout),
+        },
+        "admin": {
+            "keeper": _grant_payload(matrix.admin.keeper),
+            "scout": _grant_payload(matrix.admin.scout),
+        },
+        "system": {
+            "keeper": _grant_payload(matrix.system.keeper),
+            "scout": _grant_payload(matrix.system.scout),
+        },
+    }
+
+
+def _write_project_skill_policy_audit_event(
+    *,
+    session: AsyncSession,
+    current_user: dict,
+    project: Project,
+    payload: dict[str, object],
+) -> None:
+    """Persist an audit row for one explicit skill-policy update."""
+    actor_role = current_user.get("role") or ("admin" if current_user.get("is_admin") else "pm")
+    actor_user_id = current_user.get("user_id", "")
+    project_row = _as_project_row(project)
+    session.add(
+        AgentChange(
+            project_id=project_row.id,
+            agent_id=_PROJECT_SKILLS_AUDIT_AGENT_ID,
+            change_type="skill_update",
+            description=f"Updated skill install grants for project {project_row.id!r}.",
+            diff_content=json.dumps(
+                {
+                    "event_type": "skill_policy_update",
+                    "project_id": project_row.id,
+                    "project_name": project_row.name,
+                    "install_grants": payload,
+                    "actor_role": actor_role,
+                    "actor_user_id": actor_user_id,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )[:2000],
+            triggered_by=actor_role,
+            approved_by=actor_user_id or None,
+            status="approved",
+        )
+    )
+
+
+def _read_installed_skill_assignment(
+    *,
+    project_id: str,
+    workspace: Path,
+    target_agent_role: Literal["keeper", "scout"],
+    skill_name: str,
+    group_id: str | None = None,
+) -> tuple[str, Literal["builtin", "project-local"]] | None:
+    """Return the pinned version/source for one installed skill assignment."""
+    if target_agent_role == "keeper":
+        config = load_project_config(project_id, workspace=workspace)
+        entries = config.get("keeper", {}).get("installed_skills", [])
+    else:
+        if not group_id:
+            return None
+        config = load_group_config(project_id, group_id, workspace=workspace)
+        entries = config.get("installed_skills", [])
+
+    if not isinstance(entries, list):
+        return None
+
+    for entry in entries:
+        if isinstance(entry, dict) and str(entry.get("name")) == skill_name:
+            version = str(entry.get("version") or "1.0.0")
+            source = entry.get("source")
+            normalized_source: Literal["builtin", "project-local"] = (
+                "project-local" if source == "project-local" else "builtin"
+            )
+            return version, normalized_source
+        if isinstance(entry, str) and entry == skill_name:
+            return "1.0.0", "builtin"
+    return None
+
+
+def _write_project_skill_assignment_audit_event(
+    *,
+    session: AsyncSession,
+    current_user: dict,
+    project: Project,
+    action: _ProjectSkillMutationAction,
+    target_agent_role: Literal["keeper", "scout"],
+    group_id: str | None,
+    skill_name: str,
+    requested_version: str | None,
+    version: str | None,
+    source: Literal["builtin", "project-local"] | None,
+    previous_version: str | None = None,
+    previous_source: Literal["builtin", "project-local"] | None = None,
+    install_mode: Literal["catalog", "override"],
+    override_reason: str | None,
+    outcome: Literal["applied", "rejected"],
+    message: str,
+) -> None:
+    """Persist one skill assignment mutation audit row."""
+    actor_role = current_user.get("role") or ("admin" if current_user.get("is_admin") else "pm")
+    actor_user_id = current_user.get("user_id", "")
+    project_row = _as_project_row(project)
+    action_label = {
+        "install": "Installed",
+        "upgrade": "Updated",
+        "remove": "Removed",
+    }[action]
+    if outcome == "rejected":
+        action_label = "Rejected"
+    session.add(
+        AgentChange(
+            project_id=project_row.id,
+            agent_id=_PROJECT_SKILLS_AUDIT_AGENT_ID,
+            change_type="skill_update",
+            description=(
+                f"{action_label} skill {skill_name!r} "
+                f"for {target_agent_role} in project {project_row.id!r}."
+            ),
+            diff_content=json.dumps(
+                {
+                    "event_type": f"skill_assignment_{action}",
+                    "project_id": project_row.id,
+                    "project_name": project_row.name,
+                    "target_agent_role": target_agent_role,
+                    "group_id": group_id,
+                    "skill_name": skill_name,
+                    "requested_version": requested_version,
+                    "version": version,
+                    "source": source,
+                    "previous_version": previous_version,
+                    "previous_source": previous_source,
+                    "install_mode": install_mode,
+                    "override_reason": override_reason,
+                    "actor_role": actor_role,
+                    "actor_user_id": actor_user_id,
+                    "message": message,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )[:2000],
+            triggered_by=actor_role,
+            approved_by=actor_user_id or None,
+            status=outcome,
         )
     )
 
@@ -3418,6 +3805,454 @@ async def get_trace_detail(
 # ============================================================================
 # Project-local skill evolution — /api/projects/{project_id}/skills/drafts/{skill_name}
 # ============================================================================
+
+
+@router.get("/{project_id}/skills/catalog", response_model=ProjectSkillCatalogResponse)
+async def list_project_skill_catalog(
+    project_id: str,
+    actor_role: Literal["pm", "admin", "system"] = "pm",
+    target_agent_role: Literal["keeper", "scout"] = "scout",
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Return the installable skill catalog for one actor role and target agent role."""
+    from hive.skills.assignment_policy import list_installable_skills
+    from hive.skills.registry import SkillRegistry
+
+    await _get_project_for_user(project_id, current_user, session)
+    project_config = load_project_config(project_id, workspace=workspace)
+    project_root = workspace / project_id
+    registry = SkillRegistry.for_project(project_root)
+
+    available_names: list[str] = []
+    for skill_name in registry.list_names():
+        try:
+            registry.get_for_agent_role(skill_name, agent_role=target_agent_role)
+        except NotFoundError:
+            continue
+        available_names.append(skill_name)
+
+    allowed_names = list_installable_skills(
+        project_config,
+        actor_role=actor_role,
+        target_agent_role=target_agent_role,
+        available_skill_names=available_names,
+    )
+
+    items = []
+    for skill_name in allowed_names:
+        meta = registry.get_for_agent_role(skill_name, agent_role=target_agent_role)
+        items.append(
+            ProjectSkillCatalogItem(
+                skill_name=meta.name,
+                version=meta.version,
+                source=cast(Literal["builtin", "project-local"], meta.provenance),
+                description=meta.description,
+                compatible_agent_roles=list(meta.compatible_agent_roles),
+            )
+        )
+
+    return ProjectSkillCatalogResponse(
+        actor_role=actor_role,
+        target_agent_role=target_agent_role,
+        items=items,
+        total=len(items),
+    )
+
+
+@router.get("/{project_id}/skill-policy", response_model=ProjectSkillPolicyInfo)
+async def get_project_skill_policy(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Return the resolved actor-aware Keeper/Scout install grant policy."""
+    await _get_project_for_user(project_id, current_user, session)
+    project_config = load_project_config(project_id, workspace=workspace)
+    return _build_skill_policy_response(project_config)
+
+
+@router.put("/{project_id}/skill-policy", response_model=ProjectSkillPolicyInfo)
+async def update_project_skill_policy(
+    project_id: str,
+    request: ProjectSkillPolicyUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Replace the project skill install grant matrix. Admin-only."""
+    project = await _get_project_for_user(project_id, current_user, session)
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admins may update project skill policy")
+
+    project_config = load_project_config(project_id, workspace=workspace)
+    project_config.setdefault("skill_policy", {})["install_grants"] = _serialize_skill_policy_update(request)
+
+    project_dir = workspace / project_id
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(project_config, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+
+    _write_project_skill_policy_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        payload=cast(dict[str, object], project_config["skill_policy"]["install_grants"]),
+    )
+    await session.commit()
+
+    return _build_skill_policy_response(project_config)
+
+
+@router.post("/{project_id}/skills/install", response_model=ProjectSkillInstallResponse)
+async def install_project_skill(
+    project_id: str,
+    request: ProjectSkillInstallRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Install one skill for Keeper or one Scout through the dashboard API."""
+    from hive.agent.scope import AgentScope
+    from hive.agent.tools.keeper_tools import InstallKeeperSkillTool, InstallSkillTool
+
+    project = await _get_project_for_user(project_id, current_user, session)
+    actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
+    before = _read_installed_skill_assignment(
+        project_id=project_id,
+        workspace=workspace,
+        target_agent_role=request.target_agent_role,
+        skill_name=request.skill_name,
+        group_id=request.group_id,
+    )
+
+    scope = AgentScope(project_id=project_id, agent_id=_PROJECT_SKILLS_AUDIT_AGENT_ID)
+    if request.target_agent_role == "keeper":
+        tool = InstallKeeperSkillTool(scope=scope, workspace=workspace)
+        message = await tool.execute(
+            skill_name=request.skill_name,
+            version=request.version,
+            source=request.source,
+            actor_role=actor_role,
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+        )
+    else:
+        if not request.group_id:
+            raise HTTPException(status_code=400, detail="group_id is required when target_agent_role='scout'")
+        tool = InstallSkillTool(scope=scope, workspace=workspace)
+        message = await tool.execute(
+            group_id=request.group_id,
+            skill_name=request.skill_name,
+            version=request.version,
+            source=request.source,
+            actor_role=actor_role,
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+        )
+
+    after = _read_installed_skill_assignment(
+        project_id=project_id,
+        workspace=workspace,
+        target_agent_role=request.target_agent_role,
+        skill_name=request.skill_name,
+        group_id=request.group_id,
+    )
+    if after is None:
+        _write_project_skill_assignment_audit_event(
+            session=session,
+            current_user=current_user,
+            project=project,
+            action="install",
+            target_agent_role=request.target_agent_role,
+            group_id=request.group_id,
+            skill_name=request.skill_name,
+            requested_version=request.version,
+            version=request.version,
+            source=request.source,
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+            outcome="rejected",
+            message=message,
+        )
+        await session.commit()
+        raise HTTPException(status_code=400, detail=message)
+
+    status: Literal["installed", "already_installed"] = "already_installed" if before is not None else "installed"
+    version, source = after
+    _write_project_skill_assignment_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        action="install",
+        target_agent_role=request.target_agent_role,
+        group_id=request.group_id,
+        skill_name=request.skill_name,
+        requested_version=request.version,
+        version=version,
+        source=source,
+        previous_version=before[0] if before is not None else None,
+        previous_source=before[1] if before is not None else None,
+        install_mode=request.install_mode,
+        override_reason=request.override_reason,
+        outcome="applied",
+        message=message,
+    )
+    await session.commit()
+
+    return ProjectSkillInstallResponse(
+        target_agent_role=request.target_agent_role,
+        group_id=request.group_id,
+        skill_name=request.skill_name,
+        version=version,
+        source=source,
+        status=status,
+        message=message,
+    )
+
+
+@router.post("/{project_id}/skills/upgrade", response_model=ProjectSkillUpgradeResponse)
+async def upgrade_project_skill(
+    project_id: str,
+    request: ProjectSkillUpgradeRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Upgrade one installed skill assignment for Keeper or one Scout."""
+    from hive.agent.scope import AgentScope
+    from hive.agent.tools.keeper_tools import UpgradeKeeperSkillTool, UpgradeSkillTool
+
+    project = await _get_project_for_user(project_id, current_user, session)
+    actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
+    before = _read_installed_skill_assignment(
+        project_id=project_id,
+        workspace=workspace,
+        target_agent_role=request.target_agent_role,
+        skill_name=request.skill_name,
+        group_id=request.group_id,
+    )
+
+    scope = AgentScope(project_id=project_id, agent_id=_PROJECT_SKILLS_AUDIT_AGENT_ID)
+    if request.target_agent_role == "keeper":
+        tool = UpgradeKeeperSkillTool(scope=scope, workspace=workspace)
+        message = await tool.execute(
+            skill_name=request.skill_name,
+            target_version=request.target_version,
+            actor_role=actor_role,
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+        )
+    else:
+        if not request.group_id:
+            raise HTTPException(status_code=400, detail="group_id is required when target_agent_role='scout'")
+        tool = UpgradeSkillTool(scope=scope, workspace=workspace)
+        message = await tool.execute(
+            group_id=request.group_id,
+            skill_name=request.skill_name,
+            target_version=request.target_version,
+            actor_role=actor_role,
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+        )
+
+    after = _read_installed_skill_assignment(
+        project_id=project_id,
+        workspace=workspace,
+        target_agent_role=request.target_agent_role,
+        skill_name=request.skill_name,
+        group_id=request.group_id,
+    )
+    if before is None or after is None:
+        _write_project_skill_assignment_audit_event(
+            session=session,
+            current_user=current_user,
+            project=project,
+            action="upgrade",
+            target_agent_role=request.target_agent_role,
+            group_id=request.group_id,
+            skill_name=request.skill_name,
+            requested_version=request.target_version,
+            version=after[0] if after is not None else None,
+            source=after[1] if after is not None else None,
+            previous_version=before[0] if before is not None else None,
+            previous_source=before[1] if before is not None else None,
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+            outcome="rejected",
+            message=message,
+        )
+        await session.commit()
+        raise HTTPException(status_code=400, detail=message)
+
+    version, source = after
+    status: Literal["upgraded", "already_at_version"] = (
+        "already_at_version" if before[0] == version else "upgraded"
+    )
+    _write_project_skill_assignment_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        action="upgrade",
+        target_agent_role=request.target_agent_role,
+        group_id=request.group_id,
+        skill_name=request.skill_name,
+        requested_version=request.target_version,
+        version=version,
+        source=source,
+        previous_version=before[0],
+        previous_source=before[1],
+        install_mode=request.install_mode,
+        override_reason=request.override_reason,
+        outcome="applied",
+        message=message,
+    )
+    await session.commit()
+
+    return ProjectSkillUpgradeResponse(
+        target_agent_role=request.target_agent_role,
+        group_id=request.group_id,
+        skill_name=request.skill_name,
+        previous_version=before[0],
+        version=version,
+        source=source,
+        status=status,
+        message=message,
+    )
+
+
+@router.post("/{project_id}/skills/remove", response_model=ProjectSkillRemoveResponse)
+async def remove_project_skill(
+    project_id: str,
+    request: ProjectSkillRemoveRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Remove one installed skill assignment from Keeper or one Scout."""
+    from hive.agent.scope import AgentScope
+    from hive.agent.tools.keeper_tools import RemoveKeeperSkillTool, RemoveSkillTool
+
+    project = await _get_project_for_user(project_id, current_user, session)
+    actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
+    before = _read_installed_skill_assignment(
+        project_id=project_id,
+        workspace=workspace,
+        target_agent_role=request.target_agent_role,
+        skill_name=request.skill_name,
+        group_id=request.group_id,
+    )
+
+    scope = AgentScope(project_id=project_id, agent_id=_PROJECT_SKILLS_AUDIT_AGENT_ID)
+    if request.target_agent_role == "keeper":
+        tool = RemoveKeeperSkillTool(scope=scope, workspace=workspace)
+        message = await tool.execute(
+            skill_name=request.skill_name,
+            actor_role=actor_role,
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+        )
+    else:
+        if not request.group_id:
+            raise HTTPException(status_code=400, detail="group_id is required when target_agent_role='scout'")
+        tool = RemoveSkillTool(scope=scope, workspace=workspace)
+        message = await tool.execute(
+            group_id=request.group_id,
+            skill_name=request.skill_name,
+            actor_role=actor_role,
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+        )
+
+    after = _read_installed_skill_assignment(
+        project_id=project_id,
+        workspace=workspace,
+        target_agent_role=request.target_agent_role,
+        skill_name=request.skill_name,
+        group_id=request.group_id,
+    )
+    if before is None:
+        _write_project_skill_assignment_audit_event(
+            session=session,
+            current_user=current_user,
+            project=project,
+            action="remove",
+            target_agent_role=request.target_agent_role,
+            group_id=request.group_id,
+            skill_name=request.skill_name,
+            requested_version=None,
+            version=None,
+            source=None,
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+            outcome="rejected",
+            message=message,
+        )
+        await session.commit()
+        return ProjectSkillRemoveResponse(
+            target_agent_role=request.target_agent_role,
+            group_id=request.group_id,
+            skill_name=request.skill_name,
+            version=None,
+            source=None,
+            status="not_installed",
+            message=message,
+        )
+
+    if after is not None:
+        _write_project_skill_assignment_audit_event(
+            session=session,
+            current_user=current_user,
+            project=project,
+            action="remove",
+            target_agent_role=request.target_agent_role,
+            group_id=request.group_id,
+            skill_name=request.skill_name,
+            requested_version=None,
+            version=after[0],
+            source=after[1],
+            previous_version=before[0],
+            previous_source=before[1],
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+            outcome="rejected",
+            message=message,
+        )
+        await session.commit()
+        raise HTTPException(status_code=400, detail=message)
+
+    _write_project_skill_assignment_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        action="remove",
+        target_agent_role=request.target_agent_role,
+        group_id=request.group_id,
+        skill_name=request.skill_name,
+        requested_version=None,
+        version=before[0],
+        source=before[1],
+        previous_version=before[0],
+        previous_source=before[1],
+        install_mode=request.install_mode,
+        override_reason=request.override_reason,
+        outcome="applied",
+        message=message,
+    )
+    await session.commit()
+
+    return ProjectSkillRemoveResponse(
+        target_agent_role=request.target_agent_role,
+        group_id=request.group_id,
+        skill_name=request.skill_name,
+        version=before[0],
+        source=before[1],
+        status="removed",
+        message=message,
+    )
 
 
 @router.put("/{project_id}/skills/drafts/{skill_name}", response_model=ProjectSkillDraftInfo)

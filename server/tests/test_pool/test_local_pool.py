@@ -61,6 +61,19 @@ def _scout_config(*, skills: list[SkillAssignment]) -> AgentConfig:
     )
 
 
+def _keeper_config(*, skills: list[SkillAssignment]) -> AgentConfig:
+    return AgentConfig(
+        agent_id="keeper:test",
+        role="keeper",
+        system_prompt="test",
+        scope=AgentScope(project_id="test", agent_id="keeper:test"),
+        memory_config=MemoryConfig(path="/tmp/test_MEMORY.md"),
+        llm=LLMConfig(model="claude-sonnet-4-6"),
+        tools=[],
+        skills=skills,
+    )
+
+
 @pytest.mark.asyncio
 async def test_get_or_create_returns_agent():
     pool = LocalAgentPool()
@@ -272,6 +285,58 @@ async def test_get_or_create_registers_union_of_mixed_skill_credentials(tmp_path
         config.agent_id,
         {"GITHUB_TOKEN", "DINGTALK_APP_SECRET", "NOTION_API_KEY"},
     )
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_registers_keeper_skill_credentials_from_assignments(tmp_path):
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+    _write_skill(
+        workspace / "test" / "skills" / "promoted",
+        "keeper-skill",
+        required_credentials=["LINEAR_API_KEY", "NOTION_API_KEY"],
+    )
+    proxy = MagicMock()
+    pool = LocalAgentPool(credential_proxy=proxy, workspace=workspace)
+    config = _keeper_config(
+        skills=[SkillAssignment(name="keeper-skill", version="1.0.0", source="project-local")]
+    )
+
+    with patch("hive.pool.local.HiveAgent") as mock_agent:
+        instance = MagicMock()
+        instance.memory = MagicMock()
+        instance.memory.save_on_release = AsyncMock()
+        instance._last_active = time.time()
+        mock_agent.return_value = instance
+        proxy.resolve_sync.return_value = "llm-key"
+
+        await pool.get_or_create(config)
+
+    proxy.register_agent.assert_called_once_with(
+        config.agent_id,
+        {"LINEAR_API_KEY", "NOTION_API_KEY"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_registers_empty_keeper_credentials_when_no_skills(tmp_path):
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+    proxy = MagicMock()
+    pool = LocalAgentPool(credential_proxy=proxy, workspace=workspace)
+    config = _keeper_config(skills=[])
+
+    with patch("hive.pool.local.HiveAgent") as mock_agent:
+        instance = MagicMock()
+        instance.memory = MagicMock()
+        instance.memory.save_on_release = AsyncMock()
+        instance._last_active = time.time()
+        mock_agent.return_value = instance
+        proxy.resolve_sync.return_value = "llm-key"
+
+        await pool.get_or_create(config)
+
+    proxy.register_agent.assert_called_once_with(config.agent_id, set())
 
 
 @pytest.mark.asyncio

@@ -40,7 +40,15 @@ def test_scout_blocked_from_keeper_tool():
 
     v = SkillCallValidator()
     scope = _scope("scout")
-    for tool in ("create_scout", "install_skill", "deploy_forager", "update_config", "approve_change"):
+    for tool in (
+        "create_scout",
+        "install_skill",
+        "install_keeper_skill",
+        "run_keeper_skill",
+        "deploy_forager",
+        "update_config",
+        "approve_change",
+    ):
         allowed, reason = v.validate(scope, tool, {})
         assert not allowed, f"Expected {tool!r} to be blocked for scout"
         assert "not permitted" in reason.lower() or "whitelist" in reason.lower() or "role" in reason.lower()
@@ -56,7 +64,9 @@ def test_keeper_all_tools_pass_whitelist():
         "start_dev_task",
         "get_dev_task_status",
         "create_scout",
+        "install_keeper_skill",
         "install_skill",
+        "run_keeper_skill",
         "query_data",
         "notify_pm",
     ):

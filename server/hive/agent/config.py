@@ -74,7 +74,7 @@ class AgentConfig:
     memory_config: MemoryConfig  # Memory configuration
     llm: LLMConfig  # LLM configuration
     tools: list[str]  # Allowed tool names
-    skills: list[SkillAssignment] = field(default_factory=list)  # Installed skills (Scout)
+    skills: list[SkillAssignment] = field(default_factory=list)  # Installed skill assignments for this agent
     rate_limits: RateLimitConfig | None = None  # Per-project rate limits
     profile_name: str | None = None
     llm_source: str | None = None
@@ -136,6 +136,7 @@ def build_keeper_config(
 ) -> AgentConfig:
     """Build Keeper AgentConfig from a project's config.yaml dict."""
     identity = project_config.get("keeper_identity", {})
+    installed_skills = normalize_skill_assignments(project_config.get("keeper", {}).get("installed_skills", []))
     return AgentConfig(
         agent_id=f"keeper:{project_id}",
         role="keeper",
@@ -162,7 +163,12 @@ def build_keeper_config(
             "promote_draft",
             "deploy_forager",
             "install_skill",
+            "install_keeper_skill",
+            "remove_skill",
+            "remove_keeper_skill",
             "upgrade_skill",
+            "upgrade_keeper_skill",
+            "run_keeper_skill",
             "update_config",
             "approve_change",
             "propose_feedback_changes",
@@ -172,6 +178,7 @@ def build_keeper_config(
             "run_project_command",
             "recall_memory",
         ],
+        skills=installed_skills,
         rate_limits=_build_rate_limits(project_config),
         profile_name=profile_name or "keeper_default",
         llm_source=llm_source,

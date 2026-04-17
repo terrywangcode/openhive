@@ -21,6 +21,7 @@ import type {
   ScoutInfo,
   UpdateScoutRequest,
 } from "@/types/api";
+import { ProjectSkillGovernanceSection } from "./project-skill-governance-section";
 
 const FORM_TEXTAREA_CLASS =
   "w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] transition outline-none hover:border-[var(--border-strong)] focus:border-[var(--border-strong)] focus:bg-[#fbfbf9] focus:shadow-[0_0_0_3px_rgba(17,23,20,0.04)]";
@@ -83,6 +84,8 @@ export default function ProjectSettingsPage() {
       />
 
       <ProjectAiSettingsSection projectId={projectId} scouts={scouts} />
+
+      <ProjectSkillGovernanceSection projectId={projectId} project={project} />
 
       <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
         <ChannelsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />

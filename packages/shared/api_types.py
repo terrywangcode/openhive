@@ -88,6 +88,14 @@ class ProjectSummary(BaseModel):
     created_at: datetime
 
 
+class InstalledSkillAssignmentInfo(BaseModel):
+    """One installed skill assignment with its pinned version/source."""
+
+    name: str
+    version: str = "latest"
+    source: Literal["builtin", "project-local"] = "builtin"
+
+
 class ProjectDetail(BaseModel):
     """Full project details for detail page."""
 
@@ -97,6 +105,8 @@ class ProjectDetail(BaseModel):
     pm_user_id: str
     created_at: datetime
     agents: list[AgentStatus]
+    keeper_installed_skills: list[str] = Field(default_factory=list)
+    keeper_skill_assignments: list[InstalledSkillAssignmentInfo] = Field(default_factory=list)
     scouts: list["ScoutInfo"]
     recent_changes: list["ChangeRecord"]
 
@@ -110,6 +120,7 @@ class ScoutInfo(BaseModel):
     group_type: Literal["internal", "client"]
     status: Literal["active", "idle", "error"]
     installed_skills: list[str]
+    installed_skill_assignments: list[InstalledSkillAssignmentInfo] = Field(default_factory=list)
     channel_id: str | None = None  # which ProjectChannel this Scout uses
     role_description: str | None = None  # from config.yaml, for pre-filling the edit form
     created_at: datetime

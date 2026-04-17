@@ -99,4 +99,34 @@ describe("ChangeDiff", () => {
     const link = screen.getByRole("link", { name: "Open Queen run detail" });
     expect(link).toHaveAttribute("href", "/admin?queenRun=queen-run-1");
   });
+
+  it("renders structured skill assignment summary for upgrade audits", async () => {
+    const skillChange: ChangeRecord = {
+      ...baseChange,
+      change_type: "skill_update",
+      description: "Updated skill 'project-planner' for keeper in project 'proj1'.",
+      diff_content: JSON.stringify({
+        event_type: "skill_assignment_upgrade",
+        target_agent_role: "keeper",
+        group_id: null,
+        skill_name: "project-planner",
+        requested_version: "2.0.0",
+        version: "2.0.0",
+        source: "project-local",
+        previous_version: "1.0.0",
+        previous_source: "project-local",
+        install_mode: "override",
+        override_reason: "Production fix",
+        message: "Skill 'project-planner' upgraded to version 2.0.0 in Keeper.",
+      }),
+    };
+
+    renderWithLanguage(<ChangeDiff change={skillChange} />);
+    await userEvent.click(screen.getByRole("button"));
+
+    expect(screen.getByText("Upgrade")).toBeInTheDocument();
+    expect(screen.getByText("Previous 1.0.0")).toBeInTheDocument();
+    expect(screen.getByText("Current 2.0.0")).toBeInTheDocument();
+    expect(screen.getByText("Project-local")).toBeInTheDocument();
+  });
 });

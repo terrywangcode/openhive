@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from hive.agent.scope import AgentScope
-from hive.agent.tools.keeper_tools import InstallSkillTool, UpgradeSkillTool
+from hive.agent.tools.keeper_tools import InstallSkillTool, RemoveSkillTool, UpgradeSkillTool
 from hive.skills.registry import SkillRegistry
 
 
@@ -205,3 +205,31 @@ async def test_upgrade_skill_missing_group(tmp_path):
         target_version="2.0.0",
     )
     assert "not found" in result.lower() or "create" in result.lower()
+
+
+@pytest.mark.asyncio
+async def test_remove_skill_deletes_assignment(tmp_path):
+    scope = _scope()
+    proj_dir = tmp_path / "test_proj"
+    group_dir = proj_dir / "groups" / "oc_g1"
+    group_dir.mkdir(parents=True)
+    config = {
+        "group": {"id": "oc_g1"},
+        "scout": {"role": "assistant"},
+        "installed_skills": [
+            {"name": "intent-classifier", "version": "1.0.0"},
+            {"name": "feedback-detector", "version": "1.1.0"},
+        ],
+    }
+    (group_dir / "config.yaml").write_text(yaml.dump(config), encoding="utf-8")
+
+    tool = RemoveSkillTool(scope=scope, workspace=tmp_path)
+    with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
+        result = await tool.execute(
+            group_id="oc_g1",
+            skill_name="intent-classifier",
+        )
+
+    updated = yaml.safe_load((group_dir / "config.yaml").read_text())
+    assert updated["installed_skills"] == [{"name": "feedback-detector", "version": "1.1.0"}]
+    assert "removed" in result.lower()

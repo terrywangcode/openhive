@@ -120,14 +120,18 @@ def _write_skill(
     version: str = "1.0.0",
     network_access: bool,
     script_body: str,
+    compatible_roles: list[str] | None = None,
 ) -> None:
     skill_root = skills_root / skill_name
     scripts_dir = skill_root / "scripts"
     scripts_dir.mkdir(parents=True, exist_ok=True)
+    role_lines = ""
+    if compatible_roles is not None:
+        role_lines = "compatible_agent_roles:\n" + "".join(f"  - {role}\n" for role in compatible_roles)
     (skill_root / "SKILL.md").write_text(
         (
             f"---\nname: {skill_name}\nversion: '{version}'\n"
-            f"network_access: {'true' if network_access else 'false'}\n---\n"
+            f"network_access: {'true' if network_access else 'false'}\n{role_lines}---\n"
         ),
         encoding="utf-8",
     )
@@ -165,6 +169,49 @@ def _mock_httpx_client(response):
     ctx.__aenter__ = AsyncMock(return_value=client)
     ctx.__aexit__ = AsyncMock(return_value=None)
     return ctx, client
+
+
+def _full_skill_policy_payload() -> dict[str, object]:
+    return {
+        "install_grants": {
+            "pm": {
+                "keeper": {
+                    "allow_any": False,
+                    "allow_override": False,
+                    "allowed_skills": ["keeper-planner", "keeper-planner", ""],
+                },
+                "scout": {
+                    "allow_any": False,
+                    "allow_override": False,
+                    "allowed_skills": ["intent-classifier"],
+                },
+            },
+            "admin": {
+                "keeper": {
+                    "allow_any": True,
+                    "allow_override": True,
+                    "allowed_skills": [],
+                },
+                "scout": {
+                    "allow_any": True,
+                    "allow_override": True,
+                    "allowed_skills": [],
+                },
+            },
+            "system": {
+                "keeper": {
+                    "allow_any": True,
+                    "allow_override": True,
+                    "allowed_skills": [],
+                },
+                "scout": {
+                    "allow_any": True,
+                    "allow_override": True,
+                    "allowed_skills": [],
+                },
+            },
+        }
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1107,6 +1154,679 @@ async def test_get_project_detail_pm_can_access_own():
     assert data["scouts"][0]["group_name"] == "Group 1"
     assert len(data["recent_changes"]) == 1
     assert data["recent_changes"][0]["agent_id"] == "keeper:proj1"
+
+
+@pytest.mark.asyncio
+async def test_get_project_detail_includes_keeper_installed_skills(tmp_path: Path):
+    project = _make_project(pm_user_id="ou_pm1")
+    agent = _make_agent(role="keeper")
+    group = _make_group()
+    change = _make_change()
+
+    project_dir = tmp_path / "proj1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        "project:\n  id: proj1\nkeeper:\n  installed_skills:\n    - name: project-planner\n      version: 1.0.0\n",
+        encoding="utf-8",
+    )
+    group_dir = project_dir / "groups" / "gc_group1"
+    group_dir.mkdir(parents=True)
+    (group_dir / "config.yaml").write_text(
+        (
+            "group:\n  id: gc_group1\n"
+            "installed_skills:\n"
+            "  - name: intent-classifier\n"
+            "    version: 2.1.0\n"
+            "    source: project-local\n"
+        ),
+        encoding="utf-8",
+    )
+    group.config_path = "projects/proj1/groups/gc_group1/config.yaml"
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([agent]),
+        _scalar_result([group]),
+        _scalar_result([change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["keeper_installed_skills"] == ["project-planner"]
+    assert body["keeper_skill_assignments"] == [
+        {"name": "project-planner", "version": "1.0.0", "source": "builtin"}
+    ]
+    assert body["scouts"][0]["installed_skills"] == ["intent-classifier"]
+    assert body["scouts"][0]["installed_skill_assignments"] == [
+        {"name": "intent-classifier", "version": "2.1.0", "source": "project-local"}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_list_project_skill_catalog_applies_actor_grants_and_role_compatibility(tmp_path: Path):
+    project = _make_project(pm_user_id="ou_pm1")
+    project_dir = tmp_path / "proj1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        """
+project:
+  id: proj1
+skill_policy:
+  install_grants:
+    pm:
+      keeper:
+        allow_any: false
+        allow_override: false
+        allowed_skills:
+          - keeper-planner
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+
+    keeper_skill = project_dir / "skills" / "promoted" / "keeper-planner"
+    (keeper_skill / "scripts").mkdir(parents=True)
+    (keeper_skill / "SKILL.md").write_text(
+        "---\nname: keeper-planner\nversion: 2.0.0\ndescription: planner\nskill_type: handler\n"
+        "compatible_agent_roles:\n  - keeper\n---\n",
+        encoding="utf-8",
+    )
+    (keeper_skill / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
+
+    scout_skill = project_dir / "skills" / "promoted" / "scout-only"
+    (scout_skill / "scripts").mkdir(parents=True)
+    (scout_skill / "SKILL.md").write_text(
+        "---\nname: scout-only\nversion: 1.0.0\ndescription: scout\nskill_type: handler\n"
+        "compatible_agent_roles:\n  - scout\n---\n",
+        encoding="utf-8",
+    )
+    (scout_skill / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
+
+    session = AsyncMock()
+    session.execute.side_effect = [_scalar_result([project])]
+
+    app = FastAPI()
+    app.include_router(router)
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/skills/catalog", params={"actor_role": "pm", "target_agent_role": "keeper"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total"] == 1
+    assert body["items"][0]["skill_name"] == "keeper-planner"
+    assert body["items"][0]["source"] == "project-local"
+
+
+def test_get_project_skill_policy_returns_resolved_matrix(tmp_path: Path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "project": {"id": "proj1", "name": "Project 1"},
+                "skill_policy": {
+                    "install_grants": {
+                        "pm": {
+                            "keeper": {
+                                "allow_any": False,
+                                "allow_override": False,
+                                "allowed_skills": ["keeper-planner"],
+                            }
+                        }
+                    }
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/skill-policy")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["install_grants"]["pm"]["keeper"] == {
+        "allow_any": False,
+        "allow_override": False,
+        "allowed_skills": ["keeper-planner"],
+    }
+    assert body["install_grants"]["admin"]["keeper"]["allow_override"] is True
+    assert body["install_grants"]["admin"]["scout"]["allow_any"] is True
+
+
+def test_update_project_skill_policy_requires_admin(tmp_path: Path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        client = TestClient(app)
+        resp = client.put("/api/projects/proj1/skill-policy", json=_full_skill_policy_payload())
+
+    assert resp.status_code == 403
+    session.add.assert_not_called()
+    session.commit.assert_not_awaited()
+
+
+def test_update_project_skill_policy_writes_config_and_audits(tmp_path: Path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        client = TestClient(app)
+        resp = client.put("/api/projects/proj1/skill-policy", json=_full_skill_policy_payload())
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["install_grants"]["pm"]["keeper"]["allowed_skills"] == ["keeper-planner"]
+
+    saved = yaml.safe_load((project_dir / "config.yaml").read_text(encoding="utf-8"))
+    assert saved["skill_policy"]["install_grants"]["pm"]["keeper"] == {
+        "allow_any": False,
+        "allow_override": False,
+        "allowed_skills": ["keeper-planner"],
+    }
+    session.commit.assert_awaited_once()
+    session.add.assert_called_once()
+    audit_row = session.add.call_args[0][0]
+    assert audit_row.agent_id == "gateway:project-skills"
+    assert audit_row.triggered_by == "admin"
+    assert audit_row.status == "approved"
+
+
+def test_install_project_skill_installs_keeper_assignment(tmp_path: Path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        encoding="utf-8",
+    )
+    _write_skill(
+        project_dir / "skills" / "promoted",
+        "project-planner",
+        version="2.1.0",
+        network_access=False,
+        script_body="print('ok')\n",
+        compatible_roles=["keeper"],
+    )
+
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
+            client = TestClient(app)
+            resp = client.post(
+                "/api/projects/proj1/skills/install",
+                json={
+                    "target_agent_role": "keeper",
+                    "skill_name": "project-planner",
+                    "source": "project-local",
+                },
+            )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "installed"
+    assert body["version"] == "2.1.0"
+    assert body["source"] == "project-local"
+    saved = yaml.safe_load((project_dir / "config.yaml").read_text(encoding="utf-8"))
+    assert saved["keeper"]["installed_skills"] == [
+        {"name": "project-planner", "version": "2.1.0", "source": "project-local"}
+    ]
+    session.commit.assert_awaited_once()
+    audit_row = session.add.call_args[0][0]
+    assert audit_row.status == "applied"
+    assert audit_row.triggered_by == "admin"
+
+
+def test_install_project_skill_installs_scout_assignment(tmp_path: Path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    group_dir = project_dir / "groups" / "oc_grp1"
+    group_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        encoding="utf-8",
+    )
+    (group_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "group": {"id": "oc_grp1", "name": "Group 1", "type": "client"},
+                "scout": {"role": "assistant"},
+                "installed_skills": [],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    _write_skill(
+        project_dir / "skills" / "promoted",
+        "intent-classifier",
+        version="1.3.0",
+        network_access=False,
+        script_body="print('ok')\n",
+        compatible_roles=["scout"],
+    )
+
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="ou_pm1")),
+    ):
+        with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
+            client = TestClient(app)
+            resp = client.post(
+                "/api/projects/proj1/skills/install",
+                json={
+                    "target_agent_role": "scout",
+                    "group_id": "oc_grp1",
+                    "skill_name": "intent-classifier",
+                    "source": "project-local",
+                },
+            )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "installed"
+    assert body["group_id"] == "oc_grp1"
+    saved = yaml.safe_load((group_dir / "config.yaml").read_text(encoding="utf-8"))
+    assert saved["installed_skills"] == [
+        {"name": "intent-classifier", "version": "1.3.0", "source": "project-local"}
+    ]
+
+
+def test_install_project_skill_rejects_policy_denial(tmp_path: Path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    group_dir = project_dir / "groups" / "oc_grp1"
+    group_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "project": {"id": "proj1", "name": "Project 1"},
+                "skill_policy": {
+                    "install_grants": {
+                        "pm": {
+                            "scout": {
+                                "allow_any": False,
+                                "allow_override": False,
+                                "allowed_skills": ["allowed-skill"],
+                            }
+                        }
+                    }
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    (group_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "group": {"id": "oc_grp1", "name": "Group 1", "type": "client"},
+                "scout": {"role": "assistant"},
+                "installed_skills": [],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    _write_skill(
+        project_dir / "skills" / "promoted",
+        "blocked-skill",
+        version="1.0.0",
+        network_access=False,
+        script_body="print('ok')\n",
+        compatible_roles=["scout"],
+    )
+
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="ou_pm1")),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/skills/install",
+            json={
+                "target_agent_role": "scout",
+                "group_id": "oc_grp1",
+                "skill_name": "blocked-skill",
+                "source": "project-local",
+            },
+        )
+
+    assert resp.status_code == 400
+    assert "Policy denied" in resp.json()["detail"]
+    session.commit.assert_awaited_once()
+    audit_row = session.add.call_args[0][0]
+    assert audit_row.status == "rejected"
+
+
+def test_upgrade_project_skill_upgrades_keeper_assignment(tmp_path: Path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "project": {"id": "proj1", "name": "Project 1"},
+                "keeper": {"installed_skills": [{"name": "project-planner", "version": "1.0.0"}]},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="ou_pm1")),
+    ):
+        with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
+            client = TestClient(app)
+            resp = client.post(
+                "/api/projects/proj1/skills/upgrade",
+                json={
+                    "target_agent_role": "keeper",
+                    "skill_name": "project-planner",
+                    "target_version": "2.0.0",
+                },
+            )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "upgraded"
+    assert body["previous_version"] == "1.0.0"
+    assert body["version"] == "2.0.0"
+    saved = yaml.safe_load((project_dir / "config.yaml").read_text(encoding="utf-8"))
+    assert saved["keeper"]["installed_skills"] == [{"name": "project-planner", "version": "2.0.0"}]
+    session.commit.assert_awaited_once()
+    audit_row = session.add.call_args[0][0]
+    assert audit_row.status == "applied"
+
+
+def test_upgrade_project_skill_upgrades_scout_assignment(tmp_path: Path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    group_dir = project_dir / "groups" / "oc_grp1"
+    group_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        encoding="utf-8",
+    )
+    (group_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "group": {"id": "oc_grp1", "name": "Group 1", "type": "client"},
+                "scout": {"role": "assistant"},
+                "installed_skills": [{"name": "intent-classifier", "version": "1.0.0"}],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="ou_pm1")),
+    ):
+        with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
+            client = TestClient(app)
+            resp = client.post(
+                "/api/projects/proj1/skills/upgrade",
+                json={
+                    "target_agent_role": "scout",
+                    "group_id": "oc_grp1",
+                    "skill_name": "intent-classifier",
+                    "target_version": "1.2.0",
+                },
+            )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "upgraded"
+    assert body["version"] == "1.2.0"
+    saved = yaml.safe_load((group_dir / "config.yaml").read_text(encoding="utf-8"))
+    assert saved["installed_skills"] == [{"name": "intent-classifier", "version": "1.2.0"}]
+
+
+def test_remove_project_skill_removes_keeper_assignment(tmp_path: Path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "project": {"id": "proj1", "name": "Project 1"},
+                "keeper": {
+                    "installed_skills": [
+                        {"name": "project-planner", "version": "2.0.0"},
+                        {"name": "release-checklist", "version": "1.1.0"},
+                    ]
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
+            client = TestClient(app)
+            resp = client.post(
+                "/api/projects/proj1/skills/remove",
+                json={
+                    "target_agent_role": "keeper",
+                    "skill_name": "project-planner",
+                },
+            )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "removed"
+    assert body["version"] == "2.0.0"
+    saved = yaml.safe_load((project_dir / "config.yaml").read_text(encoding="utf-8"))
+    assert saved["keeper"]["installed_skills"] == [{"name": "release-checklist", "version": "1.1.0"}]
+    audit_row = session.add.call_args[0][0]
+    assert audit_row.status == "applied"
+
+
+def test_remove_project_skill_returns_not_installed_when_missing(tmp_path: Path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    group_dir = project_dir / "groups" / "oc_grp1"
+    group_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        encoding="utf-8",
+    )
+    (group_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "group": {"id": "oc_grp1", "name": "Group 1", "type": "client"},
+                "scout": {"role": "assistant"},
+                "installed_skills": [],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="ou_pm1")),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/skills/remove",
+            json={
+                "target_agent_role": "scout",
+                "group_id": "oc_grp1",
+                "skill_name": "blocked-skill",
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "not_installed"
+    audit_row = session.add.call_args[0][0]
+    assert audit_row.status == "rejected"
 
 
 @pytest.mark.asyncio

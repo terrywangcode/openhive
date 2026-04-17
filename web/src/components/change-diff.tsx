@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ActionLink } from "@/components/ui/action-link";
 import { Chip } from "@/components/ui/chip";
 import { cx } from "@/components/ui/cx";
+import { SkillAssignmentAuditSummary, parseSkillAssignmentAuditPayload } from "@/components/skill-assignment-audit-summary";
 import { formatDashboardDateTime } from "@/lib/dashboard-format";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import type { ChangeRecord } from "@/types/api";
@@ -34,6 +35,7 @@ export function ChangeDiff({ change }: ChangeDiffProps) {
   const [expanded, setExpanded] = useState(false);
   const { language, t } = useDashboardLanguage();
   const hasDiff = !!change.diff_content;
+  const hasSkillAssignmentSummary = parseSkillAssignmentAuditPayload(change) !== null;
   const triggeredByLabel = (
     change.agent_id === "queen:__platform__"
       ? t("projectCommon.change.triggeredBy.queen")
@@ -100,10 +102,17 @@ export function ChangeDiff({ change }: ChangeDiffProps) {
       )}
 
       {expanded && hasDiff && (
-        <div className="overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--text-primary)]">
-          <pre className="whitespace-pre p-4 text-xs leading-5 text-slate-100">
-            {renderDiff(change.diff_content!)}
-          </pre>
+        <div className="border-t border-[var(--border-subtle)]">
+          {hasSkillAssignmentSummary ? (
+            <div className="border-b border-[var(--border-subtle)] px-4 py-3">
+              <SkillAssignmentAuditSummary change={change} compact />
+            </div>
+          ) : null}
+          <div className="overflow-x-auto bg-[var(--text-primary)]">
+            <pre className="whitespace-pre p-4 text-xs leading-5 text-slate-100">
+              {renderDiff(change.diff_content!)}
+            </pre>
+          </div>
         </div>
       )}
     </div>

@@ -95,6 +95,10 @@ def test_skill_evolution_keeper_tools_are_audited_as_notify_pm_tools():
         "upsert_draft",
         "evaluate_draft",
         "promote_draft",
+        "install_keeper_skill",
+        "remove_keeper_skill",
+        "remove_skill",
+        "upgrade_keeper_skill",
         "upgrade_skill",
     }.issubset(registry.NOTIFY_PM_TOOLS)
 

@@ -98,6 +98,22 @@ async def create_project(
         # separately through project_pm_bindings during Keeper pairing.
         "pm_user_id": pm_user_id,
         "keeper_identity": {"name": "Keeper", "vibe": "professional, concise, data-driven"},
+        "skill_policy": {
+            "install_grants": {
+                "pm": {
+                    "keeper": {"allow_any": True, "allow_override": False, "allowed_skills": []},
+                    "scout": {"allow_any": True, "allow_override": False, "allowed_skills": []},
+                },
+                "admin": {
+                    "keeper": {"allow_any": True, "allow_override": True, "allowed_skills": []},
+                    "scout": {"allow_any": True, "allow_override": True, "allowed_skills": []},
+                },
+                "system": {
+                    "keeper": {"allow_any": True, "allow_override": True, "allowed_skills": []},
+                    "scout": {"allow_any": True, "allow_override": True, "allowed_skills": []},
+                },
+            }
+        },
         "llm": build_default_project_ai_settings().model_dump(exclude_none=True),
         "business_config": {
             "keywords": {"primary": keywords},

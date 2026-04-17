@@ -2872,6 +2872,331 @@
         }
       }
     },
+    "/api/projects/{project_id}/skills/catalog": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "List Project Skill Catalog",
+        "description": "Return the installable skill catalog for one actor role and target agent role.",
+        "operationId": "list_project_skill_catalog_api_projects__project_id__skills_catalog_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "actor_role",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "pm",
+                "admin",
+                "system"
+              ],
+              "type": "string",
+              "default": "pm",
+              "title": "Actor Role"
+            }
+          },
+          {
+            "name": "target_agent_role",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "keeper",
+                "scout"
+              ],
+              "type": "string",
+              "default": "scout",
+              "title": "Target Agent Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSkillCatalogResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/skill-policy": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get Project Skill Policy",
+        "description": "Return the resolved actor-aware Keeper/Scout install grant policy.",
+        "operationId": "get_project_skill_policy_api_projects__project_id__skill_policy_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSkillPolicyInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Update Project Skill Policy",
+        "description": "Replace the project skill install grant matrix. Admin-only.",
+        "operationId": "update_project_skill_policy_api_projects__project_id__skill_policy_put",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectSkillPolicyUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSkillPolicyInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/skills/install": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Install Project Skill",
+        "description": "Install one skill for Keeper or one Scout through the dashboard API.",
+        "operationId": "install_project_skill_api_projects__project_id__skills_install_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectSkillInstallRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSkillInstallResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/skills/upgrade": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Upgrade Project Skill",
+        "description": "Upgrade one installed skill assignment for Keeper or one Scout.",
+        "operationId": "upgrade_project_skill_api_projects__project_id__skills_upgrade_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectSkillUpgradeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSkillUpgradeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/skills/remove": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Remove Project Skill",
+        "description": "Remove one installed skill assignment from Keeper or one Scout.",
+        "operationId": "remove_project_skill_api_projects__project_id__skills_remove_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectSkillRemoveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSkillRemoveResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/skills/drafts/{skill_name}": {
       "put": {
         "tags": [
@@ -8828,6 +9153,34 @@
         "title": "InstalledExtensionRecord",
         "description": "Local operational install state for one extension."
       },
+      "InstalledSkillAssignmentInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "default": "latest"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "project-local"
+            ],
+            "title": "Source",
+            "default": "builtin"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "InstalledSkillAssignmentInfo",
+        "description": "One installed skill assignment with its pinned version/source."
+      },
       "InviteCodeInfo": {
         "properties": {
           "code": {
@@ -9698,6 +10051,20 @@
             "type": "array",
             "title": "Agents"
           },
+          "keeper_installed_skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Keeper Installed Skills"
+          },
+          "keeper_skill_assignments": {
+            "items": {
+              "$ref": "#/components/schemas/InstalledSkillAssignmentInfo"
+            },
+            "type": "array",
+            "title": "Keeper Skill Assignments"
+          },
           "scouts": {
             "items": {
               "$ref": "#/components/schemas/ScoutInfo"
@@ -9781,6 +10148,103 @@
         ],
         "title": "ProjectExtensionAssignment",
         "description": "One extension assignment to a project or agent target."
+      },
+      "ProjectSkillActorGrantInfo": {
+        "properties": {
+          "keeper": {
+            "$ref": "#/components/schemas/ProjectSkillInstallGrantInfo"
+          },
+          "scout": {
+            "$ref": "#/components/schemas/ProjectSkillInstallGrantInfo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "keeper",
+          "scout"
+        ],
+        "title": "ProjectSkillActorGrantInfo",
+        "description": "Skill install grants for both Keeper and Scout targets."
+      },
+      "ProjectSkillCatalogItem": {
+        "properties": {
+          "skill_name": {
+            "type": "string",
+            "title": "Skill Name"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "project-local"
+            ],
+            "title": "Source"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "compatible_agent_roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Compatible Agent Roles"
+          }
+        },
+        "type": "object",
+        "required": [
+          "skill_name",
+          "version",
+          "source",
+          "description"
+        ],
+        "title": "ProjectSkillCatalogItem",
+        "description": "One installable project skill catalog item for a target agent role."
+      },
+      "ProjectSkillCatalogResponse": {
+        "properties": {
+          "actor_role": {
+            "type": "string",
+            "enum": [
+              "pm",
+              "admin",
+              "system"
+            ],
+            "title": "Actor Role"
+          },
+          "target_agent_role": {
+            "type": "string",
+            "enum": [
+              "keeper",
+              "scout"
+            ],
+            "title": "Target Agent Role"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectSkillCatalogItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "actor_role",
+          "target_agent_role",
+          "total"
+        ],
+        "title": "ProjectSkillCatalogResponse",
+        "description": "Filtered installable skill catalog for one actor/target pair."
       },
       "ProjectSkillDraftInfo": {
         "properties": {
@@ -9962,6 +10426,243 @@
         "title": "ProjectSkillFindingInfo",
         "description": "One security finding produced during draft evaluation."
       },
+      "ProjectSkillInstallGrantInfo": {
+        "properties": {
+          "allow_any": {
+            "type": "boolean",
+            "title": "Allow Any"
+          },
+          "allow_override": {
+            "type": "boolean",
+            "title": "Allow Override"
+          },
+          "allowed_skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Skills"
+          }
+        },
+        "type": "object",
+        "required": [
+          "allow_any",
+          "allow_override"
+        ],
+        "title": "ProjectSkillInstallGrantInfo",
+        "description": "One actor -> target-agent skill install grant."
+      },
+      "ProjectSkillInstallGrantMatrix-Input": {
+        "properties": {
+          "pm": {
+            "$ref": "#/components/schemas/ProjectSkillActorGrantInfo"
+          },
+          "admin": {
+            "$ref": "#/components/schemas/ProjectSkillActorGrantInfo"
+          },
+          "system": {
+            "$ref": "#/components/schemas/ProjectSkillActorGrantInfo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pm",
+          "admin",
+          "system"
+        ],
+        "title": "ProjectSkillInstallGrantMatrix",
+        "description": "Full actor-role grant matrix for project skill installs."
+      },
+      "ProjectSkillInstallGrantMatrix-Output": {
+        "properties": {
+          "pm": {
+            "$ref": "#/components/schemas/ProjectSkillActorGrantInfo"
+          },
+          "admin": {
+            "$ref": "#/components/schemas/ProjectSkillActorGrantInfo"
+          },
+          "system": {
+            "$ref": "#/components/schemas/ProjectSkillActorGrantInfo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pm",
+          "admin",
+          "system"
+        ],
+        "title": "ProjectSkillInstallGrantMatrix",
+        "description": "Full actor-role grant matrix for project skill installs."
+      },
+      "ProjectSkillInstallRequest": {
+        "properties": {
+          "target_agent_role": {
+            "type": "string",
+            "enum": [
+              "keeper",
+              "scout"
+            ],
+            "title": "Target Agent Role"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "skill_name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Skill Name"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "builtin",
+                  "project-local"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "install_mode": {
+            "type": "string",
+            "enum": [
+              "catalog",
+              "override"
+            ],
+            "title": "Install Mode",
+            "default": "catalog"
+          },
+          "override_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_agent_role",
+          "skill_name"
+        ],
+        "title": "ProjectSkillInstallRequest",
+        "description": "Request to install one skill for Keeper or one Scout."
+      },
+      "ProjectSkillInstallResponse": {
+        "properties": {
+          "target_agent_role": {
+            "type": "string",
+            "enum": [
+              "keeper",
+              "scout"
+            ],
+            "title": "Target Agent Role"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "skill_name": {
+            "type": "string",
+            "title": "Skill Name"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "project-local"
+            ],
+            "title": "Source"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "installed",
+              "already_installed"
+            ],
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_agent_role",
+          "skill_name",
+          "version",
+          "source",
+          "status",
+          "message"
+        ],
+        "title": "ProjectSkillInstallResponse",
+        "description": "Result of one explicit skill install action."
+      },
+      "ProjectSkillPolicyInfo": {
+        "properties": {
+          "install_grants": {
+            "$ref": "#/components/schemas/ProjectSkillInstallGrantMatrix-Output"
+          }
+        },
+        "type": "object",
+        "required": [
+          "install_grants"
+        ],
+        "title": "ProjectSkillPolicyInfo",
+        "description": "Resolved project skill install policy."
+      },
+      "ProjectSkillPolicyUpdateRequest": {
+        "properties": {
+          "install_grants": {
+            "$ref": "#/components/schemas/ProjectSkillInstallGrantMatrix-Input"
+          }
+        },
+        "type": "object",
+        "required": [
+          "install_grants"
+        ],
+        "title": "ProjectSkillPolicyUpdateRequest",
+        "description": "Full replacement payload for project skill install policy."
+      },
       "ProjectSkillPromotionInfo": {
         "properties": {
           "skill_name": {
@@ -10010,6 +10711,135 @@
         "title": "ProjectSkillPromotionInfo",
         "description": "Result of promoting one project-local skill draft."
       },
+      "ProjectSkillRemoveRequest": {
+        "properties": {
+          "target_agent_role": {
+            "type": "string",
+            "enum": [
+              "keeper",
+              "scout"
+            ],
+            "title": "Target Agent Role"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "skill_name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Skill Name"
+          },
+          "install_mode": {
+            "type": "string",
+            "enum": [
+              "catalog",
+              "override"
+            ],
+            "title": "Install Mode",
+            "default": "catalog"
+          },
+          "override_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_agent_role",
+          "skill_name"
+        ],
+        "title": "ProjectSkillRemoveRequest",
+        "description": "Request to remove one installed skill assignment."
+      },
+      "ProjectSkillRemoveResponse": {
+        "properties": {
+          "target_agent_role": {
+            "type": "string",
+            "enum": [
+              "keeper",
+              "scout"
+            ],
+            "title": "Target Agent Role"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "skill_name": {
+            "type": "string",
+            "title": "Skill Name"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "builtin",
+                  "project-local"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "removed",
+              "not_installed"
+            ],
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_agent_role",
+          "skill_name",
+          "status",
+          "message"
+        ],
+        "title": "ProjectSkillRemoveResponse",
+        "description": "Result of one explicit skill removal action."
+      },
       "ProjectSkillSecurityScanInfo": {
         "properties": {
           "skill_name": {
@@ -10041,6 +10871,134 @@
         ],
         "title": "ProjectSkillSecurityScanInfo",
         "description": "Security scan report for one discovered skill."
+      },
+      "ProjectSkillUpgradeRequest": {
+        "properties": {
+          "target_agent_role": {
+            "type": "string",
+            "enum": [
+              "keeper",
+              "scout"
+            ],
+            "title": "Target Agent Role"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "skill_name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Skill Name"
+          },
+          "target_version": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Target Version"
+          },
+          "install_mode": {
+            "type": "string",
+            "enum": [
+              "catalog",
+              "override"
+            ],
+            "title": "Install Mode",
+            "default": "catalog"
+          },
+          "override_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_agent_role",
+          "skill_name",
+          "target_version"
+        ],
+        "title": "ProjectSkillUpgradeRequest",
+        "description": "Request to change the pinned version for one installed skill assignment."
+      },
+      "ProjectSkillUpgradeResponse": {
+        "properties": {
+          "target_agent_role": {
+            "type": "string",
+            "enum": [
+              "keeper",
+              "scout"
+            ],
+            "title": "Target Agent Role"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "skill_name": {
+            "type": "string",
+            "title": "Skill Name"
+          },
+          "previous_version": {
+            "type": "string",
+            "title": "Previous Version"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "project-local"
+            ],
+            "title": "Source"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "upgraded",
+              "already_at_version"
+            ],
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_agent_role",
+          "skill_name",
+          "previous_version",
+          "version",
+          "source",
+          "status",
+          "message"
+        ],
+        "title": "ProjectSkillUpgradeResponse",
+        "description": "Result of one explicit skill upgrade action."
       },
       "ProjectSummary": {
         "properties": {
@@ -10755,6 +11713,13 @@
             },
             "type": "array",
             "title": "Installed Skills"
+          },
+          "installed_skill_assignments": {
+            "items": {
+              "$ref": "#/components/schemas/InstalledSkillAssignmentInfo"
+            },
+            "type": "array",
+            "title": "Installed Skill Assignments"
           },
           "channel_id": {
             "anyOf": [

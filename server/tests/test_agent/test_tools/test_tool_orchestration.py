@@ -39,6 +39,15 @@ class _UnsafeTool(_SafeTool):
         return False
 
 
+class _RecordingUnsafeTool(_UnsafeTool):
+    def __init__(self) -> None:
+        self.last_params: dict[str, object] | None = None
+
+    async def execute(self, **params) -> str:
+        self.last_params = params
+        return params["value"]
+
+
 def _call(name: str, call_id: str, **arguments):
     call = MagicMock()
     call.name = name
@@ -86,18 +95,22 @@ async def test_execute_envelopes_runs_safe_batch_concurrently_and_preserves_orde
 
 
 @pytest.mark.asyncio
-async def test_execute_envelopes_marks_run_skill_as_skill_execution():
+@pytest.mark.parametrize("tool_name", ["run_skill", "run_keeper_skill"])
+async def test_execute_envelopes_marks_skill_run_tools_as_skill_execution(tool_name: str):
     registry = ToolRegistry(tool_names=[], scope=_scope())
     registry._validator.validate = MagicMock(return_value=(True, ""))
     registry._before_tool_call = AsyncMock(return_value=None)
     registry._after_tool_call = AsyncMock(return_value=None)
-    registry._tools = {"run_skill": _UnsafeTool()}
+    recording_tool = _RecordingUnsafeTool()
+    registry._tools = {tool_name: recording_tool}
 
     results = await registry.execute_envelopes(
-        [_call("run_skill", "skill_1", value='{"ok": true}', skill_name="intent-classifier")]
+        [_call(tool_name, "skill_1", value='{"ok": true}', skill_name="intent-classifier")]
     )
 
     assert len(results) == 1
+    assert recording_tool.last_params is not None
+    assert recording_tool.last_params["tool_use_id"] == "skill_1"
     assert results[0].metadata["execution_context"] == "skill"
     assert results[0].metadata["execution_name"] == "intent-classifier"
     assert results[0].metadata["skill_name"] == "intent-classifier"

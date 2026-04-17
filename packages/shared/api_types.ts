@@ -534,6 +534,12 @@ export interface InstalledExtensionRecord {
   error?: string | null;
 }
 
+export interface InstalledSkillAssignmentInfo {
+  name: string;
+  version?: string;
+  source?: "builtin" | "project-local";
+}
+
 export interface InviteCodeInfo {
   code: string;
   created_by: string;
@@ -704,6 +710,8 @@ export interface ProjectDetail {
   pm_user_id: string;
   created_at: string;
   agents: AgentStatus[];
+  keeper_installed_skills?: string[];
+  keeper_skill_assignments?: InstalledSkillAssignmentInfo[];
   scouts: ScoutInfo[];
   recent_changes: ChangeRecord[];
 }
@@ -717,6 +725,26 @@ export interface ProjectExtensionAssignment {
   enabled?: boolean;
   assigned_at: string;
   assigned_by: string;
+}
+
+export interface ProjectSkillActorGrantInfo {
+  keeper: ProjectSkillInstallGrantInfo;
+  scout: ProjectSkillInstallGrantInfo;
+}
+
+export interface ProjectSkillCatalogItem {
+  skill_name: string;
+  version: string;
+  source: "builtin" | "project-local";
+  description: string;
+  compatible_agent_roles?: string[];
+}
+
+export interface ProjectSkillCatalogResponse {
+  actor_role: "pm" | "admin" | "system";
+  target_agent_role: "keeper" | "scout";
+  items?: ProjectSkillCatalogItem[];
+  total: number;
 }
 
 export interface ProjectSkillDraftInfo {
@@ -754,6 +782,52 @@ export interface ProjectSkillFindingInfo {
   detail: string;
 }
 
+export interface ProjectSkillInstallGrantInfo {
+  allow_any: boolean;
+  allow_override: boolean;
+  allowed_skills?: string[];
+}
+
+export interface ProjectSkillInstallGrantMatrix_Input {
+  pm: ProjectSkillActorGrantInfo;
+  admin: ProjectSkillActorGrantInfo;
+  system: ProjectSkillActorGrantInfo;
+}
+
+export interface ProjectSkillInstallGrantMatrix_Output {
+  pm: ProjectSkillActorGrantInfo;
+  admin: ProjectSkillActorGrantInfo;
+  system: ProjectSkillActorGrantInfo;
+}
+
+export interface ProjectSkillInstallRequest {
+  target_agent_role: "keeper" | "scout";
+  group_id?: string | null;
+  skill_name: string;
+  version?: string | null;
+  source?: "builtin" | "project-local" | null;
+  install_mode?: "catalog" | "override";
+  override_reason?: string | null;
+}
+
+export interface ProjectSkillInstallResponse {
+  target_agent_role: "keeper" | "scout";
+  group_id?: string | null;
+  skill_name: string;
+  version: string;
+  source: "builtin" | "project-local";
+  status: "installed" | "already_installed";
+  message: string;
+}
+
+export interface ProjectSkillPolicyInfo {
+  install_grants: ProjectSkillInstallGrantMatrix_Output;
+}
+
+export interface ProjectSkillPolicyUpdateRequest {
+  install_grants: ProjectSkillInstallGrantMatrix_Input;
+}
+
 export interface ProjectSkillPromotionInfo {
   skill_name: string;
   promoted_path: string;
@@ -763,10 +837,48 @@ export interface ProjectSkillPromotionInfo {
   evaluated_at: string;
 }
 
+export interface ProjectSkillRemoveRequest {
+  target_agent_role: "keeper" | "scout";
+  group_id?: string | null;
+  skill_name: string;
+  install_mode?: "catalog" | "override";
+  override_reason?: string | null;
+}
+
+export interface ProjectSkillRemoveResponse {
+  target_agent_role: "keeper" | "scout";
+  group_id?: string | null;
+  skill_name: string;
+  version?: string | null;
+  source?: "builtin" | "project-local" | null;
+  status: "removed" | "not_installed";
+  message: string;
+}
+
 export interface ProjectSkillSecurityScanInfo {
   skill_name: string;
   risk_level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
   findings?: ProjectSkillFindingInfo[];
+}
+
+export interface ProjectSkillUpgradeRequest {
+  target_agent_role: "keeper" | "scout";
+  group_id?: string | null;
+  skill_name: string;
+  target_version: string;
+  install_mode?: "catalog" | "override";
+  override_reason?: string | null;
+}
+
+export interface ProjectSkillUpgradeResponse {
+  target_agent_role: "keeper" | "scout";
+  group_id?: string | null;
+  skill_name: string;
+  previous_version: string;
+  version: string;
+  source: "builtin" | "project-local";
+  status: "upgraded" | "already_at_version";
+  message: string;
 }
 
 export interface ProjectSummary {
@@ -862,6 +974,7 @@ export interface ScoutInfo {
   group_type: "internal" | "client";
   status: "active" | "idle" | "error";
   installed_skills: string[];
+  installed_skill_assignments?: InstalledSkillAssignmentInfo[];
   channel_id?: string | null;
   role_description?: string | null;
   created_at: string;
@@ -1274,6 +1387,7 @@ export interface components {
     InstallExtensionRequest: InstallExtensionRequest;
     InstallExtensionResponse: InstallExtensionResponse;
     InstalledExtensionRecord: InstalledExtensionRecord;
+    InstalledSkillAssignmentInfo: InstalledSkillAssignmentInfo;
     InviteCodeInfo: InviteCodeInfo;
     JsonMap: JsonMap;
     JsonValue: JsonValue;
@@ -1301,12 +1415,26 @@ export interface components {
     ProjectCapabilityBundleAssignment: ProjectCapabilityBundleAssignment;
     ProjectDetail: ProjectDetail;
     ProjectExtensionAssignment: ProjectExtensionAssignment;
+    ProjectSkillActorGrantInfo: ProjectSkillActorGrantInfo;
+    ProjectSkillCatalogItem: ProjectSkillCatalogItem;
+    ProjectSkillCatalogResponse: ProjectSkillCatalogResponse;
     ProjectSkillDraftInfo: ProjectSkillDraftInfo;
     ProjectSkillDraftRequest: ProjectSkillDraftRequest;
     ProjectSkillEvaluationInfo: ProjectSkillEvaluationInfo;
     ProjectSkillFindingInfo: ProjectSkillFindingInfo;
+    ProjectSkillInstallGrantInfo: ProjectSkillInstallGrantInfo;
+    "ProjectSkillInstallGrantMatrix-Input": ProjectSkillInstallGrantMatrix_Input;
+    "ProjectSkillInstallGrantMatrix-Output": ProjectSkillInstallGrantMatrix_Output;
+    ProjectSkillInstallRequest: ProjectSkillInstallRequest;
+    ProjectSkillInstallResponse: ProjectSkillInstallResponse;
+    ProjectSkillPolicyInfo: ProjectSkillPolicyInfo;
+    ProjectSkillPolicyUpdateRequest: ProjectSkillPolicyUpdateRequest;
     ProjectSkillPromotionInfo: ProjectSkillPromotionInfo;
+    ProjectSkillRemoveRequest: ProjectSkillRemoveRequest;
+    ProjectSkillRemoveResponse: ProjectSkillRemoveResponse;
     ProjectSkillSecurityScanInfo: ProjectSkillSecurityScanInfo;
+    ProjectSkillUpgradeRequest: ProjectSkillUpgradeRequest;
+    ProjectSkillUpgradeResponse: ProjectSkillUpgradeResponse;
     ProjectSummary: ProjectSummary;
     PromptTestRecord: PromptTestRecord;
     QueenMonitorStatus: QueenMonitorStatus;
@@ -1579,6 +1707,13 @@ export interface paths {
   "/api/projects/{project_id}/sessions/{session_id}/messages": {
     post: { parameters: { path: { project_id: string; session_id: string } }; requestBody: { content: { "application/json": PostSessionMessageRequest } }; responses: { 200: { content: { "application/json": ConversationSessionDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
+  "/api/projects/{project_id}/skill-policy": {
+    get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ProjectSkillPolicyInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    put: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ProjectSkillPolicyUpdateRequest } }; responses: { 200: { content: { "application/json": ProjectSkillPolicyInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/skills/catalog": {
+    get: { parameters: { path: { project_id: string }; query?: { actor_role?: "pm" | "admin" | "system"; target_agent_role?: "keeper" | "scout" } }; responses: { 200: { content: { "application/json": ProjectSkillCatalogResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
   "/api/projects/{project_id}/skills/drafts/{skill_name}": {
     put: { parameters: { path: { project_id: string; skill_name: string } }; requestBody: { content: { "application/json": ProjectSkillDraftRequest } }; responses: { 200: { content: { "application/json": ProjectSkillDraftInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
@@ -1587,6 +1722,15 @@ export interface paths {
   };
   "/api/projects/{project_id}/skills/drafts/{skill_name}/promote": {
     post: { parameters: { path: { project_id: string; skill_name: string } }; responses: { 200: { content: { "application/json": ProjectSkillPromotionInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/skills/install": {
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ProjectSkillInstallRequest } }; responses: { 200: { content: { "application/json": ProjectSkillInstallResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/skills/remove": {
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ProjectSkillRemoveRequest } }; responses: { 200: { content: { "application/json": ProjectSkillRemoveResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/skills/upgrade": {
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ProjectSkillUpgradeRequest } }; responses: { 200: { content: { "application/json": ProjectSkillUpgradeResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/skills/{skill_name}/security-scan": {
     post: { parameters: { path: { project_id: string; skill_name: string } }; responses: { 200: { content: { "application/json": ProjectSkillSecurityScanInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };

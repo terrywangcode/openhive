@@ -16,6 +16,9 @@ def test_builtin_tool_capability_bindings_resolve_known_specs() -> None:
     assert [spec.id for spec in resolve_tool_capability_specs("notify_pm")] == [
         "communication.pm.notify",
     ]
+    assert [spec.id for spec in resolve_tool_capability_specs("install_keeper_skill")] == [
+        "project.skill.manage",
+    ]
     assert [spec.id for spec in resolve_tool_capability_specs("run_project_command")] == [
         "workspace.command.exec",
     ]

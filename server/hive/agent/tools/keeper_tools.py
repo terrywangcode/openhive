@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
 import subprocess
 import uuid
@@ -38,6 +39,7 @@ from hive.security.command_executor import (
     CommandExecutionError,
     ControlledCommandExecutor,
 )
+from hive.skills.assignment_policy import decide_skill_assignment
 from hive.skills.evolution import (
     ProjectSkillDraftNotFoundError,
     ProjectSkillEvolutionService,
@@ -114,15 +116,80 @@ def _resolve_installable_skill(
     skill_name: str,
     version: str | None,
     source: str | None,
+    agent_role: str | None = None,
 ) -> SkillMeta | None:
-    """Resolve one installable skill from builtin or project-local layers."""
+    """Resolve one installable skill from builtin or project-local layers.
+
+    When an agent role is provided, prefer the best compatible candidate but
+    fall back to the generic lookup so callers can return a precise
+    compatibility error instead of a misleading "not found" message.
+    """
     registry = SkillRegistry.for_project(project_root)
     requested_version = version or "latest"
     provenance = source if source in {"builtin", "project-local"} else None
+    if agent_role is not None:
+        try:
+            return registry.get_for_agent_role(
+                skill_name,
+                version=requested_version,
+                provenance=provenance,
+                agent_role=agent_role,
+            )
+        except NotFoundError:
+            pass
     try:
         return registry.get(skill_name, version=requested_version, provenance=provenance)
     except NotFoundError:
         return None
+
+
+def _ensure_skill_role_compatible(skill_meta: SkillMeta, *, agent_role: str, skill_name: str) -> str | None:
+    """Return a user-facing denial when a skill does not support the target agent role."""
+    if skill_meta.supports_agent_role(agent_role):
+        return None
+    compatible_roles = ", ".join(skill_meta.compatible_agent_roles) or "(none)"
+    role_label = "Keeper" if agent_role == "keeper" else "Scout"
+    return (
+        f"Skill '{skill_name}' is not compatible with {role_label}. "
+        f"Compatible agent roles: {compatible_roles}."
+    )
+
+
+def _scan_skill_for_install(skill_meta: SkillMeta) -> tuple[object, Path]:
+    """Run the governed security scan for one installable skill."""
+    from hive.security.skill_scanner import scan_skill
+
+    skill_dir = skill_meta.script_path.parent.parent
+    report = scan_skill(skill_dir, network_access=skill_meta.network_access)
+    return report, skill_dir
+
+
+def _assignment_policy_error(
+    project_config: dict,
+    *,
+    actor_role: str,
+    target_agent_role: str,
+    skill_name: str,
+    mode: str,
+    override_reason: str | None,
+) -> str | None:
+    """Return a user-facing denial when assignment policy blocks the change."""
+    if actor_role not in {"pm", "admin", "system"}:
+        return f"Policy denied: unsupported actor_role '{actor_role}'."
+    if target_agent_role not in {"keeper", "scout"}:
+        return f"Policy denied: unsupported target_agent_role '{target_agent_role}'."
+    if mode not in {"catalog", "override"}:
+        return f"Policy denied: unsupported assignment mode '{mode}'."
+
+    allowed, reason = decide_skill_assignment(
+        project_config,
+        actor_role=cast(Any, actor_role),
+        target_agent_role=cast(Any, target_agent_role),
+        skill_name=skill_name,
+        mode=cast(Any, mode),
+        override_reason=override_reason,
+    )
+    return None if allowed else reason
 
 
 def _sandbox_base_url() -> str:
@@ -1015,6 +1082,20 @@ class InstallSkillTool(Tool):
                     "type": "object",
                     "description": "Optional skill configuration overrides",
                 },
+                "actor_role": {
+                    "type": "string",
+                    "enum": ["pm", "admin", "system"],
+                    "description": "Actor role requesting the assignment. Defaults to 'pm'.",
+                },
+                "install_mode": {
+                    "type": "string",
+                    "enum": ["catalog", "override"],
+                    "description": "Use 'override' for auditable installs outside the normal catalog grant set.",
+                },
+                "override_reason": {
+                    "type": "string",
+                    "description": "Required when install_mode='override'. Explains why the override was needed.",
+                },
             },
             "required": ["group_id", "skill_name"],
         }
@@ -1026,10 +1107,14 @@ class InstallSkillTool(Tool):
         version: str | None = None,
         source: str | None = None,
         config_overrides: dict | None = None,
+        actor_role: str = "pm",
+        install_mode: str = "catalog",
+        override_reason: str | None = None,
         **_: Any,
     ) -> str:
         project_id = self.scope.project_id
         proj_dir = _project_dir(project_id, self._workspace)
+        project_config = _read_yaml(proj_dir / "config.yaml")
 
         # 1. Resolve the skill from builtin or project-local promoted layers.
         skill_meta = _resolve_installable_skill(
@@ -1037,27 +1122,32 @@ class InstallSkillTool(Tool):
             skill_name=skill_name,
             version=version,
             source=source,
+            agent_role="scout",
         )
         if skill_meta is None:
             return (
                 f"Skill '{skill_name}' not found in the skills library. Available skills: check the skills/ directory."
             )
 
-        # 1b. Security scan before installation
-        from hive.security.skill_scanner import Severity, scan_skill
+        compatibility_error = _ensure_skill_role_compatible(skill_meta, agent_role="scout", skill_name=skill_name)
+        if compatibility_error is not None:
+            return compatibility_error
 
-        skill_dir = skill_meta.script_path.parent.parent
-        # Check if skill declares network_access via SKILL.md
-        _network = False
-        _skill_md = skill_dir / "SKILL.md" if skill_dir.is_dir() else skill_dir
-        if _skill_md.exists():
-            try:
-                _raw = _skill_md.read_text(encoding="utf-8")
-                if "network_access: true" in _raw or "network_access: True" in _raw:
-                    _network = True
-            except Exception:
-                pass
-        report = scan_skill(skill_dir, network_access=_network)
+        policy_error = _assignment_policy_error(
+            project_config,
+            actor_role=actor_role,
+            target_agent_role="scout",
+            skill_name=skill_name,
+            mode=install_mode,
+            override_reason=override_reason,
+        )
+        if policy_error is not None:
+            return policy_error
+
+        # 1b. Security scan before installation
+        from hive.security.skill_scanner import Severity
+
+        report, skill_dir = _scan_skill_for_install(skill_meta)
 
         if report.risk_level == Severity.CRITICAL:
             finding_details = "; ".join(f.detail for f in report.findings if f.severity == Severity.CRITICAL)
@@ -1145,6 +1235,392 @@ class InstallSkillTool(Tool):
             skill=skill_name,
         )
         return f"Skill '{skill_name}' installed into group {group_id}. config.yaml updated."
+
+
+# ---------------------------------------------------------------------------
+# install_keeper_skill
+# ---------------------------------------------------------------------------
+
+
+@register_tool
+class InstallKeeperSkillTool(Tool):
+    """Install a Skill into the Keeper's project configuration."""
+
+    name = "install_keeper_skill"
+    description = (
+        "Install a Skill into this project's Keeper. "
+        "Provide the skill name and optional config overrides."
+    )
+
+    def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self._workspace = workspace or Path("projects")
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "skill_name": {
+                    "type": "string",
+                    "description": "Skill name as it appears in the skills/ directory",
+                },
+                "version": {
+                    "type": "string",
+                    "description": "Skill version to pin (e.g. '1.2.0'). Omit to pin the latest available version.",
+                },
+                "source": {
+                    "type": "string",
+                    "enum": ["builtin", "project-local"],
+                    "description": "Optional skill source. Use 'project-local' for promoted project skills.",
+                },
+                "config_overrides": {
+                    "type": "object",
+                    "description": "Optional skill configuration overrides",
+                },
+                "actor_role": {
+                    "type": "string",
+                    "enum": ["pm", "admin", "system"],
+                    "description": "Actor role requesting the assignment. Defaults to 'pm'.",
+                },
+                "install_mode": {
+                    "type": "string",
+                    "enum": ["catalog", "override"],
+                    "description": "Use 'override' for auditable installs outside the normal catalog grant set.",
+                },
+                "override_reason": {
+                    "type": "string",
+                    "description": "Required when install_mode='override'. Explains why the override was needed.",
+                },
+            },
+            "required": ["skill_name"],
+        }
+
+    async def execute(
+        self,
+        skill_name: str,
+        version: str | None = None,
+        source: str | None = None,
+        config_overrides: dict | None = None,
+        actor_role: str = "pm",
+        install_mode: str = "catalog",
+        override_reason: str | None = None,
+        **_: Any,
+    ) -> str:
+        project_id = self.scope.project_id
+        proj_dir = _project_dir(project_id, self._workspace)
+        project_config = _read_yaml(proj_dir / "config.yaml")
+
+        skill_meta = _resolve_installable_skill(
+            project_root=proj_dir,
+            skill_name=skill_name,
+            version=version,
+            source=source,
+            agent_role="keeper",
+        )
+        if skill_meta is None:
+            return (
+                f"Skill '{skill_name}' not found in the skills library. Available skills: check the skills/ directory."
+            )
+
+        compatibility_error = _ensure_skill_role_compatible(skill_meta, agent_role="keeper", skill_name=skill_name)
+        if compatibility_error is not None:
+            return compatibility_error
+
+        policy_error = _assignment_policy_error(
+            project_config,
+            actor_role=actor_role,
+            target_agent_role="keeper",
+            skill_name=skill_name,
+            mode=install_mode,
+            override_reason=override_reason,
+        )
+        if policy_error is not None:
+            return policy_error
+
+        from hive.security.skill_scanner import Severity
+
+        report, skill_dir = _scan_skill_for_install(skill_meta)
+
+        if report.risk_level == Severity.CRITICAL:
+            finding_details = "; ".join(f.detail for f in report.findings if f.severity == Severity.CRITICAL)
+            logger.warning(
+                "keeper_tool.install_keeper_skill.blocked",
+                skill=skill_name,
+                risk=report.risk_level.value,
+                findings=finding_details,
+            )
+            return (
+                f"Skill '{skill_name}' blocked: CRITICAL security risk detected. "
+                f"Findings: {finding_details}. "
+                "Fix the security issues and try again."
+            )
+
+        if report.risk_level == Severity.HIGH:
+            logger.warning(
+                "keeper_tool.install_keeper_skill.high_risk",
+                skill=skill_name,
+                risk=report.risk_level.value,
+            )
+            logger.info("keeper_tool.install_keeper_skill.proceeding_with_warning", skill=skill_name)
+
+        resolved_version = _read_skill_version(skill_dir, skill_name, version) if version else skill_meta.version
+
+        project_config_path = proj_dir / "config.yaml"
+        config = _read_yaml(project_config_path)
+        keeper_config = config.setdefault("keeper", {})
+        installed: list = keeper_config.get("installed_skills", [])
+
+        existing_names = [(entry["name"] if isinstance(entry, dict) else entry) for entry in installed]
+        if skill_name in existing_names:
+            return f"Skill '{skill_name}' is already installed in Keeper for project {project_id}."
+
+        skill_entry: dict[str, Any] = {
+            "name": skill_name,
+            "version": resolved_version,
+            "source": skill_meta.provenance,
+        }
+        if config_overrides:
+            skill_entry["config"] = config_overrides
+        installed.append(skill_entry)
+        keeper_config["installed_skills"] = installed
+        config["keeper"] = keeper_config
+        _write_yaml(project_config_path, config)
+
+        _git_commit(
+            proj_dir,
+            f"feat(skill): install {skill_name} into keeper",
+        )
+
+        logger.info(
+            "keeper_tool.install_keeper_skill",
+            project_id=project_id,
+            skill=skill_name,
+        )
+        return f"Skill '{skill_name}' installed into Keeper for project {project_id}. config.yaml updated."
+
+
+# ---------------------------------------------------------------------------
+# remove_skill
+# ---------------------------------------------------------------------------
+
+
+@register_tool
+class RemoveSkillTool(Tool):
+    """Remove a Skill from a Scout's group configuration."""
+
+    name = "remove_skill"
+    description = "Remove one installed Skill from a Scout (group assistant) configuration."
+
+    def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self._workspace = workspace or Path("projects")
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "group_id": {
+                    "type": "string",
+                    "description": "Target group chat_id",
+                },
+                "skill_name": {
+                    "type": "string",
+                    "description": "Installed skill name to remove",
+                },
+                "actor_role": {
+                    "type": "string",
+                    "enum": ["pm", "admin", "system"],
+                    "description": "Actor role requesting the assignment change. Defaults to 'pm'.",
+                },
+                "install_mode": {
+                    "type": "string",
+                    "enum": ["catalog", "override"],
+                    "description": "Use 'override' for auditable removals outside the normal catalog grant set.",
+                },
+                "override_reason": {
+                    "type": "string",
+                    "description": "Required when install_mode='override'. Explains why the override was needed.",
+                },
+            },
+            "required": ["group_id", "skill_name"],
+        }
+
+    async def execute(
+        self,
+        group_id: str,
+        skill_name: str,
+        actor_role: str = "pm",
+        install_mode: str = "catalog",
+        override_reason: str | None = None,
+        **_: Any,
+    ) -> str:
+        project_id = self.scope.project_id
+        proj_dir = _project_dir(project_id, self._workspace)
+        project_config = _read_yaml(proj_dir / "config.yaml")
+
+        policy_error = _assignment_policy_error(
+            project_config,
+            actor_role=actor_role,
+            target_agent_role="scout",
+            skill_name=skill_name,
+            mode=install_mode,
+            override_reason=override_reason,
+        )
+        if policy_error is not None:
+            return policy_error
+
+        group_config_path = proj_dir / "groups" / group_id / "config.yaml"
+        if not group_config_path.exists():
+            return f"Group {group_id} not found. Create the Scout first with create_scout."
+
+        config = _read_yaml(group_config_path)
+        installed: list = config.get("installed_skills", [])
+        retained: list[Any] = []
+        removed = False
+        for entry in installed:
+            name = entry["name"] if isinstance(entry, dict) else entry
+            if name == skill_name:
+                removed = True
+                continue
+            retained.append(entry)
+
+        if not removed:
+            return f"Skill '{skill_name}' is not installed in group {group_id}."
+
+        config["installed_skills"] = retained
+        _write_yaml(group_config_path, config)
+
+        registry_path = proj_dir / "SCOUTS_REGISTRY.md"
+        if registry_path.exists():
+            text = registry_path.read_text(encoding="utf-8")
+            lines = text.split("\n")
+            for i, line in enumerate(lines):
+                if f"- agent_id: scout:{project_id}:{group_id}" not in line:
+                    continue
+                for j in range(i, min(i + 10, len(lines))):
+                    if "installed_skills:" not in lines[j]:
+                        continue
+                    current = lines[j].split(": ", 1)[1] if ": " in lines[j] else "(none)"
+                    existing_skills = [
+                        item.strip()
+                        for item in current.split(",")
+                        if item.strip() and item.strip() != "(none)" and item.strip() != skill_name
+                    ]
+                    rendered = ", ".join(existing_skills) if existing_skills else "(none)"
+                    lines[j] = f"- installed_skills: {rendered}"
+                    break
+                break
+            registry_path.write_text("\n".join(lines), encoding="utf-8")
+
+        _git_commit(
+            proj_dir,
+            f"feat(skill): remove {skill_name} from group {group_id}",
+        )
+
+        logger.info(
+            "keeper_tool.remove_skill",
+            project_id=project_id,
+            group_id=group_id,
+            skill=skill_name,
+        )
+        return f"Skill '{skill_name}' removed from group {group_id}. config.yaml updated."
+
+
+# ---------------------------------------------------------------------------
+# remove_keeper_skill
+# ---------------------------------------------------------------------------
+
+
+@register_tool
+class RemoveKeeperSkillTool(Tool):
+    """Remove a Skill from the Keeper's project configuration."""
+
+    name = "remove_keeper_skill"
+    description = "Remove one installed Skill from this project's Keeper configuration."
+
+    def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self._workspace = workspace or Path("projects")
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "skill_name": {
+                    "type": "string",
+                    "description": "Installed Keeper skill name to remove",
+                },
+                "actor_role": {
+                    "type": "string",
+                    "enum": ["pm", "admin", "system"],
+                    "description": "Actor role requesting the assignment change. Defaults to 'pm'.",
+                },
+                "install_mode": {
+                    "type": "string",
+                    "enum": ["catalog", "override"],
+                    "description": "Use 'override' for auditable removals outside the normal catalog grant set.",
+                },
+                "override_reason": {
+                    "type": "string",
+                    "description": "Required when install_mode='override'. Explains why the override was needed.",
+                },
+            },
+            "required": ["skill_name"],
+        }
+
+    async def execute(
+        self,
+        skill_name: str,
+        actor_role: str = "pm",
+        install_mode: str = "catalog",
+        override_reason: str | None = None,
+        **_: Any,
+    ) -> str:
+        project_id = self.scope.project_id
+        proj_dir = _project_dir(project_id, self._workspace)
+        project_config_path = proj_dir / "config.yaml"
+        config = _read_yaml(project_config_path)
+
+        policy_error = _assignment_policy_error(
+            config,
+            actor_role=actor_role,
+            target_agent_role="keeper",
+            skill_name=skill_name,
+            mode=install_mode,
+            override_reason=override_reason,
+        )
+        if policy_error is not None:
+            return policy_error
+
+        keeper_config = config.setdefault("keeper", {})
+        installed: list = keeper_config.get("installed_skills", [])
+        retained: list[Any] = []
+        removed = False
+        for entry in installed:
+            name = entry["name"] if isinstance(entry, dict) else entry
+            if name == skill_name:
+                removed = True
+                continue
+            retained.append(entry)
+
+        if not removed:
+            return f"Skill '{skill_name}' is not installed in Keeper for project {project_id}."
+
+        keeper_config["installed_skills"] = retained
+        config["keeper"] = keeper_config
+        _write_yaml(project_config_path, config)
+
+        _git_commit(
+            proj_dir,
+            f"feat(skill): remove keeper skill {skill_name}",
+        )
+
+        logger.info(
+            "keeper_tool.remove_keeper_skill",
+            project_id=project_id,
+            skill=skill_name,
+        )
+        return f"Skill '{skill_name}' removed from Keeper for project {project_id}. config.yaml updated."
 
 
 # ---------------------------------------------------------------------------
@@ -1363,6 +1839,20 @@ class UpgradeSkillTool(Tool):
                     "type": "string",
                     "description": "New semver version string (e.g. '2.0.0')",
                 },
+                "actor_role": {
+                    "type": "string",
+                    "enum": ["pm", "admin", "system"],
+                    "description": "Actor role requesting the assignment change. Defaults to 'pm'.",
+                },
+                "install_mode": {
+                    "type": "string",
+                    "enum": ["catalog", "override"],
+                    "description": "Use 'override' for auditable upgrades outside the normal catalog grant set.",
+                },
+                "override_reason": {
+                    "type": "string",
+                    "description": "Required when install_mode='override'. Explains why the override was needed.",
+                },
             },
             "required": ["group_id", "skill_name", "target_version"],
         }
@@ -1372,10 +1862,25 @@ class UpgradeSkillTool(Tool):
         group_id: str,
         skill_name: str,
         target_version: str,
+        actor_role: str = "pm",
+        install_mode: str = "catalog",
+        override_reason: str | None = None,
         **_: Any,
     ) -> str:
         project_id = self.scope.project_id
         proj_dir = _project_dir(project_id, self._workspace)
+        project_config = _read_yaml(proj_dir / "config.yaml")
+
+        policy_error = _assignment_policy_error(
+            project_config,
+            actor_role=actor_role,
+            target_agent_role="scout",
+            skill_name=skill_name,
+            mode=install_mode,
+            override_reason=override_reason,
+        )
+        if policy_error is not None:
+            return policy_error
 
         group_config_path = proj_dir / "groups" / group_id / "config.yaml"
         if not group_config_path.exists():
@@ -1414,6 +1919,195 @@ class UpgradeSkillTool(Tool):
             version=target_version,
         )
         return f"Skill '{skill_name}' upgraded to version {target_version} in group {group_id}."
+
+
+# ---------------------------------------------------------------------------
+# upgrade_keeper_skill
+# ---------------------------------------------------------------------------
+
+
+@register_tool
+class UpgradeKeeperSkillTool(Tool):
+    """Upgrade a Skill's pinned version in the Keeper's project configuration."""
+
+    name = "upgrade_keeper_skill"
+    description = (
+        "Upgrade a Skill to a new version in this project's Keeper configuration. "
+        "Updates the pinned version in config.yaml without touching the skill config."
+    )
+
+    def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self._workspace = workspace or Path("projects")
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "skill_name": {
+                    "type": "string",
+                    "description": "Name of the installed Keeper skill to upgrade",
+                },
+                "target_version": {
+                    "type": "string",
+                    "description": "New semver version string (e.g. '2.0.0')",
+                },
+                "actor_role": {
+                    "type": "string",
+                    "enum": ["pm", "admin", "system"],
+                    "description": "Actor role requesting the assignment change. Defaults to 'pm'.",
+                },
+                "install_mode": {
+                    "type": "string",
+                    "enum": ["catalog", "override"],
+                    "description": "Use 'override' for auditable upgrades outside the normal catalog grant set.",
+                },
+                "override_reason": {
+                    "type": "string",
+                    "description": "Required when install_mode='override'. Explains why the override was needed.",
+                },
+            },
+            "required": ["skill_name", "target_version"],
+        }
+
+    async def execute(
+        self,
+        skill_name: str,
+        target_version: str,
+        actor_role: str = "pm",
+        install_mode: str = "catalog",
+        override_reason: str | None = None,
+        **_: Any,
+    ) -> str:
+        project_id = self.scope.project_id
+        proj_dir = _project_dir(project_id, self._workspace)
+
+        project_config_path = proj_dir / "config.yaml"
+        config = _read_yaml(project_config_path)
+        policy_error = _assignment_policy_error(
+            config,
+            actor_role=actor_role,
+            target_agent_role="keeper",
+            skill_name=skill_name,
+            mode=install_mode,
+            override_reason=override_reason,
+        )
+        if policy_error is not None:
+            return policy_error
+        keeper_config = config.setdefault("keeper", {})
+        installed: list = keeper_config.get("installed_skills", [])
+
+        updated = False
+        for i, entry in enumerate(installed):
+            name = entry["name"] if isinstance(entry, dict) else entry
+            if name == skill_name:
+                if isinstance(entry, dict):
+                    entry["version"] = target_version
+                else:
+                    installed[i] = {"name": skill_name, "version": target_version}
+                updated = True
+                break
+
+        if not updated:
+            return f"Skill '{skill_name}' is not installed in Keeper for project {project_id}. Install it first."
+
+        keeper_config["installed_skills"] = installed
+        config["keeper"] = keeper_config
+        _write_yaml(project_config_path, config)
+
+        _git_commit(
+            proj_dir,
+            f"feat(skill): upgrade keeper skill {skill_name} to {target_version}",
+        )
+
+        logger.info(
+            "keeper_tool.upgrade_keeper_skill",
+            project_id=project_id,
+            skill=skill_name,
+            version=target_version,
+        )
+        return f"Skill '{skill_name}' upgraded to version {target_version} in Keeper for project {project_id}."
+
+
+# ---------------------------------------------------------------------------
+# run_keeper_skill
+# ---------------------------------------------------------------------------
+
+
+@register_tool
+class RunKeeperSkillTool(Tool):
+    """Execute one installed Keeper skill and return its result."""
+
+    name = "run_keeper_skill"
+    description = (
+        "Execute an installed Skill for Keeper workflows. "
+        "Use this only for skills that are explicitly installed for this project's Keeper."
+    )
+
+    def __init__(
+        self,
+        scope,
+        pipeline=None,
+        runtime_event_sink=None,
+        installed_skills=None,
+        workspace: Path | None = None,
+        **kwargs,
+    ):
+        from hive.skills.assignments import normalize_skill_assignments
+
+        self.scope = scope
+        self._pipeline = pipeline
+        self._runtime_event_sink = runtime_event_sink
+        self._installed_skills = normalize_skill_assignments(installed_skills)
+        self._workspace = workspace or Path("projects")
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "skill_name": {
+                    "type": "string",
+                    "description": "Name of the installed Keeper skill to execute",
+                },
+                "input_data": {
+                    "type": "object",
+                    "description": "Input data passed to the skill (task payload, context, config)",
+                },
+            },
+            "required": ["skill_name", "input_data"],
+        }
+
+    async def execute(self, skill_name: str, input_data: dict, tool_use_id: str | None = None, **_: Any) -> str:
+        from hive.skills.assignments import find_skill_assignment, merge_assignment_input
+
+        assignment = find_skill_assignment(self._installed_skills, skill_name)
+        if assignment is None:
+            return (
+                f"Policy denied: skill '{skill_name}' is not installed for this Keeper. "
+                "Install it for Keeper before running."
+            )
+
+        effective_input = merge_assignment_input(assignment, input_data)
+        if self._pipeline is None:
+            from hive.skills.pipeline import SkillPipeline
+
+            project_root = self._workspace / self.scope.project_id
+            self._pipeline = SkillPipeline(
+                registry=SkillRegistry.for_project(project_root),
+                event_sink=self._runtime_event_sink,
+            )
+        elif hasattr(self._pipeline, "bind_event_sink"):
+            self._pipeline.bind_event_sink(self._runtime_event_sink)
+
+        result = await self._pipeline.run_skill(
+            skill_name=skill_name,
+            input_data=effective_input,
+            scope=self.scope,
+            tool_use_id=tool_use_id,
+            version=assignment.version,
+            provenance=assignment.source,
+        )
+        return json.dumps(result, ensure_ascii=False)
 
 
 # ---------------------------------------------------------------------------

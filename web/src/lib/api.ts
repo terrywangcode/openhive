@@ -14,10 +14,21 @@ import type {
   AIProviderEntry,
   AIProviderSecretWriteRequest,
   EffectiveAgentAISettings,
+  InstalledSkillAssignmentInfo,
   PlatformAISettings_Input,
   PlatformAISettings_Output,
   ProjectAISettings_Input,
   ProjectAISettingsResponse,
+  ProjectSkillCatalogItem,
+  ProjectSkillCatalogResponse,
+  ProjectSkillInstallRequest,
+  ProjectSkillInstallResponse,
+  ProjectSkillRemoveRequest,
+  ProjectSkillRemoveResponse,
+  ProjectSkillUpgradeRequest,
+  ProjectSkillUpgradeResponse,
+  ProjectSkillPolicyInfo,
+  ProjectSkillPolicyUpdateRequest,
   AddUserRequest,
   AddUserResponse,
   ActivateAccountRequest,
@@ -244,6 +255,112 @@ const MOCK_ACCOUNT_PROJECT_TOKEN_USAGE: TokenUsageScopeRow[] = [
   },
 ];
 
+const MOCK_ROLE_COMPATIBLE_SKILLS: Record<"keeper" | "scout", ProjectSkillCatalogItem[]> = {
+  keeper: [
+    {
+      skill_name: "project-planner",
+      version: "2.0.0",
+      source: "project-local",
+      description: "Plan and track multi-step Keeper workflows.",
+      compatible_agent_roles: ["keeper"],
+    },
+    {
+      skill_name: "release-checklist",
+      version: "1.4.0",
+      source: "builtin",
+      description: "Run release-readiness review steps for project operations.",
+      compatible_agent_roles: ["keeper"],
+    },
+  ],
+  scout: [
+    {
+      skill_name: "intent-classifier",
+      version: "1.0.0",
+      source: "builtin",
+      description: "Classify incoming messages into routing intents.",
+      compatible_agent_roles: ["scout"],
+    },
+    {
+      skill_name: "feedback-detector",
+      version: "1.2.0",
+      source: "project-local",
+      description: "Detect actionable feedback signals in Scout message streams.",
+      compatible_agent_roles: ["scout"],
+    },
+    {
+      skill_name: "data-query-basic",
+      version: "1.1.0",
+      source: "builtin",
+      description: "Run bounded project data lookups for Scout group requests.",
+      compatible_agent_roles: ["scout"],
+    },
+  ],
+};
+
+function normalizeMockAllowedSkills(skillNames: string[] | undefined): string[] {
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const value of skillNames ?? []) {
+    const trimmed = value.trim();
+    if (!trimmed || seen.has(trimmed)) {
+      continue;
+    }
+    seen.add(trimmed);
+    normalized.push(trimmed);
+  }
+  return normalized;
+}
+
+function buildMockSkillCatalog(
+  policy: ProjectSkillPolicyInfo,
+  {
+    actorRole,
+    targetRole,
+  }: {
+    actorRole: "pm" | "admin" | "system";
+    targetRole: "keeper" | "scout";
+  },
+): ProjectSkillCatalogResponse {
+  const grant = policy.install_grants[actorRole][targetRole];
+  const allItems = MOCK_ROLE_COMPATIBLE_SKILLS[targetRole];
+  const items = grant.allow_any
+    ? allItems
+    : allItems.filter((item) => normalizeMockAllowedSkills(grant.allowed_skills).includes(item.skill_name));
+  return {
+    actor_role: actorRole,
+    target_agent_role: targetRole,
+    items: cloneMock(items),
+    total: items.length,
+  };
+}
+
+function getMockKeeperAssignments(projectDetail: ProjectDetail): InstalledSkillAssignmentInfo[] {
+  const assignments = projectDetail.keeper_skill_assignments;
+  if (assignments && assignments.length > 0) {
+    return cloneMock(assignments);
+  }
+  return (projectDetail.keeper_installed_skills ?? []).map((name) => ({
+    name,
+    version: "1.0.0",
+    source: "builtin",
+  }));
+}
+
+function getMockScoutAssignments(projectDetail: ProjectDetail, index: number): InstalledSkillAssignmentInfo[] {
+  const scout = projectDetail.scouts[index];
+  if (!scout) {
+    return [];
+  }
+  if (scout.installed_skill_assignments && scout.installed_skill_assignments.length > 0) {
+    return cloneMock(scout.installed_skill_assignments);
+  }
+  return (scout.installed_skills ?? []).map((name) => ({
+    name,
+    version: "1.0.0",
+    source: "builtin",
+  }));
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -417,6 +534,327 @@ async function resolveE2eMock<T>(
       },
     };
     return cloneMock(mocks.mockProjectAiSettings) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/skill-policy$/)) {
+    if (method === "GET") {
+      return cloneMock(mocks.mockProjectSkillPolicy) as T;
+    }
+
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as ProjectSkillPolicyUpdateRequest
+      : mocks.mockProjectSkillPolicy;
+    mocks.mockProjectSkillPolicy = {
+      install_grants: {
+        pm: {
+          keeper: {
+            ...body.install_grants.pm.keeper,
+            allowed_skills: normalizeMockAllowedSkills(body.install_grants.pm.keeper.allowed_skills),
+          },
+          scout: {
+            ...body.install_grants.pm.scout,
+            allowed_skills: normalizeMockAllowedSkills(body.install_grants.pm.scout.allowed_skills),
+          },
+        },
+        admin: {
+          keeper: {
+            ...body.install_grants.admin.keeper,
+            allowed_skills: normalizeMockAllowedSkills(body.install_grants.admin.keeper.allowed_skills),
+          },
+          scout: {
+            ...body.install_grants.admin.scout,
+            allowed_skills: normalizeMockAllowedSkills(body.install_grants.admin.scout.allowed_skills),
+          },
+        },
+        system: {
+          keeper: {
+            ...body.install_grants.system.keeper,
+            allowed_skills: normalizeMockAllowedSkills(body.install_grants.system.keeper.allowed_skills),
+          },
+          scout: {
+            ...body.install_grants.system.scout,
+            allowed_skills: normalizeMockAllowedSkills(body.install_grants.system.scout.allowed_skills),
+          },
+        },
+      },
+    };
+    return cloneMock(mocks.mockProjectSkillPolicy) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/skills\/catalog$/) && method === "GET") {
+    const actorRole = (url.searchParams.get("actor_role") ?? "pm") as "pm" | "admin" | "system";
+    const targetRole = (url.searchParams.get("target_agent_role") ?? "scout") as "keeper" | "scout";
+    return buildMockSkillCatalog(mocks.mockProjectSkillPolicy, {
+      actorRole,
+      targetRole,
+    }) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/skills\/install$/) && method === "POST") {
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as ProjectSkillInstallRequest
+      : null;
+    if (!body) {
+      return reject(400, "Missing install payload");
+    }
+
+    const targetRole = body.target_agent_role;
+    const isAdminOverride = mocks.mockUser.role === "admin" && body.install_mode === "override";
+    const catalog = buildMockSkillCatalog(mocks.mockProjectSkillPolicy, {
+      actorRole: mocks.mockUser.role,
+      targetRole,
+    });
+    const selectedFromCatalog = (catalog.items ?? []).find((item) => item.skill_name === body.skill_name);
+    const selected = selectedFromCatalog ?? (isAdminOverride
+      ? {
+          skill_name: body.skill_name,
+          version: body.version?.trim() || "1.0.0",
+          source: body.source ?? "builtin",
+          description: "Installed through admin override mode.",
+          compatible_agent_roles: [targetRole],
+        } satisfies ProjectSkillCatalogItem
+      : null);
+    if (!selected) {
+      return reject(400, `Skill '${body.skill_name}' is not installable for ${targetRole}.`);
+    }
+
+    if (targetRole === "keeper") {
+      const keeperAssignments = getMockKeeperAssignments(mocks.mockProjectDetail);
+      const status = keeperAssignments.some((item) => item.name === body.skill_name) ? "already_installed" : "installed";
+      if (status === "installed") {
+        keeperAssignments.push({
+          name: selected.skill_name,
+          version: selected.version,
+          source: selected.source,
+        });
+        mocks.mockProjectDetail = {
+          ...mocks.mockProjectDetail,
+          keeper_installed_skills: keeperAssignments.map((item) => item.name),
+          keeper_skill_assignments: keeperAssignments,
+        };
+      }
+      return {
+        target_agent_role: "keeper",
+        group_id: null,
+        skill_name: selected.skill_name,
+        version: selected.version,
+        source: selected.source,
+        status,
+        message:
+          status === "installed"
+            ? `Skill '${selected.skill_name}' installed into Keeper.`
+            : `Skill '${selected.skill_name}' is already installed in Keeper.`,
+      } satisfies ProjectSkillInstallResponse as T;
+    }
+
+    const groupId = body.group_id;
+    if (!groupId) {
+      return reject(400, "group_id is required when target_agent_role='scout'");
+    }
+    const scoutIndex = mocks.mockProjectDetail.scouts.findIndex((item) => item.group_id === groupId);
+    if (scoutIndex === -1) {
+      return reject(404, `Scout group '${groupId}' not found.`);
+    }
+    const scoutAssignments = getMockScoutAssignments(mocks.mockProjectDetail, scoutIndex);
+    const status = scoutAssignments.some((item) => item.name === selected.skill_name) ? "already_installed" : "installed";
+    if (status === "installed") {
+      scoutAssignments.push({
+        name: selected.skill_name,
+        version: selected.version,
+        source: selected.source,
+      });
+      mocks.mockProjectDetail = {
+        ...mocks.mockProjectDetail,
+        scouts: mocks.mockProjectDetail.scouts.map((item, index) => (
+          index === scoutIndex
+            ? {
+                ...item,
+                installed_skills: scoutAssignments.map((assignment) => assignment.name),
+                installed_skill_assignments: scoutAssignments,
+              }
+            : item
+        )),
+      };
+    }
+    return {
+      target_agent_role: "scout",
+      group_id: groupId,
+      skill_name: selected.skill_name,
+      version: selected.version,
+      source: selected.source,
+      status,
+      message:
+        status === "installed"
+          ? `Skill '${selected.skill_name}' installed into Scout ${groupId}.`
+          : `Skill '${selected.skill_name}' is already installed in Scout ${groupId}.`,
+    } satisfies ProjectSkillInstallResponse as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/skills\/upgrade$/) && method === "POST") {
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as ProjectSkillUpgradeRequest
+      : null;
+    if (!body) {
+      return reject(400, "Missing upgrade payload");
+    }
+
+    if (!body.target_version.trim()) {
+      return reject(400, "target_version is required");
+    }
+
+    if (body.target_agent_role === "keeper") {
+      const keeperAssignments = getMockKeeperAssignments(mocks.mockProjectDetail);
+      const current = keeperAssignments.find((item) => item.name === body.skill_name);
+      if (!current) {
+        return reject(400, `Skill '${body.skill_name}' is not installed in Keeper.`);
+      }
+      const currentVersion = current.version ?? "1.0.0";
+      const currentSource = current.source ?? "builtin";
+      const status = currentVersion === body.target_version.trim() ? "already_at_version" : "upgraded";
+      const nextAssignments = keeperAssignments.map((item) => (
+        item.name === body.skill_name ? { ...item, version: body.target_version.trim() } : item
+      ));
+      mocks.mockProjectDetail = {
+        ...mocks.mockProjectDetail,
+        keeper_installed_skills: nextAssignments.map((item) => item.name),
+        keeper_skill_assignments: nextAssignments,
+      };
+      return {
+        target_agent_role: "keeper",
+        group_id: null,
+        skill_name: body.skill_name,
+        previous_version: currentVersion,
+        version: body.target_version.trim(),
+        source: currentSource,
+        status,
+        message: `Skill '${body.skill_name}' upgraded to version ${body.target_version.trim()} in Keeper.`,
+      } satisfies ProjectSkillUpgradeResponse as T;
+    }
+
+    if (!body.group_id) {
+      return reject(400, "group_id is required when target_agent_role='scout'");
+    }
+    const scout = mocks.mockProjectDetail.scouts.find((item) => item.group_id === body.group_id);
+    if (!scout) {
+      return reject(404, `Scout group '${body.group_id}' not found.`);
+    }
+    const scoutIndex = mocks.mockProjectDetail.scouts.findIndex((item) => item.group_id === body.group_id);
+    const scoutAssignments = getMockScoutAssignments(mocks.mockProjectDetail, scoutIndex);
+    const current = scoutAssignments.find((item) => item.name === body.skill_name);
+    if (!current) {
+      return reject(400, `Skill '${body.skill_name}' is not installed in Scout ${body.group_id}.`);
+    }
+    const currentVersion = current.version ?? "1.0.0";
+    const currentSource = current.source ?? "builtin";
+    const status = currentVersion === body.target_version.trim() ? "already_at_version" : "upgraded";
+    const nextAssignments = scoutAssignments.map((item) => (
+      item.name === body.skill_name ? { ...item, version: body.target_version.trim() } : item
+    ));
+    mocks.mockProjectDetail = {
+      ...mocks.mockProjectDetail,
+      scouts: mocks.mockProjectDetail.scouts.map((item, index) => (
+        index === scoutIndex
+          ? {
+              ...item,
+              installed_skills: nextAssignments.map((assignment) => assignment.name),
+              installed_skill_assignments: nextAssignments,
+            }
+          : item
+      )),
+    };
+    return {
+      target_agent_role: "scout",
+      group_id: body.group_id,
+      skill_name: body.skill_name,
+      previous_version: currentVersion,
+      version: body.target_version.trim(),
+      source: currentSource,
+      status,
+      message: `Skill '${body.skill_name}' upgraded to version ${body.target_version.trim()} in Scout ${body.group_id}.`,
+    } satisfies ProjectSkillUpgradeResponse as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/skills\/remove$/) && method === "POST") {
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as ProjectSkillRemoveRequest
+      : null;
+    if (!body) {
+      return reject(400, "Missing remove payload");
+    }
+
+    if (body.target_agent_role === "keeper") {
+      const keeperAssignments = getMockKeeperAssignments(mocks.mockProjectDetail);
+      const current = keeperAssignments.find((item) => item.name === body.skill_name);
+      if (!current) {
+        return {
+          target_agent_role: "keeper",
+          group_id: null,
+          skill_name: body.skill_name,
+          version: null,
+          source: null,
+          status: "not_installed",
+          message: `Skill '${body.skill_name}' is not installed in Keeper.`,
+        } satisfies ProjectSkillRemoveResponse as T;
+      }
+      const nextAssignments = keeperAssignments.filter((item) => item.name !== body.skill_name);
+      mocks.mockProjectDetail = {
+        ...mocks.mockProjectDetail,
+        keeper_installed_skills: nextAssignments.map((item) => item.name),
+        keeper_skill_assignments: nextAssignments,
+      };
+      return {
+        target_agent_role: "keeper",
+        group_id: null,
+        skill_name: body.skill_name,
+        version: current.version ?? "1.0.0",
+        source: current.source ?? "builtin",
+        status: "removed",
+        message: `Skill '${body.skill_name}' removed from Keeper.`,
+      } satisfies ProjectSkillRemoveResponse as T;
+    }
+
+    if (!body.group_id) {
+      return reject(400, "group_id is required when target_agent_role='scout'");
+    }
+    const scoutIndex = mocks.mockProjectDetail.scouts.findIndex((item) => item.group_id === body.group_id);
+    if (scoutIndex === -1) {
+      return reject(404, `Scout group '${body.group_id}' not found.`);
+    }
+    const scoutAssignments = getMockScoutAssignments(mocks.mockProjectDetail, scoutIndex);
+    const current = scoutAssignments.find((item) => item.name === body.skill_name);
+    if (!current) {
+      return {
+        target_agent_role: "scout",
+        group_id: body.group_id,
+        skill_name: body.skill_name,
+        version: null,
+        source: null,
+        status: "not_installed",
+          message: `Skill '${body.skill_name}' is not installed in Scout ${body.group_id}.`,
+      } satisfies ProjectSkillRemoveResponse as T;
+    }
+    const nextAssignments = scoutAssignments.filter((item) => item.name !== body.skill_name);
+    mocks.mockProjectDetail = {
+      ...mocks.mockProjectDetail,
+      scouts: mocks.mockProjectDetail.scouts.map((item, index) => (
+        index === scoutIndex
+          ? {
+              ...item,
+              installed_skills: nextAssignments.map((assignment) => assignment.name),
+              installed_skill_assignments: nextAssignments,
+            }
+          : item
+      )),
+    };
+    return {
+      target_agent_role: "scout",
+      group_id: body.group_id,
+      skill_name: body.skill_name,
+      version: current.version ?? "1.0.0",
+      source: current.source ?? "builtin",
+      status: "removed",
+      message: `Skill '${body.skill_name}' removed from Scout ${body.group_id}.`,
+    } satisfies ProjectSkillRemoveResponse as T;
   }
 
   if (path.match(/^\/api\/projects\/[^/]+\/agents\/[^/]+\/ai-settings\/effective$/) && method === "GET") {
@@ -1098,6 +1536,50 @@ export const projectsApi = {
 
   updateAiSettings: (id: string, data: ProjectAISettings_Input): Promise<ProjectAISettingsResponse> =>
     apiClient.PUT("/api/projects/{project_id}/ai-settings", {
+      params: { path: { project_id: id } },
+      body: data,
+    }),
+
+  getSkillPolicy: (id: string): Promise<ProjectSkillPolicyInfo> =>
+    apiClient.GET("/api/projects/{project_id}/skill-policy", {
+      params: { path: { project_id: id } },
+    }),
+
+  updateSkillPolicy: (id: string, data: ProjectSkillPolicyUpdateRequest): Promise<ProjectSkillPolicyInfo> =>
+    apiClient.PUT("/api/projects/{project_id}/skill-policy", {
+      params: { path: { project_id: id } },
+      body: data,
+    }),
+
+  getSkillCatalog: (
+    id: string,
+    actorRole: "pm" | "admin" | "system",
+    targetAgentRole: "keeper" | "scout",
+  ): Promise<ProjectSkillCatalogResponse> =>
+    apiClient.GET("/api/projects/{project_id}/skills/catalog", {
+      params: {
+        path: { project_id: id },
+        query: {
+          actor_role: actorRole,
+          target_agent_role: targetAgentRole,
+        },
+      },
+    }),
+
+  installSkill: (id: string, data: ProjectSkillInstallRequest): Promise<ProjectSkillInstallResponse> =>
+    apiClient.POST("/api/projects/{project_id}/skills/install", {
+      params: { path: { project_id: id } },
+      body: data,
+    }),
+
+  upgradeSkill: (id: string, data: ProjectSkillUpgradeRequest): Promise<ProjectSkillUpgradeResponse> =>
+    apiClient.POST("/api/projects/{project_id}/skills/upgrade", {
+      params: { path: { project_id: id } },
+      body: data,
+    }),
+
+  removeSkill: (id: string, data: ProjectSkillRemoveRequest): Promise<ProjectSkillRemoveResponse> =>
+    apiClient.POST("/api/projects/{project_id}/skills/remove", {
       params: { path: { project_id: id } },
       body: data,
     }),
