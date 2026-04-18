@@ -58,6 +58,7 @@ def test_ci_images_workflow_scans_before_push_and_supports_allowlist() -> None:
 
     steps = workflow["jobs"]["build-and-publish"]["steps"]
     build_step = next(step for step in steps if step.get("name") == "Build image")
+    setup_trivy_step = next(step for step in steps if step.get("name") == "Install Trivy CLI")
     scan_step = next(step for step in steps if step.get("name") == "Scan image with Trivy")
     push_step = next(step for step in steps if step.get("name") == "Push image tags")
 
@@ -65,8 +66,12 @@ def test_ci_images_workflow_scans_before_push_and_supports_allowlist() -> None:
     assert "docker push" in push_step["run"]
     assert steps[1]["uses"] == "docker/setup-buildx-action@v4"
     assert any(step.get("uses") == "docker/login-action@v4" for step in steps)
+    assert setup_trivy_step["uses"] == "aquasecurity/setup-trivy@v0.2.6"
+    assert setup_trivy_step["with"]["version"] == "v0.65.0"
+    assert setup_trivy_step["with"]["cache"] == "true"
     assert scan_step["uses"] == "aquasecurity/trivy-action@v0.33.1"
     assert scan_step["with"]["severity"] == "HIGH,CRITICAL"
     assert scan_step["with"]["exit-code"] == "1"
     assert scan_step["with"]["trivyignores"] == ".trivyignore"
+    assert scan_step["with"]["skip-setup-trivy"] == "true"
     assert TRIVY_IGNORE_PATH.exists()
