@@ -1125,6 +1125,7 @@ class DevTaskCreateRequest(BaseModel):
     prompt: str = Field(min_length=1)
     acceptance_criteria: list[str] = Field(default_factory=list)
     workspace_path: str | None = None
+    workspace_archive_b64: str | None = None
 
 
 class DevTaskEventInfo(BaseModel):

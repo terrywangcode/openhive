@@ -171,9 +171,10 @@ deployment to:
 - allow Gateway egress to TCP `8090` so it can reach per-agent runtime Services
 - allow Gateway egress to TCP `8091` so it can reach the shared sandbox Service
 - allow Gateway egress to TCP `5432` for the first external PostgreSQL target
+- allow sandbox egress to TCP `5432` for the shared PostgreSQL-backed dev-task state
 - allow Gateway egress to TCP `443` so container-pool mode can reach the Kubernetes API and the normal HTTPS upstreams used by the full control plane
 
-Create the required secret before applying the overlay:
+Create the required secrets before applying the overlay:
 
 ```bash
 kubectl create secret generic openhive-platform-secrets -n openhive \
@@ -182,6 +183,9 @@ kubectl create secret generic openhive-platform-secrets -n openhive \
   --from-literal=gateway-internal-secret='replace-with-internal-relay-secret' \
   --from-literal=admin-username='admin' \
   --from-literal=admin-password='change-me'
+
+kubectl create secret generic openhive-platform-secrets -n hive-sandbox \
+  --from-literal=database-url='postgresql+asyncpg://hive:password@postgres.example:5432/hive'
 ```
 
 Minimum env/secret surface for the full runtime overlay:
@@ -237,6 +241,10 @@ The migration Job:
 - runs `alembic upgrade head`
 - reads only `DATABASE_URL` from the same `openhive-platform-secrets` secret
 - is safe to rerun after deleting the previous Job object
+
+The sandbox deployment also reads `DATABASE_URL` from an
+`openhive-platform-secrets` Secret in the `hive-sandbox` namespace so dev-task
+creation and review state persist through the shared PostgreSQL database.
 
 ## Full Platform Runtime Overlay
 

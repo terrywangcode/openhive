@@ -116,6 +116,18 @@ def test_sandbox_entrypoint_imports_packages_shared_in_live_startup_layout():
     assert result.returncode == 0, result.stderr
 
 
+def test_sandbox_entrypoint_resolves_container_image_app_root(tmp_path: Path):
+    from hive.container.sandbox_entrypoint import _resolve_repo_root
+
+    app_root = tmp_path / "app"
+    module_path = app_root / "hive" / "container" / "sandbox_entrypoint.py"
+    module_path.parent.mkdir(parents=True)
+    module_path.write_text("", encoding="utf-8")
+    (app_root / "packages").mkdir()
+
+    assert _resolve_repo_root(module_path) == app_root
+
+
 def test_sandbox_entrypoint_falls_back_to_runtime_storage_when_default_is_unusable(
     tmp_path: Path,
     monkeypatch,

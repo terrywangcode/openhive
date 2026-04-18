@@ -22,6 +22,12 @@ spec:
         - name: sandbox
           image: ghcr.io/terrywongcode/openhive-sandbox:latest
           imagePullPolicy: IfNotPresent
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: database-url
           ports:
             - containerPort: 8091
               name: http

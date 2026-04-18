@@ -128,6 +128,11 @@ class TestDeployments:
         assert sandbox["metadata"]["namespace"] == "hive-sandbox"
         container = sandbox["spec"]["template"]["spec"]["containers"][0]
         assert container["image"] == "ghcr.io/terrywongcode/openhive-sandbox:latest"
+        env = {item["name"]: item for item in container.get("env", [])}
+        assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"] == {
+            "name": "openhive-platform-secrets",
+            "key": "database-url",
+        }
         security = container.get("securityContext", {})
         assert security.get("readOnlyRootFilesystem") is True
         assert security.get("allowPrivilegeEscalation") is False
@@ -203,6 +208,28 @@ class TestNetworkPolicies:
             for port_spec in rule.get("ports", []):
                 egress_ports.add(port_spec.get("port"))
         assert 8090 not in egress_ports, "Sandbox must NOT be able to reach agent containers"
+        assert 5432 in egress_ports, "Sandbox must be able to reach PostgreSQL for dev-task state"
+
+    def test_sandbox_ingress_allows_gateway_and_agents(self):
+        """Sandbox ingress must allow both gateway and agent callers on 8091."""
+        policies = _manifests_by_kind("NetworkPolicy")
+        sandbox_pol = [doc for _, doc in policies if doc["metadata"]["namespace"] == "hive-sandbox"]
+        assert len(sandbox_pol) >= 1
+        ingress = sandbox_pol[0]["spec"].get("ingress", [])
+
+        allowed_roles = set()
+        allowed_ports = set()
+        for rule in ingress:
+            for peer in rule.get("from", []):
+                labels = peer.get("namespaceSelector", {}).get("matchLabels", {})
+                role = labels.get("openhive.io/namespace-role")
+                if role:
+                    allowed_roles.add(role)
+            for port_spec in rule.get("ports", []):
+                allowed_ports.add(port_spec.get("port"))
+
+        assert 8091 in allowed_ports
+        assert {"agents", "gateway"} <= allowed_roles
 
     def test_dns_allowed_everywhere(self):
         """All NetworkPolicies should allow DNS (port 53)."""

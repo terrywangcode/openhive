@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import tarfile
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -63,8 +66,8 @@ def test_prepare_persists_recipe_metadata(tmp_path: Path) -> None:
     )
 
     meta_text = layout.meta_file.read_text(encoding="utf-8")
-    assert "\"recipe_id\": \"recipe.tabular_analysis\"" in meta_text
-    assert "\"execution_profile_id\": \"profile.tabular_transform\"" in meta_text
+    assert '"recipe_id": "recipe.tabular_analysis"' in meta_text
+    assert '"execution_profile_id": "profile.tabular_transform"' in meta_text
 
 
 def test_ensure_paths_within_repo_rejects_escape(tmp_path: Path) -> None:
@@ -97,9 +100,9 @@ def test_write_manifest_persists_artifact_index(tmp_path: Path) -> None:
 
 def test_cleanup_expired_removes_old_task_dirs(tmp_path: Path) -> None:
     manager = DevTaskWorkspaceManager(tasks_root=tmp_path, retention_hours=1)
-    old_dir = (tmp_path / "task_old")
+    old_dir = tmp_path / "task_old"
     old_dir.mkdir()
-    recent_dir = (tmp_path / "task_new")
+    recent_dir = tmp_path / "task_new"
     recent_dir.mkdir()
 
     old_time = (datetime.now(UTC) - timedelta(hours=2)).timestamp()
@@ -107,6 +110,7 @@ def test_cleanup_expired_removes_old_task_dirs(tmp_path: Path) -> None:
     old_dir.touch()
     recent_dir.touch()
     import os
+
     os.utime(old_dir, (old_time, old_time))
     os.utime(recent_dir, (recent_time, recent_time))
 
@@ -171,3 +175,34 @@ def test_seed_repo_from_source_rejects_missing_source_workspace(tmp_path: Path) 
 
     with pytest.raises(FileNotFoundError, match="Source workspace path"):
         manager.seed_repo_from_source(layout, str(tmp_path / "missing"))
+
+
+def test_seed_repo_from_archive_extracts_workspace_snapshot(tmp_path: Path) -> None:
+    manager = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks")
+    source_repo = tmp_path / "source"
+    source_repo.mkdir()
+    (source_repo / "tracked.txt").write_text("seeded from archive\n", encoding="utf-8")
+    archive_buffer = BytesIO()
+    with tarfile.open(fileobj=archive_buffer, mode="w:gz") as archive:
+        archive.add(source_repo, arcname=".")
+
+    layout = manager.prepare(_task_spec())
+    manager.seed_repo_from_archive(layout, base64.b64encode(archive_buffer.getvalue()).decode("ascii"))
+
+    assert layout.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "seeded from archive\n"
+    assert manager.source_workspace_path_for_layout(layout) is None
+
+
+def test_seed_repo_from_archive_rejects_workspace_escape(tmp_path: Path) -> None:
+    manager = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks")
+    archive_buffer = BytesIO()
+    with tarfile.open(fileobj=archive_buffer, mode="w:gz") as archive:
+        payload = b"nope\n"
+        info = tarfile.TarInfo(name="../escape.txt")
+        info.size = len(payload)
+        archive.addfile(info, BytesIO(payload))
+
+    layout = manager.prepare(_task_spec())
+
+    with pytest.raises(ValueError, match="outside the task repo workspace"):
+        manager.seed_repo_from_archive(layout, base64.b64encode(archive_buffer.getvalue()).decode("ascii"))

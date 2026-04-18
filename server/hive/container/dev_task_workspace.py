@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import shutil
+import tarfile
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -139,19 +142,19 @@ class DevTaskWorkspaceManager:
             cast(
                 "DevTaskSpec",
                 _TaskLayoutSpec(
-                task_id=task_id,
-                project_id="unknown",
-                requested_by="sandbox-runtime",
-                requested_via_agent_id="sandbox-runtime",
-                backend="local",
-                task_type="command",
-                network_mode="disabled",
-                workspace_path=str(repo_path),
-                recipe_id=None,
-                execution_profile_id=None,
-                target_paths=[],
-                prompt="",
-                acceptance_criteria=[],
+                    task_id=task_id,
+                    project_id="unknown",
+                    requested_by="sandbox-runtime",
+                    requested_via_agent_id="sandbox-runtime",
+                    backend="local",
+                    task_type="command",
+                    network_mode="disabled",
+                    workspace_path=str(repo_path),
+                    recipe_id=None,
+                    execution_profile_id=None,
+                    target_paths=[],
+                    prompt="",
+                    acceptance_criteria=[],
                 ),
             )
         )
@@ -196,6 +199,42 @@ class DevTaskWorkspaceManager:
                 shutil.copytree(resolved_source, layout.repo, dirs_exist_ok=True)
 
         payload["source_workspace_path"] = normalized_source
+        layout.meta_file.write_text(
+            json.dumps(payload, ensure_ascii=True, indent=2),
+            encoding="utf-8",
+        )
+
+    def seed_repo_from_archive(self, layout: DevTaskWorkspaceLayout, workspace_archive_b64: str) -> None:
+        payload = {}
+        if layout.meta_file.exists():
+            try:
+                payload = json.loads(layout.meta_file.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                payload = {}
+
+        try:
+            raw_archive = base64.b64decode(workspace_archive_b64, validate=True)
+        except ValueError as exc:
+            raise ValueError("Workspace archive payload is not valid base64.") from exc
+
+        if any(layout.repo.iterdir()):
+            shutil.rmtree(layout.repo)
+            layout.repo.mkdir(parents=True, exist_ok=True)
+
+        try:
+            with tarfile.open(fileobj=BytesIO(raw_archive), mode="r:gz") as archive:
+                members = archive.getmembers()
+                for member in members:
+                    if member.issym() or member.islnk():
+                        raise ValueError("Workspace archive must not contain symbolic links.")
+                    resolved_target = (layout.repo / member.name).resolve()
+                    if resolved_target != layout.repo and layout.repo not in resolved_target.parents:
+                        raise ValueError("Workspace archive contains a path outside the task repo workspace.")
+                archive.extractall(layout.repo, filter="data")
+        except tarfile.TarError as exc:
+            raise ValueError("Workspace archive payload is not a valid tar.gz archive.") from exc
+
+        payload["source_workspace_path"] = None
         layout.meta_file.write_text(
             json.dumps(payload, ensure_ascii=True, indent=2),
             encoding="utf-8",

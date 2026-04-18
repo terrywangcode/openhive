@@ -8300,6 +8300,17 @@
               }
             ],
             "title": "Workspace Path"
+          },
+          "workspace_archive_b64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Archive B64"
           }
         },
         "type": "object",

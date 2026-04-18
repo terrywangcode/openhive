@@ -92,6 +92,45 @@ async def test_local_sandbox_backend_collects_result_and_artifacts(tmp_path: Pat
 
 
 @pytest.mark.asyncio
+async def test_local_sandbox_backend_falls_back_to_target_baseline_diff_without_git_binary(tmp_path: Path):
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    backend = LocalSandboxBackend(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks"),
+        subprocess_runner=MagicMock(side_effect=FileNotFoundError("git")),
+    )
+
+    await backend.create_task(
+        project_id="proj_1",
+        profile=SandboxProfile(backend="codex", network_mode="restricted"),
+        command=CommandSpec(
+            task_id="task_nogit",
+            command=["/bin/sh", "-lc", "printf 'after\\n' > tracked.txt && echo done"],
+            cwd=str(repo),
+            target_paths=["tracked.txt"],
+            timeout_seconds=30,
+        ),
+    )
+
+    for _ in range(60):
+        task = await backend.get_task("task_nogit")
+        if task.status != "running":
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise AssertionError("Fallback diff task never reached a terminal state.")
+
+    assert task.status == "completed"
+    artifacts = await backend.list_artifacts("task_nogit")
+    changed_files = next(item for item in artifacts if item.kind == "changed_files")
+    assert changed_files.metadata["files"] == ["tracked.txt"]
+    patch_artifact = next(item for item in artifacts if item.kind == "patch")
+    patch_content = (await backend.read_artifact(patch_artifact.artifact_id)).decode("utf-8")
+    assert "diff --git a/tracked.txt b/tracked.txt" in patch_content
+    assert "+after" in patch_content
+
+
+@pytest.mark.asyncio
 async def test_local_sandbox_backend_supports_cancellation(tmp_path: Path):
     repo = tmp_path / "repo"
     _init_repo(repo)

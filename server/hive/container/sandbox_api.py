@@ -77,6 +77,7 @@ class DevTaskCreateRequest(BaseModel):
     prompt: str = Field(min_length=1)
     acceptance_criteria: list[str] = Field(default_factory=list)
     workspace_path: str | None = None
+    workspace_archive_b64: str | None = None
 
 
 class DevTaskEventInfo(BaseModel):
@@ -578,35 +579,35 @@ def _build_artifact_lineage(
     capability_ids = list(recipe_spec.required_capability_ids) if recipe_spec is not None else []
     return _json_map(
         {
-        "task": {
-            "task_id": task.id,
-            "project_id": task.project_id,
-            "task_type": task.task_type,
-            "requested_via_agent_id": task.requested_via_agent_id,
-        },
-        "recipe": {
-            "recipe_id": recipe_id,
-            "execution_profile_id": task.execution_profile_id,
-            "capability_ids": capability_ids,
-        },
-        "extensions": [
-            {
-                "extension_id": item.extension_id,
-                "version": item.version,
-                "assignment_type": item.assignment_type,
-                "agent_id": item.agent_id,
-                "enabled": item.enabled,
-            }
-            for item in extension_assignments
-        ],
-        "capability_bundles": [
-            {
-                "bundle_id": item.bundle_id,
-                "assignment_type": item.assignment_type,
-                "agent_id": item.agent_id,
-            }
-            for item in capability_bundle_assignments
-        ],
+            "task": {
+                "task_id": task.id,
+                "project_id": task.project_id,
+                "task_type": task.task_type,
+                "requested_via_agent_id": task.requested_via_agent_id,
+            },
+            "recipe": {
+                "recipe_id": recipe_id,
+                "execution_profile_id": task.execution_profile_id,
+                "capability_ids": capability_ids,
+            },
+            "extensions": [
+                {
+                    "extension_id": item.extension_id,
+                    "version": item.version,
+                    "assignment_type": item.assignment_type,
+                    "agent_id": item.agent_id,
+                    "enabled": item.enabled,
+                }
+                for item in extension_assignments
+            ],
+            "capability_bundles": [
+                {
+                    "bundle_id": item.bundle_id,
+                    "assignment_type": item.assignment_type,
+                    "agent_id": item.agent_id,
+                }
+                for item in capability_bundle_assignments
+            ],
         }
     )
 
@@ -760,11 +761,7 @@ async def _persist_runtime_artifacts(
     if summary_artifact is not None:
         task.result_summary = summary_artifact.summary
 
-    changed_files = (
-        _task_artifact_files(changed_files_artifact.metadata)
-        if changed_files_artifact is not None
-        else []
-    )
+    changed_files = _task_artifact_files(changed_files_artifact.metadata) if changed_files_artifact is not None else []
 
     task.patch_manifest = _json_map(
         {
@@ -879,6 +876,15 @@ def _task_apply_target_workspace(task: _DevTaskRow) -> str:
     return _task_workspace_root(task)
 
 
+def _workspace_path_exists(workspace_path: str | None) -> bool:
+    if not workspace_path:
+        return False
+    try:
+        return Path(workspace_path).exists()
+    except OSError:
+        return False
+
+
 def _task_writable_paths(task: _DevTaskRow) -> list[str]:
     if task.target_paths:
         return list(task.target_paths)
@@ -923,6 +929,15 @@ async def post_dev_task(
     """Create a queued dev task and its initial lifecycle event."""
     if request.project_id != project_scope:
         raise HTTPException(status_code=403, detail="Project scope mismatch")
+    source_workspace_path = request.workspace_path if _workspace_path_exists(request.workspace_path) else None
+    if request.workspace_path and source_workspace_path is None and request.workspace_archive_b64 is None:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Workspace path is not accessible from the sandbox. "
+                "Provide workspace_archive_b64 or use a sandbox-visible path."
+            ),
+        )
     recipe_selection = _resolve_recipe_selection(request)
 
     task = await create_dev_task(
@@ -944,6 +959,28 @@ async def post_dev_task(
     task.workspace_path = str(workspace_manager.resolve_task_layout(task.id).repo)
     task.recipe_id = recipe_selection.recipe.recipe_id if recipe_selection is not None else None
     task.execution_profile_id = recipe_selection.execution_profile_id if recipe_selection is not None else None
+    task_spec = DevTaskSpec(
+        task_id=task.id,
+        project_id=request.project_id,
+        requested_by=request.requested_by,
+        requested_via_agent_id=request.requested_via_agent_id,
+        backend=request.backend,
+        task_type=request.task_type,
+        network_mode=request.network_mode,
+        workspace_path=task.workspace_path,
+        recipe_id=task.recipe_id,
+        execution_profile_id=task.execution_profile_id,
+        target_paths=request.target_paths,
+        prompt=request.prompt,
+        acceptance_criteria=request.acceptance_criteria,
+        source_workspace_path=source_workspace_path,
+    )
+    if source_workspace_path is None and request.workspace_archive_b64:
+        try:
+            workspace_layout = workspace_manager.prepare(task_spec)
+            workspace_manager.seed_repo_from_archive(workspace_layout, request.workspace_archive_b64)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     event = await create_dev_task_event(
         session,
         task_id=task.id,
@@ -954,24 +991,7 @@ async def post_dev_task(
     await session.commit()
 
     try:
-        runtime_status = await task_runtime.start_task(
-            DevTaskSpec(
-                task_id=task.id,
-                project_id=request.project_id,
-                requested_by=request.requested_by,
-                requested_via_agent_id=request.requested_via_agent_id,
-                backend=request.backend,
-                task_type=request.task_type,
-                network_mode=request.network_mode,
-                workspace_path=task.workspace_path,
-                recipe_id=task.recipe_id,
-                execution_profile_id=task.execution_profile_id,
-                target_paths=request.target_paths,
-                prompt=request.prompt,
-                acceptance_criteria=request.acceptance_criteria,
-                source_workspace_path=request.workspace_path,
-            )
-        )
+        runtime_status = await task_runtime.start_task(task_spec)
     except Exception as exc:
         runtime_status = BackendStatus(
             task_id=task.id,

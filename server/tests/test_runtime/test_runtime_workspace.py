@@ -10,6 +10,26 @@ def test_projects_root_from_workspace_root_uses_projects_suffix() -> None:
     assert runtime_workspace.projects_root_from_workspace_root(None) == Path("projects")
 
 
+def test_resolve_repo_root_uses_checkout_layout_when_runtime_seeds_live_under_server(tmp_path: Path) -> None:
+    repo_root = tmp_path / "repo"
+    module_path = repo_root / "server" / "hive" / "runtime_workspace.py"
+    module_path.parent.mkdir(parents=True)
+    module_path.write_text("", encoding="utf-8")
+    (repo_root / "server" / "runtime-seeds").mkdir(parents=True)
+
+    assert runtime_workspace._resolve_repo_root(module_path) == repo_root
+
+
+def test_resolve_repo_root_uses_container_image_layout_when_runtime_seeds_live_under_app(tmp_path: Path) -> None:
+    app_root = tmp_path / "app"
+    module_path = app_root / "hive" / "runtime_workspace.py"
+    module_path.parent.mkdir(parents=True)
+    module_path.write_text("", encoding="utf-8")
+    (app_root / "server" / "runtime-seeds").mkdir(parents=True)
+
+    assert runtime_workspace._resolve_repo_root(module_path) == app_root
+
+
 def test_bootstrap_runtime_workspace_copies_seed_files(monkeypatch, tmp_path: Path) -> None:
     seeds_root = tmp_path / "runtime-seeds"
     (seeds_root / "projects" / "__platform__").mkdir(parents=True)

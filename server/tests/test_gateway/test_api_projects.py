@@ -1,6 +1,9 @@
 """Tests for Dashboard projects API endpoints."""
 
+import base64
+import tarfile
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from time import sleep
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -169,6 +172,13 @@ def _mock_httpx_client(response):
     ctx.__aenter__ = AsyncMock(return_value=client)
     ctx.__aexit__ = AsyncMock(return_value=None)
     return ctx, client
+
+
+def _workspace_archive_b64(workspace: Path) -> str:
+    archive_buffer = BytesIO()
+    with tarfile.open(fileobj=archive_buffer, mode="w:gz") as archive:
+        archive.add(workspace, arcname=".")
+    return base64.b64encode(archive_buffer.getvalue()).decode("ascii")
 
 
 def _full_skill_policy_payload() -> dict[str, object]:
@@ -449,6 +459,76 @@ def test_create_project_dev_task_rejects_project_scope_mismatch():
     assert resp.json()["detail"] == "Project scope mismatch"
 
 
+def test_create_project_dev_task_forwards_workspace_archive_payload(tmp_path: Path):
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    (workspace / "tracked.txt").write_text("before\n", encoding="utf-8")
+    task_response = httpx.Response(
+        status_code=201,
+        json={
+            "id": "task_1",
+            "project_id": "proj1",
+            "requested_by": "pm_bob",
+            "requested_via_agent_id": "keeper:proj1",
+            "backend": "codex",
+            "task_type": "modify_project_asset",
+            "status": "queued",
+            "network_mode": "disabled",
+            "recipe_id": None,
+            "execution_profile_id": None,
+            "workspace_path": "/sandbox/tasks/task_1/repo",
+            "target_paths": ["tracked.txt"],
+            "prompt": "Update tracked.txt",
+            "acceptance_criteria": ["tracked.txt is updated"],
+            "result_summary": None,
+            "patch_manifest": None,
+            "test_summary": None,
+            "created_at": "2026-04-16T10:00:00",
+            "started_at": None,
+            "finished_at": None,
+            "latest_event": None,
+            "runtime": None,
+        },
+    )
+    ctx, mock_client = _mock_httpx_client(task_response)
+
+    with (
+        patch.object(
+            projects_api,
+            "_get_project_for_user",
+            AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+        ),
+        patch.object(projects_api.httpx, "AsyncClient", return_value=ctx),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/dev-tasks",
+            json={
+                "project_id": "proj1",
+                "requested_by": "pm_bob",
+                "requested_via_agent_id": "keeper:proj1",
+                "backend": "codex",
+                "task_type": "modify_project_asset",
+                "network_mode": "disabled",
+                "target_paths": ["tracked.txt"],
+                "prompt": "Update tracked.txt",
+                "acceptance_criteria": ["tracked.txt is updated"],
+                "workspace_path": "/tmp/workspace",
+                "workspace_archive_b64": _workspace_archive_b64(workspace),
+            },
+        )
+
+    assert resp.status_code == 201
+    forwarded = mock_client.request.await_args.kwargs["json"]
+    assert forwarded["workspace_path"] == "/tmp/workspace"
+    assert isinstance(forwarded["workspace_archive_b64"], str)
+    assert forwarded["workspace_archive_b64"]
+
+
 def test_list_project_dev_tasks_proxies_to_sandbox():
     app = FastAPI()
     app.include_router(router)
@@ -502,6 +582,61 @@ def test_list_project_dev_tasks_proxies_to_sandbox():
     call = mock_client.request.await_args
     assert call.args == ("GET", "http://127.0.0.1:8091/dev-tasks")
     assert call.kwargs["params"] == {"limit": 10, "status": "awaiting_approval"}
+
+
+def test_list_project_dev_tasks_omits_none_status_filter():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+
+    task_response = _mock_httpx_response(
+        status_code=200,
+        json_data=[
+            {
+                "id": "task_2",
+                "project_id": "proj1",
+                "requested_by": "pm_bob",
+                "requested_via_agent_id": "keeper:proj1",
+                "backend": "codex",
+                "task_type": "modify_project_asset",
+                "status": "awaiting_approval",
+                "network_mode": "disabled",
+                "recipe_id": None,
+                "execution_profile_id": None,
+                "workspace_path": "/sandbox/tasks/task_2/repo",
+                "target_paths": ["tracked.txt"],
+                "prompt": "Update tracked.txt",
+                "acceptance_criteria": ["tracked.txt is updated"],
+                "result_summary": "Patch ready",
+                "patch_manifest": None,
+                "test_summary": None,
+                "created_at": "2026-04-16T10:00:00",
+                "started_at": None,
+                "finished_at": None,
+                "latest_event": None,
+                "runtime": None,
+            }
+        ],
+    )
+    ctx, mock_client = _mock_httpx_client(task_response)
+
+    with (
+        patch.object(
+            projects_api,
+            "_get_project_for_user",
+            AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+        ),
+        patch.object(projects_api.httpx, "AsyncClient", return_value=ctx),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/dev-tasks", params={"limit": 10})
+
+    assert resp.status_code == 200
+    assert resp.json()[0]["id"] == "task_2"
+    call = mock_client.request.await_args
+    assert call.args == ("GET", "http://127.0.0.1:8091/dev-tasks")
+    assert call.kwargs["params"] == {"limit": 10}
 
 
 def test_get_project_dev_task_403_for_wrong_pm():
@@ -1204,9 +1339,7 @@ async def test_get_project_detail_includes_keeper_installed_skills(tmp_path: Pat
     assert resp.status_code == 200
     body = resp.json()
     assert body["keeper_installed_skills"] == ["project-planner"]
-    assert body["keeper_skill_assignments"] == [
-        {"name": "project-planner", "version": "1.0.0", "source": "builtin"}
-    ]
+    assert body["keeper_skill_assignments"] == [{"name": "project-planner", "version": "1.0.0", "source": "builtin"}]
     assert body["scouts"][0]["installed_skills"] == ["intent-classifier"]
     assert body["scouts"][0]["installed_skill_assignments"] == [
         {"name": "intent-classifier", "version": "2.1.0", "source": "project-local"}
@@ -1525,9 +1658,7 @@ def test_install_project_skill_installs_scout_assignment(tmp_path: Path):
     assert body["status"] == "installed"
     assert body["group_id"] == "oc_grp1"
     saved = yaml.safe_load((group_dir / "config.yaml").read_text(encoding="utf-8"))
-    assert saved["installed_skills"] == [
-        {"name": "intent-classifier", "version": "1.3.0", "source": "project-local"}
-    ]
+    assert saved["installed_skills"] == [{"name": "intent-classifier", "version": "1.3.0", "source": "project-local"}]
 
 
 def test_install_project_skill_rejects_policy_denial(tmp_path: Path):

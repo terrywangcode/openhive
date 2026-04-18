@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
+import shutil
 import subprocess
 import time
 from dataclasses import asdict
@@ -212,6 +214,7 @@ class LocalSandboxBackend:
         self._workspace_manager.seed_repo_from_source(layout, command.source_workspace_path)
         self._workspace_manager.ensure_workspace_is_not_task_storage(layout)
         self._workspace_manager.ensure_paths_within_repo(layout, command.target_paths)
+        self._snapshot_target_baseline(layout=layout, target_paths=command.target_paths)
         return layout
 
     def _layout_for_task(self, task_id: str) -> DevTaskWorkspaceLayout:
@@ -337,7 +340,16 @@ class LocalSandboxBackend:
                     }
                 )
             self._wait_for_command_exit(layout.command_pid_file)
-            changed_files, patch_text = self._git_diff_outputs(layout.repo)
+            changed_files, patch_text = self._git_diff_outputs(
+                layout.repo,
+                layout=layout,
+                target_paths=layout.meta_file.exists()
+                and json.loads(layout.meta_file.read_text(encoding="utf-8")).get(
+                    "target_paths",
+                    [],
+                )
+                or [],
+            )
             changed_files_path = layout.artifacts / "changed-files.txt"
             changed_files_path.write_text(changed_files, encoding="utf-8")
             artifacts.append(
@@ -366,7 +378,13 @@ class LocalSandboxBackend:
         async with span("sandbox.backend.ensure_artifacts", agent_id=f"sandbox:{task_id}", task_id=task_id):
             _collect()
 
-    def _git_diff_outputs(self, cwd: Path) -> tuple[str, str]:
+    def _git_diff_outputs(
+        self,
+        cwd: Path,
+        *,
+        layout: DevTaskWorkspaceLayout,
+        target_paths: list[str],
+    ) -> tuple[str, str]:
         """Retry git diff collection briefly so artifacts include late-visible file changes."""
         changed_files = ""
         patch_text = ""
@@ -376,7 +394,7 @@ class LocalSandboxBackend:
             if changed_files.strip() or patch_text.strip():
                 return changed_files, patch_text
             time.sleep(0.05)
-        return changed_files, patch_text
+        return self._baseline_diff_outputs(layout=layout, target_paths=target_paths)
 
     def _wait_for_command_exit(self, pid_path: Path) -> None:
         pid = self._read_pid(pid_path)
@@ -411,6 +429,73 @@ class LocalSandboxBackend:
         except PermissionError:
             return True
         return True
+
+    @staticmethod
+    def _snapshot_target_baseline(*, layout: DevTaskWorkspaceLayout, target_paths: list[str]) -> None:
+        if not target_paths:
+            return
+        baseline_root = (layout.scratch / "baseline").resolve()
+        if baseline_root.exists():
+            shutil.rmtree(baseline_root)
+        baseline_root.mkdir(parents=True, exist_ok=True)
+        for raw_target in target_paths:
+            target = (layout.repo / raw_target).resolve()
+            if not target.exists():
+                continue
+            relative_target = target.relative_to(layout.repo)
+            destination = baseline_root / relative_target
+            if target.is_dir():
+                shutil.copytree(target, destination, dirs_exist_ok=True)
+            else:
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target, destination)
+
+    def _baseline_diff_outputs(self, *, layout: DevTaskWorkspaceLayout, target_paths: list[str]) -> tuple[str, str]:
+        if not target_paths:
+            return "", ""
+        baseline_root = (layout.scratch / "baseline").resolve()
+        if not baseline_root.exists():
+            return "", ""
+
+        relative_paths: set[Path] = set()
+        for raw_target in target_paths:
+            relative_paths.update(
+                self._collect_relative_target_files(root=layout.repo, target=raw_target)
+                | self._collect_relative_target_files(root=baseline_root, target=raw_target)
+            )
+
+        changed_files: list[str] = []
+        patch_chunks: list[str] = []
+        for relative_path in sorted(relative_paths):
+            current_path = layout.repo / relative_path
+            baseline_path = baseline_root / relative_path
+            before = (
+                baseline_path.read_text(encoding="utf-8").splitlines(keepends=True) if baseline_path.exists() else []
+            )
+            after = current_path.read_text(encoding="utf-8").splitlines(keepends=True) if current_path.exists() else []
+            if before == after:
+                continue
+            relative_str = str(relative_path)
+            changed_files.append(relative_str)
+            patch_chunks.append(f"diff --git a/{relative_str} b/{relative_str}\n")
+            patch_chunks.extend(
+                difflib.unified_diff(
+                    before,
+                    after,
+                    fromfile=f"a/{relative_str}" if baseline_path.exists() else "/dev/null",
+                    tofile=f"b/{relative_str}" if current_path.exists() else "/dev/null",
+                )
+            )
+        return "\n".join(changed_files) + ("\n" if changed_files else ""), "".join(patch_chunks)
+
+    @staticmethod
+    def _collect_relative_target_files(*, root: Path, target: str) -> set[Path]:
+        target_path = (root / target).resolve()
+        if not target_path.exists():
+            return set()
+        if target_path.is_file():
+            return {target_path.relative_to(root)}
+        return {path.relative_to(root) for path in target_path.rglob("*") if path.is_file()}
 
     async def _relay_bootstrap_env(
         self,

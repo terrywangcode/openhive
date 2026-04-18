@@ -438,6 +438,9 @@ async def _sandbox_request(
     json_body: object | None = None,
     params: _QueryParams | None = None,
 ) -> httpx.Response:
+    filtered_params = None
+    if params is not None:
+        filtered_params = {key: value for key, value in params.items() if value is not None}
     try:
         async with httpx.AsyncClient(timeout=_SANDBOX_HTTP_TIMEOUT_SECONDS) as client:
             response = await client.request(
@@ -445,7 +448,7 @@ async def _sandbox_request(
                 f"{_sandbox_base_url()}{path}",
                 headers={"X-Project-Id": project_id},
                 json=json_body,
-                params=params,
+                params=filtered_params,
             )
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail=f"Sandbox unavailable: {exc}") from exc

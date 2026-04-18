@@ -11,7 +11,17 @@ import structlog
 
 logger = structlog.get_logger("hive.runtime_workspace")
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+def _resolve_repo_root(module_path: Path) -> Path:
+    """Resolve the repo root for both source and container-image layouts."""
+    resolved = module_path.resolve()
+    for candidate in resolved.parents:
+        if (candidate / "server" / "runtime-seeds").exists():
+            return candidate
+    return resolved.parents[2]
+
+
+_REPO_ROOT = _resolve_repo_root(Path(__file__))
 _RUNTIME_SEEDS_ROOT = _REPO_ROOT / "server" / "runtime-seeds"
 _LEGACY_PROJECTS_ROOT = _REPO_ROOT / "server" / "projects"
 _LEGACY_EXTENSIONS_ROOT = _REPO_ROOT / "server" / "extensions"

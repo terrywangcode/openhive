@@ -374,6 +374,7 @@ export interface DevTaskCreateRequest {
   prompt: string;
   acceptance_criteria?: string[];
   workspace_path?: string | null;
+  workspace_archive_b64?: string | null;
 }
 
 export interface DevTaskLifecycleEventInfo {

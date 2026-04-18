@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.exc import ProgrammingError
 
 from hive.errors import StartupError
 
@@ -18,12 +19,13 @@ warnings.filterwarnings(
 )
 
 try:
-    from hive.main import _lifespan
+    from hive.main import _lifespan, _read_current_migration_heads
 
     _HAS_LARK = True
 except ImportError:
     _HAS_LARK = False
     _lifespan = None  # type: ignore[assignment]
+    _read_current_migration_heads = None  # type: ignore[assignment]
 
 _requires_lark = pytest.mark.skipif(not _HAS_LARK, reason="lark_oapi not installed")
 
@@ -37,6 +39,17 @@ class _DummyBeginContext:
 
     async def run_sync(self, fn):
         return fn(MagicMock())
+
+
+class _DummyConnectContext:
+    def __init__(self, connection):
+        self._connection = connection
+
+    async def __aenter__(self):
+        return self._connection
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return None
 
 
 @_requires_lark
@@ -500,3 +513,34 @@ async def test_lifespan_check_mode_fails_when_migration_job_has_not_run(tmp_path
                 pass
 
     engine.dispose.assert_awaited_once()
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_read_current_migration_heads_returns_empty_set_when_alembic_table_is_missing() -> None:
+    connection = MagicMock()
+    connection.execute = AsyncMock(
+        side_effect=ProgrammingError(
+            "SELECT version_num FROM alembic_version",
+            {},
+            Exception('relation "alembic_version" does not exist'),
+        )
+    )
+    engine = MagicMock()
+    engine.connect.return_value = _DummyConnectContext(connection)
+
+    heads = await _read_current_migration_heads(engine)
+
+    assert heads == set()
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_read_current_migration_heads_surfaces_connectivity_failures() -> None:
+    connection = MagicMock()
+    connection.execute = AsyncMock(side_effect=OSError("connect refused"))
+    engine = MagicMock()
+    engine.connect.return_value = _DummyConnectContext(connection)
+
+    with pytest.raises(OSError, match="connect refused"):
+        await _read_current_migration_heads(engine)

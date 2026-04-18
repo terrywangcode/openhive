@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import sys
+import tarfile
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from time import sleep
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -109,6 +112,13 @@ def _workspace_fixture(tmp_path: Path) -> Path:
     return workspace
 
 
+def _workspace_archive_b64(workspace: Path) -> str:
+    archive_buffer = BytesIO()
+    with tarfile.open(fileobj=archive_buffer, mode="w:gz") as archive:
+        archive.add(workspace, arcname=".")
+    return base64.b64encode(archive_buffer.getvalue()).decode("ascii")
+
+
 def test_post_dev_task_creates_task_and_event():
     session = AsyncMock()
     session.commit = AsyncMock()
@@ -160,6 +170,86 @@ def test_post_dev_task_creates_task_and_event():
     assert create_event.await_count == 2
     task_runtime.start_task.assert_awaited_once()
     assert session.commit.await_count == 2
+
+
+def test_post_dev_task_uses_workspace_archive_when_workspace_path_is_unavailable(tmp_path: Path):
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row()
+    event = _event_row()
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock(
+        return_value=BackendStatus(task_id="task_1", backend="codex", state="queued", summary="Queued.")
+    )
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+    source_workspace = tmp_path / "source"
+    source_workspace.mkdir()
+    (source_workspace / "tracked.txt").write_text("seeded via archive\n", encoding="utf-8")
+    workspace_manager = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks")
+
+    with (
+        patch("hive.container.sandbox_api.create_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(return_value=event)),
+    ):
+        client = TestClient(
+            create_app(
+                session_factory=_async_context_session(session),
+                task_runtime=task_runtime,
+                workspace_manager=workspace_manager,
+            )
+        )
+        resp = client.post(
+            "/dev-tasks",
+            headers={"X-Project-Id": "proj_1"},
+            json={
+                "project_id": "proj_1",
+                "requested_by": "pm_user",
+                "requested_via_agent_id": "keeper:proj_1",
+                "backend": "codex",
+                "task_type": "modify_skill",
+                "network_mode": "disabled",
+                "target_paths": ["tracked.txt"],
+                "prompt": "Update tracked.txt",
+                "acceptance_criteria": ["tracked.txt is updated"],
+                "workspace_path": str(tmp_path / "missing"),
+                "workspace_archive_b64": _workspace_archive_b64(source_workspace),
+            },
+        )
+
+    assert resp.status_code == 201
+    task_runtime.start_task.assert_awaited_once()
+    assert task_runtime.start_task.await_args.args[0].source_workspace_path is None
+    layout = workspace_manager.resolve_task_layout("task_1")
+    assert layout.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "seeded via archive\n"
+
+
+def test_post_dev_task_rejects_unavailable_workspace_without_archive(tmp_path: Path):
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task_runtime = AsyncMock()
+
+    client = TestClient(create_app(session_factory=_async_context_session(session), task_runtime=task_runtime))
+    resp = client.post(
+        "/dev-tasks",
+        headers={"X-Project-Id": "proj_1"},
+        json={
+            "project_id": "proj_1",
+            "requested_by": "pm_user",
+            "requested_via_agent_id": "keeper:proj_1",
+            "backend": "codex",
+            "task_type": "modify_skill",
+            "network_mode": "disabled",
+            "target_paths": ["tracked.txt"],
+            "prompt": "Update tracked.txt",
+            "acceptance_criteria": ["tracked.txt is updated"],
+            "workspace_path": str(tmp_path / "missing"),
+        },
+    )
+
+    assert resp.status_code == 422
+    assert "workspace_archive_b64" in resp.json()["detail"]
+    task_runtime.start_task.assert_not_awaited()
 
 
 def test_post_dev_task_uses_relay_helper_mode_when_explicitly_configured():

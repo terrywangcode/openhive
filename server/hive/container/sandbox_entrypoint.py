@@ -10,9 +10,21 @@ from pathlib import Path
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+
+def _resolve_repo_root(module_path: Path) -> Path:
+    """Resolve repo/package root for both source checkout and container image layouts."""
+    resolved = module_path.resolve()
+    for parent_index in (2, 3):
+        candidate = resolved.parents[parent_index]
+        if (candidate / "packages").exists():
+            return candidate
+    return resolved.parents[3]
+
+
 # Add repo root to sys.path so packages.shared is importable when uvicorn starts
-# this module from the `server/` working directory.
-_REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent.parent)
+# this module from the `server/` working directory or from the sandbox image.
+_REPO_ROOT_PATH = _resolve_repo_root(Path(__file__))
+_REPO_ROOT = str(_REPO_ROOT_PATH)
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
@@ -41,6 +53,7 @@ def _resolve_sandbox_storage_path(*, configured: Path, env_key: str, local_fallb
     except OSError:
         local_fallback.mkdir(parents=True, exist_ok=True)
         return local_fallback
+
 
 settings = get_settings()
 engine = create_async_engine(settings.database_url, echo=False)

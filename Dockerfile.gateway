@@ -27,6 +27,7 @@ COPY --from=builder /app/.venv /app/.venv
 # Copy application source
 COPY server/hive ./hive
 COPY server/alembic.ini ./alembic.ini
+COPY server/runtime-seeds ./server/runtime-seeds
 COPY packages ./packages
 
 # Activate the venv by prepending it to PATH

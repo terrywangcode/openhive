@@ -36,6 +36,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from packages.shared.api_types import AgentPoolHealth, PlatformHealth
 from sqlalchemy import text
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -334,7 +335,9 @@ async def _read_current_migration_heads(engine) -> set[str]:
     try:
         async with engine.connect() as conn:
             result = await conn.execute(text("SELECT version_num FROM alembic_version"))
-    except Exception:
+    except ProgrammingError as exc:
+        if "alembic_version" not in str(exc).lower():
+            raise
         return set()
     return {str(row[0]) for row in result}
 
