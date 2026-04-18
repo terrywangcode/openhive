@@ -84,7 +84,7 @@ jobs:
           exit-code: "1"
           severity: HIGH,CRITICAL
           vuln-type: os,library
-          ignorefile: .trivyignore
+          trivyignores: .trivyignore
 
       - name: Push image tags
         shell: bash

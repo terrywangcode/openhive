@@ -65,8 +65,8 @@ def test_ci_images_workflow_scans_before_push_and_supports_allowlist() -> None:
     assert "docker push" in push_step["run"]
     assert steps[1]["uses"] == "docker/setup-buildx-action@v4"
     assert any(step.get("uses") == "docker/login-action@v4" for step in steps)
-    assert scan_step["uses"] == "aquasecurity/trivy-action@0.33.1"
+    assert scan_step["uses"] == "aquasecurity/trivy-action@v0.33.1"
     assert scan_step["with"]["severity"] == "HIGH,CRITICAL"
     assert scan_step["with"]["exit-code"] == "1"
-    assert scan_step["with"]["ignorefile"] == ".trivyignore"
+    assert scan_step["with"]["trivyignores"] == ".trivyignore"
     assert TRIVY_IGNORE_PATH.exists()
