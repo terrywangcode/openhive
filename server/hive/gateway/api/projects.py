@@ -161,6 +161,8 @@ type _KeeperPairingStatus = Literal["active", "used", "expired"]
 type _ToolExecutionContext = Literal["tool", "skill"]
 type _ProjectSkillRiskLevel = Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
 type _ProjectSkillMutationAction = Literal["install", "upgrade", "remove"]
+type _QueryParamValue = str | int | float | bool | None
+type _QueryParams = Mapping[str, _QueryParamValue | list[_QueryParamValue] | tuple[_QueryParamValue, ...]]
 
 
 class _ProjectRow(Protocol):
@@ -434,7 +436,7 @@ async def _sandbox_request(
     *,
     project_id: str,
     json_body: object | None = None,
-    params: Mapping[str, object] | None = None,
+    params: _QueryParams | None = None,
 ) -> httpx.Response:
     try:
         async with httpx.AsyncClient(timeout=_SANDBOX_HTTP_TIMEOUT_SECONDS) as client:

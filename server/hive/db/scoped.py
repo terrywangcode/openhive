@@ -6,11 +6,13 @@ Raw SQL without scope filtering is forbidden per architecture red lines.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 import structlog
 from sqlalchemy import delete as sql_delete
 from sqlalchemy import select, text
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -362,7 +364,7 @@ class ScopedDB:
             """
         )
         async with self._get_session() as session:
-            vector_rows: list[dict[str, Any]] = []
+            vector_rows: Sequence[RowMapping] = ()
             if self._memory_vector_search_enabled:
                 try:
                     vector_rows = (

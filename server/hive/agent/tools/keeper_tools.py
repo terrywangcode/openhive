@@ -19,7 +19,7 @@ import uuid
 from asyncio import to_thread
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import httpx
 import structlog
@@ -53,6 +53,9 @@ logger = structlog.get_logger("hive.agent.tools.keeper")
 
 _DEV_TASK_STATUS_FAST_POLL_ATTEMPTS = 6
 _DEV_TASK_STATUS_FAST_POLL_DELAY_SECONDS = 0.05
+
+if TYPE_CHECKING:
+    from hive.security.skill_scanner import SecurityReport
 
 
 class _GroupRow(Protocol):
@@ -153,7 +156,7 @@ def _ensure_skill_role_compatible(skill_meta: SkillMeta, *, agent_role: str, ski
     return f"Skill '{skill_name}' is not compatible with {role_label}. Compatible agent roles: {compatible_roles}."
 
 
-def _scan_skill_for_install(skill_meta: SkillMeta) -> tuple[object, Path]:
+def _scan_skill_for_install(skill_meta: SkillMeta) -> tuple[SecurityReport, Path]:
     """Run the governed security scan for one installable skill."""
     from hive.security.skill_scanner import scan_skill
 
