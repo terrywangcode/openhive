@@ -79,6 +79,9 @@ the current repository state and should no longer be treated as active blockers.
 - the validation model now has explicit `local`, `ci`, and `release` profiles
   in `scripts/validate.py`, with repo tests covering both the profile mapping
   and the main CI workflow baseline wiring
+- the release profile now distinguishes fixture-backed dashboard regression from
+  the live backend smoke lane, and backend/all-scope release runs fail closed
+  unless `--include-live-backend` is selected explicitly
 - repo docs now point at the same profile names and intended usage, while
   backend `pyright` remains a separate advisory hosted-CI job instead of part
   of the profile contract
@@ -118,9 +121,12 @@ the current repository state and should no longer be treated as active blockers.
 - the targeted subset covers relay bootstrap, secret-env scrubbing,
   vendor-egress fail-closed checks, and optional leak scans over supplied
   logs/artifacts
-- `python3 scripts/validate.py full --profile release` wires that helper into
-  the release-oriented harness, and `make validate-release-scan` provides the
-  repo-shipped clean fixture override path
+- `python3 scripts/validate.py full --profile release --scope frontend`
+  covers the fixture-backed frontend release harness, while
+  `python3 scripts/validate.py full --profile release --include-live-backend`
+  is the required live-server companion for backend/all-scope release proof
+- `make validate-release-scan` provides the repo-shipped clean fixture override
+  path for the trust-boundary scan helper
 
 ## Publicly Relevant Hardening Gaps
 

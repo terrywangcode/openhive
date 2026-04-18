@@ -44,6 +44,8 @@ Before cutting `0.9.0-preview`, verify all of the following:
 - `make test`
 - `cd web && npm test`
 - `cd web && npm run build`
+- `python3 scripts/validate.py full --profile release --scope frontend`
+- `python3 scripts/validate.py full --profile release --include-live-backend`
 - `README.md`, `docs/getting-started.md`, and `.env.example` all describe the same login/bootstrap flow
 - the source-based local path uses `HIVE_WORKSPACE=.runtime`
 - sandbox-facing docs describe one consistent local operator story:
@@ -65,6 +67,12 @@ Before cutting `0.9.0-preview`, verify all of the following:
   - run backend and dashboard
   - log in with `HIVE_ADMIN_USERNAME` / `HIVE_ADMIN_PASSWORD`
   - create a project from the Dashboard
+
+Proof taxonomy for these gates:
+
+- the Playwright lane is fixture-backed dashboard regression, not live backend acceptance
+- the live backend release lane is the required server-backed smoke proof
+- release notes and docs must keep those two proof levels distinct
 
 ## Messaging guardrails
 

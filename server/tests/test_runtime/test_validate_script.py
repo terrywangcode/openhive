@@ -6,6 +6,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "validate.py"
 
@@ -27,7 +29,7 @@ def test_local_quick_profile_matches_repo_baseline() -> None:
         mode="quick",
         profile="local",
         scope="all",
-        include_e2e=False,
+        include_live_backend=False,
         trust_boundary_scan_paths=[],
     )
 
@@ -47,7 +49,7 @@ def test_ci_profile_adds_ci_only_checks_on_top_of_quick() -> None:
         mode="quick",
         profile="ci",
         scope="all",
-        include_e2e=False,
+        include_live_backend=False,
         trust_boundary_scan_paths=[],
     )
 
@@ -69,7 +71,7 @@ def test_release_profile_adds_release_oriented_checks() -> None:
         mode="quick",
         profile="release",
         scope="all",
-        include_e2e=False,
+        include_live_backend=False,
         trust_boundary_scan_paths=[],
     )
 
@@ -83,7 +85,7 @@ def test_release_profile_adds_release_oriented_checks() -> None:
         "Frontend tests",
         "Frontend typecheck",
         "Frontend build",
-        "Frontend E2E",
+        "Frontend fixture-backed E2E regression",
         "Trust-boundary verification",
         "K8s manifests",
     ]
@@ -95,7 +97,7 @@ def test_release_profile_respects_scope() -> None:
         mode="quick",
         profile="release",
         scope="backend",
-        include_e2e=False,
+        include_live_backend=False,
         trust_boundary_scan_paths=[],
     )
     frontend_steps = validate._build_steps(
@@ -103,7 +105,7 @@ def test_release_profile_respects_scope() -> None:
         mode="quick",
         profile="release",
         scope="frontend",
-        include_e2e=False,
+        include_live_backend=False,
         trust_boundary_scan_paths=[],
     )
 
@@ -119,21 +121,21 @@ def test_release_profile_respects_scope() -> None:
         "Frontend tests",
         "Frontend typecheck",
         "Frontend build",
-        "Frontend E2E",
+        "Frontend fixture-backed E2E regression",
     ]
 
 
-def test_include_e2e_appends_live_api_checks() -> None:
+def test_include_live_backend_appends_live_api_checks() -> None:
     steps = validate._build_steps(
         REPO_ROOT,
         mode="quick",
         profile="ci",
         scope="backend",
-        include_e2e=True,
+        include_live_backend=True,
         trust_boundary_scan_paths=[],
     )
 
-    assert _step_names(steps)[-2:] == ["Verify API smoke", "Backend E2E smoke"]
+    assert _step_names(steps)[-2:] == ["Live API smoke", "Live backend integration smoke"]
 
 
 def test_release_profile_passes_scan_paths_to_trust_boundary_helper() -> None:
@@ -142,7 +144,7 @@ def test_release_profile_passes_scan_paths_to_trust_boundary_helper() -> None:
         mode="full",
         profile="release",
         scope="all",
-        include_e2e=False,
+        include_live_backend=False,
         trust_boundary_scan_paths=["/tmp/logs", "/tmp/artifacts"],
     )
 
@@ -155,3 +157,14 @@ def test_release_profile_passes_scan_paths_to_trust_boundary_helper() -> None:
         "--scan-path",
         "/tmp/artifacts",
     ]
+
+
+def test_release_profile_requires_live_backend_for_backend_scopes(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    exit_code = validate.main(["full", "--profile", "release", "--scope", "backend"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert "--include-live-backend" in captured.out
+    assert "requires the live backend smoke lane" in captured.out

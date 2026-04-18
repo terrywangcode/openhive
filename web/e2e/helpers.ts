@@ -1,8 +1,9 @@
 /**
- * E2E test helpers — API mock setup and login simulation.
+ * Fixture-backed dashboard regression helpers — API mock setup and login simulation.
  *
  * Uses Playwright's page.route() to intercept all /api/* calls and return
- * JSON fixtures. No real backend required.
+ * JSON fixtures. No real backend is exercised here; this lane proves UI
+ * rendering and interaction against the dashboard contract only.
  *
  * The Next.js proxy checks for a session_token cookie before serving
  * protected pages. We inject this cookie via browser context to bypass

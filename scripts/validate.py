@@ -9,9 +9,9 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
 
 
 @dataclass(frozen=True)
@@ -119,7 +119,7 @@ def _build_steps(
     mode: str,
     profile: str,
     scope: str,
-    include_e2e: bool,
+    include_live_backend: bool,
     trust_boundary_scan_paths: Sequence[str],
 ) -> list[ValidationStep]:
     backend_steps, frontend_steps = _base_steps(repo_root)
@@ -148,7 +148,7 @@ def _build_steps(
     if profile == "release" and scope in {"all", "frontend"}:
         steps.append(
             ValidationStep(
-                name="Frontend E2E",
+                name="Frontend fixture-backed E2E regression",
                 command=["npm", "run", "test:e2e"],
                 cwd=repo_root / "web",
             )
@@ -162,10 +162,10 @@ def _build_steps(
                 cwd=repo_root,
             )
         )
-    if include_e2e:
+    if include_live_backend and scope in {"all", "backend"}:
         steps.append(
             ValidationStep(
-                name="Verify API smoke",
+                name="Live API smoke",
                 command=[_backend_python(repo_root), "scripts/verify/api_smoke.py"],
                 cwd=repo_root,
             )
@@ -173,12 +173,16 @@ def _build_steps(
         backend_python = _backend_python(repo_root)
         steps.append(
             ValidationStep(
-                name="Backend E2E smoke",
+                name="Live backend integration smoke",
                 command=[backend_python, "-m", "pytest", "tests/test_e2e/", "-v", "--tb=short", "-m", "integration"],
                 cwd=repo_root / "server",
             )
         )
     return steps
+
+
+def _release_scope_requires_live_backend(*, profile: str, scope: str) -> bool:
+    return profile == "release" and scope in {"all", "backend"}
 
 
 def _run_step(step: ValidationStep) -> int:
@@ -207,9 +211,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Limit validation to one repo area.",
     )
     parser.add_argument(
-        "--include-e2e",
+        "--include-live-backend",
+        dest="include_live_backend",
         action="store_true",
-        help="Run backend API smoke tests that require a live server.",
+        help=(
+            "Run the live backend smoke lane (API smoke plus backend integration tests) "
+            "that requires a running server and release-test credentials."
+        ),
+    )
+    parser.add_argument(
+        "--include-e2e",
+        dest="include_live_backend",
+        action="store_true",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--trust-boundary-scan-path",
@@ -229,9 +243,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         mode=args.mode,
         profile=args.profile,
         scope=args.scope,
-        include_e2e=args.include_e2e,
+        include_live_backend=args.include_live_backend,
         trust_boundary_scan_paths=args.trust_boundary_scan_path,
     )
+
+    if _release_scope_requires_live_backend(profile=args.profile, scope=args.scope) and not args.include_live_backend:
+        print(
+            "Release validation for backend or full scope requires the live backend smoke lane. "
+            "Re-run with `--include-live-backend` after starting the backend server and setting the "
+            "required release smoke credentials such as `TEST_ADMIN_TOKEN`.",
+            flush=True,
+        )
+        return 2
 
     if not steps:
         print("No validation steps selected.", flush=True)
@@ -239,7 +262,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     print(
         f"Running OpenHive validation: mode={args.mode}, profile={args.profile}, scope={args.scope}, "
-        f"include_e2e={args.include_e2e}",
+        f"include_live_backend={args.include_live_backend}",
         flush=True,
     )
     started_at = time.monotonic()

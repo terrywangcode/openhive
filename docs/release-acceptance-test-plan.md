@@ -37,7 +37,24 @@ Executable harness entry points:
 
 - local baseline: `python3 scripts/validate.py quick`
 - CI-profile run: `python3 scripts/validate.py quick --profile ci`
-- release-oriented harness run: `python3 scripts/validate.py full --profile release`
+- release-oriented frontend harness run: `python3 scripts/validate.py full --profile release --scope frontend`
+- mandatory live-backend release lane: `python3 scripts/validate.py full --profile release --include-live-backend`
+
+Current proof taxonomy:
+
+- fixture-backed frontend regression
+  - `web/e2e/**`
+  - real browser + production dashboard build, but API responses are intercepted with fixtures
+- hermetic backend acceptance
+  - `server/tests/test_acceptance/**`
+  - real runtime orchestration inside a deterministic harness, but selected external I/O is scripted or mocked
+- live backend smoke / integration
+  - `scripts/verify/api_smoke.py`
+  - `server/tests/test_e2e/**`
+  - requires a running backend server plus release-test credentials
+- trust-boundary / relay proof
+  - `scripts/verify/trust_boundary.py`
+  - targeted executable checks for documented secret-boundary behavior
 
 ```
 Phase 1 — Baseline
@@ -53,7 +70,8 @@ Phase 2 — Functional E2E
   □ Scenario 4: Dev Task sandbox integration — PASS
   □ Scenario 5: Skill draft → evaluate → promote — PASS
   □ Scenario 6: Dogfooding week (see docs/dogfooding-test-scenario.md) — PASS
-  □ Playwright E2E specs green (web/e2e/)
+  □ Playwright fixture-backed dashboard regression green (`web/e2e/`)
+  □ Live backend smoke lane green (`python3 scripts/validate.py full --profile release --include-live-backend`)
 
 Phase 3 — Non-functional
   □ Load test: 100 consecutive messages, no crash

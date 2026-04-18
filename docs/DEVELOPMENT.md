@@ -87,7 +87,8 @@ Use the unified validation script from the repo root:
 python3 scripts/validate.py quick
 python3 scripts/validate.py full
 python3 scripts/validate.py quick --profile ci
-python3 scripts/validate.py full --profile release
+python3 scripts/validate.py full --profile release --scope frontend
+python3 scripts/validate.py full --profile release --include-live-backend
 make validate-release-scan
 python3 scripts/validate.py full --profile release \
   --trust-boundary-scan-path /path/to/log-or-artifact-dir
@@ -104,8 +105,9 @@ Profiles:
 - `local` — default contributor baseline
 - `ci` — `local` plus frontend `tsc` and the credential-boundary acceptance slice
 - `release` — `ci` plus release-oriented executable checks such as frontend
-  build, Playwright E2E, trust-boundary verification, and Kubernetes manifest
-  validation
+  build, fixture-backed Playwright dashboard regression, trust-boundary
+  verification, and Kubernetes manifest validation. For `backend` or `all`
+  scope, the release profile also requires `--include-live-backend`.
 
 GitHub Actions reuses `python3 scripts/validate.py quick` as the shared CI
 baseline and then adds CI-only checks such as frontend `tsc`, Playwright, and
@@ -114,14 +116,16 @@ credential-boundary acceptance slice from the `--profile ci` contract, while
 backend `pyright` remains a separate advisory job until the existing type debt
 is burned down.
 
-Optional end-to-end API smoke tests:
+Live backend release lane:
 
 ```bash
-python3 scripts/validate.py full --include-e2e
+python3 scripts/validate.py full --profile release --include-live-backend
 ```
 
-`--include-e2e` expects a running backend server plus the normal integration
-test environment such as `TEST_ADMIN_TOKEN`.
+`--include-live-backend` expects a running backend server plus the release smoke
+environment such as `TEST_ADMIN_TOKEN`. The backend or all-scope release
+profile fails closed without this flag so the live-server lane cannot be
+treated as optional release proof.
 
 ## Direct Commands
 
@@ -170,9 +174,10 @@ For most changes:
 4. if the change affects release behavior or dashboard packaging, run
    `python3 scripts/validate.py full`
 5. if you are preparing a release-oriented verification pass, run
-   `python3 scripts/validate.py full --profile release`
+   `python3 scripts/validate.py full --profile release --scope frontend`
 6. if the change touches live API flows, auth, routing, or other critical
-   integration paths, add `--include-e2e` when the environment is ready
+   integration paths, or if you need backend/all-scope release proof, add
+   `--include-live-backend` when the environment is ready
 
 ## Review Workflow
 
@@ -217,7 +222,8 @@ Use this workflow when you want public-surface output tied to:
 - `--profile ci` now matches the repo's required CI-profile contract; backend
   `pyright` remains a separate advisory job in `.github/workflows/ci.yml`.
 - `--profile release` runs heavier checks and expects local Playwright/browser
-  and Kubernetes tooling to be available.
+  and Kubernetes tooling to be available; backend or all-scope release runs
+  additionally require `--include-live-backend`.
 - `scripts/verify/trust_boundary.py` is the current executable entrypoint for
   release-oriented secret-boundary checks; it runs a targeted pytest suite and
   can optionally scan supplied log or artifact paths for leak patterns.
