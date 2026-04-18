@@ -48,7 +48,7 @@ It must not duplicate raw runtime secrets from `.env`.
 | `dashboard_url` | yes | string | resolved dashboard URL |
 | `api_url` | yes | string | resolved API URL |
 | `features` | yes | object | high-level readiness flags such as `llm_configured` and `feishu_configured` |
-| `ports` | yes | object | dashboard, API, and optional PostgreSQL ports |
+| `ports` | yes | object | authoritative preview-local ports tracked for support and diagnostics |
 | `paths` | yes | object | repo/data/backup paths used by the install |
 | `managed_resources` | yes | object | resources destructive commands may manage |
 | `external_resources` | yes | object | dependencies OpenHive may use but must not destroy blindly |
@@ -133,6 +133,7 @@ For the current preview milestone, the expected concrete state is:
 
 - `install_mode = "preview_local"`
 - `database_mode = "docker_postgres"`
+- `ports.dashboard = 3000`, `ports.api = 8080`, and `ports.postgres = 5432`
 - `.env` ownership is limited by [`docs/env-ownership.md`](env-ownership.md)
 
 The broader enum values remain in the schema so later installer phases do not

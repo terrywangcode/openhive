@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from hive.installer.cli import main
+from hive.installer.cli import _build_parser, main
 from hive.installer.errors import InstallerError
 from hive.installer.models import ConfigCategory, ConfigOptions, ReconfigureOptions, SetupOptions
 from hive.installer.service import InstallerService
@@ -122,6 +122,21 @@ def test_cli_config_prints_backup_paths(
     assert "Backups:" in captured.out
 
 
+@pytest.mark.parametrize(
+    ("argv",),
+    [
+        (["config", "--category", "ports"],),
+        (["config", "--category", "database", "--postgres-port", "15432"],),
+        (["reconfigure", "--dashboard-port", "3100"],),
+    ],
+)
+def test_cli_rejects_removed_preview_local_port_surface(argv: list[str]) -> None:
+    parser = _build_parser()
+
+    with pytest.raises(SystemExit):
+        parser.parse_args(argv)
+
+
 def test_config_dry_run_shows_diff_without_writing(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -154,8 +169,8 @@ def test_reconfigure_replays_setup_with_diff_and_backups(
     result = service.reconfigure(
         ReconfigureOptions(
             repo_root=repo_root,
-            dashboard_port=3100,
             admin_password="new-password",
+            dashboard_base_url="https://preview.example.test",
             assume_yes=True,
             skip_postgres_start=True,
             skip_migrate=True,
@@ -167,8 +182,8 @@ def test_reconfigure_replays_setup_with_diff_and_backups(
     assert result.diff_lines
     assert len(result.backups) == 2
     assert "HIVE_ADMIN_PASSWORD=new-password" in env_text
-    assert "DASHBOARD_BASE_URL=http://localhost:3100" in env_text
-    assert state["ports"]["dashboard"] == 3100
+    assert "DASHBOARD_BASE_URL=https://preview.example.test" in env_text
+    assert state["ports"]["dashboard"] == 3000
 
 
 async def _async_noop(*_args, **_kwargs) -> None:

@@ -10,6 +10,10 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
+PREVIEW_LOCAL_DASHBOARD_PORT = 3000
+PREVIEW_LOCAL_API_PORT = 8080
+PREVIEW_LOCAL_POSTGRES_PORT = 5432
+
 
 class InstallerLanguage(StrEnum):
     """Supported installer UI languages."""
@@ -44,11 +48,11 @@ class InstallFeatures(BaseModel):
 
 
 class InstallPorts(BaseModel):
-    """Installer-managed service ports."""
+    """Fixed preview-local service ports that match the runtime launch commands."""
 
-    dashboard: int = Field(ge=1, le=65535)
-    api: int = Field(ge=1, le=65535)
-    postgres: int | None = Field(default=None, ge=1, le=65535)
+    dashboard: int = Field(default=PREVIEW_LOCAL_DASHBOARD_PORT, ge=1, le=65535)
+    api: int = Field(default=PREVIEW_LOCAL_API_PORT, ge=1, le=65535)
+    postgres: int | None = Field(default=PREVIEW_LOCAL_POSTGRES_PORT, ge=1, le=65535)
 
 
 class InstallPaths(BaseModel):
@@ -118,9 +122,6 @@ class SetupOptions(BaseModel):
 
     repo_root: Path
     ui_language: InstallerLanguage = InstallerLanguage.EN
-    dashboard_port: int = Field(default=3000, ge=1, le=65535)
-    api_port: int = Field(default=8080, ge=1, le=65535)
-    postgres_port: int = Field(default=5432, ge=1, le=65535)
     admin_username: str = "admin"
     admin_password: str = Field(min_length=1)
     admin_feishu_user_id: str = ""
@@ -157,7 +158,6 @@ class ConfigCategory(StrEnum):
 
     LANGUAGE = "language"
     ADMIN = "admin"
-    PORTS = "ports"
     DATABASE = "database"
     LLM = "llm"
     FEISHU = "feishu"
@@ -174,9 +174,6 @@ class ConfigOptions(BaseModel):
     admin_username: str | None = None
     admin_password: str | None = None
     admin_feishu_user_id: str | None = None
-    dashboard_port: int | None = Field(default=None, ge=1, le=65535)
-    api_port: int | None = Field(default=None, ge=1, le=65535)
-    postgres_port: int | None = Field(default=None, ge=1, le=65535)
     db_password: str | None = None
     anthropic_api_key: str | None = None
     openai_api_key: str | None = None
@@ -201,9 +198,6 @@ class ReconfigureOptions(BaseModel):
 
     repo_root: Path
     ui_language: InstallerLanguage | None = None
-    dashboard_port: int | None = Field(default=None, ge=1, le=65535)
-    api_port: int | None = Field(default=None, ge=1, le=65535)
-    postgres_port: int | None = Field(default=None, ge=1, le=65535)
     admin_username: str | None = None
     admin_password: str | None = None
     admin_feishu_user_id: str | None = None
@@ -339,6 +333,26 @@ def infer_primary_llm_provider(options: SetupOptions) -> str | None:
     return None
 
 
+def feishu_credentials_configured(
+    *,
+    app_id: str | None,
+    app_secret: str | None,
+    verification_token: str | None,
+    encrypt_key: str | None,
+) -> bool:
+    """Return true only when all Feishu credentials required for runtime use exist."""
+
+    return all(
+        (value or "").strip()
+        for value in (
+            app_id,
+            app_secret,
+            verification_token,
+            encrypt_key,
+        )
+    )
+
+
 def build_preview_local_install_state(
     options: SetupOptions,
     *,
@@ -347,17 +361,14 @@ def build_preview_local_install_state(
     """Build the canonical preview-local install-state model."""
 
     timestamp = created_at or utc_now_iso()
-    dashboard_url = options.dashboard_base_url or f"http://localhost:{options.dashboard_port}"
-    api_url = options.api_base_url or f"http://localhost:{options.api_port}"
+    dashboard_url = options.dashboard_base_url or f"http://localhost:{PREVIEW_LOCAL_DASHBOARD_PORT}"
+    api_url = options.api_base_url or f"http://localhost:{PREVIEW_LOCAL_API_PORT}"
     llm_provider = infer_primary_llm_provider(options)
-    feishu_configured = any(
-        value.strip()
-        for value in (
-            options.feishu_app_id,
-            options.feishu_app_secret,
-            options.feishu_verification_token,
-            options.feishu_encrypt_key,
-        )
+    feishu_configured = feishu_credentials_configured(
+        app_id=options.feishu_app_id,
+        app_secret=options.feishu_app_secret,
+        verification_token=options.feishu_verification_token,
+        encrypt_key=options.feishu_encrypt_key,
     )
     return InstallState(
         installed=True,
@@ -373,11 +384,7 @@ def build_preview_local_install_state(
             llm_configured=llm_provider is not None,
             feishu_configured=feishu_configured,
         ),
-        ports=InstallPorts(
-            dashboard=options.dashboard_port,
-            api=options.api_port,
-            postgres=options.postgres_port,
-        ),
+        ports=InstallPorts(),
         paths=InstallPaths(
             repo_root=".",
             projects_dir=".runtime/projects",

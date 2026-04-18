@@ -7,7 +7,7 @@ from urllib.parse import quote_plus
 
 import pytest
 
-from hive.installer.cli import main
+from hive.installer.cli import _build_parser, main
 from hive.installer.envfile import EnvDocument
 from hive.installer.errors import InstallerError
 from hive.installer.models import SetupOptions
@@ -120,6 +120,13 @@ def test_cli_setup_writes_files(
     assert "OpenHive setup completed" in captured.out
     assert (repo_root / ".env").exists()
     assert (repo_root / ".openhive" / "install-state.json").exists()
+
+
+def test_cli_setup_rejects_removed_port_flags() -> None:
+    parser = _build_parser()
+
+    with pytest.raises(SystemExit):
+        parser.parse_args(["setup", "--dashboard-port", "3100"])
 
 
 async def _async_noop(*_args, **_kwargs) -> None:
@@ -246,3 +253,26 @@ def test_setup_quotes_reserved_db_password_characters(
     assert env_values["DATABASE_URL"] == (
         f"postgresql+asyncpg://hive:{quote_plus(password)}@localhost:5432/hive"
     )
+
+
+def test_setup_marks_feishu_unconfigured_until_all_required_fields_exist(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    repo_root = _make_repo(tmp_path)
+    service = InstallerService(command_runner=_runner)
+    monkeypatch.setattr(service, "_wait_for_postgres", lambda *_args, **_kwargs: _async_noop())
+    monkeypatch.setattr(service, "_run_migrations", lambda *_args, **_kwargs: None)
+
+    result = service.setup(
+        SetupOptions(
+            repo_root=repo_root,
+            admin_password="change-me-now",
+            feishu_app_id="cli-app-id",
+            skip_postgres_start=True,
+            skip_migrate=True,
+        )
+    )
+
+    assert result.install_state.features.feishu_configured is False
+    assert result.install_state.integrations.feishu_enabled is False

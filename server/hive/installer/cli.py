@@ -35,9 +35,6 @@ def _build_parser() -> argparse.ArgumentParser:
     setup = subparsers.add_parser("setup", help="Run first-time preview-local setup")
     setup.add_argument("--admin-username", default="admin")
     setup.add_argument("--admin-password")
-    setup.add_argument("--dashboard-port", type=int, default=3000)
-    setup.add_argument("--api-port", type=int, default=8080)
-    setup.add_argument("--postgres-port", type=int, default=5432)
     setup.add_argument("--db-password")
     setup.add_argument("--anthropic-api-key", default="")
     setup.add_argument("--openai-api-key", default="")
@@ -55,9 +52,6 @@ def _build_parser() -> argparse.ArgumentParser:
     config.add_argument("--admin-username")
     config.add_argument("--admin-password")
     config.add_argument("--admin-feishu-user-id")
-    config.add_argument("--dashboard-port", type=int)
-    config.add_argument("--api-port", type=int)
-    config.add_argument("--postgres-port", type=int)
     config.add_argument("--db-password")
     config.add_argument("--anthropic-api-key")
     config.add_argument("--openai-api-key")
@@ -80,9 +74,6 @@ def _build_parser() -> argparse.ArgumentParser:
     reconfigure.add_argument("--admin-username")
     reconfigure.add_argument("--admin-password")
     reconfigure.add_argument("--admin-feishu-user-id")
-    reconfigure.add_argument("--dashboard-port", type=int)
-    reconfigure.add_argument("--api-port", type=int)
-    reconfigure.add_argument("--postgres-port", type=int)
     reconfigure.add_argument("--db-password")
     reconfigure.add_argument("--anthropic-api-key")
     reconfigure.add_argument("--openai-api-key")
@@ -152,9 +143,6 @@ def main(argv: list[str] | None = None) -> int:
                     ui_language=resolved_language,
                     admin_username=args.admin_username,
                     admin_password=_resolve_admin_password(args),
-                    dashboard_port=args.dashboard_port,
-                    api_port=args.api_port,
-                    postgres_port=args.postgres_port,
                     db_password=args.db_password,
                     anthropic_api_key=args.anthropic_api_key,
                     openai_api_key=args.openai_api_key,
@@ -192,9 +180,6 @@ def main(argv: list[str] | None = None) -> int:
                     admin_username=args.admin_username,
                     admin_password=args.admin_password,
                     admin_feishu_user_id=args.admin_feishu_user_id,
-                    dashboard_port=args.dashboard_port,
-                    api_port=args.api_port,
-                    postgres_port=args.postgres_port,
                     anthropic_api_key=args.anthropic_api_key,
                     openai_api_key=args.openai_api_key,
                     deepseek_api_key=args.deepseek_api_key,
@@ -237,9 +222,6 @@ def main(argv: list[str] | None = None) -> int:
                     admin_username=args.admin_username,
                     admin_password=args.admin_password,
                     admin_feishu_user_id=args.admin_feishu_user_id,
-                    dashboard_port=args.dashboard_port,
-                    api_port=args.api_port,
-                    postgres_port=args.postgres_port,
                     db_password=args.db_password,
                     anthropic_api_key=args.anthropic_api_key,
                     openai_api_key=args.openai_api_key,

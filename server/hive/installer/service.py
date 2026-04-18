@@ -22,6 +22,9 @@ from hive.db.migration_runner import get_repo_migration_heads, run_pending_migra
 from hive.installer.envfile import EnvDocument
 from hive.installer.errors import InstallerError
 from hive.installer.models import (
+    PREVIEW_LOCAL_API_PORT,
+    PREVIEW_LOCAL_DASHBOARD_PORT,
+    PREVIEW_LOCAL_POSTGRES_PORT,
     BackupRecord,
     ConfigCategory,
     ConfigOptions,
@@ -40,12 +43,13 @@ from hive.installer.models import (
     StatusReadiness,
     StatusResult,
     build_preview_local_install_state,
+    feishu_credentials_configured,
     generate_secret,
     utc_now_iso,
 )
 
 
-def build_database_url(*, password: str, port: int) -> str:
+def build_database_url(*, password: str, port: int = PREVIEW_LOCAL_POSTGRES_PORT) -> str:
     """Build the managed local PostgreSQL URL with safe password quoting."""
 
     encoded_password = quote_plus(password)
@@ -145,12 +149,8 @@ class InstallerService:
                 "HIVE_ADMIN_FEISHU_USER_ID": options.admin_feishu_user_id,
             }
             changed_fields.extend(self._apply_env_updates(env_values, updates))
-        elif options.category == ConfigCategory.PORTS:
-            changed_fields.extend(self._apply_port_updates(env_values, state, options))
-            next_state = self._state_with_updated_ports(state, options)
         elif options.category == ConfigCategory.DATABASE:
             changed_fields.extend(self._apply_database_updates(env_values, state, options))
-            next_state = self._state_with_updated_ports(state, options)
         elif options.category == ConfigCategory.LLM:
             updates = {
                 "ANTHROPIC_API_KEY": options.anthropic_api_key,
@@ -274,13 +274,13 @@ class InstallerService:
 
         raw_state, warnings = self._read_state_snapshot(repo_root)
         env_values = EnvDocument.from_path(repo_root / ".env").values
-        ports = self._object_map(raw_state.get("ports"))
         features = self._object_map(raw_state.get("features"))
         dashboard_url = self._string_or_none(raw_state.get("dashboard_url")) or env_values.get("DASHBOARD_BASE_URL")
-        api_url = self._string_or_none(raw_state.get("api_url")) or "http://localhost:8080"
+        api_url = self._string_or_none(raw_state.get("api_url")) or f"http://localhost:{PREVIEW_LOCAL_API_PORT}"
         postgres_ready = self._postgres_reachable(env_values.get("DATABASE_URL", ""))
         api_ready = self._http_reachable(f"{api_url.rstrip('/')}/healthz") if api_url else False
         dashboard_ready = self._http_reachable(dashboard_url) if dashboard_url else False
+        feishu_configured = self._feishu_configured_from_env(env_values)
 
         next_steps: list[str] = []
         if not postgres_ready:
@@ -297,9 +297,9 @@ class InstallerService:
             dashboard_url=dashboard_url,
             api_url=api_url,
             ports={
-                "dashboard": self._optional_int(ports.get("dashboard")),
-                "api": self._optional_int(ports.get("api")),
-                "postgres": self._optional_int(ports.get("postgres")),
+                "dashboard": PREVIEW_LOCAL_DASHBOARD_PORT,
+                "api": PREVIEW_LOCAL_API_PORT,
+                "postgres": PREVIEW_LOCAL_POSTGRES_PORT,
             },
             readiness=StatusReadiness(
                 postgres=postgres_ready,
@@ -308,7 +308,7 @@ class InstallerService:
             ),
             config=StatusConfigSummary(
                 llm_configured=bool(features.get("llm_configured", False)),
-                feishu_configured=bool(features.get("feishu_configured", False)),
+                feishu_configured=feishu_configured,
                 language=str(raw_state.get("ui_language", "en")),
             ),
             warnings=warnings,
@@ -321,7 +321,6 @@ class InstallerService:
         raw_state, warnings = self._read_state_snapshot(repo_root)
         env_path = repo_root / ".env"
         env_values = EnvDocument.from_path(env_path).values
-        ports = self._object_map(raw_state.get("ports"))
         features = self._object_map(raw_state.get("features"))
         checks: list[DoctorCheck] = [
             DoctorCheck(
@@ -374,15 +373,15 @@ class InstallerService:
 
         checks.append(self._migration_check(env_values))
 
-        api_url = self._string_or_none(raw_state.get("api_url")) or "http://localhost:8080"
+        api_url = self._string_or_none(raw_state.get("api_url")) or f"http://localhost:{PREVIEW_LOCAL_API_PORT}"
         dashboard_url = self._string_or_none(raw_state.get("dashboard_url")) or env_values.get("DASHBOARD_BASE_URL")
         api_ready = self._http_reachable(f"{api_url.rstrip('/')}/healthz") if api_url else False
         dashboard_ready = self._http_reachable(dashboard_url) if dashboard_url else False
         checks.extend(
             [
-                self._port_check("ports.api", self._optional_int(ports.get("api"))),
-                self._port_check("ports.dashboard", self._optional_int(ports.get("dashboard"))),
-                self._port_check("ports.postgres", self._optional_int(ports.get("postgres"))),
+                self._port_check("ports.api", PREVIEW_LOCAL_API_PORT),
+                self._port_check("ports.dashboard", PREVIEW_LOCAL_DASHBOARD_PORT),
+                self._port_check("ports.postgres", PREVIEW_LOCAL_POSTGRES_PORT),
                 DoctorCheck(
                     check_id="api.reachable",
                     status=DiagnosticLevel.OK if api_ready else DiagnosticLevel.WARN,
@@ -403,7 +402,7 @@ class InstallerService:
         )
 
         llm_configured = bool(features.get("llm_configured", False))
-        feishu_configured = bool(features.get("feishu_configured", False))
+        feishu_configured = self._feishu_configured_from_env(env_values)
         checks.extend(
             [
                 DoctorCheck(
@@ -574,9 +573,9 @@ class InstallerService:
 
     def _build_env_values(self, options: SetupOptions) -> dict[str, str]:
         db_password = options.db_password or generate_secret()
-        dashboard_base_url = options.dashboard_base_url or f"http://localhost:{options.dashboard_port}"
+        dashboard_base_url = options.dashboard_base_url or f"http://localhost:{PREVIEW_LOCAL_DASHBOARD_PORT}"
         return {
-            "DATABASE_URL": build_database_url(password=db_password, port=options.postgres_port),
+            "DATABASE_URL": build_database_url(password=db_password),
             "DB_PASSWORD": db_password,
             "ANTHROPIC_API_KEY": options.anthropic_api_key,
             "OPENAI_API_KEY": options.openai_api_key,
@@ -665,27 +664,18 @@ class InstallerService:
             changed_fields.append(f"env.{key}")
         return changed_fields
 
-    def _apply_port_updates(
-        self,
-        env_values: dict[str, str],
-        state: InstallState,
-        options: ConfigOptions,
-    ) -> list[str]:
-        dashboard_port = options.dashboard_port or state.ports.dashboard
-        postgres_port = options.postgres_port or state.ports.postgres or 5432
-        db_password = env_values.get("DB_PASSWORD", "")
-        return self._apply_env_updates(
-            env_values,
-            {
-                "DATABASE_URL": build_database_url(password=db_password, port=postgres_port),
-                "DASHBOARD_BASE_URL": options.dashboard_base_url or f"http://localhost:{dashboard_port}",
-            },
+    def _feishu_configured_from_env(self, env_values: Mapping[str, str]) -> bool:
+        return feishu_credentials_configured(
+            app_id=env_values.get("FEISHU_APP_ID"),
+            app_secret=env_values.get("FEISHU_APP_SECRET"),
+            verification_token=env_values.get("FEISHU_VERIFICATION_TOKEN"),
+            encrypt_key=env_values.get("FEISHU_ENCRYPT_KEY"),
         )
 
     def _apply_database_updates(
         self,
         env_values: dict[str, str],
-        state: InstallState,
+        _state: InstallState,
         options: ConfigOptions,
     ) -> list[str]:
         changed_fields: list[str] = []
@@ -693,25 +683,9 @@ class InstallerService:
             if env_values.get("DB_PASSWORD") != options.db_password:
                 changed_fields.append("env.DB_PASSWORD")
             env_values["DB_PASSWORD"] = options.db_password
-        changed_fields.extend(self._apply_port_updates(env_values, state, options))
+        database_url = build_database_url(password=env_values.get("DB_PASSWORD", ""))
+        changed_fields.extend(self._apply_env_updates(env_values, {"DATABASE_URL": database_url}))
         return changed_fields
-
-    def _state_with_updated_ports(self, state: InstallState, options: ConfigOptions) -> InstallState:
-        ports = state.ports.model_copy(
-            update={
-                "dashboard": options.dashboard_port or state.ports.dashboard,
-                "api": options.api_port or state.ports.api,
-                "postgres": options.postgres_port or state.ports.postgres,
-            }
-        )
-        return state.model_copy(
-            update={
-                "ports": ports,
-                "dashboard_url": f"http://localhost:{ports.dashboard}",
-                "api_url": f"http://localhost:{ports.api}",
-                "updated_at": utc_now_iso(),
-            }
-        )
 
     def _state_with_updated_llm(self, state: InstallState, env_values: dict[str, str]) -> InstallState:
         llm_provider: str | None = None
@@ -733,15 +707,7 @@ class InstallerService:
         )
 
     def _state_with_updated_feishu(self, state: InstallState, env_values: dict[str, str]) -> InstallState:
-        enabled = all(
-            env_values.get(key, "").strip()
-            for key in (
-                "FEISHU_APP_ID",
-                "FEISHU_APP_SECRET",
-                "FEISHU_VERIFICATION_TOKEN",
-                "FEISHU_ENCRYPT_KEY",
-            )
-        )
+        enabled = self._feishu_configured_from_env(env_values)
         return state.model_copy(
             update={
                 "features": state.features.model_copy(update={"feishu_configured": enabled}),
@@ -753,7 +719,6 @@ class InstallerService:
     def _is_risky_change(self, category: ConfigCategory) -> bool:
         return category in {
             ConfigCategory.ADMIN,
-            ConfigCategory.PORTS,
             ConfigCategory.DATABASE,
             ConfigCategory.FEISHU,
             ConfigCategory.RUNTIME,
@@ -781,24 +746,9 @@ class InstallerService:
         env_values: dict[str, str],
         options: ReconfigureOptions,
     ) -> SetupOptions:
-        dashboard_base_url = options.dashboard_base_url
-        if dashboard_base_url is None and options.dashboard_port is not None:
-            dashboard_base_url = f"http://localhost:{options.dashboard_port}"
-        if dashboard_base_url is None:
-            dashboard_base_url = env_values.get("DASHBOARD_BASE_URL", state.dashboard_url)
-
-        api_base_url = options.api_base_url
-        if api_base_url is None and options.api_port is not None:
-            api_base_url = f"http://localhost:{options.api_port}"
-        if api_base_url is None:
-            api_base_url = state.api_url
-
         return SetupOptions(
             repo_root=repo_root,
             ui_language=options.ui_language or state.ui_language,
-            dashboard_port=options.dashboard_port or state.ports.dashboard,
-            api_port=options.api_port or state.ports.api,
-            postgres_port=options.postgres_port or state.ports.postgres or 5432,
             admin_username=options.admin_username or env_values.get("HIVE_ADMIN_USERNAME", "admin"),
             admin_password=options.admin_password or env_values.get("HIVE_ADMIN_PASSWORD", "change-me"),
             admin_feishu_user_id=options.admin_feishu_user_id or env_values.get("HIVE_ADMIN_FEISHU_USER_ID", ""),
@@ -811,8 +761,9 @@ class InstallerService:
             feishu_verification_token=options.feishu_verification_token
             or env_values.get("FEISHU_VERIFICATION_TOKEN", ""),
             feishu_encrypt_key=options.feishu_encrypt_key or env_values.get("FEISHU_ENCRYPT_KEY", ""),
-            dashboard_base_url=dashboard_base_url,
-            api_base_url=api_base_url,
+            dashboard_base_url=options.dashboard_base_url
+            or env_values.get("DASHBOARD_BASE_URL", state.dashboard_url),
+            api_base_url=options.api_base_url or state.api_url,
             db_password=options.db_password or env_values.get("DB_PASSWORD", ""),
             dashboard_session_secret=options.dashboard_session_secret
             or env_values.get("DASHBOARD_SESSION_SECRET", ""),

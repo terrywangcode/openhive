@@ -65,6 +65,10 @@ uv run openhive setup
 - runs database migrations
 - prints the next backend and dashboard commands
 
+The supported `preview_local` contract currently uses the fixed local ports
+`5432` for PostgreSQL, `8080` for the API, and `3000` for the dashboard dev
+server. The installer does not expose custom port flags for this flow yet.
+
 Language resolution for the installer CLI is:
 
 1. `--lang`

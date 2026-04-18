@@ -191,6 +191,9 @@ uv run openhive setup
 `openhive setup` is now the recommended preview-local entry point. It creates
 the managed `.env`, writes `.openhive/install-state.json`, boots local Docker
 PostgreSQL, runs migrations, and prints the next backend/dashboard commands.
+The current `preview_local` flow uses the fixed local ports `5432` (PostgreSQL),
+`8080` (API), and `3000` (dashboard dev server); custom port flags are not part
+of the supported installer contract yet.
 
 The installer CLI resolves language in this order:
 
