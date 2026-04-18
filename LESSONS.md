@@ -86,3 +86,9 @@
 - **Business terms in Core**: easy to accidentally add sentiment/negative/feedback-type enums in `hive/` code. Litmus test: "Would this logic apply to an e-commerce scenario?" If no → it belongs in `plugins/` or `skills/`.
 - **Bare dict crossing boundaries**: tempting to return `{"status": "ok"}` from tools → always use a typed dataclass or Pydantic model.
 - **Direct LocalAgentPool import**: upper-layer code must only use the `AgentPool` abstract type. Caught this in gateway/router.py during Week 1 review.
+
+## Sandbox / K8s Live Proof
+
+- **Remote sandbox cannot trust operator host paths**: passing `workspace_path=/Users/...` from a laptop through Gateway to a K8s sandbox pod fails even if the path exists locally — the pod cannot see the operator filesystem. Fix: for cross-container / cross-host dev-task creation, upload a workspace snapshot (for example `workspace_archive_b64`) and seed the task repo inside the sandbox; only use raw `workspace_path` when the sandbox can actually access that filesystem.
+- **Reviewable sandbox tasks need artifact tooling, not just the coding binary**: a task can execute and still never reach `awaiting_approval` if the runtime image lacks the tools needed to generate patch evidence. In BG-08 the proof image first lacked `codex`, then lacked `git`; the durable fix was to add a baseline-snapshot diff fallback in `LocalSandboxBackend` so patch / changed-files artifacts still materialize even when `git diff` cannot run.
+- **Proof-path claims must stay narrower than production-path claims**: the deterministic BG-08 `codex` shim proved the operator review/apply control loop in local and cluster proof runs, but it did not prove the default provider-backed `codex_cli` path. Keep docs, run-state notes, and release claims explicit about whether evidence came from the real default runtime or a proof-only shim path.
