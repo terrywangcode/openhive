@@ -224,37 +224,6 @@ function applyProviderSecretStateUpdate(
   return updater(currentProvider, updatedAt);
 }
 
-const MOCK_ACCOUNT_TOKEN_USAGE: TokenUsageDayRow[] = [
-  { date: "2026-04-10", model: "gpt-5.4-mini", input_tokens: 1200, output_tokens: 800 },
-  { date: "2026-04-10", model: "gpt-5.4", input_tokens: 2400, output_tokens: 1700 },
-  { date: "2026-04-09", model: "gpt-5.4-mini", input_tokens: 900, output_tokens: 650 },
-];
-
-const MOCK_ACCOUNT_PROJECT_TOKEN_USAGE: TokenUsageScopeRow[] = [
-  {
-    scope_id: "proj-001",
-    model: "gpt-5.4",
-    input_tokens: 2400,
-    output_tokens: 1700,
-    cache_read_tokens: 0,
-    cache_write_tokens: 0,
-    request_count: 12,
-    error_count: 0,
-    estimated_cost_usd: 2.14,
-  },
-  {
-    scope_id: "proj-002",
-    model: "gpt-5.4-mini",
-    input_tokens: 900,
-    output_tokens: 650,
-    cache_read_tokens: 0,
-    cache_write_tokens: 0,
-    request_count: 6,
-    error_count: 0,
-    estimated_cost_usd: 0.68,
-  },
-];
-
 const MOCK_ROLE_COMPATIBLE_SKILLS: Record<"keeper" | "scout", ProjectSkillCatalogItem[]> = {
   keeper: [
     {
@@ -503,11 +472,11 @@ async function resolveE2eMock<T>(
   }
 
   if (path === "/api/projects/account-token-usage" && method === "GET") {
-    return cloneMock(MOCK_ACCOUNT_TOKEN_USAGE) as T;
+    return cloneMock(mocks.mockTokenUsage) as T;
   }
 
   if (path === "/api/projects/account-token-usage/projects" && method === "GET") {
-    return cloneMock(MOCK_ACCOUNT_PROJECT_TOKEN_USAGE) as T;
+    return cloneMock(mocks.mockAgentTokenUsage) as T;
   }
 
   if (path === "/api/projects") {

@@ -41,11 +41,13 @@ test.describe("Project sessions page", () => {
     });
 
     const sessionsTable = page.getByRole("table", { name: "Project sessions" });
-    const scrollContainer = sessionsTable.locator("xpath=ancestor::div[contains(@class,'overflow-x-auto')][1]");
+    const responsiveWrapper = sessionsTable.locator("xpath=ancestor::div[contains(@class,'overflow-hidden')][1]");
+    const legacyScrollContainer = sessionsTable.locator("xpath=ancestor::div[contains(@class,'overflow-x-auto')][1]");
 
-    await expect(scrollContainer).toBeVisible({ timeout: 10000 });
+    await expect(legacyScrollContainer).toHaveCount(0);
+    await expect(responsiveWrapper).toBeVisible({ timeout: 10000 });
 
-    const overflow = await scrollContainer.evaluate((element) => ({
+    const overflow = await responsiveWrapper.evaluate((element) => ({
       clientWidth: element.clientWidth,
       scrollWidth: element.scrollWidth,
       overflow: element.scrollWidth - element.clientWidth,

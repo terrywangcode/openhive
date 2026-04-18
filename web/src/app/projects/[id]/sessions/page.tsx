@@ -107,7 +107,7 @@ export default function ProjectSessionsPage() {
       {
         key: "source",
         header: t("projectSessions.page.source"),
-        width: "w-[16%] min-w-[9rem]",
+        width: "w-[15%] min-w-[8rem]",
         renderCell: (session) => (
           <div className="space-y-2">
             <SessionSourceBadge source={session.source} label={sourceLabel(session.source, t)} />
@@ -118,7 +118,7 @@ export default function ProjectSessionsPage() {
       {
         key: "activity",
         header: t("projectSessions.page.activity"),
-        width: "w-[24%] min-w-[12rem]",
+        width: "w-[22%] min-w-[11rem]",
         renderCell: (session) => (
           <DataCellText
             primary={t("projectSessions.page.lastActive", { time: formatDashboardDateTime(language, session.last_message_at) })}
@@ -129,7 +129,7 @@ export default function ProjectSessionsPage() {
       {
         key: "messages",
         header: t("projectSessions.page.messages"),
-        width: "w-[14%] min-w-[10rem]",
+        width: "w-[13%] min-w-[9rem]",
         renderCell: (session) => (
           <DataCellText
             primary={t(
@@ -149,7 +149,7 @@ export default function ProjectSessionsPage() {
       {
         key: "open",
         header: t("projectSessions.page.open"),
-        width: "w-[12%] min-w-[8rem]",
+        width: "w-[11%] min-w-[7rem]",
         renderCell: (session) => (
           <ActionLink href={`/projects/${projectId}/sessions/${session.session_id}`}>{t("projectSessions.page.openTranscript")}</ActionLink>
         ),

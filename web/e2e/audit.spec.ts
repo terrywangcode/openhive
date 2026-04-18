@@ -20,7 +20,7 @@ test.describe("Audit log page", () => {
     await expect(page.getByRole("heading", { name: "Audit Log" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("tab", { name: "Project scope" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue("");
-    await expect(page.getByText("Start with a project")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Start with a project" }).first()).toBeVisible({ timeout: 10000 });
   });
 
   test("recovers a non-admin platform URL back to explicit project selection", async ({ page }) => {
@@ -37,7 +37,7 @@ test.describe("Audit log page", () => {
 
     await expect(page.getByRole("combobox", { name: "Project" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue("");
-    await expect(page.getByText("Start with a project")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Start with a project" }).first()).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("tab", { name: "Platform scope" })).toHaveCount(0);
   });
 

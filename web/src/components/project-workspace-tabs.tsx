@@ -23,7 +23,7 @@ export function ProjectWorkspaceTabs({ projectId }: { projectId: string }) {
   return (
     <nav
       aria-label={t("workspace.tabs.ariaLabel")}
-      className="sticky top-3 z-10 flex flex-wrap items-center gap-1.5 rounded-[1rem] border border-[var(--border-subtle)] bg-[color:rgba(250,250,248,0.88)] p-[5px] shadow-[0_10px_24px_rgba(16,24,18,0.04)] backdrop-blur-[10px]"
+      className="z-10 flex flex-wrap items-center gap-1.5 rounded-[1rem] border border-[var(--border-subtle)] bg-[color:rgba(250,250,248,0.88)] p-[5px] shadow-[0_10px_24px_rgba(16,24,18,0.04)] backdrop-blur-[10px] lg:sticky lg:top-3"
     >
       {tabs.map((tab) => (
         <Link

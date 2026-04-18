@@ -62,6 +62,27 @@ describe("DataTable", () => {
     expect(lastCell).not.toHaveClass("whitespace-nowrap");
   });
 
+  it("does not rely on an overflow-x scroll wrapper for the primary table layout", () => {
+    const { container } = render(
+      <DataTable
+        ariaLabel="Projects"
+        columns={[{ key: "name", header: "Name", renderCell: (row: { name: string }) => row.name }]}
+        rows={[{ name: "Alpha" }]}
+        getRowKey={(row) => row.name}
+      />,
+    );
+
+    expect(container.querySelector(".overflow-x-auto")).toBeNull();
+  });
+
+  it("lets important mono identifiers wrap instead of truncating by default", () => {
+    render(<DataCellText primary="proj-001-with-an-extremely-long-operational-identifier" primaryMono />);
+
+    expect(screen.getByText("proj-001-with-an-extremely-long-operational-identifier")).toHaveClass(
+      "[overflow-wrap:anywhere]",
+    );
+  });
+
   it("only adds tooltip content for truncated text", () => {
     vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(160);
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(80);

@@ -48,16 +48,16 @@ function DesktopNavLink({
           : "text-[var(--text-secondary)] hover:bg-[#ebede8] hover:text-[var(--text-primary)]",
       ].join(" ")}
     >
-      <span className="inline-flex min-w-0 items-center gap-3">
+        <span className="inline-flex min-w-0 items-center gap-3">
         <Icon className="h-[1.05rem] w-[1.05rem] shrink-0" />
         {showLabels ? (
-          <span className="hidden truncate xl:inline">{item.label}</span>
+          <span className="hidden truncate lg:inline">{item.label}</span>
         ) : (
           <span className="sr-only">{item.label}</span>
         )}
       </span>
       {showLabels ? (
-        <span className="hidden xl:inline-flex">
+        <span className="hidden lg:inline-flex">
           <SidebarCount count={item.count} />
         </span>
       ) : null}
@@ -106,9 +106,9 @@ export function SidebarNav({
 
   const mobileItems = flattenSections(sections);
   const showDesktopLabels = !isCollapsed;
-  const desktopWidthClass = isCollapsed ? "xl:w-[5.5rem]" : "xl:w-[14.5rem]";
+  const desktopWidthClass = isCollapsed ? "lg:w-[5.5rem]" : "lg:w-[14.5rem]";
   const sectionLabelClass = showDesktopLabels
-    ? "hidden px-3 text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-[var(--text-tertiary)] xl:block"
+    ? "hidden px-3 text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-[var(--text-tertiary)] lg:block"
     : "hidden";
 
   return (
@@ -145,7 +145,7 @@ export function SidebarNav({
         data-testid="sidebar-nav"
         data-sidebar-collapsed={isCollapsed ? "true" : "false"}
         className={[
-          "hidden border-r border-[var(--border-subtle)] bg-[#f3f4f0] md:sticky md:top-0 md:flex md:h-screen md:w-[5.5rem] md:self-start md:flex-col md:px-3 md:py-[18px] xl:px-[14px]",
+          "hidden border-r border-[var(--border-subtle)] bg-[#f3f4f0] md:sticky md:top-0 md:flex md:h-screen md:w-[5.5rem] md:self-start md:flex-col md:px-3 md:py-[18px] lg:px-[14px]",
           desktopWidthClass,
         ].join(" ")}
       >
@@ -166,7 +166,7 @@ export function SidebarNav({
               OH
             </div>
             {showDesktopLabels ? (
-              <div className="hidden min-w-0 xl:block">
+              <div className="hidden min-w-0 lg:block">
                 <p className="truncate text-[0.82rem] font-semibold leading-[1.1] text-[var(--text-primary)]">
                   OpenHive
                 </p>
@@ -180,7 +180,7 @@ export function SidebarNav({
             aria-label={isCollapsed ? t("app.sidebarExpand") : t("app.sidebarCollapse")}
             className={[
               "grid h-[34px] w-[34px] shrink-0 cursor-pointer place-items-center rounded-[10px] bg-transparent text-[var(--text-secondary)] transition hover:bg-[#ebede8] hover:text-[var(--text-primary)]",
-              showDesktopLabels ? "hidden xl:grid" : "xl:grid",
+              showDesktopLabels ? "hidden lg:grid" : "lg:grid",
             ].join(" ")}
           >
             <span className="grid h-4 w-5 grid-cols-2 gap-[1px] rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface-panel)] p-[1px]">

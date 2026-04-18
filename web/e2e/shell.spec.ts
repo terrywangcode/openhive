@@ -34,4 +34,16 @@ test.describe("Dashboard shell", () => {
     await page.goto("/activate?token=valid-token");
     await expect(page.getByTestId("dashboard-shell")).toHaveCount(0);
   });
+
+  test("keeps desktop sidebar labels visible on common laptop widths", async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 900 });
+    await loginAs(page);
+    await page.goto("/projects");
+
+    const sidebar = page.getByTestId("sidebar-nav");
+    await expect(sidebar).toBeVisible({ timeout: 10000 });
+    await expect(sidebar.getByText("Projects").last()).toBeVisible({ timeout: 10000 });
+    await expect(sidebar.getByText("Operate")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("button", { name: "Collapse sidebar" })).toBeVisible({ timeout: 10000 });
+  });
 });

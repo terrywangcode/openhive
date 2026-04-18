@@ -74,7 +74,7 @@ export default function UsageOverviewPage() {
         key: "model",
         header: t("usage.shared.model"),
         width: "w-[24%] min-w-[12rem]",
-        renderCell: (row) => <DataCellText primary={row.model} primaryTruncate />,
+        renderCell: (row) => <DataCellText primary={row.model} />,
       },
     ],
     [language, t],
@@ -90,7 +90,6 @@ export default function UsageOverviewPage() {
           <DataCellText
             primary={row.scope_id}
             primaryMono
-            primaryTruncate
           />
         ),
       },
@@ -98,7 +97,7 @@ export default function UsageOverviewPage() {
         key: "model",
         header: t("usage.shared.model"),
         width: "w-[18%] min-w-[7rem]",
-        renderCell: (row) => <DataCellText primary={row.model} primaryTruncate />,
+        renderCell: (row) => <DataCellText primary={row.model} />,
       },
       {
         key: "requests",

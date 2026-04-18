@@ -33,7 +33,7 @@ describe("SidebarNav", () => {
     expect(within(sidebar).queryByText("Aligned modules")).not.toBeInTheDocument();
   });
 
-  it("uses the xl breakpoint for expanded desktop labels and the collapse toggle", () => {
+  it("uses the laptop-friendly breakpoint for expanded desktop labels and the collapse toggle", () => {
     render(
       <SidebarNav
         sections={getDashboardNavSections(pmUser)}
@@ -48,9 +48,9 @@ describe("SidebarNav", () => {
     const sidebar = screen.getByTestId("sidebar-nav");
     const label = within(sidebar).getAllByText("Projects").at(-1);
     expect(label).toBeTruthy();
-    expect(label).toHaveClass("xl:inline");
-    expect(label).not.toHaveClass("2xl:inline");
-    expect(within(sidebar).getByRole("button", { name: "Collapse sidebar" })).toHaveClass("xl:grid");
+    expect(label).toHaveClass("lg:inline");
+    expect(label).not.toHaveClass("xl:inline");
+    expect(within(sidebar).getByRole("button", { name: "Collapse sidebar" })).toHaveClass("lg:grid");
   });
 
   it("wraps mobile navigation chips instead of relying on horizontal scrolling", () => {

@@ -50,7 +50,7 @@ export function DataTable<Row>({
 
   return (
     <div className={cx("overflow-hidden border border-[var(--border-subtle)]", wrapperRadius, className)}>
-      <div className="overflow-x-auto">
+      <div className="overflow-hidden">
         <table aria-label={ariaLabel} className="min-w-full table-fixed border-separate border-spacing-0 text-left text-sm">
           <thead
             className={cx(
@@ -161,11 +161,23 @@ export function DataCellText({
 }) {
   return (
     <div className={cx("min-w-0", align === "right" ? "text-right" : "text-left", className)}>
-      <div className={cx("text-sm font-medium text-[var(--text-primary)]", primaryMono ? "font-mono text-xs" : undefined)}>
+      <div
+        className={cx(
+          "text-sm font-medium text-[var(--text-primary)]",
+          primaryTruncate ? undefined : "[overflow-wrap:anywhere]",
+          primaryMono ? "font-mono text-xs" : undefined,
+        )}
+      >
         {primaryTruncate ? <TruncatedText>{primary}</TruncatedText> : primary}
       </div>
       {secondary ? (
-        <div className={cx("mt-1 text-xs text-[var(--text-secondary)]", secondaryMono ? "font-mono" : undefined)}>
+        <div
+          className={cx(
+            "mt-1 text-xs text-[var(--text-secondary)]",
+            secondaryTruncate ? undefined : "[overflow-wrap:anywhere]",
+            secondaryMono ? "font-mono" : undefined,
+          )}
+        >
           {secondaryTruncate ? <TruncatedText>{secondary}</TruncatedText> : secondary}
         </div>
       ) : null}

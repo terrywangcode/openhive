@@ -13,4 +13,11 @@ describe("ProjectWorkspaceTabs", () => {
     expect(screen.getByRole("link", { name: "Runs" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current", "page");
   });
+
+  it("keeps the tab strip non-sticky below the desktop breakpoint", () => {
+    render(<ProjectWorkspaceTabs projectId="proj-001" />);
+
+    expect(screen.getByRole("navigation", { name: "Project workspace sections" })).toHaveClass("lg:sticky");
+    expect(screen.getByRole("navigation", { name: "Project workspace sections" })).not.toHaveClass("sticky");
+  });
 });
