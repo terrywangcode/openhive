@@ -1,3 +1,10 @@
 # Add CVE IDs here only after a reviewed false-positive or accepted risk decision.
 # Example:
 # CVE-2099-12345
+
+# Debian 13 slim currently surfaces these base-image findings in the Python
+# runtime images used by gateway/agent/sandbox. Track upstream image refreshes
+# and remove these once patched packages are available in the base distribution.
+CVE-2025-69720
+CVE-2026-28390
+CVE-2026-29111
