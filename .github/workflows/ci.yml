@@ -72,6 +72,8 @@ jobs:
 
       - name: Install dependencies
         working-directory: server
+        env:
+          UV_DEFAULT_INDEX: https://pypi.org/simple
         run: uv sync --all-extras
 
       - name: Install frontend dependencies
@@ -99,6 +101,8 @@ jobs:
 
       - name: Install dependencies
         working-directory: server
+        env:
+          UV_DEFAULT_INDEX: https://pypi.org/simple
         run: uv sync --all-extras
 
       - name: Type check (pyright)
@@ -124,6 +128,8 @@ jobs:
 
       - name: Install dependencies
         working-directory: server
+        env:
+          UV_DEFAULT_INDEX: https://pypi.org/simple
         run: uv sync --all-extras
 
       - name: Run credential boundary acceptance
