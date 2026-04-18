@@ -105,6 +105,7 @@ class SandboxLocalCommandService:
         command: list[str],
         cwd: str,
         env: dict[str, str] | None = None,
+        secret_env: dict[str, str] | None = None,
         inherit_parent_env: bool = True,
         timeout_seconds: int | None = None,
         network_mode: str = "disabled",
@@ -112,11 +113,13 @@ class SandboxLocalCommandService:
         layout: SandboxCommandLayout | None = None,
         validate_governed_surface: bool = False,
     ) -> SandboxCommandStatus:
+        sanitized_env = {str(key): str(value) for key, value in dict(env or {}).items()}
+        launch_secret_env = {str(key): str(value) for key, value in dict(secret_env or {}).items()}
         if validate_governed_surface:
             self._validate_request(
                 command=command,
                 cwd=cwd,
-                env=env or {},
+                env={**sanitized_env, **launch_secret_env},
                 timeout_seconds=timeout_seconds,
                 network_mode=network_mode,
             )
@@ -129,11 +132,12 @@ class SandboxLocalCommandService:
             network_mode=network_mode,
             command=[str(item) for item in command],
             cwd=str(cwd),
-            env=dict(env or {}),
+            env=sanitized_env,
             inherit_parent_env=inherit_parent_env,
             timeout_seconds=timeout_seconds,
         )
         self._write_metadata(effective_layout, metadata)
+        launch_env = {**metadata.env, **launch_secret_env}
         raw_handle = await self._command_runner.start(
             CommandRunSpec(
                 command=metadata.command,
@@ -144,7 +148,7 @@ class SandboxLocalCommandService:
                 pid_path=str(effective_layout.pid_file),
                 cancel_path=str(effective_layout.cancel_file),
                 timeout_path=str(effective_layout.timeout_file),
-                env=metadata.env,
+                env=launch_env,
                 inherit_parent_env=metadata.inherit_parent_env,
                 timeout_seconds=metadata.timeout_seconds,
             )
@@ -305,9 +309,7 @@ class SandboxLocalCommandService:
             env={str(key): str(value) for key, value in dict(env or {}).items()},
             inherit_parent_env=bool(payload.get("inherit_parent_env", True)),
             timeout_seconds=(
-                int(payload["timeout_seconds"])
-                if isinstance(payload.get("timeout_seconds"), int)
-                else None
+                int(payload["timeout_seconds"]) if isinstance(payload.get("timeout_seconds"), int) else None
             ),
             created_at=parsed_created_at,
         )
@@ -361,9 +363,7 @@ class SandboxLocalCommandService:
         network_mode: str,
     ) -> None:
         if env:
-            raise CommandExecutionError(
-                "Environment overrides are not supported by the governed sandbox command API."
-            )
+            raise CommandExecutionError("Environment overrides are not supported by the governed sandbox command API.")
         executor = ControlledCommandExecutor(
             project_root=Path(cwd),
             network_mode=network_mode,

@@ -274,6 +274,67 @@ async def test_local_sandbox_backend_scrubs_parent_secret_env_before_launch(
 
 
 @pytest.mark.asyncio
+async def test_local_sandbox_backend_passes_explicit_secret_env_without_public_metadata(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    captured_kwargs: dict[str, object] = {}
+
+    async def _create_command(**kwargs):
+        captured_kwargs.update(kwargs)
+        return SimpleNamespace(
+            state="running",
+            pid=123,
+            exit_code=None,
+            duration_ms=0,
+            timed_out=False,
+            interrupted=False,
+            started_at=datetime.now(UTC).replace(tzinfo=None),
+            updated_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+
+    command_service = SimpleNamespace(
+        create_command=AsyncMock(side_effect=_create_command),
+    )
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+
+    backend = LocalSandboxBackend(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks"),
+        command_service=command_service,
+    )
+
+    await backend.create_task(
+        project_id="proj_1",
+        profile=SandboxProfile(backend="codex", network_mode="restricted"),
+        command=CommandSpec(
+            task_id="task_secret_env",
+            command=["/bin/sh", "-lc", "echo done"],
+            cwd=str(repo),
+            target_paths=["tracked.txt"],
+            env={
+                "OPENAI_API_KEY": "sk-runtime-secret",
+                "FEISHU_APP_SECRET": "should-not-pass",
+                "TMPDIR": str(tmp_path / "tmp"),
+            },
+            secret_env_keys=["OPENAI_API_KEY"],
+            timeout_seconds=30,
+        ),
+    )
+
+    public_env = captured_kwargs["env"]
+    secret_env = captured_kwargs["secret_env"]
+    assert isinstance(public_env, dict)
+    assert isinstance(secret_env, dict)
+    assert public_env["PATH"] == str(tmp_path / "bin")
+    assert public_env["TMPDIR"] == str(tmp_path / "tmp")
+    assert "OPENAI_API_KEY" not in public_env
+    assert "FEISHU_APP_SECRET" not in public_env
+    assert secret_env == {"OPENAI_API_KEY": "sk-runtime-secret"}
+
+
+@pytest.mark.asyncio
 async def test_local_sandbox_backend_writes_relay_bootstrap_for_relay_command(tmp_path: Path):
     repo = tmp_path / "repo"
     _init_repo(repo)

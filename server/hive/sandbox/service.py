@@ -6,7 +6,7 @@ import os
 import sys
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal, Protocol, cast
@@ -32,6 +32,44 @@ from hive.tracing import (
 )
 
 SandboxCodingBackendMode = Literal["codex_cli", "relay_helper"]
+SandboxCodexAuthMode = Literal["scrubbed", "env"]
+_SUPPORTED_CODEX_PROVIDER_ENV_KEYS = frozenset(
+    {
+        "ANTHROPIC_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "OPENAI_API_KEY",
+        "QWEN_API_KEY",
+    }
+)
+
+
+@dataclass(frozen=True)
+class SandboxCodexAuthConfig:
+    """Explicit auth material for sandbox `codex_cli` launches.
+
+    The command builder stays provider-neutral: today it can expose an explicit
+    opt-in env-key path, while future relay/token flows can plug into the same
+    resolution point without changing callers.
+    """
+
+    mode: SandboxCodexAuthMode = "scrubbed"
+    env_allowlist: tuple[str, ...] = field(default_factory=tuple)
+
+    def resolve_env(self) -> tuple[dict[str, str], list[str]]:
+        if self.mode != "env":
+            return {}, []
+        resolved_env: dict[str, str] = {}
+        resolved_secret_keys: list[str] = []
+        for raw_key in self.env_allowlist:
+            key = str(raw_key).strip().upper()
+            if not key or key not in _SUPPORTED_CODEX_PROVIDER_ENV_KEYS:
+                continue
+            value = os.getenv(key, "")
+            if not value:
+                continue
+            resolved_env[key] = value
+            resolved_secret_keys.append(key)
+        return resolved_env, resolved_secret_keys
 
 
 @dataclass(frozen=True)
@@ -76,9 +114,15 @@ class SandboxCommandService:
         policy_adapter: PolicySandboxAdapter | None = None,
         config: SandboxServiceConfig | None = None,
         codex_execution_mode: SandboxCodingBackendMode = "codex_cli",
+        codex_auth_mode: SandboxCodexAuthMode = "scrubbed",
+        codex_auth_env_allowlist: tuple[str, ...] = (),
     ) -> None:
         self._session_factory = session_factory
         self._codex_execution_mode = codex_execution_mode
+        self._codex_auth = SandboxCodexAuthConfig(
+            mode=codex_auth_mode,
+            env_allowlist=tuple(str(item) for item in codex_auth_env_allowlist),
+        )
         self._backends: dict[str, SandboxBackend] = dict(
             backends or _default_backends(codex_execution_mode=codex_execution_mode)
         )
@@ -329,6 +373,7 @@ class SandboxCommandService:
                     allowed_models=["qwen3-max"],
                 ),
             )
+        auth_env, secret_env_keys = self._codex_auth.resolve_env()
         return CommandSpec(
             task_id=task_spec.task_id,
             command=[
@@ -342,6 +387,8 @@ class SandboxCommandService:
             ],
             cwd=task_spec.workspace_path,
             target_paths=list(task_spec.target_paths),
+            env=auth_env,
+            secret_env_keys=secret_env_keys,
             timeout_seconds=1800,
             source_workspace_path=task_spec.source_workspace_path,
             prompt_text=task_spec.prompt,

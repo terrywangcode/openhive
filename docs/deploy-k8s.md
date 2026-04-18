@@ -185,7 +185,11 @@ kubectl create secret generic openhive-platform-secrets -n openhive \
   --from-literal=admin-password='change-me'
 
 kubectl create secret generic openhive-platform-secrets -n hive-sandbox \
-  --from-literal=database-url='postgresql+asyncpg://hive:password@postgres.example:5432/hive'
+  --from-literal=database-url='postgresql+asyncpg://hive:password@postgres.example:5432/hive' \
+  --from-literal=openai-api-key='replace-if-using-real-codex-cli' \
+  --from-literal=anthropic-api-key='replace-if-using-real-codex-cli' \
+  --from-literal=deepseek-api-key='replace-if-using-real-codex-cli' \
+  --from-literal=qwen-api-key='replace-if-using-real-codex-cli'
 ```
 
 Minimum env/secret surface for the full runtime overlay:
@@ -205,9 +209,21 @@ Minimum env/secret surface for the full runtime overlay:
 - `HIVE_FORAGER_IMAGE=ghcr.io/terrywongcode/openhive-sandbox:latest`
 - `HIVE_K8S_FORAGER_NAMESPACE=hive-sandbox`
 - `HIVE_SANDBOX_URL=http://hive-sandbox.hive-sandbox.svc.cluster.local:8091`
+- sandbox `codex_cli` auth:
+  - `HIVE_SANDBOX_CODEX_AUTH_MODE=env`
+  - `HIVE_SANDBOX_CODEX_ENV_ALLOWLIST=OPENAI_API_KEY,ANTHROPIC_API_KEY,DEEPSEEK_API_KEY,QWEN_API_KEY`
+  - optional sandbox-namespace secret keys `openai-api-key`, `anthropic-api-key`,
+    `deepseek-api-key`, and `qwen-api-key`
 - `HIVE_STRICT_STARTUP=true`
 - `HIVE_STARTUP_MIGRATION_MODE=check`
 - `HIVE_METADATA_CREATE_ON_STARTUP=false`
+
+The base sandbox deployment now opts the in-cluster `codex_cli` path into this
+explicit provider-env mode by wiring those optional secret refs into the sandbox
+runtime env. If the secret keys are absent, the pod still starts and the
+governed `codex` child receives no provider keys. This direct-env mode is
+operationally useful for real `codex_cli` execution, but it is still distinct
+from the opt-in `relay_helper` proof path and any future token-based relay flow.
 
 ## Supported Kubernetes DB Mode
 

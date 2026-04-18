@@ -48,7 +48,10 @@ For clarity:
   CLI execution for a local relay helper process that consumes
   gateway-issued task tokens
 - the default `codex_cli` adapter now scrubs inherited secret env before
-  launch, but it is still not the same as a relay-backed sandbox runtime
+  launch, but it can now also opt in to a narrow provider-env allowlist from
+  the sandbox runtime env when operators need real `codex_cli` execution
+- that env-auth path still is not the same as a relay-backed sandbox runtime;
+  it is a direct provider-env bridge for the local CLI, not a token flow
 - that means vendor-secret residency claims only apply to explicitly
   relay-backed sandbox or agent runtimes, not to every current
   `preview_local` dev-task execution path or the default `codex_cli` sandbox
@@ -343,6 +346,12 @@ All OpenHive runtime containers share these rules:
 - optional `HIVE_SANDBOX_CODING_BACKEND`; omit it or set `codex_cli` for the
   default governed local CLI path, or set `relay_helper` for the explicit
   gateway-relay-backed helper proof path
+- optional `HIVE_SANDBOX_CODEX_AUTH_MODE`; leave unset or `scrubbed` for the
+  default secret-scrubbed `codex_cli` child env, or set `env` to allow the
+  governed `codex` subprocess to receive explicitly allowlisted provider env vars
+- optional `HIVE_SANDBOX_CODEX_ENV_ALLOWLIST`; comma-separated provider env keys
+  such as `OPENAI_API_KEY` or `QWEN_API_KEY` that may be forwarded only when
+  `HIVE_SANDBOX_CODEX_AUTH_MODE=env`
 - Any future sandbox execution settings required by backend-specific task runners
 
 ## Probe and Readiness Semantics

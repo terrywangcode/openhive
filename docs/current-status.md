@@ -152,11 +152,12 @@ release and trust-boundary hardening, not as missing baseline functionality.
 - the sandbox lane now rejects unsupported backends plus shell-style command
   entrypoints at the public API boundary, and the default `codex_cli`
   dev-task backend now scrubs inherited secret env before launching the local
-  CLI, but it still runs `codex exec` directly rather than through the gateway
-  relay
+  CLI; operators can now opt in to a narrow provider-env allowlist for the
+  sandbox `codex` child when they need real provider-backed execution, but it
+  still runs `codex exec` directly rather than through the gateway relay
 - this means the strict gateway-only vendor-secret residency rule is now true
   for explicitly relay-backed isolated runtimes, but not yet for the default
-  `preview_local` in-process topology or the default `codex_cli` sandbox path
+  `preview_local` in-process topology or any direct-env `codex_cli` sandbox path
 
 ### 2. Broader end-to-end trust-boundary proof gap
 

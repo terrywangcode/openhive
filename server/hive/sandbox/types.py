@@ -80,6 +80,7 @@ class CommandSpec:
     cwd: str
     target_paths: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
+    secret_env_keys: list[str] = field(default_factory=list)
     timeout_seconds: int | None = None
     source_workspace_path: str | None = None
     prompt_text: str | None = None

@@ -28,6 +28,34 @@ spec:
                 secretKeyRef:
                   name: openhive-platform-secrets
                   key: database-url
+            - name: HIVE_SANDBOX_CODEX_AUTH_MODE
+              value: env
+            - name: HIVE_SANDBOX_CODEX_ENV_ALLOWLIST
+              value: OPENAI_API_KEY,ANTHROPIC_API_KEY,DEEPSEEK_API_KEY,QWEN_API_KEY
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: openai-api-key
+                  optional: true
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: anthropic-api-key
+                  optional: true
+            - name: DEEPSEEK_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: deepseek-api-key
+                  optional: true
+            - name: QWEN_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: qwen-api-key
+                  optional: true
           ports:
             - containerPort: 8091
               name: http

@@ -133,6 +133,21 @@ class TestDeployments:
             "name": "openhive-platform-secrets",
             "key": "database-url",
         }
+        assert env["HIVE_SANDBOX_CODEX_AUTH_MODE"]["value"] == "env"
+        assert env["HIVE_SANDBOX_CODEX_ENV_ALLOWLIST"]["value"] == (
+            "OPENAI_API_KEY,ANTHROPIC_API_KEY,DEEPSEEK_API_KEY,QWEN_API_KEY"
+        )
+        for env_name, secret_key in {
+            "OPENAI_API_KEY": "openai-api-key",
+            "ANTHROPIC_API_KEY": "anthropic-api-key",
+            "DEEPSEEK_API_KEY": "deepseek-api-key",
+            "QWEN_API_KEY": "qwen-api-key",
+        }.items():
+            assert env[env_name]["valueFrom"]["secretKeyRef"] == {
+                "name": "openhive-platform-secrets",
+                "key": secret_key,
+                "optional": True,
+            }
         security = container.get("securityContext", {})
         assert security.get("readOnlyRootFilesystem") is True
         assert security.get("allowPrivilegeEscalation") is False

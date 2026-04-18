@@ -265,6 +265,58 @@ def test_command_for_spec_builds_relay_helper_command_when_enabled(tmp_path: Pat
     assert str(Path(__file__).resolve().parents[2]) in command.env["PYTHONPATH"]
 
 
+def test_command_for_spec_defaults_to_scrubbed_codex_auth_env(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-parent-secret")
+    task_spec = MagicMock(
+        task_id="task_scrubbed",
+        project_id="proj_1",
+        backend="codex",
+        network_mode="restricted",
+        target_paths=["server/hive/sandbox"],
+        workspace_path=str(tmp_path / "task_scrubbed" / "repo"),
+        prompt="Summarize the repository changes.",
+        source_workspace_path=None,
+    )
+
+    service = SandboxCommandService(session_factory=lambda: None)
+    command = service._command_for_spec(task_spec)
+
+    assert "OPENAI_API_KEY" not in command.env
+    assert command.secret_env_keys == []
+
+
+def test_command_for_spec_passes_only_opt_in_codex_provider_env(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-runtime-secret")
+    monkeypatch.setenv("QWEN_API_KEY", "")
+    monkeypatch.setenv("HIVE_INTERNAL_SECRET", "must-not-pass")
+    task_spec = MagicMock(
+        task_id="task_env_auth",
+        project_id="proj_1",
+        backend="codex",
+        network_mode="restricted",
+        target_paths=["server/hive/sandbox"],
+        workspace_path=str(tmp_path / "task_env_auth" / "repo"),
+        prompt="Summarize the repository changes.",
+        source_workspace_path=None,
+    )
+
+    service = SandboxCommandService(
+        session_factory=lambda: None,
+        codex_auth_mode="env",
+        codex_auth_env_allowlist=("OPENAI_API_KEY", "QWEN_API_KEY", "HIVE_INTERNAL_SECRET"),
+    )
+    command = service._command_for_spec(task_spec)
+
+    assert command.env == {"OPENAI_API_KEY": "sk-runtime-secret"}
+    assert command.secret_env_keys == ["OPENAI_API_KEY"]
+
+
 def test_default_backends_attach_gateway_relay_client_when_helper_mode_enabled() -> None:
     service = SandboxCommandService(
         session_factory=lambda: None,

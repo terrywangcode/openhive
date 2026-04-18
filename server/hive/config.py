@@ -65,6 +65,14 @@ class HiveSettings(BaseSettings):
         default="codex_cli",
         alias="HIVE_SANDBOX_CODING_BACKEND",
     )
+    hive_sandbox_codex_auth_mode: Literal["scrubbed", "env"] = Field(
+        default="scrubbed",
+        alias="HIVE_SANDBOX_CODEX_AUTH_MODE",
+    )
+    hive_sandbox_codex_env_allowlist_raw: str = Field(
+        default="",
+        alias="HIVE_SANDBOX_CODEX_ENV_ALLOWLIST",
+    )
     hive_sandbox_tasks_root: Path = Field(default=Path("/sandbox/tasks"), alias="HIVE_SANDBOX_TASKS_ROOT")
     hive_sandbox_commands_root: Path = Field(default=Path("/sandbox/commands"), alias="HIVE_SANDBOX_COMMANDS_ROOT")
     hive_community_marketplace_url: str | None = Field(
@@ -116,6 +124,12 @@ class HiveSettings(BaseSettings):
         "env_file": (".env", "../.env"),
         "env_file_encoding": "utf-8",
     }
+
+    @property
+    def hive_sandbox_codex_env_allowlist(self) -> tuple[str, ...]:
+        return tuple(
+            item.strip().upper() for item in self.hive_sandbox_codex_env_allowlist_raw.split(",") if item.strip()
+        )
 
 
 def load_project_config(project_id: str, workspace: Path | None = None) -> dict:

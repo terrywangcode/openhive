@@ -95,11 +95,16 @@ class LocalSandboxBackend:
         ):
             layout = self._prepare_layout(project_id=project_id, profile=profile, command=command)
             extra_env = await self._relay_bootstrap_env(layout=layout, command=command)
+            public_env, secret_env = _build_sandbox_command_env(
+                {**command.env, **extra_env},
+                secret_env_keys=command.secret_env_keys,
+            )
             status = await self._command_service.create_command(
                 project_id=project_id,
                 command=command.command,
                 cwd=str(layout.repo),
-                env=_build_sandbox_command_env({**command.env, **extra_env}),
+                env=public_env,
+                secret_env=secret_env,
                 inherit_parent_env=False,
                 timeout_seconds=command.timeout_seconds,
                 network_mode=profile.network_mode,
@@ -538,13 +543,22 @@ class LocalSandboxBackend:
         }
 
 
-def _build_sandbox_command_env(extra_env: dict[str, str]) -> dict[str, str]:
+def _build_sandbox_command_env(
+    extra_env: dict[str, str],
+    *,
+    secret_env_keys: list[str] | tuple[str, ...] = (),
+) -> tuple[dict[str, str], dict[str, str]]:
     env = {key: value for key, value in os.environ.items() if key in _DEFAULT_SANDBOX_ENV_KEYS and value}
+    secret_env: dict[str, str] = {}
+    allowed_secret_keys = {str(key).upper() for key in secret_env_keys}
     for key, value in extra_env.items():
         upper_key = key.upper()
+        if upper_key in allowed_secret_keys:
+            secret_env[str(key)] = str(value)
+            continue
         if upper_key in _SENSITIVE_ENV_KEYS:
             continue
         if upper_key.endswith(_SENSITIVE_ENV_SUFFIXES):
             continue
         env[str(key)] = str(value)
-    return env
+    return env, secret_env

@@ -76,8 +76,15 @@ Notes:
   command state when container-only `/sandbox` storage is not writable
 - the canonical current sandbox coding path is the default
   `HIVE_SANDBOX_CODING_BACKEND=codex_cli` mode
+- by default, the `codex_cli` path still keeps provider keys scrubbed from the
+  child process; set `HIVE_SANDBOX_CODEX_AUTH_MODE=env` plus
+  `HIVE_SANDBOX_CODEX_ENV_ALLOWLIST=OPENAI_API_KEY,...` only when you
+  intentionally want the sandbox `codex` subprocess to receive specific
+  provider env vars from the sandbox runtime env
 - `HIVE_SANDBOX_CODING_BACKEND=relay_helper` is an explicit opt-in path for
   relay-backed sandbox proof and validation work, not the default local loop
+- the env-auth path is operationally useful for real `codex_cli` execution, but
+  it is still a direct-env path, not the future relay/token flow
 - if you do not need Keeper dev-task workflows, you can skip the sandbox
   process entirely
 
