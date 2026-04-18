@@ -76,29 +76,20 @@ jobs:
           set -euo pipefail
           docker buildx build --platform linux/amd64 --file "${{ matrix.dockerfile }}" --tag "${{ steps.meta.outputs.scan_ref }}" --load .
 
-      - name: Install Trivy CLI
-        shell: bash
-        env:
-          TRIVY_VERSION: v0.65.0
-        run: |
-          set -euo pipefail
-          archive="trivy_${TRIVY_VERSION#v}_Linux-64bit.tar.gz"
-          curl -fsSLo "/tmp/${archive}" "https://github.com/aquasecurity/trivy/releases/download/${TRIVY_VERSION}/${archive}"
-          mkdir -p "${RUNNER_TEMP}/trivy-bin"
-          tar -xzf "/tmp/${archive}" -C "${RUNNER_TEMP}/trivy-bin" trivy
-          chmod +x "${RUNNER_TEMP}/trivy-bin/trivy"
-          echo "${RUNNER_TEMP}/trivy-bin" >> "${GITHUB_PATH}"
-
       - name: Scan image with Trivy
         shell: bash
         run: |
           set -euo pipefail
-          trivy image \
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "${PWD}/.trivyignore:/tmp/.trivyignore:ro" \
+            aquasec/trivy:0.65.0 \
+            image \
             --format table \
             --exit-code 1 \
             --severity HIGH,CRITICAL \
             --vuln-type os,library \
-            --ignorefile .trivyignore \
+            --ignorefile /tmp/.trivyignore \
             "${{ steps.meta.outputs.scan_ref }}"
 
       - name: Push image tags

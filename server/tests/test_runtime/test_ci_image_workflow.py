@@ -58,7 +58,6 @@ def test_ci_images_workflow_scans_before_push_and_supports_allowlist() -> None:
 
     steps = workflow["jobs"]["build-and-publish"]["steps"]
     build_step = next(step for step in steps if step.get("name") == "Build image")
-    setup_trivy_step = next(step for step in steps if step.get("name") == "Install Trivy CLI")
     scan_step = next(step for step in steps if step.get("name") == "Scan image with Trivy")
     push_step = next(step for step in steps if step.get("name") == "Push image tags")
 
@@ -66,13 +65,11 @@ def test_ci_images_workflow_scans_before_push_and_supports_allowlist() -> None:
     assert "docker push" in push_step["run"]
     assert steps[1]["uses"] == "docker/setup-buildx-action@v4"
     assert any(step.get("uses") == "docker/login-action@v4" for step in steps)
-    assert setup_trivy_step["shell"] == "bash"
-    assert "TRIVY_VERSION" in setup_trivy_step["env"]
-    assert "curl -fsSLo" in setup_trivy_step["run"]
-    assert "tar -xzf" in setup_trivy_step["run"]
     assert scan_step["shell"] == "bash"
-    assert "trivy image" in scan_step["run"]
+    assert "docker run --rm" in scan_step["run"]
+    assert "aquasec/trivy:0.65.0" in scan_step["run"]
+    assert "-v /var/run/docker.sock:/var/run/docker.sock" in scan_step["run"]
     assert "--severity HIGH,CRITICAL" in scan_step["run"]
     assert "--exit-code 1" in scan_step["run"]
-    assert "--ignorefile .trivyignore" in scan_step["run"]
+    assert "--ignorefile /tmp/.trivyignore" in scan_step["run"]
     assert TRIVY_IGNORE_PATH.exists()
