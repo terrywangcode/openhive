@@ -45,6 +45,9 @@ class _ProtocolBackend:
         assert project_id == "proj_1"
         assert profile.backend == "codex"
         assert command.command[:2] == ["codex", "exec"]
+        assert "--cd" in command.command
+        assert "--cwd" not in command.command
+        assert "--task-file" not in command.command
         self.received_profile = profile
         return self.task
 
@@ -136,6 +139,7 @@ async def test_start_task_accepts_protocol_backend_without_local_backend_depende
         network_mode="restricted",
         target_paths=["server/hive/sandbox"],
         workspace_path=str(tmp_path / "repo"),
+        prompt="Summarize the repository changes.",
     )
 
     with patch("hive.sandbox.service.create_sandbox_run", AsyncMock()) as create_run:

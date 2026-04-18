@@ -72,6 +72,8 @@ cd server && uv run uvicorn hive.container.sandbox_entrypoint:app --reload --por
 Notes:
 
 - set `HIVE_SANDBOX_URL=http://127.0.0.1:8091` in your local env or `.env`
+- source-local sandbox startup falls back to `.runtime/sandbox/` for task and
+  command state when container-only `/sandbox` storage is not writable
 - the canonical current sandbox coding path is the default
   `HIVE_SANDBOX_CODING_BACKEND=codex_cli` mode
 - `HIVE_SANDBOX_CODING_BACKEND=relay_helper` is an explicit opt-in path for

@@ -399,6 +399,7 @@ httpx.AsyncClient = _FakeAsyncClient
         session_factory=session_factory,
         task_runtime=runtime,
         command_service=command_service,
+        workspace_manager=workspace_manager,
     )
 
     stack = ExitStack()

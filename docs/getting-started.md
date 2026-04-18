@@ -250,6 +250,8 @@ Notes:
   baseline backend + dashboard setup.
 - If you do not need Keeper dev-task workflows, you can skip this step.
 - `HIVE_SANDBOX_URL` should point at the sandbox API address shown above.
+- source-local sandbox startup stores task and command runtime state under
+  `.runtime/sandbox/` when container-only `/sandbox` storage is not writable.
 - the canonical current coding path is the default
   `HIVE_SANDBOX_CODING_BACKEND=codex_cli` mode
 - `HIVE_SANDBOX_CODING_BACKEND=relay_helper` is an explicit opt-in proof mode

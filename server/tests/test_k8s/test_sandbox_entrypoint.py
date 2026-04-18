@@ -7,6 +7,9 @@ Tests the sandbox API (create_app from sandbox_api.py) via FastAPI TestClient:
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 from time import sleep
 from unittest.mock import AsyncMock, MagicMock
@@ -93,3 +96,49 @@ class TestSandboxRoutes:
         logs = client.get(f"/commands/{command_id}/logs", headers={"X-Project-Id": "proj_1"})
         assert logs.status_code == 200
         assert "Python" in logs.json()["stdout"]
+
+
+def test_sandbox_entrypoint_imports_packages_shared_in_live_startup_layout():
+    repo_root = Path(__file__).resolve().parents[3]
+    server_root = repo_root / "server"
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+
+    result = subprocess.run(
+        [sys.executable, "-c", "import hive.container.sandbox_entrypoint"],
+        cwd=server_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_sandbox_entrypoint_falls_back_to_runtime_storage_when_default_is_unusable(
+    tmp_path: Path,
+    monkeypatch,
+):
+    from hive.container.sandbox_entrypoint import _resolve_sandbox_storage_path
+
+    configured = tmp_path / "not-a-directory"
+    configured.write_text("blocked\n", encoding="utf-8")
+    fallback = tmp_path / "runtime" / "sandbox" / "tasks"
+    monkeypatch.delenv("HIVE_SANDBOX_TASKS_ROOT", raising=False)
+
+    resolved = _resolve_sandbox_storage_path(
+        configured=configured,
+        env_key="HIVE_SANDBOX_TASKS_ROOT",
+        local_fallback=fallback,
+    )
+
+    assert resolved == fallback
+    assert fallback.is_dir()
+
+
+def test_sandbox_dockerfile_packages_shared_contracts():
+    repo_root = Path(__file__).resolve().parents[3]
+    dockerfile = repo_root / "Dockerfile.sandbox"
+
+    assert "COPY packages ./packages" in dockerfile.read_text(encoding="utf-8")

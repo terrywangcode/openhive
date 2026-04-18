@@ -379,6 +379,11 @@ def get_task_runtime() -> SandboxTaskRuntime:
     raise NotImplementedError("Must be overridden by sandbox app wiring")
 
 
+def get_workspace_manager() -> DevTaskWorkspaceManager:
+    """Get sandbox workspace manager."""
+    raise NotImplementedError("Must be overridden by sandbox app wiring")
+
+
 def _require_project_scope(x_project_id: str | None = Header(default=None)) -> str:
     """Require the caller to declare project scope explicitly."""
     if not x_project_id:
@@ -852,6 +857,10 @@ def _apply_patch_to_workspace(*, workspace_path: str, patch_path: str) -> None:
 
 
 def _task_layout_for_task(task: _DevTaskRow) -> DevTaskWorkspaceLayout:
+    if task.workspace_path:
+        repo_path = Path(task.workspace_path).resolve()
+        if repo_path.name == "repo":
+            return DevTaskWorkspaceManager(tasks_root=repo_path.parent.parent).resolve_task_layout(task.id)
     return DevTaskWorkspaceManager().resolve_task_layout(task.id)
 
 
@@ -909,6 +918,7 @@ async def post_dev_task(
     project_scope: str = Depends(_require_project_scope),
     session: AsyncSession = Depends(get_db_session),
     task_runtime: SandboxTaskRuntime = Depends(get_task_runtime),
+    workspace_manager: DevTaskWorkspaceManager = Depends(get_workspace_manager),
 ) -> DevTaskInfo:
     """Create a queued dev task and its initial lifecycle event."""
     if request.project_id != project_scope:
@@ -931,7 +941,7 @@ async def post_dev_task(
         workspace_path=request.workspace_path,
     )
     task = _as_dev_task_row(task)
-    task.workspace_path = _default_workspace_repo_path(task.id)
+    task.workspace_path = str(workspace_manager.resolve_task_layout(task.id).repo)
     task.recipe_id = recipe_selection.recipe.recipe_id if recipe_selection is not None else None
     task.execution_profile_id = recipe_selection.execution_profile_id if recipe_selection is not None else None
     event = await create_dev_task_event(
@@ -941,6 +951,7 @@ async def post_dev_task(
         event_type="created",
         payload=_build_event_payload(task, status="queued"),
     )
+    await session.commit()
 
     try:
         runtime_status = await task_runtime.start_task(
@@ -1365,6 +1376,7 @@ def create_app(
     session_factory,
     task_runtime: SandboxTaskRuntime | None = None,
     command_service: SandboxLocalCommandService | None = None,
+    workspace_manager: DevTaskWorkspaceManager | None = None,
     sandbox_coding_backend: SandboxCodingBackendMode = "codex_cli",
 ) -> FastAPI:
     """Create the sandbox API app with injected DB session dependency."""
@@ -1375,6 +1387,7 @@ def create_app(
             yield session
 
     app.dependency_overrides[get_db_session] = _get_db_session
+    effective_workspace_manager = workspace_manager or DevTaskWorkspaceManager()
     runtime = (
         task_runtime
         if task_runtime is not None
@@ -1387,6 +1400,7 @@ def create_app(
     )
     local_command_service = command_service or SandboxLocalCommandService()
     app.dependency_overrides[get_task_runtime] = lambda: runtime
+    app.dependency_overrides[get_workspace_manager] = lambda: effective_workspace_manager
     app.dependency_overrides[get_command_service] = lambda: local_command_service
     app.include_router(sandbox_command_router)
     app.include_router(router)

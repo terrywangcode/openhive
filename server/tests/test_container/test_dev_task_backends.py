@@ -156,9 +156,16 @@ class _FakeProcess:
 
 async def test_codex_adapter_start_creates_workspace_and_handle(tmp_path: Path):
     spec = _task_spec(workspace_path=str(tmp_path / "task_1" / "repo"))
+    captured_args: list[object] = []
+
+    def _popen(*args, **kwargs):
+        del kwargs
+        captured_args.extend(args)
+        return _FakeProcess(returncode=None)
+
     adapter = CodexAdapter(
         workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path),
-        popen_factory=lambda *args, **kwargs: _FakeProcess(returncode=None),
+        popen_factory=_popen,
     )
 
     handle = await adapter.start(spec)
@@ -170,6 +177,10 @@ async def test_codex_adapter_start_creates_workspace_and_handle(tmp_path: Path):
     assert (task_root / "logs").exists()
     assert (task_root / "meta.json").exists()
     assert (task_root / "prompt.txt").read_text(encoding="utf-8") == "Update the skill."
+    assert "--cd" in captured_args[0]
+    assert "--cwd" not in captured_args[0]
+    assert "--task-file" not in captured_args[0]
+    assert captured_args[0][-1] == "Update the skill."
 
 
 async def test_codex_adapter_scrubs_sensitive_env_before_launch(tmp_path: Path):

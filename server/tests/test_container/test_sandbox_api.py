@@ -159,7 +159,7 @@ def test_post_dev_task_creates_task_and_event():
     create_task.assert_awaited_once()
     assert create_event.await_count == 2
     task_runtime.start_task.assert_awaited_once()
-    session.commit.assert_awaited_once()
+    assert session.commit.await_count == 2
 
 
 def test_post_dev_task_uses_relay_helper_mode_when_explicitly_configured():

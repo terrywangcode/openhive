@@ -248,10 +248,9 @@ class CodexAdapter:
             "exec",
             "--model",
             self._model,
-            "--cwd",
+            "--cd",
             str(layout.repo),
-            "--task-file",
-            str(layout.prompt_file),
+            layout.prompt_file.read_text(encoding="utf-8"),
         ]
 
     async def _finalize(self, run_id: str) -> None:

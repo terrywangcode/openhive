@@ -16,6 +16,7 @@ WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY server/hive ./hive
 COPY server/skills ./skills
+COPY packages ./packages
 
 ENV PATH="/app/.venv/bin:$PATH"
 ENV PYTHONPATH="/app"

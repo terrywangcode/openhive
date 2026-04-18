@@ -65,6 +65,8 @@ class HiveSettings(BaseSettings):
         default="codex_cli",
         alias="HIVE_SANDBOX_CODING_BACKEND",
     )
+    hive_sandbox_tasks_root: Path = Field(default=Path("/sandbox/tasks"), alias="HIVE_SANDBOX_TASKS_ROOT")
+    hive_sandbox_commands_root: Path = Field(default=Path("/sandbox/commands"), alias="HIVE_SANDBOX_COMMANDS_ROOT")
     hive_community_marketplace_url: str | None = Field(
         default=None,
         alias="HIVE_COMMUNITY_MARKETPLACE_URL",
