@@ -116,9 +116,11 @@ class SandboxCommandService:
         codex_execution_mode: SandboxCodingBackendMode = "codex_cli",
         codex_auth_mode: SandboxCodexAuthMode = "scrubbed",
         codex_auth_env_allowlist: tuple[str, ...] = (),
+        codex_model: str = "qwen3-max",
     ) -> None:
         self._session_factory = session_factory
         self._codex_execution_mode = codex_execution_mode
+        self._codex_model = codex_model
         self._codex_auth = SandboxCodexAuthConfig(
             mode=codex_auth_mode,
             env_allowlist=tuple(str(item) for item in codex_auth_env_allowlist),
@@ -354,7 +356,7 @@ class SandboxCommandService:
                     "-m",
                     "hive.sandbox.relay_helper",
                     "--model",
-                    "qwen3-max",
+                    self._codex_model,
                     "--task-file",
                     str(prompt_path),
                     "--max-tokens",
@@ -370,7 +372,7 @@ class SandboxCommandService:
                     task_id=task_spec.task_id,
                     project_id=task_spec.project_id,
                     backend="sandbox-relay-helper",
-                    allowed_models=["qwen3-max"],
+                    allowed_models=[self._codex_model],
                 ),
             )
         auth_env, secret_env_keys = self._codex_auth.resolve_env()
@@ -380,7 +382,9 @@ class SandboxCommandService:
                 "codex",
                 "exec",
                 "--model",
-                "qwen3-max",
+                self._codex_model,
+                "--sandbox",
+                "workspace-write",
                 "--cd",
                 task_spec.workspace_path,
                 task_spec.prompt,

@@ -265,6 +265,99 @@ def test_command_for_spec_builds_relay_helper_command_when_enabled(tmp_path: Pat
     assert str(Path(__file__).resolve().parents[2]) in command.env["PYTHONPATH"]
 
 
+def test_command_for_spec_uses_configured_codex_model_for_direct_cli(tmp_path: Path) -> None:
+    task_spec = MagicMock(
+        task_id="task_model_override",
+        project_id="proj_1",
+        backend="codex",
+        network_mode="restricted",
+        target_paths=["server/hive/sandbox"],
+        workspace_path=str(tmp_path / "task_model_override" / "repo"),
+        prompt="Summarize the repository changes.",
+        source_workspace_path=None,
+    )
+
+    service = SandboxCommandService(
+        session_factory=lambda: None,
+        codex_model="gpt-5.4",
+    )
+    command = service._command_for_spec(task_spec)
+
+    assert command.command == [
+        "codex",
+        "exec",
+        "--model",
+        "gpt-5.4",
+        "--sandbox",
+        "workspace-write",
+        "--cd",
+        str(tmp_path / "task_model_override" / "repo"),
+        "Summarize the repository changes.",
+    ]
+
+
+def test_command_for_spec_grants_workspace_write_for_direct_cli(tmp_path: Path) -> None:
+    task_spec = MagicMock(
+        task_id="task_workspace_write",
+        project_id="proj_1",
+        backend="codex",
+        network_mode="restricted",
+        target_paths=["server/hive/sandbox"],
+        workspace_path=str(tmp_path / "task_workspace_write" / "repo"),
+        prompt="Summarize the repository changes.",
+        source_workspace_path=None,
+    )
+
+    service = SandboxCommandService(session_factory=lambda: None)
+    command = service._command_for_spec(task_spec)
+
+    assert command.command == [
+        "codex",
+        "exec",
+        "--model",
+        "qwen3-max",
+        "--sandbox",
+        "workspace-write",
+        "--cd",
+        str(tmp_path / "task_workspace_write" / "repo"),
+        "Summarize the repository changes.",
+    ]
+
+
+def test_command_for_spec_uses_configured_codex_model_for_relay_helper(tmp_path: Path) -> None:
+    task_spec = MagicMock(
+        task_id="task_helper_model_override",
+        project_id="proj_1",
+        backend="codex",
+        network_mode="restricted",
+        target_paths=["server/hive/sandbox"],
+        workspace_path=str(tmp_path / "task_helper_model_override" / "repo"),
+        prompt="Summarize the repository changes.",
+        source_workspace_path=None,
+    )
+
+    service = SandboxCommandService(
+        session_factory=lambda: None,
+        codex_execution_mode="relay_helper",
+        codex_model="gpt-5.4",
+    )
+    command = service._command_for_spec(task_spec)
+
+    assert command.command == [
+        sys.executable,
+        "-m",
+        "hive.sandbox.relay_helper",
+        "--model",
+        "gpt-5.4",
+        "--task-file",
+        str(tmp_path / "task_helper_model_override" / "prompt.txt"),
+        "--max-tokens",
+        "4096",
+    ]
+    assert command.relay is not None
+    assert command.relay.allowed_models == ["gpt-5.4"]
+
+
 def test_command_for_spec_defaults_to_scrubbed_codex_auth_env(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

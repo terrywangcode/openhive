@@ -248,6 +248,8 @@ class CodexAdapter:
             "exec",
             "--model",
             self._model,
+            "--sandbox",
+            "workspace-write",
             "--cd",
             str(layout.repo),
             layout.prompt_file.read_text(encoding="utf-8"),

@@ -84,6 +84,7 @@ task_runtime = SandboxTaskRuntime(
         codex_execution_mode=settings.hive_sandbox_coding_backend,
         codex_auth_mode=settings.hive_sandbox_codex_auth_mode,
         codex_auth_env_allowlist=settings.hive_sandbox_codex_env_allowlist,
+        codex_model=settings.hive_sandbox_codex_model,
     )
 )
 

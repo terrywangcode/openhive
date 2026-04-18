@@ -42,7 +42,8 @@ For clarity:
   client that future sandbox relay backends should reuse
 - the canonical current sandbox coding path is the default
   `HIVE_SANDBOX_CODING_BACKEND=codex_cli` mode, which runs the local
-  `codex exec` CLI as a governed subprocess
+  `codex exec` CLI as a governed subprocess with Codex’s `workspace-write`
+  sandbox mode so task-local edits can be proposed without full unrestricted access
 - the sandbox container also exposes an explicit opt-in proof mode,
   `HIVE_SANDBOX_CODING_BACKEND=relay_helper`, which swaps that default local
   CLI execution for a local relay helper process that consumes
@@ -352,6 +353,8 @@ All OpenHive runtime containers share these rules:
 - optional `HIVE_SANDBOX_CODEX_ENV_ALLOWLIST`; comma-separated provider env keys
   such as `OPENAI_API_KEY` or `QWEN_API_KEY` that may be forwarded only when
   `HIVE_SANDBOX_CODEX_AUTH_MODE=env`
+- optional `HIVE_SANDBOX_CODEX_MODEL`; defaults to `qwen3-max` but may be
+  overridden when the configured Codex provider only supports a different model
 - Any future sandbox execution settings required by backend-specific task runners
 
 ## Probe and Readiness Semantics

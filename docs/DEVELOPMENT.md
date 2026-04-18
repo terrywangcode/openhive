@@ -81,6 +81,9 @@ Notes:
   `HIVE_SANDBOX_CODEX_ENV_ALLOWLIST=OPENAI_API_KEY,...` only when you
   intentionally want the sandbox `codex` subprocess to receive specific
   provider env vars from the sandbox runtime env
+- the sandbox defaults to `HIVE_SANDBOX_CODEX_MODEL=qwen3-max`; override that
+  env var when your actual Codex provider only supports a different model such
+  as `gpt-5.4`
 - `HIVE_SANDBOX_CODING_BACKEND=relay_helper` is an explicit opt-in path for
   relay-backed sandbox proof and validation work, not the default local loop
 - the env-auth path is operationally useful for real `codex_cli` execution, but

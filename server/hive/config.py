@@ -73,6 +73,10 @@ class HiveSettings(BaseSettings):
         default="",
         alias="HIVE_SANDBOX_CODEX_ENV_ALLOWLIST",
     )
+    hive_sandbox_codex_model: str = Field(
+        default="qwen3-max",
+        alias="HIVE_SANDBOX_CODEX_MODEL",
+    )
     hive_sandbox_tasks_root: Path = Field(default=Path("/sandbox/tasks"), alias="HIVE_SANDBOX_TASKS_ROOT")
     hive_sandbox_commands_root: Path = Field(default=Path("/sandbox/commands"), alias="HIVE_SANDBOX_COMMANDS_ROOT")
     hive_community_marketplace_url: str | None = Field(
