@@ -172,6 +172,9 @@ deployment to:
 - allow Gateway egress to TCP `8091` so it can reach the shared sandbox Service
 - allow Gateway egress to TCP `5432` for the first external PostgreSQL target
 - allow sandbox egress to TCP `5432` for the shared PostgreSQL-backed dev-task state
+- allow sandbox egress to TCP `443` so the direct `codex_cli` path can reach
+  HTTPS model/provider endpoints when operators enable real provider-backed
+  execution
 - allow Gateway egress to TCP `443` so container-pool mode can reach the Kubernetes API and the normal HTTPS upstreams used by the full control plane
 
 Create the required secrets before applying the overlay:
@@ -186,6 +189,13 @@ kubectl create secret generic openhive-platform-secrets -n openhive \
 
 kubectl create secret generic openhive-platform-secrets -n hive-sandbox \
   --from-literal=database-url='postgresql+asyncpg://hive:password@postgres.example:5432/hive' \
+  --from-literal=codex-model='gpt-5.4' \
+  --from-literal=codex-provider-id='club' \
+  --from-literal=codex-provider-name='ai code club' \
+  --from-literal=codex-base-url='https://claude-code.club/openai' \
+  --from-literal=codex-wire-api='responses' \
+  --from-literal=codex-env-key='OPENAI_API_KEY' \
+  --from-literal=codex-requires-openai-auth='true' \
   --from-literal=openai-api-key='replace-if-using-real-codex-cli' \
   --from-literal=anthropic-api-key='replace-if-using-real-codex-cli' \
   --from-literal=deepseek-api-key='replace-if-using-real-codex-cli' \
@@ -211,9 +221,30 @@ Minimum env/secret surface for the full runtime overlay:
 - `HIVE_SANDBOX_URL=http://hive-sandbox.hive-sandbox.svc.cluster.local:8091`
 - sandbox `codex_cli` auth:
   - `HIVE_SANDBOX_CODEX_AUTH_MODE=env`
+  - `HIVE_SANDBOX_CODEX_SANDBOX_MODE=danger-full-access` in the Kubernetes
+    sandbox pod, because the pod itself is the outer isolation boundary and the
+    default inner bubblewrap sandbox is not available in this runtime
   - `HIVE_SANDBOX_CODEX_ENV_ALLOWLIST=OPENAI_API_KEY,ANTHROPIC_API_KEY,DEEPSEEK_API_KEY,QWEN_API_KEY`
+  - optional provider bootstrap envs `HIVE_SANDBOX_CODEX_MODEL`,
+    `HIVE_SANDBOX_CODEX_PROVIDER_ID`, `HIVE_SANDBOX_CODEX_PROVIDER_NAME`,
+    `HIVE_SANDBOX_CODEX_BASE_URL`, `HIVE_SANDBOX_CODEX_WIRE_API`,
+    `HIVE_SANDBOX_CODEX_ENV_KEY`, and `HIVE_SANDBOX_CODEX_REQUIRES_OPENAI_AUTH`
+    let the sandbox materialize `~/.codex/config.toml` at runtime when a real
+    openai-compatible Codex provider needs more than a bare API key
   - optional sandbox-namespace secret keys `openai-api-key`, `anthropic-api-key`,
-    `deepseek-api-key`, and `qwen-api-key`
+    `deepseek-api-key`, `qwen-api-key`, plus optional `codex-model`,
+    `codex-provider-id`, `codex-provider-name`, `codex-base-url`,
+    `codex-wire-api`, `codex-env-key`, and `codex-requires-openai-auth`
+- optional sandbox workspace apply relay:
+  - `HIVE_SANDBOX_WORKSPACE_APPLY_RELAY_URL` points to an operator-controlled
+    HTTP endpoint that can apply approved patches to host-local workspaces when
+    the sandbox was seeded from `workspace_archive_b64`
+  - `HIVE_SANDBOX_WORKSPACE_APPLY_RELAY_TOKEN` is sent as a bearer token to that
+    endpoint
+  - this relay is only for approved patch apply-back; it is distinct from the
+    model-token relay and does not change provider-secret residency claims
+  - if the relay endpoint is outside the cluster, operators must add a
+    matching sandbox egress rule for that host and port
 - `HIVE_STRICT_STARTUP=true`
 - `HIVE_STARTUP_MIGRATION_MODE=check`
 - `HIVE_METADATA_CREATE_ON_STARTUP=false`
@@ -224,6 +255,13 @@ runtime env. If the secret keys are absent, the pod still starts and the
 governed `codex` child receives no provider keys. This direct-env mode is
 operationally useful for real `codex_cli` execution, but it is still distinct
 from the opt-in `relay_helper` proof path and any future token-based relay flow.
+When provider bootstrap envs are present, the sandbox entrypoint writes a
+minimal runtime `~/.codex/config.toml` once at startup and leaves that runtime
+copy in place, so the default `codex_cli` path can target an OpenAI-compatible
+provider without baking provider config into the image. The base manifest now
+mounts a dedicated writable home at `/home/codex`; using `/tmp` as `HOME`
+causes real non-ephemeral Codex runs to stall in containerized proof/runtime
+paths.
 
 ## Supported Kubernetes DB Mode
 

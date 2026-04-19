@@ -214,6 +214,7 @@ class LocalSandboxBackend:
                 prompt=command.prompt_text or " ".join(command.command),
                 acceptance_criteria=[],
                 source_workspace_path=command.source_workspace_path,
+                requested_workspace_path=command.requested_workspace_path,
             )
         )
         self._workspace_manager.seed_repo_from_source(layout, command.source_workspace_path)

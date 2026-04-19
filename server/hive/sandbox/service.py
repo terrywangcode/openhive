@@ -33,6 +33,7 @@ from hive.tracing import (
 
 SandboxCodingBackendMode = Literal["codex_cli", "relay_helper"]
 SandboxCodexAuthMode = Literal["scrubbed", "env"]
+SandboxCodexSandboxMode = Literal["read-only", "workspace-write", "danger-full-access"]
 _SUPPORTED_CODEX_PROVIDER_ENV_KEYS = frozenset(
     {
         "ANTHROPIC_API_KEY",
@@ -117,10 +118,12 @@ class SandboxCommandService:
         codex_auth_mode: SandboxCodexAuthMode = "scrubbed",
         codex_auth_env_allowlist: tuple[str, ...] = (),
         codex_model: str = "qwen3-max",
+        codex_sandbox_mode: SandboxCodexSandboxMode = "workspace-write",
     ) -> None:
         self._session_factory = session_factory
         self._codex_execution_mode = codex_execution_mode
         self._codex_model = codex_model
+        self._codex_sandbox_mode = codex_sandbox_mode
         self._codex_auth = SandboxCodexAuthConfig(
             mode=codex_auth_mode,
             env_allowlist=tuple(str(item) for item in codex_auth_env_allowlist),
@@ -367,6 +370,7 @@ class SandboxCommandService:
                 env={"PYTHONPATH": relay_python_path} if relay_python_path else {},
                 timeout_seconds=1800,
                 source_workspace_path=task_spec.source_workspace_path,
+                requested_workspace_path=task_spec.requested_workspace_path,
                 prompt_text=task_spec.prompt,
                 relay=SandboxRelaySpec(
                     task_id=task_spec.task_id,
@@ -384,7 +388,7 @@ class SandboxCommandService:
                 "--model",
                 self._codex_model,
                 "--sandbox",
-                "workspace-write",
+                self._codex_sandbox_mode,
                 "--cd",
                 task_spec.workspace_path,
                 task_spec.prompt,
@@ -395,6 +399,7 @@ class SandboxCommandService:
             secret_env_keys=secret_env_keys,
             timeout_seconds=1800,
             source_workspace_path=task_spec.source_workspace_path,
+            requested_workspace_path=task_spec.requested_workspace_path,
             prompt_text=task_spec.prompt,
         )
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -270,3 +271,32 @@ async def test_command_runner_can_disable_parent_env_inheritance(tmp_path: Path,
     popen_env = mock_popen.call_args.kwargs["env"]
     assert popen_env["PATH"] == str(tmp_path / "bin")
     assert "OPENAI_API_KEY" not in popen_env
+
+
+@pytest.mark.asyncio
+async def test_command_runner_uses_devnull_when_no_stdin_path(tmp_path: Path):
+    runner = CommandRunner()
+
+    class _FakeProcess:
+        def __init__(self) -> None:
+            self.pid = 12345
+
+        def wait(self, timeout=None) -> int:
+            return 0
+
+    with patch("hive.runtime.command_runner.subprocess.Popen", return_value=_FakeProcess()) as mock_popen:
+        await runner.start(
+            CommandRunSpec(
+                task_id="devnull_stdin_task",
+                command=["python3", "--version"],
+                cwd=str(tmp_path),
+                stdout_path=str(tmp_path / "stdout.log"),
+                stderr_path=str(tmp_path / "stderr.log"),
+                result_path=str(tmp_path / "result.json"),
+                pid_path=str(tmp_path / "pid"),
+                cancel_path=str(tmp_path / "cancel"),
+                timeout_path=str(tmp_path / "timeout"),
+            )
+        )
+
+    assert mock_popen.call_args.kwargs["stdin"] == subprocess.DEVNULL

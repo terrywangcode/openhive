@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import sys
 import tarfile
@@ -15,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus
 from hive.container.dev_task_workspace import DevTaskWorkspaceManager
-from hive.container.sandbox_api import create_app
+from hive.container.sandbox_api import WorkspaceApplyRelayConfig, _apply_patch_via_workspace_relay, create_app
 from hive.db.queries import CapabilityBundleAssignmentRecord, ExtensionAssignmentRecord
 from hive.sandbox.types import ArtifactRef, RuntimeEvent, SandboxTask
 from tests.sandbox_harness import real_sandbox_harness
@@ -1196,6 +1197,173 @@ def test_apply_dev_task_patch_applies_waiting_patch():
         patch_path="/sandbox/tasks/task_1/artifacts/changes.patch",
     )
     session.commit.assert_awaited_once()
+
+
+def test_apply_dev_task_patch_uses_requested_workspace_from_archive_seed(tmp_path: Path):
+    with real_sandbox_harness(tmp_path) as harness:
+        client = TestClient(harness.app)
+        archive_payload = _workspace_archive_b64(harness.repo)
+
+        with patch("hive.container.sandbox_api._workspace_path_exists", return_value=False):
+            created = client.post(
+                "/dev-tasks",
+                headers={"X-Project-Id": "proj_1"},
+                json={
+                    "project_id": "proj_1",
+                    "requested_by": "pm_user",
+                    "requested_via_agent_id": "keeper:proj_1",
+                    "backend": "codex",
+                    "task_type": "modify_project_asset",
+                    "network_mode": "disabled",
+                    "workspace_path": str(harness.repo),
+                    "workspace_archive_b64": archive_payload,
+                    "target_paths": ["tracked.txt"],
+                    "prompt": "Update tracked.txt",
+                    "acceptance_criteria": ["tracked.txt is updated"],
+                },
+            )
+
+        assert created.status_code == 201
+        task_id = created.json()["id"]
+
+        final_payload = created.json()
+        for _ in range(80):
+            fetched = client.get(f"/dev-tasks/{task_id}", headers={"X-Project-Id": "proj_1"})
+            assert fetched.status_code == 200
+            final_payload = fetched.json()
+            if final_payload["status"] == "awaiting_approval":
+                break
+            sleep(0.05)
+        else:
+            raise AssertionError(f"Task {task_id} never reached awaiting_approval: {final_payload['status']}")
+
+        assert harness.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "before\n"
+
+        approved = client.post(
+            f"/dev-tasks/{task_id}/approval",
+            headers={"X-Project-Id": "proj_1"},
+            json={"approved": True, "approved_by": "keeper:proj_1", "comment": "Ship it"},
+        )
+
+        assert approved.status_code == 200
+        assert approved.json()["status"] == "applied"
+        assert harness.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "after\n"
+
+
+def test_apply_dev_task_patch_uses_workspace_apply_relay_when_requested_workspace_is_unavailable(tmp_path: Path):
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    workspace_manager = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks")
+    requested_workspace = tmp_path / "host-workspace"
+    requested_workspace.mkdir()
+    patch_path = (tmp_path / "tasks" / "task_1" / "artifacts" / "changes.patch").resolve()
+    task = _task_row(
+        status="awaiting_approval",
+        workspace_path=str((tmp_path / "tasks" / "task_1" / "repo").resolve()),
+        patch_manifest={"patch_path": str(patch_path)},
+    )
+    applied_event = _event_row(id=4, event_type="applied", payload={"status": "applied"})
+    layout = workspace_manager.prepare(
+        MagicMock(
+            task_id="task_1",
+            project_id="proj_1",
+            requested_by="pm_user",
+            requested_via_agent_id="keeper:proj_1",
+            backend="codex",
+            task_type="modify_project_asset",
+            network_mode="disabled",
+            workspace_path=task.workspace_path,
+            recipe_id=None,
+            execution_profile_id=None,
+            target_paths=["tracked.txt"],
+            prompt="Update tracked.txt",
+            acceptance_criteria=["tracked.txt is updated"],
+            requested_workspace_path=str(requested_workspace),
+        )
+    )
+    layout.artifacts.mkdir(parents=True, exist_ok=True)
+    layout.repo.mkdir(parents=True, exist_ok=True)
+    layout.manifest_file.write_text("[]\n", encoding="utf-8")
+    layout.artifacts.joinpath("changes.patch").write_text(
+        "diff --git a/tracked.txt b/tracked.txt\n",
+        encoding="utf-8",
+    )
+    requested_workspace.rmdir()
+
+    relay_config = WorkspaceApplyRelayConfig(url="http://relay.test/apply-patch", token="relay-token")
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(return_value=applied_event)),
+        patch("hive.container.sandbox_api._apply_patch_to_workspace") as apply_patch,
+        patch("hive.container.sandbox_api._apply_patch_via_workspace_relay", AsyncMock()) as apply_relay,
+    ):
+        client = TestClient(
+            create_app(
+                session_factory=_async_context_session(session),
+                workspace_manager=workspace_manager,
+                workspace_apply_relay_config=relay_config,
+            )
+        )
+        resp = client.post(
+            "/dev-tasks/task_1/approval",
+            headers={"X-Project-Id": "proj_1"},
+            json={"approved": True, "approved_by": "keeper:proj_1", "comment": "Ship it"},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "applied"
+    apply_patch.assert_not_called()
+    apply_relay.assert_awaited_once_with(
+        relay_config=relay_config,
+        workspace_path=str(requested_workspace),
+        patch_path=str(layout.artifacts / "changes.patch"),
+    )
+
+
+def test_workspace_apply_relay_ignores_provider_proxy_env(tmp_path: Path):
+    patch_file = tmp_path / "changes.patch"
+    patch_file.write_text("diff --git a/tracked.txt b/tracked.txt\n", encoding="utf-8")
+    captured: dict[str, object] = {}
+
+    class _FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+    class _FakeAsyncClient:
+        def __init__(self, **kwargs):
+            captured["client_kwargs"] = kwargs
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url: str, *, headers: dict[str, str], json: dict[str, str]):
+            captured["url"] = url
+            captured["headers"] = headers
+            captured["json"] = json
+            return _FakeResponse()
+
+    with patch("hive.container.sandbox_api.httpx.AsyncClient", _FakeAsyncClient):
+        asyncio.run(
+            _apply_patch_via_workspace_relay(
+                relay_config=WorkspaceApplyRelayConfig(
+                    url="http://host.docker.internal:9098/apply-patch",
+                    token="relay-token",
+                ),
+                workspace_path="/host/workspace",
+                patch_path=str(patch_file),
+            )
+        )
+
+    assert captured["client_kwargs"] == {"timeout": 30.0, "trust_env": False}
+    assert captured["headers"] == {"Authorization": "Bearer relay-token"}
+    assert captured["json"] == {
+        "workspace_path": "/host/workspace",
+        "patch": "diff --git a/tracked.txt b/tracked.txt\n",
+    }
 
 
 def test_apply_dev_task_patch_rejects_without_applying():

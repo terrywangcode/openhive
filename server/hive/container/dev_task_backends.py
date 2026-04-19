@@ -46,6 +46,7 @@ class DevTaskSpec:
     recipe_id: str | None = None
     execution_profile_id: str | None = None
     source_workspace_path: str | None = None
+    requested_workspace_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -249,7 +250,7 @@ class CodexAdapter:
             "--model",
             self._model,
             "--sandbox",
-            "workspace-write",
+            "danger-full-access",
             "--cd",
             str(layout.repo),
             layout.prompt_file.read_text(encoding="utf-8"),

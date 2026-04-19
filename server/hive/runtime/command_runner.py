@@ -121,12 +121,13 @@ class CommandRunner:
         ):
             self._prepare_paths(spec)
             stdin_handle = open(spec.stdin_path, encoding="utf-8") if spec.stdin_path else None
+            stdin_stream: TextIO | int = stdin_handle if stdin_handle is not None else subprocess.DEVNULL
             stdout_handle = open(spec.stdout_path, "w", encoding="utf-8")
             stderr_handle = open(spec.stderr_path, "w", encoding="utf-8")
             process = subprocess.Popen(
                 command,
                 cwd=spec.cwd,
-                stdin=stdin_handle,
+                stdin=stdin_stream,
                 stdout=stdout_handle,
                 stderr=stderr_handle,
                 start_new_session=True,
@@ -420,6 +421,7 @@ class CommandRunner:
             snapshot = asyncio.run(self.snapshot(handle, started_at=handle.started_at))
             maybe_awaitable = on_complete(snapshot)
             if inspect.isawaitable(maybe_awaitable):
+
                 async def _await_callback() -> None:
                     await maybe_awaitable
 

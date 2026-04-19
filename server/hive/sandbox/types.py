@@ -83,6 +83,7 @@ class CommandSpec:
     secret_env_keys: list[str] = field(default_factory=list)
     timeout_seconds: int | None = None
     source_workspace_path: str | None = None
+    requested_workspace_path: str | None = None
     prompt_text: str | None = None
     relay: SandboxRelaySpec | None = None
 

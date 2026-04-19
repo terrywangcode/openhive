@@ -6,10 +6,12 @@ import asyncio
 import base64
 import subprocess
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Protocol, cast
 
+import httpx
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, status
 from packages.shared.api_types import (
     DevTaskArtifactReadyEventInfo,
@@ -268,6 +270,31 @@ class WorkspacePatchResponse(BaseModel):
     truncated_preview: bool = False
 
 
+@dataclass(frozen=True)
+class WorkspaceApplyRelayConfig:
+    """Optional operator-local relay for applying approved patches to host workspaces."""
+
+    url: str | None = None
+    token: str | None = None
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.normalized_url)
+
+    @property
+    def normalized_url(self) -> str | None:
+        if self.url is None:
+            return None
+        normalized = self.url.strip()
+        return normalized or None
+
+
+@dataclass(frozen=True)
+class _WorkspaceApplyTarget:
+    mode: Literal["local", "relay"]
+    workspace_path: str
+
+
 router = APIRouter(tags=["sandbox-dev-tasks"], redirect_slashes=False)
 _workspace_files = WorkspaceFileService()
 
@@ -382,6 +409,11 @@ def get_task_runtime() -> SandboxTaskRuntime:
 
 def get_workspace_manager() -> DevTaskWorkspaceManager:
     """Get sandbox workspace manager."""
+    raise NotImplementedError("Must be overridden by sandbox app wiring")
+
+
+def get_workspace_apply_relay_config() -> WorkspaceApplyRelayConfig:
+    """Get optional operator apply-relay settings."""
     raise NotImplementedError("Must be overridden by sandbox app wiring")
 
 
@@ -868,12 +900,59 @@ def _task_workspace_root(task: _DevTaskRow) -> str:
     return workspace_path
 
 
-def _task_apply_target_workspace(task: _DevTaskRow) -> str:
+def _task_apply_target_workspace(
+    task: _DevTaskRow,
+    relay_config: WorkspaceApplyRelayConfig,
+) -> _WorkspaceApplyTarget:
     layout = _task_layout_for_task(task)
-    source_workspace_path = DevTaskWorkspaceManager().source_workspace_path_for_layout(layout)
-    if source_workspace_path:
-        return source_workspace_path
-    return _task_workspace_root(task)
+    workspace_manager = DevTaskWorkspaceManager()
+    requested_workspace_path = workspace_manager.requested_workspace_path_for_layout(layout)
+    if requested_workspace_path and _workspace_path_exists(requested_workspace_path):
+        return _WorkspaceApplyTarget(mode="local", workspace_path=requested_workspace_path)
+    source_workspace_path = workspace_manager.source_workspace_path_for_layout(layout)
+    if source_workspace_path and _workspace_path_exists(source_workspace_path):
+        return _WorkspaceApplyTarget(mode="local", workspace_path=source_workspace_path)
+    if (
+        requested_workspace_path
+        and task.workspace_path
+        and Path(requested_workspace_path).resolve() != Path(task.workspace_path).resolve()
+    ):
+        if relay_config.enabled:
+            return _WorkspaceApplyTarget(mode="relay", workspace_path=requested_workspace_path)
+        raise HTTPException(
+            status_code=409,
+            detail="Original workspace path is unavailable for apply-back",
+        )
+    return _WorkspaceApplyTarget(mode="local", workspace_path=_task_workspace_root(task))
+
+
+async def _apply_patch_via_workspace_relay(
+    *,
+    relay_config: WorkspaceApplyRelayConfig,
+    workspace_path: str,
+    patch_path: str,
+) -> None:
+    relay_url = relay_config.normalized_url
+    if relay_url is None:
+        raise RuntimeError("Workspace apply relay URL is not configured.")
+    patch_file = Path(patch_path).resolve()
+    if not patch_file.exists():
+        raise FileNotFoundError(f"Patch artifact {patch_path!r} does not exist.")
+
+    headers: dict[str, str] = {}
+    if relay_config.token:
+        headers["Authorization"] = f"Bearer {relay_config.token}"
+
+    async with httpx.AsyncClient(timeout=30.0, trust_env=False) as client:
+        response = await client.post(
+            relay_url,
+            headers=headers,
+            json={
+                "workspace_path": workspace_path,
+                "patch": patch_file.read_text(encoding="utf-8"),
+            },
+        )
+        response.raise_for_status()
 
 
 def _workspace_path_exists(workspace_path: str | None) -> bool:
@@ -974,6 +1053,7 @@ async def post_dev_task(
         prompt=request.prompt,
         acceptance_criteria=request.acceptance_criteria,
         source_workspace_path=source_workspace_path,
+        requested_workspace_path=request.workspace_path,
     )
     if source_workspace_path is None and request.workspace_archive_b64:
         try:
@@ -1344,6 +1424,7 @@ async def apply_dev_task_patch(
     request: DevTaskApprovalRequest,
     project_scope: str = Depends(_require_project_scope),
     session: AsyncSession = Depends(get_db_session),
+    relay_config: WorkspaceApplyRelayConfig = Depends(get_workspace_apply_relay_config),
 ) -> DevTaskInfo:
     """Approve or reject one completed dev task patch."""
     task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
@@ -1355,13 +1436,23 @@ async def apply_dev_task_patch(
 
     if request.approved:
         patch_path = _validate_task_patch_storage(task)
-        target_workspace_path = _task_apply_target_workspace(task)
-        if not target_workspace_path:
-            raise HTTPException(status_code=409, detail="Dev task workspace is unavailable")
+        target_workspace = _task_apply_target_workspace(task, relay_config)
         try:
-            _apply_patch_to_workspace(workspace_path=target_workspace_path, patch_path=patch_path)
+            if target_workspace.mode == "relay":
+                await _apply_patch_via_workspace_relay(
+                    relay_config=relay_config,
+                    workspace_path=target_workspace.workspace_path,
+                    patch_path=patch_path,
+                )
+            else:
+                _apply_patch_to_workspace(
+                    workspace_path=target_workspace.workspace_path,
+                    patch_path=patch_path,
+                )
         except FileNotFoundError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=409, detail=f"Workspace apply relay failed: {exc}") from exc
         except subprocess.CalledProcessError as exc:
             raise HTTPException(status_code=409, detail=(exc.stderr or exc.stdout or str(exc))[:300]) from exc
         task.status = "applied"
@@ -1398,6 +1489,7 @@ def create_app(
     command_service: SandboxLocalCommandService | None = None,
     workspace_manager: DevTaskWorkspaceManager | None = None,
     sandbox_coding_backend: SandboxCodingBackendMode = "codex_cli",
+    workspace_apply_relay_config: WorkspaceApplyRelayConfig | None = None,
 ) -> FastAPI:
     """Create the sandbox API app with injected DB session dependency."""
     app = FastAPI(title="OpenHive Sandbox", redirect_slashes=False)
@@ -1419,9 +1511,11 @@ def create_app(
         )
     )
     local_command_service = command_service or SandboxLocalCommandService()
+    relay_config = workspace_apply_relay_config or WorkspaceApplyRelayConfig()
     app.dependency_overrides[get_task_runtime] = lambda: runtime
     app.dependency_overrides[get_workspace_manager] = lambda: effective_workspace_manager
     app.dependency_overrides[get_command_service] = lambda: local_command_service
+    app.dependency_overrides[get_workspace_apply_relay_config] = lambda: relay_config
     app.include_router(sandbox_command_router)
     app.include_router(router)
 

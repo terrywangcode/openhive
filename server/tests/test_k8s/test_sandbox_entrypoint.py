@@ -149,8 +149,65 @@ def test_sandbox_entrypoint_falls_back_to_runtime_storage_when_default_is_unusab
     assert fallback.is_dir()
 
 
+def test_sandbox_entrypoint_materializes_codex_config_from_runtime_env(tmp_path: Path):
+    from hive.container.sandbox_entrypoint import _materialize_codex_config
+
+    config_path = _materialize_codex_config(
+        home_dir=tmp_path,
+        provider_id="club",
+        provider_name="ai code club",
+        base_url="https://claude-code.club/openai",
+        wire_api="responses",
+        env_key="OPENAI_API_KEY",
+        requires_openai_auth=True,
+    )
+
+    assert config_path == tmp_path / ".codex" / "config.toml"
+    assert config_path is not None
+    text = config_path.read_text(encoding="utf-8")
+    assert 'model_provider = "club"' in text
+    assert "[model_providers.club]" in text
+    assert 'base_url = "https://claude-code.club/openai"' in text
+    assert 'env_key = "OPENAI_API_KEY"' in text
+    assert "requires_openai_auth = true" in text
+
+
+def test_sandbox_entrypoint_preserves_existing_codex_config(tmp_path: Path):
+    from hive.container.sandbox_entrypoint import _materialize_codex_config
+
+    config_dir = tmp_path / ".codex"
+    config_dir.mkdir(parents=True)
+    config_path = config_dir / "config.toml"
+    config_path.write_text('model_provider = "existing"\n', encoding="utf-8")
+
+    resolved = _materialize_codex_config(
+        home_dir=tmp_path,
+        provider_id="club",
+        provider_name="ai code club",
+        base_url="https://claude-code.club/openai",
+        wire_api="responses",
+        env_key="OPENAI_API_KEY",
+        requires_openai_auth=True,
+    )
+
+    assert resolved == config_path
+    assert config_path.read_text(encoding="utf-8") == 'model_provider = "existing"\n'
+
+
 def test_sandbox_dockerfile_packages_shared_contracts():
     repo_root = Path(__file__).resolve().parents[3]
     dockerfile = repo_root / "Dockerfile.sandbox"
 
     assert "COPY packages ./packages" in dockerfile.read_text(encoding="utf-8")
+
+
+def test_sandbox_dockerfile_installs_real_codex_cli():
+    repo_root = Path(__file__).resolve().parents[3]
+    dockerfile = repo_root / "Dockerfile.sandbox"
+    text = dockerfile.read_text(encoding="utf-8")
+
+    assert "apt-get install -y --no-install-recommends git" in text
+    assert "FROM node:22-bookworm-slim AS codex-builder" in text
+    assert 'npm install -g "@openai/codex@${CODEX_CLI_VERSION}"' in text
+    assert "COPY --from=codex-builder /usr/local/bin/node /usr/local/bin/node" in text
+    assert "COPY --from=codex-builder /usr/local/bin/codex /usr/local/bin/codex" in text

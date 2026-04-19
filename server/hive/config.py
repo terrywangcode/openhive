@@ -77,6 +77,42 @@ class HiveSettings(BaseSettings):
         default="qwen3-max",
         alias="HIVE_SANDBOX_CODEX_MODEL",
     )
+    hive_sandbox_codex_sandbox_mode: Literal["read-only", "workspace-write", "danger-full-access"] = Field(
+        default="workspace-write",
+        alias="HIVE_SANDBOX_CODEX_SANDBOX_MODE",
+    )
+    hive_sandbox_codex_provider_id: str = Field(
+        default="",
+        alias="HIVE_SANDBOX_CODEX_PROVIDER_ID",
+    )
+    hive_sandbox_codex_provider_name: str = Field(
+        default="",
+        alias="HIVE_SANDBOX_CODEX_PROVIDER_NAME",
+    )
+    hive_sandbox_codex_base_url: str = Field(
+        default="",
+        alias="HIVE_SANDBOX_CODEX_BASE_URL",
+    )
+    hive_sandbox_codex_wire_api: str = Field(
+        default="responses",
+        alias="HIVE_SANDBOX_CODEX_WIRE_API",
+    )
+    hive_sandbox_codex_env_key: str = Field(
+        default="OPENAI_API_KEY",
+        alias="HIVE_SANDBOX_CODEX_ENV_KEY",
+    )
+    hive_sandbox_codex_requires_openai_auth: bool = Field(
+        default=True,
+        alias="HIVE_SANDBOX_CODEX_REQUIRES_OPENAI_AUTH",
+    )
+    hive_sandbox_workspace_apply_relay_url: str = Field(
+        default="",
+        alias="HIVE_SANDBOX_WORKSPACE_APPLY_RELAY_URL",
+    )
+    hive_sandbox_workspace_apply_relay_token: str = Field(
+        default="",
+        alias="HIVE_SANDBOX_WORKSPACE_APPLY_RELAY_TOKEN",
+    )
     hive_sandbox_tasks_root: Path = Field(default=Path("/sandbox/tasks"), alias="HIVE_SANDBOX_TASKS_ROOT")
     hive_sandbox_commands_root: Path = Field(default=Path("/sandbox/commands"), alias="HIVE_SANDBOX_COMMANDS_ROOT")
     hive_community_marketplace_url: str | None = Field(

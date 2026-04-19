@@ -23,6 +23,8 @@ spec:
           image: ghcr.io/terrywongcode/openhive-sandbox:latest
           imagePullPolicy: IfNotPresent
           env:
+            - name: HOME
+              value: /home/codex
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -30,8 +32,52 @@ spec:
                   key: database-url
             - name: HIVE_SANDBOX_CODEX_AUTH_MODE
               value: env
+            - name: HIVE_SANDBOX_CODEX_SANDBOX_MODE
+              value: danger-full-access
             - name: HIVE_SANDBOX_CODEX_ENV_ALLOWLIST
               value: OPENAI_API_KEY,ANTHROPIC_API_KEY,DEEPSEEK_API_KEY,QWEN_API_KEY
+            - name: HIVE_SANDBOX_CODEX_MODEL
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: codex-model
+                  optional: true
+            - name: HIVE_SANDBOX_CODEX_PROVIDER_ID
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: codex-provider-id
+                  optional: true
+            - name: HIVE_SANDBOX_CODEX_PROVIDER_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: codex-provider-name
+                  optional: true
+            - name: HIVE_SANDBOX_CODEX_BASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: codex-base-url
+                  optional: true
+            - name: HIVE_SANDBOX_CODEX_WIRE_API
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: codex-wire-api
+                  optional: true
+            - name: HIVE_SANDBOX_CODEX_ENV_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: codex-env-key
+                  optional: true
+            - name: HIVE_SANDBOX_CODEX_REQUIRES_OPENAI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: openhive-platform-secrets
+                  key: codex-requires-openai-auth
+                  optional: true
             - name: OPENAI_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -73,10 +119,14 @@ spec:
           volumeMounts:
             - name: sandbox-tasks
               mountPath: /sandbox/tasks
+            - name: sandbox-home
+              mountPath: /home/codex
             - name: sandbox-tmp
               mountPath: /tmp
       volumes:
         - name: sandbox-tasks
+          emptyDir: {}
+        - name: sandbox-home
           emptyDir: {}
         - name: sandbox-tmp
           emptyDir: {}

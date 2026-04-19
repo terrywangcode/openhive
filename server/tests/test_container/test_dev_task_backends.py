@@ -180,6 +180,7 @@ async def test_codex_adapter_start_creates_workspace_and_handle(tmp_path: Path):
     assert "--cd" in captured_args[0]
     assert "--cwd" not in captured_args[0]
     assert "--task-file" not in captured_args[0]
+    assert "danger-full-access" in captured_args[0]
     assert captured_args[0][-1] == "Update the skill."
 
 
@@ -325,6 +326,7 @@ async def test_codex_adapter_cancel_marks_cancelled(tmp_path: Path):
 
 async def test_codex_adapter_handles_startup_failure(tmp_path: Path):
     spec = _task_spec(workspace_path=str(tmp_path / "task_1" / "repo"))
+
     def _raise(*args, **kwargs):
         raise OSError("codex missing")
 

@@ -51,6 +51,23 @@ For clarity:
 - the default `codex_cli` adapter now scrubs inherited secret env before
   launch, but it can now also opt in to a narrow provider-env allowlist from
   the sandbox runtime env when operators need real `codex_cli` execution
+- when an operator also supplies sandbox runtime provider metadata such as a
+  provider id and base URL, the sandbox entrypoint can materialize a minimal
+  runtime `~/.codex/config.toml` under the writable sandbox home so the default
+  `codex_cli` path can target an OpenAI-compatible provider without baking that
+  config into the image
+- the Kubernetes sandbox pod now sets `HIVE_SANDBOX_CODEX_SANDBOX_MODE=danger-full-access`
+  for the inner Codex CLI because the pod itself is already the outer governed
+  workspace boundary and container runtimes such as Docker Desktop block
+  Codex's inner bubblewrap namespace sandbox
+- the same pod also mounts a dedicated writable home at `/home/codex` instead
+  of reusing `/tmp`, because real non-ephemeral Codex CLI runs may stall when
+  their managed home directory lives directly under a temporary root
+- when a remote sandbox is seeded from `workspace_archive_b64`, approval first
+  tries to apply the patch back to the original requested workspace path; if
+  that path is not visible inside the sandbox pod, operators may configure an
+  explicit host-side apply relay with `HIVE_SANDBOX_WORKSPACE_APPLY_RELAY_URL`
+  and `HIVE_SANDBOX_WORKSPACE_APPLY_RELAY_TOKEN`
 - that env-auth path still is not the same as a relay-backed sandbox runtime;
   it is a direct provider-env bridge for the local CLI, not a token flow
 - that means vendor-secret residency claims only apply to explicitly
@@ -355,6 +372,12 @@ All OpenHive runtime containers share these rules:
   `HIVE_SANDBOX_CODEX_AUTH_MODE=env`
 - optional `HIVE_SANDBOX_CODEX_MODEL`; defaults to `qwen3-max` but may be
   overridden when the configured Codex provider only supports a different model
+- optional `HIVE_SANDBOX_WORKSPACE_APPLY_RELAY_URL` and
+  `HIVE_SANDBOX_WORKSPACE_APPLY_RELAY_TOKEN` for archive-seeded tasks whose
+  original workspace lives outside the sandbox filesystem. This is an
+  operator-local apply-back channel, not a model-token relay; the sandbox sends
+  the approved patch to that URL only after PM approval and only when the
+  original requested workspace path is not locally reachable.
 - Any future sandbox execution settings required by backend-specific task runners
 
 ## Probe and Readiness Semantics

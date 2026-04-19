@@ -260,6 +260,7 @@ def _command_spec_for_task(*, task_spec, updated_text: str) -> CommandSpec:
         target_paths=list(task_spec.target_paths),
         timeout_seconds=30,
         source_workspace_path=task_spec.source_workspace_path,
+        requested_workspace_path=task_spec.requested_workspace_path,
     )
 
 

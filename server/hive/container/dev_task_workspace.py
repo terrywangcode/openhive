@@ -20,6 +20,13 @@ def _utc_now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+def _optional_string_attr(obj: object, name: str) -> str | None:
+    value = getattr(obj, name, None)
+    if isinstance(value, str) and value:
+        return value
+    return None
+
+
 @dataclass(frozen=True)
 class DevTaskWorkspaceLayout:
     """Resolved filesystem layout for one task-local sandbox workspace."""
@@ -40,6 +47,7 @@ class DevTaskWorkspaceLayout:
     command_cancel_file: Path
     command_timeout_file: Path
     source_workspace_path: str | None = None
+    requested_workspace_path: str | None = None
 
 
 class DevTaskWorkspaceManager:
@@ -73,6 +81,7 @@ class DevTaskWorkspaceManager:
                     "log_root": str(layout.logs),
                     "target_paths": task_spec.target_paths,
                     "acceptance_criteria": task_spec.acceptance_criteria,
+                    "requested_workspace_path": _optional_string_attr(task_spec, "requested_workspace_path"),
                     "prepared_at": _utc_now().isoformat(),
                 },
                 ensure_ascii=True,
@@ -106,7 +115,8 @@ class DevTaskWorkspaceManager:
             command_pid_file=(root / "logs" / "command.pid").resolve(),
             command_cancel_file=(root / "logs" / "command.cancelled").resolve(),
             command_timeout_file=(root / "logs" / "command.timeout").resolve(),
-            source_workspace_path=getattr(task_spec, "source_workspace_path", None),
+            source_workspace_path=_optional_string_attr(task_spec, "source_workspace_path"),
+            requested_workspace_path=_optional_string_attr(task_spec, "requested_workspace_path"),
         )
 
     def resolve_task_layout(self, task_id: str) -> DevTaskWorkspaceLayout:
@@ -126,6 +136,7 @@ class DevTaskWorkspaceManager:
             prompt: str
             acceptance_criteria: list[str]
             source_workspace_path: str | None = None
+            requested_workspace_path: str | None = None
 
         root = self._tasks_root / task_id
         meta_file = root / "meta.json"
@@ -155,6 +166,7 @@ class DevTaskWorkspaceManager:
                     target_paths=[],
                     prompt="",
                     acceptance_criteria=[],
+                    requested_workspace_path=None,
                 ),
             )
         )
@@ -251,6 +263,18 @@ class DevTaskWorkspaceManager:
         if isinstance(raw_path, str) and raw_path:
             return raw_path
         return layout.source_workspace_path
+
+    def requested_workspace_path_for_layout(self, layout: DevTaskWorkspaceLayout) -> str | None:
+        if not layout.meta_file.exists():
+            return layout.requested_workspace_path
+        try:
+            payload = json.loads(layout.meta_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return layout.requested_workspace_path
+        raw_path = payload.get("requested_workspace_path")
+        if isinstance(raw_path, str) and raw_path:
+            return raw_path
+        return layout.requested_workspace_path
 
     def write_manifest(self, layout: DevTaskWorkspaceLayout, artifacts: list[Any]) -> None:
         payload = [

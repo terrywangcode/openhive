@@ -128,15 +128,34 @@ class TestDeployments:
         assert sandbox["metadata"]["namespace"] == "hive-sandbox"
         container = sandbox["spec"]["template"]["spec"]["containers"][0]
         assert container["image"] == "ghcr.io/terrywongcode/openhive-sandbox:latest"
+        volume_mounts = {item["name"]: item["mountPath"] for item in container.get("volumeMounts", [])}
         env = {item["name"]: item for item in container.get("env", [])}
+        assert env["HOME"]["value"] == "/home/codex"
+        assert volume_mounts["sandbox-home"] == "/home/codex"
+        assert volume_mounts["sandbox-tmp"] == "/tmp"
         assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"] == {
             "name": "openhive-platform-secrets",
             "key": "database-url",
         }
         assert env["HIVE_SANDBOX_CODEX_AUTH_MODE"]["value"] == "env"
+        assert env["HIVE_SANDBOX_CODEX_SANDBOX_MODE"]["value"] == "danger-full-access"
         assert env["HIVE_SANDBOX_CODEX_ENV_ALLOWLIST"]["value"] == (
             "OPENAI_API_KEY,ANTHROPIC_API_KEY,DEEPSEEK_API_KEY,QWEN_API_KEY"
         )
+        for env_name, secret_key in {
+            "HIVE_SANDBOX_CODEX_MODEL": "codex-model",
+            "HIVE_SANDBOX_CODEX_PROVIDER_ID": "codex-provider-id",
+            "HIVE_SANDBOX_CODEX_PROVIDER_NAME": "codex-provider-name",
+            "HIVE_SANDBOX_CODEX_BASE_URL": "codex-base-url",
+            "HIVE_SANDBOX_CODEX_WIRE_API": "codex-wire-api",
+            "HIVE_SANDBOX_CODEX_ENV_KEY": "codex-env-key",
+            "HIVE_SANDBOX_CODEX_REQUIRES_OPENAI_AUTH": "codex-requires-openai-auth",
+        }.items():
+            assert env[env_name]["valueFrom"]["secretKeyRef"] == {
+                "name": "openhive-platform-secrets",
+                "key": secret_key,
+                "optional": True,
+            }
         for env_name, secret_key in {
             "OPENAI_API_KEY": "openai-api-key",
             "ANTHROPIC_API_KEY": "anthropic-api-key",
@@ -151,6 +170,8 @@ class TestDeployments:
         security = container.get("securityContext", {})
         assert security.get("readOnlyRootFilesystem") is True
         assert security.get("allowPrivilegeEscalation") is False
+        volume_names = {item["name"] for item in sandbox["spec"]["template"]["spec"].get("volumes", [])}
+        assert {"sandbox-home", "sandbox-tasks", "sandbox-tmp"} <= volume_names
 
     def test_all_deployments_have_health_probes(self):
         for _, doc in _manifests_by_kind("Deployment"):
@@ -223,6 +244,7 @@ class TestNetworkPolicies:
             for port_spec in rule.get("ports", []):
                 egress_ports.add(port_spec.get("port"))
         assert 8090 not in egress_ports, "Sandbox must NOT be able to reach agent containers"
+        assert 443 in egress_ports, "Sandbox must be able to reach HTTPS providers for direct codex_cli mode"
         assert 5432 in egress_ports, "Sandbox must be able to reach PostgreSQL for dev-task state"
 
     def test_sandbox_ingress_allows_gateway_and_agents(self):
