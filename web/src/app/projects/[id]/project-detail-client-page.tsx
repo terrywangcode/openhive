@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "next/navigation";
-import { AgentCard, AgentStatusBadge } from "@/components/agent-status";
+import { AgentStatusBadge } from "@/components/agent-status";
 import { ChangeDiff } from "@/components/change-diff";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { ActionLink } from "@/components/ui/action-link";
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
+import { SearchField } from "@/components/ui/search-field";
 import { Surface } from "@/components/ui/surface";
 import { channelsApi, projectsApi } from "@/lib/api";
 import { formatDashboardDateTime } from "@/lib/dashboard-format";
@@ -18,13 +19,14 @@ import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { SampleProjectOverview } from "./sample-workspace-sections";
-import type { FeedbackRecord, KeeperPairingCodeInfo, ScoutInfo } from "@/types/api";
+import type { AgentStatus, FeedbackRecord, InstalledSkillAssignmentInfo, KeeperPairingCodeInfo, ScoutInfo } from "@/types/api";
 
 const FEEDBACK_SEVERITY_TONE: Record<FeedbackRecord["severity"], "danger" | "warning" | "neutral"> = {
   high: "danger",
   medium: "warning",
   low: "neutral",
 };
+const SKILL_PREVIEW_COUNT = 4;
 
 export default function ProjectDetailPage() {
   const params = useParams();
@@ -206,6 +208,7 @@ export default function ProjectDetailPage() {
 
   const pairingCommand = pairingCode ? `pair ${pairingCode.code}` : "";
   const showSetupDetails = setupDetailsExpanded || isNewlyCreated || pairingCode != null || pairingError != null;
+  const keeperSkillAssignments = getKeeperSkillAssignments(project);
 
   async function copyPairingCommand() {
     if (!pairingCommand) {
@@ -308,7 +311,11 @@ export default function ProjectDetailPage() {
         ) : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {project.agents.map((agent) => (
-              <AgentCard key={agent.agent_id} agent={agent} />
+              <ProjectAgentCard
+                key={agent.agent_id}
+                agent={agent}
+                installedSkillAssignments={agent.agent_type === "keeper" ? keeperSkillAssignments : undefined}
+              />
             ))}
           </div>
         )}
@@ -571,27 +578,12 @@ export function ScoutGroupCell({ scout }: { scout: ScoutInfo }) {
 
 export function ScoutSkillsCell({ scout }: { scout: ScoutInfo }) {
   const { t } = useDashboardLanguage();
-  const assignments = (scout.installed_skill_assignments && scout.installed_skill_assignments.length > 0
-    ? scout.installed_skill_assignments
-    : scout.installed_skills.map((name) => ({ name, version: "latest", source: "builtin" as const })));
+  const assignments = getScoutSkillAssignments(scout);
 
   return (
     <div className="min-w-0">
       {assignments.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {assignments.map((assignment) => (
-            <div key={`${assignment.name}-${assignment.version}-${assignment.source}`} className="flex flex-wrap items-center gap-1.5">
-              <Chip tone="accent" className="[overflow-wrap:anywhere]">
-                {assignment.name} v{assignment.version}
-              </Chip>
-              <Chip tone={assignment.source === "project-local" ? "info" : "neutral"}>
-                {assignment.source === "project-local"
-                  ? t("projectSettings.skills.source.project-local")
-                  : t("projectSettings.skills.source.builtin")}
-              </Chip>
-            </div>
-          ))}
-        </div>
+        <InstalledSkillAssignmentsList assignments={assignments} />
       ) : (
         <p className="text-sm font-medium leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">
           {t("projectOverview.scouts.noSkills")}
@@ -600,6 +592,180 @@ export function ScoutSkillsCell({ scout }: { scout: ScoutInfo }) {
       <p className="mt-1 break-all font-mono text-xs leading-5 text-[var(--text-secondary)]">
         {scout.group_id}
       </p>
+    </div>
+  );
+}
+
+export function ProjectAgentCard({
+  agent,
+  installedSkillAssignments,
+}: {
+  agent: AgentStatus;
+  installedSkillAssignments?: InstalledSkillAssignmentInfo[];
+}) {
+  const { t } = useDashboardLanguage();
+  const typeLabel = formatAgentTypeLabel(agent.agent_type, t);
+
+  return (
+    <Surface as="article" padding="compact" className="h-full">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            {typeLabel}
+          </div>
+          <div className="mt-1 truncate font-mono text-sm text-[var(--text-primary)]">{agent.agent_id}</div>
+        </div>
+        <AgentStatusBadge status={agent.status} />
+      </div>
+
+      {installedSkillAssignments ? (
+        <div className="mt-4 space-y-2">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            {t("projectOverview.scouts.table.skills")}
+          </div>
+          {installedSkillAssignments.length > 0 ? (
+            <InstalledSkillAssignmentsList assignments={installedSkillAssignments} />
+          ) : (
+            <p className="text-sm font-medium leading-5 text-[var(--text-primary)] [overflow-wrap:anywhere]">
+              {t("projectOverview.scouts.noSkills")}
+            </p>
+          )}
+        </div>
+      ) : null}
+
+      {agent.error_message ? (
+        <div role="alert" className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+          {agent.error_message}
+        </div>
+      ) : null}
+    </Surface>
+  );
+}
+
+function InstalledSkillAssignmentsList({
+  assignments,
+}: {
+  assignments: InstalledSkillAssignmentInfo[];
+}) {
+  const { t } = useDashboardLanguage();
+  const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState("");
+  const normalizedQuery = query.trim().toLowerCase();
+  const builtinCount = assignments.filter((assignment) => assignment.source === "builtin").length;
+  const projectLocalCount = assignments.length - builtinCount;
+  const previewAssignments = assignments.slice(0, SKILL_PREVIEW_COUNT);
+  const filteredAssignments = assignments.filter((assignment) => {
+    if (!normalizedQuery) {
+      return true;
+    }
+    const sourceLabel = formatSkillSourceLabel(assignment.source, t).toLowerCase();
+    return assignment.name.toLowerCase().includes(normalizedQuery)
+      || assignment.version.toLowerCase().includes(normalizedQuery)
+      || sourceLabel.includes(normalizedQuery);
+  });
+
+  if (assignments.length <= SKILL_PREVIEW_COUNT) {
+    return (
+      <div className="flex flex-wrap gap-2">
+        {assignments.map((assignment) => (
+          <SkillAssignmentBadge
+            key={`${assignment.name}-${assignment.version}-${assignment.source}`}
+            assignment={assignment}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Chip tone="neutral">{t("projectOverview.skills.summaryCount", { count: assignments.length })}</Chip>
+        {builtinCount > 0 ? (
+          <Chip tone="neutral">{t("projectOverview.skills.builtinCount", { count: builtinCount })}</Chip>
+        ) : null}
+        {projectLocalCount > 0 ? (
+          <Chip tone="info">{t("projectOverview.skills.projectLocalCount", { count: projectLocalCount })}</Chip>
+        ) : null}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto"
+          onClick={() => setExpanded((current) => !current)}
+          aria-expanded={expanded}
+        >
+          {expanded
+            ? t("projectOverview.skills.collapse")
+            : t("projectOverview.skills.showAll", { count: assignments.length })}
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {previewAssignments.map((assignment) => (
+          <SkillAssignmentBadge
+            key={`${assignment.name}-${assignment.version}-${assignment.source}`}
+            assignment={assignment}
+          />
+        ))}
+        <Chip tone="neutral">+{assignments.length - previewAssignments.length}</Chip>
+      </div>
+
+      {expanded ? (
+        <div className="space-y-3 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] p-3">
+          <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+            <SearchField
+              label={t("projectOverview.skills.filterLabel")}
+              hideLabel
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t("projectOverview.skills.filterPlaceholder")}
+              containerClassName="w-full md:max-w-xs"
+            />
+            <p className="text-xs text-[var(--text-secondary)]">
+              {t("projectOverview.skills.results", {
+                visible: filteredAssignments.length,
+                total: assignments.length,
+              })}
+            </p>
+          </div>
+
+          {filteredAssignments.length > 0 ? (
+            <div className="max-h-56 overflow-y-auto pr-1">
+              <div className="flex flex-wrap gap-2">
+                {filteredAssignments.map((assignment) => (
+                  <SkillAssignmentBadge
+                    key={`${assignment.name}-${assignment.version}-${assignment.source}`}
+                    assignment={assignment}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p className="rounded-[0.9rem] border border-dashed border-[var(--border-subtle)] px-3 py-2 text-sm text-[var(--text-secondary)]">
+              {t("projectOverview.skills.noMatches")}
+            </p>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function SkillAssignmentBadge({
+  assignment,
+}: {
+  assignment: InstalledSkillAssignmentInfo;
+}) {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Chip tone="accent" className="[overflow-wrap:anywhere]">
+        {assignment.name} v{assignment.version}
+      </Chip>
+      <Chip tone={assignment.source === "project-local" ? "info" : "neutral"}>
+        {formatSkillSourceLabel(assignment.source, t)}
+      </Chip>
     </div>
   );
 }
@@ -752,4 +918,55 @@ function formatScoutGroupTypeLabel(
 
 function capitalize(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function formatSkillSourceLabel(
+  source: InstalledSkillAssignmentInfo["source"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  return source === "project-local"
+    ? t("projectSettings.skills.source.project-local")
+    : t("projectSettings.skills.source.builtin");
+}
+
+function formatAgentTypeLabel(
+  agentType: AgentStatus["agent_type"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  const labels: Record<AgentStatus["agent_type"], string> = {
+    keeper: t("projectCommon.agentType.keeper"),
+    scout: t("projectCommon.agentType.scout"),
+    forager: t("projectCommon.agentType.forager"),
+  };
+  return labels[agentType];
+}
+
+function getKeeperSkillAssignments(
+  project: {
+    keeper_skill_assignments?: InstalledSkillAssignmentInfo[];
+    keeper_installed_skills?: string[];
+  } | null | undefined,
+): InstalledSkillAssignmentInfo[] {
+  if (!project) {
+    return [];
+  }
+  if (project.keeper_skill_assignments && project.keeper_skill_assignments.length > 0) {
+    return project.keeper_skill_assignments;
+  }
+  return (project.keeper_installed_skills ?? []).map((name) => ({
+    name,
+    version: "latest",
+    source: "builtin",
+  }));
+}
+
+function getScoutSkillAssignments(scout: ScoutInfo): InstalledSkillAssignmentInfo[] {
+  if (scout.installed_skill_assignments && scout.installed_skill_assignments.length > 0) {
+    return scout.installed_skill_assignments;
+  }
+  return scout.installed_skills.map((name) => ({
+    name,
+    version: "latest",
+    source: "builtin",
+  }));
 }

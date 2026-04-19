@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 import {
+  ProjectAgentCard,
   ReviewQueueActionCell,
   ReviewQueueDetailPanel,
   ScoutGroupCell,
   ScoutSkillsCell,
 } from "./project-detail-client-page";
-import type { FeedbackRecord, ScoutInfo } from "@/types/api";
+import type { AgentStatus, FeedbackRecord, InstalledSkillAssignmentInfo, ScoutInfo } from "@/types/api";
 
 const scout: ScoutInfo = {
   agent_id: "scout:operations-review:very-long-identifier",
@@ -41,6 +43,25 @@ const feedbackItem: FeedbackRecord = {
   created_at: "2026-04-15T09:00:00Z",
   processed_at: null,
 };
+
+const keeper: AgentStatus = {
+  agent_id: "keeper:xiaomi_auto_sentiment_monitor",
+  agent_type: "keeper",
+  status: "active",
+  last_active: null,
+  error_message: null,
+};
+
+const keeperAssignments: InstalledSkillAssignmentInfo[] = [
+  { name: "project-planner", version: "1.3.0", source: "builtin" },
+  { name: "route-review", version: "0.9.0", source: "project-local" },
+];
+
+const manyKeeperAssignments: InstalledSkillAssignmentInfo[] = Array.from({ length: 120 }, (_, index) => ({
+  name: `skill-${String(index + 1).padStart(3, "0")}`,
+  version: `1.0.${index + 1}`,
+  source: index % 5 === 0 ? "project-local" : "builtin",
+}));
 
 function renderWithDashboardLanguage(ui: React.ReactElement) {
   return render(<DashboardLanguageProvider>{ui}</DashboardLanguageProvider>);
@@ -82,6 +103,50 @@ describe("ReviewQueueActionCell", () => {
     );
 
     expect(screen.getByRole("button", { name: "Review item" })).toBeInTheDocument();
+  });
+});
+
+describe("ProjectAgentCard", () => {
+  it("shows keeper skill badges with versions and sources on the project detail page", () => {
+    renderWithDashboardLanguage(
+      <ProjectAgentCard
+        agent={keeper}
+        installedSkillAssignments={keeperAssignments}
+      />,
+    );
+
+    expect(screen.getByText("project-planner v1.3.0")).toBeInTheDocument();
+    expect(screen.getByText("route-review v0.9.0")).toBeInTheDocument();
+    expect(screen.getByText("Project-local")).toBeInTheDocument();
+    expect(screen.getByText("Keeper")).toBeInTheDocument();
+  });
+
+  it("switches to a compact searchable skill browser when an agent has a large skill set", async () => {
+    const user = userEvent.setup();
+
+    renderWithDashboardLanguage(
+      <ProjectAgentCard
+        agent={keeper}
+        installedSkillAssignments={manyKeeperAssignments}
+      />,
+    );
+
+    expect(screen.getByText("120 skills")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show all 120 skills" })).toBeInTheDocument();
+    expect(screen.queryByText("skill-120 v1.0.120")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Show all 120 skills" }));
+
+    expect(screen.getByRole("button", { name: "Collapse skills" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByPlaceholderText("Search skill name, version, or source")).toBeInTheDocument();
+    expect(screen.getByText("Showing 120 of 120")).toBeInTheDocument();
+    expect(screen.getByText("skill-120 v1.0.120")).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText("Search skill name, version, or source"), "skill-120");
+
+    expect(screen.getByText("Showing 1 of 120")).toBeInTheDocument();
+    expect(screen.getByText("skill-120 v1.0.120")).toBeInTheDocument();
+    expect(screen.queryByText("skill-119 v1.0.119")).not.toBeInTheDocument();
   });
 });
 
