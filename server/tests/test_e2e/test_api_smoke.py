@@ -23,6 +23,7 @@ import pytest
 # ---------------------------------------------------------------------------
 
 SERVER_URL = os.environ.get("SERVER_URL", "http://localhost:8080")
+API_SMOKE_TIMEOUT_SECONDS = float(os.environ.get("HIVE_API_SMOKE_TIMEOUT", "30.0"))
 
 # Generate a test token once:
 #   cd server && .venv/bin/python -c "
@@ -33,20 +34,27 @@ SERVER_URL = os.environ.get("SERVER_URL", "http://localhost:8080")
 TEST_ADMIN_TOKEN = os.environ.get("TEST_ADMIN_TOKEN", "")
 TEST_PM_TOKEN = os.environ.get("TEST_PM_TOKEN", "")
 TEST_TELEGRAM_WEBHOOK_SECRET = os.environ.get("TEST_TELEGRAM_WEBHOOK_SECRET", "")
+HTTP_LIMITS = httpx.Limits(max_connections=10, max_keepalive_connections=0)
+
+
+def _build_client(*, session_token: str | None = None) -> httpx.Client:
+    cookies = {"session_token": session_token} if session_token else None
+    return httpx.Client(
+        base_url=SERVER_URL,
+        cookies=cookies,
+        timeout=API_SMOKE_TIMEOUT_SECONDS,
+        limits=HTTP_LIMITS,
+    )
 
 
 @pytest.fixture(scope="session")
 def client() -> httpx.Client:
-    return httpx.Client(base_url=SERVER_URL, timeout=10.0)
+    return _build_client()
 
 
 @pytest.fixture(scope="session")
 def admin_client() -> httpx.Client:
-    return httpx.Client(
-        base_url=SERVER_URL,
-        cookies={"session_token": TEST_ADMIN_TOKEN},
-        timeout=10.0,
-    )
+    return _build_client(session_token=TEST_ADMIN_TOKEN)
 
 
 # ---------------------------------------------------------------------------
@@ -114,11 +122,7 @@ def test_unauthenticated_capability_bundle_assign_returns_401(client: httpx.Clie
 
 @pytest.mark.integration
 def test_invalid_session_token_returns_401():
-    bad_client = httpx.Client(
-        base_url=SERVER_URL,
-        cookies={"session_token": "tampered.invalidsig"},
-        timeout=10.0,
-    )
+    bad_client = _build_client(session_token="tampered.invalidsig")
     resp = bad_client.get("/api/projects")
     assert resp.status_code == 401
 
@@ -227,12 +231,7 @@ def test_project_skill_draft_eval_and_promote_round_trip(admin_client: httpx.Cli
         f"/api/projects/{project_id}/skills/drafts/smoke-skill",
         json={
             "skill_markdown": (
-                "---\n"
-                "name: smoke-skill\n"
-                "version: 1.0.0\n"
-                "description: Smoke skill\n"
-                "skill_type: handler\n"
-                "---\n"
+                "---\nname: smoke-skill\nversion: 1.0.0\ndescription: Smoke skill\nskill_type: handler\n---\n"
             ),
             "script_content": 'print("ok")\n',
         },
@@ -358,13 +357,87 @@ def test_extensions_install_enable_round_trip(admin_client: httpx.Client):
 
 @pytest.mark.integration
 @pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_curated_starter_extension_project_activation_round_trip(admin_client: httpx.Client):
+    catalog_resp = admin_client.get("/api/extensions/catalog")
+    assert catalog_resp.status_code == 200
+    catalog_items = catalog_resp.json()["items"]
+    target = next((item for item in catalog_items if item.get("extension_id") == "skill_pack.document.reader"), None)
+    assert target is not None
+    assert target["source_id"] == "builtin"
+
+    create_resp = admin_client.post(
+        "/api/projects",
+        json={
+            "project_name": f"Starter Smoke {uuid4().hex[:8]}",
+            "keywords": ["starter", "documents"],
+            "template_name": None,
+        },
+    )
+    assert create_resp.status_code == 201
+    project_id = create_resp.json()["project_id"]
+
+    try:
+        install_resp = admin_client.post(
+            "/api/extensions/install",
+            json={
+                "source_id": target["source_id"],
+                "extension_id": target["extension_id"],
+                "version": target["version"],
+            },
+        )
+        assert install_resp.status_code == 200
+
+        enable_resp = admin_client.post(
+            f"/api/extensions/{target['extension_id']}/enable",
+            json={"enabled": True},
+        )
+        assert enable_resp.status_code == 200
+        assert enable_resp.json()["enabled"] is True
+
+        assign_resp = admin_client.post(
+            "/api/extensions/assign",
+            json={
+                "project_id": project_id,
+                "extension_id": target["extension_id"],
+                "version": target["version"],
+                "assignment_type": "project",
+            },
+        )
+        assert assign_resp.status_code == 200
+
+        detail_resp = admin_client.get(f"/api/projects/{project_id}")
+        assert detail_resp.status_code == 200
+        keeper_skill_names = {item["name"] for item in detail_resp.json().get("keeper_skill_assignments", [])}
+        assert {
+            "document-reader-pdf",
+            "document-reader-docx",
+            "document-reader-xlsx",
+        }.issubset(keeper_skill_names)
+
+        disable_resp = admin_client.post(
+            f"/api/extensions/{target['extension_id']}/enable",
+            json={"enabled": False},
+        )
+        assert disable_resp.status_code == 200
+        assert disable_resp.json()["enabled"] is False
+
+        disabled_detail_resp = admin_client.get(f"/api/projects/{project_id}")
+        assert disabled_detail_resp.status_code == 200
+        disabled_keeper_skill_names = {
+            item["name"] for item in disabled_detail_resp.json().get("keeper_skill_assignments", [])
+        }
+        assert "document-reader-pdf" not in disabled_keeper_skill_names
+        assert "document-reader-docx" not in disabled_keeper_skill_names
+        assert "document-reader-xlsx" not in disabled_keeper_skill_names
+    finally:
+        admin_client.delete(f"/api/extensions/{target['extension_id']}")
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
 def test_pm_cannot_access_admin_users(client: httpx.Client):
     """Non-admin token must get 403 on admin endpoints."""
-    pm_client = httpx.Client(
-        base_url=SERVER_URL,
-        cookies={"session_token": TEST_PM_TOKEN or TEST_ADMIN_TOKEN},
-        timeout=10.0,
-    )
+    pm_client = _build_client(session_token=TEST_PM_TOKEN or TEST_ADMIN_TOKEN)
     if TEST_PM_TOKEN:
         resp = pm_client.get("/api/admin/users")
         assert resp.status_code == 403

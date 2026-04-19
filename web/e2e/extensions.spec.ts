@@ -17,6 +17,7 @@ test.describe("Extension Hub", () => {
     await expect(page.getByText("Plugin Alpha")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Plugin Beta")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Bundle Gamma")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Document Assistant Bundle")).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Configured sources" })).toBeVisible({ timeout: 10000 });
     const sourcesSection = page.locator("section").filter({
       has: page.getByRole("heading", { name: "Configured sources" }),
@@ -92,5 +93,42 @@ test.describe("Extension Hub", () => {
     await expect(
       page.locator("span").filter({ hasText: "Installed and enabled" }).first(),
     ).toBeVisible({ timeout: 10000 });
+  });
+
+  test("installs, enables, and assigns the document starter bundle", async ({ page }) => {
+    await loginAs(page);
+    await page.goto("/extensions");
+
+    const documentBundleCard = page.locator("article").filter({ hasText: "Document Assistant Bundle" });
+    await expect(documentBundleCard).toBeVisible({ timeout: 10000 });
+
+    await documentBundleCard.getByRole("button", { name: "Install" }).click();
+    await expect(documentBundleCard.getByText("Installed and disabled")).toBeVisible({ timeout: 10000 });
+
+    await documentBundleCard.getByRole("link", { name: "View details" }).click();
+
+    await expect(page).toHaveURL(/\/extensions\/bundle\.document\.assistant/);
+    await page.getByRole("button", { name: "Enable" }).click();
+    await expect(
+      page.locator("span").filter({ hasText: "Installed and enabled" }).first(),
+    ).toBeVisible({ timeout: 10000 });
+
+    const assignmentSection = page.locator("section").filter({
+      has: page.getByRole("heading", { name: "Assignment" }),
+    });
+
+    await assignmentSection.locator("select").nth(0).selectOption("proj-001");
+    await assignmentSection.getByRole("button", { name: "Assign" }).click();
+    await expect(page.getByText("Starter skills assigned to the project Keeper.")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("document-reader-pdf")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("document-reader-docx")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("document-reader-xlsx")).toBeVisible({ timeout: 10000 });
+
+    await assignmentSection.locator("select").nth(1).selectOption("agent");
+    await assignmentSection.locator("select").nth(2).selectOption("scout:proj-001:grp1");
+    await assignmentSection.getByRole("button", { name: "Assign" }).click();
+    await expect(page.getByText("Starter skills assigned to the selected Scout.")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("intent-classifier")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("document-reader-docx")).toBeVisible({ timeout: 10000 });
   });
 });

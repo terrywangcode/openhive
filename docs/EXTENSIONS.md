@@ -190,7 +190,9 @@ The trust tier influences:
 3. OpenHive validates compatibility, trust tier, and policy requirements.
 4. The extension is installed locally into the instance.
 5. The extension is enabled for a project or agent.
-6. The platform exposes only the capabilities allowed by policy.
+6. For `skill_pack` and `bundle` starter extensions, assignment materializes the
+   governed installed-skill entries for the target Keeper or Scout.
+7. The platform exposes only the capabilities allowed by policy.
 
 ## What Ships With OpenHive
 
@@ -205,6 +207,8 @@ Recommended first-party bundles:
 - Excel Analysis Bundle
 - Prompt Eval Bundle
 - Trend Monitor Bundle
+- Document Assistant Bundle (`bundle.document.assistant`) backed by
+  `skill_pack.document.reader`
 
 ## What Should Not Live In Core
 

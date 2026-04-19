@@ -11,6 +11,7 @@ import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from hive.db.models import AgentChange, ExtensionAssignment
 from hive.extensions.catalog import MarketplaceSourceRecord, MarketplaceSourceType
 from hive.extensions.hub import LocalExtensionMarketplaceService
 from hive.extensions.state import InstalledExtensionStateStore, MarketplaceSourceStateStore
@@ -19,6 +20,7 @@ from hive.gateway.api.extensions import (
     get_current_user,
     get_db_session,
     get_extension_marketplace_service,
+    get_workspace,
     router,
 )
 
@@ -75,6 +77,110 @@ def _plugin_payload(
     }
 
 
+def _skill_pack_payload(
+    *,
+    extension_id: str,
+    display_name: str,
+    skill_names: list[str],
+    version: str = "0.9.0",
+) -> dict[str, object]:
+    return {
+        "extension": {
+            "extension_id": extension_id,
+            "extension_type": "skill_pack",
+            "version": version,
+            "publisher": "openhive",
+            "display_name": display_name,
+            "description": "Starter document reader skill pack.",
+            "runtime": "builtin",
+            "abi_version": 1,
+            "trust_tier": "first_party",
+            "capabilities_provided": [],
+            "capabilities_required": ["workspace.file.read"],
+            "recipe_ids": [],
+            "supported_channel_providers": ["feishu", "web_local"],
+            "default_enabled": False,
+            "required_secret_classes": [],
+            "network_mode_hint": "none",
+            "dependencies": [],
+        },
+        "skill_names": skill_names,
+        "recommended_capability_bundles": ["bundle.document_reader"],
+        "evolution_allowed": False,
+    }
+
+
+def _bundle_payload(
+    *,
+    extension_id: str,
+    display_name: str,
+    included_extensions: list[str],
+    version: str = "0.9.0",
+) -> dict[str, object]:
+    return {
+        "extension": {
+            "extension_id": extension_id,
+            "extension_type": "bundle",
+            "version": version,
+            "publisher": "openhive",
+            "display_name": display_name,
+            "description": "Starter document bundle.",
+            "runtime": "builtin",
+            "abi_version": 1,
+            "trust_tier": "first_party",
+            "capabilities_provided": [],
+            "capabilities_required": ["workspace.file.read"],
+            "recipe_ids": [],
+            "supported_channel_providers": ["feishu", "web_local"],
+            "default_enabled": False,
+            "required_secret_classes": [],
+            "network_mode_hint": "none",
+            "dependencies": included_extensions,
+        },
+        "included_extensions": included_extensions,
+        "default_capability_bundle_ids": ["bundle.document_reader"],
+        "default_recipe_ids": [],
+        "dashboard_presets": ["preset.document-assistant"],
+    }
+
+
+def _blueprint_payload(
+    *,
+    extension_id: str,
+    display_name: str,
+    default_bundle_ids: list[str],
+    default_extension_ids: list[str],
+    version: str = "0.9.0",
+) -> dict[str, object]:
+    return {
+        "extension": {
+            "extension_id": extension_id,
+            "extension_type": "blueprint",
+            "version": version,
+            "publisher": "openhive",
+            "display_name": display_name,
+            "description": "Starter document blueprint.",
+            "runtime": "builtin",
+            "abi_version": 1,
+            "trust_tier": "first_party",
+            "capabilities_provided": [],
+            "capabilities_required": ["workspace.file.read"],
+            "recipe_ids": [],
+            "supported_channel_providers": ["feishu", "web_local"],
+            "default_enabled": False,
+            "required_secret_classes": [],
+            "network_mode_hint": "none",
+            "dependencies": [*default_bundle_ids, *default_extension_ids],
+        },
+        "archetype": "keeper",
+        "interaction_modes": ["direct", "workflow"],
+        "trust_model": "person_bound",
+        "default_bundle_ids": default_bundle_ids,
+        "default_extension_ids": default_extension_ids,
+        "default_channel_provider_ids": ["feishu", "web_local"],
+    }
+
+
 def _build_service(tmp_path: Path) -> LocalExtensionMarketplaceService:
     builtin_root = tmp_path / "builtin"
     community_root = tmp_path / "community"
@@ -109,6 +215,37 @@ def _build_service(tmp_path: Path) -> LocalExtensionMarketplaceService:
             display_name="Remote Plugin",
             runtime="remote_plugin",
         ),
+    )
+    _write_manifest(
+        builtin_root,
+        "skill-pack-document-reader",
+        _skill_pack_payload(
+            extension_id="skill_pack.document.reader",
+            display_name="Document Reader Skills",
+            skill_names=["document-reader-pdf", "document-reader-docx", "document-reader-xlsx"],
+        ),
+        with_readme=True,
+    )
+    _write_manifest(
+        builtin_root,
+        "bundle-document-assistant",
+        _bundle_payload(
+            extension_id="bundle.document.assistant",
+            display_name="Document Assistant Bundle",
+            included_extensions=["skill_pack.document.reader"],
+        ),
+        with_readme=True,
+    )
+    _write_manifest(
+        builtin_root,
+        "blueprint-document-assistant",
+        _blueprint_payload(
+            extension_id="blueprint.document.assistant",
+            display_name="Document Assistant Blueprint",
+            default_bundle_ids=["bundle.document.assistant"],
+            default_extension_ids=["skill_pack.document.reader"],
+        ),
+        with_readme=True,
     )
 
     return LocalExtensionMarketplaceService(
@@ -153,6 +290,16 @@ def _scalar_result(item):
     scalars = MagicMock()
     scalars.first.return_value = item
     scalars.all.return_value = [item] if item is not None else []
+    result.scalars.return_value = scalars
+    return result
+
+
+def _scalar_result_many(items):
+    result = MagicMock()
+    scalars = MagicMock()
+    materialized = list(items)
+    scalars.first.return_value = materialized[0] if materialized else None
+    scalars.all.return_value = materialized
     result.scalars.return_value = scalars
     return result
 
@@ -230,6 +377,12 @@ def _build_app(
     app.include_router(router)
     session = AsyncMock()
     session.add = MagicMock()
+    workspace = tmp_path / "projects"
+    (workspace / "proj-001").mkdir(parents=True, exist_ok=True)
+    (workspace / "proj-001" / "config.yaml").write_text(
+        "project:\n  id: proj-001\nkeeper:\n  installed_skills: []\n",
+        encoding="utf-8",
+    )
 
     if authenticated:
         app.dependency_overrides[get_current_user] = lambda: {"user_id": user_id, "role": user_role}
@@ -242,6 +395,7 @@ def _build_app(
 
     app.dependency_overrides[get_db_session] = _async_gen(session)
     app.dependency_overrides[get_extension_marketplace_service] = lambda: service
+    app.dependency_overrides[get_workspace] = lambda: workspace
     return app, service, session
 
 
@@ -282,13 +436,31 @@ def test_list_extension_catalog_filters_by_channel_provider(tmp_path: Path) -> N
 
     assert response.status_code == 200
     data = response.json()
-    assert data["total"] == 4
-    assert {item["extension_id"] for item in data["items"]} == {
+    assert data["total"] == 7
+    assert {
         "plugin.alpha",
         "plugin.beta",
         "plugin.remote",
         "plugin.review",
+    }.issubset({item["extension_id"] for item in data["items"]})
+    starter_extension_ids = {
+        item["extension_id"]
+        for item in data["items"]
+        if item["extension_id"].startswith("skill_pack.")
+        or item["extension_id"].startswith("bundle.")
+        or item["extension_id"].startswith("blueprint.")
     }
+    assert starter_extension_ids == {
+        "skill_pack.document.reader",
+        "bundle.document.assistant",
+        "blueprint.document.assistant",
+    }
+    assert {
+        "plugin.alpha",
+        "plugin.beta",
+        "plugin.remote",
+        "plugin.review",
+    }.issubset({item["extension_id"] for item in data["items"]})
     assert all("feishu" in item["supported_channel_providers"] for item in data["items"])
 
 
@@ -439,6 +611,7 @@ def test_disable_extension_disables_existing_assignments(tmp_path: Path) -> None
     client.post("/api/extensions/plugin.alpha/enable", json={"enabled": True})
 
     assignment = MagicMock()
+    assignment.project_id = "proj-001"
     assignment.enabled = True
     session.execute = AsyncMock(return_value=_scalar_result(assignment))
     session.add.reset_mock()
@@ -512,6 +685,7 @@ def test_remove_extension_marks_record_removed_and_disables_assignments(tmp_path
     service.set_enabled(extension_id="plugin.alpha", enabled=True)
 
     assignment = MagicMock()
+    assignment.project_id = "proj-001"
     assignment.enabled = True
     session.execute = AsyncMock(return_value=_scalar_result(assignment))
 
@@ -561,7 +735,8 @@ def test_assign_extension_to_project(tmp_path: Path) -> None:
     assert payload["assignment_type"] == "project"
     assert payload["agent_id"] is None
     assert payload["enabled"] is True
-    session.add.assert_called_once()
+    added_rows = [call.args[0] for call in session.add.call_args_list]
+    assert sum(isinstance(row, ExtensionAssignment) for row in added_rows) == 1
     session.commit.assert_awaited_once()
 
 
@@ -655,7 +830,8 @@ def test_assign_extension_reassigns_existing_target_with_new_version(tmp_path: P
     assert payload["version"] == "2.0.0"
     assert payload["enabled"] is True
     assert payload["assigned_by"] == "ou_admin"
-    session.add.assert_not_called()
+    added_rows = [call.args[0] for call in session.add.call_args_list]
+    assert not any(isinstance(row, ExtensionAssignment) for row in added_rows)
 
 
 def test_assign_extension_rejects_pm_without_project_access(tmp_path: Path) -> None:
@@ -737,3 +913,116 @@ def test_assign_extension_requires_installed_extension_with_structured_policy_re
     assert detail["effect"] == "deny"
     assert detail["rule_id"] == "extension.assignment.install_state"
     assert "installed" in detail["reason"]
+
+
+def test_assign_document_skill_pack_materializes_keeper_skills(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="skill_pack.document.reader",
+        version="0.9.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="skill_pack.document.reader", enabled=True)
+    session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
+
+    captured_assignments: list[ExtensionAssignment] = []
+
+    def _capture_add(row):
+        if isinstance(row, ExtensionAssignment):
+            captured_assignments.append(row)
+
+    session.add.side_effect = _capture_add
+    execute_count = {"value": 0}
+
+    async def _execute(*args, **kwargs):
+        del args, kwargs
+        execute_count["value"] += 1
+        if execute_count["value"] == 1:
+            return _scalar_result(None)
+        if execute_count["value"] == 2:
+            return _scalar_result_many(captured_assignments)
+        return _scalar_result_many([])
+
+    session.execute.side_effect = _execute
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/assign",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "skill_pack.document.reader",
+            "version": "0.9.0",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 200
+    project_config = yaml.safe_load((tmp_path / "projects" / "proj-001" / "config.yaml").read_text(encoding="utf-8"))
+    installed_skills = project_config["keeper"]["installed_skills"]
+    assert [entry["name"] for entry in installed_skills] == [
+        "document-reader-docx",
+        "document-reader-pdf",
+        "document-reader-xlsx",
+    ]
+    audit_rows = [call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], AgentChange)]
+    assert any(row.change_type == "extension_assign" for row in audit_rows)
+
+
+def test_disabling_document_skill_pack_removes_keeper_skills(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="skill_pack.document.reader",
+        version="0.9.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="skill_pack.document.reader", enabled=True)
+
+    assignment = ExtensionAssignment(
+        project_id="proj-001",
+        extension_id="skill_pack.document.reader",
+        version="0.9.0",
+        assignment_type="project",
+        agent_id="",
+        enabled=True,
+        assigned_by="ou_admin",
+    )
+    config_path = tmp_path / "projects" / "proj-001" / "config.yaml"
+    config_path.write_text(
+        yaml.safe_dump(
+            {
+                "project": {"id": "proj-001"},
+                "keeper": {
+                    "installed_skills": [
+                        {
+                            "name": "document-reader-pdf",
+                            "version": "1.0.0",
+                            "source": "builtin",
+                            "managed_assignment_source": "extension",
+                            "managed_assignment_type": "project",
+                            "managed_target_id": "proj-001",
+                            "managed_by_extensions": ["skill_pack.document.reader"],
+                            "managed_extension_versions": {"skill_pack.document.reader": "0.9.0"},
+                            "managed_resolution_paths": {"skill_pack.document.reader": ["skill_pack.document.reader"]},
+                        }
+                    ]
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    session.execute.side_effect = [
+        _scalar_result_many([assignment]),
+        _scalar_result_many([]),
+        _scalar_result_many([]),
+    ]
+
+    client = TestClient(app)
+    response = client.post("/api/extensions/skill_pack.document.reader/enable", json={"enabled": False})
+
+    assert response.status_code == 200
+    project_config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    assert project_config["keeper"]["installed_skills"] == []

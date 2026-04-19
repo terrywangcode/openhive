@@ -20,6 +20,7 @@ import structlog
 
 from hive.agent.hooks import HookContext, ToolHookPayload
 from hive.agent.runtime_policy import RuntimePolicy, build_runtime_policy
+from hive.agent.tools import system_tools as _system_tools  # noqa: F401
 from hive.agent.tools.base import TOOL_REGISTRY, Tool
 from hive.agent.tools.orchestration import (
     PreparedToolCall,
@@ -35,7 +36,10 @@ from hive.capabilities import (
     resolve_tool_capability_specs,
     serialize_capability_specs,
 )
+from hive.capabilities.bundles import BUILTIN_CAPABILITY_BUNDLE_REGISTRY
 from hive.db.scoped import ScopedDB
+from hive.extensions.activation import build_catalog_manifest_index, resolve_extension_skill_names
+from hive.extensions.hub import build_local_extension_marketplace_service
 from hive.security.skill_call_validator import SkillCallValidator
 from hive.skills.assignments import SkillAssignment, normalize_skill_assignments
 from hive.skills.registry import SkillMeta, SkillRegistry
@@ -46,6 +50,13 @@ if TYPE_CHECKING:
     from hive.agent.scope import AgentScope
 
 logger = structlog.get_logger("hive.agent.tools")
+
+_DOCUMENT_STARTER_BUNDLE_ID = "bundle.document_reader"
+_DOCUMENT_STARTER_EXTENSION_IDS = (
+    "bundle.document.assistant",
+    "skill_pack.document.reader",
+    "blueprint.document.assistant",
+)
 
 
 _TOOL_TO_CHANGE_TYPE: dict[str, str] = {
@@ -160,6 +171,7 @@ class ToolRegistry:
         self._discoverable_tool_names: set[str] = set()
         self._discoverability_enabled = False
         self._last_notify_pm_issue_key: str | None = None
+        self._starter_extension_entries_cache: tuple[dict[str, object], ...] | None = None
 
         for name in tool_names:
             tool_cls = TOOL_REGISTRY.get(name)
@@ -242,6 +254,7 @@ class ToolRegistry:
             "kind": normalized_kind,
             "matched_tools": tool_matches,
             "matched_skills": skill_matches,
+            **self._starter_extension_recommendations(query=query, kind=normalized_kind, skill_matches=skill_matches),
             "exposed_tool_names": [name for name in self._tool_order if name in self._exposed_tool_names],
             "remaining_hidden_tool_count": sum(
                 1 for name in self._discoverable_tool_names if name not in self._exposed_tool_names
@@ -375,9 +388,7 @@ class ToolRegistry:
             )
             async with span("tool.execute", tool_name=call.name):
                 extra_kwargs = (
-                    {"tool_use_id": call.id}
-                    if call.name in {"run_skill", "run_keeper_skill", "delegate_task"}
-                    else {}
+                    {"tool_use_id": call.id} if call.name in {"run_skill", "run_keeper_skill", "delegate_task"} else {}
                 )
                 output = await tool.execute(**call.arguments, **extra_kwargs)
             envelope = ToolExecutionEnvelope(
@@ -438,7 +449,9 @@ class ToolRegistry:
         core_names = self._CORE_TOOLS_BY_ROLE.get(role, frozenset())
         self._exposed_tool_names = {name for name in self._tool_order if name in core_names}
         self._discoverable_tool_names = set(self._tool_order) - self._exposed_tool_names
-        self._discoverability_enabled = bool(self._discoverable_tool_names or self._installed_skill_names)
+        self._discoverability_enabled = bool(
+            self._discoverable_tool_names or self._installed_skill_names or self._starter_extensions_available()
+        )
         if self._discoverability_enabled:
             discover_tool = TOOL_REGISTRY["discover_capabilities"](
                 scope=self.scope,
@@ -453,7 +466,9 @@ class ToolRegistry:
     def _iter_exposed_tools(self) -> Iterable[tuple[str, Tool]]:
         for name in self._tool_order:
             if name in self._exposed_tool_names:
-                yield name, self._tools[name]
+                tool = self._tools.get(name)
+                if tool is not None:
+                    yield name, tool
 
     def _build_tool_schema(self, name: str, tool: Tool) -> dict[str, object]:
         schema: dict[str, object] = {
@@ -529,6 +544,136 @@ class ToolRegistry:
                 if token and token in haystack:
                     score += 3
         return score
+
+    def _starter_extensions_available(self) -> bool:
+        return bool(self._starter_extension_entries())
+
+    def _starter_extension_entries(self) -> tuple[dict[str, object], ...]:
+        if self._starter_extension_entries_cache is not None:
+            return self._starter_extension_entries_cache
+
+        try:
+            service = build_local_extension_marketplace_service(Path("projects"))
+            catalog_entries = {
+                item.extension_id: item
+                for item in service.list_catalog_entries()
+                if item.extension_id in _DOCUMENT_STARTER_EXTENSION_IDS
+            }
+            installed_lookup = {
+                item.extension_id: item
+                for item in service.list_installed_extensions()
+                if item.extension_id in _DOCUMENT_STARTER_EXTENSION_IDS
+            }
+            manifest_index = build_catalog_manifest_index(service)
+        except Exception:
+            self._starter_extension_entries_cache = ()
+            return self._starter_extension_entries_cache
+
+        entries: list[dict[str, object]] = []
+        for extension_id in _DOCUMENT_STARTER_EXTENSION_IDS:
+            catalog = catalog_entries.get(extension_id)
+            if catalog is None:
+                continue
+            installed = installed_lookup.get(extension_id)
+            try:
+                resolved_skills = [
+                    item.skill_name for item in resolve_extension_skill_names(extension_id, manifest_index)
+                ]
+            except Exception:
+                resolved_skills = []
+            entries.append(
+                {
+                    "extension_id": catalog.extension_id,
+                    "extension_type": catalog.extension_type,
+                    "display_name": catalog.display_name,
+                    "description": catalog.description,
+                    "version": catalog.version,
+                    "resolved_skill_names": resolved_skills,
+                    "installed": installed is not None,
+                    "enabled": installed.enabled if installed is not None else False,
+                    "install_state": installed.install_state.value if installed is not None else "not_installed",
+                }
+            )
+
+        self._starter_extension_entries_cache = tuple(entries)
+        return self._starter_extension_entries_cache
+
+    def _starter_extension_recommendations(
+        self,
+        *,
+        query: str,
+        kind: str,
+        skill_matches: list[dict[str, object]],
+    ) -> dict[str, object]:
+        empty = {
+            "matched_extensions": [],
+            "recommended_assignment_type": None,
+            "activation_state": "unmatched",
+        }
+        if kind not in {"all", "skills"}:
+            return empty
+
+        bundle = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.get(_DOCUMENT_STARTER_BUNDLE_ID)
+        entries = self._starter_extension_entries()
+        if bundle is None or not entries:
+            return empty
+
+        query_score = self._search_score(
+            query,
+            bundle.bundle_id,
+            bundle.display_name,
+            bundle.description,
+            *(entry["display_name"] for entry in entries if isinstance(entry.get("display_name"), str)),
+            *(entry["description"] for entry in entries if isinstance(entry.get("description"), str)),
+            *(skill_name for entry in entries for skill_name in cast(list[str], entry["resolved_skill_names"])),
+            "pdf",
+            "docx",
+            "xlsx",
+            "spreadsheet",
+            "workbook",
+            "document",
+            "file reading",
+        )
+        if query_score <= 0:
+            return empty
+
+        installed_skill_names = {str(item.get("name")) for item in skill_matches if isinstance(item.get("name"), str)}
+        if installed_skill_names:
+            return {
+                "matched_extensions": [],
+                "recommended_assignment_type": None,
+                "activation_state": "active",
+            }
+
+        activation_state = "not_installed"
+        if any(bool(entry["enabled"]) for entry in entries):
+            activation_state = "enabled_not_active_for_target"
+        elif any(bool(entry["installed"]) for entry in entries):
+            activation_state = "installed_disabled"
+
+        role = self.scope.agent_id.split(":", 1)[0]
+        recommended_assignment_type = "agent" if role == "scout" else "project"
+        matched_extensions = [
+            {
+                "extension_id": entry["extension_id"],
+                "extension_type": entry["extension_type"],
+                "display_name": entry["display_name"],
+                "description": entry["description"],
+                "version": entry["version"],
+                "install_state": entry["install_state"],
+                "enabled": entry["enabled"],
+                "activation_state": "active"
+                if set(cast(list[str], entry["resolved_skill_names"])) & set(self._installed_skill_names)
+                else activation_state,
+                "resolved_skill_names": entry["resolved_skill_names"],
+            }
+            for entry in entries
+        ]
+        return {
+            "matched_extensions": matched_extensions,
+            "recommended_assignment_type": recommended_assignment_type,
+            "activation_state": activation_state,
+        }
 
     async def _before_tool_call(self, call: ToolCall) -> str | None:
         """Pre-execution hook. Returns a rejection reason string, or None to proceed."""

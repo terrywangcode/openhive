@@ -266,6 +266,18 @@ const MOCK_ROLE_COMPATIBLE_SKILLS: Record<"keeper" | "scout", ProjectSkillCatalo
   ],
 };
 
+const STARTER_DOCUMENT_SKILLS = [
+  "document-reader-pdf",
+  "document-reader-docx",
+  "document-reader-xlsx",
+] as const;
+
+const STARTER_EXTENSION_SKILL_NAMES: Record<string, readonly string[]> = {
+  "skill_pack.document.reader": STARTER_DOCUMENT_SKILLS,
+  "bundle.document.assistant": STARTER_DOCUMENT_SKILLS,
+  "blueprint.document.assistant": STARTER_DOCUMENT_SKILLS,
+};
+
 function normalizeMockAllowedSkills(skillNames: string[] | undefined): string[] {
   const seen = new Set<string>();
   const normalized: string[] = [];
@@ -328,6 +340,119 @@ function getMockScoutAssignments(projectDetail: ProjectDetail, index: number): I
     version: "1.0.0",
     source: "builtin",
   }));
+}
+
+function mergeMockSkillAssignments(
+  current: InstalledSkillAssignmentInfo[],
+  additions: InstalledSkillAssignmentInfo[],
+): InstalledSkillAssignmentInfo[] {
+  const nextByName = new Map(current.map((item) => [item.name, item]));
+  for (const addition of additions) {
+    nextByName.set(addition.name, addition);
+  }
+  return Array.from(nextByName.values()).sort((left, right) => left.name.localeCompare(right.name));
+}
+
+function removeMockSkillAssignments(
+  current: InstalledSkillAssignmentInfo[],
+  namesToRemove: readonly string[],
+): InstalledSkillAssignmentInfo[] {
+  const blocked = new Set(namesToRemove);
+  return current.filter((item) => !blocked.has(item.name));
+}
+
+function buildStarterSkillAssignments(
+  extensionId: string,
+  version: string,
+): InstalledSkillAssignmentInfo[] {
+  return (STARTER_EXTENSION_SKILL_NAMES[extensionId] ?? []).map((name) => ({
+    name,
+    version,
+    source: "builtin",
+  }));
+}
+
+function applyMockStarterExtensionAssignment(
+  mocks: E2eMocks,
+  request: AssignExtensionRequest,
+): void {
+  const starterAssignments = buildStarterSkillAssignments(
+    request.extension_id,
+    request.version.trim() || "0.9.0",
+  );
+  if (starterAssignments.length === 0) {
+    return;
+  }
+
+  if (request.project_id !== mocks.mockProjectDetail.project_id) {
+    throw new ApiError(404, `Project '${request.project_id}' not found.`);
+  }
+
+  if (request.assignment_type === "project") {
+    const nextAssignments = mergeMockSkillAssignments(
+      getMockKeeperAssignments(mocks.mockProjectDetail),
+      starterAssignments,
+    );
+    mocks.mockProjectDetail = {
+      ...mocks.mockProjectDetail,
+      keeper_installed_skills: nextAssignments.map((item) => item.name),
+      keeper_skill_assignments: nextAssignments,
+    };
+    return;
+  }
+
+  const scoutIndex = mocks.mockProjectDetail.scouts.findIndex((candidate) => candidate.agent_id === request.agent_id);
+  if (scoutIndex === -1) {
+    throw new ApiError(404, `Scout '${request.agent_id}' not found.`);
+  }
+
+  const nextAssignments = mergeMockSkillAssignments(
+    getMockScoutAssignments(mocks.mockProjectDetail, scoutIndex),
+    starterAssignments,
+  );
+  mocks.mockProjectDetail = {
+    ...mocks.mockProjectDetail,
+    scouts: mocks.mockProjectDetail.scouts.map((scout, index) => (
+      index === scoutIndex
+        ? {
+            ...scout,
+            installed_skills: nextAssignments.map((item) => item.name),
+            installed_skill_assignments: nextAssignments,
+          }
+        : scout
+    )),
+  };
+}
+
+function revokeMockStarterExtensionSkills(
+  mocks: E2eMocks,
+  extensionId: string,
+): void {
+  const starterSkillNames = STARTER_EXTENSION_SKILL_NAMES[extensionId] ?? [];
+  if (starterSkillNames.length === 0) {
+    return;
+  }
+
+  const nextKeeperAssignments = removeMockSkillAssignments(
+    getMockKeeperAssignments(mocks.mockProjectDetail),
+    starterSkillNames,
+  );
+  mocks.mockProjectDetail = {
+    ...mocks.mockProjectDetail,
+    keeper_installed_skills: nextKeeperAssignments.map((item) => item.name),
+    keeper_skill_assignments: nextKeeperAssignments,
+    scouts: mocks.mockProjectDetail.scouts.map((scout, index) => {
+      const nextScoutAssignments = removeMockSkillAssignments(
+        getMockScoutAssignments(mocks.mockProjectDetail, index),
+        starterSkillNames,
+      );
+      return {
+        ...scout,
+        installed_skills: nextScoutAssignments.map((item) => item.name),
+        installed_skill_assignments: nextScoutAssignments,
+      };
+    }),
+  };
 }
 
 export class ApiError extends Error {
@@ -1441,6 +1566,7 @@ async function resolveE2eMock<T>(
     if (installed) {
       mocks.mockInstalledExtensions = upsertInstalledExtension(mocks.mockInstalledExtensions, installed);
     }
+    notifyE2eMocksChanged();
     return {
       extension_id: body?.extension_id ?? installed?.extension_id ?? "plugin.alpha",
       version: body?.version ?? installed?.version ?? "1.0.0",
@@ -1461,6 +1587,10 @@ async function resolveE2eMock<T>(
     if (installed) {
       mocks.mockInstalledExtensions = upsertInstalledExtension(mocks.mockInstalledExtensions, installed);
     }
+    if (!body.enabled) {
+      revokeMockStarterExtensionSkills(mocks, extensionId);
+    }
+    notifyE2eMocksChanged();
     return {
       extension_id: extensionId,
       version: installed?.version ?? "1.0.0",
@@ -1473,12 +1603,17 @@ async function resolveE2eMock<T>(
     const body = options?.body && typeof options.body === "string"
       ? JSON.parse(options.body) as AssignExtensionRequest
       : null;
+    if (!body) {
+      return reject(400, "Missing assignment payload");
+    }
+    applyMockStarterExtensionAssignment(mocks, body);
+    notifyE2eMocksChanged();
     return {
-      project_id: body?.project_id ?? "proj-001",
-      extension_id: body?.extension_id ?? "plugin.alpha",
-      version: body?.version ?? "1.0.0",
-      assignment_type: body?.assignment_type ?? "project",
-      agent_id: body?.agent_id ?? null,
+      project_id: body.project_id,
+      extension_id: body.extension_id,
+      version: body.version,
+      assignment_type: body.assignment_type,
+      agent_id: body.agent_id ?? null,
       enabled: true,
       assigned_at: "2025-06-01T08:30:00Z",
       assigned_by: mocks.mockUser.username,

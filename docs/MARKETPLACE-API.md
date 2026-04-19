@@ -253,6 +253,11 @@ class SetExtensionEnabledRequest(BaseModel):
 
 `POST /api/extensions/assign`
 
+For starter `skill_pack` and `bundle` extensions, successful assignment should
+also materialize extension-managed installed-skill entries into the target
+Keeper or Scout config so the runtime effect is visible through the existing
+installed-skill governance model.
+
 Suggested request:
 
 ```python

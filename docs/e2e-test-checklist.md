@@ -95,6 +95,25 @@ Run after any significant change or before a release.
 - [ ] Execute the promoted skill after installation and confirm the Scout uses
       the installed assignment successfully
 
+## 12. Curated Starter Extensions — Document Reader Loop
+
+- [ ] Open the Extension Hub and confirm these built-in entries are visible:
+      `skill_pack.document.reader`, `bundle.document.assistant`, and
+      `blueprint.document.assistant`
+- [ ] Install and enable `bundle.document.assistant` or
+      `skill_pack.document.reader`
+- [ ] Assign the enabled starter extension to a project and confirm the target
+      Keeper shows installed `document-reader-pdf`,
+      `document-reader-docx`, and `document-reader-xlsx` skills
+- [ ] Assign the enabled starter extension to a specific Scout and confirm the
+      selected Scout shows the same installed document-reader skills
+- [ ] Ask Keeper or Scout to read a local PDF, DOCX, or XLSX file and confirm
+      the response comes back through the normal skill-backed path
+- [ ] Disable the starter extension and confirm the derived document-reader
+      skills disappear from the target config and the same skill call is denied
+- [ ] Remove the starter extension and confirm the runtime capability stays
+      revoked
+
 ---
 
 ## Automated API Smoke Tests

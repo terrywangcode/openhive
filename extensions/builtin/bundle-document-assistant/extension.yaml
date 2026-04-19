@@ -1,0 +1,29 @@
+extension:
+  extension_id: bundle.document.assistant
+  extension_type: bundle
+  version: 0.9.0
+  publisher: openhive
+  display_name: Document Assistant Bundle
+  description: First-party starter bundle for common local document-reading and summarization tasks.
+  runtime: builtin
+  abi_version: 1
+  trust_tier: first_party
+  capabilities_provided: []
+  capabilities_required:
+    - workspace.file.read
+  recipe_ids: []
+  supported_channel_providers:
+    - feishu
+    - web_local
+  default_enabled: false
+  required_secret_classes: []
+  network_mode_hint: none
+  dependencies:
+    - skill_pack.document.reader
+included_extensions:
+  - skill_pack.document.reader
+default_capability_bundle_ids:
+  - bundle.document_reader
+default_recipe_ids: []
+dashboard_presets:
+  - preset.document-assistant

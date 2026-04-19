@@ -1,0 +1,28 @@
+extension:
+  extension_id: skill_pack.document.reader
+  extension_type: skill_pack
+  version: 0.9.0
+  publisher: openhive
+  display_name: Document Reader Skills
+  description: Read-only PDF, DOCX, and XLSX extraction skills for local document questions.
+  runtime: builtin
+  abi_version: 1
+  trust_tier: first_party
+  capabilities_provided: []
+  capabilities_required:
+    - workspace.file.read
+  recipe_ids: []
+  supported_channel_providers:
+    - feishu
+    - web_local
+  default_enabled: false
+  required_secret_classes: []
+  network_mode_hint: none
+  dependencies: []
+skill_names:
+  - document-reader-pdf
+  - document-reader-docx
+  - document-reader-xlsx
+recommended_capability_bundles:
+  - bundle.document_reader
+evolution_allowed: false

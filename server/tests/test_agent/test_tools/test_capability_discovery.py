@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -53,6 +54,14 @@ def _write_skill(
         encoding="utf-8",
     )
     (skill_dir / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
+
+
+def _link_builtin_skills(tmp_path: Path) -> None:
+    source = Path(__file__).resolve().parents[3] / "skills"
+    target = tmp_path / "skills"
+    if target.exists():
+        return
+    os.symlink(source, target, target_is_directory=True)
 
 
 def test_schemas_hide_discoverable_keeper_tools_until_discovered():
@@ -117,6 +126,68 @@ async def test_discover_capabilities_searches_installed_skills():
     assert payload["matched_tools"] == []
     assert payload["matched_skills"][0]["name"] == "feedback-detector-sentiment"
     assert "feedback" in payload["matched_skills"][0]["description"].lower()
+
+
+@pytest.mark.asyncio
+async def test_discover_capabilities_recommends_document_starter_before_activation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.chdir(tmp_path)
+    _link_builtin_skills(tmp_path)
+
+    registry = ToolRegistry(
+        tool_names=["query_data"],
+        scope=_keeper_scope(),
+        skills=[],
+    )
+    registry._validator.validate = MagicMock(return_value=(True, ""))
+    registry._before_tool_call = AsyncMock(return_value=None)
+    registry._after_tool_call = AsyncMock(return_value=None)
+
+    results = await registry.execute_envelopes(
+        [_call("discover_capabilities", "disc_doc_1", query="read a local pdf document", kind="skills")]
+    )
+
+    payload = json.loads(results[0].content)
+
+    assert payload["matched_skills"] == []
+    assert payload["recommended_assignment_type"] == "project"
+    assert payload["activation_state"] == "not_installed"
+    assert [item["extension_id"] for item in payload["matched_extensions"]] == [
+        "bundle.document.assistant",
+        "skill_pack.document.reader",
+        "blueprint.document.assistant",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_discover_capabilities_prefers_installed_document_skills_after_activation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.chdir(tmp_path)
+    _link_builtin_skills(tmp_path)
+    (tmp_path / "projects" / "proj_caps").mkdir(parents=True, exist_ok=True)
+
+    registry = ToolRegistry(
+        tool_names=["run_skill", "send_message"],
+        scope=_scout_scope(),
+        skills=[{"name": "document-reader-pdf", "version": "1.0.0", "source": "builtin"}],
+    )
+    registry._validator.validate = MagicMock(return_value=(True, ""))
+    registry._before_tool_call = AsyncMock(return_value=None)
+    registry._after_tool_call = AsyncMock(return_value=None)
+
+    results = await registry.execute_envelopes(
+        [_call("discover_capabilities", "disc_doc_2", query="summarize this pdf file", kind="skills")]
+    )
+
+    payload = json.loads(results[0].content)
+
+    assert payload["activation_state"] == "active"
+    assert payload["matched_extensions"] == []
+    assert payload["matched_skills"][0]["name"] == "document-reader-pdf"
 
 
 @pytest.mark.asyncio

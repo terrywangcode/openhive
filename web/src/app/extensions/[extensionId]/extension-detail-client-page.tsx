@@ -14,7 +14,7 @@ import {
   ExtensionTypeBadge,
   SourceObservabilityList,
 } from "@/components/extension-hub";
-import { ApiError, extensionsApi } from "@/lib/api";
+import { ApiError, extensionsApi, projectsApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import {
@@ -33,6 +33,7 @@ import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageLoader } from "@/components/ui/page-loader";
+import { SelectField } from "@/components/ui/select-field";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { formatDashboardDateTime } from "@/lib/dashboard-format";
 
@@ -48,6 +49,10 @@ export default function ExtensionDetailClientPage() {
   const extensionId = decodeURIComponent(params.extensionId);
 
   const [actionError, setActionError] = useState<ApiError | Error | null>(null);
+  const [assignmentType, setAssignmentType] = useState<"project" | "agent">("project");
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [selectedAgentId, setSelectedAgentId] = useState("");
+  const [assignmentMessage, setAssignmentMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (!effectiveLoading && !effectiveUser) {
@@ -71,6 +76,20 @@ export default function ExtensionDetailClientPage() {
     queryFn: () => extensionsApi.listSources(),
     enabled: canQuery,
   });
+  const projectsQuery = useQuery({
+    queryKey: ["projects", "extension-assignments"],
+    queryFn: () => projectsApi.list(),
+    enabled: canQuery,
+  });
+  const fallbackProjectId = projectsQuery.data?.[0]?.project_id ?? "";
+  const resolvedSelectedProjectId = selectedProjectId || fallbackProjectId;
+  const selectedProjectQuery = useQuery({
+    queryKey: ["projects", resolvedSelectedProjectId, "extension-assignment-detail"],
+    queryFn: () => projectsApi.get(resolvedSelectedProjectId),
+    enabled: canQuery && Boolean(resolvedSelectedProjectId),
+  });
+  const fallbackAgentId = selectedProjectQuery.data?.scouts[0]?.agent_id ?? "";
+  const resolvedSelectedAgentId = assignmentType === "agent" ? (selectedAgentId || fallbackAgentId) : "";
 
   const entry = useMemo(
     () => findExtensionHubEntry(catalogQuery.data?.items ?? [], installedQuery.data?.items ?? [], extensionId),
@@ -80,6 +99,16 @@ export default function ExtensionDetailClientPage() {
     () => findMarketplaceSource(sourcesQuery.data?.items ?? [], entry?.catalog.source_id ?? ""),
     [entry?.catalog.source_id, sourcesQuery.data?.items],
   );
+  const supportsDirectAssignment = entry?.catalog.extension_type === "skill_pack" || entry?.catalog.extension_type === "bundle";
+  const selectedTargetAssignments = useMemo(() => {
+    if (!selectedProjectQuery.data) {
+      return [];
+    }
+    if (assignmentType === "project") {
+      return selectedProjectQuery.data.keeper_skill_assignments ?? [];
+    }
+    return selectedProjectQuery.data.scouts.find((scout) => scout.agent_id === resolvedSelectedAgentId)?.installed_skill_assignments ?? [];
+  }, [assignmentType, resolvedSelectedAgentId, selectedProjectQuery.data]);
 
   const installMutation = useMutation({
     mutationFn: () => extensionsApi.install({
@@ -111,6 +140,34 @@ export default function ExtensionDetailClientPage() {
       ]);
     },
     onError: (error) => {
+      setActionError(error instanceof Error ? error : new Error(t("extensions.page.updateError")));
+    },
+  });
+
+  const assignMutation = useMutation({
+    mutationFn: () => extensionsApi.assign({
+      project_id: resolvedSelectedProjectId,
+      extension_id: extensionId,
+      version: entry?.catalog.version ?? "",
+      assignment_type: assignmentType,
+      ...(assignmentType === "agent" ? { agent_id: resolvedSelectedAgentId } : {}),
+    }),
+    onSuccess: async () => {
+      setActionError(null);
+      setAssignmentMessage(
+        assignmentType === "agent"
+          ? t("extensions.detail.assignmentSuccessAgent")
+          : t("extensions.detail.assignmentSuccessProject"),
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["extensions", "catalog"] }),
+        queryClient.invalidateQueries({ queryKey: ["extensions", "installed"] }),
+        queryClient.invalidateQueries({ queryKey: ["projects"] }),
+        queryClient.invalidateQueries({ queryKey: ["projects", resolvedSelectedProjectId] }),
+      ]);
+    },
+    onError: (error) => {
+      setAssignmentMessage(null);
       setActionError(error instanceof Error ? error : new Error(t("extensions.page.updateError")));
     },
   });
@@ -361,6 +418,131 @@ export default function ExtensionDetailClientPage() {
             },
           ]}
         />
+      </ExtensionSection>
+
+      <ExtensionSection
+        title={t("extensions.detail.assignmentTitle")}
+        description={t("extensions.detail.assignmentDescription")}
+      >
+        {!supportsDirectAssignment ? (
+          <p className="text-sm text-[var(--text-secondary)]">
+            {t("extensions.detail.assignmentUnavailable")}
+          </p>
+        ) : entry.installed?.enabled ? (
+          <div className="space-y-4">
+            <div className="grid gap-3 md:grid-cols-2">
+              <SelectField
+                label={t("extensions.detail.selectProject")}
+                controlSize="sm"
+                value={resolvedSelectedProjectId}
+                onChange={(event) => {
+                  setAssignmentMessage(null);
+                  setSelectedProjectId(event.target.value);
+                  setSelectedAgentId("");
+                }}
+                options={[
+                  { value: "", label: t("extensions.detail.selectProjectPlaceholder") },
+                  ...(projectsQuery.data ?? []).map((project) => ({
+                    value: project.project_id,
+                    label: project.project_name,
+                  })),
+                ]}
+              />
+              <SelectField
+                label={t("extensions.detail.selectTarget")}
+                controlSize="sm"
+                value={assignmentType}
+                onChange={(event) => {
+                  setAssignmentMessage(null);
+                  setAssignmentType(event.target.value as "project" | "agent");
+                }}
+                options={[
+                  { value: "project", label: t("extensions.detail.targetProject") },
+                  { value: "agent", label: t("extensions.detail.targetScout") },
+                ]}
+              />
+            </div>
+
+            {assignmentType === "agent" ? (
+              <SelectField
+                label={t("extensions.detail.selectScout")}
+                controlSize="sm"
+                value={resolvedSelectedAgentId}
+                onChange={(event) => {
+                  setAssignmentMessage(null);
+                  setSelectedAgentId(event.target.value);
+                }}
+                options={[
+                  { value: "", label: t("extensions.detail.selectScoutPlaceholder") },
+                  ...((selectedProjectQuery.data?.scouts ?? []).map((scout) => ({
+                    value: scout.agent_id,
+                    label: `${scout.group_name} (${scout.group_id})`,
+                  }))),
+                ]}
+              />
+            ) : (
+              <p className="text-sm text-[var(--text-secondary)]">
+                {t("extensions.detail.projectAssignmentHint")}
+              </p>
+            )}
+
+            {assignmentMessage ? (
+              <div className="rounded-[1rem] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+                {assignmentMessage}
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setActionError(null);
+                  setAssignmentMessage(null);
+                  assignMutation.mutate();
+                }}
+                disabled={
+                  assignMutation.isPending ||
+                  !resolvedSelectedProjectId ||
+                  (assignmentType === "agent" && !resolvedSelectedAgentId)
+                }
+              >
+                {assignMutation.isPending ? t("extensions.detail.assigning") : t("extensions.detail.assign")}
+              </Button>
+              <p className="text-sm text-[var(--text-secondary)]">
+                {assignmentType === "agent"
+                  ? t("extensions.detail.agentAssignmentHint")
+                  : t("extensions.detail.projectAssignmentHint")}
+              </p>
+            </div>
+
+            <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] p-4">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                {t("extensions.detail.currentSkillsTitle")}
+              </h3>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                {assignmentType === "agent"
+                  ? t("extensions.detail.currentSkillsDescriptionAgent")
+                  : t("extensions.detail.currentSkillsDescriptionProject")}
+              </p>
+              {selectedTargetAssignments.length > 0 ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {selectedTargetAssignments.map((assignment) => (
+                    <Chip key={`${assignment.name}:${assignment.version ?? "unknown"}`} tone="neutral">
+                      {assignment.name}
+                    </Chip>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-[var(--text-secondary)]">
+                  {t("extensions.detail.noCurrentSkills")}
+                </p>
+              )}
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-[var(--text-secondary)]">{t("extensions.detail.assignmentBlocked")}</p>
+        )}
       </ExtensionSection>
     </div>
   );

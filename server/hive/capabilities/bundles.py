@@ -87,11 +87,17 @@ class CapabilityBundleRegistry:
 
 BUILTIN_CAPABILITY_BUNDLES: tuple[CapabilityBundleSpec, ...] = (
     CapabilityBundleSpec(
+        bundle_id="bundle.document_reader",
+        display_name="Document Reader",
+        description="Read and summarize local PDF, DOCX, and XLSX files through governed starter skills.",
+        capability_ids=("workspace.file.read",),
+        suggested_extension_ids=("bundle.document.assistant", "skill_pack.document.reader"),
+    ),
+    CapabilityBundleSpec(
         bundle_id="bundle.excel_analysis",
         display_name="Excel Analysis",
         description=(
-            "Run governed spreadsheet analysis tasks that inspect tabular "
-            "inputs and produce preview artifacts."
+            "Run governed spreadsheet analysis tasks that inspect tabular inputs and produce preview artifacts."
         ),
         capability_ids=(
             "core.data.query",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -25,6 +26,7 @@ from packages.shared.api_types import (
 from sqlalchemy import select
 
 from hive.db.models import Agent, AgentChange, ExtensionAssignment, Project
+from hive.extensions.activation import sync_extension_managed_skills_for_project
 from hive.extensions.catalog import MarketplaceSourceType as CatalogMarketplaceSourceType
 from hive.extensions.hub import (
     CatalogEntryNotFoundError,
@@ -105,6 +107,11 @@ def get_extension_marketplace_service() -> LocalExtensionMarketplaceService:
 
 async def get_db_session() -> AsyncSession:
     """Get database session."""
+    raise NotImplementedError("Must be overridden by main.py")
+
+
+def get_workspace() -> Path:
+    """Get the runtime workspace root."""
     raise NotImplementedError("Must be overridden by main.py")
 
 
@@ -261,6 +268,7 @@ async def set_extension_enabled(
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+    workspace: Path = Depends(get_workspace),
 ) -> SetExtensionEnabledResponse:
     try:
         record, _decision = service.set_enabled(
@@ -284,8 +292,21 @@ async def set_extension_enabled(
         )
         raise HTTPException(status_code=409, detail=exc.decision.model_dump(mode="json")) from exc
 
+    activation_payload: dict[str, object] = {}
     if not record.enabled:
-        await _disable_extension_assignments(session=session, extension_id=extension_id)
+        disabled_projects = await _disable_extension_assignments(session=session, extension_id=extension_id)
+        activation_payload["disabled_assignment_projects"] = sorted(disabled_projects)
+        activation_payload["activation_sync"] = [
+            _serialize_activation_sync_result(
+                await sync_extension_managed_skills_for_project(
+                    session=session,
+                    workspace=workspace,
+                    service=service,
+                    project_id=project_id,
+                )
+            )
+            for project_id in sorted(disabled_projects)
+        ]
 
     await _write_extension_audit_event(
         session=session,
@@ -301,6 +322,7 @@ async def set_extension_enabled(
             "version": record.version,
             "enabled": record.enabled,
             "install_state": record.install_state,
+            **activation_payload,
         },
     )
 
@@ -318,13 +340,25 @@ async def remove_extension(
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+    workspace: Path = Depends(get_workspace),
 ) -> SetExtensionEnabledResponse:
     try:
         record = service.remove_extension(extension_id=extension_id)
     except InstalledExtensionNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    disabled_count = await _disable_extension_assignments(session=session, extension_id=extension_id)
+    disabled_projects = await _disable_extension_assignments(session=session, extension_id=extension_id)
+    activation_sync = [
+        _serialize_activation_sync_result(
+            await sync_extension_managed_skills_for_project(
+                session=session,
+                workspace=workspace,
+                service=service,
+                project_id=project_id,
+            )
+        )
+        for project_id in sorted(disabled_projects)
+    ]
 
     await _write_extension_audit_event(
         session=session,
@@ -332,7 +366,7 @@ async def remove_extension(
         change_type="extension_remove",
         description=(
             f"Removed extension {record.extension_id!r} version {record.version!r} "
-            f"and disabled {disabled_count} assignment(s)."
+            f"and disabled assignments in {len(disabled_projects)} project(s)."
         ),
         payload={
             "event_type": "extension_remove",
@@ -340,7 +374,8 @@ async def remove_extension(
             "version": record.version,
             "enabled": record.enabled,
             "install_state": record.install_state,
-            "disabled_assignments": disabled_count,
+            "disabled_assignment_projects": sorted(disabled_projects),
+            "activation_sync": activation_sync,
         },
     )
 
@@ -358,6 +393,7 @@ async def assign_extension(
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+    workspace: Path = Depends(get_workspace),
 ) -> ProjectExtensionAssignment:
     await _get_project_for_user(request.project_id, current_user, session)
     if request.assignment_type == "agent":
@@ -453,7 +489,32 @@ async def assign_extension(
         assignment_row.assigned_by = current_user["user_id"]
         assignment_row.assigned_at = assigned_at
 
-    await session.commit()
+    activation_sync = _serialize_activation_sync_result(
+        await sync_extension_managed_skills_for_project(
+            session=session,
+            workspace=workspace,
+            service=service,
+            project_id=request.project_id,
+        )
+    )
+    await _write_extension_audit_event(
+        session=session,
+        current_user=current_user,
+        change_type="extension_assign",
+        description=(
+            f"Assigned extension {request.extension_id!r} to "
+            f"{request.assignment_type} target in project {request.project_id!r}."
+        ),
+        payload={
+            "event_type": "extension_assign",
+            "extension_id": request.extension_id,
+            "version": request.version,
+            "assignment_type": request.assignment_type,
+            "project_id": request.project_id,
+            "agent_id": request.agent_id,
+            "activation_sync": activation_sync,
+        },
+    )
     return _serialize_assignment(assignment)
 
 
@@ -503,7 +564,7 @@ async def _disable_extension_assignments(
     *,
     session: AsyncSession,
     extension_id: str,
-) -> int:
+) -> set[str]:
     result = await session.execute(
         select(ExtensionAssignment).where(
             ExtensionAssignment.extension_id == extension_id,
@@ -511,10 +572,12 @@ async def _disable_extension_assignments(
         )
     )
     assignments = list(result.scalars().all())
+    affected_project_ids: set[str] = set()
     for assignment in assignments:
         assignment_row = _as_extension_assignment_row(assignment)
         assignment_row.enabled = False
-    return len(assignments)
+        affected_project_ids.add(assignment_row.project_id)
+    return affected_project_ids
 
 
 async def _write_extension_audit_event(
@@ -577,3 +640,30 @@ async def _write_extension_policy_gate_event(
 
 def _serialize_audit_payload(payload: dict[str, object]) -> str:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)[:2000]
+
+
+def _serialize_activation_sync_result(result) -> dict[str, object]:
+    return {
+        "project_id": result.project_id,
+        "keeper": {
+            "target_kind": result.keeper.target_kind,
+            "target_id": result.keeper.target_id,
+            "added_skills": list(result.keeper.added_skills),
+            "updated_skills": list(result.keeper.updated_skills),
+            "removed_skills": list(result.keeper.removed_skills),
+            "skipped_manual_skills": list(result.keeper.skipped_manual_skills),
+            "active_managed_skills": list(result.keeper.active_managed_skills),
+        },
+        "scouts": [
+            {
+                "target_kind": item.target_kind,
+                "target_id": item.target_id,
+                "added_skills": list(item.added_skills),
+                "updated_skills": list(item.updated_skills),
+                "removed_skills": list(item.removed_skills),
+                "skipped_manual_skills": list(item.skipped_manual_skills),
+                "active_managed_skills": list(item.active_managed_skills),
+            }
+            for item in result.scouts
+        ],
+    }

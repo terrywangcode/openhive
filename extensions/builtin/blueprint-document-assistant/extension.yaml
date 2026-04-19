@@ -1,0 +1,35 @@
+extension:
+  extension_id: blueprint.document.assistant
+  extension_type: blueprint
+  version: 0.9.0
+  publisher: openhive
+  display_name: Document Assistant Blueprint
+  description: Blueprint defaults for document-centric projects that need the first-party document assistant starter set.
+  runtime: builtin
+  abi_version: 1
+  trust_tier: first_party
+  capabilities_provided: []
+  capabilities_required:
+    - workspace.file.read
+  recipe_ids: []
+  supported_channel_providers:
+    - feishu
+    - web_local
+  default_enabled: false
+  required_secret_classes: []
+  network_mode_hint: none
+  dependencies:
+    - bundle.document.assistant
+    - skill_pack.document.reader
+archetype: keeper
+interaction_modes:
+  - direct
+  - workflow
+trust_model: person_bound
+default_bundle_ids:
+  - bundle.document.assistant
+default_extension_ids:
+  - skill_pack.document.reader
+default_channel_provider_ids:
+  - feishu
+  - web_local
