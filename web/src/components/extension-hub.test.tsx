@@ -72,6 +72,8 @@ describe("ExtensionCatalogCard", () => {
 
     expect(screen.getByRole("link", { name: "View details" })).toHaveClass("rounded-full");
     expect(screen.getByText("Installed and enabled")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disable" })).toHaveClass("text-amber-900");
+    expect(screen.getByRole("button", { name: "Disable" })).not.toHaveClass("text-white");
 
     await userEvent.click(screen.getByRole("button", { name: "Disable" }));
     expect(onToggleEnabled).toHaveBeenCalledTimes(1);

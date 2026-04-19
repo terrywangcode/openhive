@@ -191,16 +191,12 @@ export default function ExtensionDetailClientPage() {
             ) : (
               <Button
                 size="sm"
+                variant={entry.installed.enabled ? "warning" : "success"}
                 onClick={() => {
                   setActionError(null);
                   enableMutation.mutate();
                 }}
                 disabled={enableMutation.isPending}
-                className={`${
-                  entry.installed.enabled
-                    ? "border-amber-300 bg-amber-50 text-amber-900 hover:border-amber-300 hover:bg-amber-100 hover:text-amber-900"
-                    : "border-emerald-700 bg-emerald-700 text-white hover:border-emerald-800 hover:bg-emerald-800"
-                }`}
               >
                 {enableMutation.isPending
                   ? t("extensions.card.saving")

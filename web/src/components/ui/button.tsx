@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cx } from "./cx";
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "success" | "warning";
 type ButtonSize = "sm" | "md";
 
 const VARIANT_STYLES: Record<ButtonVariant, string> = {
@@ -13,6 +13,10 @@ const VARIANT_STYLES: Record<ButtonVariant, string> = {
     "border-transparent bg-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--surface-panel-muted)] hover:text-[var(--text-primary)]",
   danger:
     "border-[var(--danger-primary)] bg-[var(--danger-primary)] text-white hover:bg-[color:color-mix(in_srgb,var(--danger-primary)_92%,black_8%)] hover:border-[color:color-mix(in_srgb,var(--danger-primary)_92%,black_8%)]",
+  success:
+    "border-emerald-700 bg-emerald-700 text-white hover:border-emerald-800 hover:bg-emerald-800 disabled:border-emerald-200 disabled:bg-emerald-100 disabled:text-emerald-800 disabled:opacity-100",
+  warning:
+    "border-amber-300 bg-amber-50 text-amber-900 hover:border-amber-300 hover:bg-amber-100 hover:text-amber-900 disabled:border-amber-200 disabled:bg-amber-100 disabled:text-amber-900 disabled:opacity-100",
 };
 
 const SIZE_STYLES: Record<ButtonSize, string> = {
