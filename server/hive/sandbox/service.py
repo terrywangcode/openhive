@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import os
 import sys
 from collections.abc import AsyncIterator, Mapping
@@ -345,6 +346,7 @@ class SandboxCommandService:
             raise ValueError("Sandbox task requires a workspace path.")
         workspace_path = Path(task_spec.workspace_path)
         prompt_path = workspace_path.parent / "prompt.txt"
+        direct_cli_prompt = self._build_direct_cli_prompt(task_spec)
         if self._codex_execution_mode == "relay_helper":
             relay_python_path = os.pathsep.join(
                 [
@@ -371,7 +373,7 @@ class SandboxCommandService:
                 timeout_seconds=1800,
                 source_workspace_path=task_spec.source_workspace_path,
                 requested_workspace_path=task_spec.requested_workspace_path,
-                prompt_text=task_spec.prompt,
+                prompt_text=direct_cli_prompt,
                 relay=SandboxRelaySpec(
                     task_id=task_spec.task_id,
                     project_id=task_spec.project_id,
@@ -380,19 +382,31 @@ class SandboxCommandService:
                 ),
             )
         auth_env, secret_env_keys = self._codex_auth.resolve_env()
-        return CommandSpec(
-            task_id=task_spec.task_id,
-            command=[
-                "codex",
-                "exec",
-                "--model",
-                self._codex_model,
-                "--sandbox",
-                self._codex_sandbox_mode,
+        command = [
+            "codex",
+            "exec",
+            "--model",
+            self._codex_model,
+        ]
+        if self._codex_sandbox_mode == "workspace-write":
+            command.append("--full-auto")
+        else:
+            command.extend(
+                [
+                    "--sandbox",
+                    self._codex_sandbox_mode,
+                ]
+            )
+        command.extend(
+            [
                 "--cd",
                 task_spec.workspace_path,
-                task_spec.prompt,
-            ],
+                direct_cli_prompt,
+            ]
+        )
+        return CommandSpec(
+            task_id=task_spec.task_id,
+            command=command,
             cwd=task_spec.workspace_path,
             target_paths=list(task_spec.target_paths),
             env=auth_env,
@@ -400,7 +414,94 @@ class SandboxCommandService:
             timeout_seconds=1800,
             source_workspace_path=task_spec.source_workspace_path,
             requested_workspace_path=task_spec.requested_workspace_path,
-            prompt_text=task_spec.prompt,
+            prompt_text=direct_cli_prompt,
+        )
+
+    @staticmethod
+    def _build_direct_cli_prompt(task_spec: DevTaskSpec) -> str:
+        lines = [
+            "You are running non-interactively inside the task workspace.",
+            "Apply the requested change directly in the workspace and stop once the edit is done.",
+            "Do not only describe the action.",
+            "Use shell or patch-editing actions to change files now.",
+            "Do not stop after planning or explanation.",
+        ]
+        target_paths = [
+            str(path)
+            for path in task_spec.target_paths
+            if isinstance(path, str) and path.strip()
+        ]
+        if target_paths:
+            lines.append(f"Prefer to limit changes to: {', '.join(target_paths)}.")
+            lines.append(
+                "Before finishing, make sure `git diff --name-only -- "
+                + " ".join(target_paths)
+                + "` shows a reviewable change."
+            )
+        else:
+            lines.append("Before finishing, make sure `git diff --name-only` shows a reviewable change.")
+        acceptance_criteria = [
+            str(criterion)
+            for criterion in getattr(task_spec, "acceptance_criteria", [])
+            if isinstance(criterion, str) and criterion.strip()
+        ]
+        if acceptance_criteria:
+            lines.append("Acceptance criteria:")
+            lines.extend(f"- {criterion}" for criterion in acceptance_criteria)
+        lines.extend(
+            [
+                "",
+                "Requested task:",
+                str(task_spec.prompt),
+            ]
+        )
+        exact_write_prompt = SandboxCommandService._build_exact_file_write_prompt(task_spec)
+        if exact_write_prompt is not None:
+            lines.extend(["", "Required action:", exact_write_prompt])
+        return "\n".join(lines)
+
+    @staticmethod
+    def _build_exact_file_write_prompt(task_spec: DevTaskSpec) -> str | None:
+        target_paths = [
+            str(path)
+            for path in task_spec.target_paths
+            if isinstance(path, str) and path.strip()
+        ]
+        if len(target_paths) != 1:
+            return None
+        prompt_text = str(task_spec.prompt)
+        target_path = target_paths[0]
+        suffixes = [
+            "Do not change any other file.",
+            "Do not change any other file",
+        ]
+        raw_content = None
+        for requested_path in (target_path, Path(target_path).name):
+            prefix = f"Edit {requested_path} so the complete file content is exactly: "
+            if not prompt_text.startswith(prefix):
+                continue
+            for suffix in suffixes:
+                if not prompt_text.endswith(suffix):
+                    continue
+                raw_content = prompt_text[len(prefix) : -len(suffix)]
+                break
+            if raw_content is not None:
+                break
+        if raw_content is None:
+            return None
+        try:
+            decoded_content = raw_content.encode("utf-8").decode("unicode_escape")
+        except UnicodeDecodeError:
+            return None
+        payload_b64 = base64.b64encode(decoded_content.encode("utf-8")).decode("ascii")
+        python_command = (
+            "python3 -c "
+            '"from pathlib import Path; import base64; '
+            f'Path(\\"{target_path}\\").write_bytes(base64.b64decode(\\"{payload_b64}\\"))"'
+        )
+        return (
+            f"Run `/bin/zsh -lc '{python_command}'` in the workspace and then stop. "
+            "Do not only describe the action."
         )
 
     @staticmethod

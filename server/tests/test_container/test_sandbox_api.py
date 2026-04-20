@@ -312,7 +312,19 @@ def test_post_dev_task_uses_relay_helper_mode_when_explicitly_configured():
     assert resp.status_code == 201
     command = create_task.await_args.kwargs["command"]
     assert command.command[:3] == [sys.executable, "-m", "hive.sandbox.relay_helper"]
-    assert command.prompt_text == "Update the skill."
+    assert command.prompt_text == (
+        "You are running non-interactively inside the task workspace.\n"
+        "Apply the requested change directly in the workspace and stop once the edit is done.\n"
+        "Do not only describe the action.\n"
+        "Use shell or patch-editing actions to change files now.\n"
+        "Do not stop after planning or explanation.\n"
+        "Prefer to limit changes to: server/skills/demo.\n"
+        "Before finishing, make sure `git diff --name-only -- server/skills/demo` shows a reviewable change.\n"
+        "Acceptance criteria:\n"
+        "- Tests pass\n\n"
+        "Requested task:\n"
+        "Update the skill."
+    )
     assert command.relay is not None
     assert command.relay.backend == "sandbox-relay-helper"
     assert command.relay.task_id == "task_1"
@@ -516,6 +528,132 @@ def test_get_dev_task_returns_task_with_latest_event():
     assert body["patch_manifest"]["changed_files"] == ["server/skills/demo/file.py"]
     task_runtime.collect_artifacts.assert_awaited_once_with("task_1")
     session.commit.assert_awaited_once()
+
+
+def test_get_dev_task_keeps_failed_runtime_with_patch_reviewable():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row()
+    review_event = _event_row(
+        id=4,
+        event_type="awaiting_approval",
+        payload={"status": "awaiting_approval", "backend_state": "failed"},
+    )
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock()
+    task_runtime.poll_task = AsyncMock(
+        return_value=BackendStatus(
+            task_id="task_1",
+            backend="codex",
+            state="failed",
+            summary="Command failed after applying the patch.",
+            error="tool role invalid",
+        )
+    )
+    task_runtime.collect_artifacts = AsyncMock(
+        return_value=[
+            BackendArtifact(
+                task_id="task_1",
+                kind="summary",
+                path="/sandbox/tasks/task_1/artifacts/summary.txt",
+                summary="Command failed after applying the patch.",
+                metadata={"backend": "codex", "state": "failed"},
+            ),
+            BackendArtifact(
+                task_id="task_1",
+                kind="changed_files",
+                path="/sandbox/tasks/task_1/artifacts/changed-files.txt",
+                summary="Changed files collected from git diff.",
+                metadata={"files": ["tracked.txt"]},
+            ),
+            BackendArtifact(
+                task_id="task_1",
+                kind="patch",
+                path="/sandbox/tasks/task_1/artifacts/changes.patch",
+                summary="Patch metadata collected from git diff.",
+                metadata={"bytes": 42},
+            ),
+        ]
+    )
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(return_value=review_event)),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get("/dev-tasks/task_1", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "awaiting_approval"
+    assert body["latest_event"]["event_type"] == "awaiting_approval"
+    assert body["result_summary"] == "Command failed after applying the patch."
+    assert body["patch_manifest"]["patch_path"] == "/sandbox/tasks/task_1/artifacts/changes.patch"
+    assert body["patch_manifest"]["changed_files"] == ["tracked.txt"]
+    assert body["latest_event"]["payload"]["backend_state"] == "failed"
+
+
+def test_get_dev_task_fails_completed_runtime_without_reviewable_patch():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row()
+    failed_event = _event_row(
+        id=4,
+        event_type="failed",
+        payload={"status": "failed", "backend_state": "completed"},
+    )
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock()
+    task_runtime.poll_task = AsyncMock(
+        return_value=BackendStatus(
+            task_id="task_1",
+            backend="codex",
+            state="completed",
+            summary="Command completed successfully.",
+        )
+    )
+    task_runtime.collect_artifacts = AsyncMock(
+        return_value=[
+            BackendArtifact(
+                task_id="task_1",
+                kind="summary",
+                path="/sandbox/tasks/task_1/artifacts/summary.txt",
+                summary="Command completed without generating a reviewable patch.",
+                metadata={"backend": "codex", "state": "completed"},
+            ),
+            BackendArtifact(
+                task_id="task_1",
+                kind="changed_files",
+                path="/sandbox/tasks/task_1/artifacts/changed-files.txt",
+                summary="Changed files collected from git diff.",
+                metadata={"files": []},
+            ),
+        ]
+    )
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+        patch(
+            "hive.container.sandbox_api.create_dev_task_event",
+            AsyncMock(return_value=failed_event),
+        ) as create_event,
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get("/dev-tasks/task_1", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "failed"
+    assert body["latest_event"]["event_type"] == "failed"
+    assert body["result_summary"] == "Command completed without generating a reviewable patch."
+    assert body["patch_manifest"]["patch_path"] is None
+    assert body["patch_manifest"]["changed_files"] == []
+    payload = create_event.await_args.kwargs["payload"]
+    assert payload["status"] == "failed"
+    assert payload["backend_state"] == "completed"
+    assert payload["result_summary"] == "Command completed without generating a reviewable patch."
 
 
 def test_list_dev_tasks_returns_recent_project_tasks():

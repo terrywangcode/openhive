@@ -677,6 +677,10 @@ def _task_patch_path(task: _DevTaskRow) -> str | None:
     return patch_path if isinstance(patch_path, str) and patch_path else None
 
 
+def _task_has_reviewable_patch(task: _DevTaskRow) -> bool:
+    return _task_patch_path(task) is not None and bool(_task_changed_files(task))
+
+
 def _task_changed_files(task: _DevTaskRow) -> list[str]:
     manifest = task.patch_manifest or {}
     raw_changed_files = manifest.get("changed_files")
@@ -818,16 +822,20 @@ async def _finalize_runtime_status(
     runtime_status: BackendStatus,
     task_runtime: SandboxTaskRuntime,
     session: AsyncSession,
-) -> str:
+) -> tuple[str, str | None, str | None]:
     _apply_runtime_status(task, runtime_status)
     if runtime_status.state not in {"completed", "failed", "cancelled", "stale"}:
-        return runtime_status.state
+        return runtime_status.state, runtime_status.summary, runtime_status.error
 
     await _persist_runtime_artifacts(task, task_runtime, session)
-    if runtime_status.state == "completed" and _task_patch_path(task):
+    if runtime_status.state in {"completed", "failed"} and _task_has_reviewable_patch(task):
         task.status = "awaiting_approval"
-        return "awaiting_approval"
-    return runtime_status.state
+        return "awaiting_approval", task.result_summary, runtime_status.error
+    if runtime_status.state == "completed":
+        task.status = "failed"
+        task.result_summary = "Command completed without generating a reviewable patch."
+        return "failed", task.result_summary, task.result_summary
+    return runtime_status.state, task.result_summary, runtime_status.error
 
 
 async def _sync_task_status(
@@ -841,7 +849,12 @@ async def _sync_task_status(
     if task.status in {"queued", "running"}:
         runtime_status = await task_runtime.poll_task(task.id)
     if runtime_status is not None and runtime_status.state != task.status:
-        event_type = await _finalize_runtime_status(task, runtime_status, task_runtime, session)
+        event_type, event_summary, event_error = await _finalize_runtime_status(
+            task,
+            runtime_status,
+            task_runtime,
+            session,
+        )
         latest_event = await create_dev_task_event(
             session,
             task_id=task.id,
@@ -851,8 +864,8 @@ async def _sync_task_status(
                 task,
                 status=event_type,
                 backend_state=runtime_status.state,
-                summary=runtime_status.summary,
-                error=runtime_status.error,
+                summary=event_summary,
+                error=event_error,
             ),
         )
         await session.commit()
@@ -1083,7 +1096,12 @@ async def post_dev_task(
 
     event_type = runtime_status.state
     if runtime_status.state != "queued":
-        event_type = await _finalize_runtime_status(task, runtime_status, task_runtime, session)
+        event_type, event_summary, event_error = await _finalize_runtime_status(
+            task,
+            runtime_status,
+            task_runtime,
+            session,
+        )
         event = await create_dev_task_event(
             session,
             task_id=task.id,
@@ -1093,8 +1111,8 @@ async def post_dev_task(
                 task,
                 status=event_type,
                 backend_state=runtime_status.state,
-                summary=runtime_status.summary,
-                error=runtime_status.error,
+                summary=event_summary,
+                error=event_error,
             ),
         )
     else:

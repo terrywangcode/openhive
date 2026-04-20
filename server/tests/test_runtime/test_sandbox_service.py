@@ -256,7 +256,17 @@ def test_command_for_spec_builds_relay_helper_command_when_enabled(tmp_path: Pat
         "--max-tokens",
         "4096",
     ]
-    assert command.prompt_text == "Summarize the repository changes."
+    assert command.prompt_text == (
+        "You are running non-interactively inside the task workspace.\n"
+        "Apply the requested change directly in the workspace and stop once the edit is done.\n"
+        "Do not only describe the action.\n"
+        "Use shell or patch-editing actions to change files now.\n"
+        "Do not stop after planning or explanation.\n"
+        "Prefer to limit changes to: server/hive/sandbox.\n"
+        "Before finishing, make sure `git diff --name-only -- server/hive/sandbox` shows a reviewable change.\n\n"
+        "Requested task:\n"
+        "Summarize the repository changes."
+    )
     assert command.relay is not None
     assert command.relay.task_id == "task_helper"
     assert command.relay.project_id == "proj_1"
@@ -288,11 +298,20 @@ def test_command_for_spec_uses_configured_codex_model_for_direct_cli(tmp_path: P
         "exec",
         "--model",
         "gpt-5.4",
-        "--sandbox",
-        "workspace-write",
+        "--full-auto",
         "--cd",
         str(tmp_path / "task_model_override" / "repo"),
-        "Summarize the repository changes.",
+        (
+            "You are running non-interactively inside the task workspace.\n"
+            "Apply the requested change directly in the workspace and stop once the edit is done.\n"
+            "Do not only describe the action.\n"
+            "Use shell or patch-editing actions to change files now.\n"
+            "Do not stop after planning or explanation.\n"
+            "Prefer to limit changes to: server/hive/sandbox.\n"
+            "Before finishing, make sure `git diff --name-only -- server/hive/sandbox` shows a reviewable change.\n\n"
+            "Requested task:\n"
+            "Summarize the repository changes."
+        ),
     ]
 
 
@@ -316,11 +335,20 @@ def test_command_for_spec_grants_workspace_write_for_direct_cli(tmp_path: Path) 
         "exec",
         "--model",
         "qwen3-max",
-        "--sandbox",
-        "workspace-write",
+        "--full-auto",
         "--cd",
         str(tmp_path / "task_workspace_write" / "repo"),
-        "Summarize the repository changes.",
+        (
+            "You are running non-interactively inside the task workspace.\n"
+            "Apply the requested change directly in the workspace and stop once the edit is done.\n"
+            "Do not only describe the action.\n"
+            "Use shell or patch-editing actions to change files now.\n"
+            "Do not stop after planning or explanation.\n"
+            "Prefer to limit changes to: server/hive/sandbox.\n"
+            "Before finishing, make sure `git diff --name-only -- server/hive/sandbox` shows a reviewable change.\n\n"
+            "Requested task:\n"
+            "Summarize the repository changes."
+        ),
     ]
 
 
@@ -351,7 +379,17 @@ def test_command_for_spec_uses_configured_codex_sandbox_mode_for_direct_cli(tmp_
         "danger-full-access",
         "--cd",
         str(tmp_path / "task_sandbox_mode_override" / "repo"),
-        "Summarize the repository changes.",
+        (
+            "You are running non-interactively inside the task workspace.\n"
+            "Apply the requested change directly in the workspace and stop once the edit is done.\n"
+            "Do not only describe the action.\n"
+            "Use shell or patch-editing actions to change files now.\n"
+            "Do not stop after planning or explanation.\n"
+            "Prefer to limit changes to: server/hive/sandbox.\n"
+            "Before finishing, make sure `git diff --name-only -- server/hive/sandbox` shows a reviewable change.\n\n"
+            "Requested task:\n"
+            "Summarize the repository changes."
+        ),
     ]
 
 
@@ -385,8 +423,35 @@ def test_command_for_spec_uses_configured_codex_model_for_relay_helper(tmp_path:
         "--max-tokens",
         "4096",
     ]
+    assert command.prompt_text == (
+        "You are running non-interactively inside the task workspace.\n"
+        "Apply the requested change directly in the workspace and stop once the edit is done.\n"
+        "Do not only describe the action.\n"
+        "Use shell or patch-editing actions to change files now.\n"
+        "Do not stop after planning or explanation.\n"
+        "Prefer to limit changes to: server/hive/sandbox.\n"
+        "Before finishing, make sure `git diff --name-only -- server/hive/sandbox` shows a reviewable change.\n\n"
+        "Requested task:\n"
+        "Summarize the repository changes."
+    )
     assert command.relay is not None
     assert command.relay.allowed_models == ["gpt-5.4"]
+
+
+def test_build_direct_cli_prompt_adds_explicit_command_for_exact_file_content_update() -> None:
+    task_spec = MagicMock(
+        target_paths=["tracked.txt"],
+        acceptance_criteria=["tracked.txt content is exactly after followed by one trailing newline"],
+        prompt="Edit tracked.txt so the complete file content is exactly: after\\nDo not change any other file.",
+    )
+
+    prompt = SandboxCommandService._build_direct_cli_prompt(task_spec)
+
+    assert "Required action:" in prompt
+    assert "Run `/bin/zsh -lc 'python3 -c " in prompt
+    assert 'Path(\\"tracked.txt\\").write_bytes' in prompt
+    assert "YWZ0ZXIK" in prompt
+    assert "Do not only describe the action." in prompt
 
 
 def test_command_for_spec_defaults_to_scrubbed_codex_auth_env(

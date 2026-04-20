@@ -92,6 +92,44 @@ async def test_local_sandbox_backend_collects_result_and_artifacts(tmp_path: Pat
 
 
 @pytest.mark.asyncio
+async def test_local_sandbox_backend_reports_noop_success_without_reviewable_patch(tmp_path: Path):
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    backend = LocalSandboxBackend(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks"),
+    )
+
+    await backend.create_task(
+        project_id="proj_1",
+        profile=SandboxProfile(backend="codex", network_mode="restricted"),
+        command=CommandSpec(
+            task_id="task_noop",
+            command=["/bin/sh", "-lc", "echo done"],
+            cwd=str(repo),
+            target_paths=["tracked.txt"],
+            timeout_seconds=30,
+        ),
+    )
+
+    for _ in range(60):
+        task = await backend.get_task("task_noop")
+        if task.status != "running":
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise AssertionError("No-op LocalSandboxBackend task never reached a terminal state.")
+
+    assert task.status == "completed"
+    artifacts = await backend.list_artifacts("task_noop")
+    summary_artifact = next(item for item in artifacts if item.kind == "summary")
+    changed_files = next(item for item in artifacts if item.kind == "changed_files")
+
+    assert summary_artifact.summary == "Command completed without generating a reviewable patch."
+    assert changed_files.metadata["files"] == []
+    assert not any(item.kind == "patch" for item in artifacts)
+
+
+@pytest.mark.asyncio
 async def test_local_sandbox_backend_falls_back_to_target_baseline_diff_without_git_binary(tmp_path: Path):
     repo = tmp_path / "repo"
     _init_repo(repo)
@@ -128,6 +166,50 @@ async def test_local_sandbox_backend_falls_back_to_target_baseline_diff_without_
     patch_content = (await backend.read_artifact(patch_artifact.artifact_id)).decode("utf-8")
     assert "diff --git a/tracked.txt b/tracked.txt" in patch_content
     assert "+after" in patch_content
+
+
+@pytest.mark.asyncio
+async def test_local_sandbox_backend_ignores_parent_git_worktree_when_task_repo_is_nested(tmp_path: Path):
+    outer_repo = tmp_path / "outer"
+    _init_repo(outer_repo)
+    (outer_repo / "host.txt").write_text("dirty host change\n", encoding="utf-8")
+
+    source_workspace = tmp_path / "source-workspace"
+    source_workspace.mkdir(parents=True, exist_ok=True)
+    (source_workspace / "tracked.txt").write_text("before\n", encoding="utf-8")
+
+    backend = LocalSandboxBackend(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=outer_repo / ".runtime" / "sandbox" / "tasks"),
+    )
+
+    await backend.create_task(
+        project_id="proj_1",
+        profile=SandboxProfile(backend="codex", network_mode="restricted"),
+        command=CommandSpec(
+            task_id="task_nested_repo",
+            command=["/bin/sh", "-lc", "printf 'after\\n' > tracked.txt && echo done"],
+            cwd=str(source_workspace),
+            target_paths=["tracked.txt"],
+            timeout_seconds=30,
+        ),
+    )
+
+    for _ in range(60):
+        task = await backend.get_task("task_nested_repo")
+        if task.status != "running":
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise AssertionError("Nested task repo never reached a terminal state.")
+
+    assert task.status == "completed"
+    artifacts = await backend.list_artifacts("task_nested_repo")
+    changed_files = next(item for item in artifacts if item.kind == "changed_files")
+    assert changed_files.metadata["files"] == ["tracked.txt"]
+    patch_artifact = next(item for item in artifacts if item.kind == "patch")
+    patch_content = (await backend.read_artifact(patch_artifact.artifact_id)).decode("utf-8")
+    assert "tracked.txt" in patch_content
+    assert "host.txt" not in patch_content
 
 
 @pytest.mark.asyncio

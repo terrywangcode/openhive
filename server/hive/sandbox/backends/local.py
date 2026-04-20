@@ -323,7 +323,21 @@ class LocalSandboxBackend:
                 except json.JSONDecodeError:
                     result_payload = {}
             exit_code = result_payload.get("exit_code")
-            summary_text = "Command completed successfully." if exit_code == 0 else "Command failed."
+            self._wait_for_command_exit(layout.command_pid_file)
+            changed_files, patch_text = self._git_diff_outputs(
+                layout.repo,
+                layout=layout,
+                target_paths=layout.meta_file.exists()
+                and json.loads(layout.meta_file.read_text(encoding="utf-8")).get(
+                    "target_paths",
+                    [],
+                )
+                or [],
+            )
+            if exit_code == 0 and not changed_files.strip() and not patch_text.strip():
+                summary_text = "Command completed without generating a reviewable patch."
+            else:
+                summary_text = "Command completed successfully." if exit_code == 0 else "Command failed."
             summary_path = layout.artifacts / "summary.txt"
             summary_path.write_text(summary_text, encoding="utf-8")
             artifacts: list[dict[str, object]] = [
@@ -345,17 +359,6 @@ class LocalSandboxBackend:
                         "metadata": {"stderr_path": str(layout.command_stderr_file)},
                     }
                 )
-            self._wait_for_command_exit(layout.command_pid_file)
-            changed_files, patch_text = self._git_diff_outputs(
-                layout.repo,
-                layout=layout,
-                target_paths=layout.meta_file.exists()
-                and json.loads(layout.meta_file.read_text(encoding="utf-8")).get(
-                    "target_paths",
-                    [],
-                )
-                or [],
-            )
             changed_files_path = layout.artifacts / "changed-files.txt"
             changed_files_path.write_text(changed_files, encoding="utf-8")
             artifacts.append(
@@ -392,6 +395,9 @@ class LocalSandboxBackend:
         target_paths: list[str],
     ) -> tuple[str, str]:
         """Retry git diff collection briefly so artifacts include late-visible file changes."""
+        repo_root = self._git_repo_root(cwd)
+        if repo_root != cwd.resolve():
+            return self._baseline_diff_outputs(layout=layout, target_paths=target_paths)
         changed_files = ""
         patch_text = ""
         for _ in range(5):
@@ -425,6 +431,24 @@ class LocalSandboxBackend:
         if completed.returncode != 0:
             return ""
         return completed.stdout
+
+    def _git_repo_root(self, cwd: Path) -> Path | None:
+        try:
+            completed = self._subprocess_runner(
+                ["git", "rev-parse", "--show-toplevel"],
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except Exception:
+            return None
+        if completed.returncode != 0:
+            return None
+        repo_root = completed.stdout.strip()
+        if not repo_root:
+            return None
+        return Path(repo_root).resolve()
 
     @staticmethod
     def _pid_exists(pid: int) -> bool:
