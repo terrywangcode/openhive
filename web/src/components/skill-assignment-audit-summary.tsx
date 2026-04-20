@@ -10,12 +10,16 @@ type SkillAssignmentAuditTarget = "keeper" | "scout";
 
 type SkillAssignmentAuditPayload = {
   action: SkillAssignmentAuditAction;
+  targetAgentId: string | null;
   targetAgentRole: SkillAssignmentAuditTarget;
   groupId: string | null;
   skillName: string;
+  templateName: string | null;
   requestedVersion: string | null;
   version: string | null;
   source: SkillAssignmentAuditSource | null;
+  localPath: string | null;
+  localState: "clean" | "dirty" | "missing" | null;
   previousVersion: string | null;
   previousSource: SkillAssignmentAuditSource | null;
   installMode: "catalog" | "override";
@@ -42,6 +46,7 @@ export function SkillAssignmentAuditSummary({
       <div className="flex flex-wrap items-center gap-2">
         <Chip tone="accent">{t(`audit.records.skillAction.${payload.action}` as const)}</Chip>
         <Chip tone="neutral">{t(`projectSettings.skills.target.${payload.targetAgentRole}` as const)}</Chip>
+        {payload.targetAgentId ? <Chip tone="neutral">{payload.targetAgentId}</Chip> : null}
         <Chip tone={payload.installMode === "override" ? "warning" : "neutral"}>
           {t(`projectSettings.skills.installMode.${payload.installMode}` as const)}
         </Chip>
@@ -53,6 +58,14 @@ export function SkillAssignmentAuditSummary({
         {payload.source ? (
           <Chip tone={payload.source === "project-local" ? "info" : "neutral"}>
             {formatSourceLabel(payload.source, t)}
+          </Chip>
+        ) : null}
+        {payload.templateName && payload.templateName !== payload.skillName ? (
+          <Chip tone="info">{t("projectSettings.skills.templateLabel", { template: payload.templateName })}</Chip>
+        ) : null}
+        {payload.localState ? (
+          <Chip tone={payload.localState === "dirty" ? "warning" : payload.localState === "missing" ? "danger" : "success"}>
+            {t(`projectSettings.skills.localState.${payload.localState}` as const)}
           </Chip>
         ) : null}
         {payload.previousVersion ? (
@@ -103,12 +116,16 @@ export function parseSkillAssignmentAuditPayload(change: ChangeRecord): SkillAss
 
     return {
       action: rawEventType.replace("skill_assignment_", "") as SkillAssignmentAuditAction,
+      targetAgentId: typeof parsed.target_agent_id === "string" && parsed.target_agent_id ? parsed.target_agent_id : null,
       targetAgentRole: rawTargetAgentRole,
       groupId: typeof parsed.group_id === "string" && parsed.group_id ? parsed.group_id : null,
       skillName: rawSkillName,
+      templateName: typeof parsed.template_name === "string" && parsed.template_name ? parsed.template_name : null,
       requestedVersion: typeof parsed.requested_version === "string" && parsed.requested_version ? parsed.requested_version : null,
       version: typeof parsed.version === "string" && parsed.version ? parsed.version : null,
       source: parsed.source === "project-local" ? "project-local" : parsed.source === "builtin" ? "builtin" : null,
+      localPath: typeof parsed.local_path === "string" && parsed.local_path ? parsed.local_path : null,
+      localState: parsed.local_state === "dirty" ? "dirty" : parsed.local_state === "missing" ? "missing" : parsed.local_state === "clean" ? "clean" : null,
       previousVersion: typeof parsed.previous_version === "string" && parsed.previous_version ? parsed.previous_version : null,
       previousSource: parsed.previous_source === "project-local" ? "project-local" : parsed.previous_source === "builtin" ? "builtin" : null,
       installMode: rawInstallMode === "override" ? "override" : "catalog",

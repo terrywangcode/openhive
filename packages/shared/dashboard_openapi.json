@@ -3064,7 +3064,7 @@
           "projects"
         ],
         "summary": "Install Project Skill",
-        "description": "Install one skill for Keeper or one Scout through the dashboard API.",
+        "description": "Install one skill for one concrete Keeper or Scout target.",
         "operationId": "install_project_skill_api_projects__project_id__skills_install_post",
         "parameters": [
           {
@@ -9352,6 +9352,59 @@
             ],
             "title": "Source",
             "default": "builtin"
+          },
+          "template_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Name"
+          },
+          "local_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Path"
+          },
+          "local_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "clean",
+                  "dirty",
+                  "missing"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local State"
+          },
+          "install_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "catalog",
+                  "override"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Install Mode"
           }
         },
         "type": "object",
@@ -10724,11 +10777,29 @@
       },
       "ProjectSkillInstallRequest": {
         "properties": {
+          "target_agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Agent Id"
+          },
           "target_agent_role": {
-            "type": "string",
-            "enum": [
-              "keeper",
-              "scout"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "keeper",
+                  "scout"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Target Agent Role"
           },
@@ -10747,6 +10818,17 @@
             "type": "string",
             "minLength": 1,
             "title": "Skill Name"
+          },
+          "runtime_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Name"
           },
           "version": {
             "anyOf": [
@@ -10793,18 +10875,37 @@
               }
             ],
             "title": "Override Reason"
+          },
+          "conflict_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cancel",
+                  "overwrite",
+                  "rename"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Action"
           }
         },
         "type": "object",
         "required": [
-          "target_agent_role",
           "skill_name"
         ],
         "title": "ProjectSkillInstallRequest",
-        "description": "Request to install one skill for Keeper or one Scout."
+        "description": "Request to install one skill for one concrete target agent."
       },
       "ProjectSkillInstallResponse": {
         "properties": {
+          "target_agent_id": {
+            "type": "string",
+            "title": "Target Agent Id"
+          },
           "target_agent_role": {
             "type": "string",
             "enum": [
@@ -10828,6 +10929,10 @@
             "type": "string",
             "title": "Skill Name"
           },
+          "template_name": {
+            "type": "string",
+            "title": "Template Name"
+          },
           "version": {
             "type": "string",
             "title": "Version"
@@ -10840,13 +10945,53 @@
             ],
             "title": "Source"
           },
+          "local_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Path"
+          },
+          "local_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "clean",
+                  "dirty",
+                  "missing"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local State"
+          },
           "status": {
             "type": "string",
             "enum": [
               "installed",
-              "already_installed"
+              "already_installed",
+              "conflict"
             ],
             "title": "Status"
+          },
+          "supported_conflict_actions": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "cancel",
+                "overwrite",
+                "rename"
+              ]
+            },
+            "type": "array",
+            "title": "Supported Conflict Actions"
           },
           "message": {
             "type": "string",
@@ -10855,8 +11000,10 @@
         },
         "type": "object",
         "required": [
+          "target_agent_id",
           "target_agent_role",
           "skill_name",
+          "template_name",
           "version",
           "source",
           "status",
@@ -10941,11 +11088,29 @@
       },
       "ProjectSkillRemoveRequest": {
         "properties": {
+          "target_agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Agent Id"
+          },
           "target_agent_role": {
-            "type": "string",
-            "enum": [
-              "keeper",
-              "scout"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "keeper",
+                  "scout"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Target Agent Role"
           },
@@ -10988,7 +11153,6 @@
         },
         "type": "object",
         "required": [
-          "target_agent_role",
           "skill_name"
         ],
         "title": "ProjectSkillRemoveRequest",
@@ -10996,6 +11160,10 @@
       },
       "ProjectSkillRemoveResponse": {
         "properties": {
+          "target_agent_id": {
+            "type": "string",
+            "title": "Target Agent Id"
+          },
           "target_agent_role": {
             "type": "string",
             "enum": [
@@ -11018,6 +11186,17 @@
           "skill_name": {
             "type": "string",
             "title": "Skill Name"
+          },
+          "template_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Name"
           },
           "version": {
             "anyOf": [
@@ -11060,6 +11239,7 @@
         },
         "type": "object",
         "required": [
+          "target_agent_id",
           "target_agent_role",
           "skill_name",
           "status",
@@ -11102,11 +11282,29 @@
       },
       "ProjectSkillUpgradeRequest": {
         "properties": {
+          "target_agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Agent Id"
+          },
           "target_agent_role": {
-            "type": "string",
-            "enum": [
-              "keeper",
-              "scout"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "keeper",
+                  "scout"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Target Agent Role"
           },
@@ -11150,11 +11348,26 @@
               }
             ],
             "title": "Override Reason"
+          },
+          "conflict_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cancel",
+                  "overwrite",
+                  "rename"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Action"
           }
         },
         "type": "object",
         "required": [
-          "target_agent_role",
           "skill_name",
           "target_version"
         ],
@@ -11163,6 +11376,10 @@
       },
       "ProjectSkillUpgradeResponse": {
         "properties": {
+          "target_agent_id": {
+            "type": "string",
+            "title": "Target Agent Id"
+          },
           "target_agent_role": {
             "type": "string",
             "enum": [
@@ -11186,6 +11403,10 @@
             "type": "string",
             "title": "Skill Name"
           },
+          "template_name": {
+            "type": "string",
+            "title": "Template Name"
+          },
           "previous_version": {
             "type": "string",
             "title": "Previous Version"
@@ -11202,13 +11423,53 @@
             ],
             "title": "Source"
           },
+          "local_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Path"
+          },
+          "local_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "clean",
+                  "dirty",
+                  "missing"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local State"
+          },
           "status": {
             "type": "string",
             "enum": [
               "upgraded",
-              "already_at_version"
+              "already_at_version",
+              "conflict"
             ],
             "title": "Status"
+          },
+          "supported_conflict_actions": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "cancel",
+                "overwrite",
+                "rename"
+              ]
+            },
+            "type": "array",
+            "title": "Supported Conflict Actions"
           },
           "message": {
             "type": "string",
@@ -11217,8 +11478,10 @@
         },
         "type": "object",
         "required": [
+          "target_agent_id",
           "target_agent_role",
           "skill_name",
+          "template_name",
           "previous_version",
           "version",
           "source",

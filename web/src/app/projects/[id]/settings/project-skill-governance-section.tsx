@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -15,13 +15,22 @@ import type {
   ProjectDetail,
   ProjectSkillCatalogItem,
   ProjectSkillInstallGrantInfo,
+  ProjectSkillInstallResponse,
   ProjectSkillPolicyInfo,
   ProjectSkillPolicyUpdateRequest,
+  ProjectSkillUpgradeResponse,
 } from "@/types/api";
 
 type ActorRole = "pm" | "admin" | "system";
 type TargetAgentRole = "keeper" | "scout";
 type SkillPolicyDraft = ProjectSkillPolicyUpdateRequest["install_grants"];
+type SkillTargetOption = {
+  agentId: string;
+  role: TargetAgentRole;
+  groupId: string | null;
+  label: string;
+  subtitle: string;
+};
 
 const ACTOR_ROLES: readonly ActorRole[] = ["pm", "admin", "system"];
 const TARGET_ROLES: readonly TargetAgentRole[] = ["keeper", "scout"];
@@ -45,15 +54,21 @@ export function ProjectSkillGovernanceSection({
   const [draftPolicy, setDraftPolicy] = useState<SkillPolicyDraft | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [installNotice, setInstallNotice] = useState<string | null>(null);
-  const [installTargetRole, setInstallTargetRole] = useState<TargetAgentRole>("keeper");
-  const [selectedScoutGroupId, setSelectedScoutGroupId] = useState<string>(project.scouts[0]?.group_id ?? "");
+  const [selectedTargetAgentId, setSelectedTargetAgentId] = useState<string>(
+    project.agents.find((agent) => agent.agent_type === "keeper")?.agent_id
+      ?? project.scouts[0]?.agent_id
+      ?? `keeper:${project.project_id}`,
+  );
   const [installMode, setInstallMode] = useState<"catalog" | "override">("catalog");
   const [overrideReason, setOverrideReason] = useState("");
   const [overrideSkillName, setOverrideSkillName] = useState("");
+  const [runtimeName, setRuntimeName] = useState("");
   const [overrideVersion, setOverrideVersion] = useState("");
   const [overrideSource, setOverrideSource] = useState<"builtin" | "project-local">("builtin");
   const [selectedManagedSkillName, setSelectedManagedSkillName] = useState("");
   const [upgradeTargetVersion, setUpgradeTargetVersion] = useState("");
+  const [installConflict, setInstallConflict] = useState<ProjectSkillInstallResponse | null>(null);
+  const [upgradeConflict, setUpgradeConflict] = useState<ProjectSkillUpgradeResponse | null>(null);
 
   const effectiveCatalogActorRole: ActorRole = isAdmin ? catalogActorRole : "pm";
 
@@ -87,19 +102,50 @@ export function ProjectSkillGovernanceSection({
   const basePolicy = policyQuery.data?.install_grants ?? null;
   const policy = draftPolicy ?? basePolicy;
 
+  const targetOptions = useMemo<SkillTargetOption[]>(
+    () => {
+      const keeperAgentId = project.agents.find((agent) => agent.agent_type === "keeper")?.agent_id ?? `keeper:${project.project_id}`;
+      const options: SkillTargetOption[] = [
+        {
+          agentId: keeperAgentId,
+          role: "keeper",
+          groupId: null,
+          label: t("projectSettings.skills.target.keeper"),
+          subtitle: t("projectSettings.skills.keeperInstallHelper"),
+        },
+      ];
+      for (const scout of project.scouts) {
+        options.push({
+          agentId: scout.agent_id,
+          role: "scout",
+          groupId: scout.group_id,
+          label: scout.group_name,
+          subtitle: t("projectSettings.skills.targetAgentScoutSummary", { groupId: scout.group_id }),
+        });
+      }
+      return options;
+    },
+    [project, t],
+  );
+
+  useEffect(() => {
+    if (!targetOptions.some((target) => target.agentId === selectedTargetAgentId)) {
+      setSelectedTargetAgentId(targetOptions[0]?.agentId ?? "");
+    }
+  }, [selectedTargetAgentId, targetOptions]);
+
   const installedKeeperSkills = project.keeper_installed_skills ?? [];
   const keeperSkillAssignments = normalizeSkillAssignments(
     project.keeper_skill_assignments,
     installedKeeperSkills,
   );
-  const selectedScout = project.scouts.find((scout) => scout.group_id === selectedScoutGroupId) ?? project.scouts[0] ?? null;
+  const selectedTarget = targetOptions.find((target) => target.agentId === selectedTargetAgentId) ?? targetOptions[0] ?? null;
+  const selectedTargetRole = selectedTarget?.role ?? "keeper";
+  const selectedScout = project.scouts.find((scout) => scout.agent_id === selectedTarget?.agentId) ?? null;
   const installedScoutSkills = selectedScout?.installed_skills ?? [];
-  const selectedScoutAssignments = normalizeSkillAssignments(
-    selectedScout?.installed_skill_assignments,
-    installedScoutSkills,
-  );
-  const activeManagedSkills = installTargetRole === "keeper" ? installedKeeperSkills : installedScoutSkills;
-  const activeManagedAssignments = installTargetRole === "keeper" ? keeperSkillAssignments : selectedScoutAssignments;
+  const selectedScoutAssignments = normalizeSkillAssignments(selectedScout?.installed_skill_assignments, installedScoutSkills);
+  const activeManagedSkills = selectedTargetRole === "keeper" ? installedKeeperSkills : installedScoutSkills;
+  const activeManagedAssignments = selectedTargetRole === "keeper" ? keeperSkillAssignments : selectedScoutAssignments;
   const effectiveManagedSkillName = activeManagedSkills.includes(selectedManagedSkillName)
     ? selectedManagedSkillName
     : activeManagedSkills[0] ?? "";
@@ -150,21 +196,29 @@ export function ProjectSkillGovernanceSection({
 
   const installMutation = useMutation({
     mutationFn: (payload: {
-      targetRole: TargetAgentRole;
       skillName: string;
       source?: "builtin" | "project-local";
       version?: string | null;
+      runtimeName?: string | null;
+      conflictAction?: "overwrite" | null;
     }) => projectsApi.installSkill(projectId, {
-      target_agent_role: payload.targetRole,
-      group_id: payload.targetRole === "scout" ? selectedScout?.group_id ?? null : null,
+      target_agent_id: selectedTarget?.agentId ?? null,
       skill_name: payload.skillName,
+      runtime_name: payload.runtimeName ?? null,
       source: payload.source ?? null,
       version: payload.version ?? null,
       install_mode: installMode,
       override_reason: installMode === "override" ? overrideReason.trim() || null : null,
+      conflict_action: payload.conflictAction ?? null,
     }),
     onSuccess: async (data) => {
       setInstallNotice(data.message);
+      if (data.status === "conflict") {
+        setInstallConflict(data);
+        return;
+      }
+      setInstallConflict(null);
+      setUpgradeConflict(null);
       await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
       await queryClient.invalidateQueries({ queryKey: ["project-skill-catalog", projectId] });
       await queryClient.invalidateQueries({ queryKey: ["project-skill-catalog-options", projectId] });
@@ -173,36 +227,42 @@ export function ProjectSkillGovernanceSection({
 
   const upgradeMutation = useMutation({
     mutationFn: (payload: {
-      targetRole: TargetAgentRole;
       skillName: string;
       targetVersion: string;
+      conflictAction?: "overwrite" | null;
     }) => projectsApi.upgradeSkill(projectId, {
-      target_agent_role: payload.targetRole,
-      group_id: payload.targetRole === "scout" ? selectedScout?.group_id ?? null : null,
+      target_agent_id: selectedTarget?.agentId ?? null,
       skill_name: payload.skillName,
       target_version: payload.targetVersion,
       install_mode: installMode,
       override_reason: installMode === "override" ? overrideReason.trim() || null : null,
+      conflict_action: payload.conflictAction ?? null,
     }),
     onSuccess: async (data) => {
       setInstallNotice(data.message);
+      if (data.status === "conflict") {
+        setUpgradeConflict(data);
+        return;
+      }
+      setUpgradeConflict(null);
+      setInstallConflict(null);
       await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
     },
   });
 
   const removeMutation = useMutation({
     mutationFn: (payload: {
-      targetRole: TargetAgentRole;
       skillName: string;
     }) => projectsApi.removeSkill(projectId, {
-      target_agent_role: payload.targetRole,
-      group_id: payload.targetRole === "scout" ? selectedScout?.group_id ?? null : null,
+      target_agent_id: selectedTarget?.agentId ?? null,
       skill_name: payload.skillName,
       install_mode: installMode,
       override_reason: installMode === "override" ? overrideReason.trim() || null : null,
     }),
     onSuccess: async (data) => {
       setInstallNotice(data.message);
+      setInstallConflict(null);
+      setUpgradeConflict(null);
       await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
     },
   });
@@ -389,39 +449,85 @@ export function ProjectSkillGovernanceSection({
 
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               <SelectField
-                label={t("projectSettings.skills.installTarget")}
-                value={installTargetRole}
+                label={t("projectSettings.skills.targetAgent")}
+                value={selectedTarget?.agentId ?? ""}
                 onChange={(event) => {
-                  const nextRole = event.target.value as TargetAgentRole;
-                  setInstallTargetRole(nextRole);
+                  setSelectedTargetAgentId(event.target.value);
                   setInstallNotice(null);
+                  setInstallConflict(null);
+                  setUpgradeConflict(null);
                 }}
-                options={TARGET_ROLES.map((targetRole) => ({
-                  value: targetRole,
-                  label: t(`projectSettings.skills.target.${targetRole}` as const),
+                options={targetOptions.map((target) => ({
+                  value: target.agentId,
+                  label: formatTargetOptionLabel(target, t),
                 }))}
+                helperText={targetOptions.length === 0 ? t("projectSettings.skills.noTargets") : undefined}
               />
-              {installTargetRole === "scout" ? (
-                <SelectField
-                  label={t("projectSettings.skills.installScout")}
-                  value={selectedScout?.group_id ?? ""}
-                  onChange={(event) => {
-                    setSelectedScoutGroupId(event.target.value);
-                    setInstallNotice(null);
-                  }}
-                  options={project.scouts.map((scout) => ({
-                    value: scout.group_id,
-                    label: scout.group_name,
-                  }))}
-                  helperText={project.scouts.length === 0 ? t("projectSettings.skills.noScouts") : undefined}
-                />
-              ) : (
-                <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
-                  <div className="text-sm font-semibold text-[var(--text-primary)]">{t("projectSettings.skills.target.keeper")}</div>
-                  <p className="mt-1 text-xs text-[var(--text-tertiary)]">{t("projectSettings.skills.keeperInstallHelper")}</p>
-                </div>
-              )}
+              <TextField
+                label={t("projectSettings.skills.runtimeName")}
+                value={runtimeName}
+                onChange={(event) => {
+                  setRuntimeName(event.target.value);
+                  setInstallConflict(null);
+                }}
+                placeholder={t("projectSettings.skills.runtimeNamePlaceholder")}
+                helperText={t("projectSettings.skills.runtimeNameHelper")}
+              />
             </div>
+
+            {selectedTarget ? (
+              <div className="mt-3 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Chip tone="neutral">{t(`projectSettings.skills.target.${selectedTarget.role}` as const)}</Chip>
+                  <Chip tone="accent">{selectedTarget.label}</Chip>
+                </div>
+                <p className="mt-2 text-xs text-[var(--text-tertiary)]">{selectedTarget.subtitle}</p>
+              </div>
+            ) : null}
+
+            {installConflict ? (
+              <div className="mt-3 rounded-[1rem] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                <div className="font-semibold">{t("projectSettings.skills.conflictTitle")}</div>
+                <p className="mt-1">{installConflict.message}</p>
+                <p className="mt-2 text-xs leading-5 text-amber-800">
+                  {t("projectSettings.skills.installConflictHelper")}
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    disabled={installMutation.isPending}
+                    onClick={() => installMutation.mutate({
+                      skillName: installConflict.template_name,
+                      source: installConflict.source,
+                      runtimeName: installConflict.skill_name,
+                      conflictAction: "overwrite",
+                    })}
+                  >
+                    {t("projectSettings.skills.overwriteInstall")}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            {upgradeConflict ? (
+              <div className="mt-3 rounded-[1rem] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                <div className="font-semibold">{t("projectSettings.skills.conflictTitle")}</div>
+                <p className="mt-1">{upgradeConflict.message}</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    disabled={upgradeMutation.isPending || upgradeTargetVersion.trim().length === 0}
+                    onClick={() => upgradeMutation.mutate({
+                      skillName: upgradeConflict.skill_name,
+                      targetVersion: upgradeTargetVersion.trim(),
+                      conflictAction: "overwrite",
+                    })}
+                  >
+                    {t("projectSettings.skills.overwriteUpgrade")}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
 
             {isAdmin ? (
               <div className="mt-3 grid gap-3 md:grid-cols-[11rem_1fr]">
@@ -499,71 +605,62 @@ export function ProjectSkillGovernanceSection({
                     variant="primary"
                     disabled={
                       installMutation.isPending
-                      || (installTargetRole === "scout" && !selectedScout)
+                      || !selectedTarget
                       || overrideReason.trim().length === 0
                       || overrideSkillName.trim().length === 0
                     }
                     onClick={() => {
                       setSaveNotice(null);
                       setInstallNotice(null);
+                      setInstallConflict(null);
                       installMutation.mutate({
-                        targetRole: installTargetRole,
                         skillName: overrideSkillName.trim(),
                         version: overrideVersion.trim() || null,
                         source: overrideSource,
+                        runtimeName: runtimeName.trim() || null,
                       });
                     }}
                   >
-                    {installTargetRole === "keeper"
+                    {selectedTargetRole === "keeper"
                       ? t("projectSettings.skills.installCustomToKeeper")
-                      : t("projectSettings.skills.installCustomToScout", { scout: selectedScout?.group_name ?? t("projectSettings.skills.target.scout") })}
+                      : t("projectSettings.skills.installCustomToScout", { scout: selectedTarget?.label ?? t("projectSettings.skills.target.scout") })}
                   </Button>
                 </div>
               </div>
             ) : null}
 
             <div className="mt-4 space-y-3">
-              {installCatalogs[installTargetRole].length > 0 ? installCatalogs[installTargetRole].map((item) => (
+              {installCatalogs[selectedTargetRole].length > 0 ? installCatalogs[selectedTargetRole].map((item) => (
                 <InstallCatalogItemCard
-                  key={`${installTargetRole}-${item.skill_name}-${item.version}-${item.source}`}
+                  key={`${selectedTargetRole}-${item.skill_name}-${item.version}-${item.source}`}
                   item={item}
-                  targetRole={installTargetRole}
+                  targetRole={selectedTargetRole}
                   installLabel={
-                    installTargetRole === "keeper"
+                    selectedTargetRole === "keeper"
                       ? t("projectSettings.skills.installToKeeper")
-                      : t("projectSettings.skills.installToScout", { scout: selectedScout?.group_name ?? t("projectSettings.skills.target.scout") })
+                      : t("projectSettings.skills.installToScout", { scout: selectedTarget?.label ?? t("projectSettings.skills.target.scout") })
                   }
                   disabled={
                     installMutation.isPending
-                    || (installTargetRole === "scout" && !selectedScout)
+                    || !selectedTarget
                     || (installMode === "override" && isAdmin && overrideReason.trim().length === 0)
-                    || isSkillAlreadyInstalled(
-                      installTargetRole,
-                      item.skill_name,
-                      installedKeeperSkills,
-                      installedScoutSkills,
-                    )
                   }
-                  alreadyInstalled={isSkillAlreadyInstalled(
-                    installTargetRole,
-                    item.skill_name,
-                    installedKeeperSkills,
-                    installedScoutSkills,
-                  )}
+                  alreadyInstalled={isTemplateInstalled(activeManagedAssignments, item.skill_name)}
                   onInstall={() => {
                     setSaveNotice(null);
                     setInstallNotice(null);
+                    setInstallConflict(null);
                     installMutation.mutate({
-                      targetRole: installTargetRole,
                       skillName: item.skill_name,
                       source: item.source,
+                      runtimeName: runtimeName.trim() || null,
                     });
                   }}
                 />
               )) : (
                 <div className="rounded-[0.95rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-3 text-sm text-[var(--text-secondary)]">
-                  {installTargetRole === "scout" && !selectedScout
-                    ? t("projectSettings.skills.noScouts")
+                  {selectedTargetRole === "scout" && !selectedScout
+                    ? t("projectSettings.skills.noTargets")
                     : t("projectSettings.skills.catalogEmpty")}
                 </div>
               )}
@@ -579,7 +676,7 @@ export function ProjectSkillGovernanceSection({
                     {t("projectSettings.skills.manageDescription")}
                   </p>
                 </div>
-                <Chip tone="neutral">{t(`projectSettings.skills.target.${installTargetRole}` as const)}</Chip>
+                <Chip tone="neutral">{selectedTarget?.label ?? t(`projectSettings.skills.target.${selectedTargetRole}` as const)}</Chip>
               </div>
 
               <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -592,8 +689,8 @@ export function ProjectSkillGovernanceSection({
                     label: `${formatSkillAssignmentLabel(assignment)} · ${formatSkillAssignmentSourceLabel(assignment.source, t)}`,
                   }))}
                   helperText={
-                    installTargetRole === "scout" && !selectedScout
-                      ? t("projectSettings.skills.noScouts")
+                    selectedTargetRole === "scout" && !selectedScout
+                      ? t("projectSettings.skills.noTargets")
                       : activeManagedAssignments.length === 0
                         ? t("projectSettings.skills.noInstalledSkills")
                         : undefined
@@ -620,10 +717,18 @@ export function ProjectSkillGovernanceSection({
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <Chip tone="accent">{selectedManagedAssignment.name}</Chip>
+                    {selectedManagedAssignment.template_name && selectedManagedAssignment.template_name !== selectedManagedAssignment.name ? (
+                      <Chip tone="info">{t("projectSettings.skills.templateLabel", { template: selectedManagedAssignment.template_name })}</Chip>
+                    ) : null}
                     <Chip tone="neutral">{t("projectSettings.skills.currentVersionLabel", { version: selectedManagedVersion })}</Chip>
                     <Chip tone={selectedManagedSource === "project-local" ? "info" : "neutral"}>
                       {formatSkillAssignmentSourceLabel(selectedManagedSource, t)}
                     </Chip>
+                    {selectedManagedAssignment.local_state ? (
+                      <Chip tone={selectedManagedAssignment.local_state === "dirty" ? "warning" : selectedManagedAssignment.local_state === "missing" ? "danger" : "success"}>
+                        {t(`projectSettings.skills.localState.${selectedManagedAssignment.local_state}` as const)}
+                      </Chip>
+                    ) : null}
                     {upgradeTargetVersion.trim().length > 0 ? (
                       <>
                         <span className="text-xs font-medium text-[var(--text-tertiary)]" aria-hidden="true">{"->"}</span>
@@ -647,22 +752,23 @@ export function ProjectSkillGovernanceSection({
                       removeMutation.isPending
                       || upgradeMutation.isPending
                       || installMutation.isPending
-                      || (installTargetRole === "scout" && !selectedScout)
+                      || !selectedTarget
                       || effectiveManagedSkillName.length === 0
                       || (installMode === "override" && isAdmin && overrideReason.trim().length === 0)
                     }
                     onClick={() => {
                       setSaveNotice(null);
                       setInstallNotice(null);
+                      setInstallConflict(null);
+                      setUpgradeConflict(null);
                       removeMutation.mutate({
-                        targetRole: installTargetRole,
                         skillName: effectiveManagedSkillName,
                       });
                     }}
                   >
-                    {installTargetRole === "keeper"
+                    {selectedTargetRole === "keeper"
                       ? t("projectSettings.skills.removeFromKeeper")
-                      : t("projectSettings.skills.removeFromScout", { scout: selectedScout?.group_name ?? t("projectSettings.skills.target.scout") })}
+                      : t("projectSettings.skills.removeFromScout", { scout: selectedTarget?.label ?? t("projectSettings.skills.target.scout") })}
                   </Button>
                   <Button
                     variant="primary"
@@ -670,7 +776,7 @@ export function ProjectSkillGovernanceSection({
                       removeMutation.isPending
                       || upgradeMutation.isPending
                       || installMutation.isPending
-                      || (installTargetRole === "scout" && !selectedScout)
+                      || !selectedTarget
                       || effectiveManagedSkillName.length === 0
                       || upgradeTargetVersion.trim().length === 0
                       || upgradeTargetVersion.trim() === selectedManagedVersion
@@ -679,16 +785,16 @@ export function ProjectSkillGovernanceSection({
                     onClick={() => {
                       setSaveNotice(null);
                       setInstallNotice(null);
+                      setUpgradeConflict(null);
                       upgradeMutation.mutate({
-                        targetRole: installTargetRole,
                         skillName: effectiveManagedSkillName,
                         targetVersion: upgradeTargetVersion.trim(),
                       });
                     }}
                   >
-                    {installTargetRole === "keeper"
+                    {selectedTargetRole === "keeper"
                       ? t("projectSettings.skills.upgradeKeeperSkill")
-                      : t("projectSettings.skills.upgradeScoutSkill", { scout: selectedScout?.group_name ?? t("projectSettings.skills.target.scout") })}
+                      : t("projectSettings.skills.upgradeScoutSkill", { scout: selectedTarget?.label ?? t("projectSettings.skills.target.scout") })}
                   </Button>
                 </div>
               </div>
@@ -780,6 +886,11 @@ function AssignmentSummaryCard({
             <Chip tone={item.source === "project-local" ? "info" : "neutral"}>
               {formatSkillAssignmentSourceLabel(item.source, t)}
             </Chip>
+            {item.local_state ? (
+              <Chip tone={item.local_state === "dirty" ? "warning" : item.local_state === "missing" ? "danger" : "success"}>
+                {t(`projectSettings.skills.localState.${item.local_state}` as const)}
+              </Chip>
+            ) : null}
           </div>
         )) : (
           <span className="text-sm text-[var(--text-secondary)]">{emptyMessage}</span>
@@ -1052,14 +1163,11 @@ function normalizeGrant(grant: ProjectSkillInstallGrantInfo): ProjectSkillInstal
   };
 }
 
-function isSkillAlreadyInstalled(
-  targetRole: TargetAgentRole,
+function isTemplateInstalled(
+  assignments: InstalledSkillAssignmentInfo[],
   skillName: string,
-  installedKeeperSkills: string[],
-  installedScoutSkills: string[],
 ): boolean {
-  const installedSkills = targetRole === "keeper" ? installedKeeperSkills : installedScoutSkills;
-  return installedSkills.includes(skillName);
+  return assignments.some((assignment) => (assignment.template_name ?? assignment.name) === skillName);
 }
 
 function normalizeSkillAssignments(
@@ -1077,6 +1185,9 @@ function normalizeSkillAssignments(
 }
 
 function formatSkillAssignmentLabel(assignment: InstalledSkillAssignmentInfo): string {
+  if (assignment.template_name && assignment.template_name !== assignment.name) {
+    return `${assignment.name} <- ${assignment.template_name} v${assignment.version}`;
+  }
   return `${assignment.name} v${assignment.version}`;
 }
 
@@ -1087,4 +1198,14 @@ function formatSkillAssignmentSourceLabel(
   return source === "project-local"
     ? t("projectSettings.skills.source.project-local")
     : t("projectSettings.skills.source.builtin");
+}
+
+function formatTargetOptionLabel(
+  target: SkillTargetOption,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  if (target.role === "keeper") {
+    return t("projectSettings.skills.target.keeper");
+  }
+  return `${target.label} · ${t("projectSettings.skills.target.scout")}`;
 }

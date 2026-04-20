@@ -548,6 +548,10 @@ export interface InstalledSkillAssignmentInfo {
   name: string;
   version?: string;
   source?: "builtin" | "project-local";
+  template_name?: string | null;
+  local_path?: string | null;
+  local_state?: "clean" | "dirty" | "missing" | null;
+  install_mode?: "catalog" | "override" | null;
 }
 
 export interface InviteCodeInfo {
@@ -820,22 +824,30 @@ export interface ProjectSkillInstallGrantMatrix_Output {
 }
 
 export interface ProjectSkillInstallRequest {
-  target_agent_role: "keeper" | "scout";
+  target_agent_id?: string | null;
+  target_agent_role?: "keeper" | "scout" | null;
   group_id?: string | null;
   skill_name: string;
+  runtime_name?: string | null;
   version?: string | null;
   source?: "builtin" | "project-local" | null;
   install_mode?: "catalog" | "override";
   override_reason?: string | null;
+  conflict_action?: "cancel" | "overwrite" | "rename" | null;
 }
 
 export interface ProjectSkillInstallResponse {
+  target_agent_id: string;
   target_agent_role: "keeper" | "scout";
   group_id?: string | null;
   skill_name: string;
+  template_name: string;
   version: string;
   source: "builtin" | "project-local";
-  status: "installed" | "already_installed";
+  local_path?: string | null;
+  local_state?: "clean" | "dirty" | "missing" | null;
+  status: "installed" | "already_installed" | "conflict";
+  supported_conflict_actions?: ("cancel" | "overwrite" | "rename")[];
   message: string;
 }
 
@@ -857,7 +869,8 @@ export interface ProjectSkillPromotionInfo {
 }
 
 export interface ProjectSkillRemoveRequest {
-  target_agent_role: "keeper" | "scout";
+  target_agent_id?: string | null;
+  target_agent_role?: "keeper" | "scout" | null;
   group_id?: string | null;
   skill_name: string;
   install_mode?: "catalog" | "override";
@@ -865,9 +878,11 @@ export interface ProjectSkillRemoveRequest {
 }
 
 export interface ProjectSkillRemoveResponse {
+  target_agent_id: string;
   target_agent_role: "keeper" | "scout";
   group_id?: string | null;
   skill_name: string;
+  template_name?: string | null;
   version?: string | null;
   source?: "builtin" | "project-local" | null;
   status: "removed" | "not_installed";
@@ -881,22 +896,29 @@ export interface ProjectSkillSecurityScanInfo {
 }
 
 export interface ProjectSkillUpgradeRequest {
-  target_agent_role: "keeper" | "scout";
+  target_agent_id?: string | null;
+  target_agent_role?: "keeper" | "scout" | null;
   group_id?: string | null;
   skill_name: string;
   target_version: string;
   install_mode?: "catalog" | "override";
   override_reason?: string | null;
+  conflict_action?: "cancel" | "overwrite" | "rename" | null;
 }
 
 export interface ProjectSkillUpgradeResponse {
+  target_agent_id: string;
   target_agent_role: "keeper" | "scout";
   group_id?: string | null;
   skill_name: string;
+  template_name: string;
   previous_version: string;
   version: string;
   source: "builtin" | "project-local";
-  status: "upgraded" | "already_at_version";
+  local_path?: string | null;
+  local_state?: "clean" | "dirty" | "missing" | null;
+  status: "upgraded" | "already_at_version" | "conflict";
+  supported_conflict_actions?: ("cancel" | "overwrite" | "rename")[];
   message: string;
 }
 

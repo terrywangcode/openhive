@@ -145,10 +145,10 @@ export default function ProjectsPage() {
 
   const activeAgentCount = projects.reduce((sum, project) => sum + countEstimatedActiveAgents(project), 0);
   const readyForPairingCount = projects.filter((project) => project.keeper_status === "active").length;
-  const totalNegatives = projects.reduce((sum, project) => sum + (project.today_negative_count ?? 0), 0);
+  const totalNegatives = projects.reduce((sum, project) => sum + (project.today_signal_count ?? 0), 0);
   const activeProjectCount = projects.filter((project) => project.status === "active").length;
   const attentionCount = projects.filter(
-    (project) => (project.pending_feedback_count ?? 0) > 0 || (project.today_negative_count ?? 0) > 0,
+    (project) => (project.pending_feedback_count ?? 0) > 0 || (project.today_signal_count ?? 0) > 0,
   ).length;
   const showPlatformStatusWidget = health != null && health.status !== "ok";
   const availableTemplates = useMemo<TemplateInfo[]>(() => {
