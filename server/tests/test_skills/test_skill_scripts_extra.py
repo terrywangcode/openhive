@@ -56,13 +56,10 @@ def test_router_routes_feedback_to_detector():
     out = _run("core/router", {
         "message": "test",
         "config": {
-            "intent_skill": "intent-classifier-hybrid",
-            "handler_map": {
-                "query": "data-query-basic",
-                "feedback": "feedback-detector-sentiment",
-                "blocked": None,
-                "unknown": None,
-            },
+            "installed_skills": [
+                {"name": "intent-classifier-hybrid", "capabilities": ["routing.intent.classify"]},
+                {"name": "feedback-detector-sentiment", "capabilities": ["routing.handle.feedback"]},
+            ],
         },
         "stage_results": {
             "intent-classifier-hybrid": {"intent": "feedback", "confidence": 0.9},
@@ -95,6 +92,22 @@ def test_router_handles_blocked_intent():
     })
     assert out["selected_handler"] is None
     assert out["skip_response"] is True
+
+
+def test_router_returns_error_when_handler_capability_is_missing():
+    out = _run("core/router", {
+        "message": "test",
+        "config": {
+            "installed_skills": [
+                {"name": "intent-classifier-hybrid", "capabilities": ["routing.intent.classify"]},
+            ],
+        },
+        "stage_results": {
+            "intent-classifier-hybrid": {"intent": "feedback", "confidence": 0.9},
+        },
+    })
+    assert out["selected_handler"] is None
+    assert "routing.handle.feedback" in out["error"]
 
 
 # ---------------------------------------------------------------------------

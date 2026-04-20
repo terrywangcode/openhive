@@ -7,6 +7,8 @@ trigger_intent: "*"
 compatible_group_types:
   - internal
   - client
+capabilities:
+  - routing.intent.classify
 config_schema:
   rules:
     type: dict

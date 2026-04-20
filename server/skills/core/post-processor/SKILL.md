@@ -13,7 +13,7 @@ config_schema:
     default: 1000
   no_result_message:
     type: string
-    default: "没有找到相关数据。"
+    default: "No result available."
 ---
 
 # post-processor
@@ -25,5 +25,5 @@ Runs last in the pipeline. Converts structured handler output to a plain-text re
 ## Output
 
 ```json
-{"reply": "Today's negative count: 23", "error": null}
+{"reply": "No result available.", "error": null}
 ```

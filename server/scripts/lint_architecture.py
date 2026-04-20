@@ -6,11 +6,9 @@ from __future__ import annotations
 import argparse
 import ast
 import re
-import sys
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Sequence
-
 
 PYTHON_FILE_SUFFIXES = {".py"}
 WEB_FILE_SUFFIXES = {".ts", ".tsx", ".js", ".jsx"}
@@ -30,6 +28,9 @@ ALLOWED_RAW_TOOL_DB_FILES = {
 }
 ALLOWED_PLUGIN_DB_FILES = {
     Path("server/hive/plugins/base.py"),
+}
+ALLOWED_CONCRETE_PLUGIN_IMPORT_FILES = {
+    Path("server/hive/plugins/evolution/factory.py"),
 }
 
 GATEWAY_PROVIDER_PREFIXES = (
@@ -53,6 +54,23 @@ DIRECT_DB_IMPORT_PREFIXES = (
 )
 TOOL_DB_IMPORT_PREFIXES = DIRECT_DB_IMPORT_PREFIXES + (
     "hive.db.queries",
+)
+CONCRETE_PLUGIN_IMPORT_PREFIXES = (
+    "hive.plugins.evolution.sentiment",
+    "hive.plugins.notification.feishu",
+    "hive.plugins.deployment.docker",
+    "hive.plugins.deployment.kubernetes",
+)
+CORE_SKILL_NAME_LITERALS = (
+    "intent-classifier-hybrid",
+    "data-query-basic",
+    "feedback-detector-sentiment",
+)
+GOVERNANCE_LEAK_LITERALS = (
+    "miss_reports",
+    "false_positives",
+    "high_severity",
+    "business_config.classification.confidence_threshold",
 )
 
 
@@ -188,7 +206,11 @@ def check_shared_contract_boundary(repo_root: Path) -> list[Violation]:
                     )
             continue
 
-        pattern = re.compile(r'^\s*import\s+["\'](?P<target>[^"\']+)["\']|^\s*export\s+\*\s+from\s+["\'](?P<export>[^"\']+)["\']|^\s*import\s+.+?\s+from\s+["\'](?P<from>[^"\']+)["\']')
+        pattern = re.compile(
+            r'^\s*import\s+["\'](?P<target>[^"\']+)["\']'
+            r'|^\s*export\s+\*\s+from\s+["\'](?P<export>[^"\']+)["\']'
+            r'|^\s*import\s+.+?\s+from\s+["\'](?P<from>[^"\']+)["\']'
+        )
         for index, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
             match = pattern.search(line)
             if not match:
@@ -291,6 +313,89 @@ def check_plugin_db_boundary(repo_root: Path) -> list[Violation]:
     return violations
 
 
+def check_core_plugin_import_boundary(repo_root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    hive_root = repo_root / "server/hive"
+    plugins_root = repo_root / "server/hive/plugins"
+    for path in _iter_files(hive_root, suffixes=PYTHON_FILE_SUFFIXES):
+        if path == plugins_root or plugins_root in path.parents:
+            continue
+        rel_path = path.relative_to(repo_root)
+        if rel_path in ALLOWED_CONCRETE_PLUGIN_IMPORT_FILES:
+            continue
+        for record in _parse_python_imports(path):
+            if _import_matches(record.module, CONCRETE_PLUGIN_IMPORT_PREFIXES):
+                violations.append(
+                    Violation(
+                        path=path,
+                        line=record.line,
+                        rule="core-plugin-boundary",
+                        message=(
+                            f"Core runtime imports concrete plugin implementation {record.module!r} instead of "
+                            "receiving business behavior through composition or config."
+                        ),
+                        fix=(
+                            "Move concrete plugin selection into a composition root or plugin factory and keep "
+                            "server/hive runtime code dependent on abstractions only."
+                        ),
+                    )
+                )
+    return violations
+
+
+def check_core_skill_name_defaults(repo_root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    core_skills_root = repo_root / "server/skills/core"
+    for path in core_skills_root.rglob("*"):
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        for literal in CORE_SKILL_NAME_LITERALS:
+            for index, line in enumerate(text.splitlines(), start=1):
+                if literal not in line:
+                    continue
+                violations.append(
+                    Violation(
+                        path=path,
+                        line=index,
+                        rule="core-skill-neutrality",
+                        message=(
+                            f"Core skill file hardcodes concrete business skill name {literal!r}."
+                        ),
+                        fix=(
+                            "Use explicit config overrides or capability-based routing metadata instead of a "
+                            "repo-specific default skill name."
+                        ),
+                    )
+                )
+    return violations
+
+
+def check_governance_business_defaults(repo_root: Path) -> list[Violation]:
+    violations: list[Violation] = []
+    governance_path = repo_root / "server/hive/governance/change_control.py"
+    if not governance_path.exists():
+        return violations
+    for literal in GOVERNANCE_LEAK_LITERALS:
+        pattern = re.compile(re.escape(literal))
+        for line_number in _line_numbers_matching(governance_path, pattern):
+            violations.append(
+                Violation(
+                    path=governance_path,
+                    line=line_number,
+                    rule="governance-neutrality",
+                    message=(
+                        f"Generic governance code hardcodes business-specific value {literal!r}."
+                    ),
+                    fix=(
+                        "Require explicit application metadata from proposal producers instead of embedding "
+                        "scenario-specific triggers or config paths in generic governance."
+                    ),
+                )
+            )
+    return violations
+
+
 def check_debug_output(repo_root: Path) -> list[Violation]:
     violations: list[Violation] = []
     targets = [
@@ -325,6 +430,9 @@ def run_lint(repo_root: Path) -> list[Violation]:
     violations.extend(check_web_fetch_boundary(repo_root))
     violations.extend(check_tool_scoped_db_boundary(repo_root))
     violations.extend(check_plugin_db_boundary(repo_root))
+    violations.extend(check_core_plugin_import_boundary(repo_root))
+    violations.extend(check_core_skill_name_defaults(repo_root))
+    violations.extend(check_governance_business_defaults(repo_root))
     violations.extend(check_debug_output(repo_root))
     return sorted(violations, key=lambda item: (str(item.path), item.line, item.rule))
 

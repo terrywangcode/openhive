@@ -77,8 +77,11 @@ def test_router_selects_handler_from_intent():
     out = _run_script("core/router", {
         "message": "test",
         "config": {
-            "intent_skill": "intent-classifier-hybrid",
-            "handler_map": {"query": "data-query-basic", "feedback": "feedback-detector-sentiment"},
+            "installed_skills": [
+                {"name": "intent-classifier-hybrid", "capabilities": ["routing.intent.classify"]},
+                {"name": "data-query-basic", "capabilities": ["routing.handle.query"]},
+                {"name": "feedback-detector-sentiment", "capabilities": ["routing.handle.feedback"]},
+            ],
         },
         "stage_results": stage_results,
     })
@@ -91,8 +94,9 @@ def test_router_unknown_intent_sets_skip():
     out = _run_script("core/router", {
         "message": "hello",
         "config": {
-            "intent_skill": "intent-classifier-hybrid",
-            "handler_map": {"query": "data-query-basic", "unknown": None},
+            "installed_skills": [
+                {"name": "intent-classifier-hybrid", "capabilities": ["routing.intent.classify"]},
+            ],
         },
         "stage_results": {"intent-classifier-hybrid": {"intent": "unknown"}},
     })
@@ -107,6 +111,7 @@ def test_router_no_classifier_result_defaults_to_unknown():
         "stage_results": {},
     })
     assert out["intent"] == "unknown"
+    assert "routing.intent.classify" in out["error"]
 
 
 # ---------------------------------------------------------------------------

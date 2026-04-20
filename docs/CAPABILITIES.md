@@ -36,6 +36,20 @@ assignment layers can reference them without guessing at tool names.
 - Additional capabilities should follow the same lowercase dotted naming
   convention used here.
 
+## Skill Routing Capabilities
+
+Core Scout routing also uses capability-style identifiers in skill metadata to
+resolve installed skills without hardcoding package names in `server/skills/core/`.
+
+These routing capabilities are local skill-selection metadata, not operator
+policy capabilities from the built-in registry above.
+
+| Routing capability | Purpose |
+| --- | --- |
+| `routing.intent.classify` | Identifies the installed skill that produces the intent classification stage. |
+| `routing.handle.query` | Identifies the installed skill that handles query intent routing. |
+| `routing.handle.feedback` | Identifies the installed skill that handles feedback intent routing. |
+
 ## Current Built-In Bindings
 
 The first built-in metadata mapping uses these capability bindings:

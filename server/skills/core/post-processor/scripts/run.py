@@ -5,7 +5,7 @@ import sys
 
 
 def _extract_reply(stage_results: dict, config: dict) -> str:
-    no_result_msg: str = config.get("no_result_message", "没有找到相关数据。")
+    no_result_msg: str = config.get("no_result_message", "No result available.")
 
     # Walk stage results in reverse to find the last non-error step with a reply
     for step_result in reversed(list(stage_results.values())):

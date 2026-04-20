@@ -84,3 +84,39 @@ def test_plugin_db_boundary_rejects_model_imports(tmp_path: Path):
 
     assert len(violations) == 1
     assert violations[0].rule == "plugin-db-boundary"
+
+
+def test_core_plugin_import_boundary_rejects_concrete_plugin_imports(tmp_path: Path):
+    repo_root = tmp_path / "repo"
+    path = repo_root / "server" / "hive" / "agent" / "tools" / "bad_tool.py"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("from hive.plugins.evolution.sentiment import SentimentEvolutionPlugin\n", encoding="utf-8")
+
+    violations = lint_architecture.check_core_plugin_import_boundary(repo_root)
+
+    assert len(violations) == 1
+    assert violations[0].rule == "core-plugin-boundary"
+
+
+def test_core_skill_name_defaults_reject_hardcoded_business_skill_names(tmp_path: Path):
+    repo_root = tmp_path / "repo"
+    path = repo_root / "server" / "skills" / "core" / "router" / "SKILL.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('default: "intent-classifier-hybrid"\n', encoding="utf-8")
+
+    violations = lint_architecture.check_core_skill_name_defaults(repo_root)
+
+    assert len(violations) == 1
+    assert violations[0].rule == "core-skill-neutrality"
+
+
+def test_governance_business_defaults_reject_business_specific_triggers(tmp_path: Path):
+    repo_root = tmp_path / "repo"
+    path = repo_root / "server" / "hive" / "governance" / "change_control.py"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('trigger = "miss_reports"\n', encoding="utf-8")
+
+    violations = lint_architecture.check_governance_business_defaults(repo_root)
+
+    assert len(violations) == 1
+    assert violations[0].rule == "governance-neutrality"

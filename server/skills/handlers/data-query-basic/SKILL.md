@@ -8,6 +8,8 @@ compatible_group_types:
   - internal
   - client
 network_access: true
+capabilities:
+  - routing.handle.query
 config_schema:
   allowed_queries:
     type: list

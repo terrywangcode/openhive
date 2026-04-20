@@ -7,6 +7,8 @@ trigger_intent: "feedback"
 compatible_group_types:
   - internal
   - client
+capabilities:
+  - routing.handle.feedback
 config_schema:
   model:
     type: string
