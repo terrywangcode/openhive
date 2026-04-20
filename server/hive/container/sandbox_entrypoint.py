@@ -28,6 +28,7 @@ _REPO_ROOT = str(_REPO_ROOT_PATH)
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
+from hive.agent.providers import MODEL_REGISTRY
 from hive.config import get_settings
 from hive.container.dev_task_runtime import SandboxTaskRuntime
 from hive.container.dev_task_workspace import DevTaskWorkspaceManager
@@ -36,6 +37,21 @@ from hive.container.sandbox_api import WorkspaceApplyRelayConfig, create_app
 from hive.sandbox.backends.local import LocalSandboxBackend
 from hive.sandbox.local_command_service import SandboxLocalCommandService
 from hive.sandbox.service import SandboxCommandService
+
+_DEFAULT_LOCAL_SANDBOX_HOME = Path(_REPO_ROOT) / ".runtime" / "sandbox" / "home"
+_DEFAULT_LOCAL_TASKS_ROOT = Path(_REPO_ROOT) / ".runtime" / "sandbox" / "tasks"
+_PROVIDER_ENV_KEYS: dict[str, str] = {
+    "anthropic": "ANTHROPIC_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "qwen": "QWEN_API_KEY",
+}
+_SETTINGS_SECRET_FIELDS: dict[str, str] = {
+    "ANTHROPIC_API_KEY": "anthropic_api_key",
+    "OPENAI_API_KEY": "openai_api_key",
+    "DEEPSEEK_API_KEY": "deepseek_api_key",
+    "QWEN_API_KEY": "qwen_api_key",
+}
 
 
 def _resolve_sandbox_storage_path(*, configured: Path, env_key: str, local_fallback: Path) -> Path:
@@ -95,11 +111,97 @@ def _materialize_codex_config(
             ]
         ),
         encoding="utf-8",
-    )
+        )
     return config_path
 
 
+def _infer_codex_provider_defaults(model: str) -> tuple[str, str, str, str, bool] | None:
+    """Infer a local Codex provider bootstrap from the configured model when possible."""
+    info = MODEL_REGISTRY.get(model)
+    provider_id = info.get("provider") if isinstance(info, dict) else None
+    base_url = info.get("base_url") if isinstance(info, dict) else None
+    if not isinstance(provider_id, str) or not provider_id:
+        return None
+    if not isinstance(base_url, str) or not base_url:
+        return None
+    env_key = _PROVIDER_ENV_KEYS.get(provider_id)
+    if not env_key:
+        return None
+    return (
+        provider_id,
+        provider_id.replace("_", " ").title(),
+        base_url,
+        env_key,
+        False,
+    )
+
+
+def _configure_source_local_codex_defaults(*, tasks_root: Path, repo_root: Path) -> Path | None:
+    """Isolate source-local sandbox Codex runs from the operator's global home/config."""
+    if tasks_root != (repo_root / ".runtime" / "sandbox" / "tasks"):
+        return None
+
+    codex_home = repo_root / ".runtime" / "sandbox" / "home"
+    codex_home.mkdir(parents=True, exist_ok=True)
+    os.environ["HOME"] = str(codex_home)
+
+    has_explicit_provider_bootstrap = any(
+        os.getenv(key)
+        for key in (
+            "HIVE_SANDBOX_CODEX_PROVIDER_ID",
+            "HIVE_SANDBOX_CODEX_PROVIDER_NAME",
+            "HIVE_SANDBOX_CODEX_BASE_URL",
+            "HIVE_SANDBOX_CODEX_ENV_KEY",
+            "HIVE_SANDBOX_CODEX_REQUIRES_OPENAI_AUTH",
+        )
+    )
+    inferred = None if has_explicit_provider_bootstrap else _infer_codex_provider_defaults(
+        os.getenv("HIVE_SANDBOX_CODEX_MODEL", "qwen3-max")
+    )
+    if inferred is None:
+        return codex_home
+
+    provider_id, provider_name, base_url, env_key, requires_openai_auth = inferred
+    os.environ.setdefault("HIVE_SANDBOX_CODEX_PROVIDER_ID", provider_id)
+    os.environ.setdefault("HIVE_SANDBOX_CODEX_PROVIDER_NAME", provider_name)
+    os.environ.setdefault("HIVE_SANDBOX_CODEX_BASE_URL", base_url)
+    os.environ.setdefault("HIVE_SANDBOX_CODEX_ENV_KEY", env_key)
+    os.environ.setdefault(
+        "HIVE_SANDBOX_CODEX_REQUIRES_OPENAI_AUTH",
+        "true" if requires_openai_auth else "false",
+    )
+    return codex_home
+
+
+def _provider_secret_from_settings(settings, env_key: str) -> str:
+    field_name = _SETTINGS_SECRET_FIELDS.get(env_key.strip().upper())
+    if not field_name:
+        return ""
+    value = getattr(settings, field_name, "")
+    return value if isinstance(value, str) else ""
+
+
+tasks_root = _resolve_sandbox_storage_path(
+    configured=Path(os.environ.get("HIVE_SANDBOX_TASKS_ROOT", "/sandbox/tasks")),
+    env_key="HIVE_SANDBOX_TASKS_ROOT",
+    local_fallback=_DEFAULT_LOCAL_TASKS_ROOT,
+)
+source_local_codex_home = _configure_source_local_codex_defaults(tasks_root=tasks_root, repo_root=_REPO_ROOT_PATH)
 settings = get_settings()
+effective_codex_auth_mode = settings.hive_sandbox_codex_auth_mode
+effective_codex_env_allowlist = settings.hive_sandbox_codex_env_allowlist
+if effective_codex_auth_mode == "env":
+    for env_key in effective_codex_env_allowlist:
+        secret_value = _provider_secret_from_settings(settings, env_key)
+        if secret_value:
+            os.environ.setdefault(env_key, secret_value)
+elif source_local_codex_home is not None and not os.getenv("HIVE_SANDBOX_CODEX_AUTH_MODE"):
+    inferred_env_key = settings.hive_sandbox_codex_env_key.strip().upper()
+    secret_value = _provider_secret_from_settings(settings, inferred_env_key)
+    if inferred_env_key and secret_value:
+        effective_codex_auth_mode = "env"
+        effective_codex_env_allowlist = (inferred_env_key,)
+        os.environ.setdefault(inferred_env_key, secret_value)
 _materialize_codex_config(
     home_dir=Path(os.environ.get("HOME", "/tmp")),
     provider_id=settings.hive_sandbox_codex_provider_id,
@@ -111,11 +213,6 @@ _materialize_codex_config(
 )
 engine = create_async_engine(settings.database_url, echo=False)
 session_factory = async_sessionmaker(engine, expire_on_commit=False)
-tasks_root = _resolve_sandbox_storage_path(
-    configured=settings.hive_sandbox_tasks_root,
-    env_key="HIVE_SANDBOX_TASKS_ROOT",
-    local_fallback=Path(_REPO_ROOT) / ".runtime" / "sandbox" / "tasks",
-)
 commands_root = _resolve_sandbox_storage_path(
     configured=settings.hive_sandbox_commands_root,
     env_key="HIVE_SANDBOX_COMMANDS_ROOT",
@@ -135,8 +232,8 @@ task_runtime = SandboxTaskRuntime(
             )
         },
         codex_execution_mode=settings.hive_sandbox_coding_backend,
-        codex_auth_mode=settings.hive_sandbox_codex_auth_mode,
-        codex_auth_env_allowlist=settings.hive_sandbox_codex_env_allowlist,
+        codex_auth_mode=effective_codex_auth_mode,
+        codex_auth_env_allowlist=effective_codex_env_allowlist,
         codex_model=settings.hive_sandbox_codex_model,
         codex_sandbox_mode=settings.hive_sandbox_codex_sandbox_mode,
     )

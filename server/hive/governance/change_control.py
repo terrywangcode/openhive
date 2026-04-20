@@ -13,6 +13,7 @@ import yaml
 
 from hive.agent.scope import AgentScope
 from hive.db.scoped import ScopedDB
+from hive.runtime_workspace import default_projects_root
 from hive.skills.evolution import ProjectSkillEvolutionService
 
 logger = structlog.get_logger("hive.governance.change_control")
@@ -52,7 +53,7 @@ class ChangeApplicationEngine:
 
     def __init__(self, *, project_id: str, workspace: Path | None = None) -> None:
         self.project_id = project_id
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def apply(
         self,

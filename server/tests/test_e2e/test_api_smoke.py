@@ -414,12 +414,16 @@ def test_curated_starter_extension_project_activation_round_trip(admin_client: h
             "document-reader-xlsx",
         }.issubset(keeper_skill_names)
 
-        disable_resp = admin_client.post(
-            f"/api/extensions/{target['extension_id']}/enable",
-            json={"enabled": False},
+        unassign_resp = admin_client.post(
+            "/api/extensions/unassign",
+            json={
+                "project_id": project_id,
+                "extension_id": target["extension_id"],
+                "assignment_type": "project",
+            },
         )
-        assert disable_resp.status_code == 200
-        assert disable_resp.json()["enabled"] is False
+        assert unassign_resp.status_code == 200
+        assert unassign_resp.json()["enabled"] is False
 
         disabled_detail_resp = admin_client.get(f"/api/projects/{project_id}")
         assert disabled_detail_resp.status_code == 200

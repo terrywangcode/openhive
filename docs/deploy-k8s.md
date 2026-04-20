@@ -529,7 +529,7 @@ The Kubernetes baseline assumes these writable paths:
 - Gateway: none required in the health-only baseline; `/data/hive` in the full runtime overlay
 - Dashboard: none required in the standalone runtime image
 - Agent: `/data/config`
-- Sandbox: `/sandbox/tasks` and `/tmp`
+- Sandbox: `/sandbox/commands`, `/sandbox/tasks`, and `/tmp`
 
 The sandbox deployment mounts explicit writable volumes because the runtime
 contract keeps the root filesystem read-only while still allowing task-local

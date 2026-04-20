@@ -6,8 +6,55 @@ from hive import runtime_workspace
 
 
 def test_projects_root_from_workspace_root_uses_projects_suffix() -> None:
-    assert runtime_workspace.projects_root_from_workspace_root(Path(".runtime")) == Path(".runtime") / "projects"
-    assert runtime_workspace.projects_root_from_workspace_root(None) == Path("projects")
+    repo_root = Path("/tmp/openhive-repo")
+    original_repo_root = runtime_workspace._REPO_ROOT
+    runtime_workspace._REPO_ROOT = repo_root
+    try:
+        assert (
+            runtime_workspace.projects_root_from_workspace_root(Path(".runtime"))
+            == repo_root / ".runtime" / "projects"
+        )
+        assert runtime_workspace.projects_root_from_workspace_root(Path("projects")) == repo_root / "projects"
+        assert runtime_workspace.projects_root_from_workspace_root(None) == repo_root / "projects"
+    finally:
+        runtime_workspace._REPO_ROOT = original_repo_root
+
+
+def test_default_projects_root_honors_hive_workspace_env(monkeypatch) -> None:
+    repo_root = Path("/tmp/openhive-repo")
+    original_repo_root = runtime_workspace._REPO_ROOT
+    runtime_workspace._REPO_ROOT = repo_root
+    monkeypatch.setenv("HIVE_WORKSPACE", ".runtime")
+    try:
+        assert runtime_workspace.default_projects_root() == repo_root / ".runtime" / "projects"
+    finally:
+        runtime_workspace._REPO_ROOT = original_repo_root
+
+
+def test_default_projects_root_reads_repo_env_file_when_process_env_missing(monkeypatch, tmp_path: Path) -> None:
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir(parents=True)
+    (repo_root / ".env").write_text("HIVE_WORKSPACE=.runtime\n", encoding="utf-8")
+    original_repo_root = runtime_workspace._REPO_ROOT
+    runtime_workspace._REPO_ROOT = repo_root
+    monkeypatch.delenv("HIVE_WORKSPACE", raising=False)
+    try:
+        assert runtime_workspace.default_projects_root() == repo_root / ".runtime" / "projects"
+    finally:
+        runtime_workspace._REPO_ROOT = original_repo_root
+
+
+def test_resolve_runtime_path_maps_logical_projects_paths_into_workspace(monkeypatch) -> None:
+    repo_root = Path("/tmp/openhive-repo")
+    original_repo_root = runtime_workspace._REPO_ROOT
+    runtime_workspace._REPO_ROOT = repo_root
+    monkeypatch.setenv("HIVE_WORKSPACE", ".runtime")
+    try:
+        assert runtime_workspace.resolve_runtime_path("projects/demo/MEMORY.md") == (
+            repo_root / ".runtime" / "projects" / "demo" / "MEMORY.md"
+        )
+    finally:
+        runtime_workspace._REPO_ROOT = original_repo_root
 
 
 def test_resolve_repo_root_uses_checkout_layout_when_runtime_seeds_live_under_server(tmp_path: Path) -> None:

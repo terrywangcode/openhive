@@ -81,6 +81,52 @@ async def test_load_schedules_skips_project_with_missing_config(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_load_schedules_aggregates_missing_project_warnings(tmp_path):
+    missing_a = MagicMock()
+    missing_a.id = "missing_a"
+    missing_b = MagicMock()
+    missing_b.id = "missing_b"
+
+    scheduler = _make_scheduler(tmp_path)
+
+    with patch("hive.gateway.scheduler.queries.list_active_projects", AsyncMock(return_value=[missing_a, missing_b])):
+        with patch.object(scheduler._scheduler, "add_job") as mock_add:
+            with patch("hive.gateway.scheduler.logger.warning") as mock_warning:
+                await scheduler._load_schedules()
+
+    mock_add.assert_not_called()
+    mock_warning.assert_called_once_with(
+        "scheduler.orphaned_projects_skipped",
+        count=2,
+        project_ids=["missing_a", "missing_b"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_load_schedules_keeps_invalid_config_warning_per_project(tmp_path):
+    invalid_dir = tmp_path / "broken_proj"
+    invalid_dir.mkdir()
+    (invalid_dir / "config.yaml").write_text("project: [\n", encoding="utf-8")
+
+    project_mock = MagicMock()
+    project_mock.id = "broken_proj"
+
+    scheduler = _make_scheduler(tmp_path)
+
+    with patch("hive.gateway.scheduler.queries.list_active_projects", AsyncMock(return_value=[project_mock])):
+        with patch.object(scheduler._scheduler, "add_job") as mock_add:
+            with patch("hive.gateway.scheduler.logger.warning") as mock_warning:
+                await scheduler._load_schedules()
+
+    mock_add.assert_not_called()
+    mock_warning.assert_called_once()
+    event_name = mock_warning.call_args.args[0]
+    assert event_name == "scheduler.config_load_failed"
+    assert mock_warning.call_args.kwargs["project_id"] == "broken_proj"
+    assert "Invalid YAML" in mock_warning.call_args.kwargs["error"]
+
+
+@pytest.mark.asyncio
 async def test_load_schedules_skips_task_without_cron(tmp_path):
     """Schedule entry without a cron field is silently skipped."""
     import yaml

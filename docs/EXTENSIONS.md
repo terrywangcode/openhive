@@ -192,7 +192,9 @@ The trust tier influences:
 5. The extension is enabled for a project or agent.
 6. For `skill_pack` and `bundle` starter extensions, assignment materializes the
    governed installed-skill entries for the target Keeper or Scout.
-7. The platform exposes only the capabilities allowed by policy.
+7. Operators can later revoke one project or Scout target with `unassign`
+   without disabling the extension instance-wide.
+8. The platform exposes only the capabilities allowed by policy.
 
 ## What Ships With OpenHive
 

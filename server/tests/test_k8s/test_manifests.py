@@ -112,6 +112,16 @@ class TestDeployments:
         assert len(pvc_volumes) >= 1
         assert pvc_volumes[0]["persistentVolumeClaim"]["claimName"] == "agent-config-pvc"
 
+    def test_agent_deployment_uses_health_only_stub_server(self):
+        deployments = _manifests_by_kind("Deployment")
+        agent = [doc for _, doc in deployments if doc["metadata"]["name"] == "hive-agent"][0]
+        container = agent["spec"]["template"]["spec"]["containers"][0]
+        assert container["command"] == ["python", "-c"]
+        script = container["args"][0]
+        assert '"runtime_ready": False' in script
+        assert '"readiness_reason": "health_only_baseline"' in script
+        assert 'HTTPServer(("0.0.0.0", 8090), Handler).serve_forever()' in script
+
     def test_agent_deployment_does_not_inject_vendor_api_keys(self):
         deployments = _manifests_by_kind("Deployment")
         agent = [doc for _, doc in deployments if doc["metadata"]["name"] == "hive-agent"][0]
@@ -132,10 +142,12 @@ class TestDeployments:
         env = {item["name"]: item for item in container.get("env", [])}
         assert env["HOME"]["value"] == "/home/codex"
         assert volume_mounts["sandbox-home"] == "/home/codex"
+        assert volume_mounts["sandbox-commands"] == "/sandbox/commands"
         assert volume_mounts["sandbox-tmp"] == "/tmp"
         assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"] == {
             "name": "openhive-platform-secrets",
             "key": "database-url",
+            "optional": True,
         }
         assert env["HIVE_SANDBOX_CODEX_AUTH_MODE"]["value"] == "env"
         assert env["HIVE_SANDBOX_CODEX_SANDBOX_MODE"]["value"] == "danger-full-access"
@@ -171,7 +183,7 @@ class TestDeployments:
         assert security.get("readOnlyRootFilesystem") is True
         assert security.get("allowPrivilegeEscalation") is False
         volume_names = {item["name"] for item in sandbox["spec"]["template"]["spec"].get("volumes", [])}
-        assert {"sandbox-home", "sandbox-tasks", "sandbox-tmp"} <= volume_names
+        assert {"sandbox-home", "sandbox-commands", "sandbox-tasks", "sandbox-tmp"} <= volume_names
 
     def test_all_deployments_have_health_probes(self):
         for _, doc in _manifests_by_kind("Deployment"):

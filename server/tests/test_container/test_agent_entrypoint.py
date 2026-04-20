@@ -9,16 +9,16 @@ from fastapi.testclient import TestClient
 from hive.container.agent_entrypoint import create_app
 
 
-def test_healthz_reports_runtime_not_ready_by_default() -> None:
+def test_healthz_reports_health_only_baseline_by_default() -> None:
     client = TestClient(create_app())
 
     response = client.get("/healthz")
 
-    assert response.status_code == 503
+    assert response.status_code == 200
     body = response.json()
     assert body["runtime_ready"] is False
-    assert body["status"] == "starting"
-    assert body["readiness_reason"] == "agent_runtime_not_initialized"
+    assert body["status"] == "ready"
+    assert body["readiness_reason"] == "health_only_baseline"
 
 
 def test_run_endpoint_executes_injected_agent() -> None:

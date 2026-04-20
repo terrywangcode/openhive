@@ -7,6 +7,7 @@ Use it together with:
 
 - `docs/container-runtime-contracts.md`
 - `docs/deploy-k8s.md`
+- `docs/sandbox-bg08-retrospective.md`
 - `docs/release-acceptance-test-plan.md`
 - `server/tests/test_container/test_sandbox_api.py`
 - `server/tests/test_runtime/test_local_sandbox_backend.py`

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from collections.abc import Mapping
 from pathlib import Path
 from string import Template
 
 import structlog
+from dotenv import dotenv_values
 
 logger = structlog.get_logger("hive.runtime_workspace")
 
@@ -30,10 +32,45 @@ _LEGACY_EXTENSIONS_ROOT = _REPO_ROOT / "server" / "extensions"
 def projects_root_from_workspace_root(workspace_root: Path | None) -> Path:
     """Resolve the runtime `projects/` directory from a workspace root."""
     if workspace_root is None:
-        return Path("projects")
+        return _REPO_ROOT / "projects"
     if workspace_root == Path("projects"):
-        return Path("projects")
-    return workspace_root / "projects"
+        return _REPO_ROOT / "projects"
+    normalized_root = workspace_root if workspace_root.is_absolute() else _REPO_ROOT / workspace_root
+    return normalized_root / "projects"
+
+
+def default_projects_root() -> Path:
+    """Return the effective runtime projects root for the current process."""
+    raw_workspace = os.getenv("HIVE_WORKSPACE", "").strip()
+    if not raw_workspace:
+        env_path = _REPO_ROOT / ".env"
+        if env_path.exists():
+            raw_workspace = str(dotenv_values(env_path).get("HIVE_WORKSPACE", "") or "").strip()
+    workspace_root = Path(raw_workspace) if raw_workspace else None
+    return projects_root_from_workspace_root(workspace_root)
+
+
+def resolve_runtime_path(path: str | Path, *, projects_root: Path | None = None) -> Path:
+    """Resolve a runtime-relative path to an on-disk path.
+
+    Internal agent/runtime configs often store logical paths like
+    ``projects/<id>/MEMORY.md``. This helper maps those logical paths onto the
+    configured runtime workspace root (for example ``.runtime/projects`` in
+    source-based local development).
+    """
+    candidate = Path(path)
+    if candidate.is_absolute():
+        return candidate
+
+    if candidate.parts and candidate.parts[0] == "projects":
+        root = projects_root or default_projects_root()
+        return root / Path(*candidate.parts[1:])
+
+    if candidate.parts and candidate.parts[0] == "extensions":
+        root = extensions_root_from_projects_root(projects_root or default_projects_root())
+        return root / Path(*candidate.parts[1:])
+
+    return _REPO_ROOT / candidate
 
 
 def runtime_root_from_projects_root(projects_root: Path) -> Path:

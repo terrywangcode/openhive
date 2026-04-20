@@ -106,4 +106,64 @@ describe("typed DELETE facade calls", () => {
       },
     });
   });
+
+  it("lists orphaned runtime projects through the admin API facade", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          {
+            project_id: "bg08_local_proof_1776476801",
+            project_name: "BG08 Local Proof 1776476801",
+            pm_user_id: "admin",
+            config_path: "projects/bg08_local_proof_1776476801/config.yaml",
+            created_at: "2026-04-18T08:10:00Z",
+          },
+        ]),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+          },
+        },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await adminApi.listOrphanedProjects();
+    expect(fetchMock).toHaveBeenCalledWith("/api/admin/platform/orphaned-projects", {
+      method: "GET",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+      },
+    });
+  });
+
+  it("posts orphaned runtime project archives through the admin API facade", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          archived_project_ids: ["bg08_local_proof_1776476801"],
+          skipped_project_ids: [],
+        }),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+          },
+        },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await adminApi.archiveOrphanedProjects({ project_ids: ["bg08_local_proof_1776476801"] });
+    expect(fetchMock).toHaveBeenCalledWith("/api/admin/platform/orphaned-projects/archive", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ project_ids: ["bg08_local_proof_1776476801"] }),
+    });
+  });
 });

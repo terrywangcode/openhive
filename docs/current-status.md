@@ -113,6 +113,12 @@ the current repository state and should no longer be treated as active blockers.
   the admin-managed project skill-policy surface for Keeper and Scout grants
 - Keeper and Scout credential allowlists are now both derived from installed
   skill metadata rather than a Keeper wildcard fallback
+- the current shipped model is still assignment-first:
+  installs update Keeper and Scout `installed_skills` config entries, but they
+  do not yet materialize a target-agent-owned working copy under the runtime
+  workspace
+- new project defaults still seed broad PM install grants today, so "admin
+  manages PM install authority" is not yet a complete product truth
 
 ### 5. Release-oriented trust-boundary gate is executable
 
@@ -182,8 +188,13 @@ The next public hardening themes are:
    current targeted release helper and acceptance slice
 3. remove any remaining direct agent-side secret reads and prove the runtime
    secret boundary with integration, e2e, and smoke coverage
+4. complete the next skill-governance slice so admin-managed PM grants fail
+   closed by default and skill installs materialize agent-local runtime copies
+   instead of only editing config assignments
 
 See `docs/issue-drafts/skill-governance-and-validation-gaps.md` for more
 concrete draft scopes for the skill/runtime governance gaps.
 See `docs/issue-drafts/credential-isolation-and-relay-hardening.md` for the
 secret-boundary and relay-hardening draft scopes.
+See `docs/agent-local-skill-materialization-spec.md` for the execution-ready
+spec for the next installed-skill ownership model.

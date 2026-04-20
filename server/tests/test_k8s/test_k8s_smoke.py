@@ -68,23 +68,59 @@ def _wait_for_pods_ready(namespace: str, label_selector: str, timeout: int = 180
     return False
 
 
+def _exec_json_http_get(*, namespace: str, deployment: str, url: str) -> dict[str, object]:
+    """Fetch one in-cluster JSON endpoint via the container's Python runtime."""
+    script = "\n".join(
+        [
+            "import json",
+            "import urllib.request",
+            f"with urllib.request.urlopen('{url}', timeout=10) as response:",
+            "    body = json.load(response)",
+            "print(json.dumps(body))",
+        ]
+    )
+    result = _kubectl(
+        "exec",
+        "-n",
+        namespace,
+        f"deployment/{deployment}",
+        "--",
+        "python3",
+        "-c",
+        script,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr or result.stdout
+    return json.loads(result.stdout)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _apply_and_cleanup_base_manifests():
+    """Apply the base manifests once for the full smoke module, then cleanup."""
+    apply = _kubectl("apply", "-k", str(K8S_BASE_DIR), check=False, timeout=120)
+    if apply.returncode != 0:
+        pytest.fail(f"kubectl apply failed:\n{apply.stderr}")
+
+    readiness_targets = (
+        ("openhive", "app.kubernetes.io/component=gateway", "Gateway"),
+        ("hive-agents", "app.kubernetes.io/component=agent", "Agent"),
+        ("hive-sandbox", "app.kubernetes.io/component=sandbox", "Sandbox"),
+    )
+    for namespace, selector, label in readiness_targets:
+        if not _wait_for_pods_ready(namespace, selector):
+            pytest.fail(f"{label} pod did not become Ready within timeout")
+
+    yield
+
+    # Cleanup: delete namespaces (cascading deletion handles everything)
+    for ns in ("openhive", "hive-agents", "hive-sandbox"):
+        _kubectl("delete", "namespace", ns, "--ignore-not-found=true", check=False, timeout=60)
+
+
 @skip_unless_k8s_smoke
 class TestK8sBaseApply:
     """Apply base manifests and verify pods come up healthy."""
-
-    @pytest.fixture(scope="class", autouse=True)
-    def _apply_and_cleanup(self):
-        """Apply base manifests for all tests in this class, then cleanup."""
-        apply = _kubectl("apply", "-k", str(K8S_BASE_DIR), check=False, timeout=120)
-        if apply.returncode != 0:
-            pytest.fail(f"kubectl apply failed:\n{apply.stderr}")
-
-        yield
-
-        # Cleanup: delete namespaces (cascading deletion handles everything)
-        for ns in ("openhive", "hive-agents", "hive-sandbox"):
-            _kubectl("delete", "namespace", ns, "--ignore-not-found=true",
-                     check=False, timeout=60)
 
     def test_namespaces_exist(self):
         """All three namespaces should exist after apply."""
@@ -120,26 +156,24 @@ class TestK8sHealthzSmoke:
 
     def test_gateway_healthz_reachable(self):
         """Gateway /healthz via kubectl exec."""
-        result = _kubectl(
-            "exec", "-n", "openhive",
-            "deployment/hive-gateway",
-            "--", "wget", "-q", "-O", "-", "http://localhost:8080/healthz",
-            check=False, timeout=30,
+        body = _exec_json_http_get(
+            namespace="openhive",
+            deployment="hive-gateway",
+            url="http://localhost:8080/healthz",
         )
-        # Either wget returns the body or the container lacks wget — degraded
-        if result.returncode == 0:
-            assert "gateway" in result.stdout.lower() or "ok" in result.stdout.lower()
+        assert body["role"] == "gateway"
 
     def test_agent_healthz_reachable(self):
         """Agent /healthz via kubectl exec."""
-        result = _kubectl(
-            "exec", "-n", "hive-agents",
-            "deployment/hive-agent",
-            "--", "wget", "-q", "-O", "-", "http://localhost:8090/healthz",
-            check=False, timeout=30,
+        body = _exec_json_http_get(
+            namespace="hive-agents",
+            deployment="hive-agent",
+            url="http://localhost:8090/healthz",
         )
-        if result.returncode == 0:
-            assert "agent" in result.stdout.lower() or "ok" in result.stdout.lower()
+        assert body["role"] == "agent"
+        assert body["status"] == "ready"
+        assert body["runtime_ready"] is False
+        assert body["readiness_reason"] == "health_only_baseline"
 
 
 @skip_unless_k8s_smoke
@@ -208,15 +242,26 @@ class TestK8sNetworkPolicyEnforcement:
 
     def test_sandbox_cannot_reach_agent(self):
         """Sandbox → agent:8090 must be blocked by NetworkPolicy."""
+        script = "\n".join(
+            [
+                "import socket",
+                "import sys",
+                "try:",
+                "    sock = socket.create_connection((",
+                "        'hive-agent.hive-agents.svc.cluster.local',",
+                "        8090,",
+                "    ), timeout=3)",
+                "except OSError:",
+                "    sys.exit(1)",
+                "else:",
+                "    sock.close()",
+                "    sys.exit(0)",
+            ]
+        )
         result = _kubectl(
             "exec", "-n", "hive-sandbox",
             "deployment/hive-sandbox",
-            "--", "sh", "-c",
-            "timeout 3 wget -q -O /dev/null http://hive-agent.hive-agents.svc.cluster.local:8090/healthz; echo $?",
+            "--", "python3", "-c", script,
             check=False, timeout=30,
         )
-        # Exit code should NOT be 0 (blocked)
-        # Exit code 124 = timeout, non-zero = network error
-        output = result.stdout.strip().split("\n")[-1] if result.stdout else ""
-        if output:
-            assert output != "0", "Sandbox should NOT be able to reach agent port 8090"
+        assert result.returncode != 0, "Sandbox should NOT be able to reach agent port 8090"

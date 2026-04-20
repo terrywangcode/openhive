@@ -22,6 +22,7 @@ from packages.shared.api_types import (
     SetExtensionEnabledRequest,
     SetExtensionEnabledResponse,
     SyncMarketplaceSourceResponse,
+    UnassignExtensionRequest,
 )
 from sqlalchemy import select
 
@@ -518,6 +519,65 @@ async def assign_extension(
     return _serialize_assignment(assignment)
 
 
+@router.post("/unassign", response_model=ProjectExtensionAssignment)
+async def unassign_extension(
+    request: UnassignExtensionRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+    workspace: Path = Depends(get_workspace),
+) -> ProjectExtensionAssignment:
+    await _get_project_for_user(request.project_id, current_user, session)
+    if request.assignment_type == "agent":
+        assert request.agent_id is not None
+        await _get_agent_for_project(
+            agent_id=request.agent_id,
+            project_id=request.project_id,
+            session=session,
+        )
+
+    assignment = await _get_extension_assignment(
+        session=session,
+        project_id=request.project_id,
+        extension_id=request.extension_id,
+        assignment_type=request.assignment_type,
+        agent_id=request.agent_id,
+    )
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Extension assignment not found")
+
+    assignment_row = _as_extension_assignment_row(assignment)
+    assignment_row.enabled = False
+
+    activation_sync = _serialize_activation_sync_result(
+        await sync_extension_managed_skills_for_project(
+            session=session,
+            workspace=workspace,
+            service=service,
+            project_id=request.project_id,
+        )
+    )
+    await _write_extension_audit_event(
+        session=session,
+        current_user=current_user,
+        change_type="extension_unassign",
+        description=(
+            f"Revoked extension {request.extension_id!r} from "
+            f"{request.assignment_type} target in project {request.project_id!r}."
+        ),
+        payload={
+            "event_type": "extension_unassign",
+            "extension_id": request.extension_id,
+            "version": assignment_row.version,
+            "assignment_type": request.assignment_type,
+            "project_id": request.project_id,
+            "agent_id": request.agent_id,
+            "activation_sync": activation_sync,
+        },
+    )
+    return _serialize_assignment(assignment)
+
+
 async def _get_project_for_user(
     project_id: str,
     current_user: dict,
@@ -544,6 +604,26 @@ async def _get_agent_for_project(
     if agent_row.project_id != project_id:
         raise HTTPException(status_code=404, detail="Agent not found")
     return agent
+
+
+async def _get_extension_assignment(
+    *,
+    session: AsyncSession,
+    project_id: str,
+    extension_id: str,
+    assignment_type: str,
+    agent_id: str | None,
+) -> ExtensionAssignment | None:
+    target_agent_id = agent_id or ""
+    result = await session.execute(
+        select(ExtensionAssignment).where(
+            ExtensionAssignment.project_id == project_id,
+            ExtensionAssignment.extension_id == extension_id,
+            ExtensionAssignment.assignment_type == assignment_type,
+            ExtensionAssignment.agent_id == target_agent_id,
+        )
+    )
+    return result.scalars().first()
 
 
 def _serialize_assignment(assignment: ExtensionAssignment) -> ProjectExtensionAssignment:

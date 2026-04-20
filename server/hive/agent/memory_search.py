@@ -20,6 +20,7 @@ import structlog
 
 from hive.agent.scope import AgentScope
 from hive.db.scoped import ScopedDB
+from hive.runtime_workspace import default_projects_root
 
 logger = structlog.get_logger("hive.agent.memory_search")
 
@@ -54,7 +55,7 @@ class HybridMemorySearch:
     ) -> None:
         self.scope = scope
         self.db = ScopedDB(scope, session_factory)
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
         self._embedder = embedder or TextEmbedder()
 
     async def search(self, query: str, top_k: int = 5) -> list[MemorySearchResult]:

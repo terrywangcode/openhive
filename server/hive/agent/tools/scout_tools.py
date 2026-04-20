@@ -17,6 +17,7 @@ import structlog
 from hive.agent.memory_search import HybridMemorySearch
 from hive.agent.tools.base import Tool, register_tool
 from hive.db.scoped import ScopedDB
+from hive.runtime_workspace import default_projects_root
 from hive.skills.assignments import (
     SkillAssignment,
     find_skill_assignment,
@@ -60,7 +61,7 @@ class RunSkillTool(Tool):
         self._pipeline = pipeline  # SkillPipeline injected at construction; lazily created if None
         self._runtime_event_sink = runtime_event_sink
         self._installed_skills = normalize_skill_assignments(installed_skills)
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
         return {

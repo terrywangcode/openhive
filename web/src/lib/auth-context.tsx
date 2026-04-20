@@ -2,15 +2,18 @@
 
 import {
   createContext,
+  useEffect,
+  useRef,
   useCallback,
   useContext,
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import type { CurrentUser } from "@/types/api";
 import { ApiError, authApi } from "@/lib/api";
 import { setE2eAuthenticated, useE2eMocks } from "@/lib/e2e-mocks";
+import { isPublicDashboardPath } from "@/lib/public-dashboard-routes";
 
 interface AuthContextValue {
   user: CurrentUser | null;
@@ -23,9 +26,11 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const router = useRouter();
+  const pathname = usePathname();
   const e2eMocks = useE2eMocks();
+  const handledInvalidSessionPath = useRef<string | null>(null);
 
-  const { data: user, isLoading } = useQuery({
+  const { data: user, error, isLoading } = useQuery({
     queryKey: ["auth", "me"],
     queryFn: authApi.me,
     enabled: !e2eMocks,
@@ -36,6 +41,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     staleTime: 5 * 60_000, // 5 minutes
   });
+
+  const isPublicPath = isPublicDashboardPath(pathname ?? "/");
+  const isUnauthorized = error instanceof ApiError && error.status === 401;
+
+  useEffect(() => {
+    if (e2eMocks || !isUnauthorized || isPublicPath) {
+      handledInvalidSessionPath.current = null;
+      return;
+    }
+
+    const currentPath = pathname ?? "/";
+    if (handledInvalidSessionPath.current === currentPath) {
+      return;
+    }
+    handledInvalidSessionPath.current = currentPath;
+
+    let isActive = true;
+    const clearInvalidSession = async () => {
+      try {
+        await authApi.logout();
+      } catch {
+        // Best effort only: even if logout fails, still move the user away from the protected shell.
+      }
+      if (!isActive) {
+        return;
+      }
+      queryClient.removeQueries({ queryKey: ["auth", "me"] });
+      router.replace("/login");
+    };
+
+    void clearInvalidSession();
+
+    return () => {
+      isActive = false;
+    };
+  }, [e2eMocks, isPublicPath, isUnauthorized, pathname, queryClient, router]);
 
   const logout = useCallback(async () => {
     if (e2eMocks) {

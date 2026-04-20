@@ -183,6 +183,15 @@ export interface AgentStatus {
   error_message?: string | null;
 }
 
+export interface ArchiveOrphanedProjectsRequest {
+  project_ids: string[];
+}
+
+export interface ArchiveOrphanedProjectsResponse {
+  archived_project_ids?: string[];
+  skipped_project_ids?: string[];
+}
+
 export interface AssignCapabilityBundleRequest {
   project_id: string;
   bundle_id: string;
@@ -239,14 +248,7 @@ export interface ChangeRecord {
   change_id: string;
   project_id?: string | null;
   agent_id: string;
-  change_type:
-    | "config_update"
-    | "prompt_update"
-    | "skill_update"
-    | "skill_install"
-    | "forager_deploy"
-    | "manual"
-    | "capability_usage";
+  change_type: "config_update" | "prompt_update" | "skill_update" | "skill_install" | "forager_deploy" | "manual" | "capability_usage";
   description: string;
   triggered_by: "keeper" | "pm" | "system" | "validator";
   status: "pending" | "approved" | "rejected" | "applied" | "failed" | "suppressed";
@@ -649,6 +651,14 @@ export interface MetricsDataPoint {
   value: number;
 }
 
+export interface OrphanedProjectInfo {
+  project_id: string;
+  project_name: string;
+  pm_user_id?: string | null;
+  config_path: string;
+  created_at: string;
+}
+
 export interface PlatformAISettings_Input {
   default_profile: string;
   role_defaults?: AIRoleProfileMap;
@@ -720,6 +730,7 @@ export interface ProjectDetail {
   agents: AgentStatus[];
   keeper_installed_skills?: string[];
   keeper_skill_assignments?: InstalledSkillAssignmentInfo[];
+  keeper_extension_assignments?: ProjectExtensionAssignment[];
   scouts: ScoutInfo[];
   recent_changes: ChangeRecord[];
 }
@@ -983,6 +994,7 @@ export interface ScoutInfo {
   status: "active" | "idle" | "error";
   installed_skills: string[];
   installed_skill_assignments?: InstalledSkillAssignmentInfo[];
+  extension_assignments?: ProjectExtensionAssignment[];
   channel_id?: string | null;
   role_description?: string | null;
   created_at: string;
@@ -1105,6 +1117,13 @@ export interface TraceListItem {
 }
 
 export type TrustTier = "first_party" | "verified_public" | "private_signed" | "private_unreviewed" | "experimental";
+
+export interface UnassignExtensionRequest {
+  project_id: string;
+  extension_id: string;
+  assignment_type: "project" | "agent";
+  agent_id?: string | null;
+}
 
 export interface UpdateChannelRequest {
   feishu_app_id?: string | null;
@@ -1351,6 +1370,8 @@ export interface components {
     AgentRunEventItem: AgentRunEventItem;
     AgentRunListItem: AgentRunListItem;
     AgentStatus: AgentStatus;
+    ArchiveOrphanedProjectsRequest: ArchiveOrphanedProjectsRequest;
+    ArchiveOrphanedProjectsResponse: ArchiveOrphanedProjectsResponse;
     AssignCapabilityBundleRequest: AssignCapabilityBundleRequest;
     AssignExtensionRequest: AssignExtensionRequest;
     AuthorizedUser: AuthorizedUser;
@@ -1412,6 +1433,7 @@ export interface components {
     MessageResponse: MessageResponse;
     MetricsData: MetricsData;
     MetricsDataPoint: MetricsDataPoint;
+    OrphanedProjectInfo: OrphanedProjectInfo;
     "PlatformAISettings-Input": PlatformAISettings_Input;
     "PlatformAISettings-Output": PlatformAISettings_Output;
     PlatformHealth: PlatformHealth;
@@ -1466,6 +1488,7 @@ export interface components {
     TraceDetail: TraceDetail;
     TraceListItem: TraceListItem;
     TrustTier: TrustTier;
+    UnassignExtensionRequest: UnassignExtensionRequest;
     UpdateChannelRequest: UpdateChannelRequest;
     UpdateScoutRequest: UpdateScoutRequest;
     UpdateUserFeishuBindingRequest: UpdateUserFeishuBindingRequest;
@@ -1517,6 +1540,12 @@ export interface paths {
   };
   "/api/admin/platform/changes": {
     get: { parameters: { query?: { change_type?: string | null; agent_id?: string | null; limit?: number; offset?: number; date_from?: string | null; date_to?: string | null } }; responses: { 200: { content: { "application/json": ChangeRecord[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/admin/platform/orphaned-projects": {
+    get: { responses: { 200: { content: { "application/json": OrphanedProjectInfo[] } } } };
+  };
+  "/api/admin/platform/orphaned-projects/archive": {
+    post: { requestBody: { content: { "application/json": ArchiveOrphanedProjectsRequest } }; responses: { 200: { content: { "application/json": ArchiveOrphanedProjectsResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/admin/platform/queen/runs": {
     get: { parameters: { query?: { limit?: number } }; responses: { 200: { content: { "application/json": AgentRunListItem[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
@@ -1584,6 +1613,9 @@ export interface paths {
   };
   "/api/extensions/sources/{source_id}/sync": {
     post: { parameters: { path: { source_id: string } }; responses: { 200: { content: { "application/json": SyncMarketplaceSourceResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/extensions/unassign": {
+    post: { requestBody: { content: { "application/json": UnassignExtensionRequest } }; responses: { 200: { content: { "application/json": ProjectExtensionAssignment } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/extensions/{extension_id}": {
     delete: { parameters: { path: { extension_id: string } }; responses: { 200: { content: { "application/json": SetExtensionEnabledResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };

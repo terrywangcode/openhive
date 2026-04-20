@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from hive.errors import ConfigError
 from hive.plugins.base import DeploymentPlugin
+from hive.runtime_workspace import default_projects_root
 
 logger = structlog.get_logger("hive.plugins.deployment.kubernetes")
 
@@ -405,7 +406,7 @@ class KubernetesDeploymentPlugin(DeploymentPlugin):
         workspace_path: str = "/data/forager",
     ) -> None:
         self._api = api
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
         self._image = image
         self._namespace = namespace
         self._image_pull_policy = image_pull_policy

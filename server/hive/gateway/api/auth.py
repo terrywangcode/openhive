@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Protocol, cast
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from packages.shared.api_types import (
     ActivateAccountRequest,
@@ -77,9 +77,17 @@ def _as_authorized_user_row(row: PlatformAuthorizedUser) -> _AuthorizedUserRow:
     return cast(_AuthorizedUserRow, row)
 
 
+def _use_secure_session_cookie(request: Request) -> bool:
+    forwarded_proto = request.headers.get("x-forwarded-proto", "")
+    if forwarded_proto:
+        return forwarded_proto.split(",", 1)[0].strip().lower() == "https"
+    return request.url.scheme == "https"
+
+
 @router.post("/login", response_model=MessageResponse)
 async def login(
     body: LoginRequest,
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
     secret: str = Depends(get_dashboard_secret),
 ):
@@ -109,7 +117,7 @@ async def login(
         "session_token",
         token,
         httponly=True,
-        secure=False,
+        secure=_use_secure_session_cookie(request),
         samesite="lax",
         max_age=_SESSION_COOKIE_MAX_AGE,
     )
@@ -323,8 +331,13 @@ async def change_password(
 
 
 @router.post("/logout", response_model=MessageResponse)
-async def logout():
+async def logout(request: Request):
     """Log out current user by clearing session cookie."""
     response = JSONResponse({"message": "Logged out successfully"})
-    response.delete_cookie("session_token", httponly=True, secure=True, samesite="lax")
+    response.delete_cookie(
+        "session_token",
+        httponly=True,
+        secure=_use_secure_session_cookie(request),
+        samesite="lax",
+    )
     return response

@@ -19,6 +19,7 @@ Status:
 Use it together with:
 
 - `docs/ARCHITECTURE.md`
+- `docs/agent-local-skill-materialization-spec.md`
 - `docs/current-status.md`
 - `docs/release-acceptance-test-plan.md`
 - `docs/issue-drafts/skill-governance-and-validation-gaps.md`
@@ -178,6 +179,30 @@ declared execution envelope derived from installed-skill metadata.
 
 This is the security hardening slice that should follow once Keeper execution
 exists as a first-class surface.
+
+### Slice 4 - Grant-first policy and agent-local materialization
+
+The next durable slice is no longer about adding baseline installed-skill
+support. That baseline now exists. The remaining architectural gap is that the
+current implementation is still assignment-first instead of grant-first and
+still executes shared template skills instead of target-agent-owned runtime
+copies.
+
+Desired follow-up direction:
+
+- admin manages PM install authority by default
+- PM installs against a concrete target agent
+- builtin and promoted project-local skills remain templates
+- install materializes a working copy into the target agent runtime workspace
+- later PM edits and agent self-evolution mutate the local copy, not the
+  template
+
+The detailed execution-ready spec for that next slice lives in:
+
+- `docs/agent-local-skill-materialization-spec.md`
+
+Treat that spec as the primary source for the post-baseline implementation
+package rather than reopening OH-GAP-05 through OH-GAP-07.
 
 ## Issue Drafts
 

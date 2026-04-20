@@ -100,6 +100,9 @@ export default function ExtensionDetailClientPage() {
     [entry?.catalog.source_id, sourcesQuery.data?.items],
   );
   const supportsDirectAssignment = entry?.catalog.extension_type === "skill_pack" || entry?.catalog.extension_type === "bundle";
+  const isAssignmentTargetReady = Boolean(resolvedSelectedProjectId) && (
+    assignmentType === "project" || Boolean(resolvedSelectedAgentId)
+  );
   const selectedTargetAssignments = useMemo(() => {
     if (!selectedProjectQuery.data) {
       return [];
@@ -109,6 +112,18 @@ export default function ExtensionDetailClientPage() {
     }
     return selectedProjectQuery.data.scouts.find((scout) => scout.agent_id === resolvedSelectedAgentId)?.installed_skill_assignments ?? [];
   }, [assignmentType, resolvedSelectedAgentId, selectedProjectQuery.data]);
+  const selectedTargetExtensionAssignments = useMemo(() => {
+    if (!selectedProjectQuery.data) {
+      return [];
+    }
+    if (assignmentType === "project") {
+      return selectedProjectQuery.data.keeper_extension_assignments ?? [];
+    }
+    return selectedProjectQuery.data.scouts.find((scout) => scout.agent_id === resolvedSelectedAgentId)?.extension_assignments ?? [];
+  }, [assignmentType, resolvedSelectedAgentId, selectedProjectQuery.data]);
+  const hasCurrentAssignmentForTarget = selectedTargetExtensionAssignments.some((assignment) => (
+    assignment.extension_id === extensionId && assignment.assignment_type === assignmentType
+  ));
 
   const installMutation = useMutation({
     mutationFn: () => extensionsApi.install({
@@ -158,6 +173,33 @@ export default function ExtensionDetailClientPage() {
         assignmentType === "agent"
           ? t("extensions.detail.assignmentSuccessAgent")
           : t("extensions.detail.assignmentSuccessProject"),
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["extensions", "catalog"] }),
+        queryClient.invalidateQueries({ queryKey: ["extensions", "installed"] }),
+        queryClient.invalidateQueries({ queryKey: ["projects"] }),
+        queryClient.invalidateQueries({ queryKey: ["projects", resolvedSelectedProjectId] }),
+      ]);
+    },
+    onError: (error) => {
+      setAssignmentMessage(null);
+      setActionError(error instanceof Error ? error : new Error(t("extensions.page.updateError")));
+    },
+  });
+
+  const unassignMutation = useMutation({
+    mutationFn: () => extensionsApi.unassign({
+      project_id: resolvedSelectedProjectId,
+      extension_id: extensionId,
+      assignment_type: assignmentType,
+      ...(assignmentType === "agent" ? { agent_id: resolvedSelectedAgentId } : {}),
+    }),
+    onSuccess: async () => {
+      setActionError(null);
+      setAssignmentMessage(
+        assignmentType === "agent"
+          ? t("extensions.detail.unassignmentSuccessAgent")
+          : t("extensions.detail.unassignmentSuccessProject"),
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["extensions", "catalog"] }),
@@ -493,22 +535,42 @@ export default function ExtensionDetailClientPage() {
             ) : null}
 
             <div className="flex flex-wrap items-center gap-3">
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  setActionError(null);
-                  setAssignmentMessage(null);
-                  assignMutation.mutate();
-                }}
-                disabled={
-                  assignMutation.isPending ||
-                  !resolvedSelectedProjectId ||
-                  (assignmentType === "agent" && !resolvedSelectedAgentId)
-                }
-              >
-                {assignMutation.isPending ? t("extensions.detail.assigning") : t("extensions.detail.assign")}
-              </Button>
+              {hasCurrentAssignmentForTarget ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setActionError(null);
+                    setAssignmentMessage(null);
+                    unassignMutation.mutate();
+                  }}
+                  disabled={
+                    unassignMutation.isPending ||
+                    selectedProjectQuery.isPending ||
+                    !isAssignmentTargetReady
+                  }
+                >
+                  {unassignMutation.isPending ? t("extensions.detail.unassigning") : t("extensions.detail.unassign")}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setActionError(null);
+                    setAssignmentMessage(null);
+                    assignMutation.mutate();
+                  }}
+                  disabled={
+                    assignMutation.isPending ||
+                    selectedProjectQuery.isPending ||
+                    !isAssignmentTargetReady
+                  }
+                >
+                  {assignMutation.isPending ? t("extensions.detail.assigning") : t("extensions.detail.assign")}
+                </Button>
+              )}
               <p className="text-sm text-[var(--text-secondary)]">
                 {assignmentType === "agent"
                   ? t("extensions.detail.agentAssignmentHint")

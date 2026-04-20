@@ -34,6 +34,7 @@ import structlog
 import yaml
 
 from hive.errors import ConfigError, NotFoundError
+from hive.runtime_workspace import default_projects_root
 from hive.skills.pipeline import SkillPipeline
 from hive.skills.registry import SkillRegistry
 
@@ -93,7 +94,7 @@ class ForagerRunner:
         workspace: Path | None = None,
         skills_root: Path | None = None,
     ):
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
         self._registry = SkillRegistry(skills_root=skills_root)
         self._pipeline = SkillPipeline(registry=self._registry)
         self._running: dict[str, asyncio.Task] = {}  # pipeline_name → active task

@@ -660,7 +660,7 @@ function InstalledSkillAssignmentsList({
     }
     const sourceLabel = formatSkillSourceLabel(assignment.source, t).toLowerCase();
     return assignment.name.toLowerCase().includes(normalizedQuery)
-      || assignment.version.toLowerCase().includes(normalizedQuery)
+      || (assignment.version ?? "").toLowerCase().includes(normalizedQuery)
       || sourceLabel.includes(normalizedQuery);
   });
 

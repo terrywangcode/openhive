@@ -19,6 +19,7 @@ from hive.agent.config import AgentConfig
 from hive.agent.runtime import HiveAgent
 from hive.errors import NotFoundError, PoolError
 from hive.pool.base import AgentPool, ChildAgentTaskStatus, DelegationContext
+from hive.runtime_workspace import default_projects_root
 
 if TYPE_CHECKING:
     from hive.gateway.credential_proxy import CredentialProxy
@@ -77,7 +78,7 @@ class LocalAgentPool(AgentPool):
         self._credential_proxy = credential_proxy
         self._session_factory = session_factory
         self._rate_limit_backend = rate_limit_backend
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
         self._deployment_plugin = deployment_plugin
         self._encryption_key = encryption_key
         self._llm_relay_service = None

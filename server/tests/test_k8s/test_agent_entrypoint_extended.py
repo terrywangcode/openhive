@@ -50,9 +50,34 @@ class TestAgentHealthzExtended:
 
         response = client.get("/healthz")
 
-        assert response.status_code == 503
+        assert response.status_code == 200
         assert response.json()["workspace"] == "/data/config"
-        assert response.json()["readiness_reason"] == "agent_runtime_not_initialized"
+        assert response.json()["readiness_reason"] == "health_only_baseline"
+
+    def test_healthz_reports_starting_when_runtime_config_present_but_not_initialized(self, monkeypatch):
+        monkeypatch.setenv(
+            "HIVE_AGENT_CONFIG_JSON",
+            (
+                '{"agent_id":"keeper:test","role":"keeper","system_prompt":"x",'
+                '"scope":{"project_id":"proj_test","agent_id":"keeper:test"},'
+                '"memory_config":{"path":"projects/proj_test/MEMORY.md"},'
+                '"llm":{"model":"qwen3-max","retry_config":{}},'
+                '"tools":[],"skills":[],"delegation":{}}'
+            ),
+        )
+        with patch(
+            "hive.container.agent_runtime_bootstrap.build_agent_runtime_from_env",
+            return_value=(None, None),
+        ):
+            client = TestClient(create_app())
+
+        response = client.get("/healthz")
+
+        assert response.status_code == 503
+        body = response.json()
+        assert body["status"] == "starting"
+        assert body["runtime_ready"] is False
+        assert body["readiness_reason"] == "agent_runtime_not_initialized"
 
     def test_healthz_reports_bootstrap_error_metadata(self, monkeypatch):
         monkeypatch.setenv(

@@ -9,6 +9,7 @@ import secrets
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from math import ceil
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 import structlog
@@ -24,6 +25,8 @@ from packages.shared.api_types import (
     AIProviderCatalogUpdateRequest,
     AIProviderEntry,
     AIProviderSecretWriteRequest,
+    ArchiveOrphanedProjectsRequest,
+    ArchiveOrphanedProjectsResponse,
     AuthorizedUser,
     ChangeRecord,
     CreateInviteCodeRequest,
@@ -33,6 +36,7 @@ from packages.shared.api_types import (
     JsonMap,
     JsonValue,
     MessageResponse,
+    OrphanedProjectInfo,
     PlatformAISettings,
     QueenMonitorStatus,
     ReissueActivationResponse,
@@ -55,6 +59,7 @@ from hive.agent.provider_catalog import (
     provider_catalog_to_response,
     upsert_platform_provider_catalog,
 )
+from hive.db import queries
 from hive.db.models import AgentChange, AgentRun, InviteCode, LLMProviderCatalog, PlatformAuthorizedUser
 from hive.db.queries import (
     ExternalIdentityConflictError,
@@ -70,6 +75,7 @@ from hive.gateway.api.projects import _extract_change_links
 from hive.gateway.crypto import encrypt_secret
 from hive.gateway.password import hash_password
 from hive.gateway.provider_secrets import apply_live_provider_binding_state, provider_requires_secret
+from hive.runtime_workspace import default_projects_root, resolve_runtime_path
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -143,6 +149,15 @@ class _ExecutionSpanRow(Protocol):
     attributes: Mapping[str, object] | None
 
 
+class _ProjectMaintenanceRow(Protocol):
+    id: str
+    name: str
+    status: str
+    pm_user_id: str | None
+    config_path: str
+    created_at: datetime
+
+
 def _as_authorized_user_row(row: PlatformAuthorizedUser) -> _AuthorizedUserRow:
     return cast(_AuthorizedUserRow, row)
 
@@ -165,6 +180,10 @@ def _as_agent_run_event_row(row: object) -> _AgentRunEventRow:
 
 def _as_execution_span_row(row: object) -> _ExecutionSpanRow:
     return cast(_ExecutionSpanRow, row)
+
+
+def _as_project_maintenance_row(row: object) -> _ProjectMaintenanceRow:
+    return cast(_ProjectMaintenanceRow, row)
 
 
 def _json_value(value: object) -> JsonValue:
@@ -275,11 +294,40 @@ def get_credential_proxy():
     raise NotImplementedError("Must be overridden by app.py")
 
 
+def get_projects_root() -> Path:
+    """Get the runtime projects root used for config-path maintenance checks."""
+    return default_projects_root()
+
+
 def require_admin(current_user: dict = Depends(get_current_user)):
     """Require admin role."""
     if current_user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     return current_user
+
+
+def _serialize_orphaned_project(project: object) -> OrphanedProjectInfo:
+    project_row = _as_project_maintenance_row(project)
+    return OrphanedProjectInfo(
+        project_id=project_row.id,
+        project_name=project_row.name,
+        pm_user_id=project_row.pm_user_id,
+        config_path=project_row.config_path,
+        created_at=project_row.created_at,
+    )
+
+
+async def _list_orphaned_projects(session: AsyncSession, *, projects_root: Path) -> list[object]:
+    projects = await queries.list_active_projects(session)
+    orphaned_projects: list[object] = []
+    for project in projects:
+        project_row = _as_project_maintenance_row(project)
+        config_path = resolve_runtime_path(project_row.config_path, projects_root=projects_root)
+        if not config_path.exists():
+            orphaned_projects.append(project)
+
+    orphaned_projects.sort(key=lambda project: _as_project_maintenance_row(project).created_at)
+    return orphaned_projects
 
 
 @router.get("/ai/models", response_model=list[AIModelCatalogEntry])
@@ -1110,6 +1158,72 @@ async def get_queen_run_detail(
             )
             for span_row in (_as_execution_span_row(span) for span in span_rows)
         ],
+    )
+
+
+@router.get("/platform/orphaned-projects", response_model=list[OrphanedProjectInfo])
+async def list_orphaned_projects(
+    _admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+    projects_root: Path = Depends(get_projects_root),
+):
+    """Return active DB projects whose runtime config is missing on disk."""
+    orphaned_projects = await _list_orphaned_projects(session, projects_root=projects_root)
+    return [_serialize_orphaned_project(project) for project in orphaned_projects]
+
+
+@router.post("/platform/orphaned-projects/archive", response_model=ArchiveOrphanedProjectsResponse)
+async def archive_orphaned_projects(
+    request: ArchiveOrphanedProjectsRequest,
+    admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+    projects_root: Path = Depends(get_projects_root),
+):
+    """Archive the requested stale projects if their runtime config is still missing."""
+    orphaned_projects = await _list_orphaned_projects(session, projects_root=projects_root)
+    orphaned_by_id = {
+        _as_project_maintenance_row(project).id: project for project in orphaned_projects
+    }
+
+    archived_project_ids: list[str] = []
+    skipped_project_ids: list[str] = []
+    for project_id in request.project_ids:
+        project = orphaned_by_id.get(project_id)
+        if project is None:
+            skipped_project_ids.append(project_id)
+            continue
+        _as_project_maintenance_row(project).status = "archived"
+        archived_project_ids.append(project_id)
+
+    if archived_project_ids:
+        session.add(
+            AgentChange(
+                project_id=None,
+                agent_id="gateway:admin-orphaned-projects",
+                change_type="manual",
+                description="Archived stale projects with missing runtime configs.",
+                diff_content=(
+                    "scope=platform_orphaned_projects\n"
+                    f"archived_project_ids={','.join(archived_project_ids)}\n"
+                    f"skipped_project_ids={','.join(skipped_project_ids)}\n"
+                    f"approved_by={admin['user_id']}"
+                ),
+                triggered_by="system",
+                approved_by=admin["user_id"],
+                status="applied",
+            )
+        )
+        await session.commit()
+        logger.info(
+            "admin.orphaned_projects_archived",
+            approved_by=admin["user_id"],
+            archived_project_ids=archived_project_ids,
+            skipped_project_ids=skipped_project_ids,
+        )
+
+    return ArchiveOrphanedProjectsResponse(
+        archived_project_ids=archived_project_ids,
+        skipped_project_ids=skipped_project_ids,
     )
 
 

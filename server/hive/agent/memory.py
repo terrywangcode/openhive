@@ -18,7 +18,7 @@ from hive.agent.config import MemoryConfig
 from hive.agent.memory_store import FileMemoryStore, MemoryStore
 from hive.agent.runtime_policy import MemoryRuntimePolicy, RuntimePolicy, build_runtime_policy
 from hive.db.scoped import ScopedDB
-from hive.runtime_workspace import render_runtime_template
+from hive.runtime_workspace import render_runtime_template, resolve_runtime_path
 
 if TYPE_CHECKING:
     from hive.agent.memory_search import HybridMemorySearch, MemorySearchResult
@@ -264,7 +264,7 @@ class MemorySystem:
         self.config = config
         self.runtime_policy = runtime_policy or build_runtime_policy(memory_config=config)
         self.memory_policy: MemoryRuntimePolicy = self.runtime_policy.memory
-        self.path = Path(config.path)
+        self.path = resolve_runtime_path(config.path)
         self.project_dir = self.path.parent  # projects/{project_id}/
         self.vector_store = vector_store  # Phase 2: PgVectorStore; MVP: None
         self._llm_client = llm_client  # injected by HiveAgent for compact support

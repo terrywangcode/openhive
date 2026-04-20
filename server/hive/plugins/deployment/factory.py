@@ -9,6 +9,7 @@ from hive.errors import ConfigError
 from hive.plugins.base import DeploymentPlugin
 from hive.plugins.deployment.docker import DockerDeploymentPlugin
 from hive.plugins.deployment.kubernetes import KubernetesDeploymentPlugin
+from hive.runtime_workspace import default_projects_root
 
 _ALLOWED_DEPLOYMENT_BACKENDS = {"none", "docker", "kubernetes"}
 
@@ -30,7 +31,7 @@ def _normalized_backend(raw_value: object) -> str:
 
 def _normalized_workspace(workspace: Path | None) -> Path:
     if workspace is None:
-        return Path("projects")
+        return default_projects_root()
     return workspace
 
 

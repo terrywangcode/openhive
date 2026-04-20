@@ -37,6 +37,7 @@ import type {
   AddUserRequest,
   AgentRunDetail,
   AgentRunListItem,
+  OrphanedProjectInfo,
   AuthorizedUser,
   InviteCodeInfo,
   PlatformAISettings_Output,
@@ -150,11 +151,227 @@ export default function AdminPage() {
       </Surface>
 
       <QueenMonitorSection />
+      <OrphanedProjectsSection />
       <InviteCodesSection />
       <UsersSection />
       <PlatformAiSettingsSection />
       <ProviderCatalogSection />
     </div>
+  );
+}
+
+function OrphanedProjectsSection() {
+  const { t, language } = useDashboardLanguage();
+  const queryClient = useQueryClient();
+  const e2eMocks = useE2eMocks();
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [cleanupNotice, setCleanupNotice] = useState<{
+    archivedProjectIds: string[];
+    skippedProjectIds: string[];
+  } | null>(null);
+
+  const orphanedProjectsQuery = useQuery({
+    queryKey: ["admin", "orphaned-projects"],
+    queryFn: () => adminApi.listOrphanedProjects(),
+    enabled: !e2eMocks,
+  });
+
+  const orphanedProjects = e2eMocks ? e2eMocks.mockOrphanedProjects : (orphanedProjectsQuery.data ?? []);
+  const isPending = e2eMocks ? false : orphanedProjectsQuery.isPending;
+  const error = e2eMocks ? null : orphanedProjectsQuery.error;
+  const oldestOrphan = orphanedProjects[0] ?? null;
+
+  const archiveMutation = useMutation({
+    mutationFn: (projectIds: string[]) => adminApi.archiveOrphanedProjects({ project_ids: projectIds }),
+    onSuccess: async (result) => {
+      setCleanupNotice({
+        archivedProjectIds: result.archived_project_ids ?? [],
+        skippedProjectIds: result.skipped_project_ids ?? [],
+      });
+      setShowConfirm(false);
+      await queryClient.invalidateQueries({ queryKey: ["admin", "orphaned-projects"] });
+    },
+  });
+
+  const columns: DataTableColumn<OrphanedProjectInfo>[] = [
+    {
+      key: "project",
+      header: t("admin.maintenance.table.project"),
+      width: "w-[28%] min-w-[11rem]",
+      renderCell: (project) => (
+        <DataCellText
+          primary={project.project_name}
+          secondary={project.project_id}
+          secondaryMono
+        />
+      ),
+    },
+    {
+      key: "owner",
+      header: t("admin.maintenance.table.owner"),
+      width: "w-[14%] min-w-[7rem]",
+      renderCell: (project) => (
+        <DataCellText primary={project.pm_user_id ?? "--"} />
+      ),
+    },
+    {
+      key: "config",
+      header: t("admin.maintenance.table.config"),
+      width: "w-[36%] min-w-[12rem]",
+      renderCell: (project) => (
+        <DataCellText
+          primary={project.config_path}
+          primaryMono
+        />
+      ),
+    },
+    {
+      key: "created",
+      header: t("admin.maintenance.table.created"),
+      width: "w-[22%] min-w-[8rem]",
+      renderCell: (project) => (
+        <DataCellText primary={formatTimestamp(language, project.created_at)} />
+      ),
+    },
+  ];
+
+  return (
+    <section className="space-y-6">
+      <Surface tone="tint" padding="compact" className="space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              {t("admin.maintenance.kicker")}
+            </p>
+            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("admin.maintenance.title")}</h2>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              {t("admin.maintenance.description")}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone={orphanedProjects.length > 0 ? "warning" : "success"}>
+              {t("admin.maintenance.summary.count", {
+                count: formatDashboardNumber(language, orphanedProjects.length),
+              })}
+            </Chip>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setShowConfirm(true)}
+              disabled={orphanedProjects.length === 0 || archiveMutation.isPending}
+            >
+              {archiveMutation.isPending ? t("admin.maintenance.archiving") : t("admin.maintenance.archive")}
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <AdminStatCard
+            label={t("admin.maintenance.stats.orphaned")}
+            value={formatDashboardNumber(language, orphanedProjects.length)}
+            tone={orphanedProjects.length > 0 ? "warning" : "success"}
+          />
+          <AdminStatCard
+            label={t("admin.maintenance.stats.oldest")}
+            value={oldestOrphan ? formatDashboardDate(language, oldestOrphan.created_at) : "--"}
+            tone={oldestOrphan ? "neutral" : "info"}
+          />
+          <AdminStatCard
+            label={t("admin.maintenance.stats.action")}
+            value={orphanedProjects.length > 0 ? t("admin.maintenance.stats.actionNeeded") : t("admin.maintenance.stats.actionClear")}
+            tone={orphanedProjects.length > 0 ? "warning" : "success"}
+          />
+        </div>
+
+        {cleanupNotice ? (
+          <Notice tone={cleanupNotice.skippedProjectIds.length > 0 ? "warning" : "success"}>
+            {cleanupNotice.skippedProjectIds.length > 0
+              ? t("admin.maintenance.notice.partial", {
+                archived: cleanupNotice.archivedProjectIds.join(", "),
+                skipped: cleanupNotice.skippedProjectIds.join(", "),
+              })
+              : t("admin.maintenance.notice.success", {
+                archived: cleanupNotice.archivedProjectIds.join(", "),
+              })}
+          </Notice>
+        ) : null}
+        {archiveMutation.error instanceof ApiError ? (
+          <Notice tone="danger">{archiveMutation.error.message}</Notice>
+        ) : null}
+
+        {isPending ? (
+          <div className="py-10 text-sm text-[var(--text-secondary)]">{t("admin.maintenance.loading")}</div>
+        ) : error ? (
+          <EmptyState
+            title={t("admin.maintenance.loadFailedTitle")}
+            description={error instanceof ApiError ? error.message : t("admin.maintenance.loadFailedDescription")}
+            tone="danger"
+          />
+        ) : orphanedProjects.length === 0 ? (
+          <EmptyState
+            title={t("admin.maintenance.emptyTitle")}
+            description={t("admin.maintenance.emptyDescription")}
+          />
+        ) : (
+          <>
+            <Notice tone="warning">{t("admin.maintenance.warning")}</Notice>
+            <DataTable
+              ariaLabel={t("admin.maintenance.ariaLabel")}
+              rows={orphanedProjects}
+              columns={columns}
+              getRowKey={(project) => project.project_id}
+            />
+          </>
+        )}
+      </Surface>
+
+      {showConfirm ? (
+        <Modal
+          open
+          title={t("admin.maintenance.confirm.title")}
+          description={t("admin.maintenance.confirm.description", {
+            count: formatDashboardNumber(language, orphanedProjects.length),
+          })}
+          onClose={() => {
+            if (!archiveMutation.isPending) {
+              setShowConfirm(false);
+            }
+          }}
+          footer={(
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => setShowConfirm(false)}
+                disabled={archiveMutation.isPending}
+              >
+                {t("admin.shared.cancel")}
+              </Button>
+              <Button
+                onClick={() => archiveMutation.mutate(orphanedProjects.map((project) => project.project_id))}
+                disabled={archiveMutation.isPending || orphanedProjects.length === 0}
+              >
+                {archiveMutation.isPending ? t("admin.maintenance.archiving") : t("admin.maintenance.confirm.archive")}
+              </Button>
+            </>
+          )}
+        >
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              {orphanedProjects.slice(0, 6).map((project) => (
+                <Chip key={project.project_id} tone="neutral">{project.project_id}</Chip>
+              ))}
+              {orphanedProjects.length > 6 ? (
+                <Chip tone="neutral">
+                  {t("admin.maintenance.confirm.remaining", {
+                    count: formatDashboardNumber(language, orphanedProjects.length - 6),
+                  })}
+                </Chip>
+              ) : null}
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+    </section>
   );
 }
 

@@ -14,6 +14,8 @@ repository:
   and issue-shaping prompts
 - `docs/prompts/openhive-public-surfaces.md` — public docs, website,
   marketplace, and shared-context maintenance prompts
+- `docs/prompts/curated-starter-extensions-implementation.md` — implement the
+  first closed-loop starter extension module for Keeper and Scout
 
 ## When To Use Which
 

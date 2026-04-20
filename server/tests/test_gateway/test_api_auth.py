@@ -222,6 +222,7 @@ def test_login_success():
     assert "session_token" in resp.cookies
     cookie_header = resp.headers.get("set-cookie", "")
     assert "httponly" in cookie_header.lower()
+    assert "secure" not in cookie_header.lower()
 
     # Verify the token is valid
     token = resp.cookies["session_token"]
@@ -647,6 +648,10 @@ def test_logout_clears_session_cookie():
     resp = client.post("/api/auth/logout")
     assert resp.status_code == 200
     assert "Logged out" in resp.json()["message"]
+    cookie_header = resp.headers.get("set-cookie", "")
+    assert "session_token=" in cookie_header
+    assert "max-age=0" in cookie_header.lower()
+    assert "secure" not in cookie_header.lower()
 
 
 # ---------------------------------------------------------------------------

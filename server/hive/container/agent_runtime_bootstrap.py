@@ -34,7 +34,7 @@ from hive.agent.scope import AgentScope
 from hive.container.gateway_relay_client import GatewayRelayClient
 from hive.container.task_relay_client import GatewayTaskRelayHTTPClient
 from hive.plugins.deployment.factory import build_deployment_plugin
-from hive.runtime_workspace import projects_root_from_workspace_root
+from hive.runtime_workspace import projects_root_from_workspace_root, resolve_runtime_path
 from hive.skills.assignments import normalize_skill_assignments
 
 
@@ -69,8 +69,8 @@ def decode_agent_config(payload: str, *, workspace_root: Path | None = None) -> 
     """Deserialize one env payload into ``AgentConfig``."""
     data = json.loads(payload)
     memory_path = Path(str(data["memory_config"]["path"]))
-    if workspace_root is not None and not memory_path.is_absolute():
-        memory_path = workspace_root / memory_path
+    projects_root = projects_root_from_workspace_root(workspace_root)
+    memory_path = resolve_runtime_path(memory_path, projects_root=projects_root)
 
     rate_limits_raw = data.get("rate_limits")
     rate_limits = None

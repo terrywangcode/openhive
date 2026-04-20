@@ -19,6 +19,8 @@ staying aligned with the current docs.
 - `docs/MARKETPLACE-API.md`
 - `docs/CHANNELS.md`
 - `docs/EXTENSIONS.md`
+- `docs/curated-starter-extensions-spec.md`
+- `docs/issue-drafts/curated-starter-extensions.md`
 - `docs/issue-drafts/credential-isolation-and-relay-hardening.md`
 - `docs/issue-drafts/kubernetes-productization.md`
 - `docs/kubernetes-scope-guardrail.md`

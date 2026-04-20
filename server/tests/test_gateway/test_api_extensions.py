@@ -969,6 +969,184 @@ def test_assign_document_skill_pack_materializes_keeper_skills(tmp_path: Path) -
     assert any(row.change_type == "extension_assign" for row in audit_rows)
 
 
+def test_unassign_document_skill_pack_from_project_removes_keeper_skills(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="skill_pack.document.reader",
+        version="0.9.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="skill_pack.document.reader", enabled=True)
+    session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
+
+    assignment = ExtensionAssignment(
+        project_id="proj-001",
+        extension_id="skill_pack.document.reader",
+        version="0.9.0",
+        assignment_type="project",
+        agent_id="",
+        enabled=True,
+        assigned_at=datetime(2026, 4, 19, 12, 0, 0),
+        assigned_by="ou_admin",
+    )
+    config_path = tmp_path / "projects" / "proj-001" / "config.yaml"
+    config_path.write_text(
+        yaml.safe_dump(
+            {
+                "project": {"id": "proj-001"},
+                "keeper": {
+                    "installed_skills": [
+                        {
+                            "name": "document-reader-pdf",
+                            "version": "1.0.0",
+                            "source": "builtin",
+                            "managed_assignment_source": "extension",
+                            "managed_assignment_type": "project",
+                            "managed_target_id": "proj-001",
+                            "managed_by_extensions": ["skill_pack.document.reader"],
+                            "managed_extension_versions": {"skill_pack.document.reader": "0.9.0"},
+                            "managed_resolution_paths": {"skill_pack.document.reader": ["skill_pack.document.reader"]},
+                        },
+                        {
+                            "name": "intent-classifier",
+                            "version": "1.0.0",
+                            "source": "builtin",
+                        },
+                    ]
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    session.execute.side_effect = [
+        _scalar_result(assignment),
+        _scalar_result_many([]),
+        _scalar_result_many([]),
+    ]
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/unassign",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "skill_pack.document.reader",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["enabled"] is False
+    project_config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    assert project_config["keeper"]["installed_skills"] == [
+        {
+            "name": "intent-classifier",
+            "version": "1.0.0",
+            "source": "builtin",
+        }
+    ]
+    audit_rows = [call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], AgentChange)]
+    assert any(row.change_type == "extension_unassign" for row in audit_rows)
+
+
+def test_unassign_document_skill_pack_from_agent_removes_only_target_scout_skills(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="skill_pack.document.reader",
+        version="0.9.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="skill_pack.document.reader", enabled=True)
+
+    scout = MagicMock()
+    scout.id = "scout:proj-001:grp1"
+    scout.project_id = "proj-001"
+    scout.role = "scout"
+    scout.group_id = "grp1"
+
+    session.get.side_effect = lambda model, row_id: (
+        _build_project()
+        if row_id == "proj-001"
+        else scout
+        if row_id == "scout:proj-001:grp1"
+        else None
+    )
+
+    assignment = ExtensionAssignment(
+        project_id="proj-001",
+        extension_id="skill_pack.document.reader",
+        version="0.9.0",
+        assignment_type="agent",
+        agent_id="scout:proj-001:grp1",
+        enabled=True,
+        assigned_at=datetime(2026, 4, 19, 12, 0, 0),
+        assigned_by="ou_admin",
+    )
+    group_dir = tmp_path / "projects" / "proj-001" / "groups" / "grp1"
+    group_dir.mkdir(parents=True, exist_ok=True)
+    config_path = group_dir / "config.yaml"
+    config_path.write_text(
+        yaml.safe_dump(
+            {
+                "group": {"id": "grp1"},
+                "installed_skills": [
+                    {
+                        "name": "document-reader-docx",
+                        "version": "1.0.0",
+                        "source": "builtin",
+                        "managed_assignment_source": "extension",
+                        "managed_assignment_type": "agent",
+                        "managed_target_id": "scout:proj-001:grp1",
+                        "managed_by_extensions": ["skill_pack.document.reader"],
+                        "managed_extension_versions": {"skill_pack.document.reader": "0.9.0"},
+                        "managed_resolution_paths": {"skill_pack.document.reader": ["skill_pack.document.reader"]},
+                    },
+                    {
+                        "name": "intent-classifier",
+                        "version": "1.0.0",
+                        "source": "builtin",
+                    },
+                ],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    session.execute.side_effect = [
+        _scalar_result(assignment),
+        _scalar_result_many([]),
+        _scalar_result_many([scout]),
+    ]
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/unassign",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "skill_pack.document.reader",
+            "assignment_type": "agent",
+            "agent_id": "scout:proj-001:grp1",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["enabled"] is False
+    group_config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    assert group_config["installed_skills"] == [
+        {
+            "name": "intent-classifier",
+            "version": "1.0.0",
+            "source": "builtin",
+        }
+    ]
+
+
 def test_disabling_document_skill_pack_removes_keeper_skills(tmp_path: Path) -> None:
     app, service, session = _build_app(tmp_path)
     service.install_extension(

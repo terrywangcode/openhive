@@ -19,6 +19,7 @@ import type {
   LocalChatRoomDetail,
   MarketplaceSourceRecord,
   MetricsData,
+  OrphanedProjectInfo,
   PlatformAISettings_Output,
   ProjectDetail,
   ProjectAISettingsResponse,
@@ -57,6 +58,7 @@ export type E2eMocks = {
   mockSessionTokenUsage: TokenUsageScopeRow[];
   mockAdminUsers: AuthorizedUser[];
   mockInviteCodes: InviteCodeInfo[];
+  mockOrphanedProjects: OrphanedProjectInfo[];
   mockAiModels: AIModelCatalogEntry[];
   mockAiProviders: AIProviderEntry[];
   mockPlatformAiSettings: PlatformAISettings_Output;
@@ -116,6 +118,7 @@ const STATIC_E2E_MOCKS: E2eMocks = {
     keeper_skill_assignments: [
       { name: "project-planner", version: "2.0.0", source: "project-local" },
     ],
+    keeper_extension_assignments: [],
     agents: [
       {
         agent_id: "keeper:proj-001",
@@ -136,6 +139,7 @@ const STATIC_E2E_MOCKS: E2eMocks = {
         installed_skill_assignments: [
           { name: "intent-classifier", version: "1.0.0", source: "builtin" },
         ],
+        extension_assignments: [],
         channel_id: "ch-001",
         role_description: "Monitor customer feedback in the group.",
         created_at: "2025-01-15T00:00:00Z",
@@ -807,6 +811,22 @@ const STATIC_E2E_MOCKS: E2eMocks = {
       used_at: null,
       expires_at: "2025-06-01T00:00:00Z",
       status: "active",
+    },
+  ],
+  mockOrphanedProjects: [
+    {
+      project_id: "bg08_local_proof_1776476801",
+      project_name: "BG08 Local Proof 1776476801",
+      pm_user_id: "admin",
+      config_path: "projects/bg08_local_proof_1776476801/config.yaml",
+      created_at: "2026-04-18T08:10:00Z",
+    },
+    {
+      project_id: "skill_smoke_fdc23e7e",
+      project_name: "Skill Smoke Fdc23e7e",
+      pm_user_id: "admin",
+      config_path: "projects/skill_smoke_fdc23e7e/config.yaml",
+      created_at: "2026-04-18T09:45:00Z",
     },
   ],
   mockAiModels: [

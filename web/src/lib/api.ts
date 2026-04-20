@@ -33,6 +33,8 @@ import type {
   AddUserResponse,
   ActivateAccountRequest,
   ActivateAccountResponse,
+  ArchiveOrphanedProjectsRequest,
+  ArchiveOrphanedProjectsResponse,
   AssignExtensionRequest,
   ActivationStatusResponse,
   AgentRunDetail,
@@ -66,6 +68,7 @@ import type {
   LocalChatRoomSummary,
   LoginRequest,
   MetricsData,
+  OrphanedProjectInfo,
   PlatformHealth,
   PostLocalChatRoomMessageRequest,
   PostSessionMessageRequest,
@@ -86,6 +89,7 @@ import type {
   TokenUsageScopeRow,
   TraceDetail,
   TraceListItem,
+  UnassignExtensionRequest,
   packages__shared__api_types__DevTaskApprovalRequest as DevTaskApprovalRequest,
   packages__shared__api_types__DevTaskArtifactContent as DevTaskArtifactContent,
   packages__shared__api_types__DevTaskArtifactInfo as DevTaskArtifactInfo,
@@ -342,6 +346,18 @@ function getMockScoutAssignments(projectDetail: ProjectDetail, index: number): I
   }));
 }
 
+function getMockKeeperExtensionAssignments(projectDetail: ProjectDetail): ProjectExtensionAssignment[] {
+  return cloneMock(projectDetail.keeper_extension_assignments ?? []);
+}
+
+function getMockScoutExtensionAssignments(projectDetail: ProjectDetail, index: number): ProjectExtensionAssignment[] {
+  const scout = projectDetail.scouts[index];
+  if (!scout) {
+    return [];
+  }
+  return cloneMock(scout.extension_assignments ?? []);
+}
+
 function mergeMockSkillAssignments(
   current: InstalledSkillAssignmentInfo[],
   additions: InstalledSkillAssignmentInfo[],
@@ -361,6 +377,22 @@ function removeMockSkillAssignments(
   return current.filter((item) => !blocked.has(item.name));
 }
 
+function upsertMockExtensionAssignment(
+  current: ProjectExtensionAssignment[],
+  assignment: ProjectExtensionAssignment,
+): ProjectExtensionAssignment[] {
+  const nextByExtension = new Map(current.map((item) => [item.extension_id, item]));
+  nextByExtension.set(assignment.extension_id, assignment);
+  return Array.from(nextByExtension.values()).sort((left, right) => left.extension_id.localeCompare(right.extension_id));
+}
+
+function removeMockExtensionAssignment(
+  current: ProjectExtensionAssignment[],
+  extensionId: string,
+): ProjectExtensionAssignment[] {
+  return current.filter((item) => item.extension_id !== extensionId);
+}
+
 function buildStarterSkillAssignments(
   extensionId: string,
   version: string,
@@ -370,6 +402,23 @@ function buildStarterSkillAssignments(
     version,
     source: "builtin",
   }));
+}
+
+function buildMockExtensionAssignment(
+  mocks: E2eMocks,
+  request: AssignExtensionRequest | UnassignExtensionRequest,
+  version: string,
+): ProjectExtensionAssignment {
+  return {
+    project_id: request.project_id,
+    extension_id: request.extension_id,
+    version,
+    assignment_type: request.assignment_type,
+    agent_id: request.assignment_type === "agent" ? (request.agent_id ?? null) : null,
+    enabled: true,
+    assigned_at: "2025-06-01T08:30:00Z",
+    assigned_by: mocks.mockUser.username,
+  };
 }
 
 function applyMockStarterExtensionAssignment(
@@ -393,10 +442,15 @@ function applyMockStarterExtensionAssignment(
       getMockKeeperAssignments(mocks.mockProjectDetail),
       starterAssignments,
     );
+    const nextExtensionAssignments = upsertMockExtensionAssignment(
+      getMockKeeperExtensionAssignments(mocks.mockProjectDetail),
+      buildMockExtensionAssignment(mocks, request, request.version.trim() || "0.9.0"),
+    );
     mocks.mockProjectDetail = {
       ...mocks.mockProjectDetail,
       keeper_installed_skills: nextAssignments.map((item) => item.name),
       keeper_skill_assignments: nextAssignments,
+      keeper_extension_assignments: nextExtensionAssignments,
     };
     return;
   }
@@ -410,6 +464,10 @@ function applyMockStarterExtensionAssignment(
     getMockScoutAssignments(mocks.mockProjectDetail, scoutIndex),
     starterAssignments,
   );
+  const nextExtensionAssignments = upsertMockExtensionAssignment(
+    getMockScoutExtensionAssignments(mocks.mockProjectDetail, scoutIndex),
+    buildMockExtensionAssignment(mocks, request, request.version.trim() || "0.9.0"),
+  );
   mocks.mockProjectDetail = {
     ...mocks.mockProjectDetail,
     scouts: mocks.mockProjectDetail.scouts.map((scout, index) => (
@@ -418,6 +476,7 @@ function applyMockStarterExtensionAssignment(
             ...scout,
             installed_skills: nextAssignments.map((item) => item.name),
             installed_skill_assignments: nextAssignments,
+            extension_assignments: nextExtensionAssignments,
           }
         : scout
     )),
@@ -437,21 +496,88 @@ function revokeMockStarterExtensionSkills(
     getMockKeeperAssignments(mocks.mockProjectDetail),
     starterSkillNames,
   );
+  const nextKeeperExtensionAssignments = removeMockExtensionAssignment(
+    getMockKeeperExtensionAssignments(mocks.mockProjectDetail),
+    extensionId,
+  );
   mocks.mockProjectDetail = {
     ...mocks.mockProjectDetail,
     keeper_installed_skills: nextKeeperAssignments.map((item) => item.name),
     keeper_skill_assignments: nextKeeperAssignments,
+    keeper_extension_assignments: nextKeeperExtensionAssignments,
     scouts: mocks.mockProjectDetail.scouts.map((scout, index) => {
       const nextScoutAssignments = removeMockSkillAssignments(
         getMockScoutAssignments(mocks.mockProjectDetail, index),
         starterSkillNames,
       );
+      const nextScoutExtensionAssignments = removeMockExtensionAssignment(
+        getMockScoutExtensionAssignments(mocks.mockProjectDetail, index),
+        extensionId,
+      );
       return {
         ...scout,
         installed_skills: nextScoutAssignments.map((item) => item.name),
         installed_skill_assignments: nextScoutAssignments,
+        extension_assignments: nextScoutExtensionAssignments,
       };
     }),
+  };
+}
+
+function unassignMockStarterExtension(
+  mocks: E2eMocks,
+  request: UnassignExtensionRequest,
+): void {
+  const starterSkillNames = STARTER_EXTENSION_SKILL_NAMES[request.extension_id] ?? [];
+  if (starterSkillNames.length === 0) {
+    return;
+  }
+  if (request.project_id !== mocks.mockProjectDetail.project_id) {
+    throw new ApiError(404, `Project '${request.project_id}' not found.`);
+  }
+
+  if (request.assignment_type === "project") {
+    const nextAssignments = removeMockSkillAssignments(
+      getMockKeeperAssignments(mocks.mockProjectDetail),
+      starterSkillNames,
+    );
+    const nextExtensionAssignments = removeMockExtensionAssignment(
+      getMockKeeperExtensionAssignments(mocks.mockProjectDetail),
+      request.extension_id,
+    );
+    mocks.mockProjectDetail = {
+      ...mocks.mockProjectDetail,
+      keeper_installed_skills: nextAssignments.map((item) => item.name),
+      keeper_skill_assignments: nextAssignments,
+      keeper_extension_assignments: nextExtensionAssignments,
+    };
+    return;
+  }
+
+  const scoutIndex = mocks.mockProjectDetail.scouts.findIndex((candidate) => candidate.agent_id === request.agent_id);
+  if (scoutIndex === -1) {
+    throw new ApiError(404, `Scout '${request.agent_id}' not found.`);
+  }
+  const nextAssignments = removeMockSkillAssignments(
+    getMockScoutAssignments(mocks.mockProjectDetail, scoutIndex),
+    starterSkillNames,
+  );
+  const nextExtensionAssignments = removeMockExtensionAssignment(
+    getMockScoutExtensionAssignments(mocks.mockProjectDetail, scoutIndex),
+    request.extension_id,
+  );
+  mocks.mockProjectDetail = {
+    ...mocks.mockProjectDetail,
+    scouts: mocks.mockProjectDetail.scouts.map((scout, index) => (
+      index === scoutIndex
+        ? {
+            ...scout,
+            installed_skills: nextAssignments.map((item) => item.name),
+            installed_skill_assignments: nextAssignments,
+            extension_assignments: nextExtensionAssignments,
+          }
+        : scout
+    )),
   };
 }
 
@@ -1413,6 +1539,29 @@ async function resolveE2eMock<T>(
     return (method === "GET" ? mocks.mockInviteCodes : mocks.mockInviteCodes[0]) as T;
   }
 
+  if (path === "/api/admin/platform/orphaned-projects") {
+    return cloneMock(mocks.mockOrphanedProjects) as T;
+  }
+
+  if (path === "/api/admin/platform/orphaned-projects/archive" && method === "POST") {
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as ArchiveOrphanedProjectsRequest
+      : { project_ids: [] } as ArchiveOrphanedProjectsRequest;
+    const requestedIds = new Set(body.project_ids);
+    const archivedProjectIds = mocks.mockOrphanedProjects
+      .filter((project) => requestedIds.has(project.project_id))
+      .map((project) => project.project_id);
+    const skippedProjectIds = body.project_ids.filter((projectId) => !archivedProjectIds.includes(projectId));
+    mocks.mockOrphanedProjects = mocks.mockOrphanedProjects.filter(
+      (project) => !requestedIds.has(project.project_id),
+    );
+    notifyE2eMocksChanged();
+    return cloneMock({
+      archived_project_ids: archivedProjectIds,
+      skipped_project_ids: skippedProjectIds,
+    } satisfies ArchiveOrphanedProjectsResponse) as T;
+  }
+
   if (path === "/api/admin/ai/models") {
     return cloneMock(mocks.mockAiModels) as T;
   }
@@ -1615,6 +1764,27 @@ async function resolveE2eMock<T>(
       assignment_type: body.assignment_type,
       agent_id: body.agent_id ?? null,
       enabled: true,
+      assigned_at: "2025-06-01T08:30:00Z",
+      assigned_by: mocks.mockUser.username,
+    } as T;
+  }
+
+  if (path === "/api/extensions/unassign" && method === "POST") {
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as UnassignExtensionRequest
+      : null;
+    if (!body) {
+      return reject(400, "Missing unassign payload");
+    }
+    unassignMockStarterExtension(mocks, body);
+    notifyE2eMocksChanged();
+    return {
+      project_id: body.project_id,
+      extension_id: body.extension_id,
+      version: "0.9.0",
+      assignment_type: body.assignment_type,
+      agent_id: body.agent_id ?? null,
+      enabled: false,
       assigned_at: "2025-06-01T08:30:00Z",
       assigned_by: mocks.mockUser.username,
     } as T;
@@ -2030,6 +2200,9 @@ export const extensionsApi = {
 
   assign: (data: AssignExtensionRequest): Promise<ProjectExtensionAssignment> =>
     apiClient.POST("/api/extensions/assign", { body: data }),
+
+  unassign: (data: UnassignExtensionRequest): Promise<ProjectExtensionAssignment> =>
+    apiClient.POST("/api/extensions/unassign", { body: data }),
 };
 
 // ============================================================================
@@ -2150,6 +2323,12 @@ export const adminApi = {
 
   listInviteCodes: (): Promise<InviteCodeInfo[]> =>
     apiClient.GET("/api/admin/invite-codes"),
+
+  listOrphanedProjects: (): Promise<OrphanedProjectInfo[]> =>
+    apiClient.GET("/api/admin/platform/orphaned-projects"),
+
+  archiveOrphanedProjects: (data: ArchiveOrphanedProjectsRequest): Promise<ArchiveOrphanedProjectsResponse> =>
+    apiClient.POST("/api/admin/platform/orphaned-projects/archive", { body: data }),
 
   createInviteCode: (data: CreateInviteCodeRequest): Promise<InviteCodeInfo> =>
     apiClient.POST("/api/admin/invite-codes", { body: data }),

@@ -35,7 +35,7 @@ from hive.governance.change_control import GovernedChangeService
 from hive.plugins.base import ChangeProposal
 from hive.plugins.evolution.sentiment import SentimentEvolutionPlugin
 from hive.pool.base import ChildAgentTaskStatus, DelegationContext
-from hive.runtime_workspace import render_runtime_template
+from hive.runtime_workspace import default_projects_root, render_runtime_template
 from hive.security.command_executor import (
     CommandExecutionError,
     ControlledCommandExecutor,
@@ -70,7 +70,7 @@ class _GroupRow(Protocol):
 
 
 def _project_dir(project_id: str, workspace: Path | None = None) -> Path:
-    base = workspace or Path("projects")
+    base = workspace or default_projects_root()
     return base / project_id
 
 
@@ -564,7 +564,7 @@ class CreateScoutTool(Tool):
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
         self.scope = scope
         self.db = ScopedDB(scope, session_factory)
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
         return {
@@ -772,7 +772,7 @@ class DelegateTaskTool(Tool):
         self.scope = scope
         self._pool = pool
         self._session_factory = session_factory
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
         self.db = ScopedDB(scope, session_factory)
 
     def parameters_schema(self) -> dict:
@@ -1056,7 +1056,7 @@ class InstallSkillTool(Tool):
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
         self.scope = scope
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
         return {
@@ -1252,7 +1252,7 @@ class InstallKeeperSkillTool(Tool):
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
         self.scope = scope
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
         return {
@@ -1411,7 +1411,7 @@ class RemoveSkillTool(Tool):
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
         self.scope = scope
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
         return {
@@ -1538,7 +1538,7 @@ class RemoveKeeperSkillTool(Tool):
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
         self.scope = scope
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
         return {
@@ -1638,7 +1638,7 @@ class UpsertDraftTool(Tool):
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
         self.scope = scope
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
         return {
@@ -1707,7 +1707,7 @@ class EvaluateDraftTool(Tool):
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
         self.scope = scope
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
         return {
@@ -1764,7 +1764,7 @@ class PromoteDraftTool(Tool):
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
         self.scope = scope
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
         return {
@@ -1819,7 +1819,7 @@ class UpgradeSkillTool(Tool):
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
         self.scope = scope
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
         return {
@@ -1936,7 +1936,7 @@ class UpgradeKeeperSkillTool(Tool):
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
         self.scope = scope
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
         return {
@@ -2057,7 +2057,7 @@ class RunKeeperSkillTool(Tool):
         self._pipeline = pipeline
         self._runtime_event_sink = runtime_event_sink
         self._installed_skills = normalize_skill_assignments(installed_skills)
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
         return {
@@ -2126,7 +2126,7 @@ class DeployForagerTool(Tool):
     def __init__(self, scope, deployment_plugin=None, workspace: Path | None = None, **kwargs):
         self.scope = scope
         self._deployment = deployment_plugin
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
         return {
@@ -2229,7 +2229,7 @@ class UpdateConfigTool(Tool):
 
     def __init__(self, scope, workspace: Path | None = None, **kwargs):
         self.scope = scope
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
         return {
@@ -2676,7 +2676,7 @@ class RunProjectCommandTool(Tool):
 
     def __init__(self, scope, workspace: Path | None = None, executor=None, **kwargs):
         self.scope = scope
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
         self._executor = executor
 
     def parameters_schema(self) -> dict:

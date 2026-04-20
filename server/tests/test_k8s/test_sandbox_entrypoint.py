@@ -172,6 +172,56 @@ def test_sandbox_entrypoint_materializes_codex_config_from_runtime_env(tmp_path:
     assert "requires_openai_auth = true" in text
 
 
+def test_sandbox_entrypoint_infers_codex_provider_defaults_from_qwen_model():
+    from hive.container.sandbox_entrypoint import _infer_codex_provider_defaults
+
+    assert _infer_codex_provider_defaults("qwen3-max") == (
+        "qwen",
+        "Qwen",
+        "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "QWEN_API_KEY",
+        False,
+    )
+
+
+def test_sandbox_entrypoint_reads_provider_secret_from_settings():
+    from types import SimpleNamespace
+
+    from hive.container.sandbox_entrypoint import _provider_secret_from_settings
+
+    settings = SimpleNamespace(qwen_api_key="sk-qwen-test")
+
+    assert _provider_secret_from_settings(settings, "QWEN_API_KEY") == "sk-qwen-test"
+    assert _provider_secret_from_settings(settings, "OPENAI_API_KEY") == ""
+    assert _provider_secret_from_settings(settings, "UNKNOWN") == ""
+
+
+def test_sandbox_entrypoint_bootstraps_source_local_codex_defaults(tmp_path: Path, monkeypatch):
+    from hive.container.sandbox_entrypoint import _configure_source_local_codex_defaults
+
+    repo_root = tmp_path / "repo"
+    tasks_root = repo_root / ".runtime" / "sandbox" / "tasks"
+    for key in (
+        "HOME",
+        "HIVE_SANDBOX_CODEX_PROVIDER_ID",
+        "HIVE_SANDBOX_CODEX_PROVIDER_NAME",
+        "HIVE_SANDBOX_CODEX_BASE_URL",
+        "HIVE_SANDBOX_CODEX_ENV_KEY",
+        "HIVE_SANDBOX_CODEX_REQUIRES_OPENAI_AUTH",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    resolved = _configure_source_local_codex_defaults(tasks_root=tasks_root, repo_root=repo_root)
+
+    assert resolved == repo_root / ".runtime" / "sandbox" / "home"
+    assert os.environ["HOME"] == str(resolved)
+    assert os.environ["HIVE_SANDBOX_CODEX_PROVIDER_ID"] == "qwen"
+    assert os.environ["HIVE_SANDBOX_CODEX_PROVIDER_NAME"] == "Qwen"
+    assert os.environ["HIVE_SANDBOX_CODEX_BASE_URL"] == "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    assert os.environ["HIVE_SANDBOX_CODEX_ENV_KEY"] == "QWEN_API_KEY"
+    assert os.environ["HIVE_SANDBOX_CODEX_REQUIRES_OPENAI_AUTH"] == "false"
+
+
 def test_sandbox_entrypoint_preserves_existing_codex_config(tmp_path: Path):
     from hive.container.sandbox_entrypoint import _materialize_codex_config
 

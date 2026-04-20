@@ -23,6 +23,8 @@ from hive.agent.ai_settings import llm_config_from_effective_settings, resolve_k
 from hive.agent.config import AgentConfig, build_keeper_config
 from hive.config import load_project_config
 from hive.db import queries
+from hive.errors import NotFoundError
+from hive.runtime_workspace import default_projects_root
 from hive.tracing import clear_trace_id, generate_trace_id, get_trace_id, set_trace_id
 
 logger = structlog.get_logger("hive.gateway.scheduler")
@@ -52,7 +54,7 @@ class HiveScheduler:
     ):
         self._pool = pool
         self._session_factory = session_factory
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
         self._scheduler = AsyncIOScheduler()
         self._forager_manager = forager_manager  # ForagerManager | None
 
@@ -146,10 +148,14 @@ class HiveScheduler:
         async with self._session_factory() as session:
             projects = await queries.list_active_projects(session)
 
+        missing_project_ids: list[str] = []
         for project in projects:
             project_row = cast(_ProjectRow, project)
             try:
                 config = load_project_config(project_row.id, workspace=self._workspace)
+            except NotFoundError:
+                missing_project_ids.append(project_row.id)
+                continue
             except Exception as exc:
                 logger.warning(
                     "scheduler.config_load_failed",
@@ -175,6 +181,13 @@ class HiveScheduler:
                     job_id=job_id,
                     cron=cron_expr,
                 )
+
+        if missing_project_ids:
+            logger.warning(
+                "scheduler.orphaned_projects_skipped",
+                count=len(missing_project_ids),
+                project_ids=missing_project_ids,
+            )
 
     async def _execute_task(
         self, project_id: str, task_name: str, task_config: dict

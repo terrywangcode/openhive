@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { getGatewayInternalOrigin, shouldProxyToGateway } from "@/lib/gateway-proxy";
-
-function isPublicPage(pathname: string): boolean {
-  return pathname === "/login" || pathname === "/activate" || pathname === "/dashboard-healthz";
-}
+import { isPublicDashboardPath } from "@/lib/public-dashboard-routes";
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -18,7 +15,7 @@ export function proxy(request: NextRequest) {
   const isLoginPage = pathname === "/login";
 
   // Keep public onboarding pages and local dashboard health probes reachable without a session cookie.
-  if (!token && !isPublicPage(pathname)) {
+  if (!token && !isPublicDashboardPath(pathname)) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 

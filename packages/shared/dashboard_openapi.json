@@ -4073,6 +4073,74 @@
         }
       }
     },
+    "/api/admin/platform/orphaned-projects": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Orphaned Projects",
+        "description": "Return active DB projects whose runtime config is missing on disk.",
+        "operationId": "list_orphaned_projects_api_admin_platform_orphaned_projects_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrphanedProjectInfo"
+                  },
+                  "type": "array",
+                  "title": "Response List Orphaned Projects Api Admin Platform Orphaned Projects Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/platform/orphaned-projects/archive": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Archive Orphaned Projects",
+        "description": "Archive the requested stale projects if their runtime config is still missing.",
+        "operationId": "archive_orphaned_projects_api_admin_platform_orphaned_projects_archive_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveOrphanedProjectsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveOrphanedProjectsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/platform/changes": {
       "get": {
         "tags": [
@@ -4645,6 +4713,47 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AssignExtensionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectExtensionAssignment"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/extensions/unassign": {
+      "post": {
+        "tags": [
+          "extensions"
+        ],
+        "summary": "Unassign Extension",
+        "operationId": "unassign_extension_api_extensions_unassign_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnassignExtensionRequest"
               }
             }
           },
@@ -7043,6 +7152,45 @@
         "title": "AgentStatus",
         "description": "Status of a single agent (Keeper/Scout/Forager)."
       },
+      "ArchiveOrphanedProjectsRequest": {
+        "properties": {
+          "project_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Project Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_ids"
+        ],
+        "title": "ArchiveOrphanedProjectsRequest",
+        "description": "Admin request to archive stale projects whose runtime config is missing."
+      },
+      "ArchiveOrphanedProjectsResponse": {
+        "properties": {
+          "archived_project_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Archived Project Ids"
+          },
+          "skipped_project_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skipped Project Ids"
+          }
+        },
+        "type": "object",
+        "title": "ArchiveOrphanedProjectsResponse",
+        "description": "Admin result for archiving one or more stale runtime projects."
+      },
       "AssignCapabilityBundleRequest": {
         "properties": {
           "project_id": {
@@ -7353,7 +7501,8 @@
               "skill_update",
               "skill_install",
               "forager_deploy",
-              "manual"
+              "manual",
+              "capability_usage"
             ],
             "title": "Change Type"
           },
@@ -9735,6 +9884,47 @@
         "title": "MetricsDataPoint",
         "description": "Single data point in time series."
       },
+      "OrphanedProjectInfo": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "project_name": {
+            "type": "string",
+            "title": "Project Name"
+          },
+          "pm_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pm User Id"
+          },
+          "config_path": {
+            "type": "string",
+            "title": "Config Path"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "project_name",
+          "config_path",
+          "created_at"
+        ],
+        "title": "OrphanedProjectInfo",
+        "description": "One active DB project whose runtime config is missing on disk."
+      },
       "PlatformAISettings-Input": {
         "properties": {
           "default_profile": {
@@ -10095,6 +10285,13 @@
             },
             "type": "array",
             "title": "Keeper Skill Assignments"
+          },
+          "keeper_extension_assignments": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectExtensionAssignment"
+            },
+            "type": "array",
+            "title": "Keeper Extension Assignments"
           },
           "scouts": {
             "items": {
@@ -11752,6 +11949,13 @@
             "type": "array",
             "title": "Installed Skill Assignments"
           },
+          "extension_assignments": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectExtensionAssignment"
+            },
+            "type": "array",
+            "title": "Extension Assignments"
+          },
           "channel_id": {
             "anyOf": [
               {
@@ -12489,6 +12693,50 @@
         ],
         "title": "TrustTier",
         "description": "Recommended review and trust classification for an extension."
+      },
+      "UnassignExtensionRequest": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Project Id"
+          },
+          "extension_id": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Extension Id"
+          },
+          "assignment_type": {
+            "type": "string",
+            "enum": [
+              "project",
+              "agent"
+            ],
+            "title": "Assignment Type"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "extension_id",
+          "assignment_type"
+        ],
+        "title": "UnassignExtensionRequest",
+        "description": "Request to revoke one extension assignment from a project or agent."
       },
       "UpdateChannelRequest": {
         "properties": {

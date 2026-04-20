@@ -10,6 +10,7 @@ import structlog
 import yaml
 
 from hive.plugins.base import DeploymentPlugin
+from hive.runtime_workspace import default_projects_root
 
 logger = structlog.get_logger("hive.plugins.deployment.docker")
 
@@ -60,7 +61,7 @@ class DockerDeploymentPlugin(DeploymentPlugin):
     """
 
     def __init__(self, workspace: Path | None = None):
-        self._workspace = workspace or Path("projects")
+        self._workspace = workspace or default_projects_root()
         self._client = None  # lazily imported to avoid hard dep at import time
 
     def _docker(self):

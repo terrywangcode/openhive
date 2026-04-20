@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from hive import runtime_workspace
 from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
 from hive.agent.scope import AgentScope
 from hive.container.agent_runtime_bootstrap import (
@@ -36,6 +37,16 @@ def test_encode_decode_agent_config_resolves_workspace_relative_memory_path(tmp_
     assert decoded.llm.model == "qwen3-max"
     assert decoded.llm.fallback_model == "gpt-4.1-mini"
     assert decoded.memory_config.path == str(tmp_path / "projects/test/MEMORY.md")
+
+
+def test_decode_agent_config_resolves_relative_workspace_against_repo_root(monkeypatch) -> None:
+    repo_root = Path("/tmp/openhive-repo")
+    monkeypatch.setattr(runtime_workspace, "_REPO_ROOT", repo_root)
+    monkeypatch.setenv("HIVE_WORKSPACE", ".runtime")
+
+    decoded = decode_agent_config(encode_agent_config(_config()), workspace_root=Path(".runtime"))
+
+    assert decoded.memory_config.path == str(repo_root / ".runtime" / "projects" / "test" / "MEMORY.md")
 
 
 def test_build_agent_runtime_from_env_uses_relay_without_plaintext_api_key(monkeypatch) -> None:

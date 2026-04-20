@@ -1,6 +1,7 @@
 """Tests for Dashboard admin API endpoints."""
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 from fastapi import FastAPI
@@ -13,6 +14,7 @@ from hive.gateway.api.admin import (
     get_db_session,
     get_encryption_key,
     get_pool,
+    get_projects_root,
     router,
 )
 from hive.gateway.crypto import encrypt_secret
@@ -76,6 +78,23 @@ def _make_run(
     row.error_message = None if status == "completed" else "scheduler failed"
     row.started_at = started_at or datetime(2026, 4, 8, 9, 7, 0)
     row.finished_at = finished_at or datetime(2026, 4, 8, 9, 7, 6)
+    return row
+
+
+def _make_project(
+    project_id: str,
+    *,
+    config_path: str | None = None,
+    created_at: datetime | None = None,
+    pm_user_id: str | None = "ou_admin",
+):
+    row = MagicMock()
+    row.id = project_id
+    row.name = project_id.replace("_", " ").title()
+    row.status = "active"
+    row.pm_user_id = pm_user_id
+    row.config_path = config_path or f"projects/{project_id}/config.yaml"
+    row.created_at = created_at or datetime(2026, 4, 8, 9, 7, 0)
     return row
 
 
@@ -527,6 +546,65 @@ def test_update_ai_settings_persists_singleton_row():
     assert data["default_profile"] == "premium"
     assert data["role_defaults"]["keeper"]["profile"] == "premium"
     assert session.commit.await_count == 1
+
+
+# ---------------------------------------------------------------------------
+# orphaned project maintenance
+# ---------------------------------------------------------------------------
+
+
+def test_list_orphaned_projects_returns_only_missing_runtime_configs(tmp_path: Path):
+    app, session = _build_app(role="admin")
+    healthy_project = _make_project("healthy_proj")
+    orphaned_project = _make_project("orphaned_proj", pm_user_id="ou_pm")
+    healthy_dir = tmp_path / "healthy_proj"
+    healthy_dir.mkdir()
+    (healthy_dir / "config.yaml").write_text("project:\n  id: healthy_proj\n", encoding="utf-8")
+    session.execute.return_value = _scalar_result([healthy_project, orphaned_project])
+    app.dependency_overrides[get_projects_root] = lambda: tmp_path
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/platform/orphaned-projects")
+
+    assert resp.status_code == 200
+    assert resp.json() == [{
+        "project_id": "orphaned_proj",
+        "project_name": "Orphaned Proj",
+        "pm_user_id": "ou_pm",
+        "config_path": "projects/orphaned_proj/config.yaml",
+        "created_at": "2026-04-08T09:07:00",
+    }]
+
+
+def test_archive_orphaned_projects_archives_requested_ids_and_audits(tmp_path: Path):
+    app, session = _build_app(role="admin")
+    orphaned_project = _make_project("orphaned_proj")
+    healthy_project = _make_project("healthy_proj")
+    healthy_dir = tmp_path / "healthy_proj"
+    healthy_dir.mkdir()
+    (healthy_dir / "config.yaml").write_text("project:\n  id: healthy_proj\n", encoding="utf-8")
+    session.execute.return_value = _scalar_result([orphaned_project, healthy_project])
+    session.commit = AsyncMock()
+    session.add = MagicMock()
+    app.dependency_overrides[get_projects_root] = lambda: tmp_path
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/admin/platform/orphaned-projects/archive",
+        json={"project_ids": ["orphaned_proj", "healthy_proj", "missing_proj"]},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "archived_project_ids": ["orphaned_proj"],
+        "skipped_project_ids": ["healthy_proj", "missing_proj"],
+    }
+    assert orphaned_project.status == "archived"
+    assert healthy_project.status == "active"
+    assert session.commit.await_count == 1
+    audit_rows = [call.args[0] for call in session.add.call_args_list if hasattr(call.args[0], "diff_content")]
+    assert audit_rows
+    assert any("archived_project_ids=orphaned_proj" in row.diff_content for row in audit_rows)
 
 
 # ---------------------------------------------------------------------------

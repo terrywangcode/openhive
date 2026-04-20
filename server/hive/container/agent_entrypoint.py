@@ -76,6 +76,8 @@ def create_app(*, agent_runtime: ManagedAgent | None = None) -> FastAPI:
     bootstrap_error: str | None = None
     bootstrap_agent_id: str | None = None
     bootstrap_project_id: str | None = None
+    raw_payload = os.getenv("HIVE_AGENT_CONFIG_JSON", "").strip()
+    has_runtime_config = bool(raw_payload)
     if runtime is None:
         from hive.container.agent_runtime_bootstrap import build_agent_runtime_from_env, decode_agent_config
 
@@ -83,7 +85,6 @@ def create_app(*, agent_runtime: ManagedAgent | None = None) -> FastAPI:
             runtime, runtime_engine = build_agent_runtime_from_env()
         except Exception as exc:
             bootstrap_error = f"{type(exc).__name__}: {exc}"
-            raw_payload = os.getenv("HIVE_AGENT_CONFIG_JSON", "").strip()
             if raw_payload:
                 try:
                     workspace_value = os.getenv("HIVE_WORKSPACE", "").strip()
@@ -116,10 +117,21 @@ def create_app(*, agent_runtime: ManagedAgent | None = None) -> FastAPI:
         if project_id is None:
             project_id = bootstrap_project_id
 
-        readiness_reason = None
+        readiness_reason: str | None = None
+        health_status = "ready"
+        status_code = status.HTTP_200_OK
         if runtime is None:
-            readiness_reason = bootstrap_error or "agent_runtime_not_initialized"
-        health_status = "ready" if runtime is not None else ("error" if bootstrap_error else "starting")
+            if bootstrap_error is not None:
+                health_status = "error"
+                readiness_reason = bootstrap_error
+                status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+            elif has_runtime_config:
+                health_status = "starting"
+                readiness_reason = "agent_runtime_not_initialized"
+                status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+            else:
+                # The base K8s Deployment is a health-only baseline, not a bootstrapped agent.
+                readiness_reason = "health_only_baseline"
 
         payload = AgentHealthResponse(
             status=health_status,
@@ -132,7 +144,6 @@ def create_app(*, agent_runtime: ManagedAgent | None = None) -> FastAPI:
             deployment_backend=os.getenv("HIVE_DEPLOYMENT_BACKEND", "").strip() or None,
             readiness_reason=readiness_reason,
         )
-        status_code = status.HTTP_200_OK if runtime is not None else status.HTTP_503_SERVICE_UNAVAILABLE
         return JSONResponse(status_code=status_code, content=payload.model_dump())
 
     @app.post("/run", response_model=AgentRunResponse)

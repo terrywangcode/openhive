@@ -118,17 +118,42 @@ test.describe("Extension Hub", () => {
     });
 
     await assignmentSection.locator("select").nth(0).selectOption("proj-001");
-    await assignmentSection.getByRole("button", { name: "Assign" }).click();
+    await expect(assignmentSection.getByRole("button", { name: "Assign", exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(assignmentSection.getByRole("button", { name: "Unassign", exact: true })).toHaveCount(0);
+    await assignmentSection.getByRole("button", { name: "Assign", exact: true }).click();
     await expect(page.getByText("Starter skills assigned to the project Keeper.")).toBeVisible({ timeout: 10000 });
+    await expect(assignmentSection.getByRole("button", { name: "Unassign", exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(assignmentSection.getByRole("button", { name: "Assign", exact: true })).toHaveCount(0);
     await expect(page.getByText("document-reader-pdf")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("document-reader-docx")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("document-reader-xlsx")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("project-planner")).toBeVisible({ timeout: 10000 });
+
+    await assignmentSection.getByRole("button", { name: "Unassign", exact: true }).click();
+    await expect(page.getByText("Starter skills removed from the project Keeper.")).toBeVisible({ timeout: 10000 });
+    await expect(assignmentSection.getByRole("button", { name: "Assign", exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(assignmentSection.getByRole("button", { name: "Unassign", exact: true })).toHaveCount(0);
+    await expect(page.getByText("project-planner")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("document-reader-pdf")).not.toBeVisible();
+    await expect(page.getByText("document-reader-docx")).not.toBeVisible();
+    await expect(page.getByText("document-reader-xlsx")).not.toBeVisible();
 
     await assignmentSection.locator("select").nth(1).selectOption("agent");
     await assignmentSection.locator("select").nth(2).selectOption("scout:proj-001:grp1");
-    await assignmentSection.getByRole("button", { name: "Assign" }).click();
+    await expect(assignmentSection.getByRole("button", { name: "Assign", exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(assignmentSection.getByRole("button", { name: "Unassign", exact: true })).toHaveCount(0);
+    await assignmentSection.getByRole("button", { name: "Assign", exact: true }).click();
     await expect(page.getByText("Starter skills assigned to the selected Scout.")).toBeVisible({ timeout: 10000 });
+    await expect(assignmentSection.getByRole("button", { name: "Unassign", exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(assignmentSection.getByRole("button", { name: "Assign", exact: true })).toHaveCount(0);
     await expect(page.getByText("intent-classifier")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("document-reader-docx")).toBeVisible({ timeout: 10000 });
+
+    await assignmentSection.getByRole("button", { name: "Unassign", exact: true }).click();
+    await expect(page.getByText("Starter skills removed from the selected Scout.")).toBeVisible({ timeout: 10000 });
+    await expect(assignmentSection.getByRole("button", { name: "Assign", exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(assignmentSection.getByRole("button", { name: "Unassign", exact: true })).toHaveCount(0);
+    await expect(page.getByText("intent-classifier")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("document-reader-docx")).not.toBeVisible();
   });
 });

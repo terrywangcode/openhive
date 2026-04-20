@@ -336,6 +336,7 @@ All OpenHive runtime containers share these rules:
 **Filesystem and volume contract**
 
 - Sandbox task-local writable root:
+  - `/sandbox/commands`
   - `/sandbox/tasks`
 - The current runtime also benefits from a writable `/tmp` mount for subprocess and tool behavior.
 - Task storage under `/sandbox/tasks/<task_id>/` is split into:
@@ -404,7 +405,7 @@ contracts as follows:
 | Gateway | `openhive` | `8080` | `/healthz` | none required in baseline; `/data/hive` in full runtime |
 | Dashboard | `openhive` | `3000` | `/dashboard-healthz` | none required |
 | Agent | `hive-agents` | `8090` | `/healthz` | `/data/config` |
-| Sandbox | `hive-sandbox` | `8091` | `/healthz` | `/sandbox/tasks`, `/tmp` |
+| Sandbox | `hive-sandbox` | `8091` | `/healthz` | `/sandbox/commands`, `/sandbox/tasks`, `/tmp` |
 
 ## Non-Goals for This Contract
 

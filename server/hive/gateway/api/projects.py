@@ -55,6 +55,7 @@ from packages.shared.api_types import (
     ProjectAISettings,
     ProjectAISettingsResponse,
     ProjectDetail,
+    ProjectExtensionAssignment,
     ProjectSummary,
     PromptReviewValue,
     PromptTestRecord,
@@ -97,6 +98,7 @@ from hive.db.models import (
     AgentChange,
     AgentMetric,
     ConversationSession,
+    ExtensionAssignment,
     FeedbackQueue,
     Group,
     Project,
@@ -238,6 +240,17 @@ class _PromptTestRow(Protocol):
     total_count: int
     status: str
     created_at: datetime
+
+
+class _ExtensionAssignmentRow(Protocol):
+    project_id: str
+    extension_id: str
+    version: str
+    assignment_type: str
+    agent_id: str | None
+    enabled: bool
+    assigned_at: datetime
+    assigned_by: str
 
 
 class _KeeperPairingCodeRow(Protocol):
@@ -781,6 +794,30 @@ def _serialize_optional_json_map(value: object) -> JsonMap | None:
     return _json_map(value) if isinstance(value, Mapping) else None
 
 
+def _as_extension_assignment_row(row: ExtensionAssignment) -> _ExtensionAssignmentRow:
+    return cast(_ExtensionAssignmentRow, row)
+
+
+def _serialize_extension_assignment_type(value: object) -> _ExtensionAssignmentType:
+    if value in {"project", "agent", "blueprint_default"}:
+        return cast(_ExtensionAssignmentType, value)
+    raise ValueError(f"Unsupported extension assignment type: {value!r}")
+
+
+def _serialize_extension_assignment(assignment: ExtensionAssignment) -> ProjectExtensionAssignment:
+    assignment_row = _as_extension_assignment_row(assignment)
+    return ProjectExtensionAssignment(
+        project_id=assignment_row.project_id,
+        extension_id=assignment_row.extension_id,
+        version=assignment_row.version,
+        assignment_type=_serialize_extension_assignment_type(assignment_row.assignment_type),
+        agent_id=assignment_row.agent_id or None,
+        enabled=bool(assignment_row.enabled),
+        assigned_at=assignment_row.assigned_at,
+        assigned_by=assignment_row.assigned_by,
+    )
+
+
 def _serialize_installed_skill_assignments(entries: object) -> list[InstalledSkillAssignmentInfo]:
     """Normalize installed_skills config entries into typed dashboard payload items."""
     if not isinstance(entries, list):
@@ -1263,6 +1300,25 @@ async def get_project_detail(
                 )
             )
 
+    extension_assignments_result = await session.execute(
+        select(ExtensionAssignment)
+        .where(
+            ExtensionAssignment.project_id == project_id,
+            ExtensionAssignment.enabled.is_(True),
+        )
+        .order_by(ExtensionAssignment.assigned_at.desc(), ExtensionAssignment.id.desc())
+    )
+    enabled_extension_assignments = list(extension_assignments_result.scalars().all())
+    keeper_extension_assignments: list[ProjectExtensionAssignment] = []
+    scout_extension_assignments: dict[str, list[ProjectExtensionAssignment]] = {}
+    for assignment in enabled_extension_assignments:
+        serialized_assignment = _serialize_extension_assignment(assignment)
+        if serialized_assignment.assignment_type == "project" and serialized_assignment.agent_id is None:
+            keeper_extension_assignments.append(serialized_assignment)
+            continue
+        if serialized_assignment.assignment_type == "agent" and serialized_assignment.agent_id:
+            scout_extension_assignments.setdefault(serialized_assignment.agent_id, []).append(serialized_assignment)
+
     def _read_group_config(config_path: str | None, ws: Path) -> dict:
         """Return parsed config.yaml for a group, or {} on any error."""
         if not config_path:
@@ -1293,6 +1349,7 @@ async def get_project_detail(
                 status="active",
                 installed_skills=[assignment.name for assignment in installed_skill_assignments],
                 installed_skill_assignments=installed_skill_assignments,
+                extension_assignments=scout_extension_assignments.get(f"scout:{project_id}:{scout.id}", []),
                 channel_id=scout.channel_id,
                 role_description=cfg.get("scout", {}).get("role"),
                 created_at=scout.created_at,
@@ -1327,6 +1384,7 @@ async def get_project_detail(
         agents=agent_statuses,
         keeper_installed_skills=keeper_installed_skills,
         keeper_skill_assignments=keeper_skill_assignments,
+        keeper_extension_assignments=keeper_extension_assignments,
         scouts=scout_infos,
         recent_changes=change_records,
     )

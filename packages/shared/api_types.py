@@ -8,7 +8,7 @@ manual mirror.
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 FlatScalar = str | int | float | bool | None
 FlatScalarList = list[str] | list[int] | list[float] | list[bool]
@@ -73,6 +73,16 @@ class QueenMonitorStatus(BaseModel):
     missed_runs_last_24h: int = 0
 
 
+class OrphanedProjectInfo(BaseModel):
+    """One active DB project whose runtime config is missing on disk."""
+
+    project_id: str
+    project_name: str
+    pm_user_id: str | None = None
+    config_path: str
+    created_at: datetime
+
+
 class ProjectSummary(BaseModel):
     """Project card data for overview page."""
 
@@ -107,6 +117,7 @@ class ProjectDetail(BaseModel):
     agents: list[AgentStatus]
     keeper_installed_skills: list[str] = Field(default_factory=list)
     keeper_skill_assignments: list[InstalledSkillAssignmentInfo] = Field(default_factory=list)
+    keeper_extension_assignments: list["ProjectExtensionAssignment"] = Field(default_factory=list)
     scouts: list["ScoutInfo"]
     recent_changes: list["ChangeRecord"]
 
@@ -121,6 +132,7 @@ class ScoutInfo(BaseModel):
     status: Literal["active", "idle", "error"]
     installed_skills: list[str]
     installed_skill_assignments: list[InstalledSkillAssignmentInfo] = Field(default_factory=list)
+    extension_assignments: list["ProjectExtensionAssignment"] = Field(default_factory=list)
     channel_id: str | None = None  # which ProjectChannel this Scout uses
     role_description: str | None = None  # from config.yaml, for pre-filling the edit form
     created_at: datetime
@@ -514,6 +526,29 @@ class ReissueActivationResponse(BaseModel):
 
     user: AuthorizedUser
     activation_url: str
+
+
+class ArchiveOrphanedProjectsRequest(BaseModel):
+    """Admin request to archive stale projects whose runtime config is missing."""
+
+    project_ids: list[str] = Field(min_length=1)
+
+    @field_validator("project_ids")
+    @classmethod
+    def validate_project_ids(cls, value: list[str]) -> list[str]:
+        normalized_ids = [project_id.strip() for project_id in value if project_id.strip()]
+        if len(normalized_ids) != len(value):
+            raise ValueError("project_ids must not contain blank values")
+        if len(set(normalized_ids)) != len(normalized_ids):
+            raise ValueError("project_ids must not contain duplicates")
+        return normalized_ids
+
+
+class ArchiveOrphanedProjectsResponse(BaseModel):
+    """Admin result for archiving one or more stale runtime projects."""
+
+    archived_project_ids: list[str] = Field(default_factory=list)
+    skipped_project_ids: list[str] = Field(default_factory=list)
 
 
 class UpdateUserFeishuBindingRequest(BaseModel):
@@ -1106,6 +1141,23 @@ class AssignExtensionRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_target_shape(self) -> "AssignExtensionRequest":
+        if self.assignment_type == "agent" and not self.agent_id:
+            raise ValueError("agent_id is required for agent assignments.")
+        if self.assignment_type != "agent" and self.agent_id is not None:
+            raise ValueError("agent_id must be omitted unless assignment_type is 'agent'.")
+        return self
+
+
+class UnassignExtensionRequest(BaseModel):
+    """Request to revoke one extension assignment from a project or agent."""
+
+    project_id: str = Field(min_length=1, max_length=64)
+    extension_id: str = Field(min_length=3, max_length=120)
+    assignment_type: Literal["project", "agent"]
+    agent_id: str | None = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_target_shape(self) -> "UnassignExtensionRequest":
         if self.assignment_type == "agent" and not self.agent_id:
             raise ValueError("agent_id is required for agent assignments.")
         if self.assignment_type != "agent" and self.agent_id is not None:

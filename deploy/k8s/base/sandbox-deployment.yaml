@@ -30,6 +30,7 @@ spec:
                 secretKeyRef:
                   name: openhive-platform-secrets
                   key: database-url
+                  optional: true
             - name: HIVE_SANDBOX_CODEX_AUTH_MODE
               value: env
             - name: HIVE_SANDBOX_CODEX_SANDBOX_MODE
@@ -117,6 +118,8 @@ spec:
               path: /healthz
               port: http
           volumeMounts:
+            - name: sandbox-commands
+              mountPath: /sandbox/commands
             - name: sandbox-tasks
               mountPath: /sandbox/tasks
             - name: sandbox-home
@@ -124,6 +127,8 @@ spec:
             - name: sandbox-tmp
               mountPath: /tmp
       volumes:
+        - name: sandbox-commands
+          emptyDir: {}
         - name: sandbox-tasks
           emptyDir: {}
         - name: sandbox-home

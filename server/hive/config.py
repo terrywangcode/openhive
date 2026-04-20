@@ -8,6 +8,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings
 
 from hive.errors import ConfigError, NotFoundError
+from hive.runtime_workspace import default_projects_root, resolve_runtime_path
 
 
 class HiveSettings(BaseSettings):
@@ -179,8 +180,8 @@ def load_project_config(project_id: str, workspace: Path | None = None) -> dict:
         NotFoundError: if the config file does not exist.
         ConfigError: if the YAML is invalid.
     """
-    base = workspace or Path("projects")
-    config_path = base / project_id / "config.yaml"
+    base = workspace or default_projects_root()
+    config_path = resolve_runtime_path(base / project_id / "config.yaml", projects_root=base)
     if not config_path.exists():
         raise NotFoundError(f"Project config not found: {config_path}")
     try:
@@ -197,8 +198,8 @@ def load_group_config(project_id: str, group_id: str, workspace: Path | None = N
         NotFoundError: if the config file does not exist.
         ConfigError: if the YAML is invalid.
     """
-    base = workspace or Path("projects")
-    config_path = base / project_id / "groups" / group_id / "config.yaml"
+    base = workspace or default_projects_root()
+    config_path = resolve_runtime_path(base / project_id / "groups" / group_id / "config.yaml", projects_root=base)
     if not config_path.exists():
         raise NotFoundError(f"Group config not found: {config_path}")
     try:

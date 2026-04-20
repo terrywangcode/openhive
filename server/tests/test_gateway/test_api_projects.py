@@ -94,6 +94,29 @@ def _make_change(
     return c
 
 
+def _make_extension_assignment(
+    *,
+    project_id: str = "proj1",
+    extension_id: str = "bundle.document.assistant",
+    version: str = "0.9.0",
+    assignment_type: str = "project",
+    agent_id: str = "",
+    enabled: bool = True,
+    assigned_by: str = "ou_pm1",
+):
+    assignment = MagicMock()
+    assignment.project_id = project_id
+    assignment.extension_id = extension_id
+    assignment.version = version
+    assignment.assignment_type = assignment_type
+    assignment.agent_id = agent_id
+    assignment.enabled = enabled
+    assignment.assigned_by = assigned_by
+    assignment.assigned_at = datetime(2026, 1, 2, 3, 4, 5)
+    assignment.id = 1
+    return assignment
+
+
 def _make_feedback(
     id: int = 1,
     project_id: str = "proj1",
@@ -333,6 +356,7 @@ async def test_get_project_detail_admin_can_access_any():
         _scalar_result([project]),  # project lookup
         _scalar_result([agent]),  # agents
         _scalar_result([group]),  # scouts
+        _scalar_result([]),  # extension assignments
         _scalar_result([change]),  # changes
     ]
 
@@ -1269,6 +1293,7 @@ async def test_get_project_detail_pm_can_access_own():
         _scalar_result([project]),
         _scalar_result([agent]),
         _scalar_result([group]),
+        _scalar_result([]),
         _scalar_result([change]),
     ]
 
@@ -1323,6 +1348,7 @@ async def test_get_project_detail_includes_keeper_installed_skills(tmp_path: Pat
         _scalar_result([project]),
         _scalar_result([agent]),
         _scalar_result([group]),
+        _scalar_result([]),
         _scalar_result([change]),
     ]
 
@@ -1343,6 +1369,76 @@ async def test_get_project_detail_includes_keeper_installed_skills(tmp_path: Pat
     assert body["scouts"][0]["installed_skills"] == ["intent-classifier"]
     assert body["scouts"][0]["installed_skill_assignments"] == [
         {"name": "intent-classifier", "version": "2.1.0", "source": "project-local"}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_get_project_detail_includes_enabled_extension_assignments(tmp_path: Path):
+    project = _make_project(pm_user_id="ou_pm1")
+    agent = _make_agent(role="keeper")
+    group = _make_group()
+    change = _make_change()
+    keeper_assignment = _make_extension_assignment()
+    scout_assignment = _make_extension_assignment(
+        assignment_type="agent",
+        agent_id="scout:proj1:uuid_gc_group1",
+        extension_id="skill_pack.document.reader",
+        version="0.9.1",
+    )
+
+    project_dir = tmp_path / "proj1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text("project:\n  id: proj1\n", encoding="utf-8")
+    group_dir = project_dir / "groups" / "gc_group1"
+    group_dir.mkdir(parents=True)
+    (group_dir / "config.yaml").write_text("group:\n  id: gc_group1\n", encoding="utf-8")
+    group.config_path = "projects/proj1/groups/gc_group1/config.yaml"
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([agent]),
+        _scalar_result([group]),
+        _scalar_result([keeper_assignment, scout_assignment]),
+        _scalar_result([change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["keeper_extension_assignments"] == [
+        {
+            "project_id": "proj1",
+            "extension_id": "bundle.document.assistant",
+            "version": "0.9.0",
+            "assignment_type": "project",
+            "agent_id": None,
+            "enabled": True,
+            "assigned_at": "2026-01-02T03:04:05",
+            "assigned_by": "ou_pm1",
+        }
+    ]
+    assert body["scouts"][0]["extension_assignments"] == [
+        {
+            "project_id": "proj1",
+            "extension_id": "skill_pack.document.reader",
+            "version": "0.9.1",
+            "assignment_type": "agent",
+            "agent_id": "scout:proj1:uuid_gc_group1",
+            "enabled": True,
+            "assigned_at": "2026-01-02T03:04:05",
+            "assigned_by": "ou_pm1",
+        }
     ]
 
 
@@ -1973,6 +2069,7 @@ async def test_get_project_detail_accepts_validator_triggered_changes():
         _scalar_result([project]),
         _scalar_result([agent]),
         _scalar_result([group]),
+        _scalar_result([]),
         _scalar_result([change]),
     ]
 
@@ -2004,6 +2101,7 @@ async def test_get_project_detail_accepts_suppressed_change_status():
         _scalar_result([project]),
         _scalar_result([agent]),
         _scalar_result([group]),
+        _scalar_result([]),
         _scalar_result([change]),
     ]
 
