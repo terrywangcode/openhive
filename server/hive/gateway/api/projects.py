@@ -146,13 +146,20 @@ _SANDBOX_HTTP_TIMEOUT_SECONDS = 15.0
 
 type _ChangeRiskLevel = Literal["low", "medium", "high"]
 type _ChangeType = Literal[
-    "config_update", "prompt_update", "skill_update", "skill_install", "forager_deploy", "manual"
+    "config_update",
+    "prompt_update",
+    "skill_update",
+    "skill_install",
+    "forager_deploy",
+    "manual",
+    "capability_usage",
 ]
 type _ChangeTriggeredBy = Literal["keeper", "pm", "system", "validator"]
 type _ChangeStatus = Literal["pending", "approved", "rejected", "applied", "failed", "suppressed"]
 type _ProjectStatus = Literal["active", "paused", "archived"]
 type _AgentStatusLiteral = Literal["active", "idle", "error", "stopped"]
 type _GroupType = Literal["internal", "client"]
+type _ExtensionAssignmentType = Literal["project", "agent", "blueprint_default"]
 type _FeedbackSeverity = Literal["low", "medium", "high"]
 type _FeedbackStatus = Literal["pending", "processed", "ignored"]
 type _PromptTestStatus = Literal["pending", "approved", "rejected"]
@@ -519,7 +526,15 @@ def _serialize_project_skill_risk_level(value: object) -> _ProjectSkillRiskLevel
 
 
 def _serialize_change_type(value: object) -> _ChangeType:
-    if value in {"config_update", "prompt_update", "skill_update", "skill_install", "forager_deploy", "manual"}:
+    if value in {
+        "config_update",
+        "prompt_update",
+        "skill_update",
+        "skill_install",
+        "forager_deploy",
+        "manual",
+        "capability_usage",
+    }:
         return cast(_ChangeType, value)
     raise ValueError(f"Unsupported change type: {value!r}")
 

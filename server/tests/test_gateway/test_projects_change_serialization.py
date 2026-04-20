@@ -1,0 +1,29 @@
+from datetime import datetime
+from unittest.mock import MagicMock
+
+from hive.gateway.api.projects import _serialize_change
+
+
+def _make_change(*, change_type: str):
+    change = MagicMock()
+    change.id = 1
+    change.project_id = "proj1"
+    change.agent_id = "keeper:proj1"
+    change.change_type = change_type
+    change.description = "audit row"
+    change.triggered_by = "keeper"
+    change.status = "applied"
+    change.diff_content = None
+    change.proposal_risk_level = None
+    change.proposal_auto_apply = None
+    change.proposal_application_safe = None
+    change.proposal_metadata = None
+    change.shadow_test_result = None
+    change.created_at = datetime(2026, 4, 20, 9, 0, 0)
+    return change
+
+
+def test_serialize_change_accepts_capability_usage_change_type():
+    record = _serialize_change(_make_change(change_type="capability_usage"))
+    assert record.change_type == "capability_usage"
+

@@ -239,7 +239,14 @@ export interface ChangeRecord {
   change_id: string;
   project_id?: string | null;
   agent_id: string;
-  change_type: "config_update" | "prompt_update" | "skill_update" | "skill_install" | "forager_deploy" | "manual";
+  change_type:
+    | "config_update"
+    | "prompt_update"
+    | "skill_update"
+    | "skill_install"
+    | "forager_deploy"
+    | "manual"
+    | "capability_usage";
   description: string;
   triggered_by: "keeper" | "pm" | "system" | "validator";
   status: "pending" | "approved" | "rejected" | "applied" | "failed" | "suppressed";

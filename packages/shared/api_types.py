@@ -157,7 +157,15 @@ class ChangeRecord(BaseModel):
     change_id: str
     project_id: str | None = None
     agent_id: str
-    change_type: Literal["config_update", "prompt_update", "skill_update", "skill_install", "forager_deploy", "manual"]
+    change_type: Literal[
+        "config_update",
+        "prompt_update",
+        "skill_update",
+        "skill_install",
+        "forager_deploy",
+        "manual",
+        "capability_usage",
+    ]
     description: str
     triggered_by: Literal["keeper", "pm", "system", "validator"]
     status: Literal["pending", "approved", "rejected", "applied", "failed", "suppressed"]
