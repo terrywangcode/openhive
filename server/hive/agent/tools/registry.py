@@ -142,6 +142,7 @@ class ToolRegistry:
         tool_names: list[str],
         scope: AgentScope,
         notification=None,
+        evolution_plugin=None,
         session_factory=None,
         pool=None,
         deployment_plugin=None,
@@ -179,6 +180,7 @@ class ToolRegistry:
                 self._tools[name] = tool_cls(
                     scope=scope,
                     notification_plugin=notification,
+                    evolution_plugin=evolution_plugin,
                     session_factory=session_factory,
                     pool=pool,
                     deployment_plugin=deployment_plugin,

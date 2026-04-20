@@ -19,7 +19,6 @@ from hive.skills.evolution import ProjectSkillEvolutionService
 logger = structlog.get_logger("hive.governance.change_control")
 
 _CONFIG_PATH = "config.yaml"
-_DEFAULT_THRESHOLD_PATH = "business_config.classification.confidence_threshold"
 
 
 class ChangeApplicationError(Exception):
@@ -92,42 +91,18 @@ class ChangeApplicationEngine:
         metadata: dict[str, Any],
     ) -> dict[str, Any]:
         application = metadata.get("application")
-        if isinstance(application, dict):
-            return dict(application)
+        if not isinstance(application, dict):
+            raise ChangeApplicationError(
+                f"Proposal metadata for {change_type!r} is missing application instructions."
+            )
 
-        trigger = metadata.get("trigger")
-        if change_type == "config_update" and trigger == "miss_reports":
-            return {
-                "type": "config_update",
-                "key_path": _DEFAULT_THRESHOLD_PATH,
-                "delta": -0.05,
-                "minimum": 0.0,
-                "maximum": 1.0,
-            }
-        if change_type == "config_update" and trigger == "false_positives":
-            return {
-                "type": "config_update",
-                "key_path": _DEFAULT_THRESHOLD_PATH,
-                "delta": 0.05,
-                "minimum": 0.0,
-                "maximum": 1.0,
-            }
-        if change_type == "prompt_update" and trigger == "high_severity":
-            count = metadata.get("count", "unknown")
-            source_feedback_ids = metadata.get("source_feedback_ids", [])
-            suffix = ""
-            if isinstance(source_feedback_ids, list) and source_feedback_ids:
-                suffix = f"\n- Source feedback ids: {', '.join(str(item) for item in source_feedback_ids)}"
-            return {
-                "type": "prompt_update",
-                "path": "HEARTBEAT.md",
-                "mode": "append",
-                "content": (
-                    "\n## Governance follow-up\n"
-                    f"- Review {count} high-severity feedback item(s) before the next heartbeat.{suffix}\n"
-                ),
-            }
-        raise ChangeApplicationError(f"Proposal metadata for {change_type!r} is missing application instructions.")
+        instruction = dict(application)
+        instruction_type = instruction.get("type")
+        if instruction_type != change_type:
+            raise ChangeApplicationError(
+                f"Proposal application type mismatch: expected {change_type!r}, got {instruction_type!r}."
+            )
+        return instruction
 
     def _apply_config_update(
         self,

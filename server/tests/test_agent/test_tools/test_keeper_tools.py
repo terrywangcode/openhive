@@ -383,7 +383,17 @@ async def test_propose_feedback_changes_persists_pending_proposals():
                 diff_content="confidence_threshold: 0.80 -> 0.75",
                 risk_level="low",
                 auto_apply=False,
-                metadata={"trigger": "miss_reports", "sample_feedback": ["Message A"]},
+                metadata={
+                    "trigger": "miss_reports",
+                    "sample_feedback": ["Message A"],
+                    "application": {
+                        "type": "config_update",
+                        "key_path": "business_config.classification.confidence_threshold",
+                        "delta": -0.05,
+                        "minimum": 0.0,
+                        "maximum": 1.0,
+                    },
+                },
             )
         ]
     )
@@ -453,6 +463,31 @@ async def test_propose_feedback_changes_returns_clear_message_when_batch_is_empt
     result = await tool.execute()
 
     assert result == "No feedback available for proposal analysis."
+    tool.db.insert.assert_not_awaited()
+    tool.db.update_one.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_propose_feedback_changes_refuses_when_no_evolution_plugin_is_configured():
+    scope = _scope()
+    tool = ProposeFeedbackChangesTool(scope=scope, evolution_plugin=None)
+    tool.db.query = AsyncMock(
+        return_value=[
+            {
+                "id": 11,
+                "raw_content": "Message A",
+                "feedback_type": "miss",
+                "processed": False,
+                "created_at": "2026-04-13T08:00:00Z",
+            }
+        ]
+    )
+    tool.db.insert = AsyncMock(return_value={})
+    tool.db.update_one = AsyncMock(return_value=None)
+
+    result = await tool.execute()
+
+    assert "No evolution plugin configured" in result
     tool.db.insert.assert_not_awaited()
     tool.db.update_one.assert_not_awaited()
 

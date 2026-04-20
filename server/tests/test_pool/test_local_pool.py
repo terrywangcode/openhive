@@ -77,7 +77,10 @@ def _keeper_config(*, skills: list[SkillAssignment]) -> AgentConfig:
 @pytest.mark.asyncio
 async def test_get_or_create_returns_agent():
     pool = LocalAgentPool()
-    with patch("hive.pool.local.HiveAgent") as mock_agent:
+    with (
+        patch("hive.pool.local.HiveAgent") as mock_agent,
+        patch("hive.pool.local.resolve_project_evolution_plugin", return_value="plugin") as resolve_plugin,
+    ):
         instance = MagicMock()
         instance.memory = MagicMock()
         instance.memory.save_on_release = AsyncMock()
@@ -87,6 +90,8 @@ async def test_get_or_create_returns_agent():
         agent = await pool.get_or_create(_config())
         assert agent is instance
         assert "keeper:test" in pool.active
+        assert mock_agent.call_args.kwargs["evolution_plugin"] == "plugin"
+        resolve_plugin.assert_called_once()
 
 
 @pytest.mark.asyncio

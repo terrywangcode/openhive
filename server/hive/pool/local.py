@@ -18,6 +18,7 @@ import structlog
 from hive.agent.config import AgentConfig
 from hive.agent.runtime import HiveAgent
 from hive.errors import NotFoundError, PoolError
+from hive.plugins.evolution.factory import resolve_project_evolution_plugin
 from hive.pool.base import AgentPool, ChildAgentTaskStatus, DelegationContext
 from hive.runtime_workspace import default_projects_root
 
@@ -128,6 +129,10 @@ class LocalAgentPool(AgentPool):
                 config,
                 api_key=None,
                 llm_relay=llm_relay,
+                evolution_plugin=resolve_project_evolution_plugin(
+                    project_id=config.scope.project_id,
+                    workspace=self._workspace,
+                ),
                 session_factory=self._session_factory,
                 pool=self,
                 rate_limit_backend=self._rate_limit_backend,

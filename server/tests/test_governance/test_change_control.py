@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 import yaml
 
-from hive.governance.change_control import ChangeApplicationEngine, GovernedChangeService
+from hive.governance.change_control import ChangeApplicationEngine, ChangeApplicationError, GovernedChangeService
 
 
 def _init_git_repo(project_root: Path) -> None:
@@ -53,7 +53,7 @@ def _write_project_config(project_root: Path, *, threshold: float = 0.7) -> None
 
 
 @pytest.mark.asyncio
-async def test_review_change_applies_legacy_config_proposal_and_records_commit(tmp_path: Path) -> None:
+async def test_review_change_applies_explicit_config_proposal_and_records_commit(tmp_path: Path) -> None:
     project_root = tmp_path / "proj1"
     project_root.mkdir(parents=True)
     _write_project_config(project_root, threshold=0.7)
@@ -70,6 +70,13 @@ async def test_review_change_applies_legacy_config_proposal_and_records_commit(t
             "proposal_metadata": {
                 "trigger": "miss_reports",
                 "source_feedback_ids": [11, 12, 13],
+                "application": {
+                    "type": "config_update",
+                    "key_path": "business_config.classification.confidence_threshold",
+                    "delta": -0.05,
+                    "minimum": 0.0,
+                    "maximum": 1.0,
+                },
             },
         }
     )
@@ -112,7 +119,16 @@ async def test_review_change_rejects_without_side_effects(tmp_path: Path) -> Non
             "status": "pending",
             "change_type": "config_update",
             "description": "Raise classifier threshold after false positives.",
-            "proposal_metadata": {"trigger": "false_positives"},
+            "proposal_metadata": {
+                "trigger": "false_positives",
+                "application": {
+                    "type": "config_update",
+                    "key_path": "business_config.classification.confidence_threshold",
+                    "delta": 0.05,
+                    "minimum": 0.0,
+                    "maximum": 1.0,
+                },
+            },
         }
     )
     service.db.update_one = AsyncMock(return_value=None)
@@ -159,6 +175,22 @@ def test_change_application_engine_updates_prompt_file_from_structured_metadata(
     assert result.status == "applied"
     assert result.commit_hash is not None
     assert result.affected_paths == ("HEARTBEAT.md",)
+
+
+def test_change_application_engine_rejects_missing_application_metadata(tmp_path: Path) -> None:
+    project_root = tmp_path / "proj1"
+    project_root.mkdir(parents=True)
+    _write_project_config(project_root, threshold=0.7)
+
+    engine = ChangeApplicationEngine(project_id="proj1", workspace=tmp_path)
+
+    with pytest.raises(ChangeApplicationError, match="missing application instructions"):
+        engine.apply(
+            change_id=12,
+            change_type="config_update",
+            description="Missing explicit application metadata.",
+            proposal_metadata={"trigger": "miss_reports"},
+        )
 
 
 def test_change_application_engine_upgrades_group_skill_version(tmp_path: Path) -> None:

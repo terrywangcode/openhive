@@ -33,7 +33,6 @@ from hive.db.scoped import ScopedDB
 from hive.errors import NotFoundError
 from hive.governance.change_control import GovernedChangeService
 from hive.plugins.base import ChangeProposal
-from hive.plugins.evolution.sentiment import SentimentEvolutionPlugin
 from hive.pool.base import ChildAgentTaskStatus, DelegationContext
 from hive.runtime_workspace import default_projects_root, render_runtime_template
 from hive.security.command_executor import (
@@ -2385,7 +2384,7 @@ class ProposeFeedbackChangesTool(Tool):
     def __init__(self, scope, session_factory=None, evolution_plugin=None, **kwargs):
         self.scope = scope
         self.db = ScopedDB(scope, session_factory)
-        self._evolution = evolution_plugin or SentimentEvolutionPlugin()
+        self._evolution = evolution_plugin
 
     def parameters_schema(self) -> dict:
         return {
@@ -2413,6 +2412,11 @@ class ProposeFeedbackChangesTool(Tool):
         feedback_rows = await self._load_feedback_batch(limit=limit, feedback_ids=feedback_ids)
         if not feedback_rows:
             return "No feedback available for proposal analysis."
+        if self._evolution is None:
+            return (
+                "No evolution plugin configured for this project. "
+                "Configure governance.evolution.plugin or inject a project-specific evolution plugin."
+            )
 
         proposals = await self._evolution.on_feedback_event(self.scope.project_id, feedback_rows)
         pending_signatures = await self._pending_proposal_signatures()

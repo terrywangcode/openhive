@@ -34,6 +34,7 @@ from hive.agent.scope import AgentScope
 from hive.container.gateway_relay_client import GatewayRelayClient
 from hive.container.task_relay_client import GatewayTaskRelayHTTPClient
 from hive.plugins.deployment.factory import build_deployment_plugin
+from hive.plugins.evolution.factory import resolve_project_evolution_plugin
 from hive.runtime_workspace import projects_root_from_workspace_root, resolve_runtime_path
 from hive.skills.assignments import normalize_skill_assignments
 
@@ -166,6 +167,10 @@ def build_agent_runtime_from_env() -> tuple[HiveAgent | None, AsyncEngine | None
         config,
         api_key=None,
         llm_relay=relay,
+        evolution_plugin=resolve_project_evolution_plugin(
+            project_id=config.scope.project_id,
+            workspace=workspace,
+        ),
         session_factory=session_factory,
         deployment_plugin=deployment_plugin,
     )

@@ -108,6 +108,19 @@ def test_tool_registry_injects_deployment_plugin_into_keeper_tools():
     assert registry._tools["get_forager_status"]._deployment is plugin
 
 
+def test_tool_registry_injects_evolution_plugin_into_keeper_tools():
+    scope = _scope()
+    plugin = MagicMock()
+
+    registry = ToolRegistry(
+        tool_names=["propose_feedback_changes"],
+        scope=scope,
+        evolution_plugin=plugin,
+    )
+
+    assert registry._tools["propose_feedback_changes"]._evolution is plugin
+
+
 # ---------------------------------------------------------------------------
 # DeployForagerTool
 # ---------------------------------------------------------------------------

@@ -93,6 +93,8 @@ async def test_proposal_metadata_contains_project_id():
     proposals = await plugin.on_feedback_event("my_project", feedbacks)
     for p in proposals:
         assert p.metadata.get("project_id") == "my_project"
+        assert isinstance(p.metadata.get("application"), dict)
+        assert p.metadata["application"].get("type") == p.change_type
 
 
 @pytest.mark.asyncio

@@ -69,6 +69,13 @@ class SentimentEvolutionPlugin(EvolutionPlugin):
                     "project_id": project_id,
                     "trigger": "miss_reports",
                     "count": miss_count,
+                    "application": {
+                        "type": "config_update",
+                        "key_path": "business_config.classification.confidence_threshold",
+                        "delta": -0.05,
+                        "minimum": 0.0,
+                        "maximum": 1.0,
+                    },
                     "sample_feedback": [
                         f.get("raw_content", "")[:100] for f in feedbacks
                         if f.get("feedback_type") == "miss"
@@ -91,6 +98,13 @@ class SentimentEvolutionPlugin(EvolutionPlugin):
                     "project_id": project_id,
                     "trigger": "false_positives",
                     "count": fp_count,
+                    "application": {
+                        "type": "config_update",
+                        "key_path": "business_config.classification.confidence_threshold",
+                        "delta": 0.05,
+                        "minimum": 0.0,
+                        "maximum": 1.0,
+                    },
                     "sample_feedback": [
                         f.get("raw_content", "")[:100] for f in feedbacks
                         if f.get("feedback_type") == "false_positive"
@@ -116,6 +130,15 @@ class SentimentEvolutionPlugin(EvolutionPlugin):
                     "project_id": project_id,
                     "trigger": "high_severity",
                     "count": len(high_severity),
+                    "application": {
+                        "type": "prompt_update",
+                        "path": "HEARTBEAT.md",
+                        "mode": "append",
+                        "content": (
+                            "\n## Governance follow-up\n"
+                            f"- Review {len(high_severity)} high-severity feedback item(s) before the next heartbeat.\n"
+                        ),
+                    },
                 },
             ))
 
