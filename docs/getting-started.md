@@ -161,7 +161,7 @@ HIVE_INTERNAL_SECRET=dev-task-internal-secret
 # FEISHU_ENCRYPT_KEY=your_encrypt_key
 ```
 
-Why `HIVE_WORKSPACE=.runtime`? In the source-based setup, OpenHive keeps mutable runtime state under repo-local `.runtime/projects` and `.runtime/extensions`, while versioned defaults stay in the source tree. The containerized gateway overrides this to `/data/hive`.
+Why `HIVE_WORKSPACE=.runtime`? In the source-based setup, OpenHive keeps mutable runtime state under repo-local `.runtime/projects`, `.runtime/extensions`, and `.runtime/db`, while versioned defaults stay in the source tree. The containerized gateway overrides this to `/data/hive`.
 
 ---
 

@@ -44,6 +44,17 @@ def test_default_projects_root_reads_repo_env_file_when_process_env_missing(monk
         runtime_workspace._REPO_ROOT = original_repo_root
 
 
+def test_default_runtime_root_tracks_hive_workspace_env(monkeypatch) -> None:
+    repo_root = Path("/tmp/openhive-repo")
+    original_repo_root = runtime_workspace._REPO_ROOT
+    runtime_workspace._REPO_ROOT = repo_root
+    monkeypatch.setenv("HIVE_WORKSPACE", ".runtime")
+    try:
+        assert runtime_workspace.default_runtime_root() == repo_root / ".runtime"
+    finally:
+        runtime_workspace._REPO_ROOT = original_repo_root
+
+
 def test_resolve_runtime_path_maps_logical_projects_paths_into_workspace(monkeypatch) -> None:
     repo_root = Path("/tmp/openhive-repo")
     original_repo_root = runtime_workspace._REPO_ROOT
@@ -53,6 +64,41 @@ def test_resolve_runtime_path_maps_logical_projects_paths_into_workspace(monkeyp
         assert runtime_workspace.resolve_runtime_path("projects/demo/MEMORY.md") == (
             repo_root / ".runtime" / "projects" / "demo" / "MEMORY.md"
         )
+    finally:
+        runtime_workspace._REPO_ROOT = original_repo_root
+
+
+def test_resolve_runtime_database_url_maps_relative_sqlite_file_into_runtime_db_dir(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    repo_root = tmp_path / "repo"
+    (repo_root / "server").mkdir(parents=True)
+    original_repo_root = runtime_workspace._REPO_ROOT
+    runtime_workspace._REPO_ROOT = repo_root
+    monkeypatch.setenv("HIVE_WORKSPACE", ".runtime")
+    try:
+        assert runtime_workspace.resolve_runtime_database_url("sqlite+aiosqlite:///openhive.db") == (
+            f"sqlite+aiosqlite:///{repo_root / '.runtime' / 'db' / 'openhive.db'}"
+        )
+    finally:
+        runtime_workspace._REPO_ROOT = original_repo_root
+
+
+def test_resolve_runtime_database_url_migrates_legacy_server_sqlite_file(monkeypatch, tmp_path: Path) -> None:
+    repo_root = tmp_path / "repo"
+    legacy_db = repo_root / "server" / "openhive.db"
+    legacy_db.parent.mkdir(parents=True)
+    legacy_db.write_bytes(b"sqlite-runtime-state")
+    original_repo_root = runtime_workspace._REPO_ROOT
+    runtime_workspace._REPO_ROOT = repo_root
+    monkeypatch.setenv("HIVE_WORKSPACE", ".runtime")
+    target_db = repo_root / ".runtime" / "db" / "openhive.db"
+    try:
+        resolved = runtime_workspace.resolve_runtime_database_url("sqlite+aiosqlite:///openhive.db")
+        assert resolved == f"sqlite+aiosqlite:///{target_db}"
+        assert target_db.read_bytes() == b"sqlite-runtime-state"
+        assert not legacy_db.exists()
     finally:
         runtime_workspace._REPO_ROOT = original_repo_root
 

@@ -10,6 +10,7 @@ from string import Template
 
 import structlog
 from dotenv import dotenv_values
+from sqlalchemy.engine import make_url
 
 logger = structlog.get_logger("hive.runtime_workspace")
 
@@ -50,6 +51,11 @@ def default_projects_root() -> Path:
     return projects_root_from_workspace_root(workspace_root)
 
 
+def default_runtime_root() -> Path:
+    """Return the effective runtime workspace root for the current process."""
+    return runtime_root_from_projects_root(default_projects_root())
+
+
 def resolve_runtime_path(path: str | Path, *, projects_root: Path | None = None) -> Path:
     """Resolve a runtime-relative path to an on-disk path.
 
@@ -78,9 +84,41 @@ def runtime_root_from_projects_root(projects_root: Path) -> Path:
     return projects_root.parent
 
 
+def runtime_db_root_from_projects_root(projects_root: Path) -> Path:
+    """Return the sibling `db/` directory for a projects root."""
+    return runtime_root_from_projects_root(projects_root) / "db"
+
+
 def extensions_root_from_projects_root(projects_root: Path) -> Path:
     """Return the sibling `extensions/` directory for a projects root."""
     return runtime_root_from_projects_root(projects_root) / "extensions"
+
+
+def resolve_runtime_database_url(database_url: str, *, runtime_root: Path | None = None) -> str:
+    """Map relative SQLite database files into the runtime workspace `db/` directory."""
+    normalized = database_url.strip()
+    if not normalized:
+        return normalized
+
+    url = make_url(normalized)
+    if not url.drivername.startswith("sqlite"):
+        return normalized
+
+    database = (url.database or "").strip()
+    if not database or database == ":memory:":
+        return normalized
+
+    database_path = Path(database)
+    if database_path.is_absolute():
+        return normalized
+
+    sanitized_relative = _sanitize_runtime_relative_path(database_path)
+    projects_root = (runtime_root / "projects") if runtime_root is not None else default_projects_root()
+    db_root = runtime_db_root_from_projects_root(projects_root)
+    target_path = db_root / sanitized_relative
+    _migrate_legacy_repo_local_db(sanitized_relative, target_path)
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    return url.set(database=str(target_path)).render_as_string(hide_password=False)
 
 
 def bootstrap_runtime_workspace(projects_root: Path) -> None:
@@ -88,6 +126,7 @@ def bootstrap_runtime_workspace(projects_root: Path) -> None:
     runtime_root = runtime_root_from_projects_root(projects_root)
     runtime_root.mkdir(parents=True, exist_ok=True)
     projects_root.mkdir(parents=True, exist_ok=True)
+    runtime_db_root_from_projects_root(projects_root).mkdir(parents=True, exist_ok=True)
     _migrate_legacy_repo_local_runtime(runtime_root, projects_root)
     _copy_tree_if_missing(_RUNTIME_SEEDS_ROOT / "projects", projects_root)
 
@@ -126,6 +165,29 @@ def _migrate_legacy_repo_local_runtime(runtime_root: Path, projects_root: Path) 
             legacy_extensions=str(_LEGACY_EXTENSIONS_ROOT),
             runtime_root=str(runtime_root),
         )
+
+
+def _sanitize_runtime_relative_path(relative_path: Path) -> Path:
+    clean_parts = [part for part in relative_path.parts if part not in {"", "."}]
+    if not clean_parts:
+        return Path("openhive.db")
+    if ".." in clean_parts:
+        return Path(relative_path.name or "openhive.db")
+    return Path(*clean_parts)
+
+
+def _migrate_legacy_repo_local_db(relative_path: Path, target_path: Path) -> None:
+    legacy_path = (_REPO_ROOT / "server" / relative_path).resolve()
+    if not legacy_path.exists() or target_path.exists():
+        return
+
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(legacy_path), str(target_path))
+    logger.info(
+        "runtime_workspace.legacy_repo_local_db_migrated",
+        legacy_db=str(legacy_path),
+        runtime_db=str(target_path),
+    )
 
 
 def _copy_tree_if_missing(source_root: Path, target_root: Path) -> None:

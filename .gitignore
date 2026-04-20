@@ -15,6 +15,7 @@ out/
 
 # Repo-local runtime workspace
 .runtime/
+server/openhive.db
 
 # Legacy local runtime workspaces kept ignored during migration
 server/projects/

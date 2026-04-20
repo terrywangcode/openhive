@@ -4,11 +4,11 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings
 
 from hive.errors import ConfigError, NotFoundError
-from hive.runtime_workspace import default_projects_root, resolve_runtime_path
+from hive.runtime_workspace import default_projects_root, resolve_runtime_database_url, resolve_runtime_path
 
 
 class HiveSettings(BaseSettings):
@@ -165,6 +165,11 @@ class HiveSettings(BaseSettings):
         "env_file": (".env", "../.env"),
         "env_file_encoding": "utf-8",
     }
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        return resolve_runtime_database_url(str(value or ""))
 
     @property
     def hive_sandbox_codex_env_allowlist(self) -> tuple[str, ...]:
