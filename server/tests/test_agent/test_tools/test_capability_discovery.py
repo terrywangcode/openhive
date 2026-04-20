@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from hive import runtime_workspace
 from hive.agent.scope import AgentScope
 from hive.agent.tools.registry import ToolRegistry
 
@@ -64,6 +65,12 @@ def _link_builtin_skills(tmp_path: Path) -> None:
     os.symlink(source, target, target_is_directory=True)
 
 
+def _use_tmp_runtime_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("HIVE_WORKSPACE", raising=False)
+    monkeypatch.setattr(runtime_workspace, "_REPO_ROOT", tmp_path)
+
+
 def test_schemas_hide_discoverable_keeper_tools_until_discovered():
     registry = ToolRegistry(
         tool_names=["query_data", "install_skill", "run_project_command"],
@@ -107,7 +114,13 @@ async def test_discover_capabilities_exposes_matching_optional_tools():
 
 
 @pytest.mark.asyncio
-async def test_discover_capabilities_searches_installed_skills():
+async def test_discover_capabilities_searches_installed_skills(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _use_tmp_runtime_workspace(tmp_path, monkeypatch)
+    _link_builtin_skills(tmp_path)
+
     registry = ToolRegistry(
         tool_names=["run_skill", "send_message"],
         scope=_scout_scope(),
@@ -133,7 +146,7 @@ async def test_discover_capabilities_recommends_document_starter_before_activati
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.chdir(tmp_path)
+    _use_tmp_runtime_workspace(tmp_path, monkeypatch)
     _link_builtin_skills(tmp_path)
 
     registry = ToolRegistry(
@@ -166,7 +179,7 @@ async def test_discover_capabilities_prefers_installed_document_skills_after_act
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.chdir(tmp_path)
+    _use_tmp_runtime_workspace(tmp_path, monkeypatch)
     _link_builtin_skills(tmp_path)
     (tmp_path / "projects" / "proj_caps").mkdir(parents=True, exist_ok=True)
 
@@ -195,7 +208,7 @@ async def test_discover_capabilities_uses_exact_installed_skill_assignment(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.chdir(tmp_path)
+    _use_tmp_runtime_workspace(tmp_path, monkeypatch)
     builtin_root = tmp_path / "skills"
     project_root = tmp_path / "projects" / "proj_caps" / "skills" / "promoted"
     _write_skill(

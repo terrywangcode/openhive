@@ -16,6 +16,7 @@ const CHANGE_TYPE_TONES: Record<ChangeRecord["change_type"], "info" | "accent" |
   skill_install: "accent",
   forager_deploy: "warning",
   manual: "neutral",
+  capability_usage: "info",
 };
 
 const STATUS_COLORS: Record<ChangeRecord["status"], string> = {
@@ -130,6 +131,7 @@ function formatChangeTypeLabel(
     skill_install: t("projectCommon.change.type.skillInstall"),
     forager_deploy: t("projectCommon.change.type.foragerDeploy"),
     manual: t("projectCommon.change.type.manual"),
+    capability_usage: t("projectCommon.change.type.capabilityUsage"),
   };
   return labels[changeType];
 }

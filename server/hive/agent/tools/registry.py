@@ -13,7 +13,6 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Iterable
-from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
 import structlog
@@ -40,6 +39,7 @@ from hive.capabilities.bundles import BUILTIN_CAPABILITY_BUNDLE_REGISTRY
 from hive.db.scoped import ScopedDB
 from hive.extensions.activation import build_catalog_manifest_index, resolve_extension_skill_names
 from hive.extensions.hub import build_local_extension_marketplace_service
+from hive.runtime_workspace import default_projects_root
 from hive.security.skill_call_validator import SkillCallValidator
 from hive.skills.assignments import SkillAssignment, normalize_skill_assignments
 from hive.skills.registry import SkillMeta, SkillRegistry
@@ -163,7 +163,7 @@ class ToolRegistry:
         self._hook_context_provider = hook_context_provider
         self._installed_skills = normalize_skill_assignments(skills)
         self._installed_skill_names = [assignment.name for assignment in self._installed_skills]
-        project_root = Path("projects") / scope.project_id
+        project_root = default_projects_root() / scope.project_id
         self._skill_registry = SkillRegistry.for_project(project_root) if self._installed_skills else None
         self._tools: dict[str, Tool] = {}
         self._tool_order: list[str] = []
@@ -553,7 +553,7 @@ class ToolRegistry:
             return self._starter_extension_entries_cache
 
         try:
-            service = build_local_extension_marketplace_service(Path("projects"))
+            service = build_local_extension_marketplace_service(default_projects_root())
             catalog_entries = {
                 item.extension_id: item
                 for item in service.list_catalog_entries()

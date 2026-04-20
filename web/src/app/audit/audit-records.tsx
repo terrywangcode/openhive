@@ -25,6 +25,7 @@ const AUDIT_CHANGE_TYPE_KEYS: Record<ChangeRecord["change_type"], DashboardTrans
   skill_install: "audit.enum.changeType.skill_install",
   forager_deploy: "audit.enum.changeType.forager_deploy",
   manual: "audit.enum.changeType.manual",
+  capability_usage: "audit.enum.changeType.capability_usage",
 };
 
 const AUDIT_TRIGGERED_BY_KEYS: Record<ChangeRecord["triggered_by"], DashboardTranslationKey> = {

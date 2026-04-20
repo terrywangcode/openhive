@@ -19,6 +19,7 @@ class ValidationStep:
     name: str
     command: list[str]
     cwd: Path
+    env: dict[str, str] | None = None
 
 
 def _repo_root() -> Path:
@@ -120,6 +121,7 @@ def _build_steps(
     profile: str,
     scope: str,
     include_live_backend: bool,
+    include_live_user_flow: bool,
     trust_boundary_scan_paths: Sequence[str],
 ) -> list[ValidationStep]:
     backend_steps, frontend_steps = _base_steps(repo_root)
@@ -151,6 +153,7 @@ def _build_steps(
                 name="Frontend fixture-backed E2E regression",
                 command=["npm", "run", "test:e2e"],
                 cwd=repo_root / "web",
+                env={"PLAYWRIGHT_REUSE_EXISTING_SERVER": "1"} if include_live_user_flow else None,
             )
         )
     if profile == "release" and scope == "all":
@@ -178,6 +181,14 @@ def _build_steps(
                 cwd=repo_root / "server",
             )
         )
+    if include_live_user_flow and scope == "all":
+        steps.append(
+            ValidationStep(
+                name="Live dashboard user-flow acceptance",
+                command=["node", "scripts/verify/live_user_flow_acceptance.mjs"],
+                cwd=repo_root,
+            )
+        )
     return steps
 
 
@@ -191,7 +202,8 @@ def _run_step(step: ValidationStep) -> int:
     print(f"\n==> {step.name}", flush=True)
     print(f"cwd: {display_cwd}", flush=True)
     print(f"cmd: {command_display}", flush=True)
-    completed = subprocess.run(step.command, cwd=step.cwd, check=False)
+    env = None if step.env is None else {**os.environ, **step.env}
+    completed = subprocess.run(step.command, cwd=step.cwd, check=False, env=env)
     return completed.returncode
 
 
@@ -226,6 +238,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=argparse.SUPPRESS,
     )
     parser.add_argument(
+        "--include-live-user-flow",
+        action="store_true",
+        help=(
+            "Run the real browser-based dashboard acceptance flow against a live backend, "
+            "dashboard, and sandbox. This implies `--include-live-backend` and requires "
+            "full-scope validation."
+        ),
+    )
+    parser.add_argument(
         "--trust-boundary-scan-path",
         action="append",
         default=[],
@@ -236,6 +257,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
+    include_live_backend = args.include_live_backend or args.include_live_user_flow
+
+    if args.include_live_user_flow and args.scope != "all":
+        print(
+            "The live user-flow acceptance lane spans backend, frontend, and sandbox behavior. "
+            "Re-run with `--scope all` or omit `--include-live-user-flow`.",
+            flush=True,
+        )
+        return 2
 
     repo_root = _repo_root()
     steps = _build_steps(
@@ -243,11 +273,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         mode=args.mode,
         profile=args.profile,
         scope=args.scope,
-        include_live_backend=args.include_live_backend,
+        include_live_backend=include_live_backend,
+        include_live_user_flow=args.include_live_user_flow,
         trust_boundary_scan_paths=args.trust_boundary_scan_path,
     )
 
-    if _release_scope_requires_live_backend(profile=args.profile, scope=args.scope) and not args.include_live_backend:
+    if _release_scope_requires_live_backend(profile=args.profile, scope=args.scope) and not include_live_backend:
         print(
             "Release validation for backend or full scope requires the live backend smoke lane. "
             "Re-run with `--include-live-backend` after starting the backend server and setting the "
@@ -262,7 +293,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     print(
         f"Running OpenHive validation: mode={args.mode}, profile={args.profile}, scope={args.scope}, "
-        f"include_live_backend={args.include_live_backend}",
+        f"include_live_backend={include_live_backend}, include_live_user_flow={args.include_live_user_flow}",
         flush=True,
     )
     started_at = time.monotonic()

@@ -30,6 +30,7 @@ def test_local_quick_profile_matches_repo_baseline() -> None:
         profile="local",
         scope="all",
         include_live_backend=False,
+        include_live_user_flow=False,
         trust_boundary_scan_paths=[],
     )
 
@@ -50,6 +51,7 @@ def test_ci_profile_adds_ci_only_checks_on_top_of_quick() -> None:
         profile="ci",
         scope="all",
         include_live_backend=False,
+        include_live_user_flow=False,
         trust_boundary_scan_paths=[],
     )
 
@@ -72,6 +74,7 @@ def test_release_profile_adds_release_oriented_checks() -> None:
         profile="release",
         scope="all",
         include_live_backend=False,
+        include_live_user_flow=False,
         trust_boundary_scan_paths=[],
     )
 
@@ -98,6 +101,7 @@ def test_release_profile_respects_scope() -> None:
         profile="release",
         scope="backend",
         include_live_backend=False,
+        include_live_user_flow=False,
         trust_boundary_scan_paths=[],
     )
     frontend_steps = validate._build_steps(
@@ -106,6 +110,7 @@ def test_release_profile_respects_scope() -> None:
         profile="release",
         scope="frontend",
         include_live_backend=False,
+        include_live_user_flow=False,
         trust_boundary_scan_paths=[],
     )
 
@@ -132,10 +137,31 @@ def test_include_live_backend_appends_live_api_checks() -> None:
         profile="ci",
         scope="backend",
         include_live_backend=True,
+        include_live_user_flow=False,
         trust_boundary_scan_paths=[],
     )
 
     assert _step_names(steps)[-2:] == ["Live API smoke", "Live backend integration smoke"]
+
+
+def test_include_live_user_flow_appends_full_stack_acceptance_lane() -> None:
+    steps = validate._build_steps(
+        REPO_ROOT,
+        mode="full",
+        profile="release",
+        scope="all",
+        include_live_backend=True,
+        include_live_user_flow=True,
+        trust_boundary_scan_paths=[],
+    )
+
+    assert _step_names(steps)[-3:] == [
+        "Live API smoke",
+        "Live backend integration smoke",
+        "Live dashboard user-flow acceptance",
+    ]
+    e2e_step = next(step for step in steps if step.name == "Frontend fixture-backed E2E regression")
+    assert e2e_step.env == {"PLAYWRIGHT_REUSE_EXISTING_SERVER": "1"}
 
 
 def test_release_profile_passes_scan_paths_to_trust_boundary_helper() -> None:
@@ -145,6 +171,7 @@ def test_release_profile_passes_scan_paths_to_trust_boundary_helper() -> None:
         profile="release",
         scope="all",
         include_live_backend=False,
+        include_live_user_flow=False,
         trust_boundary_scan_paths=["/tmp/logs", "/tmp/artifacts"],
     )
 
@@ -168,3 +195,39 @@ def test_release_profile_requires_live_backend_for_backend_scopes(
     assert exit_code == 2
     assert "--include-live-backend" in captured.out
     assert "requires the live backend smoke lane" in captured.out
+
+
+def test_live_user_flow_requires_all_scope(capsys: pytest.CaptureFixture[str]) -> None:
+    exit_code = validate.main(["full", "--scope", "backend", "--include-live-user-flow"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert "--scope all" in captured.out
+
+
+def test_live_user_flow_implies_live_backend_for_release_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    observed: dict[str, bool] = {}
+
+    def _fake_build_steps(
+        repo_root: Path,
+        *,
+        mode: str,
+        profile: str,
+        scope: str,
+        include_live_backend: bool,
+        include_live_user_flow: bool,
+        trust_boundary_scan_paths: list[str],
+    ) -> list[validate.ValidationStep]:
+        observed["include_live_backend"] = include_live_backend
+        observed["include_live_user_flow"] = include_live_user_flow
+        return []
+
+    monkeypatch.setattr(validate, "_build_steps", _fake_build_steps)
+
+    exit_code = validate.main(["full", "--profile", "release", "--scope", "all", "--include-live-user-flow"])
+
+    assert exit_code == 0
+    assert observed == {
+        "include_live_backend": True,
+        "include_live_user_flow": True,
+    }

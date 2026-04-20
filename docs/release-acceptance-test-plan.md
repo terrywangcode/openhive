@@ -39,6 +39,7 @@ Executable harness entry points:
 - CI-profile run: `python3 scripts/validate.py quick --profile ci`
 - release-oriented frontend harness run: `python3 scripts/validate.py full --profile release --scope frontend`
 - mandatory live-backend release lane: `python3 scripts/validate.py full --profile release --include-live-backend`
+- full-stack live user-flow lane: `python3 scripts/validate.py full --profile release --include-live-backend --include-live-user-flow`
 
 Current proof taxonomy:
 
@@ -52,6 +53,11 @@ Current proof taxonomy:
   - `scripts/verify/api_smoke.py`
   - `server/tests/test_e2e/**`
   - requires a running backend server plus release-test credentials
+- live full-stack user-flow acceptance
+  - `scripts/verify/live_user_flow_acceptance.mjs`
+  - real browser flow over activation, login, project creation, Keeper chat,
+    sandbox approve/reject, and PM auth denial
+  - requires a running backend server, dashboard, sandbox, and admin creds
 - trust-boundary / relay proof
   - `scripts/verify/trust_boundary.py`
   - targeted executable checks for documented secret-boundary behavior
@@ -72,6 +78,7 @@ Phase 2 — Functional E2E
   □ Scenario 6: Dogfooding week (see docs/dogfooding-test-scenario.md) — PASS
   □ Playwright fixture-backed dashboard regression green (`web/e2e/`)
   □ Live backend smoke lane green (`python3 scripts/validate.py full --profile release --include-live-backend`)
+  □ Live full-stack user-flow lane green (`python3 scripts/validate.py full --profile release --include-live-backend --include-live-user-flow`)
 
 Phase 3 — Non-functional
   □ Load test: 100 consecutive messages, no crash

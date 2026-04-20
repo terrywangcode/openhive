@@ -510,6 +510,7 @@ function formatSampleChangeTypeLabel(
     | "projectCommon.change.type.skillInstall"
     | "projectCommon.change.type.foragerDeploy"
     | "projectCommon.change.type.manual"
+    | "projectCommon.change.type.capabilityUsage"
   > = {
     config_update: "projectCommon.change.type.configUpdate",
     prompt_update: "projectCommon.change.type.promptUpdate",
@@ -517,6 +518,7 @@ function formatSampleChangeTypeLabel(
     skill_install: "projectCommon.change.type.skillInstall",
     forager_deploy: "projectCommon.change.type.foragerDeploy",
     manual: "projectCommon.change.type.manual",
+    capability_usage: "projectCommon.change.type.capabilityUsage",
   };
 
   return translateDashboardText(language, keyMap[changeType]);

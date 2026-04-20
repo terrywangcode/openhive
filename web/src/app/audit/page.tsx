@@ -44,6 +44,7 @@ const CHANGE_TYPES: ChangeRecord["change_type"][] = [
   "skill_install",
   "forager_deploy",
   "manual",
+  "capability_usage",
 ];
 
 const TRIGGERED_BY: ChangeRecord["triggered_by"][] = ["keeper", "pm", "system", "validator"];

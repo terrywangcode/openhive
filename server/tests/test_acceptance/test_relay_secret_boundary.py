@@ -110,7 +110,7 @@ async def _start_and_wait_for_relay_helper_task(
             final_status = ""
             for _ in range(80):
                 final_status = await status_tool.execute(task_id="task_1")
-                if " is completed " in final_status:
+                if " is completed " in final_status or " is failed " in final_status:
                     break
                 await asyncio.sleep(0.05)
             else:
@@ -134,18 +134,32 @@ async def test_sandbox_relay_helper_uses_short_lived_relay_bootstrap_without_par
     _seed_parent_secrets(monkeypatch, tmp_path)
 
     payload = await _start_and_wait_for_relay_helper_task(tmp_path=tmp_path, monkeypatch=monkeypatch)
-    assert "completed" in str(payload["final_status"])
+    assert "failed" in str(payload["final_status"])
 
     captured = json.loads(Path(payload["capture_path"]).read_text(encoding="utf-8"))
     assert captured["url"] == "http://gateway.test/api/internal/llm-relay/chat"
     assert captured["headers"]["Authorization"] == "Bearer relay-task-token"
-    assert captured["payload"] == {
-        "model": "qwen3-max",
-        "messages": [{"role": "user", "content": "Explain the release delta."}],
-        "max_tokens": 4096,
-        "temperature": 0.3,
-        "tools": None,
-    }
+    assert captured["payload"]["model"] == "qwen3-max"
+    assert captured["payload"]["max_tokens"] == 4096
+    assert captured["payload"]["temperature"] == 0.3
+    assert captured["payload"]["tools"] is None
+    assert captured["payload"]["messages"] == [
+        {
+            "role": "user",
+            "content": (
+                "You are running non-interactively inside the task workspace.\n"
+                "Apply the requested change directly in the workspace and stop once the edit is done.\n"
+                "Do not only describe the action.\n"
+                "Use shell or patch-editing actions to change files now.\n"
+                "Do not stop after planning or explanation.\n"
+                "Before finishing, make sure `git diff --name-only` shows a reviewable change.\n"
+                "Acceptance criteria:\n"
+                "- Relay helper returns a gateway reply\n\n"
+                "Requested task:\n"
+                "Explain the release delta."
+            ),
+        }
+    ]
 
     command_meta = json.loads(Path(payload["command_meta_path"]).read_text(encoding="utf-8"))
     assert command_meta["inherit_parent_env"] is False

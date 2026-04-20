@@ -101,6 +101,7 @@ python3 scripts/validate.py full
 python3 scripts/validate.py quick --profile ci
 python3 scripts/validate.py full --profile release --scope frontend
 python3 scripts/validate.py full --profile release --include-live-backend
+python3 scripts/validate.py full --profile release --include-live-backend --include-live-user-flow
 make validate-release-scan
 python3 scripts/validate.py full --profile release \
   --trust-boundary-scan-path /path/to/log-or-artifact-dir
@@ -119,7 +120,9 @@ Profiles:
 - `release` — `ci` plus release-oriented executable checks such as frontend
   build, fixture-backed Playwright dashboard regression, trust-boundary
   verification, and Kubernetes manifest validation. For `backend` or `all`
-  scope, the release profile also requires `--include-live-backend`.
+  scope, the release profile also requires `--include-live-backend`. Add
+  `--include-live-user-flow` when you also want the real dashboard + sandbox
+  acceptance lane.
 
 GitHub Actions reuses `python3 scripts/validate.py quick` as the shared CI
 baseline and then adds CI-only checks such as frontend `tsc`, Playwright, and
@@ -132,12 +135,21 @@ Live backend release lane:
 
 ```bash
 python3 scripts/validate.py full --profile release --include-live-backend
+python3 scripts/validate.py full --profile release --include-live-backend --include-live-user-flow
 ```
 
 `--include-live-backend` expects a running backend server plus the release smoke
 environment such as `TEST_ADMIN_TOKEN`. The backend or all-scope release
 profile fails closed without this flag so the live-server lane cannot be
 treated as optional release proof.
+
+`--include-live-user-flow` adds the real browser-based activation, project
+creation, Keeper chat, dev-task approve/reject, and PM auth-denial flow from
+`scripts/verify/live_user_flow_acceptance.mjs`. It also requires a running
+dashboard and sandbox, and currently assumes local URLs unless you override
+`HIVE_API_BASE_URL`, `HIVE_DASHBOARD_BASE_URL`, `HIVE_SANDBOX_URL`,
+`HIVE_LIVE_ACCEPTANCE_ADMIN_USERNAME`, or
+`HIVE_LIVE_ACCEPTANCE_ADMIN_PASSWORD`.
 
 ## Direct Commands
 
