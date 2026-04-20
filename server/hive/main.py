@@ -15,6 +15,7 @@ import os
 import sys
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -35,7 +36,7 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from packages.shared.api_types import AgentPoolHealth, PlatformHealth
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -52,7 +53,7 @@ from hive.container.kubernetes_agent_runtime import KubernetesAgentRuntime
 from hive.container.local_agent_runtime import LocalSubprocessAgentRuntime
 from hive.db import queries
 from hive.db.migration_runner import get_repo_migration_heads, run_pending_migrations
-from hive.db.models import Base, PlatformAuthorizedUser
+from hive.db.models import AgentRun, AgentRunEvent, Base, PlatformAuthorizedUser
 from hive.errors import NotFoundError, StartupError
 from hive.extensions.hub import build_local_extension_marketplace_service
 from hive.forager.manager import ForagerManager
@@ -483,6 +484,51 @@ async def _recover_pending_messages(
         task.add_done_callback(_BACKGROUND_TASKS.discard)
 
 
+async def _recover_interrupted_agent_runs(
+    *,
+    session_factory: _SessionFactory,
+) -> None:
+    """Fail any persisted `running` agent runs left behind by a gateway restart."""
+    async with session_factory() as session:
+        result = await session.execute(select(AgentRun).where(AgentRun.status == "running"))
+        rows = list(result.scalars().all())
+        if not rows:
+            return
+
+        now = datetime.now(UTC).replace(tzinfo=None)
+        logger.warning("main.recovery_incomplete_runs", pending_count=len(rows))
+        for row in rows:
+            run = cast(AgentRun, row)
+            duration_ms = max(int((now - run.started_at).total_seconds() * 1000), 0) if run.started_at else None
+            error_message = "Gateway restarted before the run completed. Please retry the request."
+            sequence_result = await session.execute(
+                select(func.max(AgentRunEvent.sequence_no)).where(AgentRunEvent.run_id == run.id)
+            )
+            max_sequence = cast(int | None, sequence_result.scalar_one_or_none()) or 0
+            session.add(
+                AgentRunEvent(
+                    run_id=run.id,
+                    trace_id=run.trace_id,
+                    project_id=run.project_id,
+                    agent_id=run.agent_id,
+                    sequence_no=max_sequence + 1,
+                    category="run",
+                    event_type="run_recovered_as_failed",
+                    payload={
+                        "status": "failed",
+                        "error_message": error_message,
+                        "reason": "gateway_restart_recovery",
+                    },
+                    created_at=now,
+                )
+            )
+            run.status = "failed"
+            run.error_message = error_message
+            run.finished_at = now
+            run.duration_ms = duration_ms
+        await session.commit()
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     """FastAPI lifespan: runs startup logic, yields, then runs shutdown logic."""
@@ -686,6 +732,11 @@ async def _lifespan(app: FastAPI):
     app.state.project_ws_manager = project_ws_manager
 
     # Startup recovery: re-dispatch messages that were pending at last crash
+    try:
+        await _recover_interrupted_agent_runs(session_factory=session_factory)
+    except Exception as exc:
+        logger.warning("main.run_recovery_failed", error=str(exc))
+
     try:
         await _recover_pending_messages(
             session_factory=session_factory,

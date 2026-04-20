@@ -546,7 +546,7 @@ def test_get_dev_task_keeps_failed_runtime_with_patch_reviewable():
             task_id="task_1",
             backend="codex",
             state="failed",
-            summary="Command failed after applying the patch.",
+            summary="Reviewable patch generated, but the command exited with an error.",
             error="tool role invalid",
         )
     )
@@ -556,7 +556,7 @@ def test_get_dev_task_keeps_failed_runtime_with_patch_reviewable():
                 task_id="task_1",
                 kind="summary",
                 path="/sandbox/tasks/task_1/artifacts/summary.txt",
-                summary="Command failed after applying the patch.",
+                summary="Reviewable patch generated, but the command exited with an error.",
                 metadata={"backend": "codex", "state": "failed"},
             ),
             BackendArtifact(
@@ -588,7 +588,7 @@ def test_get_dev_task_keeps_failed_runtime_with_patch_reviewable():
     body = resp.json()
     assert body["status"] == "awaiting_approval"
     assert body["latest_event"]["event_type"] == "awaiting_approval"
-    assert body["result_summary"] == "Command failed after applying the patch."
+    assert body["result_summary"] == "Reviewable patch generated, but the command exited with an error."
     assert body["patch_manifest"]["patch_path"] == "/sandbox/tasks/task_1/artifacts/changes.patch"
     assert body["patch_manifest"]["changed_files"] == ["tracked.txt"]
     assert body["latest_event"]["payload"]["backend_state"] == "failed"

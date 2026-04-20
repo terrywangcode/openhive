@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -12,11 +13,12 @@ from hive.gateway.dingtalk import DingTalkIMAdapter, DingTalkWebhookCache
 
 # hive.main imports lark_oapi transitively — skip tests if it is not installed
 try:
-    from hive.main import _recover_pending_messages
+    from hive.main import _recover_interrupted_agent_runs, _recover_pending_messages
 
     _HAS_LARK = True
 except ImportError:
     _HAS_LARK = False
+    _recover_interrupted_agent_runs = None  # type: ignore[assignment]
     _recover_pending_messages = None  # type: ignore[assignment]
 
 _requires_lark = pytest.mark.skipif(not _HAS_LARK, reason="lark_oapi not installed")
@@ -68,6 +70,26 @@ def _make_session_factory(rows: list) -> MagicMock:
     session.__aexit__ = AsyncMock(return_value=None)
     session_factory = MagicMock(return_value=session)
     return session_factory
+
+
+class _ScalarResult:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def all(self):
+        return self._rows
+
+
+class _ExecuteResult:
+    def __init__(self, rows=None, scalar_value=None):
+        self._rows = rows if rows is not None else []
+        self._scalar_value = scalar_value
+
+    def scalars(self):
+        return _ScalarResult(self._rows)
+
+    def scalar_one_or_none(self):
+        return self._scalar_value
 
 
 @_requires_lark
@@ -244,6 +266,66 @@ async def test_recover_telegram_message_uses_telegram_adapter(tmp_path):
 
     telegram_client.send_text.assert_awaited_once_with("-100200", "telegram reply")
     mock_q.mark_inbox_done.assert_awaited_once()
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_recover_interrupted_agent_runs_marks_running_rows_failed():
+    session = AsyncMock()
+    session.__aenter__ = AsyncMock(return_value=session)
+    session.__aexit__ = AsyncMock(return_value=None)
+    session.commit = AsyncMock()
+    session.add = MagicMock()
+
+    running_row = MagicMock()
+    running_row.id = "run_1"
+    running_row.trace_id = "trace_1"
+    running_row.project_id = "proj_1"
+    running_row.agent_id = "keeper:proj_1"
+    running_row.status = "running"
+    running_row.error_message = None
+    running_row.started_at = datetime(2026, 4, 20, 7, 0, 0)
+    running_row.finished_at = None
+    running_row.duration_ms = None
+
+    session.execute = AsyncMock(
+        side_effect=[
+            _ExecuteResult(rows=[running_row]),
+            _ExecuteResult(scalar_value=7),
+        ]
+    )
+    session_factory = MagicMock(return_value=session)
+
+    await _recover_interrupted_agent_runs(session_factory=session_factory)
+
+    assert running_row.status == "failed"
+    assert running_row.error_message == "Gateway restarted before the run completed. Please retry the request."
+    assert running_row.finished_at is not None
+    assert running_row.duration_ms is not None
+    session.add.assert_called_once()
+    event = session.add.call_args.args[0]
+    assert event.run_id == "run_1"
+    assert event.sequence_no == 8
+    assert event.event_type == "run_recovered_as_failed"
+    assert event.payload["reason"] == "gateway_restart_recovery"
+    session.commit.assert_awaited_once()
+
+
+@_requires_lark
+@pytest.mark.asyncio
+async def test_recover_interrupted_agent_runs_skips_when_none_running():
+    session = AsyncMock()
+    session.__aenter__ = AsyncMock(return_value=session)
+    session.__aexit__ = AsyncMock(return_value=None)
+    session.commit = AsyncMock()
+    session.add = MagicMock()
+    session.execute = AsyncMock(return_value=_ExecuteResult(rows=[]))
+    session_factory = MagicMock(return_value=session)
+
+    await _recover_interrupted_agent_runs(session_factory=session_factory)
+
+    session.add.assert_not_called()
+    session.commit.assert_not_awaited()
 
 
 @_requires_lark

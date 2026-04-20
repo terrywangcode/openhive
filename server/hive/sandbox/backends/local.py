@@ -336,6 +336,8 @@ class LocalSandboxBackend:
             )
             if exit_code == 0 and not changed_files.strip() and not patch_text.strip():
                 summary_text = "Command completed without generating a reviewable patch."
+            elif exit_code != 0 and (changed_files.strip() or patch_text.strip()):
+                summary_text = "Reviewable patch generated, but the command exited with an error."
             else:
                 summary_text = "Command completed successfully." if exit_code == 0 else "Command failed."
             summary_path = layout.artifacts / "summary.txt"

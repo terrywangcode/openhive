@@ -130,6 +130,44 @@ async def test_local_sandbox_backend_reports_noop_success_without_reviewable_pat
 
 
 @pytest.mark.asyncio
+async def test_local_sandbox_backend_reports_reviewable_patch_before_failure(tmp_path: Path):
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    backend = LocalSandboxBackend(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks"),
+    )
+
+    await backend.create_task(
+        project_id="proj_1",
+        profile=SandboxProfile(backend="codex", network_mode="restricted"),
+        command=CommandSpec(
+            task_id="task_reviewable_failure",
+            command=["/bin/sh", "-lc", "printf 'after\\n' > tracked.txt && exit 1"],
+            cwd=str(repo),
+            target_paths=["tracked.txt"],
+            timeout_seconds=30,
+        ),
+    )
+
+    for _ in range(60):
+        task = await backend.get_task("task_reviewable_failure")
+        if task.status != "running":
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise AssertionError("Reviewable failure task never reached a terminal state.")
+
+    assert task.status == "failed"
+    artifacts = await backend.list_artifacts("task_reviewable_failure")
+    summary_artifact = next(item for item in artifacts if item.kind == "summary")
+    changed_files = next(item for item in artifacts if item.kind == "changed_files")
+
+    assert summary_artifact.summary == "Reviewable patch generated, but the command exited with an error."
+    assert changed_files.metadata["files"] == ["tracked.txt"]
+    assert any(item.kind == "patch" for item in artifacts)
+
+
+@pytest.mark.asyncio
 async def test_local_sandbox_backend_falls_back_to_target_baseline_diff_without_git_binary(tmp_path: Path):
     repo = tmp_path / "repo"
     _init_repo(repo)
