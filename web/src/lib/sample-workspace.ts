@@ -591,7 +591,7 @@ export function buildSampleWorkspace(
       recent_changes: auditEntries.slice(0, 4),
     },
     metrics: {
-      metric_name: "negative_count",
+      metric_name: "signal_count",
       data_points: [
         { date: "2026-04-06", value: 5 },
         { date: "2026-04-07", value: 6 },
@@ -693,7 +693,7 @@ export function getSampleProjectSummary(
     keeper_status: keeper?.status ?? "idle",
     scout_count: workspace.project.scouts.length,
     forager_status: null,
-    today_negative_count: workspace.metrics.data_points.at(-1)?.value ?? 0,
+    today_signal_count: workspace.metrics.data_points.at(-1)?.value ?? 0,
     pending_feedback_count: workspace.auditEntries.filter((entry) => entry.status === "pending").length,
     created_at: workspace.project.created_at,
   };

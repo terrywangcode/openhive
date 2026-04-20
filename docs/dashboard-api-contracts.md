@@ -40,6 +40,10 @@ cd server && .venv/bin/python scripts/generate_dashboard_api_types.py
 - Sandbox dev-task artifact metadata and patch/test manifests use backend-owned
   recursive JSON aliases, so the frontend sees generated `JsonValue`/`JsonMap`
   types instead of `Record<string, unknown>`.
+- Project summary and metrics contracts should remain platform-neutral. Use
+  names such as `today_signal_count` / `signal_count` in shared contracts, and
+  treat business-specific aliases like `negative_count` only as temporary
+  compatibility inputs at the API edge.
 - The dev-task runtime event stream endpoint remains intentionally untyped in
   `paths` because it is a streaming response, not a normal JSON envelope.
 

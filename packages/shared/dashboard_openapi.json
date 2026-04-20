@@ -260,7 +260,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "default": "negative_count",
+              "default": "signal_count",
               "title": "Metric Name"
             }
           },
@@ -11281,9 +11281,9 @@
             ],
             "title": "Forager Status"
           },
-          "today_negative_count": {
+          "today_signal_count": {
             "type": "integer",
-            "title": "Today Negative Count",
+            "title": "Today Signal Count",
             "default": 0
           },
           "pending_feedback_count": {

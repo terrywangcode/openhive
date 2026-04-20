@@ -1872,7 +1872,7 @@ export const projectsApi = {
       params: { path: { project_id: id, agent_id: agentId } },
     }),
 
-  getMetrics: (id: string, metricName = "negative_count", days = 7): Promise<MetricsData> =>
+  getMetrics: (id: string, metricName = "signal_count", days = 7): Promise<MetricsData> =>
     apiClient.GET("/api/projects/{project_id}/metrics", {
       params: {
         path: { project_id: id },

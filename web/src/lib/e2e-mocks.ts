@@ -91,7 +91,7 @@ const STATIC_E2E_MOCKS: E2eMocks = {
       keeper_status: "active",
       scout_count: 3,
       forager_status: "running",
-      today_negative_count: 5,
+      today_signal_count: 5,
       pending_feedback_count: 2,
       created_at: "2025-01-01T00:00:00Z",
     },
@@ -103,7 +103,7 @@ const STATIC_E2E_MOCKS: E2eMocks = {
       keeper_status: "idle",
       scout_count: 1,
       forager_status: null,
-      today_negative_count: 0,
+      today_signal_count: 0,
       pending_feedback_count: 0,
       created_at: "2025-02-01T00:00:00Z",
     },
@@ -177,7 +177,7 @@ const STATIC_E2E_MOCKS: E2eMocks = {
     ],
   },
   mockMetrics: {
-    metric_name: "negative_count",
+    metric_name: "signal_count",
     data_points: [
       { date: "2025-05-25", value: 12 },
       { date: "2025-05-26", value: 8 },

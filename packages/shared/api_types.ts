@@ -908,7 +908,7 @@ export interface ProjectSummary {
   keeper_status: "active" | "idle" | "error" | "stopped";
   scout_count: number;
   forager_status?: "running" | "stopped" | "error" | null;
-  today_negative_count?: number;
+  today_signal_count?: number;
   pending_feedback_count?: number;
   created_at: string;
 }

@@ -93,7 +93,7 @@ class ProjectSummary(BaseModel):
     keeper_status: Literal["active", "idle", "error", "stopped"]
     scout_count: int
     forager_status: Literal["running", "stopped", "error"] | None = None
-    today_negative_count: int = 0
+    today_signal_count: int = 0
     pending_feedback_count: int = 0
     created_at: datetime
 

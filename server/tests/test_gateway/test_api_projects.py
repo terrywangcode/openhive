@@ -1102,8 +1102,9 @@ async def test_get_project_metrics_returns_empty_when_no_agents():
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
     client = TestClient(app)
-    resp = client.get("/api/projects/proj1/metrics?metric_name=negative_count&days=7")
+    resp = client.get("/api/projects/proj1/metrics?metric_name=signal_count&days=7")
     assert resp.status_code == 200
+    assert resp.json()["metric_name"] == "signal_count"
     assert resp.json()["data_points"] == []
     assert resp.json()["total"] == 0
 
@@ -2157,14 +2158,46 @@ async def test_get_project_metrics_with_data():
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
     client = TestClient(app)
-    resp = client.get("/api/projects/proj1/metrics?metric_name=negative_count&days=7")
+    resp = client.get("/api/projects/proj1/metrics?metric_name=signal_count&days=7")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["metric_name"] == "negative_count"
+    assert data["metric_name"] == "signal_count"
     assert len(data["data_points"]) == 1  # both on same date → aggregated
     assert data["data_points"][0]["date"] == "2026-03-20"
     assert data["data_points"][0]["value"] == 5  # 3 + 2
     assert data["total"] == 5
+
+
+@pytest.mark.asyncio
+async def test_get_project_metrics_accepts_legacy_negative_count_alias():
+    """Legacy negative_count requests map to the neutral signal_count contract."""
+    project = _make_project()
+
+    metric = MagicMock()
+    metric.agent_id = "keeper:proj1"
+    metric.metric_type = "negative_count"
+    metric.created_at = datetime(2026, 3, 20, 10, 0, 0)
+    metric.value = {"count": 3}
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _row_result([("keeper:proj1",)]),
+        _scalar_result([metric]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/metrics?metric_name=negative_count&days=7")
+
+    assert resp.status_code == 200
+    assert resp.json()["metric_name"] == "signal_count"
 
 
 # ---------------------------------------------------------------------------

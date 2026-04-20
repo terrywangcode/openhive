@@ -143,8 +143,21 @@ logger = structlog.get_logger("hive.gateway.api.projects")
 
 router = APIRouter(prefix="/api/projects", tags=["projects"], redirect_slashes=False)
 
+_DEFAULT_SIGNAL_METRIC_NAME = "signal_count"
+_LEGACY_SIGNAL_METRIC_ALIASES = frozenset({"negative_count"})
 _PROJECT_SKILLS_AUDIT_AGENT_ID = "gateway:project-skills"
 _SANDBOX_HTTP_TIMEOUT_SECONDS = 15.0
+
+
+def _canonical_signal_metric_name(metric_name: str) -> str:
+    return _DEFAULT_SIGNAL_METRIC_NAME if metric_name in _LEGACY_SIGNAL_METRIC_ALIASES else metric_name
+
+
+def _metric_names_for_query(metric_name: str) -> tuple[str, ...]:
+    canonical = _canonical_signal_metric_name(metric_name)
+    if canonical == _DEFAULT_SIGNAL_METRIC_NAME:
+        return (_DEFAULT_SIGNAL_METRIC_NAME, *sorted(_LEGACY_SIGNAL_METRIC_ALIASES))
+    return (canonical,)
 
 type _ChangeRiskLevel = Literal["low", "medium", "high"]
 type _ChangeType = Literal[
@@ -1143,7 +1156,7 @@ async def list_projects(
                 keeper_status=_serialize_agent_status(keeper_row.status) if keeper_row is not None else "stopped",
                 scout_count=scout_count,
                 forager_status=None,
-                today_negative_count=0,
+                today_signal_count=0,
                 pending_feedback_count=pending_feedback,
                 created_at=project.created_at,
             )
@@ -1239,7 +1252,7 @@ async def create_project(
         keeper_status="active",
         scout_count=0,
         forager_status=None,
-        today_negative_count=0,
+        today_signal_count=0,
         pending_feedback_count=0,
         created_at=project_row.created_at,
     )
@@ -1393,7 +1406,7 @@ async def get_project_detail(
 @router.get("/{project_id}/metrics", response_model=MetricsData)
 async def get_project_metrics(
     project_id: str,
-    metric_name: str = "negative_count",
+    metric_name: str = _DEFAULT_SIGNAL_METRIC_NAME,
     days: int = 7,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
@@ -1412,18 +1425,19 @@ async def get_project_metrics(
     if role != "admin" and project_row.pm_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
+    canonical_metric_name = _canonical_signal_metric_name(metric_name)
     agent_ids_result = await session.execute(select(Agent.id).where(Agent.project_id == project_id))
     agent_ids = [row[0] for row in agent_ids_result.all()]
 
     if not agent_ids:
-        return MetricsData(metric_name=metric_name, data_points=[], total=0)
+        return MetricsData(metric_name=canonical_metric_name, data_points=[], total=0)
 
     start_date = datetime.now() - timedelta(days=days)
     metrics_result = await session.execute(
         select(AgentMetric)
         .where(
             AgentMetric.agent_id.in_(agent_ids),
-            AgentMetric.metric_type == metric_name,
+            AgentMetric.metric_type.in_(_metric_names_for_query(metric_name)),
             AgentMetric.created_at >= start_date,
         )
         .order_by(AgentMetric.created_at)
@@ -1440,7 +1454,7 @@ async def get_project_metrics(
     data_points = [MetricsDataPoint(date=date, value=value) for date, value in sorted(data_by_date.items())]
 
     return MetricsData(
-        metric_name=metric_name,
+        metric_name=canonical_metric_name,
         data_points=data_points,
         total=sum(p.value for p in data_points),
     )

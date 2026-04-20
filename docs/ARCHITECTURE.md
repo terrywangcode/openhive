@@ -60,6 +60,9 @@ contracts defined in `packages/shared/`.
   backend through `HIVE_CONTAINER_RUNTIME_BACKEND`.
 - Shared contracts under `packages/shared/` must not depend on backend or
   frontend application code.
+- Shared/dashboard contracts should stay scenario-agnostic. Template-specific
+  metrics or fields should use extension/template-owned surfaces instead of
+  platform-level names.
 
 ## Module Boundaries
 
