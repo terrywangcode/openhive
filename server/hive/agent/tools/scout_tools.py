@@ -88,11 +88,11 @@ class RunSkillTool(Tool):
             )
 
         effective_input = merge_assignment_input(assignment, input_data)
+        project_root = self._workspace / self.scope.project_id
         if self._pipeline is None:
             from hive.skills.pipeline import SkillPipeline
             from hive.skills.registry import SkillRegistry
 
-            project_root = self._workspace / self.scope.project_id
             self._pipeline = SkillPipeline(
                 registry=SkillRegistry.for_project(project_root),
                 event_sink=self._runtime_event_sink,
@@ -101,7 +101,7 @@ class RunSkillTool(Tool):
             self._pipeline.bind_event_sink(self._runtime_event_sink)
 
         run_kwargs: dict[str, Any] = {
-            "skill_name": skill_name,
+            "skill_name": assignment.effective_template_name if assignment.local_path else skill_name,
             "input_data": effective_input,
             "scope": self.scope,
             "tool_use_id": tool_use_id,
@@ -109,6 +109,8 @@ class RunSkillTool(Tool):
         if assignment is not None:
             run_kwargs["version"] = assignment.version
             run_kwargs["provenance"] = assignment.source
+            if assignment.local_path:
+                run_kwargs["skill_path"] = str(project_root / assignment.local_path)
 
         result = await self._pipeline.run_skill(
             **run_kwargs,

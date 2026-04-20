@@ -103,8 +103,8 @@ async def create_project(
         "skill_policy": {
             "install_grants": {
                 "pm": {
-                    "keeper": {"allow_any": True, "allow_override": False, "allowed_skills": []},
-                    "scout": {"allow_any": True, "allow_override": False, "allowed_skills": []},
+                    "keeper": {"allow_any": False, "allow_override": False, "allowed_skills": []},
+                    "scout": {"allow_any": False, "allow_override": False, "allowed_skills": []},
                 },
                 "admin": {
                     "keeper": {"allow_any": True, "allow_override": True, "allowed_skills": []},

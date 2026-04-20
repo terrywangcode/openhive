@@ -137,6 +137,7 @@ class SkillPipeline:
         scope=None,
         version: str = "latest",
         provenance: str | None = None,
+        skill_path: str | None = None,
         tool_use_id: str | None = None,
     ) -> dict[str, Any]:
         """Run a single skill directly (used by RunSkillTool).
@@ -152,7 +153,14 @@ class SkillPipeline:
         Returns:
             The parsed JSON output from the skill script.
         """
-        meta = self.registry.get(skill_name, version=version, provenance=provenance)
+        if skill_path:
+            skill_md_path = Path(skill_path) / "SKILL.md"
+            meta = SkillRegistry.parse_skill_file(
+                skill_md_path,
+                provenance=provenance or "builtin",
+            )
+        else:
+            meta = self.registry.get(skill_name, version=version, provenance=provenance)
         await self._emit_event("skill_scheduled", self._base_event_payload(meta=meta, tool_use_id=tool_use_id))
         return await self._run_step(meta, input_data, tool_use_id=tool_use_id)
 

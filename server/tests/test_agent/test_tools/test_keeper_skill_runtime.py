@@ -73,12 +73,18 @@ async def test_install_keeper_skill_updates_project_config(tmp_path: Path) -> No
     tool = InstallKeeperSkillTool(scope=scope, workspace=tmp_path)
 
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
-        result = await tool.execute(skill_name="project-planner", source="project-local")
+        result = await tool.execute(
+            skill_name="project-planner",
+            source="project-local",
+            actor_role="admin",
+        )
 
     updated = yaml.safe_load((project_root / "config.yaml").read_text())
-    assert updated["keeper"]["installed_skills"] == [
-        {"name": "project-planner", "version": "2.1.0", "source": "project-local"}
-    ]
+    assert updated["keeper"]["installed_skills"][0]["name"] == "project-planner"
+    assert updated["keeper"]["installed_skills"][0]["template_name"] == "project-planner"
+    assert updated["keeper"]["installed_skills"][0]["version"] == "2.1.0"
+    assert updated["keeper"]["installed_skills"][0]["source"] == "project-local"
+    assert updated["keeper"]["installed_skills"][0]["local_path"].startswith("agents/keeper__test_proj/skills/")
     assert "installed" in result.lower()
 
 
@@ -173,13 +179,24 @@ async def test_upgrade_keeper_skill_updates_project_config(tmp_path: Path) -> No
         ),
         encoding="utf-8",
     )
+    _write_skill(
+        project_root / "skills" / "promoted",
+        skill_name="project-planner",
+        version="2.0.0",
+        compatible_roles=["keeper"],
+    )
 
     tool = UpgradeKeeperSkillTool(scope=scope, workspace=tmp_path)
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
-        result = await tool.execute(skill_name="project-planner", target_version="2.0.0")
+        result = await tool.execute(
+            skill_name="project-planner",
+            target_version="2.0.0",
+            actor_role="admin",
+        )
 
     updated = yaml.safe_load((project_root / "config.yaml").read_text())
     assert updated["keeper"]["installed_skills"][0]["version"] == "2.0.0"
+    assert updated["keeper"]["installed_skills"][0]["template_name"] == "project-planner"
     assert "2.0.0" in result
 
 
@@ -205,7 +222,7 @@ async def test_remove_keeper_skill_updates_project_config(tmp_path: Path) -> Non
 
     tool = RemoveKeeperSkillTool(scope=scope, workspace=tmp_path)
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
-        result = await tool.execute(skill_name="project-planner")
+        result = await tool.execute(skill_name="project-planner", actor_role="admin")
 
     updated = yaml.safe_load((project_root / "config.yaml").read_text())
     assert updated["keeper"]["installed_skills"] == [{"name": "release-checklist", "version": "1.1.0"}]
@@ -243,6 +260,7 @@ async def test_run_keeper_skill_delegates_to_pipeline() -> None:
         tool_use_id=None,
         version="2.1.0",
         provenance="project-local",
+        skill_path=None,
     )
     parsed = json.loads(result)
     assert parsed["reply"] == "planned"

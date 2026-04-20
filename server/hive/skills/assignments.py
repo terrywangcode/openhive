@@ -7,16 +7,25 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 SkillSource = Literal["builtin", "project-local"]
+SkillInstallMode = Literal["catalog", "override"]
 
 
 @dataclass(frozen=True)
 class SkillAssignment:
-    """One installed skill entry carried through Scout runtime config."""
+    """One installed skill entry carried through agent runtime config."""
 
     name: str
     version: str = "latest"
     config: dict[str, Any] = field(default_factory=dict)
     source: SkillSource = "builtin"
+    template_name: str | None = None
+    local_path: str | None = None
+    materialized_fingerprint: str | None = None
+    install_mode: SkillInstallMode = "catalog"
+
+    @property
+    def effective_template_name(self) -> str:
+        return self.template_name or self.name
 
 
 def normalize_skill_assignment(raw_assignment: object) -> SkillAssignment:
@@ -40,12 +49,28 @@ def normalize_skill_assignment(raw_assignment: object) -> SkillAssignment:
 
     source = raw_assignment.get("source") or raw_assignment.get("provenance") or "builtin"
     normalized_source: SkillSource = "project-local" if source == "project-local" else "builtin"
+    template_name = raw_assignment.get("template_name")
+    normalized_template_name = template_name if isinstance(template_name, str) and template_name else None
+    local_path = raw_assignment.get("local_path")
+    normalized_local_path = local_path if isinstance(local_path, str) and local_path else None
+    materialized_fingerprint = raw_assignment.get("materialized_fingerprint")
+    normalized_fingerprint = (
+        materialized_fingerprint
+        if isinstance(materialized_fingerprint, str) and materialized_fingerprint
+        else None
+    )
+    install_mode = raw_assignment.get("install_mode")
+    normalized_install_mode: SkillInstallMode = "override" if install_mode == "override" else "catalog"
 
     return SkillAssignment(
         name=name,
         version=normalized_version,
         config=normalized_config,
         source=normalized_source,
+        template_name=normalized_template_name,
+        local_path=normalized_local_path,
+        materialized_fingerprint=normalized_fingerprint,
+        install_mode=normalized_install_mode,
     )
 
 

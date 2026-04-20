@@ -9,13 +9,13 @@ from hive.skills.assignment_policy import (
 )
 
 
-def test_default_pm_grant_allows_catalog_installs_for_keeper_and_scout() -> None:
+def test_default_pm_grant_requires_explicit_catalog_grants_for_keeper_and_scout() -> None:
     keeper_grant = resolve_skill_install_grant({}, actor_role="pm", target_agent_role="keeper")
     scout_grant = resolve_skill_install_grant({}, actor_role="pm", target_agent_role="scout")
 
-    assert keeper_grant.allow_any is True
+    assert keeper_grant.allow_any is False
     assert keeper_grant.allow_override is False
-    assert scout_grant.allow_any is True
+    assert scout_grant.allow_any is False
     assert scout_grant.allow_override is False
 
 

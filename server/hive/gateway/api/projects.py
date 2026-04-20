@@ -10,6 +10,7 @@ import json
 import os
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, cast
@@ -73,7 +74,7 @@ from packages.shared.api_types import (
     UpdateChannelRequest,
     UpdateScoutRequest,
 )
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select
 
 from hive.agent.ai_settings import (
@@ -134,6 +135,7 @@ from hive.skills.evolution import (
     ProjectSkillEvolutionService,
     ProjectSkillPromotionConflictError,
 )
+from hive.skills.materialization import detect_local_skill_state
 from hive.tracing import get_trace_id
 
 if TYPE_CHECKING:
@@ -264,6 +266,13 @@ class _ExtensionAssignmentRow(Protocol):
     enabled: bool
     assigned_at: datetime
     assigned_by: str
+
+
+@dataclass(frozen=True)
+class _SkillMutationTarget:
+    agent_id: str
+    role: Literal["keeper", "scout"]
+    group_id: str | None = None
 
 
 class _KeeperPairingCodeRow(Protocol):
@@ -694,69 +703,117 @@ class ProjectSkillPolicyUpdateRequest(BaseModel):
 
 
 class ProjectSkillInstallRequest(BaseModel):
-    """Request to install one skill for Keeper or one Scout."""
+    """Request to install one skill for one concrete target agent."""
 
-    target_agent_role: Literal["keeper", "scout"]
+    target_agent_id: str | None = None
+    target_agent_role: Literal["keeper", "scout"] | None = None
     group_id: str | None = None
     skill_name: str = Field(min_length=1)
+    runtime_name: str | None = None
     version: str | None = None
     source: Literal["builtin", "project-local"] | None = None
     install_mode: Literal["catalog", "override"] = "catalog"
     override_reason: str | None = None
+    conflict_action: Literal["cancel", "overwrite", "rename"] | None = None
+
+    @model_validator(mode="after")
+    def validate_target(self) -> "ProjectSkillInstallRequest":
+        if self.target_agent_id:
+            return self
+        if self.target_agent_role == "keeper":
+            return self
+        if self.target_agent_role == "scout" and self.group_id:
+            return self
+        raise ValueError("Provide target_agent_id or a compatible legacy target_agent_role/group_id pair.")
 
 
 class ProjectSkillInstallResponse(BaseModel):
     """Result of one explicit skill install action."""
 
+    target_agent_id: str
     target_agent_role: Literal["keeper", "scout"]
     group_id: str | None = None
     skill_name: str
+    template_name: str
     version: str
     source: Literal["builtin", "project-local"]
-    status: Literal["installed", "already_installed"]
+    local_path: str | None = None
+    local_state: Literal["clean", "dirty", "missing"] | None = None
+    status: Literal["installed", "already_installed", "conflict"]
+    supported_conflict_actions: list[Literal["cancel", "overwrite", "rename"]] = Field(default_factory=list)
     message: str
 
 
 class ProjectSkillUpgradeRequest(BaseModel):
     """Request to change the pinned version for one installed skill assignment."""
 
-    target_agent_role: Literal["keeper", "scout"]
+    target_agent_id: str | None = None
+    target_agent_role: Literal["keeper", "scout"] | None = None
     group_id: str | None = None
     skill_name: str = Field(min_length=1)
     target_version: str = Field(min_length=1)
     install_mode: Literal["catalog", "override"] = "catalog"
     override_reason: str | None = None
+    conflict_action: Literal["cancel", "overwrite", "rename"] | None = None
+
+    @model_validator(mode="after")
+    def validate_target(self) -> "ProjectSkillUpgradeRequest":
+        if self.target_agent_id:
+            return self
+        if self.target_agent_role == "keeper":
+            return self
+        if self.target_agent_role == "scout" and self.group_id:
+            return self
+        raise ValueError("Provide target_agent_id or a compatible legacy target_agent_role/group_id pair.")
 
 
 class ProjectSkillUpgradeResponse(BaseModel):
     """Result of one explicit skill upgrade action."""
 
+    target_agent_id: str
     target_agent_role: Literal["keeper", "scout"]
     group_id: str | None = None
     skill_name: str
+    template_name: str
     previous_version: str
     version: str
     source: Literal["builtin", "project-local"]
-    status: Literal["upgraded", "already_at_version"]
+    local_path: str | None = None
+    local_state: Literal["clean", "dirty", "missing"] | None = None
+    status: Literal["upgraded", "already_at_version", "conflict"]
+    supported_conflict_actions: list[Literal["cancel", "overwrite", "rename"]] = Field(default_factory=list)
     message: str
 
 
 class ProjectSkillRemoveRequest(BaseModel):
     """Request to remove one installed skill assignment."""
 
-    target_agent_role: Literal["keeper", "scout"]
+    target_agent_id: str | None = None
+    target_agent_role: Literal["keeper", "scout"] | None = None
     group_id: str | None = None
     skill_name: str = Field(min_length=1)
     install_mode: Literal["catalog", "override"] = "catalog"
     override_reason: str | None = None
 
+    @model_validator(mode="after")
+    def validate_target(self) -> "ProjectSkillRemoveRequest":
+        if self.target_agent_id:
+            return self
+        if self.target_agent_role == "keeper":
+            return self
+        if self.target_agent_role == "scout" and self.group_id:
+            return self
+        raise ValueError("Provide target_agent_id or a compatible legacy target_agent_role/group_id pair.")
+
 
 class ProjectSkillRemoveResponse(BaseModel):
     """Result of one explicit skill removal action."""
 
+    target_agent_id: str
     target_agent_role: Literal["keeper", "scout"]
     group_id: str | None = None
     skill_name: str
+    template_name: str | None = None
     version: str | None = None
     source: Literal["builtin", "project-local"] | None = None
     status: Literal["removed", "not_installed"]
@@ -831,7 +888,11 @@ def _serialize_extension_assignment(assignment: ExtensionAssignment) -> ProjectE
     )
 
 
-def _serialize_installed_skill_assignments(entries: object) -> list[InstalledSkillAssignmentInfo]:
+def _serialize_installed_skill_assignments(
+    entries: object,
+    *,
+    project_root: Path | None = None,
+) -> list[InstalledSkillAssignmentInfo]:
     """Normalize installed_skills config entries into typed dashboard payload items."""
     if not isinstance(entries, list):
         return []
@@ -844,11 +905,30 @@ def _serialize_installed_skill_assignments(entries: object) -> list[InstalledSki
                 continue
             version = entry.get("version")
             source = entry.get("source")
+            template_name = entry.get("template_name")
+            local_path = entry.get("local_path")
+            materialized_fingerprint = entry.get("materialized_fingerprint")
+            install_mode = entry.get("install_mode")
             assignments.append(
                 InstalledSkillAssignmentInfo(
                     name=name,
                     version=version if isinstance(version, str) and version else "latest",
                     source="project-local" if source == "project-local" else "builtin",
+                    template_name=template_name if isinstance(template_name, str) and template_name else None,
+                    local_path=local_path if isinstance(local_path, str) and local_path else None,
+                    local_state=cast(
+                        Literal["clean", "dirty", "missing"] | None,
+                        detect_local_skill_state(
+                            project_root=project_root,
+                            local_path=local_path if isinstance(local_path, str) and local_path else None,
+                            expected_fingerprint=(
+                                materialized_fingerprint
+                                if isinstance(materialized_fingerprint, str) and materialized_fingerprint
+                                else None
+                            ),
+                        ) if project_root is not None else None,
+                    ),
+                    install_mode="override" if install_mode == "override" else "catalog",
                 )
             )
             continue
@@ -1275,6 +1355,7 @@ async def get_project_detail(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     project_row = _as_project_row(project)
+    project_root = workspace / project_id
 
     if role != "admin" and project_row.pm_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
@@ -1352,7 +1433,7 @@ async def get_project_detail(
     for scout in (_as_group_row(item) for item in scouts):
         cfg = _read_group_config(scout.config_path, workspace)
         raw_skills = cfg.get("installed_skills", [])
-        installed_skill_assignments = _serialize_installed_skill_assignments(raw_skills)
+        installed_skill_assignments = _serialize_installed_skill_assignments(raw_skills, project_root=project_root)
         scout_infos.append(
             ScoutInfo(
                 agent_id=f"scout:{project_id}:{scout.id}",
@@ -1374,7 +1455,8 @@ async def get_project_detail(
     except NotFoundError:
         project_config = {}
     keeper_skill_assignments = _serialize_installed_skill_assignments(
-        project_config.get("keeper", {}).get("installed_skills", [])
+        project_config.get("keeper", {}).get("installed_skills", []),
+        project_root=project_root,
     )
     keeper_installed_skills = [assignment.name for assignment in keeper_skill_assignments]
 
@@ -1901,34 +1983,77 @@ def _read_installed_skill_assignment(
     *,
     project_id: str,
     workspace: Path,
-    target_agent_role: Literal["keeper", "scout"],
+    target: _SkillMutationTarget,
     skill_name: str,
     group_id: str | None = None,
-) -> tuple[str, Literal["builtin", "project-local"]] | None:
-    """Return the pinned version/source for one installed skill assignment."""
-    if target_agent_role == "keeper":
+) -> InstalledSkillAssignmentInfo | None:
+    """Return the normalized installed assignment for one target agent."""
+    if target.role == "keeper":
         config = load_project_config(project_id, workspace=workspace)
         entries = config.get("keeper", {}).get("installed_skills", [])
     else:
-        if not group_id:
+        effective_group_id = target.group_id or group_id
+        if not effective_group_id:
             return None
-        config = load_group_config(project_id, group_id, workspace=workspace)
+        config = load_group_config(project_id, effective_group_id, workspace=workspace)
         entries = config.get("installed_skills", [])
 
     if not isinstance(entries, list):
         return None
 
-    for entry in entries:
-        if isinstance(entry, dict) and str(entry.get("name")) == skill_name:
-            version = str(entry.get("version") or "1.0.0")
-            source = entry.get("source")
-            normalized_source: Literal["builtin", "project-local"] = (
-                "project-local" if source == "project-local" else "builtin"
-            )
-            return version, normalized_source
-        if isinstance(entry, str) and entry == skill_name:
-            return "1.0.0", "builtin"
+    for assignment in _serialize_installed_skill_assignments(entries, project_root=workspace / project_id):
+        if assignment.name == skill_name:
+            return assignment
     return None
+
+
+async def _resolve_skill_mutation_target(
+    *,
+    session: AsyncSession,
+    project_id: str,
+    target_agent_id: str | None,
+    legacy_target_agent_role: Literal["keeper", "scout"] | None,
+    legacy_group_id: str | None,
+) -> _SkillMutationTarget:
+    """Return the canonical target agent context for one skill mutation request."""
+    if target_agent_id:
+        agent = await _get_agent_for_project(session, project_id=project_id, agent_id=target_agent_id)
+        agent_row = _as_agent_row(agent)
+        if agent_row.role == "keeper":
+            return _SkillMutationTarget(agent_id=agent_row.id, role="keeper")
+        if agent_row.role != "scout":
+            raise HTTPException(status_code=400, detail="Skill installs are only supported for Keeper and Scout.")
+        return _SkillMutationTarget(
+            agent_id=agent_row.id,
+            role="scout",
+            group_id=agent_row.group_id,
+        )
+
+    if legacy_target_agent_role == "keeper":
+        return _SkillMutationTarget(agent_id=f"keeper:{project_id}", role="keeper")
+    if legacy_target_agent_role == "scout" and legacy_group_id:
+        result = await session.execute(
+            select(Agent).where(
+                Agent.project_id == project_id,
+                Agent.role == "scout",
+                Agent.group_id == legacy_group_id,
+                Agent.deleted_at.is_(None),
+            )
+        )
+        agent = result.scalars().first()
+        if agent is None:
+            return _SkillMutationTarget(
+                agent_id=f"scout:{project_id}:{legacy_group_id}",
+                role="scout",
+                group_id=legacy_group_id,
+            )
+        agent_row = _as_agent_row(agent)
+        return _SkillMutationTarget(
+            agent_id=agent_row.id if isinstance(agent_row.id, str) and agent_row.id else f"scout:{project_id}:{legacy_group_id}",
+            role="scout",
+            group_id=legacy_group_id,
+        )
+    raise HTTPException(status_code=400, detail="A target agent is required for skill assignment changes.")
 
 
 def _write_project_skill_assignment_audit_event(
@@ -1937,12 +2062,16 @@ def _write_project_skill_assignment_audit_event(
     current_user: dict,
     project: Project,
     action: _ProjectSkillMutationAction,
+    target_agent_id: str,
     target_agent_role: Literal["keeper", "scout"],
     group_id: str | None,
     skill_name: str,
+    template_name: str | None,
     requested_version: str | None,
     version: str | None,
     source: Literal["builtin", "project-local"] | None,
+    local_path: str | None = None,
+    local_state: Literal["clean", "dirty", "missing"] | None = None,
     previous_version: str | None = None,
     previous_source: Literal["builtin", "project-local"] | None = None,
     install_mode: Literal["catalog", "override"],
@@ -1954,6 +2083,7 @@ def _write_project_skill_assignment_audit_event(
     actor_role = current_user.get("role") or ("admin" if current_user.get("is_admin") else "pm")
     actor_user_id = current_user.get("user_id", "")
     project_row = _as_project_row(project)
+    normalized_target_agent_id = str(target_agent_id)
     action_label = {
         "install": "Installed",
         "upgrade": "Updated",
@@ -1975,12 +2105,16 @@ def _write_project_skill_assignment_audit_event(
                     "event_type": f"skill_assignment_{action}",
                     "project_id": project_row.id,
                     "project_name": project_row.name,
+                    "target_agent_id": normalized_target_agent_id,
                     "target_agent_role": target_agent_role,
                     "group_id": group_id,
                     "skill_name": skill_name,
+                    "template_name": template_name,
                     "requested_version": requested_version,
                     "version": version,
                     "source": source,
+                    "local_path": local_path,
+                    "local_state": local_state,
                     "previous_version": previous_version,
                     "previous_source": previous_source,
                     "install_mode": install_mode,
@@ -1997,6 +2131,18 @@ def _write_project_skill_assignment_audit_event(
             status=outcome,
         )
     )
+
+
+def _require_override_mode_for_direct_admin_mutation(
+    *,
+    actor_role: Literal["pm", "admin", "system"],
+    install_mode: Literal["catalog", "override"],
+) -> None:
+    if actor_role == "admin" and install_mode != "override":
+        raise HTTPException(
+            status_code=400,
+            detail="Admins may mutate installed skills only through explicit override mode.",
+        )
 
 
 # ============================================================================
@@ -4011,25 +4157,58 @@ async def install_project_skill(
     session: AsyncSession = Depends(get_db_session),
     workspace: Path = Depends(get_workspace),
 ):
-    """Install one skill for Keeper or one Scout through the dashboard API."""
+    """Install one skill for one concrete Keeper or Scout target."""
     from hive.agent.scope import AgentScope
     from hive.agent.tools.keeper_tools import InstallKeeperSkillTool, InstallSkillTool
 
     project = await _get_project_for_user(project_id, current_user, session)
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
+    _require_override_mode_for_direct_admin_mutation(
+        actor_role=actor_role,
+        install_mode=request.install_mode,
+    )
+    target = await _resolve_skill_mutation_target(
+        session=session,
+        project_id=project_id,
+        target_agent_id=request.target_agent_id,
+        legacy_target_agent_role=request.target_agent_role,
+        legacy_group_id=request.group_id,
+    )
+    runtime_name = request.runtime_name or request.skill_name
     before = _read_installed_skill_assignment(
         project_id=project_id,
         workspace=workspace,
-        target_agent_role=request.target_agent_role,
-        skill_name=request.skill_name,
-        group_id=request.group_id,
+        target=target,
+        skill_name=runtime_name,
+        group_id=target.group_id,
     )
 
+    if before is not None and request.conflict_action is None:
+        message = (
+            f"Skill '{runtime_name}' already exists on target agent {target.agent_id}. "
+            "Choose overwrite or rename to continue."
+        )
+        return ProjectSkillInstallResponse(
+            target_agent_id=target.agent_id,
+            target_agent_role=target.role,
+            group_id=target.group_id,
+            skill_name=runtime_name,
+            template_name=before.template_name or request.skill_name,
+            version=before.version,
+            source=before.source,
+            local_path=before.local_path,
+            local_state=before.local_state,
+            status="conflict",
+            supported_conflict_actions=["cancel", "overwrite", "rename"],
+            message=message,
+        )
+
     scope = AgentScope(project_id=project_id, agent_id=_PROJECT_SKILLS_AUDIT_AGENT_ID)
-    if request.target_agent_role == "keeper":
+    if target.role == "keeper":
         tool = InstallKeeperSkillTool(scope=scope, workspace=workspace)
         message = await tool.execute(
             skill_name=request.skill_name,
+            runtime_name=runtime_name,
             version=request.version,
             source=request.source,
             actor_role=actor_role,
@@ -4037,12 +4216,12 @@ async def install_project_skill(
             override_reason=request.override_reason,
         )
     else:
-        if not request.group_id:
-            raise HTTPException(status_code=400, detail="group_id is required when target_agent_role='scout'")
         tool = InstallSkillTool(scope=scope, workspace=workspace)
         message = await tool.execute(
-            group_id=request.group_id,
             skill_name=request.skill_name,
+            runtime_name=runtime_name,
+            group_id=target.group_id,
+            target_agent_id=target.agent_id,
             version=request.version,
             source=request.source,
             actor_role=actor_role,
@@ -4053,9 +4232,9 @@ async def install_project_skill(
     after = _read_installed_skill_assignment(
         project_id=project_id,
         workspace=workspace,
-        target_agent_role=request.target_agent_role,
-        skill_name=request.skill_name,
-        group_id=request.group_id,
+        target=target,
+        skill_name=runtime_name,
+        group_id=target.group_id,
     )
     if after is None:
         _write_project_skill_assignment_audit_event(
@@ -4063,9 +4242,11 @@ async def install_project_skill(
             current_user=current_user,
             project=project,
             action="install",
-            target_agent_role=request.target_agent_role,
-            group_id=request.group_id,
-            skill_name=request.skill_name,
+            target_agent_id=target.agent_id,
+            target_agent_role=target.role,
+            group_id=target.group_id,
+            skill_name=runtime_name,
+            template_name=request.skill_name,
             requested_version=request.version,
             version=request.version,
             source=request.source,
@@ -4078,20 +4259,23 @@ async def install_project_skill(
         raise HTTPException(status_code=400, detail=message)
 
     status: Literal["installed", "already_installed"] = "already_installed" if before is not None else "installed"
-    version, source = after
     _write_project_skill_assignment_audit_event(
         session=session,
         current_user=current_user,
         project=project,
         action="install",
-        target_agent_role=request.target_agent_role,
-        group_id=request.group_id,
-        skill_name=request.skill_name,
+        target_agent_id=target.agent_id,
+        target_agent_role=target.role,
+        group_id=target.group_id,
+        skill_name=runtime_name,
+        template_name=after.template_name or request.skill_name,
         requested_version=request.version,
-        version=version,
-        source=source,
-        previous_version=before[0] if before is not None else None,
-        previous_source=before[1] if before is not None else None,
+        version=after.version,
+        source=after.source,
+        local_path=after.local_path,
+        local_state=after.local_state,
+        previous_version=before.version if before is not None else None,
+        previous_source=before.source if before is not None else None,
         install_mode=request.install_mode,
         override_reason=request.override_reason,
         outcome="applied",
@@ -4100,11 +4284,15 @@ async def install_project_skill(
     await session.commit()
 
     return ProjectSkillInstallResponse(
-        target_agent_role=request.target_agent_role,
-        group_id=request.group_id,
-        skill_name=request.skill_name,
-        version=version,
-        source=source,
+        target_agent_id=target.agent_id,
+        target_agent_role=target.role,
+        group_id=target.group_id,
+        skill_name=runtime_name,
+        template_name=after.template_name or request.skill_name,
+        version=after.version,
+        source=after.source,
+        local_path=after.local_path,
+        local_state=after.local_state,
         status=status,
         message=message,
     )
@@ -4124,16 +4312,46 @@ async def upgrade_project_skill(
 
     project = await _get_project_for_user(project_id, current_user, session)
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
+    _require_override_mode_for_direct_admin_mutation(
+        actor_role=actor_role,
+        install_mode=request.install_mode,
+    )
+    target = await _resolve_skill_mutation_target(
+        session=session,
+        project_id=project_id,
+        target_agent_id=request.target_agent_id,
+        legacy_target_agent_role=request.target_agent_role,
+        legacy_group_id=request.group_id,
+    )
     before = _read_installed_skill_assignment(
         project_id=project_id,
         workspace=workspace,
-        target_agent_role=request.target_agent_role,
+        target=target,
         skill_name=request.skill_name,
-        group_id=request.group_id,
+        group_id=target.group_id,
     )
+    if before is not None and before.local_state == "dirty" and request.conflict_action is None:
+        return ProjectSkillUpgradeResponse(
+            target_agent_id=target.agent_id,
+            target_agent_role=target.role,
+            group_id=target.group_id,
+            skill_name=request.skill_name,
+            template_name=before.template_name or request.skill_name,
+            previous_version=before.version,
+            version=before.version,
+            source=before.source,
+            local_path=before.local_path,
+            local_state=before.local_state,
+            status="conflict",
+            supported_conflict_actions=["cancel", "overwrite", "rename"],
+            message=(
+                f"Skill '{request.skill_name}' has local modifications on target agent {target.agent_id}. "
+                "Choose overwrite or rename to continue."
+            ),
+        )
 
     scope = AgentScope(project_id=project_id, agent_id=_PROJECT_SKILLS_AUDIT_AGENT_ID)
-    if request.target_agent_role == "keeper":
+    if target.role == "keeper":
         tool = UpgradeKeeperSkillTool(scope=scope, workspace=workspace)
         message = await tool.execute(
             skill_name=request.skill_name,
@@ -4143,13 +4361,12 @@ async def upgrade_project_skill(
             override_reason=request.override_reason,
         )
     else:
-        if not request.group_id:
-            raise HTTPException(status_code=400, detail="group_id is required when target_agent_role='scout'")
         tool = UpgradeSkillTool(scope=scope, workspace=workspace)
         message = await tool.execute(
-            group_id=request.group_id,
             skill_name=request.skill_name,
             target_version=request.target_version,
+            group_id=target.group_id,
+            target_agent_id=target.agent_id,
             actor_role=actor_role,
             install_mode=request.install_mode,
             override_reason=request.override_reason,
@@ -4158,9 +4375,9 @@ async def upgrade_project_skill(
     after = _read_installed_skill_assignment(
         project_id=project_id,
         workspace=workspace,
-        target_agent_role=request.target_agent_role,
+        target=target,
         skill_name=request.skill_name,
-        group_id=request.group_id,
+        group_id=target.group_id,
     )
     if before is None or after is None:
         _write_project_skill_assignment_audit_event(
@@ -4168,14 +4385,18 @@ async def upgrade_project_skill(
             current_user=current_user,
             project=project,
             action="upgrade",
-            target_agent_role=request.target_agent_role,
-            group_id=request.group_id,
+            target_agent_id=target.agent_id,
+            target_agent_role=target.role,
+            group_id=target.group_id,
             skill_name=request.skill_name,
+            template_name=(before.template_name if before is not None else None) or request.skill_name,
             requested_version=request.target_version,
-            version=after[0] if after is not None else None,
-            source=after[1] if after is not None else None,
-            previous_version=before[0] if before is not None else None,
-            previous_source=before[1] if before is not None else None,
+            version=after.version if after is not None else None,
+            source=after.source if after is not None else None,
+            local_path=after.local_path if after is not None else None,
+            local_state=after.local_state if after is not None else None,
+            previous_version=before.version if before is not None else None,
+            previous_source=before.source if before is not None else None,
             install_mode=request.install_mode,
             override_reason=request.override_reason,
             outcome="rejected",
@@ -4184,23 +4405,28 @@ async def upgrade_project_skill(
         await session.commit()
         raise HTTPException(status_code=400, detail=message)
 
-    version, source = after
     status: Literal["upgraded", "already_at_version"] = (
-        "already_at_version" if before[0] == version else "upgraded"
+        "already_at_version"
+        if before.version == request.target_version and after.version == request.target_version
+        else "upgraded"
     )
     _write_project_skill_assignment_audit_event(
         session=session,
         current_user=current_user,
         project=project,
         action="upgrade",
-        target_agent_role=request.target_agent_role,
-        group_id=request.group_id,
+        target_agent_id=target.agent_id,
+        target_agent_role=target.role,
+        group_id=target.group_id,
         skill_name=request.skill_name,
+        template_name=after.template_name or request.skill_name,
         requested_version=request.target_version,
-        version=version,
-        source=source,
-        previous_version=before[0],
-        previous_source=before[1],
+        version=after.version,
+        source=after.source,
+        local_path=after.local_path,
+        local_state=after.local_state,
+        previous_version=before.version,
+        previous_source=before.source,
         install_mode=request.install_mode,
         override_reason=request.override_reason,
         outcome="applied",
@@ -4209,12 +4435,16 @@ async def upgrade_project_skill(
     await session.commit()
 
     return ProjectSkillUpgradeResponse(
-        target_agent_role=request.target_agent_role,
-        group_id=request.group_id,
+        target_agent_id=target.agent_id,
+        target_agent_role=target.role,
+        group_id=target.group_id,
         skill_name=request.skill_name,
-        previous_version=before[0],
-        version=version,
-        source=source,
+        template_name=after.template_name or request.skill_name,
+        previous_version=before.version,
+        version=after.version,
+        source=after.source,
+        local_path=after.local_path,
+        local_state=after.local_state,
         status=status,
         message=message,
     )
@@ -4234,16 +4464,27 @@ async def remove_project_skill(
 
     project = await _get_project_for_user(project_id, current_user, session)
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
+    _require_override_mode_for_direct_admin_mutation(
+        actor_role=actor_role,
+        install_mode=request.install_mode,
+    )
+    target = await _resolve_skill_mutation_target(
+        session=session,
+        project_id=project_id,
+        target_agent_id=request.target_agent_id,
+        legacy_target_agent_role=request.target_agent_role,
+        legacy_group_id=request.group_id,
+    )
     before = _read_installed_skill_assignment(
         project_id=project_id,
         workspace=workspace,
-        target_agent_role=request.target_agent_role,
+        target=target,
         skill_name=request.skill_name,
-        group_id=request.group_id,
+        group_id=target.group_id,
     )
 
     scope = AgentScope(project_id=project_id, agent_id=_PROJECT_SKILLS_AUDIT_AGENT_ID)
-    if request.target_agent_role == "keeper":
+    if target.role == "keeper":
         tool = RemoveKeeperSkillTool(scope=scope, workspace=workspace)
         message = await tool.execute(
             skill_name=request.skill_name,
@@ -4252,11 +4493,10 @@ async def remove_project_skill(
             override_reason=request.override_reason,
         )
     else:
-        if not request.group_id:
-            raise HTTPException(status_code=400, detail="group_id is required when target_agent_role='scout'")
         tool = RemoveSkillTool(scope=scope, workspace=workspace)
         message = await tool.execute(
-            group_id=request.group_id,
+            group_id=target.group_id,
+            target_agent_id=target.agent_id,
             skill_name=request.skill_name,
             actor_role=actor_role,
             install_mode=request.install_mode,
@@ -4266,9 +4506,9 @@ async def remove_project_skill(
     after = _read_installed_skill_assignment(
         project_id=project_id,
         workspace=workspace,
-        target_agent_role=request.target_agent_role,
+        target=target,
         skill_name=request.skill_name,
-        group_id=request.group_id,
+        group_id=target.group_id,
     )
     if before is None:
         _write_project_skill_assignment_audit_event(
@@ -4276,9 +4516,11 @@ async def remove_project_skill(
             current_user=current_user,
             project=project,
             action="remove",
-            target_agent_role=request.target_agent_role,
-            group_id=request.group_id,
+            target_agent_id=target.agent_id,
+            target_agent_role=target.role,
+            group_id=target.group_id,
             skill_name=request.skill_name,
+            template_name=None,
             requested_version=None,
             version=None,
             source=None,
@@ -4289,9 +4531,11 @@ async def remove_project_skill(
         )
         await session.commit()
         return ProjectSkillRemoveResponse(
-            target_agent_role=request.target_agent_role,
-            group_id=request.group_id,
+            target_agent_id=target.agent_id,
+            target_agent_role=target.role,
+            group_id=target.group_id,
             skill_name=request.skill_name,
+            template_name=None,
             version=None,
             source=None,
             status="not_installed",
@@ -4304,14 +4548,18 @@ async def remove_project_skill(
             current_user=current_user,
             project=project,
             action="remove",
-            target_agent_role=request.target_agent_role,
-            group_id=request.group_id,
+            target_agent_id=target.agent_id,
+            target_agent_role=target.role,
+            group_id=target.group_id,
             skill_name=request.skill_name,
+            template_name=after.template_name if after is not None else before.template_name if before is not None else None,
             requested_version=None,
-            version=after[0],
-            source=after[1],
-            previous_version=before[0],
-            previous_source=before[1],
+            version=after.version,
+            source=after.source,
+            local_path=after.local_path,
+            local_state=after.local_state,
+            previous_version=before.version,
+            previous_source=before.source,
             install_mode=request.install_mode,
             override_reason=request.override_reason,
             outcome="rejected",
@@ -4325,14 +4573,16 @@ async def remove_project_skill(
         current_user=current_user,
         project=project,
         action="remove",
-        target_agent_role=request.target_agent_role,
-        group_id=request.group_id,
+        target_agent_id=target.agent_id,
+        target_agent_role=target.role,
+        group_id=target.group_id,
         skill_name=request.skill_name,
+        template_name=before.template_name,
         requested_version=None,
-        version=before[0],
-        source=before[1],
-        previous_version=before[0],
-        previous_source=before[1],
+        version=before.version,
+        source=before.source,
+        previous_version=before.version,
+        previous_source=before.source,
         install_mode=request.install_mode,
         override_reason=request.override_reason,
         outcome="applied",
@@ -4341,11 +4591,13 @@ async def remove_project_skill(
     await session.commit()
 
     return ProjectSkillRemoveResponse(
-        target_agent_role=request.target_agent_role,
-        group_id=request.group_id,
+        target_agent_id=target.agent_id,
+        target_agent_role=target.role,
+        group_id=target.group_id,
         skill_name=request.skill_name,
-        version=before[0],
-        source=before[1],
+        template_name=before.template_name,
+        version=before.version,
+        source=before.source,
         status="removed",
         message=message,
     )

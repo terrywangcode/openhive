@@ -45,6 +45,11 @@ from hive.skills.evolution import (
     ProjectSkillEvolutionService,
     ProjectSkillPromotionConflictError,
 )
+from hive.skills.materialization import (
+    detect_local_skill_state,
+    materialize_skill_copy,
+    remove_materialized_skill_copy,
+)
 from hive.skills.registry import SkillMeta, SkillRegistry
 from hive.tracing import get_run_id
 
@@ -190,6 +195,59 @@ def _assignment_policy_error(
         override_reason=override_reason,
     )
     return None if allowed else reason
+
+
+def _normalize_installed_skill_name(entry: object) -> str | None:
+    if isinstance(entry, dict):
+        name = entry.get("name")
+        return name if isinstance(name, str) and name else None
+    if isinstance(entry, str) and entry:
+        return entry
+    return None
+
+
+def _resolve_materialized_local_state(project_root: Path, entry: dict[str, Any]) -> str | None:
+    local_path = entry.get("local_path")
+    materialized_fingerprint = entry.get("materialized_fingerprint")
+    return detect_local_skill_state(
+        project_root=project_root,
+        local_path=local_path if isinstance(local_path, str) and local_path else None,
+        expected_fingerprint=(
+            materialized_fingerprint if isinstance(materialized_fingerprint, str) and materialized_fingerprint else None
+        ),
+    )
+
+
+def _build_materialized_skill_entry(
+    *,
+    project_root: Path,
+    agent_id: str,
+    runtime_name: str,
+    template_name: str,
+    version: str,
+    source: str,
+    source_dir: Path,
+    config_overrides: dict[str, Any] | None,
+    install_mode: str,
+) -> dict[str, Any]:
+    snapshot = materialize_skill_copy(
+        project_root=project_root,
+        agent_id=agent_id,
+        runtime_name=runtime_name,
+        source_dir=source_dir,
+    )
+    entry: dict[str, Any] = {
+        "name": runtime_name,
+        "template_name": template_name,
+        "version": version,
+        "source": "project-local" if source == "project-local" else "builtin",
+        "local_path": snapshot.local_path,
+        "materialized_fingerprint": snapshot.fingerprint,
+        "install_mode": "override" if install_mode == "override" else "catalog",
+    }
+    if config_overrides:
+        entry["config"] = config_overrides
+    return entry
 
 
 def _sandbox_base_url() -> str:
@@ -1065,9 +1123,17 @@ class InstallSkillTool(Tool):
                     "type": "string",
                     "description": "Target group chat_id",
                 },
+                "target_agent_id": {
+                    "type": "string",
+                    "description": "Concrete Scout agent_id. Preferred over group_id when available.",
+                },
                 "skill_name": {
                     "type": "string",
-                    "description": "Skill name as it appears in the skills/ directory",
+                    "description": "Template skill name as it appears in the skills/ directory",
+                },
+                "runtime_name": {
+                    "type": "string",
+                    "description": "Installed runtime name for the local copy. Defaults to skill_name.",
                 },
                 "version": {
                     "type": "string",
@@ -1097,13 +1163,15 @@ class InstallSkillTool(Tool):
                     "description": "Required when install_mode='override'. Explains why the override was needed.",
                 },
             },
-            "required": ["group_id", "skill_name"],
+            "required": ["skill_name"],
         }
 
     async def execute(
         self,
-        group_id: str,
         skill_name: str,
+        group_id: str | None = None,
+        target_agent_id: str | None = None,
+        runtime_name: str | None = None,
         version: str | None = None,
         source: str | None = None,
         config_overrides: dict | None = None,
@@ -1175,27 +1243,55 @@ class InstallSkillTool(Tool):
         # 2. Read SKILL.md to resolve actual version
         resolved_version = _read_skill_version(skill_dir, skill_name, version) if version else skill_meta.version
 
+        resolved_group_id = group_id
+        resolved_agent_id = target_agent_id
+        if resolved_agent_id and not resolved_group_id:
+            parts = resolved_agent_id.split(":")
+            if len(parts) < 3:
+                return f"Invalid scout agent id '{resolved_agent_id}'."
+            rows = await self.db.query("groups", id=parts[-1])
+            if not rows:
+                return f"Scout '{resolved_agent_id}' not found."
+            resolved_group_id = str(rows[0].get("chat_id") or "")
+        if not resolved_group_id:
+            return "group_id or target_agent_id is required for Scout skill installs."
+        if not resolved_agent_id:
+            rows = await self.db.query("agents", project_id=project_id, role="scout", group_id=resolved_group_id)
+            if not rows:
+                return f"Scout group {resolved_group_id} not found. Create the Scout first with create_scout."
+            resolved_agent_id = str(rows[0].get("id") or "")
+
+        installed_runtime_name = runtime_name or skill_name
+
         # 3. Update groups/{group_id}/config.yaml
-        group_config_path = proj_dir / "groups" / group_id / "config.yaml"
+        group_config_path = proj_dir / "groups" / resolved_group_id / "config.yaml"
         if not group_config_path.exists():
-            return f"Group {group_id} not found. Create the Scout first with create_scout."
+            return f"Group {resolved_group_id} not found. Create the Scout first with create_scout."
 
         config = _read_yaml(group_config_path)
         installed: list = config.get("installed_skills", [])
 
-        # Avoid duplicates
-        existing_names = [(s["name"] if isinstance(s, dict) else s) for s in installed]
-        if skill_name in existing_names:
-            return f"Skill '{skill_name}' is already installed in group {group_id}."
+        next_installed: list[Any] = []
+        replaced = False
+        for entry in installed:
+            if _normalize_installed_skill_name(entry) == installed_runtime_name:
+                replaced = True
+                continue
+            next_installed.append(entry)
 
-        skill_entry: dict[str, Any] = {
-            "name": skill_name,
-            "version": resolved_version,
-            "source": skill_meta.provenance,
-        }
-        if config_overrides:
-            skill_entry["config"] = config_overrides
-        installed.append(skill_entry)
+        skill_entry = _build_materialized_skill_entry(
+            project_root=proj_dir,
+            agent_id=resolved_agent_id,
+            runtime_name=installed_runtime_name,
+            template_name=skill_name,
+            version=resolved_version,
+            source=skill_meta.provenance,
+            source_dir=skill_dir,
+            config_overrides=config_overrides,
+            install_mode=install_mode,
+        )
+        next_installed.append(skill_entry)
+        installed = next_installed
         config["installed_skills"] = installed
         _write_yaml(group_config_path, config)
 
@@ -1204,11 +1300,11 @@ class InstallSkillTool(Tool):
         if registry_path.exists():
             text = registry_path.read_text(encoding="utf-8")
             # Find the group entry and update its skills line
-            old_line = f"- agent_id: scout:{project_id}:{group_id}"
+            old_line = f"- agent_id: {resolved_agent_id}"
             if old_line in text:
                 lines = text.split("\n")
                 for i, line in enumerate(lines):
-                    if f"- agent_id: scout:{project_id}:{group_id}" in line:
+                    if f"- agent_id: {resolved_agent_id}" in line:
                         # Look for the installed_skills line nearby
                         for j in range(i, min(i + 10, len(lines))):
                             if "installed_skills:" in lines[j]:
@@ -1216,7 +1312,8 @@ class InstallSkillTool(Tool):
                                 existing_skills = [
                                     s.strip() for s in current.split(",") if s.strip() and s.strip() != "(none)"
                                 ]
-                                existing_skills.append(skill_name)
+                                existing_skills = [name for name in existing_skills if name != installed_runtime_name]
+                                existing_skills.append(installed_runtime_name)
                                 lines[j] = f"- installed_skills: {', '.join(existing_skills)}"
                                 break
                         break
@@ -1225,16 +1322,24 @@ class InstallSkillTool(Tool):
         # 5. git commit
         _git_commit(
             proj_dir,
-            f"feat(skill): install {skill_name} into group {group_id}",
+            f"feat(skill): install {installed_runtime_name} into group {resolved_group_id}",
         )
 
         logger.info(
             "keeper_tool.install_skill",
             project_id=project_id,
-            group_id=group_id,
-            skill=skill_name,
+            group_id=resolved_group_id,
+            skill=installed_runtime_name,
         )
-        return f"Skill '{skill_name}' installed into group {group_id}. config.yaml updated."
+        if replaced:
+            return (
+                f"Skill '{installed_runtime_name}' reinstalled from template '{skill_name}' into group "
+                f"{resolved_group_id}. config.yaml updated."
+            )
+        return (
+            f"Skill '{installed_runtime_name}' installed from template '{skill_name}' into group "
+            f"{resolved_group_id}. config.yaml updated."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1259,7 +1364,11 @@ class InstallKeeperSkillTool(Tool):
             "properties": {
                 "skill_name": {
                     "type": "string",
-                    "description": "Skill name as it appears in the skills/ directory",
+                    "description": "Template skill name as it appears in the skills/ directory",
+                },
+                "runtime_name": {
+                    "type": "string",
+                    "description": "Installed runtime name for the local copy. Defaults to skill_name.",
                 },
                 "version": {
                     "type": "string",
@@ -1295,6 +1404,7 @@ class InstallKeeperSkillTool(Tool):
     async def execute(
         self,
         skill_name: str,
+        runtime_name: str | None = None,
         version: str | None = None,
         source: str | None = None,
         config_overrides: dict | None = None,
@@ -1366,34 +1476,52 @@ class InstallKeeperSkillTool(Tool):
         config = _read_yaml(project_config_path)
         keeper_config = config.setdefault("keeper", {})
         installed: list = keeper_config.get("installed_skills", [])
+        installed_runtime_name = runtime_name or skill_name
 
-        existing_names = [(entry["name"] if isinstance(entry, dict) else entry) for entry in installed]
-        if skill_name in existing_names:
-            return f"Skill '{skill_name}' is already installed in Keeper for project {project_id}."
+        next_installed: list[Any] = []
+        replaced = False
+        for entry in installed:
+            if _normalize_installed_skill_name(entry) == installed_runtime_name:
+                replaced = True
+                continue
+            next_installed.append(entry)
 
-        skill_entry: dict[str, Any] = {
-            "name": skill_name,
-            "version": resolved_version,
-            "source": skill_meta.provenance,
-        }
-        if config_overrides:
-            skill_entry["config"] = config_overrides
-        installed.append(skill_entry)
+        skill_entry = _build_materialized_skill_entry(
+            project_root=proj_dir,
+            agent_id=f"keeper:{project_id}",
+            runtime_name=installed_runtime_name,
+            template_name=skill_name,
+            version=resolved_version,
+            source=skill_meta.provenance,
+            source_dir=skill_dir,
+            config_overrides=config_overrides,
+            install_mode=install_mode,
+        )
+        next_installed.append(skill_entry)
+        installed = next_installed
         keeper_config["installed_skills"] = installed
         config["keeper"] = keeper_config
         _write_yaml(project_config_path, config)
 
         _git_commit(
             proj_dir,
-            f"feat(skill): install {skill_name} into keeper",
+            f"feat(skill): install {installed_runtime_name} into keeper",
         )
 
         logger.info(
             "keeper_tool.install_keeper_skill",
             project_id=project_id,
-            skill=skill_name,
+            skill=installed_runtime_name,
         )
-        return f"Skill '{skill_name}' installed into Keeper for project {project_id}. config.yaml updated."
+        if replaced:
+            return (
+                f"Skill '{installed_runtime_name}' reinstalled from template '{skill_name}' into Keeper "
+                f"for project {project_id}. config.yaml updated."
+            )
+        return (
+            f"Skill '{installed_runtime_name}' installed from template '{skill_name}' into Keeper "
+            f"for project {project_id}. config.yaml updated."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1444,8 +1572,9 @@ class RemoveSkillTool(Tool):
 
     async def execute(
         self,
-        group_id: str,
         skill_name: str,
+        group_id: str | None = None,
+        target_agent_id: str | None = None,
         actor_role: str = "pm",
         install_mode: str = "catalog",
         override_reason: str | None = None,
@@ -1466,33 +1595,59 @@ class RemoveSkillTool(Tool):
         if policy_error is not None:
             return policy_error
 
-        group_config_path = proj_dir / "groups" / group_id / "config.yaml"
+        resolved_group_id = group_id
+        resolved_agent_id = target_agent_id
+        if resolved_agent_id and not resolved_group_id:
+            parts = resolved_agent_id.split(":")
+            if len(parts) < 3:
+                return f"Invalid scout agent id '{resolved_agent_id}'."
+            rows = await self.db.query("groups", id=parts[-1])
+            if not rows:
+                return f"Scout '{resolved_agent_id}' not found."
+            resolved_group_id = str(rows[0].get("chat_id") or "")
+        if not resolved_group_id:
+            return "group_id or target_agent_id is required for Scout skill removals."
+        if not resolved_agent_id:
+            rows = await self.db.query("agents", project_id=project_id, role="scout", group_id=resolved_group_id)
+            if not rows:
+                return f"Scout group {resolved_group_id} not found. Create the Scout first with create_scout."
+            resolved_agent_id = str(rows[0].get("id") or "")
+
+        group_config_path = proj_dir / "groups" / resolved_group_id / "config.yaml"
         if not group_config_path.exists():
-            return f"Group {group_id} not found. Create the Scout first with create_scout."
+            return f"Group {resolved_group_id} not found. Create the Scout first with create_scout."
 
         config = _read_yaml(group_config_path)
         installed: list = config.get("installed_skills", [])
         retained: list[Any] = []
         removed = False
+        local_runtime_name: str | None = None
         for entry in installed:
             name = entry["name"] if isinstance(entry, dict) else entry
             if name == skill_name:
                 removed = True
+                if isinstance(entry, dict):
+                    local_runtime_name = entry.get("name") if isinstance(entry.get("name"), str) else None
                 continue
             retained.append(entry)
 
         if not removed:
-            return f"Skill '{skill_name}' is not installed in group {group_id}."
+            return f"Skill '{skill_name}' is not installed in group {resolved_group_id}."
 
         config["installed_skills"] = retained
         _write_yaml(group_config_path, config)
+        remove_materialized_skill_copy(
+            project_root=proj_dir,
+            agent_id=resolved_agent_id,
+            runtime_name=local_runtime_name or skill_name,
+        )
 
         registry_path = proj_dir / "SCOUTS_REGISTRY.md"
         if registry_path.exists():
             text = registry_path.read_text(encoding="utf-8")
             lines = text.split("\n")
             for i, line in enumerate(lines):
-                if f"- agent_id: scout:{project_id}:{group_id}" not in line:
+                if f"- agent_id: {resolved_agent_id}" not in line:
                     continue
                 for j in range(i, min(i + 10, len(lines))):
                     if "installed_skills:" not in lines[j]:
@@ -1511,16 +1666,16 @@ class RemoveSkillTool(Tool):
 
         _git_commit(
             proj_dir,
-            f"feat(skill): remove {skill_name} from group {group_id}",
+            f"feat(skill): remove {skill_name} from group {resolved_group_id}",
         )
 
         logger.info(
             "keeper_tool.remove_skill",
             project_id=project_id,
-            group_id=group_id,
+            group_id=resolved_group_id,
             skill=skill_name,
         )
-        return f"Skill '{skill_name}' removed from group {group_id}. config.yaml updated."
+        return f"Skill '{skill_name}' removed from group {resolved_group_id}. config.yaml updated."
 
 
 # ---------------------------------------------------------------------------
@@ -1593,10 +1748,13 @@ class RemoveKeeperSkillTool(Tool):
         installed: list = keeper_config.get("installed_skills", [])
         retained: list[Any] = []
         removed = False
+        local_runtime_name: str | None = None
         for entry in installed:
             name = entry["name"] if isinstance(entry, dict) else entry
             if name == skill_name:
                 removed = True
+                if isinstance(entry, dict):
+                    local_runtime_name = entry.get("name") if isinstance(entry.get("name"), str) else None
                 continue
             retained.append(entry)
 
@@ -1606,6 +1764,11 @@ class RemoveKeeperSkillTool(Tool):
         keeper_config["installed_skills"] = retained
         config["keeper"] = keeper_config
         _write_yaml(project_config_path, config)
+        remove_materialized_skill_copy(
+            project_root=proj_dir,
+            agent_id=f"keeper:{project_id}",
+            runtime_name=local_runtime_name or skill_name,
+        )
 
         _git_commit(
             proj_dir,
@@ -1828,9 +1991,13 @@ class UpgradeSkillTool(Tool):
                     "type": "string",
                     "description": "Target group chat_id",
                 },
+                "target_agent_id": {
+                    "type": "string",
+                    "description": "Concrete Scout agent_id. Preferred over group_id when available.",
+                },
                 "skill_name": {
                     "type": "string",
-                    "description": "Name of the installed skill to upgrade",
+                    "description": "Installed runtime skill name to upgrade",
                 },
                 "target_version": {
                     "type": "string",
@@ -1851,14 +2018,15 @@ class UpgradeSkillTool(Tool):
                     "description": "Required when install_mode='override'. Explains why the override was needed.",
                 },
             },
-            "required": ["group_id", "skill_name", "target_version"],
+            "required": ["skill_name", "target_version"],
         }
 
     async def execute(
         self,
-        group_id: str,
         skill_name: str,
         target_version: str,
+        group_id: str | None = None,
+        target_agent_id: str | None = None,
         actor_role: str = "pm",
         install_mode: str = "catalog",
         override_reason: str | None = None,
@@ -1879,9 +2047,27 @@ class UpgradeSkillTool(Tool):
         if policy_error is not None:
             return policy_error
 
-        group_config_path = proj_dir / "groups" / group_id / "config.yaml"
+        resolved_group_id = group_id
+        resolved_agent_id = target_agent_id
+        if resolved_agent_id and not resolved_group_id:
+            parts = resolved_agent_id.split(":")
+            if len(parts) < 3:
+                return f"Invalid scout agent id '{resolved_agent_id}'."
+            rows = await self.db.query("groups", id=parts[-1])
+            if not rows:
+                return f"Scout '{resolved_agent_id}' not found."
+            resolved_group_id = str(rows[0].get("chat_id") or "")
+        if not resolved_group_id:
+            return "group_id or target_agent_id is required for Scout skill upgrades."
+        if not resolved_agent_id:
+            rows = await self.db.query("agents", project_id=project_id, role="scout", group_id=resolved_group_id)
+            if not rows:
+                return f"Scout group {resolved_group_id} not found. Create the Scout first with create_scout."
+            resolved_agent_id = str(rows[0].get("id") or "")
+
+        group_config_path = proj_dir / "groups" / resolved_group_id / "config.yaml"
         if not group_config_path.exists():
-            return f"Group {group_id} not found. Create the Scout first with create_scout."
+            return f"Group {resolved_group_id} not found. Create the Scout first with create_scout."
 
         config = _read_yaml(group_config_path)
         installed: list = config.get("installed_skills", [])
@@ -1890,32 +2076,62 @@ class UpgradeSkillTool(Tool):
         for i, entry in enumerate(installed):
             name = entry["name"] if isinstance(entry, dict) else entry
             if name == skill_name:
-                if isinstance(entry, dict):
-                    entry["version"] = target_version
-                else:
-                    installed[i] = {"name": skill_name, "version": target_version}
+                template_name = str(entry.get("template_name") or skill_name) if isinstance(entry, dict) else skill_name
+                raw_source = entry.get("source") if isinstance(entry, dict) else None
+                source = raw_source if raw_source in {"builtin", "project-local"} else None
+                config_overrides = (
+                    entry.get("config") if isinstance(entry, dict) and isinstance(entry.get("config"), dict) else None
+                )
+                skill_meta = _resolve_installable_skill(
+                    project_root=proj_dir,
+                    skill_name=template_name,
+                    version=target_version,
+                    source=source,
+                    agent_role="scout",
+                )
+                if skill_meta is None:
+                    return f"Skill template '{template_name}' version {target_version} not found."
+                compatibility_error = _ensure_skill_role_compatible(
+                    skill_meta,
+                    agent_role="scout",
+                    skill_name=template_name,
+                )
+                if compatibility_error is not None:
+                    return compatibility_error
+                resolved_version = _read_skill_version(skill_meta.script_path.parent.parent, template_name, target_version)
+                installed[i] = _build_materialized_skill_entry(
+                    project_root=proj_dir,
+                    agent_id=resolved_agent_id,
+                    runtime_name=skill_name,
+                    template_name=template_name,
+                    version=resolved_version,
+                    source=skill_meta.provenance,
+                    source_dir=skill_meta.script_path.parent.parent,
+                    config_overrides=config_overrides,
+                    install_mode=install_mode,
+                )
                 updated = True
                 break
 
         if not updated:
-            return f"Skill '{skill_name}' is not installed in group {group_id}. Install it first."
+            return f"Skill '{skill_name}' is not installed in group {resolved_group_id}. Install it first."
 
         config["installed_skills"] = installed
         _write_yaml(group_config_path, config)
 
         _git_commit(
             proj_dir,
-            f"feat(skill): upgrade {skill_name} to {target_version} in group {group_id}",
+            f"feat(skill): upgrade {skill_name} to {target_version} in group {resolved_group_id}",
         )
 
         logger.info(
             "keeper_tool.upgrade_skill",
             project_id=project_id,
-            group_id=group_id,
+            group_id=resolved_group_id,
             skill=skill_name,
             version=target_version,
         )
-        return f"Skill '{skill_name}' upgraded to version {target_version} in group {group_id}."
+        return f"Skill '{skill_name}' upgraded to version {target_version} in group {resolved_group_id}."
 
 
 # ---------------------------------------------------------------------------
@@ -1998,10 +2214,40 @@ class UpgradeKeeperSkillTool(Tool):
         for i, entry in enumerate(installed):
             name = entry["name"] if isinstance(entry, dict) else entry
             if name == skill_name:
-                if isinstance(entry, dict):
-                    entry["version"] = target_version
-                else:
-                    installed[i] = {"name": skill_name, "version": target_version}
+                template_name = str(entry.get("template_name") or skill_name) if isinstance(entry, dict) else skill_name
+                raw_source = entry.get("source") if isinstance(entry, dict) else None
+                source = raw_source if raw_source in {"builtin", "project-local"} else None
+                config_overrides = (
+                    entry.get("config") if isinstance(entry, dict) and isinstance(entry.get("config"), dict) else None
+                )
+                skill_meta = _resolve_installable_skill(
+                    project_root=proj_dir,
+                    skill_name=template_name,
+                    version=target_version,
+                    source=source,
+                    agent_role="keeper",
+                )
+                if skill_meta is None:
+                    return f"Skill template '{template_name}' version {target_version} not found."
+                compatibility_error = _ensure_skill_role_compatible(
+                    skill_meta,
+                    agent_role="keeper",
+                    skill_name=template_name,
+                )
+                if compatibility_error is not None:
+                    return compatibility_error
+                resolved_version = _read_skill_version(skill_meta.script_path.parent.parent, template_name, target_version)
+                installed[i] = _build_materialized_skill_entry(
+                    project_root=proj_dir,
+                    agent_id=f"keeper:{project_id}",
+                    runtime_name=skill_name,
+                    template_name=template_name,
+                    version=resolved_version,
+                    source=skill_meta.provenance,
+                    source_dir=skill_meta.script_path.parent.parent,
+                    config_overrides=config_overrides,
+                    install_mode=install_mode,
+                )
                 updated = True
                 break
 
@@ -2085,10 +2331,10 @@ class RunKeeperSkillTool(Tool):
             )
 
         effective_input = merge_assignment_input(assignment, input_data)
+        project_root = self._workspace / self.scope.project_id
         if self._pipeline is None:
             from hive.skills.pipeline import SkillPipeline
 
-            project_root = self._workspace / self.scope.project_id
             self._pipeline = SkillPipeline(
                 registry=SkillRegistry.for_project(project_root),
                 event_sink=self._runtime_event_sink,
@@ -2097,12 +2343,13 @@ class RunKeeperSkillTool(Tool):
             self._pipeline.bind_event_sink(self._runtime_event_sink)
 
         result = await self._pipeline.run_skill(
-            skill_name=skill_name,
+            skill_name=assignment.effective_template_name if assignment.local_path else skill_name,
             input_data=effective_input,
             scope=self.scope,
             tool_use_id=tool_use_id,
             version=assignment.version,
             provenance=assignment.source,
+            skill_path=str(project_root / assignment.local_path) if assignment.local_path else None,
         )
         return json.dumps(result, ensure_ascii=False)
 

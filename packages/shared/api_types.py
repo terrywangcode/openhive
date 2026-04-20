@@ -104,6 +104,10 @@ class InstalledSkillAssignmentInfo(BaseModel):
     name: str
     version: str = "latest"
     source: Literal["builtin", "project-local"] = "builtin"
+    template_name: str | None = None
+    local_path: str | None = None
+    local_state: Literal["clean", "dirty", "missing"] | None = None
+    install_mode: Literal["catalog", "override"] | None = None
 
 
 class ProjectDetail(BaseModel):

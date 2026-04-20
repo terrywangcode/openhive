@@ -180,8 +180,30 @@ async def test_create_scout_recovers_missing_agent_record(tmp_path):
 async def test_install_skill_updates_config(tmp_path):
     scope = _scope()
 
+    project_dir = tmp_path / "test_proj"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "project": {"id": "test_proj"},
+                "skill_policy": {
+                    "install_grants": {
+                        "pm": {
+                            "scout": {
+                                "allow_any": False,
+                                "allow_override": False,
+                                "allowed_skills": ["intent-classifier-hybrid"],
+                            }
+                        }
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
     # Create group config
-    group_dir = tmp_path / "test_proj" / "groups" / "oc_g1"
+    group_dir = project_dir / "groups" / "oc_g1"
     group_dir.mkdir(parents=True)
     config = {
         "group": {"id": "oc_g1", "name": "Test", "type": "internal"},
@@ -208,6 +230,7 @@ async def test_install_skill_updates_config(tmp_path):
         ):
             result = await tool.execute(
                 group_id="oc_g1",
+                target_agent_id="scout:test_proj:oc_g1",
                 skill_name="intent-classifier-hybrid",
             )
 
@@ -218,8 +241,29 @@ async def test_install_skill_updates_config(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_install_skill_prevents_duplicate(tmp_path):
+async def test_install_skill_reinstalls_matching_runtime_name(tmp_path):
     scope = _scope()
+    project_dir = tmp_path / "test_proj"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "project": {"id": "test_proj"},
+                "skill_policy": {
+                    "install_grants": {
+                        "pm": {
+                            "scout": {
+                                "allow_any": False,
+                                "allow_override": False,
+                                "allowed_skills": ["intent-classifier-hybrid"],
+                            }
+                        }
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     group_dir = tmp_path / "test_proj" / "groups" / "oc_g1"
     group_dir.mkdir(parents=True)
     config = {
@@ -241,9 +285,13 @@ async def test_install_skill_prevents_duplicate(tmp_path):
         "hive.agent.tools.keeper_tools.SkillRegistry.for_project",
         return_value=SkillRegistry(skills_root=tmp_path),
     ):
-        result = await tool.execute(group_id="oc_g1", skill_name="intent-classifier-hybrid")
+        result = await tool.execute(
+            group_id="oc_g1",
+            target_agent_id="scout:test_proj:oc_g1",
+            skill_name="intent-classifier-hybrid",
+        )
 
-    assert "already installed" in result
+    assert "reinstalled" in result
 
 
 @pytest.mark.asyncio

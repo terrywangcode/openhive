@@ -222,9 +222,14 @@ class SkillRegistry:
         return names
 
     @classmethod
-    def parse_skill_file(cls, skill_md_path: Path) -> SkillMeta:
+    def parse_skill_file(
+        cls,
+        skill_md_path: Path,
+        *,
+        provenance: str = _DEFAULT_PROVENANCE,
+    ) -> SkillMeta:
         """Parse one SKILL.md file without scanning an entire root."""
-        return cls(skills_root=skill_md_path.parent)._parse_skill_md(skill_md_path, provenance=_DEFAULT_PROVENANCE)
+        return cls(skills_root=skill_md_path.parent)._parse_skill_md(skill_md_path, provenance=provenance)
 
     @staticmethod
     def _default_builtin_root() -> Path:

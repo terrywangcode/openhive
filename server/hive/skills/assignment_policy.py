@@ -21,8 +21,8 @@ class SkillInstallGrant:
 
 _DEFAULT_GRANTS: dict[ActorRole, dict[TargetAgentRole, SkillInstallGrant]] = {
     "pm": {
-        "keeper": SkillInstallGrant(allow_any=True, allow_override=False),
-        "scout": SkillInstallGrant(allow_any=True, allow_override=False),
+        "keeper": SkillInstallGrant(allow_any=False, allow_override=False),
+        "scout": SkillInstallGrant(allow_any=False, allow_override=False),
     },
     "admin": {
         "keeper": SkillInstallGrant(allow_any=True, allow_override=True),

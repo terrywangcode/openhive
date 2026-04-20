@@ -49,12 +49,16 @@ def _make_agent(
     role: str = "keeper",
     status: str = "active",
     project_id: str = "proj1",
+    group_id: str | None = None,
 ):
     a = MagicMock()
     a.id = id
     a.role = role
     a.status = status
     a.project_id = project_id
+    a.group_id = group_id
+    a.config_path = None
+    a.deleted_at = None
     return a
 
 
@@ -1366,10 +1370,28 @@ async def test_get_project_detail_includes_keeper_installed_skills(tmp_path: Pat
     assert resp.status_code == 200
     body = resp.json()
     assert body["keeper_installed_skills"] == ["project-planner"]
-    assert body["keeper_skill_assignments"] == [{"name": "project-planner", "version": "1.0.0", "source": "builtin"}]
+    assert body["keeper_skill_assignments"] == [
+        {
+            "name": "project-planner",
+            "version": "1.0.0",
+            "source": "builtin",
+            "template_name": None,
+            "local_path": None,
+            "local_state": None,
+            "install_mode": "catalog",
+        }
+    ]
     assert body["scouts"][0]["installed_skills"] == ["intent-classifier"]
     assert body["scouts"][0]["installed_skill_assignments"] == [
-        {"name": "intent-classifier", "version": "2.1.0", "source": "project-local"}
+        {
+            "name": "intent-classifier",
+            "version": "2.1.0",
+            "source": "project-local",
+            "template_name": None,
+            "local_path": None,
+            "local_state": None,
+            "install_mode": "catalog",
+        }
     ]
 
 
@@ -1561,7 +1583,10 @@ def test_update_project_skill_policy_requires_admin(tmp_path: Path):
     project_dir = tmp_path / "proj1"
     project_dir.mkdir(parents=True)
     (project_dir / "config.yaml").write_text(
-        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        yaml.dump(
+            {"project": {"id": "proj1", "name": "Project 1"}},
+            sort_keys=False,
+        ),
         encoding="utf-8",
     )
 
@@ -1675,18 +1700,28 @@ def test_install_project_skill_installs_keeper_assignment(tmp_path: Path):
                     "target_agent_role": "keeper",
                     "skill_name": "project-planner",
                     "source": "project-local",
+                    "install_mode": "override",
+                    "override_reason": "Bootstrap Keeper local working copy",
                 },
             )
 
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "installed"
+    assert body["target_agent_id"] == "keeper:proj1"
+    assert body["template_name"] == "project-planner"
     assert body["version"] == "2.1.0"
     assert body["source"] == "project-local"
+    assert body["local_state"] == "clean"
+    assert body["local_path"].startswith("agents/keeper__proj1/skills/project-planner")
+    assert (project_dir / body["local_path"]).exists()
     saved = yaml.safe_load((project_dir / "config.yaml").read_text(encoding="utf-8"))
-    assert saved["keeper"]["installed_skills"] == [
-        {"name": "project-planner", "version": "2.1.0", "source": "project-local"}
-    ]
+    assert saved["keeper"]["installed_skills"][0]["name"] == "project-planner"
+    assert saved["keeper"]["installed_skills"][0]["template_name"] == "project-planner"
+    assert saved["keeper"]["installed_skills"][0]["version"] == "2.1.0"
+    assert saved["keeper"]["installed_skills"][0]["source"] == "project-local"
+    assert saved["keeper"]["installed_skills"][0]["install_mode"] == "override"
+    assert saved["keeper"]["installed_skills"][0]["local_path"] == body["local_path"]
     session.commit.assert_awaited_once()
     audit_row = session.add.call_args[0][0]
     assert audit_row.status == "applied"
@@ -1700,7 +1735,23 @@ def test_install_project_skill_installs_scout_assignment(tmp_path: Path):
     group_dir = project_dir / "groups" / "oc_grp1"
     group_dir.mkdir(parents=True)
     (project_dir / "config.yaml").write_text(
-        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        yaml.dump(
+            {
+                "project": {"id": "proj1", "name": "Project 1"},
+                "skill_policy": {
+                    "install_grants": {
+                        "pm": {
+                            "scout": {
+                                "allow_any": False,
+                                "allow_override": False,
+                                "allowed_skills": ["intent-classifier"],
+                            }
+                        }
+                    }
+                },
+            },
+            sort_keys=False,
+        ),
         encoding="utf-8",
     )
     (group_dir / "config.yaml").write_text(
@@ -1738,24 +1789,37 @@ def test_install_project_skill_installs_scout_assignment(tmp_path: Path):
         "_get_project_for_user",
         AsyncMock(return_value=_make_project(id="proj1", pm_user_id="ou_pm1")),
     ):
-        with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
-            client = TestClient(app)
-            resp = client.post(
-                "/api/projects/proj1/skills/install",
-                json={
-                    "target_agent_role": "scout",
-                    "group_id": "oc_grp1",
-                    "skill_name": "intent-classifier",
-                    "source": "project-local",
-                },
-            )
+        with patch.object(
+            projects_api,
+            "_get_agent_for_project",
+            AsyncMock(return_value=_make_agent(id="scout:proj1:oc_grp1", role="scout", group_id="oc_grp1")),
+        ):
+            with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
+                client = TestClient(app)
+                resp = client.post(
+                    "/api/projects/proj1/skills/install",
+                    json={
+                        "target_agent_id": "scout:proj1:oc_grp1",
+                        "skill_name": "intent-classifier",
+                        "source": "project-local",
+                    },
+                )
 
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "installed"
+    assert body["target_agent_id"] == "scout:proj1:oc_grp1"
     assert body["group_id"] == "oc_grp1"
+    assert body["template_name"] == "intent-classifier"
+    assert body["local_state"] == "clean"
+    assert body["local_path"].startswith("agents/scout__proj1__oc_grp1/skills/intent-classifier")
+    assert (project_dir / body["local_path"]).exists()
     saved = yaml.safe_load((group_dir / "config.yaml").read_text(encoding="utf-8"))
-    assert saved["installed_skills"] == [{"name": "intent-classifier", "version": "1.3.0", "source": "project-local"}]
+    assert saved["installed_skills"][0]["name"] == "intent-classifier"
+    assert saved["installed_skills"][0]["template_name"] == "intent-classifier"
+    assert saved["installed_skills"][0]["version"] == "1.3.0"
+    assert saved["installed_skills"][0]["source"] == "project-local"
+    assert saved["installed_skills"][0]["local_path"] == body["local_path"]
 
 
 def test_install_project_skill_rejects_policy_denial(tmp_path: Path):
@@ -1846,11 +1910,30 @@ def test_upgrade_project_skill_upgrades_keeper_assignment(tmp_path: Path):
         yaml.dump(
             {
                 "project": {"id": "proj1", "name": "Project 1"},
+                "skill_policy": {
+                    "install_grants": {
+                        "pm": {
+                            "keeper": {
+                                "allow_any": False,
+                                "allow_override": False,
+                                "allowed_skills": ["project-planner"],
+                            }
+                        }
+                    }
+                },
                 "keeper": {"installed_skills": [{"name": "project-planner", "version": "1.0.0"}]},
             },
             sort_keys=False,
         ),
         encoding="utf-8",
+    )
+    _write_skill(
+        project_dir / "skills" / "promoted",
+        "project-planner",
+        version="2.0.0",
+        network_access=False,
+        script_body="print('ok')\n",
+        compatible_roles=["keeper"],
     )
 
     session = AsyncMock()
@@ -1884,8 +1967,11 @@ def test_upgrade_project_skill_upgrades_keeper_assignment(tmp_path: Path):
     assert body["status"] == "upgraded"
     assert body["previous_version"] == "1.0.0"
     assert body["version"] == "2.0.0"
+    assert body["local_state"] == "clean"
     saved = yaml.safe_load((project_dir / "config.yaml").read_text(encoding="utf-8"))
-    assert saved["keeper"]["installed_skills"] == [{"name": "project-planner", "version": "2.0.0"}]
+    assert saved["keeper"]["installed_skills"][0]["version"] == "2.0.0"
+    assert saved["keeper"]["installed_skills"][0]["template_name"] == "project-planner"
+    assert saved["keeper"]["installed_skills"][0]["local_path"] == body["local_path"]
     session.commit.assert_awaited_once()
     audit_row = session.add.call_args[0][0]
     assert audit_row.status == "applied"
@@ -1898,7 +1984,23 @@ def test_upgrade_project_skill_upgrades_scout_assignment(tmp_path: Path):
     group_dir = project_dir / "groups" / "oc_grp1"
     group_dir.mkdir(parents=True)
     (project_dir / "config.yaml").write_text(
-        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        yaml.dump(
+            {
+                "project": {"id": "proj1", "name": "Project 1"},
+                "skill_policy": {
+                    "install_grants": {
+                        "pm": {
+                            "scout": {
+                                "allow_any": False,
+                                "allow_override": False,
+                                "allowed_skills": ["intent-classifier"],
+                            }
+                        }
+                    }
+                },
+            },
+            sort_keys=False,
+        ),
         encoding="utf-8",
     )
     (group_dir / "config.yaml").write_text(
@@ -1906,11 +2008,19 @@ def test_upgrade_project_skill_upgrades_scout_assignment(tmp_path: Path):
             {
                 "group": {"id": "oc_grp1", "name": "Group 1", "type": "client"},
                 "scout": {"role": "assistant"},
-                "installed_skills": [{"name": "intent-classifier", "version": "1.0.0"}],
+                "installed_skills": [{"name": "intent-classifier", "version": "1.0.0", "source": "project-local"}],
             },
             sort_keys=False,
         ),
         encoding="utf-8",
+    )
+    _write_skill(
+        project_dir / "skills" / "promoted",
+        "intent-classifier",
+        version="1.2.0",
+        network_access=False,
+        script_body="print('ok')\n",
+        compatible_roles=["scout"],
     )
 
     session = AsyncMock()
@@ -1928,24 +2038,31 @@ def test_upgrade_project_skill_upgrades_scout_assignment(tmp_path: Path):
         "_get_project_for_user",
         AsyncMock(return_value=_make_project(id="proj1", pm_user_id="ou_pm1")),
     ):
-        with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
-            client = TestClient(app)
-            resp = client.post(
-                "/api/projects/proj1/skills/upgrade",
-                json={
-                    "target_agent_role": "scout",
-                    "group_id": "oc_grp1",
-                    "skill_name": "intent-classifier",
-                    "target_version": "1.2.0",
-                },
-            )
+        with patch.object(
+            projects_api,
+            "_get_agent_for_project",
+            AsyncMock(return_value=_make_agent(id="scout:proj1:oc_grp1", role="scout", group_id="oc_grp1")),
+        ):
+            with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
+                client = TestClient(app)
+                resp = client.post(
+                    "/api/projects/proj1/skills/upgrade",
+                    json={
+                        "target_agent_id": "scout:proj1:oc_grp1",
+                        "skill_name": "intent-classifier",
+                        "target_version": "1.2.0",
+                    },
+                )
 
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "upgraded"
     assert body["version"] == "1.2.0"
+    assert body["target_agent_id"] == "scout:proj1:oc_grp1"
     saved = yaml.safe_load((group_dir / "config.yaml").read_text(encoding="utf-8"))
-    assert saved["installed_skills"] == [{"name": "intent-classifier", "version": "1.2.0"}]
+    assert saved["installed_skills"][0]["version"] == "1.2.0"
+    assert saved["installed_skills"][0]["template_name"] == "intent-classifier"
+    assert saved["installed_skills"][0]["local_path"] == body["local_path"]
 
 
 def test_remove_project_skill_removes_keeper_assignment(tmp_path: Path):
@@ -1979,6 +2096,10 @@ def test_remove_project_skill_removes_keeper_assignment(tmp_path: Path):
     app.dependency_overrides[get_db_session] = _async_gen(session)
     app.dependency_overrides[get_workspace] = lambda: tmp_path
 
+    materialized_dir = project_dir / "agents" / "keeper__proj1" / "skills" / "project-planner"
+    materialized_dir.mkdir(parents=True)
+    (materialized_dir / "SKILL.md").write_text("---\nname: project-planner\nversion: 2.0.0\n---\n", encoding="utf-8")
+
     with patch.object(
         projects_api,
         "_get_project_for_user",
@@ -1991,15 +2112,19 @@ def test_remove_project_skill_removes_keeper_assignment(tmp_path: Path):
                 json={
                     "target_agent_role": "keeper",
                     "skill_name": "project-planner",
+                    "install_mode": "override",
+                    "override_reason": "Remove Keeper override copy",
                 },
             )
 
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "removed"
+    assert body["target_agent_id"] == "keeper:proj1"
     assert body["version"] == "2.0.0"
     saved = yaml.safe_load((project_dir / "config.yaml").read_text(encoding="utf-8"))
     assert saved["keeper"]["installed_skills"] == [{"name": "release-checklist", "version": "1.1.0"}]
+    assert not materialized_dir.exists()
     audit_row = session.add.call_args[0][0]
     assert audit_row.status == "applied"
 
