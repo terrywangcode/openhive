@@ -67,7 +67,7 @@ def test_approval_card_change_type_labels():
     for change_type, expected_label in [
         ("config_update", "Config update"),
         ("skill_install", "Skill install"),
-        ("pipeline_deploy", "Pipeline deploy"),
+        ("pipeline_deploy", "Pipeline deployment"),
         ("manual", "Manual change"),
     ]:
         card = build_approval_card(

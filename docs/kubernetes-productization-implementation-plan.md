@@ -19,7 +19,7 @@ The critical path is:
 
 1. run the real platform in-cluster
 2. make agent lifecycle real on Kubernetes
-3. make Pipeline deployment real on Kubernetes
+3. make pipeline deployment real on Kubernetes
 4. package the result
 
 ## Phase 1 - Full Platform Runtime

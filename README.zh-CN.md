@@ -4,7 +4,7 @@
 
 **通用业务自动化多智能体平台**
 
-OpenHive 是一个面向受治理 Agent 系统的自托管平台预览版。每个项目由一个 **Keeper** 智能体管理，它可以创建驻守在群聊中的 **Scout** 助手，同时 **Pipeline** 流水线在后台运行自动化数据处理工作流。当前仓库内置了飞书作为基线消息集成，但产品定位并不限定在单一 IM。
+OpenHive 是一个面向受治理 Agent 系统的自托管平台预览版。每个项目由一个 **Keeper** 智能体管理，它可以创建驻守在群聊中的 **Scout** 助手，同时 **Pipeline** 在后台执行定时或常驻的自动化任务。当前仓库内置了飞书作为基线消息集成，但产品定位并不限定在单一 IM。
 
 平台运行时完全场景无关；你可以替换成自己的 Skills、Plugins、Bundles 与 Templates 来构建任何业务工作流。
 
@@ -16,15 +16,15 @@ OpenHive 是一个面向受治理 Agent 系统的自托管平台预览版。每�
 Hive（平台网关）
  ├── Keeper   — 每个项目一个，项目的 PM 智能体（Claude Sonnet）
  ├── Scout    — 每个群聊一个，群助手（Claude Haiku）
- └── Pipeline  — 自动化后台流水线（分析 / 通知 / 报告）
+ └── Pipeline — 后台自动化任务（分析 / 通知 / 报告）
 ```
 
 | 名称 | 角色 |
 |------|------|
 | **Hive** | 平台网关 — 路由消息、管理凭证、运行调度器 |
-| **Keeper** | 项目管理智能体；创建 Scout、部署 Pipeline、处理反馈 |
+| **Keeper** | 项目管理智能体；创建 Scout、部署流水线任务、处理反馈 |
 | **Scout** | 群聊助手；查询数据、收集反馈、运行 Skills |
-| **Pipeline** | 7×24 后台流水线，处理定时分析、通知、报告等任务 |
+| **Pipeline** | 后台执行通道，负责定时分析、通知、报告等自动化任务 |
 | **Skill** | 无状态能力单元，作为子进程执行（stdin/stdout JSON） |
 | **Plugin** | 业务特定扩展，注入到 Keeper（Evolution、Deployment、Notification） |
 
@@ -84,7 +84,7 @@ Hive（平台网关）
 - **配置驱动调度器** — cron 调度存在 `config.yaml`；`HEARTBEAT.md` 可编辑无需改代码
 - **Skill 流水线** — 串行子进程执行，`stage_results` 链式传递，超时保护
 - **反馈闭环** — Scout 写入 `feedback_queue` → Keeper 分析 → `ChangeProposal` → PM 通过卡片审批
-- **Docker Pipeline** — pipeline-skills 作为 Docker 容器运行，支持重启时 drain
+- **Docker 流水线运行时** — pipeline-skills 作为 Docker 容器运行，支持重启时 drain
 - **Web 仪表盘** — Next.js 应用，含项目总览、趋势图（ECharts）、带 diff 查看器的审计日志、管理面板
 - **仪表盘鉴权** — 用户名/密码登录，scrypt 密码哈希；HMAC 签名的 session cookie；管理员通过环境变量自动创建
 - **多 LLM 提供商** — Anthropic Claude、OpenAI、DeepSeek、Qwen、Ollama（OpenAI 兼容）
@@ -231,7 +231,7 @@ openhive/
 │   │   ├── pool/                 # 智能体生命周期管理
 │   │   ├── plugins/              # 业务特定扩展
 │   │   ├── skills/               # Skill 执行引擎
-│   │   ├── pipeline/              # 流水线引擎
+│   │   ├── pipelines/            # 流水线引擎
 │   │   ├── security/             # 内容包装 + 凭证解析
 │   │   └── db/                   # ScopedDB + SQLAlchemy 模型 + Alembic
 │   ├── skills/                   # Skill 库（子进程脚本）

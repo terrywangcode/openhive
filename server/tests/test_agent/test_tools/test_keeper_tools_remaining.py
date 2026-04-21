@@ -314,7 +314,7 @@ async def test_get_pipeline_status_no_containers():
     tool = GetPipelineStatusTool(scope=scope, deployment_plugin=plugin)
 
     result = await tool.execute()
-    assert "No pipeline workloads" in result or "not found" in result.lower()
+    assert "No deployed pipelines" in result or "not found" in result.lower()
 
 
 @pytest.mark.asyncio

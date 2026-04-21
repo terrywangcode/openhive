@@ -51,7 +51,7 @@ Scope:
 - define a supported database and migration strategy for Kubernetes
 - implement a real Kubernetes runtime backend for `ContainerAgentPool`
 - wire pool selection into the application runtime
-- implement a Kubernetes deployment plugin for Pipeline workloads
+- implement a Kubernetes deployment plugin for pipeline workloads
 - add the observability and readiness surfaces needed for operators
 - package the flow into a coherent deployment surface
 
@@ -60,7 +60,7 @@ Acceptance criteria:
 - platform APIs and dashboard can run on Kubernetes as one coherent deployment
 - agent lifecycle can be backed by Kubernetes-managed runtimes rather than only
   `LocalAgentPool`
-- Pipeline deployment and status checks work through a Kubernetes-native
+- pipeline deployment and status checks work through a Kubernetes-native
   deployment plugin
 - operators have a documented and repeatable Kubernetes deployment flow
 - the result is validated by at least one end-to-end Kubernetes smoke path
@@ -284,7 +284,7 @@ Depends on:
 Summary:
 
 Add a Kubernetes-native `DeploymentPlugin` implementation so Keeper can deploy
-and inspect Pipeline workloads through Kubernetes rather than Docker-only logic.
+and inspect pipeline workloads through Kubernetes rather than Docker-only logic.
 
 Why this matters:
 
@@ -295,7 +295,7 @@ Kubernetes-native pipeline deployment and status reporting.
 Scope:
 
 - implement a Kubernetes deployment plugin
-- decide how Pipeline workload types map to Kubernetes resources such as
+- decide how pipeline workload types map to Kubernetes resources such as
   `CronJob`, `Job`, or `Deployment`
 - support `deploy_pipeline`
 - support `get_pipeline_status`
@@ -303,7 +303,7 @@ Scope:
 
 Acceptance criteria:
 
-- Keeper can deploy a Pipeline workload through the Kubernetes plugin
+- Keeper can deploy a pipeline workload through the Kubernetes plugin
 - status checks return meaningful runtime state instead of
   "No deployment plugin configured"
 - the resource mapping is documented
@@ -335,7 +335,7 @@ operators cannot answer basic questions such as:
 
 - which runtime pod owns which agent
 - why a runtime failed readiness
-- whether a Pipeline workload is healthy
+- whether a pipeline workload is healthy
 - how a dev task maps to sandbox execution state
 
 Scope:

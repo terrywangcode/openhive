@@ -35,7 +35,7 @@ def build_approval_card(
     type_labels: dict[str, str] = {
         "config_update": "Config update",
         "skill_install": "Skill install",
-        "pipeline_deploy": "Pipeline deploy",
+        "pipeline_deploy": "Pipeline deployment",
         "manual": "Manual change",
     }
     type_label = type_labels.get(change_type, change_type)

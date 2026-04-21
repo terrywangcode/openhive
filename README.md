@@ -6,7 +6,7 @@
 
 OpenHive helps teams create, run, and govern agent systems in production. A
 **Keeper** agent manages each project, **Scout** assistants operate inside
-group chats, and **Pipeline** pipelines run scheduled workflows in the
+group chats, and **Pipeline** jobs run scheduled workflows in the
 background.
 
 The runtime is business-agnostic: behavior comes from templates, skills,
@@ -46,15 +46,15 @@ mode matrix and the ownership boundaries for future installer flows.
 Hive (platform gateway)
  ├── Keeper   — one per project, the project's PM agent (Claude Sonnet)
  ├── Scout    — one per group chat, the group assistant (Claude Haiku)
- └── Pipeline  — automated background pipeline (classify / alert / report)
+ └── Pipeline — background jobs for classify / alert / report workflows
 ```
 
 | Name | Role |
 |------|------|
 | **Hive** | Platform gateway — routes messages, manages credentials, runs the scheduler |
-| **Keeper** | Project manager agent; creates Scouts, deploys Pipelines, processes feedback |
+| **Keeper** | Project manager agent; creates Scouts, deploys pipeline jobs, processes feedback |
 | **Scout** | Group chat assistant; queries data, collects feedback, runs Skills |
-| **Pipeline** | 7×24 pipeline worker for scheduled analysis, alerts, reports, and other background jobs |
+| **Pipeline** | Background execution path for scheduled analysis, alerts, reports, and other automation |
 | **Skill** | Stateless capability unit executed as a subprocess (stdin/stdout JSON) |
 | **Plugin** | Extension that adds platform capabilities such as connectors, policy packs, or deploy targets |
 
@@ -121,7 +121,7 @@ Hive (platform gateway)
 - **Prompt shadow testing** — Pipeline runs both production and shadow prompts in parallel, diffs outputs, stores results for PM review via Dashboard
 - **Soft delete** — projects, groups, and agents are logically deleted (deleted_at) rather than hard-removed, preserving audit trails
 - **Rate limiting** — sliding-window per-user rate limiter on Gateway and Dashboard API
-- **Docker Pipeline** — pipeline-skills run as Docker containers with drain-on-restart support
+- **Docker pipeline runtime** — pipeline-skills run as Docker containers with drain-on-restart support
 - **Web Dashboard** — Next.js app with project overview, trend charts (ECharts), audit log with diff viewer, admin panel, prompt-test review
 - **Dashboard auth** — username/password login with scrypt-hashed passwords; HMAC-signed session cookies; admin bootstrapped from env vars
 - **Multiple LLM providers** — Anthropic Claude, OpenAI, DeepSeek, Qwen, Ollama (OpenAI-compatible)

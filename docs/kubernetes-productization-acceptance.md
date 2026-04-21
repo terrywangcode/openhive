@@ -18,7 +18,7 @@ Acceptance is split into four gates:
 
 - platform runtime
 - agent lifecycle
-- Pipeline workloads
+- pipeline workloads
 - operator packaging and diagnostics
 
 ## Gate 1 - Platform Runtime
@@ -99,7 +99,7 @@ perform the following scenario:
 2. open the dashboard and log in
 3. create one project
 4. cause the platform to create or use an agent runtime through Kubernetes
-5. deploy one Pipeline workload through the platform
+5. deploy one pipeline workload through the platform
 6. query status successfully from the platform
 
 If any one of those steps still requires a separate local source-based runtime

@@ -17,7 +17,7 @@ logger = structlog.get_logger("hive.pipelines.job_entrypoint")
 async def _run_once() -> int:
     project_id = os.getenv("PIPELINE_PROJECT_ID", "").strip()
     if not project_id:
-        raise RuntimeError("PIPELINE_PROJECT_ID must be set for the Pipeline workload entrypoint.")
+        raise RuntimeError("PIPELINE_PROJECT_ID must be set for the pipeline runtime entrypoint.")
 
     workspace_value = os.getenv("HIVE_WORKSPACE", "").strip()
     workspace_root = Path(workspace_value) if workspace_value else None

@@ -41,7 +41,7 @@ provide:
 - the dashboard as an in-cluster deployment component
 - a supported database and migration strategy for cluster installs
 - a Kubernetes-backed runtime backend for dynamic agent lifecycle management
-- a Kubernetes-native deployment plugin for Pipeline workloads
+- a Kubernetes-native deployment plugin for pipeline workloads
 - a packaged install path such as Helm or a narrowed operator-facing setup flow
 
 As a result, OpenHive cannot yet truthfully claim that the platform and its
@@ -56,7 +56,7 @@ The target is a coherent Kubernetes preview path where an operator can:
 3. create a project and use the normal platform APIs
 4. let OpenHive manage agent runtime lifecycle through Kubernetes-backed
    orchestration instead of only `LocalAgentPool`
-5. deploy and inspect Pipeline workloads through a Kubernetes-native deployment
+5. deploy and inspect pipeline workloads through a Kubernetes-native deployment
    plugin
 6. validate the environment through a documented install and smoke-test path
 
@@ -132,6 +132,6 @@ following are true:
 - the platform runtime is running in-cluster
 - the dashboard is running in-cluster
 - agent lifecycle can be backed by Kubernetes-managed runtimes
-- Pipeline deployment and status use a Kubernetes-native plugin
+- pipeline deployment and status use a Kubernetes-native plugin
 - operators have a documented install and validation path
 - at least one end-to-end Kubernetes smoke flow passes

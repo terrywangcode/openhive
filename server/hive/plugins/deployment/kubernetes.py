@@ -1,4 +1,4 @@
-"""Kubernetes-native DeploymentPlugin for Pipeline workloads."""
+"""Kubernetes-native DeploymentPlugin for pipeline workloads."""
 
 from __future__ import annotations
 

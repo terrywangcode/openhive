@@ -5,7 +5,7 @@
 This document defines the first Kubernetes productization target for OpenHive.
 It is intentionally narrower than a full long-term platform-operator design.
 The goal is one credible Kubernetes path that hosts the real platform,
-container-backed agent lifecycle, and Kubernetes-native Pipeline workloads.
+container-backed agent lifecycle, and Kubernetes-native pipeline workloads.
 
 Related docs:
 
@@ -35,7 +35,7 @@ The first productized Kubernetes path must add:
 - the dashboard running in-cluster
 - one supported database and migration model for cluster installs
 - a Kubernetes-backed runtime backend behind `ContainerAgentPool`
-- a Kubernetes-native `DeploymentPlugin` for Pipeline workloads
+- a Kubernetes-native `DeploymentPlugin` for pipeline workloads
 - a documented packaging surface for cluster operators
 
 ## Supported First Target
@@ -46,7 +46,7 @@ The first supported Kubernetes target should be intentionally narrow:
 - dashboard on Kubernetes
 - external PostgreSQL as the first supported DB mode
 - Kubernetes-backed agent lifecycle
-- Kubernetes-native Pipeline deployment
+- Kubernetes-native pipeline deployment
 - packaged install via one repeatable values-driven surface
 
 This first target should not wait for:
@@ -190,4 +190,4 @@ The Kubernetes productization slice succeeds only when a new operator can:
 4. create a project
 5. trigger normal control-plane behavior
 6. run agent lifecycle through Kubernetes-backed runtime management
-7. deploy and inspect Pipeline workloads through Kubernetes-native flows
+7. deploy and inspect pipeline workloads through Kubernetes-native flows

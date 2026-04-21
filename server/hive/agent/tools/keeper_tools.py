@@ -3037,7 +3037,7 @@ class GetPipelineStatusTool(Tool):
     """Check the runtime status of pipelines."""
 
     name = "get_pipeline_status"
-    description = "Get the current status of pipeline workloads for this project."
+    description = "Get the current status of deployed pipelines for this project."
 
     def __init__(self, scope, deployment_plugin=None, **kwargs):
         self.scope = scope
@@ -3053,7 +3053,7 @@ class GetPipelineStatusTool(Tool):
         status = await self._deployment.get_pipeline_status(self.scope.project_id)
         workloads = status.get("workloads") or status.get("containers", [])
         if not workloads:
-            return "No pipeline workloads found for this project."
+            return "No deployed pipelines found for this project."
 
         lines = [f"Pipeline status for project '{self.scope.project_id}':"]
         for workload in workloads:

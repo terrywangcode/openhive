@@ -322,6 +322,6 @@ class TestProductizationExitReadiness:
 
         assert "deploy OpenHive through the documented install surface" in acceptance_doc
         assert "create one project" in acceptance_doc
-        assert "deploy one Pipeline workload through the platform" in acceptance_doc
+        assert "deploy one pipeline workload through the platform" in acceptance_doc
         assert "HIVE_K8S_SMOKE=1" in smoke_test
         assert "kubectl apply" in smoke_test
