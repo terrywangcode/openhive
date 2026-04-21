@@ -8,7 +8,7 @@ const tests: PromptTestRecord[] = [
   {
     test_id: "test-1",
     project_id: "proj-1",
-    forager_id: "forager:proj-1",
+    pipeline_id: "pipeline:proj-1",
     run_at: "2026-04-04T10:00:00Z",
     production_prompt: "Summarize recent project activity.",
     shadow_prompt: "Summarize recent project activity and call out blockers.",
@@ -23,7 +23,7 @@ const tests: PromptTestRecord[] = [
   {
     test_id: "test-2",
     project_id: "proj-1",
-    forager_id: "forager:proj-1",
+    pipeline_id: "pipeline:proj-1",
     run_at: "2026-04-03T08:30:00Z",
     production_prompt: "Classify risk.",
     shadow_prompt: "Classify risk with urgency.",

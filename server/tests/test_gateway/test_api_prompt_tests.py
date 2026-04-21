@@ -33,7 +33,7 @@ def _make_prompt_test(
     t = MagicMock()
     t.id = id
     t.project_id = project_id
-    t.forager_id = "forager:proj1"
+    t.pipeline_id = "pipeline:proj1"
     t.run_at = datetime(2026, 1, 1, 12, 0, 0)
     t.production_prompt = "Old prompt"
     t.shadow_prompt = "New prompt"

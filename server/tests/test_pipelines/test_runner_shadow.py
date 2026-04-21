@@ -1,4 +1,4 @@
-"""Tests for ForagerRunner shadow prompt testing — #16."""
+"""Tests for PipelineRunner shadow prompt testing — #16."""
 
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import yaml
 
-from hive.forager.runner import ForagerRunner
+from hive.pipelines.runner import PipelineRunner
 
 
 def _write_pipeline_yaml(tmp_path: Path, project_id: str, data: dict) -> None:
@@ -41,7 +41,7 @@ async def test_no_shadow_prompt_no_db_write(tmp_path):
         },
     })
 
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
     mock_pipeline = MagicMock()
     mock_pipeline.run = AsyncMock(return_value=_make_pipeline_result())
     runner._pipeline = mock_pipeline
@@ -50,7 +50,7 @@ async def test_no_shadow_prompt_no_db_write(tmp_path):
     mock_session.add = MagicMock()
     mock_session.commit = AsyncMock()
 
-    with patch("hive.forager.runner.AsyncSessionFactory") as mock_factory:
+    with patch("hive.pipelines.runner.AsyncSessionFactory") as mock_factory:
         mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_factory.return_value.__aexit__ = AsyncMock(return_value=False)
         result = await runner.run("proj_a")
@@ -87,7 +87,7 @@ async def test_shadow_prompt_writes_prompt_test_result(tmp_path):
         },
     })
 
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
 
     # First call = production run, second call = shadow run
     production_output = {"result": "flagged", "error": None}
@@ -115,7 +115,7 @@ async def test_shadow_prompt_writes_prompt_test_result(tmp_path):
     mock_session.commit = AsyncMock()
     mock_session.refresh = AsyncMock()
 
-    with patch("hive.forager.runner.AsyncSessionFactory") as mock_factory:
+    with patch("hive.pipelines.runner.AsyncSessionFactory") as mock_factory:
         mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_factory.return_value.__aexit__ = AsyncMock(return_value=False)
         await runner.run("proj_b")
@@ -145,7 +145,7 @@ async def test_shadow_output_not_forwarded_to_notification(tmp_path):
         },
     })
 
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
 
     production_result = {
         "stage_results": {"analyze-signals": {"result": "ok"}},
@@ -175,7 +175,7 @@ async def test_shadow_output_not_forwarded_to_notification(tmp_path):
     mock_session.commit = AsyncMock()
     mock_session.refresh = AsyncMock()
 
-    with patch("hive.forager.runner.AsyncSessionFactory") as mock_factory:
+    with patch("hive.pipelines.runner.AsyncSessionFactory") as mock_factory:
         mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_factory.return_value.__aexit__ = AsyncMock(return_value=False)
         await runner.run("proj_c", notification_plugin=mock_notification)

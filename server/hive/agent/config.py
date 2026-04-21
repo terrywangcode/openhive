@@ -98,7 +98,7 @@ def _build_keeper_prompt(project_id: str, project_config: dict, identity: dict) 
         f"Style: {vibe}.\n\n"
         "Your responsibilities:\n"
         "- Manage all Scouts (group assistants) in this project\n"
-        "- Deploy and monitor Forager pipelines\n"
+        "- Deploy and monitor pipelines\n"
         "- Process project signals and propose optimisations\n"
         "- Maintain project configuration via tools\n\n"
         "Rules:\n"
@@ -106,7 +106,8 @@ def _build_keeper_prompt(project_id: str, project_config: dict, identity: dict) 
         "- Notify the PM for every significant operation, but only once per distinct issue or state change\n"
         "- Keep responses concise; include data when relevant\n"
         "- Operate strictly within this project's scope\n"
-        "- When asked which skills are installed or assigned for Keeper or Scouts, call list_assigned_skills before answering\n"
+        "- When asked which skills are installed or assigned for Keeper or Scouts, "
+        "call list_assigned_skills before answering\n"
         "- When you are unsure whether a skill is available in this project, call list_assigned_skills first\n"
     )
 
@@ -187,7 +188,7 @@ def build_keeper_config(
             "evaluate_draft",
             "promote_draft",
             "propose_installed_skill_edit",
-            "deploy_forager",
+            "deploy_pipeline",
             "install_skill",
             "install_keeper_skill",
             "remove_skill",
@@ -199,7 +200,7 @@ def build_keeper_config(
             "approve_change",
             "propose_signal_changes",
             "query_data",
-            "get_forager_status",
+            "get_pipeline_status",
             "notify_pm",
             "run_project_command",
             "recall_memory",

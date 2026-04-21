@@ -102,7 +102,7 @@ path. It captures:
 - `OPENHIVE_DASHBOARD_IMAGE`
 - `OPENHIVE_AGENT_IMAGE`
 - `OPENHIVE_SANDBOX_IMAGE`
-- `OPENHIVE_FORAGER_IMAGE` (optional; defaults to sandbox image)
+- `OPENHIVE_PIPELINE_IMAGE` (optional; defaults to sandbox image)
 - `OPENHIVE_INGRESS_HOST`
 - `OPENHIVE_INGRESS_TLS_SECRET`
 - `OPENHIVE_INGRESS_CLASS`
@@ -216,8 +216,8 @@ Minimum env/secret surface for the full runtime overlay:
 - `HIVE_AGENT_RUNTIME_IMAGE=ghcr.io/terrywongcode/openhive-agent:latest`
 - `HIVE_K8S_AGENT_NAMESPACE=hive-agents`
 - `HIVE_DEPLOYMENT_BACKEND=kubernetes`
-- `HIVE_FORAGER_IMAGE=ghcr.io/terrywongcode/openhive-sandbox:latest`
-- `HIVE_K8S_FORAGER_NAMESPACE=hive-sandbox`
+- `HIVE_PIPELINE_IMAGE=ghcr.io/terrywongcode/openhive-sandbox:latest`
+- `HIVE_K8S_PIPELINE_NAMESPACE=hive-sandbox`
 - `HIVE_SANDBOX_URL=http://hive-sandbox.hive-sandbox.svc.cluster.local:8091`
 - sandbox `codex_cli` auth:
   - `HIVE_SANDBOX_CODEX_AUTH_MODE=env`
@@ -391,10 +391,10 @@ That means operators can map an OpenHive agent runtime row back to a concrete
 Kubernetes Pod/Service pair without relying on lossy label-safe rewrites of the
 original `agent_id`.
 
-## Kubernetes Forager Workloads
+## Kubernetes Pipeline Workloads
 
-With `HIVE_DEPLOYMENT_BACKEND=kubernetes`, Keeper's `deploy_forager` and
-`get_forager_status` tools stop falling back to Docker-only behavior and use a
+With `HIVE_DEPLOYMENT_BACKEND=kubernetes`, Keeper's `deploy_pipeline` and
+`get_pipeline_status` tools stop falling back to Docker-only behavior and use a
 Kubernetes-native workload contract instead.
 
 The first supported mapping is intentionally narrow:
@@ -416,24 +416,24 @@ steps:
 ```
 
 In the Kubernetes path, that manifest is rendered into a managed `ConfigMap`
-named from the project and pipeline identity, then mounted into the Forager
+named from the project and pipeline identity, then mounted into the Pipeline
 workload at:
 
-- `HIVE_WORKSPACE=/data/forager`
-- `/data/forager/<project_id>/pipeline/pipeline.yaml`
+- `HIVE_WORKSPACE=/data/pipelines`
+- `/data/pipelines/<project_id>/pipeline/pipeline.yaml`
 
 The first supported runtime target is the sandbox image:
 
 - namespace: `hive-sandbox`
 - image: `ghcr.io/terrywongcode/openhive-sandbox:latest`
-- command: `python -m hive.forager.job_entrypoint`
+- command: `python -m hive.pipelines.job_entrypoint`
 
 Status reporting is also Kubernetes-native:
 
-- `get_forager_status` lists managed `CronJob` and `Job` workloads
+- `get_pipeline_status` lists managed `CronJob` and `Job` workloads
 - recurring workloads surface the latest child Job state when one failed
 - operators can confirm the same workload with
-  `kubectl get cronjobs,jobs -n hive-sandbox -l openhive.io/forager-managed=kubernetes`
+  `kubectl get cronjobs,jobs -n hive-sandbox -l openhive.io/pipeline-managed=kubernetes`
 - workload annotations include `openhive.io/project-id`,
   `openhive.io/pipeline-name`, and `openhive.io/resource-kind` so a failed Job
   can be mapped back to the OpenHive pipeline without opening the container

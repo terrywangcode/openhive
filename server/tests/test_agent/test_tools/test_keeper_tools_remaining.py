@@ -9,8 +9,8 @@ from hive.agent.scope import AgentScope
 from hive.agent.tools.base import TOOL_REGISTRY
 from hive.agent.tools.keeper_tools import (
     ApproveChangeTool,
-    DeployForagerTool,
-    GetForagerStatusTool,
+    DeployPipelineTool,
+    GetPipelineStatusTool,
 )
 from hive.agent.tools.registry import ToolRegistry
 from hive.governance.change_control import ChangeReviewResult
@@ -46,12 +46,12 @@ def test_all_keeper_tools_registered():
         "upgrade_keeper_skill",
         "upgrade_skill",
         "run_keeper_skill",
-        "deploy_forager",
+        "deploy_pipeline",
         "update_config",
         "approve_change",
         "propose_signal_changes",
         "query_data",
-        "get_forager_status",
+        "get_pipeline_status",
         "notify_pm",
         "run_project_command",
     }
@@ -78,12 +78,12 @@ def test_each_tool_has_valid_schema():
         "upgrade_keeper_skill",
         "upgrade_skill",
         "run_keeper_skill",
-        "deploy_forager",
+        "deploy_pipeline",
         "update_config",
         "approve_change",
         "propose_signal_changes",
         "query_data",
-        "get_forager_status",
+        "get_pipeline_status",
         "notify_pm",
         "run_project_command",
     ]
@@ -101,13 +101,13 @@ def test_tool_registry_injects_deployment_plugin_into_keeper_tools():
     plugin = MagicMock()
 
     registry = ToolRegistry(
-        tool_names=["deploy_forager", "get_forager_status"],
+        tool_names=["deploy_pipeline", "get_pipeline_status"],
         scope=scope,
         deployment_plugin=plugin,
     )
 
-    assert registry._tools["deploy_forager"]._deployment is plugin
-    assert registry._tools["get_forager_status"]._deployment is plugin
+    assert registry._tools["deploy_pipeline"]._deployment is plugin
+    assert registry._tools["get_pipeline_status"]._deployment is plugin
 
 
 def test_tool_registry_injects_evolution_plugin_into_keeper_tools():
@@ -124,14 +124,14 @@ def test_tool_registry_injects_evolution_plugin_into_keeper_tools():
 
 
 # ---------------------------------------------------------------------------
-# DeployForagerTool
+# DeployPipelineTool
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_deploy_forager_writes_pipeline_yaml(tmp_path):
+async def test_deploy_pipeline_writes_pipeline_yaml(tmp_path):
     scope = _scope()
-    tool = DeployForagerTool(scope=scope, deployment_plugin=None, workspace=tmp_path)
+    tool = DeployPipelineTool(scope=scope, deployment_plugin=None, workspace=tmp_path)
 
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
         result = await tool.execute(
@@ -150,11 +150,11 @@ async def test_deploy_forager_writes_pipeline_yaml(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_deploy_forager_calls_deployment_plugin(tmp_path):
+async def test_deploy_pipeline_calls_deployment_plugin(tmp_path):
     scope = _scope()
     plugin = MagicMock()
-    plugin.deploy_forager = AsyncMock(return_value="Deployed successfully")
-    tool = DeployForagerTool(scope=scope, deployment_plugin=plugin, workspace=tmp_path)
+    plugin.deploy_pipeline = AsyncMock(return_value="Deployed successfully")
+    tool = DeployPipelineTool(scope=scope, deployment_plugin=plugin, workspace=tmp_path)
 
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
         result = await tool.execute(
@@ -163,7 +163,7 @@ async def test_deploy_forager_calls_deployment_plugin(tmp_path):
             steps=["generate", "send"],
         )
 
-    plugin.deploy_forager.assert_called_once_with(
+    plugin.deploy_pipeline.assert_called_once_with(
         "test_proj",
         {"pipeline_name": "daily-report", "schedule": "0 9 * * *", "steps": ["generate", "send"]},
     )
@@ -171,14 +171,14 @@ async def test_deploy_forager_calls_deployment_plugin(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_deploy_forager_updates_scouts_registry(tmp_path):
+async def test_deploy_pipeline_updates_scouts_registry(tmp_path):
     scope = _scope()
     proj_dir = tmp_path / "test_proj"
     proj_dir.mkdir(parents=True)
     registry = proj_dir / "SCOUTS_REGISTRY.md"
     registry.write_text("# Scout Registry\n\n## Scouts\n(none)\n", encoding="utf-8")
 
-    tool = DeployForagerTool(scope=scope, deployment_plugin=None, workspace=tmp_path)
+    tool = DeployPipelineTool(scope=scope, deployment_plugin=None, workspace=tmp_path)
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
         await tool.execute(
             pipeline_name="hourly-classify",
@@ -188,7 +188,7 @@ async def test_deploy_forager_updates_scouts_registry(tmp_path):
 
     content = registry.read_text(encoding="utf-8")
     assert "hourly-classify" in content
-    assert "Forager Pipeline" in content
+    assert "## Pipeline" in content
 
 
 # ---------------------------------------------------------------------------
@@ -273,62 +273,67 @@ async def test_approve_change_includes_comment():
 
 
 # ---------------------------------------------------------------------------
-# GetForagerStatusTool
+# GetPipelineStatusTool
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_get_forager_status_with_plugin():
+async def test_get_pipeline_status_with_plugin():
     scope = _scope()
     plugin = MagicMock()
-    plugin.get_forager_status = AsyncMock(
+    plugin.get_pipeline_status = AsyncMock(
         return_value={
             "containers": [
-                {"name": "forager-test_proj-hourly", "status": "running", "id": "abc123"},
+                {"name": "pipeline-test_proj-hourly", "status": "running", "id": "abc123"},
             ]
         }
     )
-    tool = GetForagerStatusTool(scope=scope, deployment_plugin=plugin)
+    tool = GetPipelineStatusTool(scope=scope, deployment_plugin=plugin)
 
     result = await tool.execute()
 
-    plugin.get_forager_status.assert_called_once_with("test_proj")
-    assert "forager-test_proj-hourly" in result
+    plugin.get_pipeline_status.assert_called_once_with("test_proj")
+    assert "pipeline-test_proj-hourly" in result
     assert "running" in result
 
 
 @pytest.mark.asyncio
-async def test_get_forager_status_without_plugin():
+async def test_get_pipeline_status_without_plugin():
     scope = _scope()
-    tool = GetForagerStatusTool(scope=scope, deployment_plugin=None)
+    tool = GetPipelineStatusTool(scope=scope, deployment_plugin=None)
 
     result = await tool.execute()
     assert "No deployment plugin" in result or "Cannot check" in result
 
 
 @pytest.mark.asyncio
-async def test_get_forager_status_no_containers():
+async def test_get_pipeline_status_no_containers():
     scope = _scope()
     plugin = MagicMock()
-    plugin.get_forager_status = AsyncMock(return_value={"containers": []})
-    tool = GetForagerStatusTool(scope=scope, deployment_plugin=plugin)
+    plugin.get_pipeline_status = AsyncMock(return_value={"containers": []})
+    tool = GetPipelineStatusTool(scope=scope, deployment_plugin=plugin)
 
     result = await tool.execute()
-    assert "No Forager" in result or "not found" in result.lower()
+    assert "No pipeline workloads" in result or "not found" in result.lower()
 
 
 @pytest.mark.asyncio
-async def test_get_forager_status_with_kubernetes_workloads():
+async def test_get_pipeline_status_with_kubernetes_workloads():
     scope = _scope()
     plugin = MagicMock()
-    plugin.get_forager_status = AsyncMock(
+    plugin.get_pipeline_status = AsyncMock(
         return_value={
             "workloads": [
-                {"name": "oh-forager-test-proj", "kind": "CronJob", "status": "scheduled", "id": "oh-forager-test-proj"}
+                {
+                    "name": "oh-pipeline-test-proj",
+                    "kind": "CronJob",
+                    "status": "scheduled",
+                    "id": "oh-pipeline-test-proj",
+                }
             ]
         }
     )
-    tool = GetForagerStatusTool(scope=scope, deployment_plugin=plugin)
+    tool = GetPipelineStatusTool(scope=scope, deployment_plugin=plugin)
 
     result = await tool.execute()
 

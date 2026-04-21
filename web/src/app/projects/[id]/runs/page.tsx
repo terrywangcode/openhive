@@ -319,7 +319,6 @@ function formatRole(role: string, t: ReturnType<typeof useDashboardLanguage>["t"
   const labels: Record<string, string> = {
     keeper: t("projectCommon.agentType.keeper"),
     scout: t("projectCommon.agentType.scout"),
-    forager: t("projectCommon.agentType.forager"),
   };
   return labels[role] ?? (role.charAt(0).toUpperCase() + role.slice(1));
 }

@@ -17,7 +17,7 @@ import yaml
 from hive.agent.scope import AgentScope
 from hive.agent.tools.keeper_tools import (
     CreateScoutTool,
-    DeployForagerTool,
+    DeployPipelineTool,
     InstallSkillTool,
     UpdateConfigTool,
     UpgradeSkillTool,
@@ -405,22 +405,22 @@ class TestUpgradeSkillTool:
 
 
 # ---------------------------------------------------------------------------
-# Layer 1 — DeployForagerTool
+# Layer 1 — DeployPipelineTool
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-class TestDeployForagerTool:
-    """Direct tool.execute() tests for DeployForagerTool."""
+class TestDeployPipelineTool:
+    """Direct tool.execute() tests for DeployPipelineTool."""
 
-    async def test_deploy_forager_writes_pipeline_yaml(self, tmp_path: Path):
+    async def test_deploy_pipeline_writes_pipeline_yaml(self, tmp_path: Path):
         scope = _scope()
         # Create project dir structure
         proj_dir = tmp_path / "test_proj"
         proj_dir.mkdir(parents=True)
         (proj_dir / "SCOUTS_REGISTRY.md").write_text("# Scouts\n", encoding="utf-8")
 
-        tool = DeployForagerTool(scope=scope, workspace=tmp_path)
+        tool = DeployPipelineTool(scope=scope, workspace=tmp_path)
         with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
             result = await tool.execute(
                 pipeline_name="hourly-sync",
@@ -499,7 +499,7 @@ class TestFullBootstrapIntegration:
     """Agent.run() with ScriptedLLM dispatching to real tool.execute()."""
 
     async def test_full_bootstrap_sequence(self, agent_factory, tmp_path: Path):
-        """Keeper.run() triggers install_skill → deploy_forager with real tools.
+        """Keeper.run() triggers install_skill → deploy_pipeline with real tools.
 
         This test verifies the full LLM → tool → side-effect chain:
         the ScriptedLLMProvider returns tool calls, execute_envelopes routes
@@ -552,14 +552,14 @@ class TestFullBootstrapIntegration:
         (proj_dir / "skills" / "promoted").mkdir(parents=True, exist_ok=True)
         install_skill_stub(proj_dir, "intent-classifier")
 
-        # LLM script: install_skill → deploy_forager → done
+        # LLM script: install_skill → deploy_pipeline → done
         script = [
             tool_response(("install_skill", {
                 "group_id": "oc_test_001",
                 "target_agent_id": "scout:test_proj:oc_test_001",
                 "skill_name": "intent-classifier",
             })),
-            tool_response(("deploy_forager", {
+            tool_response(("deploy_pipeline", {
                 "pipeline_name": "hourly-sync",
                 "schedule": "0 * * * *",
                 "steps": ["fetch", "transform", "load"],
@@ -570,7 +570,7 @@ class TestFullBootstrapIntegration:
         agent, provider = agent_factory(
             role="keeper",
             project_id=project_id,
-            tools=["install_skill", "deploy_forager"],
+            tools=["install_skill", "deploy_pipeline"],
             llm_script=script,
         )
 

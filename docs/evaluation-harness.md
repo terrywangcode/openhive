@@ -31,7 +31,7 @@ Each pack points to one JSONL dataset. Each dataset row describes one eval case
 with:
 
 - stable case id
-- OpenHive role owner (`keeper`, `scout`, `forager`, `platform`)
+- OpenHive role owner (`keeper`, `scout`, `pipeline`, `platform`)
 - lane (`governance`, `sandbox`, `shadow_eval`, and so on)
 - repo-relative working directory
 - argv command
@@ -61,7 +61,7 @@ The initial offline pack maps directly onto current OpenHive product risks:
 - `skill-lifecycle` — draft/evaluate/promote/install/execute chain
 - `installed-skill-local-edit` — PM-reviewable installed-skill edits
 - `sandbox-dev-task` — Keeper dev-task review and apply lifecycle
-- `forager-shadow-eval` — shadow prompt execution and production-notification
+- `pipeline-shadow-eval` — shadow prompt execution and production-notification
   boundaries
 
 This starter set is intentionally small. It gives OpenHive one stable baseline
@@ -74,7 +74,7 @@ role-based regression pack that covers roughly forty cases across:
 - platform safety and relay boundaries
 - Keeper governance, skill lifecycle, and sandbox approval
 - Scout routing, Local Chat, and reply semantics
-- Forager pipeline, history, scheduler, and shadow-eval behavior
+- pipeline, history, scheduler, and shadow-eval behavior
 
 ## Commands
 

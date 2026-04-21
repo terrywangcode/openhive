@@ -42,7 +42,7 @@ project: openhive-internal
 | Agent | Role | Tools | Memory layers |
 |-------|------|-------|---------------|
 | Queen | queen | check_platform_health, aggregate_metrics, restart_keeper | Identity + Global |
-| Keeper | keeper | create_scout, install_skill, install_keeper_skill, run_keeper_skill, upgrade_skill, upgrade_keeper_skill, deploy_forager, update_config, approve_change, query_data, notify_pm, start_dev_task, get_dev_task_status, apply_dev_task_patch, recall_memory, run_project_command | Identity + Project + Session scratch + Role files + Date logs |
+| Keeper | keeper | create_scout, install_skill, install_keeper_skill, run_keeper_skill, upgrade_skill, upgrade_keeper_skill, deploy_pipeline, update_config, approve_change, query_data, notify_pm, start_dev_task, get_dev_task_status, apply_dev_task_patch, recall_memory, run_project_command | Identity + Project + Session scratch + Role files + Date logs |
 | github-maintainer | scout | run_skill, send_message, record_signal, recall_memory | Identity + Project + Group |
 | community-support | scout | run_skill, send_message, record_signal, recall_memory | Identity + Project + Group |
 | dev-team | scout | run_skill, send_message, record_signal, recall_memory | Identity + Project + Group |

@@ -23,7 +23,7 @@ Summary:
 
 Move OpenHive from the current preview-era Kubernetes baseline to a real
 Kubernetes deployment path for the platform control plane, dynamic agent
-runtime, and Forager pipeline workloads.
+runtime, and pipeline workloads.
 
 Why this matters:
 
@@ -40,7 +40,7 @@ But it still does not have:
 
 - the full platform runtime deployed on Kubernetes
 - a Kubernetes-backed agent runtime backend
-- a Kubernetes deployment plugin for Forager pipelines
+- a Kubernetes deployment plugin for pipelines
 - a complete dashboard, database, ingress, and secret deployment path
 - a coherent operator-facing packaging surface
 
@@ -51,7 +51,7 @@ Scope:
 - define a supported database and migration strategy for Kubernetes
 - implement a real Kubernetes runtime backend for `ContainerAgentPool`
 - wire pool selection into the application runtime
-- implement a Kubernetes deployment plugin for Forager workloads
+- implement a Kubernetes deployment plugin for Pipeline workloads
 - add the observability and readiness surfaces needed for operators
 - package the flow into a coherent deployment surface
 
@@ -60,7 +60,7 @@ Acceptance criteria:
 - platform APIs and dashboard can run on Kubernetes as one coherent deployment
 - agent lifecycle can be backed by Kubernetes-managed runtimes rather than only
   `LocalAgentPool`
-- Forager deployment and status checks work through a Kubernetes-native
+- Pipeline deployment and status checks work through a Kubernetes-native
   deployment plugin
 - operators have a documented and repeatable Kubernetes deployment flow
 - the result is validated by at least one end-to-end Kubernetes smoke path
@@ -273,7 +273,7 @@ Depends on:
 - the epic
 - Child 4
 
-## Child 6 - Kubernetes: Implement A Deployment Plugin For Forager Workloads
+## Child 6 - Kubernetes: Implement A Deployment Plugin For Pipeline Workloads
 
 - Repo: `openhive`
 - Labels:
@@ -284,7 +284,7 @@ Depends on:
 Summary:
 
 Add a Kubernetes-native `DeploymentPlugin` implementation so Keeper can deploy
-and inspect Forager workloads through Kubernetes rather than Docker-only logic.
+and inspect Pipeline workloads through Kubernetes rather than Docker-only logic.
 
 Why this matters:
 
@@ -295,15 +295,15 @@ Kubernetes-native pipeline deployment and status reporting.
 Scope:
 
 - implement a Kubernetes deployment plugin
-- decide how Forager workload types map to Kubernetes resources such as
+- decide how Pipeline workload types map to Kubernetes resources such as
   `CronJob`, `Job`, or `Deployment`
-- support `deploy_forager`
-- support `get_forager_status`
+- support `deploy_pipeline`
+- support `get_pipeline_status`
 - define the minimum pipeline manifest and render contract used by the plugin
 
 Acceptance criteria:
 
-- Keeper can deploy a Forager workload through the Kubernetes plugin
+- Keeper can deploy a Pipeline workload through the Kubernetes plugin
 - status checks return meaningful runtime state instead of
   "No deployment plugin configured"
 - the resource mapping is documented
@@ -335,7 +335,7 @@ operators cannot answer basic questions such as:
 
 - which runtime pod owns which agent
 - why a runtime failed readiness
-- whether a Forager workload is healthy
+- whether a Pipeline workload is healthy
 - how a dev task maps to sandbox execution state
 
 Scope:

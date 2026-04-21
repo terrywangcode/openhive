@@ -23,7 +23,7 @@ def _write_env_file(path: Path, *, include_gateway_image: bool = True) -> None:
         "OPENHIVE_DASHBOARD_IMAGE=ghcr.io/example/openhive-dashboard:preview",
         "OPENHIVE_AGENT_IMAGE=ghcr.io/example/openhive-agent:preview",
         "OPENHIVE_SANDBOX_IMAGE=ghcr.io/example/openhive-sandbox:preview",
-        "OPENHIVE_FORAGER_IMAGE=ghcr.io/example/openhive-forager:preview",
+        "OPENHIVE_PIPELINE_IMAGE=ghcr.io/example/openhive-pipeline:preview",
         "OPENHIVE_INGRESS_HOST=openhive.example.com",
         "OPENHIVE_INGRESS_TLS_SECRET=openhive-example-tls",
         "OPENHIVE_INGRESS_CLASS=nginx",
@@ -63,7 +63,7 @@ def test_preview_installer_render_writes_expected_values(tmp_path: Path) -> None
     gateway_text = gateway_patch.read_text(encoding="utf-8")
     assert "ghcr.io/example/openhive-gateway:preview" in gateway_text
     assert "ghcr.io/example/openhive-agent:preview" in gateway_text
-    assert "ghcr.io/example/openhive-forager:preview" in gateway_text
+    assert "ghcr.io/example/openhive-pipeline:preview" in gateway_text
     assert "name: HIVE_SANDBOX_URL" in gateway_text
     assert "http://hive-sandbox.hive-sandbox.svc.cluster.local:8091" in gateway_text
     assert "key: admin-password" in gateway_text

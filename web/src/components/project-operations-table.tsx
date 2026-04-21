@@ -203,7 +203,7 @@ function countEstimatedActiveAgents(project: ProjectSummary) {
 
   count += project.scout_count;
 
-  if (project.forager_status === "running") {
+  if (project.pipeline_status === "running") {
     count += 1;
   }
 
@@ -214,13 +214,13 @@ function buildProjectSummary(project: ProjectSummary, t: ReturnType<typeof useDa
   const keeperSummary = project.keeper_status === "active"
     ? t("projectsTable.summary.keeperOnline")
     : t("projectsTable.summary.keeperNeedsSetup");
-  const foragerSummary = project.forager_status === "running"
-    ? t("projectsTable.summary.foragerMonitoring")
-    : t("projectsTable.summary.foragerNotConfigured");
+  const pipelineSummary = project.pipeline_status === "running"
+    ? t("projectsTable.summary.pipelineMonitoring")
+    : t("projectsTable.summary.pipelineNotConfigured");
 
   return t("projectsTable.summary.full", {
     keeper: keeperSummary,
-    forager: foragerSummary,
+    pipeline: pipelineSummary,
     owner: project.pm_user_id,
   });
 }

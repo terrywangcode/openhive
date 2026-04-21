@@ -56,7 +56,6 @@ from hive.db.migration_runner import get_repo_migration_heads, run_pending_migra
 from hive.db.models import AgentRun, AgentRunEvent, Base, PlatformAuthorizedUser
 from hive.errors import NotFoundError, StartupError
 from hive.extensions.hub import build_local_extension_marketplace_service
-from hive.forager.manager import ForagerManager
 from hive.gateway.auth import AuthChecker
 from hive.gateway.bot import GatewayBot
 from hive.gateway.credential_proxy import CredentialProxy
@@ -74,6 +73,7 @@ from hive.gateway.rate_limiter import (
 )
 from hive.gateway.scheduler import HiveScheduler
 from hive.gateway.telegram import TelegramIMAdapter
+from hive.pipelines.manager import PipelineManager
 from hive.plugins.deployment.factory import build_deployment_plugin, deployment_backend_env
 from hive.pool.container import ContainerAgentPool
 from hive.pool.local import LocalAgentPool
@@ -749,12 +749,12 @@ async def _lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("main.recovery_failed", error=str(exc))
 
-    forager_manager = ForagerManager(workspace=workspace)
+    pipeline_manager = PipelineManager(workspace=workspace)
     scheduler = HiveScheduler(
         pool=pool,
         session_factory=session_factory,
         workspace=workspace,
-        forager_manager=forager_manager,
+        pipeline_manager=pipeline_manager,
     )
 
     await pool.start_idle_cleanup()

@@ -50,16 +50,16 @@ class EvolutionPlugin(ABC):
 
 
 class DeploymentPlugin(ABC):
-    """Manage Forager pipeline deployment — infrastructure-specific."""
+    """Manage pipeline deployment — infrastructure-specific."""
 
     @abstractmethod
-    async def deploy_forager(self, project_id: str, config: dict) -> str:
-        """Deploy or update a Forager pipeline. Returns a status message."""
+    async def deploy_pipeline(self, project_id: str, config: dict) -> str:
+        """Deploy or update a pipeline. Returns a status message."""
         ...
 
     @abstractmethod
-    async def get_forager_status(self, project_id: str) -> dict:
-        """Return the current runtime status of all Forager pipelines for a project."""
+    async def get_pipeline_status(self, project_id: str) -> dict:
+        """Return the current runtime status of all pipelines for a project."""
         ...
 
 

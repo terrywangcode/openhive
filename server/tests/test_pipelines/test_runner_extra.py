@@ -1,4 +1,4 @@
-"""Additional ForagerRunner coverage — YAML error, drain_and_stop."""
+"""Additional PipelineRunner coverage — YAML error, drain_and_stop."""
 
 import asyncio
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from hive.errors import ConfigError
-from hive.forager.runner import ForagerRunner
+from hive.pipelines.runner import PipelineRunner
 
 
 def _write_pipeline(tmp_path: Path, project_id: str, content: str) -> None:
@@ -18,7 +18,7 @@ def _write_pipeline(tmp_path: Path, project_id: str, content: str) -> None:
 def test_load_raises_config_error_on_yaml_parse_error(tmp_path):
     """A file with truly invalid YAML (e.g. tab in wrong place) raises ConfigError."""
     _write_pipeline(tmp_path, "bad", "key: [unclosed")
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
     with pytest.raises(ConfigError):
         runner.load_pipeline_config("bad")
 
@@ -26,7 +26,7 @@ def test_load_raises_config_error_on_yaml_parse_error(tmp_path):
 @pytest.mark.asyncio
 async def test_drain_and_stop_waits_for_running_task(tmp_path):
     """drain_and_stop waits for an active task to finish."""
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
 
     finished = False
 
@@ -46,14 +46,14 @@ async def test_drain_and_stop_waits_for_running_task(tmp_path):
 @pytest.mark.asyncio
 async def test_drain_and_stop_noop_when_no_running_task(tmp_path):
     """drain_and_stop does nothing if no task is running."""
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
     result = await runner.drain_and_stop("proj_that_has_no_task")
     assert result.status == "drained"
 
 
 @pytest.mark.asyncio
 async def test_drain_and_stop_noop_when_task_already_done(tmp_path):
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
 
     async def _instant():
         pass
@@ -78,7 +78,7 @@ steps:
   - step1
 """.strip(),
     )
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
     await runner.drain_and_stop("proj_drain")
 
     result = await runner.run("proj_drain")
@@ -89,7 +89,7 @@ steps:
 
 @pytest.mark.asyncio
 async def test_drain_and_stop_reports_timeout(tmp_path):
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
 
     async def _slow():
         await asyncio.sleep(0.2)

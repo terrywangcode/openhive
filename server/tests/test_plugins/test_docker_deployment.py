@@ -14,11 +14,11 @@ def plugin(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# deploy_forager
+# deploy_pipeline
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_deploy_forager_writes_pipeline_yaml(plugin, tmp_path):
+async def test_deploy_pipeline_writes_pipeline_yaml(plugin, tmp_path):
     config = {
         "pipeline_name": "hourly-classify",
         "schedule": "0 * * * *",
@@ -33,7 +33,7 @@ async def test_deploy_forager_writes_pipeline_yaml(plugin, tmp_path):
     mock_docker.containers.run.return_value = mock_container
 
     with patch.object(plugin, "_docker", return_value=mock_docker):
-        result = await plugin.deploy_forager("proj_a", config)
+        result = await plugin.deploy_pipeline("proj_a", config)
 
     pipeline_yaml = tmp_path / "proj_a" / "pipeline" / "pipeline.yaml"
     assert pipeline_yaml.exists()
@@ -44,7 +44,7 @@ async def test_deploy_forager_writes_pipeline_yaml(plugin, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_deploy_forager_stops_existing_container(plugin, tmp_path):
+async def test_deploy_pipeline_stops_existing_container(plugin, tmp_path):
     config = {"pipeline_name": "p1", "schedule": "0 * * * *", "steps": ["s1"]}
 
     existing = MagicMock()
@@ -53,14 +53,14 @@ async def test_deploy_forager_stops_existing_container(plugin, tmp_path):
     mock_docker.containers.run.return_value = MagicMock(short_id="new1")
 
     with patch.object(plugin, "_docker", return_value=mock_docker):
-        await plugin.deploy_forager("proj_b", config)
+        await plugin.deploy_pipeline("proj_b", config)
 
     existing.stop.assert_called_once()
     existing.remove.assert_called_once()
 
 
 @pytest.mark.asyncio
-async def test_deploy_forager_graceful_on_docker_error(plugin, tmp_path):
+async def test_deploy_pipeline_graceful_on_docker_error(plugin, tmp_path):
     """If Docker fails, pipeline.yaml is still written and error is reported."""
     config = {"pipeline_name": "p1", "schedule": "0 * * * *", "steps": []}
 
@@ -69,7 +69,7 @@ async def test_deploy_forager_graceful_on_docker_error(plugin, tmp_path):
     mock_docker.containers.run.side_effect = Exception("Docker daemon not running")
 
     with patch.object(plugin, "_docker", return_value=mock_docker):
-        result = await plugin.deploy_forager("proj_c", config)
+        result = await plugin.deploy_pipeline("proj_c", config)
 
     pipeline_yaml = tmp_path / "proj_c" / "pipeline" / "pipeline.yaml"
     assert pipeline_yaml.exists()
@@ -77,13 +77,13 @@ async def test_deploy_forager_graceful_on_docker_error(plugin, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# get_forager_status
+# get_pipeline_status
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_get_forager_status_returns_containers(plugin):
+async def test_get_pipeline_status_returns_containers(plugin):
     mock_container = MagicMock()
-    mock_container.name = "forager-proj_a-hourly"
+    mock_container.name = "pipeline-proj_a-hourly"
     mock_container.status = "running"
     mock_container.short_id = "abc123"
 
@@ -91,32 +91,32 @@ async def test_get_forager_status_returns_containers(plugin):
     mock_docker.containers.list.return_value = [mock_container]
 
     with patch.object(plugin, "_docker", return_value=mock_docker):
-        result = await plugin.get_forager_status("proj_a")
+        result = await plugin.get_pipeline_status("proj_a")
 
     assert len(result["containers"]) == 1
     assert result["containers"][0]["status"] == "running"
-    assert result["containers"][0]["name"] == "forager-proj_a-hourly"
+    assert result["containers"][0]["name"] == "pipeline-proj_a-hourly"
 
 
 @pytest.mark.asyncio
-async def test_get_forager_status_returns_empty_on_error(plugin):
+async def test_get_pipeline_status_returns_empty_on_error(plugin):
     mock_docker = MagicMock()
     mock_docker.containers.list.side_effect = Exception("Docker unavailable")
 
     with patch.object(plugin, "_docker", return_value=mock_docker):
-        result = await plugin.get_forager_status("proj_x")
+        result = await plugin.get_pipeline_status("proj_x")
 
     assert result["containers"] == []
     assert "error" in result
 
 
 @pytest.mark.asyncio
-async def test_get_forager_status_no_containers(plugin):
+async def test_get_pipeline_status_no_containers(plugin):
     mock_docker = MagicMock()
     mock_docker.containers.list.return_value = []
 
     with patch.object(plugin, "_docker", return_value=mock_docker):
-        result = await plugin.get_forager_status("proj_empty")
+        result = await plugin.get_pipeline_status("proj_empty")
 
     assert result["containers"] == []
     assert "error" not in result

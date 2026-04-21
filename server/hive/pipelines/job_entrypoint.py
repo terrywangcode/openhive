@@ -1,4 +1,4 @@
-"""Kubernetes job entrypoint for one Forager pipeline run."""
+"""Kubernetes job entrypoint for one pipeline run."""
 
 from __future__ import annotations
 
@@ -8,24 +8,24 @@ from pathlib import Path
 
 import structlog
 
-from hive.forager.runner import ForagerRunner
+from hive.pipelines.runner import PipelineRunner
 from hive.runtime_workspace import projects_root_from_workspace_root
 
-logger = structlog.get_logger("hive.forager.job_entrypoint")
+logger = structlog.get_logger("hive.pipelines.job_entrypoint")
 
 
 async def _run_once() -> int:
-    project_id = os.getenv("FORAGER_PROJECT_ID", "").strip()
+    project_id = os.getenv("PIPELINE_PROJECT_ID", "").strip()
     if not project_id:
-        raise RuntimeError("FORAGER_PROJECT_ID must be set for the Forager workload entrypoint.")
+        raise RuntimeError("PIPELINE_PROJECT_ID must be set for the Pipeline workload entrypoint.")
 
     workspace_value = os.getenv("HIVE_WORKSPACE", "").strip()
     workspace_root = Path(workspace_value) if workspace_value else None
     workspace = projects_root_from_workspace_root(workspace_root)
 
-    result = await ForagerRunner(workspace=workspace).run(project_id)
+    result = await PipelineRunner(workspace=workspace).run(project_id)
     logger.info(
-        "forager.job_entrypoint.completed",
+        "pipeline.job_entrypoint.completed",
         project_id=project_id,
         pipeline_name=result.pipeline_name,
         success=result.success,

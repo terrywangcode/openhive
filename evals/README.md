@@ -21,7 +21,7 @@ Each dataset row is a JSON object with these fields:
 
 - `id` — stable case id
 - `title` — short human-readable name
-- `role` — `keeper`, `scout`, `forager`, or `platform`
+- `role` — `keeper`, `scout`, or `platform`
 - `lane` — capability lane such as `governance`, `sandbox`, or `shadow_eval`
 - `summary` — one-line purpose statement
 - `cwd` — repo-relative working directory

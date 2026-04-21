@@ -7,14 +7,14 @@ role_whitelist:
     - get_dev_task_status
     - apply_dev_task_patch
     - create_scout
-    - deploy_forager
+    - deploy_pipeline
     - install_keeper_skill
     - install_skill
     - run_keeper_skill
     - update_config
     - approve_change
     - query_data
-    - get_forager_status
+    - get_pipeline_status
     - notify_pm
     - run_project_command
     - upgrade_keeper_skill

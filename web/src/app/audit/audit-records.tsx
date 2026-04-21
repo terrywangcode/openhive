@@ -23,7 +23,7 @@ const AUDIT_CHANGE_TYPE_KEYS: Record<ChangeRecord["change_type"], DashboardTrans
   prompt_update: "audit.enum.changeType.prompt_update",
   skill_update: "audit.enum.changeType.skill_update",
   skill_install: "audit.enum.changeType.skill_install",
-  forager_deploy: "audit.enum.changeType.forager_deploy",
+  pipeline_deploy: "audit.enum.changeType.pipeline_deploy",
   manual: "audit.enum.changeType.manual",
   capability_usage: "audit.enum.changeType.capability_usage",
 };

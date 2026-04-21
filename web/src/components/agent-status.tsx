@@ -88,7 +88,6 @@ function formatAgentTypeLabel(
   const labels: Record<AgentStatus["agent_type"], string> = {
     keeper: t("projectCommon.agentType.keeper"),
     scout: t("projectCommon.agentType.scout"),
-    forager: t("projectCommon.agentType.forager"),
   };
   return labels[agentType];
 }

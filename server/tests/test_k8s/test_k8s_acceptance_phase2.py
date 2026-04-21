@@ -2,7 +2,7 @@
 
 This layer sits above the lower-level manifest, runtime, and plugin tests and
 verifies that the repo contains the concrete control-plane, agent-runtime,
-Forager, packaging, and diagnostics artifacts promised by the Kubernetes
+Pipeline, packaging, and diagnostics artifacts promised by the Kubernetes
 productization epic.
 
 Real-cluster smoke remains opt-in under ``test_k8s_smoke.py`` via
@@ -21,8 +21,8 @@ import yaml
 from hive.container.kubernetes_agent_runtime import KubernetesAgentRuntime, KubernetesPodStatus
 from hive.main import _build_agent_pool
 from hive.plugins.deployment.kubernetes import (
-    _FORAGER_MANAGED_LABEL,
-    _FORAGER_MANAGED_VALUE,
+    _PIPELINE_MANAGED_LABEL,
+    _PIPELINE_MANAGED_VALUE,
     _PIPELINE_NAME_ANNOTATION,
     _PROJECT_ID_ANNOTATION,
     KubernetesCronJob,
@@ -143,8 +143,8 @@ class TestGate2AgentLifecycle:
                 rate_limit_backend=MagicMock(),
                 deployment_env={
                     "HIVE_DEPLOYMENT_BACKEND": "kubernetes",
-                    "HIVE_FORAGER_IMAGE": "openhive-sandbox:test",
-                    "HIVE_K8S_FORAGER_NAMESPACE": "hive-sandbox",
+                    "HIVE_PIPELINE_IMAGE": "openhive-sandbox:test",
+                    "HIVE_K8S_PIPELINE_NAMESPACE": "hive-sandbox",
                 },
             )
 
@@ -185,11 +185,11 @@ class TestGate2AgentLifecycle:
         assert api.deleted_services == [runtime_name]
 
 
-class TestGate3ForagerWorkloads:
-    """Forager workload acceptance gate."""
+class TestGate3PipelineWorkloads:
+    """Pipeline workload acceptance gate."""
 
     @pytest.mark.asyncio
-    async def test_deploy_forager_uses_kubernetes_native_workloads(self, tmp_path) -> None:
+    async def test_deploy_pipeline_uses_kubernetes_native_workloads(self, tmp_path) -> None:
         api = _FakeKubernetesWorkloadApi()
         plugin = KubernetesDeploymentPlugin(
             api=api,
@@ -198,7 +198,7 @@ class TestGate3ForagerWorkloads:
             namespace="hive-sandbox",
         )
 
-        recurring_result = await plugin.deploy_forager(
+        recurring_result = await plugin.deploy_pipeline(
             "proj-a",
             {
                 "pipeline_name": "hourly-classify",
@@ -206,7 +206,7 @@ class TestGate3ForagerWorkloads:
                 "steps": ["fetch", "classify"],
             },
         )
-        one_off_result = await plugin.deploy_forager(
+        one_off_result = await plugin.deploy_pipeline(
             "proj-a",
             {
                 "pipeline_name": "manual-refresh",
@@ -222,7 +222,7 @@ class TestGate3ForagerWorkloads:
         assert api.created_jobs
 
     @pytest.mark.asyncio
-    async def test_forager_status_surfaces_failed_workloads_without_pod_shell_access(self) -> None:
+    async def test_pipeline_status_surfaces_failed_workloads_without_pod_shell_access(self) -> None:
         api = _FakeKubernetesWorkloadApi()
         plugin = KubernetesDeploymentPlugin(
             api=api,
@@ -233,10 +233,10 @@ class TestGate3ForagerWorkloads:
 
         cron_job = KubernetesCronJob(
             metadata=KubernetesObjectMeta(
-                name="oh-forager-proj-c-hourly-000001",
+                name="oh-pipeline-proj-c-hourly-000001",
                 namespace="hive-sandbox",
                 labels={
-                    _FORAGER_MANAGED_LABEL: _FORAGER_MANAGED_VALUE,
+                    _PIPELINE_MANAGED_LABEL: _PIPELINE_MANAGED_VALUE,
                     "app.kubernetes.io/name": "openhive",
                 },
                 annotations={
@@ -247,8 +247,8 @@ class TestGate3ForagerWorkloads:
             spec=plugin._build_cron_job(
                 project_id="proj_c",
                 pipeline_name="hourly-refresh",
-                workload_name="oh-forager-proj-c-hourly-000001",
-                config_map_name="oh-forager-proj-c-hourly-000001-cfg",
+                workload_name="oh-pipeline-proj-c-hourly-000001",
+                config_map_name="oh-pipeline-proj-c-hourly-000001-cfg",
                 schedule="0 * * * *",
             ).spec,
             status=KubernetesCronJobStatus(lastScheduleTime="2026-04-15T10:00:00Z"),
@@ -256,13 +256,13 @@ class TestGate3ForagerWorkloads:
         api.cron_jobs[cron_job.metadata.name or ""] = cron_job
         failed_job = KubernetesJob(
             metadata=KubernetesObjectMeta(
-                name="oh-forager-proj-c-hourly-000001-290001",
+                name="oh-pipeline-proj-c-hourly-000001-290001",
                 namespace="hive-sandbox",
                 labels={
-                    _FORAGER_MANAGED_LABEL: _FORAGER_MANAGED_VALUE,
+                    _PIPELINE_MANAGED_LABEL: _PIPELINE_MANAGED_VALUE,
                     "app.kubernetes.io/name": "openhive",
-                    "openhive.io/forager-workload": "oh-forager-proj-c-hourly-000001",
-                    "openhive.io/forager-role": "cronjob-child",
+                    "openhive.io/pipeline-workload": "oh-pipeline-proj-c-hourly-000001",
+                    "openhive.io/pipeline-role": "cronjob-child",
                 },
                 annotations={
                     _PROJECT_ID_ANNOTATION: "proj_c",
@@ -276,7 +276,7 @@ class TestGate3ForagerWorkloads:
         )
         api.jobs[failed_job.metadata.name or ""] = failed_job
 
-        result = await plugin.get_forager_status("proj_c")
+        result = await plugin.get_pipeline_status("proj_c")
 
         assert "error" not in result
         assert result["workloads"][0]["kind"] == "CronJob"
@@ -322,6 +322,6 @@ class TestProductizationExitReadiness:
 
         assert "deploy OpenHive through the documented install surface" in acceptance_doc
         assert "create one project" in acceptance_doc
-        assert "deploy one Forager workload through the platform" in acceptance_doc
+        assert "deploy one Pipeline workload through the platform" in acceptance_doc
         assert "HIVE_K8S_SMOKE=1" in smoke_test
         assert "kubectl apply" in smoke_test

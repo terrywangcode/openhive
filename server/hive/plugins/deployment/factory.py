@@ -50,12 +50,12 @@ def build_deployment_plugin(
     if backend == "docker":
         return DockerDeploymentPlugin(workspace=resolved_workspace), backend
 
-    image = str(_settings_value(resolved_settings, "hive_forager_image", "openhive-sandbox:dev") or "").strip()
+    image = str(_settings_value(resolved_settings, "hive_pipeline_image", "openhive-sandbox:dev") or "").strip()
     if not image:
-        raise ConfigError("Kubernetes deployment backend requires HIVE_FORAGER_IMAGE.")
-    namespace = str(_settings_value(resolved_settings, "hive_k8s_forager_namespace", "hive-sandbox") or "").strip()
+        raise ConfigError("Kubernetes deployment backend requires HIVE_PIPELINE_IMAGE.")
+    namespace = str(_settings_value(resolved_settings, "hive_k8s_pipeline_namespace", "hive-sandbox") or "").strip()
     if not namespace:
-        raise ConfigError("Kubernetes deployment backend requires HIVE_K8S_FORAGER_NAMESPACE.")
+        raise ConfigError("Kubernetes deployment backend requires HIVE_K8S_PIPELINE_NAMESPACE.")
     return (
         KubernetesDeploymentPlugin.from_cluster_env(
             workspace=resolved_workspace,
@@ -72,10 +72,10 @@ def deployment_backend_env(settings: HiveSettings | object | None = None) -> dic
     backend = _normalized_backend(_settings_value(resolved_settings, "hive_deployment_backend", "none"))
     env = {"HIVE_DEPLOYMENT_BACKEND": backend}
     if backend == "kubernetes":
-        env["HIVE_FORAGER_IMAGE"] = str(
-            _settings_value(resolved_settings, "hive_forager_image", "openhive-sandbox:dev") or ""
+        env["HIVE_PIPELINE_IMAGE"] = str(
+            _settings_value(resolved_settings, "hive_pipeline_image", "openhive-sandbox:dev") or ""
         ).strip()
-        env["HIVE_K8S_FORAGER_NAMESPACE"] = str(
-            _settings_value(resolved_settings, "hive_k8s_forager_namespace", "hive-sandbox") or ""
+        env["HIVE_K8S_PIPELINE_NAMESPACE"] = str(
+            _settings_value(resolved_settings, "hive_k8s_pipeline_namespace", "hive-sandbox") or ""
         ).strip()
     return env

@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 
 from hive.gateway.feishu_cards import build_approval_card
 
-
 # ---------------------------------------------------------------------------
 # build_approval_card
 # ---------------------------------------------------------------------------
@@ -68,7 +67,7 @@ def test_approval_card_change_type_labels():
     for change_type, expected_label in [
         ("config_update", "Config update"),
         ("skill_install", "Skill install"),
-        ("forager_deploy", "Forager deploy"),
+        ("pipeline_deploy", "Pipeline deploy"),
         ("manual", "Manual change"),
     ]:
         card = build_approval_card(

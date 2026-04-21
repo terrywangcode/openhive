@@ -5,7 +5,7 @@
 This document defines the first Kubernetes productization target for OpenHive.
 It is intentionally narrower than a full long-term platform-operator design.
 The goal is one credible Kubernetes path that hosts the real platform,
-container-backed agent lifecycle, and Kubernetes-native Forager workloads.
+container-backed agent lifecycle, and Kubernetes-native Pipeline workloads.
 
 Related docs:
 
@@ -35,7 +35,7 @@ The first productized Kubernetes path must add:
 - the dashboard running in-cluster
 - one supported database and migration model for cluster installs
 - a Kubernetes-backed runtime backend behind `ContainerAgentPool`
-- a Kubernetes-native `DeploymentPlugin` for Forager workloads
+- a Kubernetes-native `DeploymentPlugin` for Pipeline workloads
 - a documented packaging surface for cluster operators
 
 ## Supported First Target
@@ -46,7 +46,7 @@ The first supported Kubernetes target should be intentionally narrow:
 - dashboard on Kubernetes
 - external PostgreSQL as the first supported DB mode
 - Kubernetes-backed agent lifecycle
-- Kubernetes-native Forager deployment
+- Kubernetes-native Pipeline deployment
 - packaged install via one repeatable values-driven surface
 
 This first target should not wait for:
@@ -82,9 +82,9 @@ The sandbox plane keeps the current bounded execution model and NetworkPolicy
 rules. It should remain compatible with the current runtime contracts while the
 control plane and agent plane are upgraded.
 
-### Forager Workload Plane
+### Pipeline Workload Plane
 
-Forager must move from Docker-only deployment assumptions to a Kubernetes-native
+Pipeline must move from Docker-only deployment assumptions to a Kubernetes-native
 resource model. The first supported mapping should prefer the smallest resource
 type that matches pipeline behavior:
 
@@ -122,9 +122,9 @@ The Kubernetes agent runtime backend must be able to map:
 Without that mapping, safe reconciliation and lifecycle observability are not
 credible.
 
-### 4. Forager Deployment Contract
+### 4. Pipeline Deployment Contract
 
-`deploy_forager` and `get_forager_status` must behave meaningfully in the
+`deploy_pipeline` and `get_pipeline_status` must behave meaningfully in the
 Kubernetes path. The config-file-only fallback is acceptable for local preview
 paths, but not for a first-class Kubernetes deployment story.
 
@@ -165,7 +165,7 @@ Deliver:
 - runtime pool selection wiring
 - first agent lifecycle smoke path
 
-### Phase 3 - Kubernetes-Native Forager
+### Phase 3 - Kubernetes-Native Pipeline
 
 Deliver:
 
@@ -190,4 +190,4 @@ The Kubernetes productization slice succeeds only when a new operator can:
 4. create a project
 5. trigger normal control-plane behavior
 6. run agent lifecycle through Kubernetes-backed runtime management
-7. deploy and inspect Forager workloads through Kubernetes-native flows
+7. deploy and inspect Pipeline workloads through Kubernetes-native flows

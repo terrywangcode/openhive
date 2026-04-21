@@ -12,7 +12,7 @@ const baseProject: ProjectSummary = {
   pm_user_id: "user-1",
   keeper_status: "active",
   scout_count: 3,
-  forager_status: "running",
+  pipeline_status: "running",
   today_signal_count: 5,
   pending_signal_count: 2,
   created_at: "2024-01-15T08:00:00Z",
@@ -42,9 +42,9 @@ describe("ProjectOperationsTable", () => {
     expect(screen.queryByText("Current project")).not.toBeInTheDocument();
   });
 
-  it("renders the not-configured summary for projects without a forager", () => {
-    renderWithLanguage(<ProjectOperationsTable projects={[{ ...baseProject, forager_status: null }]} />);
+  it("renders the not-configured summary for projects without a pipeline", () => {
+    renderWithLanguage(<ProjectOperationsTable projects={[{ ...baseProject, pipeline_status: null }]} />);
 
-    expect(screen.getByText(/Forager is not configured yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pipeline is not configured yet/i)).toBeInTheDocument();
   });
 });

@@ -34,7 +34,6 @@ const AI_ROLE_LABEL_KEYS = {
   keeper: "aiSettings.role.keeper",
   scout: "aiSettings.role.scout",
   worker: "aiSettings.role.worker",
-  forager: "aiSettings.role.forager",
 } as const;
 
 export const AI_ROLE_LABELS = {
@@ -42,7 +41,6 @@ export const AI_ROLE_LABELS = {
   keeper: "Keeper",
   scout: "Scout",
   worker: "Worker",
-  forager: "Forager",
 } as const;
 
 export function buildProfileOptions(profiles: Record<string, AIProfileDefinition>): Array<{ value: string; label: string }> {

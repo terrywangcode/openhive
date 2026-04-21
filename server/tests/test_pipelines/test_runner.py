@@ -1,4 +1,4 @@
-"""Tests for ForagerRunner — pipeline loading, execution, and concurrency guard."""
+"""Tests for PipelineRunner — pipeline loading, execution, and concurrency guard."""
 
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from hive.errors import ConfigError, NotFoundError
-from hive.forager.runner import ForagerRunner
+from hive.pipelines.runner import PipelineRunner
 
 
 def _write_pipeline_yaml(tmp_path: Path, project_id: str, data: dict) -> None:
@@ -32,7 +32,7 @@ def test_load_pipeline_config_parses_yaml(tmp_path):
             "analyze-signals": {"model": "claude-haiku-4-5-20251001"},
         },
     })
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
     config = runner.load_pipeline_config("proj_a")
 
     assert config.pipeline_name == "hourly-classify"
@@ -41,7 +41,7 @@ def test_load_pipeline_config_parses_yaml(tmp_path):
 
 
 def test_load_pipeline_config_raises_not_found(tmp_path):
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
     with pytest.raises(NotFoundError):
         runner.load_pipeline_config("nonexistent_proj")
 
@@ -51,7 +51,7 @@ def test_load_pipeline_config_raises_config_error_on_bad_yaml(tmp_path):
     pipeline_dir.mkdir(parents=True)
     (pipeline_dir / "pipeline.yaml").write_text(":{bad yaml", encoding="utf-8")
 
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
     with pytest.raises(ConfigError):
         runner.load_pipeline_config("bad_proj")
 
@@ -61,7 +61,7 @@ def test_load_pipeline_config_empty_yaml_returns_defaults(tmp_path):
     pipeline_dir.mkdir(parents=True)
     (pipeline_dir / "pipeline.yaml").write_text("{}", encoding="utf-8")
 
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
     config = runner.load_pipeline_config("empty_proj")
     assert config.steps == []
     assert config.pipeline_name == "unnamed"
@@ -80,7 +80,7 @@ async def test_run_executes_pipeline_steps(tmp_path):
         "steps": ["step1", "step2"],
     })
 
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
     mock_pipeline = MagicMock()
     mock_pipeline.run = AsyncMock(return_value={
         "stage_results": {"step1": {"error": None}, "step2": {"error": None}},
@@ -107,7 +107,7 @@ async def test_run_reports_failure_when_step_has_error(tmp_path):
         "steps": ["step1"],
     })
 
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
     mock_pipeline = MagicMock()
     mock_pipeline.run = AsyncMock(return_value={
         "stage_results": {"step1": {"error": "classification failed"}},
@@ -128,7 +128,7 @@ async def test_run_handles_pipeline_exception(tmp_path):
         "steps": ["step1"],
     })
 
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
     mock_pipeline = MagicMock()
     mock_pipeline.run = AsyncMock(side_effect=RuntimeError("unexpected failure"))
     runner._pipeline = mock_pipeline
@@ -150,7 +150,7 @@ async def test_run_blocks_concurrent_execution(tmp_path):
         "steps": ["step1"],
     })
 
-    runner = ForagerRunner(workspace=tmp_path)
+    runner = PipelineRunner(workspace=tmp_path)
 
     # Simulate an in-flight task
     async def _never_finish():

@@ -9,4 +9,4 @@ Skill execution engine (shared layer). Loads SKILL.md metadata and runs skill sc
 
 ## Red Lines
 - Skills are executed as subprocesses via stdin/stdout. Never import skill scripts directly.
-- SkillRegistry is shared by both Scout (group skills) and Forager (pipeline skills).
+- SkillRegistry is shared by both Scout (group skills) and Pipeline (pipeline skills).

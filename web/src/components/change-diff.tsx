@@ -14,7 +14,7 @@ const CHANGE_TYPE_TONES: Record<ChangeRecord["change_type"], "info" | "accent" |
   prompt_update: "accent",
   skill_update: "info",
   skill_install: "accent",
-  forager_deploy: "warning",
+  pipeline_deploy: "warning",
   manual: "neutral",
   capability_usage: "info",
 };
@@ -129,7 +129,7 @@ function formatChangeTypeLabel(
     prompt_update: t("projectCommon.change.type.promptUpdate"),
     skill_update: t("projectCommon.change.type.skillUpdate"),
     skill_install: t("projectCommon.change.type.skillInstall"),
-    forager_deploy: t("projectCommon.change.type.foragerDeploy"),
+    pipeline_deploy: t("projectCommon.change.type.pipelineDeploy"),
     manual: t("projectCommon.change.type.manual"),
     capability_usage: t("projectCommon.change.type.capabilityUsage"),
   };

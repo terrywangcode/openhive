@@ -1,6 +1,6 @@
-"""ForagerRunner — executes a configured pipeline of pipeline-skills in series.
+"""PipelineRunner — executes a configured pipeline of pipeline-skills in series.
 
-The runner is the engine that powers the Forager service.  It reads pipeline.yaml,
+The runner is the engine that powers the Pipeline service.  It reads pipeline.yaml,
 executes each step via SkillPipeline, and records the run result to agent_changes
 for auditing.
 
@@ -38,7 +38,7 @@ from hive.runtime_workspace import default_projects_root
 from hive.skills.pipeline import SkillPipeline
 from hive.skills.registry import SkillRegistry
 
-logger = structlog.get_logger("hive.forager.runner")
+logger = structlog.get_logger("hive.pipelines.runner")
 
 # Set at server startup (main.py) to enable PromptTestResult DB writes.
 # None = shadow results are computed but not persisted (safe default).
@@ -81,8 +81,8 @@ class PipelineDrainResult:
     detail: str
 
 
-class ForagerRunner:
-    """Execute a Forager pipeline end-to-end.
+class PipelineRunner:
+    """Execute a pipeline end-to-end.
 
     Each pipeline is defined in ``projects/{project_id}/pipeline/pipeline.yaml``.
     Skills are executed serially via ``SkillPipeline``; stage_results accumulate
@@ -151,7 +151,7 @@ class ForagerRunner:
 
         if pipeline_key in self._draining:
             detail = "Pipeline is draining and is not accepting new work."
-            logger.info("forager.run_rejected_during_drain", project_id=project_id)
+            logger.info("pipeline.run_rejected_during_drain", project_id=project_id)
             self._drain_results[project_id] = PipelineDrainResult(
                 project_id=project_id,
                 status="draining",
@@ -170,7 +170,7 @@ class ForagerRunner:
             )
 
         if pipeline_key in self._running and not self._running[pipeline_key].done():
-            logger.warning("forager.already_running", project_id=project_id)
+            logger.warning("pipeline.already_running", project_id=project_id)
             return PipelineRunResult(
                 pipeline_name="unknown",
                 project_id=project_id,
@@ -185,7 +185,7 @@ class ForagerRunner:
         started_at = _now_iso()
 
         logger.info(
-            "forager.run_start",
+            "pipeline.run_start",
             project_id=project_id,
             pipeline=config.pipeline_name,
             steps=config.steps,
@@ -223,11 +223,11 @@ class ForagerRunner:
                 detail="No in-flight pipeline work remained to drain.",
             )
             self._drain_results[project_id] = result
-            logger.info("forager.drained_idle", project_id=project_id)
+            logger.info("pipeline.drained_idle", project_id=project_id)
             return result
 
         logger.info(
-            "forager.draining",
+            "pipeline.draining",
             project_id=project_id,
             timeout_seconds=timeout_seconds,
         )
@@ -246,7 +246,7 @@ class ForagerRunner:
             )
             self._drain_results[project_id] = result
             logger.warning(
-                "forager.drain_timed_out",
+                "pipeline.drain_timed_out",
                 project_id=project_id,
                 timeout_seconds=timeout_seconds,
             )
@@ -260,7 +260,7 @@ class ForagerRunner:
             detail="In-flight pipeline work completed before shutdown.",
         )
         self._drain_results[project_id] = result
-        logger.info("forager.drain_complete", project_id=project_id)
+        logger.info("pipeline.drain_complete", project_id=project_id)
         return result
 
     def finish_drain(self, project_id: str) -> None:
@@ -274,7 +274,7 @@ class ForagerRunner:
             updated_at=_now_iso(),
             detail="Drain mode cleared and new work may be accepted.",
         )
-        logger.info("forager.drain_cleared", project_id=project_id)
+        logger.info("pipeline.drain_cleared", project_id=project_id)
 
     def get_drain_result(self, project_id: str) -> PipelineDrainResult | None:
         """Return the latest drain observation for one project, if any."""
@@ -301,7 +301,7 @@ class ForagerRunner:
                 v.get("error") for v in result["stage_results"].values()
             )
             logger.info(
-                "forager.run_complete",
+                "pipeline.run_complete",
                 project_id=config.project_id,
                 pipeline=config.pipeline_name,
                 success=success,
@@ -322,7 +322,7 @@ class ForagerRunner:
         except Exception as exc:
             completed_at = _now_iso()
             logger.error(
-                "forager.run_failed",
+                "pipeline.run_failed",
                 project_id=config.project_id,
                 pipeline=config.pipeline_name,
                 error=str(exc),
@@ -377,7 +377,7 @@ class ForagerRunner:
                 skill_configs=merged_shadow_configs,
             )
         except Exception as exc:
-            logger.warning("forager.shadow_run_failed", error=str(exc))
+            logger.warning("pipeline.shadow_run_failed", error=str(exc))
             return
 
         # Compute diff_count: steps where shadow output differs from production
@@ -395,7 +395,7 @@ class ForagerRunner:
 
         # Persist via AsyncSessionFactory if configured
         if AsyncSessionFactory is None:
-            logger.debug("forager.shadow_no_session_factory", project_id=config.project_id)
+            logger.debug("pipeline.shadow_no_session_factory", project_id=config.project_id)
             return
 
         try:
@@ -403,7 +403,7 @@ class ForagerRunner:
             row = PromptTestResult(
                 id=str(uuid.uuid4()),
                 project_id=config.project_id,
-                forager_id=f"forager:{config.project_id}",
+                pipeline_id=f"pipeline:{config.project_id}",
                 run_at=datetime.now(UTC),
                 production_prompt=(
                     json.dumps(production_prompts) if len(production_prompts) > 1
@@ -425,13 +425,13 @@ class ForagerRunner:
                 await session.commit()
                 await session.refresh(row)
             logger.info(
-                "forager.shadow_test_saved",
+                "pipeline.shadow_test_saved",
                 project_id=config.project_id,
                 diff_count=diff_count,
                 total_count=total_count,
             )
         except Exception as exc:
-            logger.warning("forager.shadow_persist_failed", error=str(exc))
+            logger.warning("pipeline.shadow_persist_failed", error=str(exc))
 
 
 def _serialize(obj: Any) -> str:

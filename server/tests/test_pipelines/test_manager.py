@@ -1,11 +1,11 @@
-"""Tests for ForagerManager — status tracking, history, and drain."""
+"""Tests for PipelineManager — status tracking, history, and drain."""
 
 from unittest.mock import AsyncMock
 
 import pytest
 
-from hive.forager.manager import ForagerManager
-from hive.forager.runner import PipelineRunResult
+from hive.pipelines.manager import PipelineManager
+from hive.pipelines.runner import PipelineRunResult
 
 
 def _run_result(success: bool, pipeline: str = "p1", project: str = "proj") -> PipelineRunResult:
@@ -22,7 +22,7 @@ def _run_result(success: bool, pipeline: str = "p1", project: str = "proj") -> P
 
 @pytest.mark.asyncio
 async def test_trigger_returns_run_result(tmp_path):
-    manager = ForagerManager(workspace=tmp_path)
+    manager = PipelineManager(workspace=tmp_path)
     manager._runner.run = AsyncMock(return_value=_run_result(True))
 
     result = await manager.trigger("proj_a")
@@ -31,7 +31,7 @@ async def test_trigger_returns_run_result(tmp_path):
 
 @pytest.mark.asyncio
 async def test_trigger_records_history(tmp_path):
-    manager = ForagerManager(workspace=tmp_path)
+    manager = PipelineManager(workspace=tmp_path)
     manager._runner.run = AsyncMock(return_value=_run_result(True))
 
     await manager.trigger("proj_a")
@@ -40,9 +40,9 @@ async def test_trigger_records_history(tmp_path):
 
 @pytest.mark.asyncio
 async def test_history_capped_at_max(tmp_path):
-    from hive.forager.manager import _MAX_HISTORY
+    from hive.pipelines.manager import _MAX_HISTORY
 
-    manager = ForagerManager(workspace=tmp_path)
+    manager = PipelineManager(workspace=tmp_path)
     for _ in range(_MAX_HISTORY + 5):
         manager._runner.run = AsyncMock(return_value=_run_result(True))
         await manager.trigger("proj_a")
@@ -51,14 +51,14 @@ async def test_history_capped_at_max(tmp_path):
 
 
 def test_get_status_no_history(tmp_path):
-    manager = ForagerManager(workspace=tmp_path)
+    manager = PipelineManager(workspace=tmp_path)
     status = manager.get_status("proj_new")
     assert status["last_run"] is None
     assert status["consecutive_failures"] == 0
 
 
 def test_get_status_with_history(tmp_path):
-    manager = ForagerManager(workspace=tmp_path)
+    manager = PipelineManager(workspace=tmp_path)
     manager._record("proj_b", _run_result(True))
     manager._record("proj_b", _run_result(False))
     manager._record("proj_b", _run_result(False))
@@ -70,7 +70,7 @@ def test_get_status_with_history(tmp_path):
 
 
 def test_get_status_resets_consecutive_failures_on_success(tmp_path):
-    manager = ForagerManager(workspace=tmp_path)
+    manager = PipelineManager(workspace=tmp_path)
     manager._record("proj_c", _run_result(False))
     manager._record("proj_c", _run_result(False))
     manager._record("proj_c", _run_result(True))  # success resets counter
@@ -81,7 +81,7 @@ def test_get_status_resets_consecutive_failures_on_success(tmp_path):
 
 
 def test_get_status_history_limited_to_5_in_summary(tmp_path):
-    manager = ForagerManager(workspace=tmp_path)
+    manager = PipelineManager(workspace=tmp_path)
     for _ in range(8):
         manager._record("proj_d", _run_result(True))
 

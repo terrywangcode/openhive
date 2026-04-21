@@ -684,7 +684,7 @@ class PromptTestResult(Base):
 
     id = Column(String(64), primary_key=True)  # uuid4
     project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
-    forager_id = Column(String(128), nullable=False)  # e.g. "forager:proj1"
+    pipeline_id = Column(String(128), nullable=False)  # e.g. "pipeline:proj1"
     run_at = Column(DateTime, nullable=False, server_default=func.now())
     production_prompt = Column(Text, nullable=True)  # prompt used in production run
     shadow_prompt = Column(Text, nullable=False)  # candidate prompt being tested

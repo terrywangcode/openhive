@@ -13,9 +13,9 @@ import pytest
 
 from hive.agent.scope import AgentScope
 from hive.agent.tools.scout_tools import (
+    RecordSignalTool,
     RunSkillTool,
     SendMessageTool,
-    RecordSignalTool,
 )
 
 from .conftest import (

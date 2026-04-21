@@ -1,4 +1,4 @@
-"""Docker-based DeploymentPlugin — runs Forager pipelines as Docker containers."""
+"""Docker-based DeploymentPlugin — runs pipelines as Docker containers."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from hive.runtime_workspace import default_projects_root
 
 logger = structlog.get_logger("hive.plugins.deployment.docker")
 
-_FORAGER_IMAGE = "openhive-sandbox:latest"
+_PIPELINE_IMAGE = "openhive-sandbox:latest"
 
 
 class _DockerContainer(Protocol):
@@ -54,7 +54,7 @@ class _DockerClient(Protocol):
 
 
 class DockerDeploymentPlugin(DeploymentPlugin):
-    """Deploy Forager pipelines as Docker containers (MVP: single-host Docker).
+    """Deploy pipelines as Docker containers (MVP: single-host Docker).
 
     Each pipeline runs as a named container. Restart policy is ``unless-stopped``
     so pipelines survive host reboots.
@@ -70,7 +70,7 @@ class DockerDeploymentPlugin(DeploymentPlugin):
             self._client = docker_module.from_env()
         return cast(_DockerClient, self._client)
 
-    async def deploy_forager(self, project_id: str, config: dict) -> str:
+    async def deploy_pipeline(self, project_id: str, config: dict) -> str:
         """Write pipeline.yaml and start/restart the Docker container.
 
         Args:
@@ -81,7 +81,7 @@ class DockerDeploymentPlugin(DeploymentPlugin):
             Human-readable status string.
         """
         pipeline_name: str = config["pipeline_name"]
-        container_name = f"forager-{project_id}-{pipeline_name}"
+        container_name = f"pipeline-{project_id}-{pipeline_name}"
         pipeline_dir = self._workspace / project_id / "pipeline"
         pipeline_dir.mkdir(parents=True, exist_ok=True)
 
@@ -110,7 +110,7 @@ class DockerDeploymentPlugin(DeploymentPlugin):
                 pass  # container didn't exist — that's fine
 
             container = client.containers.run(
-                _FORAGER_IMAGE,
+                _PIPELINE_IMAGE,
                 name=container_name,
                 detach=True,
                 restart_policy={"Name": "unless-stopped"},
@@ -124,7 +124,7 @@ class DockerDeploymentPlugin(DeploymentPlugin):
             )
 
             logger.info(
-                "deployment.forager_started",
+                "deployment.pipeline_started",
                 project_id=project_id,
                 pipeline=pipeline_name,
                 container_id=container.short_id,
@@ -145,14 +145,14 @@ class DockerDeploymentPlugin(DeploymentPlugin):
             return (
                 f"Pipeline config written to {pipeline_yaml}. "
                 f"Docker start failed: {exc}. "
-                "Run `docker compose up forager` manually to start."
+                "Run `docker compose up pipeline` manually to start."
             )
 
-    async def get_forager_status(self, project_id: str) -> dict:
+    async def get_pipeline_status(self, project_id: str) -> dict:
         """Return runtime status for all containers belonging to *project_id*."""
         try:
             client = self._docker()
-            prefix = f"forager-{project_id}-"
+            prefix = f"pipeline-{project_id}-"
             containers = client.containers.list(
                 all=True, filters={"name": prefix}
             )

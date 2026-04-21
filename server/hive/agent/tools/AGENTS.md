@@ -6,7 +6,7 @@ Tool registry + role-specific tool implementations.
 ## Key Files
 - `base.py` — Tool ABC + @register_tool decorator
 - `registry.py` — ToolRegistry (with before/after hooks, PM notification transparency)
-- `keeper_tools.py` — Keeper-only tools (create_scout, Keeper/Scout skill assignment tools, deploy_forager, etc.)
+- `keeper_tools.py` — Keeper-only tools (create_scout, Keeper/Scout skill assignment tools, deploy_pipeline, etc.)
 - `scout_tools.py` — Scout-only tools (run_skill, send_message, record_signal)
 
 ## Red Lines

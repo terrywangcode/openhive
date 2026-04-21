@@ -18,7 +18,7 @@ Acceptance is split into four gates:
 
 - platform runtime
 - agent lifecycle
-- Forager workloads
+- Pipeline workloads
 - operator packaging and diagnostics
 
 ## Gate 1 - Platform Runtime
@@ -57,19 +57,19 @@ Suggested smoke scenario:
 4. exercise one `run` call end to end
 5. release the runtime and verify cleanup behavior
 
-## Gate 3 - Forager Workloads
+## Gate 3 - Pipeline Workloads
 
-The Forager gate is complete when:
+The Pipeline gate is complete when:
 
-- `deploy_forager` uses a Kubernetes-native deployment plugin
-- `get_forager_status` returns real workload status
+- `deploy_pipeline` uses a Kubernetes-native deployment plugin
+- `get_pipeline_status` returns real workload status
 - recurring pipelines map to a supported Kubernetes workload type
 - failure states are visible to operators
 
 Suggested smoke scenario:
 
 1. create one project
-2. deploy one recurring Forager pipeline
+2. deploy one recurring pipeline
 3. verify the expected Kubernetes workload exists
 4. verify status reads back through platform tooling
 5. verify one failure mode is visible without shelling into pods blindly
@@ -99,7 +99,7 @@ perform the following scenario:
 2. open the dashboard and log in
 3. create one project
 4. cause the platform to create or use an agent runtime through Kubernetes
-5. deploy one Forager workload through the platform
+5. deploy one Pipeline workload through the platform
 6. query status successfully from the platform
 
 If any one of those steps still requires a separate local source-based runtime

@@ -1,4 +1,4 @@
-"""Tests for HiveScheduler forager integration — run_forager task config."""
+"""Tests for HiveScheduler pipeline integration — run_pipeline task config."""
 
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
@@ -9,7 +9,7 @@ import yaml
 from hive.gateway.scheduler import HiveScheduler
 
 
-def _make_scheduler(tmp_path, forager_manager=None):
+def _make_scheduler(tmp_path, pipeline_manager=None):
     @asynccontextmanager
     async def sf():
         yield MagicMock()
@@ -18,13 +18,13 @@ def _make_scheduler(tmp_path, forager_manager=None):
         pool=MagicMock(),
         session_factory=sf,
         workspace=tmp_path,
-        forager_manager=forager_manager,
+        pipeline_manager=pipeline_manager,
     )
 
 
 @pytest.mark.asyncio
-async def test_forager_triggered_when_run_forager_is_true(tmp_path):
-    """If task_config has run_forager=true, ForagerManager.trigger() must be called."""
+async def test_pipeline_triggered_when_run_pipeline_is_true(tmp_path):
+    """If task_config has run_pipeline=true, PipelineManager.trigger() must be called."""
     proj_dir = tmp_path / "proj_f"
     proj_dir.mkdir()
     (proj_dir / "config.yaml").write_text(
@@ -37,8 +37,8 @@ async def test_forager_triggered_when_run_forager_is_true(tmp_path):
     )
     (proj_dir / "MEMORY.md").write_text("", encoding="utf-8")
 
-    forager_manager = MagicMock()
-    forager_manager.trigger = AsyncMock(return_value=MagicMock(success=True))
+    pipeline_manager = MagicMock()
+    pipeline_manager.trigger = AsyncMock(return_value=MagicMock(success=True))
 
     keeper_mock = MagicMock()
     keeper_mock.run = AsyncMock(return_value="ok")
@@ -53,22 +53,22 @@ async def test_forager_triggered_when_run_forager_is_true(tmp_path):
         pool=pool_mock,
         session_factory=sf,
         workspace=tmp_path,
-        forager_manager=forager_manager,
+        pipeline_manager=pipeline_manager,
     )
 
     await scheduler._execute_task(
         "proj_f",
         "pipeline",
-        {"run_forager": True, "prompt": "run the pipeline"},
+        {"run_pipeline": True, "prompt": "run the pipeline"},
     )
 
-    forager_manager.trigger.assert_called_once_with("proj_f")
+    pipeline_manager.trigger.assert_called_once_with("proj_f")
     keeper_mock.run.assert_called_once()
 
 
 @pytest.mark.asyncio
-async def test_forager_not_triggered_when_run_forager_is_false(tmp_path):
-    """Without run_forager=true, ForagerManager.trigger() must NOT be called."""
+async def test_pipeline_not_triggered_when_run_pipeline_is_false(tmp_path):
+    """Without run_pipeline=true, PipelineManager.trigger() must NOT be called."""
     proj_dir = tmp_path / "proj_g"
     proj_dir.mkdir()
     (proj_dir / "config.yaml").write_text(
@@ -81,8 +81,8 @@ async def test_forager_not_triggered_when_run_forager_is_false(tmp_path):
     )
     (proj_dir / "MEMORY.md").write_text("", encoding="utf-8")
 
-    forager_manager = MagicMock()
-    forager_manager.trigger = AsyncMock()
+    pipeline_manager = MagicMock()
+    pipeline_manager.trigger = AsyncMock()
 
     keeper_mock = MagicMock()
     keeper_mock.run = AsyncMock(return_value="ok")
@@ -97,7 +97,7 @@ async def test_forager_not_triggered_when_run_forager_is_false(tmp_path):
         pool=pool_mock,
         session_factory=sf,
         workspace=tmp_path,
-        forager_manager=forager_manager,
+        pipeline_manager=pipeline_manager,
     )
 
     await scheduler._execute_task(
@@ -106,12 +106,12 @@ async def test_forager_not_triggered_when_run_forager_is_false(tmp_path):
         {"prompt": "check status"},
     )
 
-    forager_manager.trigger.assert_not_called()
+    pipeline_manager.trigger.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_forager_not_triggered_when_no_manager(tmp_path):
-    """run_forager=true with no forager_manager must not raise."""
+async def test_pipeline_not_triggered_when_no_manager(tmp_path):
+    """run_pipeline=true with no pipeline_manager must not raise."""
     proj_dir = tmp_path / "proj_h"
     proj_dir.mkdir()
     (proj_dir / "config.yaml").write_text(
@@ -137,12 +137,12 @@ async def test_forager_not_triggered_when_no_manager(tmp_path):
         pool=pool_mock,
         session_factory=sf,
         workspace=tmp_path,
-        forager_manager=None,  # no manager
+        pipeline_manager=None,  # no manager
     )
 
     # Should not raise
     await scheduler._execute_task(
         "proj_h",
         "pipeline",
-        {"run_forager": True, "prompt": "run"},
+        {"run_pipeline": True, "prompt": "run"},
     )

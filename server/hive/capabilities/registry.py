@@ -179,7 +179,7 @@ BUILTIN_CAPABILITIES: tuple[CapabilitySpec, ...] = (
     CapabilitySpec(
         id="project.pipeline.deploy",
         title="Deploy project pipelines",
-        description="Deploy or update governed project data pipelines and forager workflows.",
+        description="Deploy or update governed project data pipelines and pipeline workflows.",
         kind=CapabilityKind.PROJECT_MANAGEMENT,
         scope=CapabilityScope.PROJECT,
         tags=("pipeline", "deploy"),

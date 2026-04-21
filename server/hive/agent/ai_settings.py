@@ -33,17 +33,16 @@ from hive.errors import ConfigError
 
 PLATFORM_AI_CONFIG_ID = "default"
 _DEFAULT_PROJECT_ALLOWED_PROFILES = ("economy", "balanced", "premium")
-_ROLE_NAMES: tuple[Literal["queen", "keeper", "scout", "worker", "forager"], ...] = (
+_ROLE_NAMES: tuple[Literal["queen", "keeper", "scout", "worker"], ...] = (
     "queen",
     "keeper",
     "scout",
     "worker",
-    "forager",
 )
 _KNOWN_PROVIDER_NAMES = {info.get("provider") for info in MODEL_REGISTRY.values()} | {"openai"}
 _KNOWN_PROVIDER_NAMES.discard(None)
 
-RoleName = Literal["queen", "keeper", "scout", "worker", "forager"]
+RoleName = Literal["queen", "keeper", "scout", "worker"]
 
 
 class _PlatformAIConfigRow(Protocol):

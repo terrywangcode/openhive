@@ -19,7 +19,7 @@ The critical path is:
 
 1. run the real platform in-cluster
 2. make agent lifecycle real on Kubernetes
-3. make Forager deployment real on Kubernetes
+3. make Pipeline deployment real on Kubernetes
 4. package the result
 
 ## Phase 1 - Full Platform Runtime
@@ -64,7 +64,7 @@ health-only baseline.
 The main application must be able to run in container-pool mode and drive
 Kubernetes-managed runtime lifecycle.
 
-## Phase 3 - Forager On Kubernetes
+## Phase 3 - Pipeline On Kubernetes
 
 ### Deliverables
 
@@ -82,7 +82,7 @@ Kubernetes-managed runtime lifecycle.
 ### Blocking outcome
 
 The Kubernetes path must no longer depend on Docker-only deployment semantics
-for Forager.
+for Pipeline.
 
 ## Phase 4 - Packaging And Diagnostics
 
@@ -105,7 +105,7 @@ for Forager.
 3. dashboard deployment on Kubernetes
 4. Kubernetes runtime backend for `ContainerAgentPool`
 5. pool selection wiring
-6. Kubernetes deployment plugin for Forager
+6. Kubernetes deployment plugin for Pipeline
 7. observability and diagnostics hardening
 8. packaged install surface
 
@@ -113,7 +113,7 @@ for Forager.
 
 - packaging work should not define unsupported runtime behavior
 - diagnostics should reflect real runtime identities and workload mappings
-- Forager plugin design should reuse the platform's runtime and config
+- Pipeline plugin design should reuse the platform's runtime and config
   boundaries instead of inventing a parallel orchestrator
 
 ## Completion Signal

@@ -8,8 +8,8 @@ import pytest
 import yaml
 
 from hive.plugins.deployment.kubernetes import (
-    _FORAGER_MANAGED_LABEL,
-    _FORAGER_MANAGED_VALUE,
+    _PIPELINE_MANAGED_LABEL,
+    _PIPELINE_MANAGED_VALUE,
     _PIPELINE_NAME_ANNOTATION,
     _PROJECT_ID_ANNOTATION,
     KubernetesConfigMap,
@@ -125,7 +125,7 @@ def _filter_by_label_selector(resources: list, label_selector: str | None):
 
 
 @pytest.mark.asyncio
-async def test_deploy_forager_creates_config_map_and_cron_job(tmp_path) -> None:
+async def test_deploy_pipeline_creates_config_map_and_cron_job(tmp_path) -> None:
     api = _FakeKubernetesWorkloadApi()
     plugin = KubernetesDeploymentPlugin(
         api=api,
@@ -134,7 +134,7 @@ async def test_deploy_forager_creates_config_map_and_cron_job(tmp_path) -> None:
         namespace="hive-sandbox",
     )
 
-    result = await plugin.deploy_forager(
+    result = await plugin.deploy_pipeline(
         "proj_a",
         {
             "pipeline_name": "hourly-classify",
@@ -159,14 +159,14 @@ async def test_deploy_forager_creates_config_map_and_cron_job(tmp_path) -> None:
     cron_job = api.cron_jobs[api.created_cron_jobs[0]]
     assert cron_job.spec.schedule == "0 * * * *"
     container = cron_job.spec.job_template.spec.template.spec.containers[0]
-    assert container.command == ["python", "-m", "hive.forager.job_entrypoint"]
+    assert container.command == ["python", "-m", "hive.pipelines.job_entrypoint"]
     env = {item.name: item.value for item in container.env}
-    assert env["FORAGER_PROJECT_ID"] == "proj_a"
-    assert env["HIVE_WORKSPACE"] == "/data/forager"
+    assert env["PIPELINE_PROJECT_ID"] == "proj_a"
+    assert env["HIVE_WORKSPACE"] == "/data/pipelines"
 
 
 @pytest.mark.asyncio
-async def test_deploy_forager_updates_existing_workload_and_switches_to_job(tmp_path) -> None:
+async def test_deploy_pipeline_updates_existing_workload_and_switches_to_job(tmp_path) -> None:
     api = _FakeKubernetesWorkloadApi()
     plugin = KubernetesDeploymentPlugin(
         api=api,
@@ -175,7 +175,7 @@ async def test_deploy_forager_updates_existing_workload_and_switches_to_job(tmp_
         namespace="hive-sandbox",
     )
 
-    first_result = await plugin.deploy_forager(
+    first_result = await plugin.deploy_pipeline(
         "proj_b",
         {
             "pipeline_name": "manual-refresh",
@@ -200,7 +200,7 @@ async def test_deploy_forager_updates_existing_workload_and_switches_to_job(tmp_
         }
     )
 
-    second_result = await plugin.deploy_forager(
+    second_result = await plugin.deploy_pipeline(
         "proj_b",
         {
             "pipeline_name": "manual-refresh",
@@ -218,7 +218,7 @@ async def test_deploy_forager_updates_existing_workload_and_switches_to_job(tmp_
 
 
 @pytest.mark.asyncio
-async def test_get_forager_status_reports_failed_cron_job_runs() -> None:
+async def test_get_pipeline_status_reports_failed_cron_job_runs() -> None:
     api = _FakeKubernetesWorkloadApi()
     plugin = KubernetesDeploymentPlugin(
         api=api,
@@ -229,10 +229,10 @@ async def test_get_forager_status_reports_failed_cron_job_runs() -> None:
 
     cron_job = KubernetesCronJob(
         metadata=KubernetesObjectMeta(
-            name="oh-forager-proj-c-hourly-000001",
+            name="oh-pipeline-proj-c-hourly-000001",
             namespace="hive-sandbox",
             labels={
-                _FORAGER_MANAGED_LABEL: _FORAGER_MANAGED_VALUE,
+                _PIPELINE_MANAGED_LABEL: _PIPELINE_MANAGED_VALUE,
                 "app.kubernetes.io/name": "openhive",
             },
             annotations={
@@ -243,8 +243,8 @@ async def test_get_forager_status_reports_failed_cron_job_runs() -> None:
         spec=plugin._build_cron_job(
             project_id="proj_c",
             pipeline_name="hourly-refresh",
-            workload_name="oh-forager-proj-c-hourly-000001",
-            config_map_name="oh-forager-proj-c-hourly-000001-cfg",
+            workload_name="oh-pipeline-proj-c-hourly-000001",
+            config_map_name="oh-pipeline-proj-c-hourly-000001-cfg",
             schedule="0 * * * *",
         ).spec,
         status=KubernetesCronJobStatus(lastScheduleTime="2026-04-15T10:00:00Z"),
@@ -253,13 +253,13 @@ async def test_get_forager_status_reports_failed_cron_job_runs() -> None:
 
     failed_job = KubernetesJob(
         metadata=KubernetesObjectMeta(
-            name="oh-forager-proj-c-hourly-000001-290001",
+            name="oh-pipeline-proj-c-hourly-000001-290001",
             namespace="hive-sandbox",
             labels={
-                _FORAGER_MANAGED_LABEL: _FORAGER_MANAGED_VALUE,
+                _PIPELINE_MANAGED_LABEL: _PIPELINE_MANAGED_VALUE,
                 "app.kubernetes.io/name": "openhive",
-                "openhive.io/forager-workload": "oh-forager-proj-c-hourly-000001",
-                "openhive.io/forager-role": "cronjob-child",
+                "openhive.io/pipeline-workload": "oh-pipeline-proj-c-hourly-000001",
+                "openhive.io/pipeline-role": "cronjob-child",
             },
             annotations={
                 _PROJECT_ID_ANNOTATION: "proj_c",
@@ -275,7 +275,7 @@ async def test_get_forager_status_reports_failed_cron_job_runs() -> None:
     )
     api.jobs[failed_job.metadata.name or ""] = failed_job
 
-    result = await plugin.get_forager_status("proj_c")
+    result = await plugin.get_pipeline_status("proj_c")
 
     assert "error" not in result
     assert len(result["workloads"]) == 1

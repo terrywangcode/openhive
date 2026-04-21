@@ -868,7 +868,7 @@ function countEstimatedActiveAgents(project: ProjectSummary) {
 
   count += project.scout_count;
 
-  if (project.forager_status === "running") {
+  if (project.pipeline_status === "running") {
     count += 1;
   }
 

@@ -6708,16 +6708,6 @@
                 "type": "null"
               }
             ]
-          },
-          "forager": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AIProfileReference"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "type": "object",
@@ -7225,8 +7215,7 @@
             "type": "string",
             "enum": [
               "keeper",
-              "scout",
-              "forager"
+              "scout"
             ],
             "title": "Agent Type"
           },
@@ -7271,7 +7260,7 @@
           "status"
         ],
         "title": "AgentStatus",
-        "description": "Status of a single agent (Keeper/Scout/Forager)."
+        "description": "Status of a single agent (Keeper/Scout)."
       },
       "ArchiveOrphanedProjectsRequest": {
         "properties": {
@@ -7621,7 +7610,7 @@
               "prompt_update",
               "skill_update",
               "skill_install",
-              "forager_deploy",
+              "pipeline_deploy",
               "manual",
               "capability_usage"
             ],
@@ -7992,7 +7981,7 @@
                   "keeper",
                   "scout",
                   "queen",
-                  "forager"
+                  "worker"
                 ]
               },
               {
@@ -8119,7 +8108,7 @@
                   "keeper",
                   "scout",
                   "queen",
-                  "forager"
+                  "worker"
                 ]
               },
               {
@@ -9043,8 +9032,7 @@
               "queen",
               "keeper",
               "scout",
-              "worker",
-              "forager"
+              "worker"
             ],
             "title": "Role"
           },
@@ -11693,7 +11681,7 @@
             "type": "integer",
             "title": "Scout Count"
           },
-          "forager_status": {
+          "pipeline_status": {
             "anyOf": [
               {
                 "type": "string",
@@ -11707,7 +11695,7 @@
                 "type": "null"
               }
             ],
-            "title": "Forager Status"
+            "title": "Pipeline Status"
           },
           "today_signal_count": {
             "type": "integer",
@@ -11748,9 +11736,9 @@
             "type": "string",
             "title": "Project Id"
           },
-          "forager_id": {
+          "pipeline_id": {
             "type": "string",
-            "title": "Forager Id"
+            "title": "Pipeline Id"
           },
           "run_at": {
             "type": "string",
@@ -11970,7 +11958,7 @@
         "required": [
           "test_id",
           "project_id",
-          "forager_id",
+          "pipeline_id",
           "run_at",
           "shadow_prompt",
           "diff_count",

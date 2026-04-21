@@ -50,13 +50,13 @@ class HiveScheduler:
         pool,
         session_factory,
         workspace: Path | None = None,
-        forager_manager=None,
+        pipeline_manager=None,
     ):
         self._pool = pool
         self._session_factory = session_factory
         self._workspace = workspace or default_projects_root()
         self._scheduler = AsyncIOScheduler()
-        self._forager_manager = forager_manager  # ForagerManager | None
+        self._pipeline_manager = pipeline_manager  # PipelineManager | None
 
     async def start(self) -> None:
         """Load all project schedules and start the background scheduler."""
@@ -194,8 +194,8 @@ class HiveScheduler:
     ) -> None:
         """Wake Keeper and run it with the resolved prompt.
 
-        If the task config contains ``run_forager: true``, also triggers
-        the Forager pipeline before waking Keeper.
+        If the task config contains ``run_pipeline: true``, also triggers
+        the pipeline before waking Keeper.
         """
         set_trace_id(generate_trace_id())
         logger.info(
@@ -204,10 +204,10 @@ class HiveScheduler:
             task=task_name,
         )
         try:
-            # Optionally trigger Forager pipeline first
-            if task_config.get("run_forager") and self._forager_manager:
-                logger.info("scheduler.forager_triggered", project_id=project_id)
-                await self._forager_manager.trigger(project_id)
+            # Optionally trigger pipeline first
+            if task_config.get("run_pipeline") and self._pipeline_manager:
+                logger.info("scheduler.pipeline_triggered", project_id=project_id)
+                await self._pipeline_manager.trigger(project_id)
 
             config = load_project_config(project_id, workspace=self._workspace)
             async with self._session_factory() as session:

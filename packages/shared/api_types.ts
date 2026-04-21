@@ -85,7 +85,6 @@ export interface AIRoleProfileMap {
   keeper?: AIProfileReference | null;
   scout?: AIProfileReference | null;
   worker?: AIProfileReference | null;
-  forager?: AIProfileReference | null;
 }
 
 export interface AISettingsSourceEntry {
@@ -177,7 +176,7 @@ export interface AgentRunListItem {
 
 export interface AgentStatus {
   agent_id: string;
-  agent_type: "keeper" | "scout" | "forager";
+  agent_type: "keeper" | "scout";
   status: "active" | "idle" | "error" | "stopped";
   last_active?: string | null;
   error_message?: string | null;
@@ -248,7 +247,7 @@ export interface ChangeRecord {
   change_id: string;
   project_id?: string | null;
   agent_id: string;
-  change_type: "config_update" | "prompt_update" | "skill_update" | "skill_install" | "forager_deploy" | "manual" | "capability_usage";
+  change_type: "config_update" | "prompt_update" | "skill_update" | "skill_install" | "pipeline_deploy" | "manual" | "capability_usage";
   description: string;
   triggered_by: "keeper" | "pm" | "system" | "validator";
   status: "pending" | "approved" | "rejected" | "applied" | "failed" | "suppressed";
@@ -291,7 +290,7 @@ export interface ConversationSessionDetail {
   session_id: string;
   project_id: string;
   agent_id: string;
-  agent_role: "keeper" | "scout" | "queen" | "forager" | string;
+  agent_role: "keeper" | "scout" | "queen" | "worker" | string;
   source: "feishu_private" | "feishu_group" | "web_direct" | "web_group";
   counterparty_id?: string | null;
   counterparty_name?: string | null;
@@ -308,7 +307,7 @@ export interface ConversationSessionListItem {
   session_id: string;
   project_id: string;
   agent_id: string;
-  agent_role: "keeper" | "scout" | "queen" | "forager" | string;
+  agent_role: "keeper" | "scout" | "queen" | "worker" | string;
   source: "feishu_private" | "feishu_group" | "web_direct" | "web_group";
   counterparty_id?: string | null;
   counterparty_name?: string | null;
@@ -466,7 +465,7 @@ export interface DevTaskTokenIssueRequest {
 export interface EffectiveAgentAISettings {
   agent_id: string;
   project_id: string;
-  role: "queen" | "keeper" | "scout" | "worker" | "forager";
+  role: "queen" | "keeper" | "scout" | "worker";
   group_id?: string | null;
   effective_profile: string;
   effective_source: "task_explicit_model" | "agent_override" | "group_scout_override" | "project_role_override" | "project_default" | "platform_role_default" | "platform_default";
@@ -937,7 +936,7 @@ export interface ProjectSummary {
   pm_user_id: string;
   keeper_status: "active" | "idle" | "error" | "stopped";
   scout_count: number;
-  forager_status?: "running" | "stopped" | "error" | null;
+  pipeline_status?: "running" | "stopped" | "error" | null;
   today_signal_count?: number;
   pending_signal_count?: number;
   created_at: string;
@@ -946,7 +945,7 @@ export interface ProjectSummary {
 export interface PromptTestRecord {
   test_id: string;
   project_id: string;
-  forager_id: string;
+  pipeline_id: string;
   run_at: string;
   production_prompt?: string | null;
   shadow_prompt: string;

@@ -74,7 +74,7 @@ The following are in scope when they directly support the current product path:
 
 - one credible Kubernetes deployment path for the full platform runtime
 - one credible Kubernetes path for dynamic agent lifecycle
-- one credible Kubernetes path for Forager workload deployment and status
+- one credible Kubernetes path for Pipeline workload deployment and status
 - the minimum diagnostics needed for operators to run the Kubernetes path
 - packaging that follows real runtime readiness rather than masking gaps
 
@@ -99,7 +99,7 @@ These are allowed only when they do not delay:
 
 - the real platform runtime on Kubernetes
 - the real agent lifecycle path
-- the real Forager path
+- the real Pipeline path
 - template adoption and design-partner readiness
 
 ## Out-Of-Scope Work For The Current Window
@@ -138,7 +138,7 @@ Kubernetes work should follow this order:
 
 1. real platform runtime on Kubernetes
 2. real agent lifecycle on Kubernetes
-3. real Forager deployment and status on Kubernetes
+3. real Pipeline deployment and status on Kubernetes
 4. operator diagnostics
 5. packaging and install polish
 

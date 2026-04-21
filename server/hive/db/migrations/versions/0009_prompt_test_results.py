@@ -1,7 +1,7 @@
 """Add prompt_test_results table for shadow prompt A/B comparison.
 
 Records the output diff between a production prompt and a candidate shadow
-prompt run on the same Forager pipeline inputs.  PM can approve or reject
+prompt run on the same pipeline inputs.  PM can approve or reject
 the shadow prompt via the Dashboard or Feishu.
 
 Revision ID: 0009
@@ -26,7 +26,7 @@ def upgrade() -> None:
         "prompt_test_results",
         sa.Column("id", sa.String(64), primary_key=True),
         sa.Column("project_id", sa.String(64), sa.ForeignKey("projects.id"), nullable=False),
-        sa.Column("forager_id", sa.String(128), nullable=False),
+        sa.Column("pipeline_id", sa.String(128), nullable=False),
         sa.Column("run_at", sa.DateTime, server_default=sa.func.now(), nullable=False),
         sa.Column("production_prompt", sa.Text, nullable=True),
         sa.Column("shadow_prompt", sa.Text, nullable=False),

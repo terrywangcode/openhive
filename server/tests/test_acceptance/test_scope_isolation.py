@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from hive.agent.scope import AgentScope
-from hive.agent.tools.scout_tools import SendMessageTool, RecordSignalTool
+from hive.agent.tools.scout_tools import RecordSignalTool, SendMessageTool
 
 from .conftest import StatefulDBMock, text_response
 

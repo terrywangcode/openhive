@@ -51,7 +51,7 @@ def test_build_worker_config_uses_profile_defaults():
     )
     assert config.max_turns == 10
     assert config.llm.temperature == 0.1
-    assert config.tools == ["query_data", "get_dev_task_status", "get_forager_status", "recall_memory"]
+    assert config.tools == ["query_data", "get_dev_task_status", "get_pipeline_status", "recall_memory"]
 
 
 def test_build_worker_config_allows_overrides():

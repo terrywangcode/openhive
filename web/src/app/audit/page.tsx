@@ -42,7 +42,7 @@ const PAGE_SIZE = 20;
 const CHANGE_TYPES: ChangeRecord["change_type"][] = [
   "config_update",
   "skill_install",
-  "forager_deploy",
+  "pipeline_deploy",
   "manual",
   "capability_usage",
 ];

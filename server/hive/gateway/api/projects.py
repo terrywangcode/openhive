@@ -40,7 +40,6 @@ from packages.shared.api_types import (
     DevTaskInfo,
     DevTaskRuntimeEventPage,
     EffectiveAgentAISettings,
-    SignalRecord,
     FlatMap,
     FlatMapValue,
     InstalledSkillAssignmentInfo,
@@ -61,6 +60,7 @@ from packages.shared.api_types import (
     PromptReviewValue,
     PromptTestRecord,
     ScoutInfo,
+    SignalRecord,
     SpanDetail,
     TemplateInfo,
     TestChannelRequest,
@@ -100,11 +100,11 @@ from hive.db.models import (
     AgentMetric,
     ConversationSession,
     ExtensionAssignment,
-    SignalQueue,
     Group,
     Project,
     ProjectChannel,
     PromptTestResult,
+    SignalQueue,
 )
 from hive.db.queries import (
     append_conversation_message,
@@ -170,7 +170,7 @@ type _ChangeType = Literal[
     "prompt_update",
     "skill_update",
     "skill_install",
-    "forager_deploy",
+    "pipeline_deploy",
     "manual",
     "capability_usage",
 ]
@@ -247,7 +247,7 @@ class _SignalQueueRow(Protocol):
 class _PromptTestRow(Protocol):
     id: str
     project_id: str
-    forager_id: str
+    pipeline_id: str
     run_at: datetime
     production_prompt: str | None
     shadow_prompt: str
@@ -569,7 +569,7 @@ def _serialize_change_type(value: object) -> _ChangeType:
         "prompt_update",
         "skill_update",
         "skill_install",
-        "forager_deploy",
+        "pipeline_deploy",
         "manual",
         "capability_usage",
     }:
@@ -1043,7 +1043,7 @@ def _serialize_prompt_test(row: PromptTestResult) -> PromptTestRecord:
     return PromptTestRecord(
         test_id=test_row.id,
         project_id=test_row.project_id,
-        forager_id=test_row.forager_id,
+        pipeline_id=test_row.pipeline_id,
         run_at=test_row.run_at,
         production_prompt=test_row.production_prompt,
         shadow_prompt=test_row.shadow_prompt,
@@ -1282,7 +1282,7 @@ async def list_projects(
                 pm_user_id=project.pm_user_id or "",
                 keeper_status=_serialize_agent_status(keeper_row.status) if keeper_row is not None else "stopped",
                 scout_count=scout_count,
-                forager_status=None,
+                pipeline_status=None,
                 today_signal_count=0,
                 pending_signal_count=pending_signals,
                 created_at=project.created_at,
@@ -1378,7 +1378,7 @@ async def create_project(
         pm_user_id=project_row.pm_user_id or "",
         keeper_status="active",
         scout_count=0,
-        forager_status=None,
+        pipeline_status=None,
         today_signal_count=0,
         pending_signal_count=0,
         created_at=project_row.created_at,
@@ -1413,7 +1413,7 @@ async def get_project_detail(
     agent_statuses = [
         AgentStatus(
             agent_id=agent_row.id,
-            agent_type=cast(Literal["keeper", "scout", "forager"], agent_row.role),
+            agent_type=cast(Literal["keeper", "scout"], agent_row.role),
             status=_serialize_agent_status(agent_row.status),
             last_active=None,
             error_message=None,
@@ -1869,7 +1869,7 @@ def _write_prompt_test_review_audit_event(
                     "project_id": project_row.id,
                     "project_name": project_row.name,
                     "test_id": row_data.id,
-                    "forager_id": row_data.forager_id,
+                    "pipeline_id": row_data.pipeline_id,
                     "decision": decision,
                     "previous_status": "pending",
                     "diff_count": row_data.diff_count,
@@ -2330,7 +2330,7 @@ async def _resolve_project_agent_ai_settings(
     return resolve_effective_agent_ai_settings(
         project_id=project_id,
         agent_id=agent_row.id,
-        role=cast(Literal["queen", "keeper", "scout", "worker", "forager"], agent_row.role),
+        role=cast(Literal["queen", "keeper", "scout", "worker"], agent_row.role),
         platform_settings=platform_settings,
         project_settings=project_settings,
         group_id=group_id,

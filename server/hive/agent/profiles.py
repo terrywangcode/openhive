@@ -64,7 +64,7 @@ _WORKER_PROFILES: dict[str, WorkerProfile] = {
             "- Preserve identifiers, paths, and evidence exactly as found\n"
             "- Optimize for clarity and retrieval, not verbosity\n"
         ),
-        tools=("query_data", "get_dev_task_status", "get_forager_status", "recall_memory"),
+        tools=("query_data", "get_dev_task_status", "get_pipeline_status", "recall_memory"),
         llm=LLMConfig(temperature=0.1),
         memory=MemoryConfig(path="MEMORY.md", max_tokens=900, compact_enabled=False),
         max_turns=10,

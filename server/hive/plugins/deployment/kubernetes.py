@@ -1,4 +1,4 @@
-"""Kubernetes-native DeploymentPlugin for Forager workloads."""
+"""Kubernetes-native DeploymentPlugin for Pipeline workloads."""
 
 from __future__ import annotations
 
@@ -19,12 +19,12 @@ from hive.runtime_workspace import default_projects_root
 
 logger = structlog.get_logger("hive.plugins.deployment.kubernetes")
 
-_FORAGER_MANAGED_LABEL = "openhive.io/forager-managed"
-_FORAGER_MANAGED_VALUE = "kubernetes"
+_PIPELINE_MANAGED_LABEL = "openhive.io/pipeline-managed"
+_PIPELINE_MANAGED_VALUE = "kubernetes"
 _PROJECT_ID_ANNOTATION = "openhive.io/project-id"
 _PIPELINE_NAME_ANNOTATION = "openhive.io/pipeline-name"
-_WORKLOAD_NAME_LABEL = "openhive.io/forager-workload"
-_WORKLOAD_ROLE_LABEL = "openhive.io/forager-role"
+_WORKLOAD_NAME_LABEL = "openhive.io/pipeline-workload"
+_WORKLOAD_ROLE_LABEL = "openhive.io/pipeline-role"
 _RESOURCE_KIND_ANNOTATION = "openhive.io/resource-kind"
 _ONE_OFF_MARKERS = {"", "@once", "once", "manual", "on-demand", "ondemand", "adhoc"}
 
@@ -202,7 +202,7 @@ class KubernetesWorkloadApi(Protocol):
 
 
 class HttpKubernetesWorkloadApi:
-    """Small HTTP client for the Kubernetes APIs needed by the Forager plugin."""
+    """Small HTTP client for the Kubernetes APIs needed by the Pipeline plugin."""
 
     def __init__(
         self,
@@ -393,7 +393,7 @@ class HttpKubernetesWorkloadApi:
 
 
 class KubernetesDeploymentPlugin(DeploymentPlugin):
-    """Deploy Forager pipelines as Kubernetes Jobs or CronJobs."""
+    """Deploy pipelines as Kubernetes Jobs or CronJobs."""
 
     def __init__(
         self,
@@ -403,14 +403,14 @@ class KubernetesDeploymentPlugin(DeploymentPlugin):
         image: str,
         namespace: str = "hive-sandbox",
         image_pull_policy: str = "IfNotPresent",
-        workspace_path: str = "/data/forager",
+        workspace_path: str = "/data/pipelines",
     ) -> None:
         self._api = api
         self._workspace = workspace or default_projects_root()
         self._image = image
         self._namespace = namespace
         self._image_pull_policy = image_pull_policy
-        self._workspace_path = workspace_path.rstrip("/") or "/data/forager"
+        self._workspace_path = workspace_path.rstrip("/") or "/data/pipelines"
 
     @classmethod
     def from_cluster_env(
@@ -428,12 +428,12 @@ class KubernetesDeploymentPlugin(DeploymentPlugin):
             namespace=namespace,
         )
 
-    async def deploy_forager(self, project_id: str, config: dict) -> str:
+    async def deploy_pipeline(self, project_id: str, config: dict) -> str:
         pipeline_config = _pipeline_manifest(project_id, config)
         pipeline_name = str(pipeline_config["pipeline_name"])
         schedule = str(pipeline_config.get("schedule", "") or "")
         workload_kind = _resolve_workload_kind(schedule)
-        workload_name = _forager_workload_name(project_id, pipeline_name)
+        workload_name = _pipeline_workload_name(project_id, pipeline_name)
         config_map_name = f"{workload_name}-cfg"
 
         pipeline_dir = self._workspace / project_id / "pipeline"
@@ -487,7 +487,7 @@ class KubernetesDeploymentPlugin(DeploymentPlugin):
             return f"Pipeline config written to {pipeline_yaml}. Kubernetes {workload_kind} deployment failed: {exc}."
 
         logger.info(
-            "deployment.kubernetes_forager_deployed",
+            "deployment.kubernetes_pipeline_deployed",
             namespace=self._namespace,
             project_id=project_id,
             pipeline=pipeline_name,
@@ -499,7 +499,7 @@ class KubernetesDeploymentPlugin(DeploymentPlugin):
             f"{self._namespace}/{workload_name}. Schedule: {schedule or 'run-once'}."
         )
 
-    async def get_forager_status(self, project_id: str) -> dict:
+    async def get_pipeline_status(self, project_id: str) -> dict:
         try:
             cron_jobs = await self._api.list_cron_jobs(
                 namespace=self._namespace,
@@ -716,12 +716,12 @@ class KubernetesDeploymentPlugin(DeploymentPlugin):
                 restartPolicy="Never",
                 containers=[
                     KubernetesContainer(
-                        name="forager",
+                        name="pipeline",
                         image=self._image,
                         imagePullPolicy=self._image_pull_policy,
-                        command=["python", "-m", "hive.forager.job_entrypoint"],
+                        command=["python", "-m", "hive.pipelines.job_entrypoint"],
                         env=[
-                            KubernetesEnvVar(name="FORAGER_PROJECT_ID", value=project_id),
+                            KubernetesEnvVar(name="PIPELINE_PROJECT_ID", value=project_id),
                             KubernetesEnvVar(name="HIVE_WORKSPACE", value=self._workspace_path),
                         ],
                         volumeMounts=[
@@ -747,7 +747,7 @@ class KubernetesDeploymentPlugin(DeploymentPlugin):
         return {
             "app.kubernetes.io/name": "openhive",
             "app.kubernetes.io/component": component,
-            _FORAGER_MANAGED_LABEL: _FORAGER_MANAGED_VALUE,
+            _PIPELINE_MANAGED_LABEL: _PIPELINE_MANAGED_VALUE,
         }
 
 
@@ -777,15 +777,15 @@ def _resolve_workload_kind(schedule: str) -> Literal["job", "cronjob"]:
 
 
 def _managed_label_selector() -> str:
-    return f"{_FORAGER_MANAGED_LABEL}={_FORAGER_MANAGED_VALUE}"
+    return f"{_PIPELINE_MANAGED_LABEL}={_PIPELINE_MANAGED_VALUE}"
 
 
-def _forager_workload_name(project_id: str, pipeline_name: str) -> str:
-    base = _slugify(f"{project_id}-{pipeline_name}") or "forager"
+def _pipeline_workload_name(project_id: str, pipeline_name: str) -> str:
+    base = _slugify(f"{project_id}-{pipeline_name}") or "pipeline"
     suffix = hashlib.sha1(f"{project_id}:{pipeline_name}".encode()).hexdigest()[:8]
-    prefix = "oh-forager"
+    prefix = "oh-pipeline"
     max_slug_length = 52 - len(prefix) - len(suffix) - 2
-    safe_base = base[:max_slug_length].rstrip("-") or "forager"
+    safe_base = base[:max_slug_length].rstrip("-") or "pipeline"
     return f"{prefix}-{safe_base}-{suffix}"
 
 

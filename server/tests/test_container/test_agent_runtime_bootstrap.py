@@ -53,8 +53,8 @@ def test_build_agent_runtime_from_env_uses_relay_without_plaintext_api_key(monke
     monkeypatch.setenv("HIVE_AGENT_CONFIG_JSON", encode_agent_config(_config()))
     monkeypatch.setenv("HIVE_WORKSPACE", "/tmp/agent-workspace")
     monkeypatch.setenv("HIVE_DEPLOYMENT_BACKEND", "kubernetes")
-    monkeypatch.setenv("HIVE_FORAGER_IMAGE", "openhive-sandbox:test")
-    monkeypatch.setenv("HIVE_K8S_FORAGER_NAMESPACE", "sandbox-jobs")
+    monkeypatch.setenv("HIVE_PIPELINE_IMAGE", "openhive-sandbox:test")
+    monkeypatch.setenv("HIVE_K8S_PIPELINE_NAMESPACE", "sandbox-jobs")
     monkeypatch.delenv("DATABASE_URL", raising=False)
     deployment_plugin = MagicMock()
     evolution_plugin = MagicMock()
@@ -81,8 +81,8 @@ def test_build_agent_runtime_from_env_uses_relay_without_plaintext_api_key(monke
     assert mock_agent.call_args.kwargs["evolution_plugin"] is evolution_plugin
     build_settings = build_plugin.call_args.kwargs["settings"]
     assert build_settings.hive_deployment_backend == "kubernetes"
-    assert build_settings.hive_forager_image == "openhive-sandbox:test"
-    assert build_settings.hive_k8s_forager_namespace == "sandbox-jobs"
+    assert build_settings.hive_pipeline_image == "openhive-sandbox:test"
+    assert build_settings.hive_k8s_pipeline_namespace == "sandbox-jobs"
     resolve_evolution_plugin.assert_called_once()
 
 

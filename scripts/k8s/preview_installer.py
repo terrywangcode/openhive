@@ -42,7 +42,7 @@ class PreviewInstallerConfig:
     dashboard_image: str
     agent_image: str
     sandbox_image: str
-    forager_image: str
+    pipeline_image: str
     ingress_host: str
     ingress_tls_secret: str
     ingress_class: str
@@ -55,7 +55,7 @@ class PreviewInstallerConfig:
             formatted = ", ".join(sorted(missing))
             raise ValueError(f"Missing required preview installer values: {formatted}")
 
-        forager_image = values.get("OPENHIVE_FORAGER_IMAGE", "").strip() or values["OPENHIVE_SANDBOX_IMAGE"].strip()
+        pipeline_image = values.get("OPENHIVE_PIPELINE_IMAGE", "").strip() or values["OPENHIVE_SANDBOX_IMAGE"].strip()
         ingress_class = values.get("OPENHIVE_INGRESS_CLASS", "").strip() or "nginx"
         cert_manager_cluster_issuer = (
             values.get("OPENHIVE_CERT_MANAGER_CLUSTER_ISSUER", "").strip() or "letsencrypt-prod"
@@ -70,7 +70,7 @@ class PreviewInstallerConfig:
             dashboard_image=values["OPENHIVE_DASHBOARD_IMAGE"].strip(),
             agent_image=values["OPENHIVE_AGENT_IMAGE"].strip(),
             sandbox_image=values["OPENHIVE_SANDBOX_IMAGE"].strip(),
-            forager_image=forager_image,
+            pipeline_image=pipeline_image,
             ingress_host=values["OPENHIVE_INGRESS_HOST"].strip(),
             ingress_tls_secret=values["OPENHIVE_INGRESS_TLS_SECRET"].strip(),
             ingress_class=ingress_class,
@@ -88,7 +88,7 @@ class PreviewInstallerConfig:
             "OPENHIVE_DASHBOARD_IMAGE": self.dashboard_image,
             "OPENHIVE_AGENT_IMAGE": self.agent_image,
             "OPENHIVE_SANDBOX_IMAGE": self.sandbox_image,
-            "OPENHIVE_FORAGER_IMAGE": self.forager_image,
+            "OPENHIVE_PIPELINE_IMAGE": self.pipeline_image,
             "OPENHIVE_INGRESS_HOST": self.ingress_host,
             "OPENHIVE_INGRESS_TLS_SECRET": self.ingress_tls_secret,
             "OPENHIVE_INGRESS_CLASS": self.ingress_class,

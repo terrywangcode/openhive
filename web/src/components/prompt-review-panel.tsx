@@ -112,7 +112,7 @@ export function PromptReviewPanel({
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-[var(--text-primary)]">{test.forager_id}</div>
+                    <div className="truncate text-sm font-semibold text-[var(--text-primary)]">{test.pipeline_id}</div>
                     <div className="mt-1 text-xs text-[var(--text-tertiary)]">{formatDateTime(language, test.run_at)}</div>
                   </div>
                   <StatusBadge label={formatStatusLabel(test.status, t)} tone={STATUS_TONES[test.status]} />
@@ -137,7 +137,7 @@ export function PromptReviewPanel({
                   {t("promptReview.panel.flowEyebrow")}
                 </div>
                 <h2 className="mt-2 text-xl font-semibold text-[var(--text-primary)]">
-                  {selectedTest.forager_id}
+                  {selectedTest.pipeline_id}
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
                   {selectedTest.status === "pending"

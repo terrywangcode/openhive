@@ -41,7 +41,7 @@ provide:
 - the dashboard as an in-cluster deployment component
 - a supported database and migration strategy for cluster installs
 - a Kubernetes-backed runtime backend for dynamic agent lifecycle management
-- a Kubernetes-native deployment plugin for Forager workloads
+- a Kubernetes-native deployment plugin for Pipeline workloads
 - a packaged install path such as Helm or a narrowed operator-facing setup flow
 
 As a result, OpenHive cannot yet truthfully claim that the platform and its
@@ -56,7 +56,7 @@ The target is a coherent Kubernetes preview path where an operator can:
 3. create a project and use the normal platform APIs
 4. let OpenHive manage agent runtime lifecycle through Kubernetes-backed
    orchestration instead of only `LocalAgentPool`
-5. deploy and inspect Forager workloads through a Kubernetes-native deployment
+5. deploy and inspect Pipeline workloads through a Kubernetes-native deployment
    plugin
 6. validate the environment through a documented install and smoke-test path
 
@@ -74,7 +74,7 @@ health-only baseline.
 Replace local-only agent lifecycle assumptions with a real Kubernetes-backed
 runtime backend behind `ContainerAgentPool`.
 
-### 3. Forager Workloads
+### 3. Pipeline Workloads
 
 Add a Kubernetes-native deployment plugin so pipeline deployment and status are
 not limited to Docker or config-file-only fallbacks.
@@ -108,7 +108,7 @@ It should not become:
 2. supported database and migration path
 3. pool selection wiring in the main runtime
 4. Kubernetes runtime backend for `ContainerAgentPool`
-5. Kubernetes deployment plugin for Forager
+5. Kubernetes deployment plugin for Pipeline
 6. dashboard deployment on Kubernetes
 7. observability and operator diagnostics
 8. packaged install surface
@@ -132,6 +132,6 @@ following are true:
 - the platform runtime is running in-cluster
 - the dashboard is running in-cluster
 - agent lifecycle can be backed by Kubernetes-managed runtimes
-- Forager deployment and status use a Kubernetes-native plugin
+- Pipeline deployment and status use a Kubernetes-native plugin
 - operators have a documented install and validation path
 - at least one end-to-end Kubernetes smoke flow passes

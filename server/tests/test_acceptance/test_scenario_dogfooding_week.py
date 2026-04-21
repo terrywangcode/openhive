@@ -23,9 +23,9 @@ from hive.agent.tools.keeper_tools import (
     UpdateConfigTool,
 )
 from hive.agent.tools.scout_tools import (
+    RecordSignalTool,
     RunSkillTool,
     SendMessageTool,
-    RecordSignalTool,
 )
 
 from .conftest import (

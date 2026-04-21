@@ -146,7 +146,7 @@ real `MemorySystem`, wired to the in-memory DB and a `ScriptedLLMProvider`.
 | 3 | — | FS: `config.yaml`, `MEMORY.md`, `SCOUTS_REGISTRY.md` created |
 | 4 | PM: "安装 intent-classifier 技能" | `install_skill` → security scan passes → config.yaml updated |
 | 5 | PM: "再安装 data-query-basic" | Second skill appended, first not overwritten |
-| 6 | PM: "部署数据管道，每小时执行" | `deploy_forager` → `pipeline.yaml` written |
+| 6 | PM: "部署数据管道，每小时执行" | `deploy_pipeline` → `pipeline.yaml` written |
 | 7 | Final state check | DB rows, files, git commits all consistent |
 
 **Error variant**: Step 4 with a CRITICAL-risk skill → install blocked, helpful

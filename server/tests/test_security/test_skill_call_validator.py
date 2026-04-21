@@ -45,7 +45,7 @@ def test_scout_blocked_from_keeper_tool():
         "install_skill",
         "install_keeper_skill",
         "run_keeper_skill",
-        "deploy_forager",
+        "deploy_pipeline",
         "update_config",
         "approve_change",
     ):

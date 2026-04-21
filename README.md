@@ -6,7 +6,7 @@
 
 OpenHive helps teams create, run, and govern agent systems in production. A
 **Keeper** agent manages each project, **Scout** assistants operate inside
-group chats, and **Forager** pipelines run scheduled workflows in the
+group chats, and **Pipeline** pipelines run scheduled workflows in the
 background.
 
 The runtime is business-agnostic: behavior comes from templates, skills,
@@ -46,15 +46,15 @@ mode matrix and the ownership boundaries for future installer flows.
 Hive (platform gateway)
  ├── Keeper   — one per project, the project's PM agent (Claude Sonnet)
  ├── Scout    — one per group chat, the group assistant (Claude Haiku)
- └── Forager  — automated background pipeline (classify / alert / report)
+ └── Pipeline  — automated background pipeline (classify / alert / report)
 ```
 
 | Name | Role |
 |------|------|
 | **Hive** | Platform gateway — routes messages, manages credentials, runs the scheduler |
-| **Keeper** | Project manager agent; creates Scouts, deploys Foragers, processes feedback |
+| **Keeper** | Project manager agent; creates Scouts, deploys Pipelines, processes feedback |
 | **Scout** | Group chat assistant; queries data, collects feedback, runs Skills |
-| **Forager** | 7×24 pipeline worker for scheduled analysis, alerts, reports, and other background jobs |
+| **Pipeline** | 7×24 pipeline worker for scheduled analysis, alerts, reports, and other background jobs |
 | **Skill** | Stateless capability unit executed as a subprocess (stdin/stdout JSON) |
 | **Plugin** | Extension that adds platform capabilities such as connectors, policy packs, or deploy targets |
 
@@ -118,10 +118,10 @@ Hive (platform gateway)
 - **Skill pipeline** — serial subprocess execution with `stage_results` chaining and timeout guards
 - **Feedback loop** — Scout writes to `feedback_queue` → Keeper analyses → `ChangeProposal` → PM approves via card
 - **Skill version isolation** — each project pins its own skill version; upgrades are opt-in and non-disruptive
-- **Prompt shadow testing** — Forager runs both production and shadow prompts in parallel, diffs outputs, stores results for PM review via Dashboard
+- **Prompt shadow testing** — Pipeline runs both production and shadow prompts in parallel, diffs outputs, stores results for PM review via Dashboard
 - **Soft delete** — projects, groups, and agents are logically deleted (deleted_at) rather than hard-removed, preserving audit trails
 - **Rate limiting** — sliding-window per-user rate limiter on Gateway and Dashboard API
-- **Docker Forager** — pipeline-skills run as Docker containers with drain-on-restart support
+- **Docker Pipeline** — pipeline-skills run as Docker containers with drain-on-restart support
 - **Web Dashboard** — Next.js app with project overview, trend charts (ECharts), audit log with diff viewer, admin panel, prompt-test review
 - **Dashboard auth** — username/password login with scrypt-hashed passwords; HMAC-signed session cookies; admin bootstrapped from env vars
 - **Multiple LLM providers** — Anthropic Claude, OpenAI, DeepSeek, Qwen, Ollama (OpenAI-compatible)
@@ -153,7 +153,7 @@ See **[`docs/installation-modes.md`](docs/installation-modes.md)** for why the c
 | ORM | SQLAlchemy 2.0 (async) |
 | Feishu SDK | lark-oapi (WebSocket long connection) |
 | Scheduler | APScheduler |
-| Container | Docker (Forager pipelines) |
+| Container | Docker (pipelines) |
 | Config | Pydantic Settings + YAML |
 | Logging | structlog |
 | Package manager | uv |
@@ -175,7 +175,7 @@ See **[`docs/env-ownership.md`](docs/env-ownership.md)** for the planned managed
 
 - Python 3.12+, Node.js 18+
 - [uv](https://docs.astral.sh/uv/) (`pip install uv`)
-- Docker (pgvector-backed PostgreSQL + Forager pipelines)
+- Docker (pgvector-backed PostgreSQL + pipelines)
 - (Optional) A [Feishu Open Platform](https://open.feishu.cn) app — only needed for bot messaging
 
 ### 1. Clone and configure
@@ -489,7 +489,7 @@ schedules:
     prompt: "Process the feedback queue."
   pipeline:
     cron: "0 * * * *"
-    run_forager: true
+    run_pipeline: true
     prompt: "Check pipeline results."
 ```
 
@@ -520,11 +520,11 @@ make build-web    # Production build of the Dashboard
 
 | Phase | Status | Description |
 |-------|--------|-------------|
-| Week 1–4 | Done | Core runtime, Gateway, DB, Security, Keeper/Scout tools, Forager pipeline |
+| Week 1–4 | Done | Core runtime, Gateway, DB, Security, Keeper/Scout tools, pipeline |
 | Week 5–6 | Done | Web Dashboard, Feishu interactive cards, audit log, e2e test suite |
 | W14 | Done | Multi-channel Feishu support, Dashboard channel config UI |
 | W15 | Done | Soft delete, rate limiting, Dashboard auth hardening |
-| W16 | Done | Prompt shadow testing (Forager + Dashboard review) |
+| W16 | Done | Prompt shadow testing (Pipeline + Dashboard review) |
 | W17 | Done | Scout management UI, channel-scout linking |
 | W18 | Done | Queen heartbeat, platform health endpoint |
 | W19 | Done | Multilingual injection detection, memory sanitization |

@@ -24,10 +24,10 @@ PromptReviewValue = str | FlatMap
 
 
 class AgentStatus(BaseModel):
-    """Status of a single agent (Keeper/Scout/Forager)."""
+    """Status of a single agent (Keeper/Scout)."""
 
     agent_id: str
-    agent_type: Literal["keeper", "scout", "forager"]
+    agent_type: Literal["keeper", "scout"]
     status: Literal["active", "idle", "error", "stopped"]
     last_active: datetime | None = None
     error_message: str | None = None
@@ -92,7 +92,7 @@ class ProjectSummary(BaseModel):
     pm_user_id: str
     keeper_status: Literal["active", "idle", "error", "stopped"]
     scout_count: int
-    forager_status: Literal["running", "stopped", "error"] | None = None
+    pipeline_status: Literal["running", "stopped", "error"] | None = None
     today_signal_count: int = 0
     pending_signal_count: int = 0
     created_at: datetime
@@ -178,7 +178,7 @@ class ChangeRecord(BaseModel):
         "prompt_update",
         "skill_update",
         "skill_install",
-        "forager_deploy",
+        "pipeline_deploy",
         "manual",
         "capability_usage",
     ]
@@ -226,7 +226,7 @@ class PromptTestRecord(BaseModel):
 
     test_id: str
     project_id: str
-    forager_id: str
+    pipeline_id: str
     run_at: datetime
     production_prompt: str | None = None
     shadow_prompt: str
@@ -267,7 +267,6 @@ class AIRoleProfileMap(BaseModel):
     keeper: AIProfileReference | None = None
     scout: AIProfileReference | None = None
     worker: AIProfileReference | None = None
-    forager: AIProfileReference | None = None
 
     def get_for_role(self, role: str) -> AIProfileReference | None:
         if role == "queen":
@@ -278,8 +277,6 @@ class AIRoleProfileMap(BaseModel):
             return self.scout
         if role == "worker":
             return self.worker
-        if role == "forager":
-            return self.forager
         return None
 
 
@@ -298,7 +295,7 @@ class PlatformAISettings(BaseModel):
             raise ValueError("At least one AI profile is required")
         if self.default_profile not in self.profiles:
             raise ValueError("default_profile must reference a defined platform profile")
-        for role_name in ("queen", "keeper", "scout", "worker", "forager"):
+        for role_name in ("queen", "keeper", "scout", "worker"):
             ref = self.role_defaults.get_for_role(role_name)
             if ref is not None and ref.profile not in self.profiles:
                 raise ValueError(f"role default for {role_name} must reference a defined platform profile")
@@ -320,7 +317,7 @@ class ProjectAISettings(BaseModel):
             raise ValueError("allowed_profiles must not contain duplicates")
         if self.default_profile not in self.allowed_profiles:
             raise ValueError("default_profile must appear in allowed_profiles")
-        for role_name in ("queen", "keeper", "scout", "worker", "forager"):
+        for role_name in ("queen", "keeper", "scout", "worker"):
             ref = self.role_overrides.get_for_role(role_name)
             if ref is not None and ref.profile not in self.allowed_profiles:
                 raise ValueError(f"role override for {role_name} must reference an allowed profile")
@@ -463,7 +460,7 @@ class EffectiveAgentAISettings(BaseModel):
 
     agent_id: str
     project_id: str
-    role: Literal["queen", "keeper", "scout", "worker", "forager"]
+    role: Literal["queen", "keeper", "scout", "worker"]
     group_id: str | None = None
     effective_profile: str
     effective_source: Literal[
@@ -752,7 +749,7 @@ class ConversationSessionListItem(BaseModel):
     session_id: str
     project_id: str
     agent_id: str
-    agent_role: Literal["keeper", "scout", "queen", "forager"] | str
+    agent_role: Literal["keeper", "scout", "queen", "worker"] | str
     source: Literal["feishu_private", "feishu_group", "web_direct", "web_group"]
     counterparty_id: str | None = None
     counterparty_name: str | None = None

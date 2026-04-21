@@ -8,7 +8,7 @@ import pytest
 
 from hive.agent.scope import AgentScope
 from hive.agent.tools.base import TOOL_REGISTRY
-from hive.agent.tools.scout_tools import RunSkillTool, SendMessageTool, RecordSignalTool
+from hive.agent.tools.scout_tools import RecordSignalTool, RunSkillTool, SendMessageTool
 
 
 def _scope() -> AgentScope:

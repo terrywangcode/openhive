@@ -29,7 +29,6 @@ from hive.db.models import (
     DevTask,
     DevTaskEvent,
     ExtensionAssignment,
-    SignalQueue,
     Group,
     InviteCode,
     LlmUsage,
@@ -37,6 +36,7 @@ from hive.db.models import (
     PlatformAuthorizedUser,
     Project,
     ScoutTask,
+    SignalQueue,
     TokenUsageRollup,
     ToolArtifact,
 )

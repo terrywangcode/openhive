@@ -599,7 +599,7 @@ async def test_runtime_short_circuits_repeated_notify_pm_when_reply_text_changes
                 tool_name="notify_pm",
                 content=(
                     "[PM notification logged -- no plugin configured]: "
-                    "Keeper Checklist Alert: Forager pipeline monitoring remains unavailable."
+                    "Keeper Checklist Alert: pipeline monitoring remains unavailable."
                 ),
             )
         ]
@@ -620,7 +620,7 @@ async def test_runtime_short_circuits_repeated_notify_pm_when_reply_text_changes
                         name="notify_pm",
                         arguments={
                             "message": (
-                                "Keeper Checklist Alert: Forager pipeline monitoring remains unavailable "
+                                "Keeper Checklist Alert: pipeline monitoring remains unavailable "
                                 "due to missing deployment plugin."
                             )
                         },
@@ -635,7 +635,7 @@ async def test_runtime_short_circuits_repeated_notify_pm_when_reply_text_changes
                     name="notify_pm",
                     arguments={
                         "message": (
-                            "Keeper Checklist Alert: Forager pipeline monitoring remains unavailable "
+                            "Keeper Checklist Alert: pipeline monitoring remains unavailable "
                             "due to missing deployment plugin."
                         )
                     },

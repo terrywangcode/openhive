@@ -108,8 +108,8 @@ async def test_build_agent_pool_selects_kubernetes_container_runtime(tmp_path, m
             rate_limit_backend=MagicMock(),
             deployment_env={
                 "HIVE_DEPLOYMENT_BACKEND": "kubernetes",
-                "HIVE_FORAGER_IMAGE": "openhive-sandbox:test",
-                "HIVE_K8S_FORAGER_NAMESPACE": "hive-sandbox",
+                "HIVE_PIPELINE_IMAGE": "openhive-sandbox:test",
+                "HIVE_K8S_PIPELINE_NAMESPACE": "hive-sandbox",
             },
         )
 
@@ -125,8 +125,8 @@ async def test_build_agent_pool_selects_kubernetes_container_runtime(tmp_path, m
         controller_id="gateway-pod-a",
         extra_env={
             "HIVE_DEPLOYMENT_BACKEND": "kubernetes",
-            "HIVE_FORAGER_IMAGE": "openhive-sandbox:test",
-            "HIVE_K8S_FORAGER_NAMESPACE": "hive-sandbox",
+            "HIVE_PIPELINE_IMAGE": "openhive-sandbox:test",
+            "HIVE_K8S_PIPELINE_NAMESPACE": "hive-sandbox",
         },
     )
     pool_cls.assert_called_once_with(runtime=runtime, controller_id="gateway-pod-a")

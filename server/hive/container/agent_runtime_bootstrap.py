@@ -158,8 +158,8 @@ def build_agent_runtime_from_env() -> tuple[HiveAgent | None, AsyncEngine | None
     deployment_plugin, _ = build_deployment_plugin(
         settings=SimpleNamespace(
             hive_deployment_backend=os.getenv("HIVE_DEPLOYMENT_BACKEND", "none"),
-            hive_forager_image=os.getenv("HIVE_FORAGER_IMAGE", "openhive-sandbox:dev"),
-            hive_k8s_forager_namespace=os.getenv("HIVE_K8S_FORAGER_NAMESPACE", "hive-sandbox"),
+            hive_pipeline_image=os.getenv("HIVE_PIPELINE_IMAGE", "openhive-sandbox:dev"),
+            hive_k8s_pipeline_namespace=os.getenv("HIVE_K8S_PIPELINE_NAMESPACE", "hive-sandbox"),
         ),
         workspace=workspace,
     )

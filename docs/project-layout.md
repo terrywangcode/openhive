@@ -44,7 +44,7 @@ openhive/
 │   │   │       ├── feishu.py     # PM/group notification delivery via Feishu
 │   │   │       ├── card_actions.py  # Neutral plugin card-action dispatcher
 │   │   ├── skills/               # Skill execution engine
-│   │   ├── forager/              # Pipeline engine
+│   │   ├── pipeline/              # Pipeline engine
 │   │   ├── security/             # Content wrapping + credential resolution
 │   │   └── db/                   # ScopedDB + SQLAlchemy models + Alembic
 │   ├── templates/                # Project templates (YAML, one per use-case)

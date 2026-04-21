@@ -58,9 +58,9 @@ spec:
               value: ghcr.io/terrywongcode/openhive-agent:latest
             - name: HIVE_K8S_AGENT_NAMESPACE
               value: hive-agents
-            - name: HIVE_FORAGER_IMAGE
+            - name: HIVE_PIPELINE_IMAGE
               value: ghcr.io/terrywongcode/openhive-sandbox:latest
-            - name: HIVE_K8S_FORAGER_NAMESPACE
+            - name: HIVE_K8S_PIPELINE_NAMESPACE
               value: hive-sandbox
             - name: HIVE_SANDBOX_URL
               value: http://hive-sandbox.hive-sandbox.svc.cluster.local:8091

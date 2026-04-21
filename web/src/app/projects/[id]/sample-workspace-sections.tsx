@@ -508,7 +508,7 @@ function formatSampleChangeTypeLabel(
     | "projectCommon.change.type.promptUpdate"
     | "projectCommon.change.type.skillUpdate"
     | "projectCommon.change.type.skillInstall"
-    | "projectCommon.change.type.foragerDeploy"
+    | "projectCommon.change.type.pipelineDeploy"
     | "projectCommon.change.type.manual"
     | "projectCommon.change.type.capabilityUsage"
   > = {
@@ -516,7 +516,7 @@ function formatSampleChangeTypeLabel(
     prompt_update: "projectCommon.change.type.promptUpdate",
     skill_update: "projectCommon.change.type.skillUpdate",
     skill_install: "projectCommon.change.type.skillInstall",
-    forager_deploy: "projectCommon.change.type.foragerDeploy",
+    pipeline_deploy: "projectCommon.change.type.pipelineDeploy",
     manual: "projectCommon.change.type.manual",
     capability_usage: "projectCommon.change.type.capabilityUsage",
   };

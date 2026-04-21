@@ -20,7 +20,7 @@ assignment layers can reference them without guessing at tool names.
 | `platform.health.read` | Read platform health | `platform` | Inspect platform health, anomalies, and readiness state. |
 | `platform.metrics.read` | Read platform metrics | `platform` | Read platform-level metrics and rollups. |
 | `project.config.manage` | Manage project configuration | `project` | Apply governed project configuration updates. |
-| `project.pipeline.deploy` | Deploy project pipelines | `project` | Deploy or update governed Forager and pipeline workflows. |
+| `project.pipeline.deploy` | Deploy project pipelines | `project` | Deploy or update governed Pipeline and pipeline workflows. |
 | `project.scout.manage` | Manage scouts | `project` | Create and configure Scout agents for project monitoring. |
 | `project.skill.manage` | Manage installed skills | `project` | Install or update project skill assignments. |
 | `workspace.command.exec` | Execute governed workspace commands | `workspace_task` | Run argv-based commands inside governed workspace tasks. |

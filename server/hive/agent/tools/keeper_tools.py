@@ -2,7 +2,7 @@
 """Keeper tool implementations — all registered via @register_tool.
 
 These tools give Keeper the ability to manage Scouts, install Skills,
-deploy Forager pipelines, update configuration, and communicate with the PM.
+deploy pipelines, update configuration, and communicate with the PM.
 
 All DB operations go through the scope-bound ScopedDB on the tool's scope.
 All filesystem writes are within the project directory (projects/{project_id}/).
@@ -2541,17 +2541,17 @@ class RunKeeperSkillTool(Tool):
 
 
 # ---------------------------------------------------------------------------
-# deploy_forager
+# deploy_pipeline
 # ---------------------------------------------------------------------------
 
 
 @register_tool
-class DeployForagerTool(Tool):
-    """Deploy or update a Forager Pipeline for this project."""
+class DeployPipelineTool(Tool):
+    """Deploy or update one pipeline for this project."""
 
-    name = "deploy_forager"
+    name = "deploy_pipeline"
     description = (
-        "Deploy or update the project's Forager Pipeline (automated data-processing pipeline). "
+        "Deploy or update the project's background pipeline. "
         "Provide pipeline name, cron schedule, and processing steps."
     )
 
@@ -2596,7 +2596,7 @@ class DeployForagerTool(Tool):
         }
 
         if self._deployment:
-            status = await self._deployment.deploy_forager(project_id, config)
+            status = await self._deployment.deploy_pipeline(project_id, config)
         else:
             # No plugin injected: write config only
             proj_dir = _project_dir(project_id, self._workspace)
@@ -2611,7 +2611,7 @@ class DeployForagerTool(Tool):
         if registry_path.exists():
             text = registry_path.read_text(encoding="utf-8")
             pipeline_section = (
-                f"\n## Forager Pipeline\n"
+                f"\n## Pipeline\n"
                 f"- pipeline_name: {pipeline_name}\n"
                 f"- schedule: {schedule}\n"
                 f"- steps: {' → '.join(steps)}\n"
@@ -2619,11 +2619,11 @@ class DeployForagerTool(Tool):
                 f"- status: running\n"
             )
             # Replace existing pipeline section or append
-            if "## Forager Pipeline" in text:
+            if "## Pipeline" in text:
                 import re
 
                 text = re.sub(
-                    r"## Forager Pipeline.*?(?=\n## |\Z)",
+                    r"## Pipeline.*?(?=\n## |\Z)",
                     pipeline_section.lstrip(),
                     text,
                     flags=re.DOTALL,
@@ -2634,11 +2634,11 @@ class DeployForagerTool(Tool):
 
         _git_commit(
             proj_dir,
-            f"feat(forager): deploy pipeline {pipeline_name} (schedule: {schedule})",
+            f"feat(pipeline): deploy pipeline {pipeline_name} (schedule: {schedule})",
         )
 
         logger.info(
-            "keeper_tool.deploy_forager",
+            "keeper_tool.deploy_pipeline",
             project_id=project_id,
             pipeline=pipeline_name,
         )
@@ -3028,16 +3028,16 @@ class QueryDataTool(Tool):
 
 
 # ---------------------------------------------------------------------------
-# get_forager_status
+# get_pipeline_status
 # ---------------------------------------------------------------------------
 
 
 @register_tool
-class GetForagerStatusTool(Tool):
-    """Check the runtime status of Forager pipelines."""
+class GetPipelineStatusTool(Tool):
+    """Check the runtime status of pipelines."""
 
-    name = "get_forager_status"
-    description = "Get the current status of Forager pipeline workloads for this project."
+    name = "get_pipeline_status"
+    description = "Get the current status of pipeline workloads for this project."
 
     def __init__(self, scope, deployment_plugin=None, **kwargs):
         self.scope = scope
@@ -3048,14 +3048,14 @@ class GetForagerStatusTool(Tool):
 
     async def execute(self, **_: Any) -> str:
         if self._deployment is None:
-            return "No deployment plugin configured. Cannot check Forager status."
+            return "No deployment plugin configured. Cannot check pipeline status."
 
-        status = await self._deployment.get_forager_status(self.scope.project_id)
+        status = await self._deployment.get_pipeline_status(self.scope.project_id)
         workloads = status.get("workloads") or status.get("containers", [])
         if not workloads:
-            return "No Forager workloads found for this project."
+            return "No pipeline workloads found for this project."
 
-        lines = [f"Forager status for project '{self.scope.project_id}':"]
+        lines = [f"Pipeline status for project '{self.scope.project_id}':"]
         for workload in workloads:
             kind = workload.get("kind")
             kind_prefix = f"{kind} " if isinstance(kind, str) and kind else ""

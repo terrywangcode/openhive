@@ -30,12 +30,12 @@ def build_approval_card(
     """Change approval card for PM review.
 
     Sent when Keeper proposes a config update, skill install, or
-    forager deployment that requires human approval.
+    pipeline deployment that requires human approval.
     """
     type_labels: dict[str, str] = {
         "config_update": "Config update",
         "skill_install": "Skill install",
-        "forager_deploy": "Forager deploy",
+        "pipeline_deploy": "Pipeline deploy",
         "manual": "Manual change",
     }
     type_label = type_labels.get(change_type, change_type)

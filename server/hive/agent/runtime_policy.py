@@ -76,7 +76,7 @@ class ToolRuntimePolicy:
                 "install_skill",
                 "upgrade_keeper_skill",
                 "upgrade_skill",
-                "deploy_forager",
+                "deploy_pipeline",
                 "update_config",
                 "approve_change",
                 "run_project_command",

@@ -692,7 +692,7 @@ export function getSampleProjectSummary(
     pm_user_id: workspace.project.pm_user_id,
     keeper_status: keeper?.status ?? "idle",
     scout_count: workspace.project.scouts.length,
-    forager_status: null,
+    pipeline_status: null,
     today_signal_count: workspace.metrics.data_points.at(-1)?.value ?? 0,
     pending_signal_count: workspace.auditEntries.filter((entry) => entry.status === "pending").length,
     created_at: workspace.project.created_at,
