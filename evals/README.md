@@ -70,9 +70,9 @@ python3 scripts/evals/generate_benchmark_pack.py \
 
 The generator writes:
 
-- a JSONL dataset under `evals/generated/datasets/`
-- a pack manifest under `evals/generated/packs/`
-- one normalized case artifact per source record under `evals/generated/cases/`
+- a JSONL dataset under `.artifacts/evals/generated/datasets/`
+- a pack manifest under `.artifacts/evals/generated/packs/`
+- one normalized case artifact per source record under `.artifacts/evals/generated/cases/`
 
 Those generated dataset rows invoke `scripts/evals/run_external_case.py`, which
 uses the referenced execution profile to dispatch the case into your real

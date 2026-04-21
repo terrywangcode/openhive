@@ -42,5 +42,8 @@ htmlcov/
 # Local runtime artifacts
 .artifacts/
 
+# Legacy eval artifact path kept ignored during generated-output migration
+evals/generated/
+
 # Legacy repo-root runtime workspace
 projects/

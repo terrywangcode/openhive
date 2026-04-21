@@ -208,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--output-root",
-        default="evals/generated",
+        default=".artifacts/evals/generated",
         help="Directory for generated datasets, packs, and case artifacts.",
     )
     parser.add_argument("--pack-id", default="", help="Optional generated pack id override.")

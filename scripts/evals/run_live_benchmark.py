@@ -174,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--benchmark", required=True, choices=tuple(sorted(ADAPTER_DEFAULTS)))
     parser.add_argument("--source", required=True, help="Path to a local benchmark JSON/JSONL export.")
     parser.add_argument("--profile", default="", help="Optional profile override.")
-    parser.add_argument("--output-root", default="evals/generated")
+    parser.add_argument("--output-root", default=".artifacts/evals/generated")
     parser.add_argument("--pack-id", default="")
     parser.add_argument("--display-name", default="")
     parser.add_argument("--label", default="live")
