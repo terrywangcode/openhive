@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -115,7 +116,9 @@ class ListAssignedSkillsTool(Tool):
 
     async def _build_keeper_payload(self, *, project_root: Path, registry: SkillRegistry) -> dict[str, object]:
         project_config = self._load_project_config(project_root)
-        keeper_entries = project_config.get("keeper", {}).get("installed_skills", [])
+        keeper_section = project_config.get("keeper")
+        keeper_config = keeper_section if isinstance(keeper_section, dict) else {}
+        keeper_entries = keeper_config.get("installed_skills", [])
         if not isinstance(keeper_entries, list):
             keeper_entries = []
         if not keeper_entries:
@@ -127,6 +130,7 @@ class ListAssignedSkillsTool(Tool):
 
         scout_agent_ids = await self._load_project_scout_agent_ids()
         scouts: list[dict[str, object]] = []
+        scout_skill_count = 0
         groups_root = project_root / "groups"
         if groups_root.exists():
             for group_dir in sorted(path for path in groups_root.iterdir() if path.is_dir()):
@@ -137,7 +141,9 @@ class ListAssignedSkillsTool(Tool):
                     scout_entries if isinstance(scout_entries, list) else [],
                     registry=registry,
                 )
-                group_info = group_config.get("group", {}) if isinstance(group_config.get("group"), dict) else {}
+                scout_skill_count += len(scout_assignments)
+                group_section = group_config.get("group")
+                group_info = group_section if isinstance(group_section, dict) else {}
                 scouts.append(
                     {
                         "agent_id": scout_agent_ids.get(group_id, f"scout:{self.scope.project_id}:{group_id}"),
@@ -159,7 +165,7 @@ class ListAssignedSkillsTool(Tool):
             "summary": {
                 "keeper_skill_count": len(keeper_assignments),
                 "scout_count": len(scouts),
-                "scout_skill_count": sum(len(item["installed_skills"]) for item in scouts),
+                "scout_skill_count": scout_skill_count,
             },
         }
 
@@ -170,7 +176,8 @@ class ListAssignedSkillsTool(Tool):
             installed_entries = group_config.get("installed_skills", [])
             if isinstance(installed_entries, list):
                 current_assignments = normalize_skill_assignments(installed_entries)
-            group_info = group_config.get("group", {}) if isinstance(group_config.get("group"), dict) else {}
+            group_section = group_config.get("group")
+            group_info = group_section if isinstance(group_section, dict) else {}
         else:
             group_info = {}
 
@@ -233,7 +240,7 @@ class ListAssignedSkillsTool(Tool):
 
     def _serialize_assignments(
         self,
-        raw_assignments: list[object],
+        raw_assignments: Sequence[object],
         *,
         registry: SkillRegistry,
     ) -> list[dict[str, object]]:

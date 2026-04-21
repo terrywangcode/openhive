@@ -554,6 +554,18 @@ class ToolRegistry:
     def _starter_extensions_available(self) -> bool:
         return bool(self._starter_extension_entries())
 
+    @staticmethod
+    def _starter_entry_string(entry: dict[str, object], key: str) -> str | None:
+        value = entry.get(key)
+        return value if isinstance(value, str) and value else None
+
+    @staticmethod
+    def _starter_entry_string_list(entry: dict[str, object], key: str) -> tuple[str, ...]:
+        value = entry.get(key)
+        if not isinstance(value, list):
+            return ()
+        return tuple(item for item in value if isinstance(item, str) and item)
+
     def _starter_extension_entries(self) -> tuple[dict[str, object], ...]:
         if self._starter_extension_entries_cache is not None:
             return self._starter_extension_entries_cache
@@ -629,9 +641,21 @@ class ToolRegistry:
             bundle.bundle_id,
             bundle.display_name,
             bundle.description,
-            *(entry["display_name"] for entry in entries if isinstance(entry.get("display_name"), str)),
-            *(entry["description"] for entry in entries if isinstance(entry.get("description"), str)),
-            *(skill_name for entry in entries for skill_name in cast(list[str], entry["resolved_skill_names"])),
+            *(
+                value
+                for entry in entries
+                if (value := self._starter_entry_string(entry, "display_name")) is not None
+            ),
+            *(
+                value
+                for entry in entries
+                if (value := self._starter_entry_string(entry, "description")) is not None
+            ),
+            *(
+                skill_name
+                for entry in entries
+                for skill_name in self._starter_entry_string_list(entry, "resolved_skill_names")
+            ),
             "pdf",
             "docx",
             "xlsx",
@@ -669,7 +693,10 @@ class ToolRegistry:
                 "install_state": entry["install_state"],
                 "enabled": entry["enabled"],
                 "activation_state": "active"
-                if set(cast(list[str], entry["resolved_skill_names"])) & set(self._installed_skill_names)
+                if (
+                    set(self._starter_entry_string_list(entry, "resolved_skill_names"))
+                    & set(self._installed_skill_names)
+                )
                 else activation_state,
                 "resolved_skill_names": entry["resolved_skill_names"],
             }

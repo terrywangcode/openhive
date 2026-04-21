@@ -105,8 +105,24 @@ class _PendingInboxRow(Protocol):
     group_id: str | None
 
 
+class _MutableAgentRunRow(Protocol):
+    id: str
+    trace_id: str
+    project_id: str
+    agent_id: str
+    status: str
+    error_message: str | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    duration_ms: int | None
+
+
 def _as_pending_inbox_row(row: object) -> _PendingInboxRow:
     return cast(_PendingInboxRow, row)
+
+
+def _as_mutable_agent_run_row(row: object) -> _MutableAgentRunRow:
+    return cast(_MutableAgentRunRow, row)
 
 
 def _wrap_sessionmaker(maker: async_sessionmaker[AsyncSession]) -> _SessionFactory:
@@ -500,8 +516,9 @@ async def _recover_interrupted_agent_runs(
         now = datetime.now(UTC).replace(tzinfo=None)
         logger.warning("main.recovery_incomplete_runs", pending_count=len(rows))
         for row in rows:
-            run = cast(AgentRun, row)
-            duration_ms = max(int((now - run.started_at).total_seconds() * 1000), 0) if run.started_at else None
+            run = _as_mutable_agent_run_row(row)
+            started_at = run.started_at
+            duration_ms = max(int((now - started_at).total_seconds() * 1000), 0) if started_at is not None else None
             error_message = "Gateway restarted before the run completed. Please retry the request."
             sequence_result = await session.execute(
                 select(func.max(AgentRunEvent.sequence_no)).where(AgentRunEvent.run_id == run.id)

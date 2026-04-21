@@ -1116,7 +1116,9 @@ class InstallSkillTool(Tool):
     )
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        del kwargs
         self.scope = scope
+        self.db = ScopedDB(scope, session_factory)
         self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
@@ -1541,7 +1543,9 @@ class RemoveSkillTool(Tool):
     description = "Remove one installed Skill from a Scout (group assistant) configuration."
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        del kwargs
         self.scope = scope
+        self.db = ScopedDB(scope, session_factory)
         self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
@@ -1803,7 +1807,9 @@ class UpsertDraftTool(Tool):
     )
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        del kwargs
         self.scope = scope
+        self.db = ScopedDB(scope, session_factory)
         self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
@@ -1872,7 +1878,9 @@ class EvaluateDraftTool(Tool):
     )
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        del kwargs
         self.scope = scope
+        self.db = ScopedDB(scope, session_factory)
         self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
@@ -2158,7 +2166,9 @@ class UpgradeSkillTool(Tool):
     )
 
     def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        del kwargs
         self.scope = scope
+        self.db = ScopedDB(scope, session_factory)
         self._workspace = workspace or default_projects_root()
 
     def parameters_schema(self) -> dict:
@@ -2946,8 +2956,11 @@ class ProposeSignalChangesTool(Tool):
         return signatures
 
     async def _run_shadow_test(self, proposal: ChangeProposal) -> dict[str, Any] | None:
+        evolution = self._evolution
+        if evolution is None:
+            return None
         try:
-            result = await self._evolution.run_shadow_test(self.scope.project_id, proposal)
+            result = await evolution.run_shadow_test(self.scope.project_id, proposal)
         except Exception as exc:  # pragma: no cover - defensive guard for plugin failures
             logger.warning(
                 "keeper_tool.propose_signal_changes.shadow_test_failed",
