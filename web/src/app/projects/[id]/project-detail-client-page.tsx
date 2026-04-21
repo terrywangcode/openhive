@@ -255,6 +255,8 @@ export default function ProjectDetailPage() {
         onCopyPairing={() => void copyPairingCommand()}
       />
 
+      <ProjectConsoleMap projectId={projectId} />
+
       <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
         <Surface className="space-y-4">
           <div className="flex items-start justify-between gap-3">
@@ -525,6 +527,68 @@ function ProjectSetupPanel({
           />
         </div>
       ) : null}
+    </Surface>
+  );
+}
+
+function ProjectConsoleMap({ projectId }: { projectId: string }) {
+  const { t } = useDashboardLanguage();
+
+  const sections = [
+    {
+      title: t("workspace.group.workflows"),
+      links: [
+        { href: `/projects/${projectId}/local-chat`, label: t("workspace.tabs.localChat") },
+        { href: `/projects/${projectId}/sessions`, label: t("workspace.tabs.sessions") },
+      ],
+    },
+    {
+      title: t("workspace.group.observe"),
+      links: [
+        { href: `/projects/${projectId}/runs`, label: t("workspace.tabs.runs") },
+        { href: `/projects/${projectId}/usage`, label: t("workspace.tabs.monitoring") },
+        { href: `/audit?projectId=${encodeURIComponent(projectId)}`, label: t("route.audit") },
+      ],
+    },
+    {
+      title: t("workspace.group.govern"),
+      links: [
+        { href: `/projects/${projectId}/prompts`, label: t("workspace.tabs.prompts") },
+        { href: `/projects/${projectId}/dev-tasks`, label: t("workspace.tabs.devTasks") },
+      ],
+    },
+    {
+      title: t("workspace.group.configure"),
+      links: [
+        { href: `/projects/${projectId}/settings`, label: t("workspace.tabs.settings") },
+      ],
+    },
+  ];
+
+  return (
+    <Surface tone="tint" className="space-y-4">
+      <div>
+        <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectOverview.consoleMap.title")}</h2>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          {t("projectOverview.consoleMap.description")}
+        </p>
+      </div>
+      <div className="grid gap-4 xl:grid-cols-4">
+        {sections.map((section) => (
+          <Surface key={section.title} tone="muted" padding="compact" className="space-y-3 shadow-none">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              {section.title}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {section.links.map((link) => (
+                <ActionLink key={link.href} href={link.href} variant="subtle">
+                  {link.label}
+                </ActionLink>
+              ))}
+            </div>
+          </Surface>
+        ))}
+      </div>
     </Surface>
   );
 }

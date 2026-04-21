@@ -646,12 +646,14 @@ function PlatformAiSettingsSection() {
   const models = e2eMocks ? e2eMocks.mockAiModels : (modelsQuery.data ?? []);
   const approvedModelCount = models.filter((model) => (model.enabled ?? true) && (model.provider_enabled ?? true)).length;
   const form = draft ?? settings ?? null;
+  const isDirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(settings ?? null);
 
   const saveMutation = useMutation({
     mutationFn: (data: PlatformAISettings_Output) => adminApi.updateAiSettings(data),
     onSuccess: async (data) => {
       setDraft(data);
       setSaveNotice(t("admin.ai.saveNotice"));
+      queryClient.setQueryData(["admin", "ai-settings"], data);
       await queryClient.invalidateQueries({ queryKey: ["admin", "ai-settings"] });
     },
   });
@@ -856,10 +858,10 @@ function PlatformAiSettingsSection() {
                   </p>
                 </div>
                 <Button
-                  variant="secondary"
+                  variant={isDirty ? "primary" : "secondary"}
                   size="sm"
                   onClick={handleSave}
-                  disabled={!form || saveMutation.isPending}
+                  disabled={!form || !isDirty || saveMutation.isPending}
                 >
                   {saveMutation.isPending ? t("admin.shared.saving") : t("admin.ai.save")}
                 </Button>

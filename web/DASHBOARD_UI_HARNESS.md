@@ -82,6 +82,7 @@ Rules:
 - At tablet widths, prefer a compact icon rail instead of prematurely stacking
   the entire shell vertically.
 - First-class dashboard modules such as Projects, Usage, Audit, Settings,
+- First-class dashboard modules such as Projects, Monitoring, Audit, Account,
   Extensions, and Admin should have an explicit sidebar entry.
 - Deep detail routes may use contextual entry points, but they should still
   offer a clear way back to their parent surface.
@@ -201,7 +202,11 @@ Target hierarchy:
 
 ## 9. Localization Rules
 
-- Authenticated dashboard language preference belongs in `Settings`.
+- Authenticated dashboard language preference belongs in `Account`.
+- Global account-level preferences should use `Account` language in the shell;
+  reserve project-level `Configuration` for project-specific controls.
+- Use `Monitoring` for usage-plus-observability surfaces rather than treating
+  token reporting as an isolated billing page.
 - Do not add a persistent global language switch to the app bar.
 - On first visit, dashboard language may follow browser locale if supported.
 - Once the user explicitly chooses a language, persist that preference.
@@ -229,6 +234,18 @@ Rules:
 - If a page introduces a mobile card fallback for one operational list, reuse
   the same structural grammar on related dashboard pages when the content shape
   is similar.
+
+## 10.5 Project Console Structure
+
+Project-level navigation should read like a console, not a loose set of tabs.
+
+- Treat `Local Chat` as a first-class project module.
+- Group project navigation into clear console domains such as workflows,
+  observation, governance, and configuration.
+- Keep `Configuration` as the clear home for channels, agent routing, and
+  policy settings.
+- Keep `Monitoring` as the clear home for runs, sessions, traces, and usage
+  rollups when those surfaces are project-scoped.
 
 ## 11. Implementation Rules
 

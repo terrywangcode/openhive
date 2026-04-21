@@ -30,6 +30,8 @@ describe("SidebarNav", () => {
     expect(within(sidebar).getByText("Manage")).toBeInTheDocument();
     expect(within(sidebar).getByText("1")).toBeInTheDocument();
     expect(within(sidebar).getByText("Extensions")).toBeInTheDocument();
+    expect(within(sidebar).getByText("Monitoring")).toBeInTheDocument();
+    expect(within(sidebar).getByText("Account")).toBeInTheDocument();
     expect(within(sidebar).queryByText("Aligned modules")).not.toBeInTheDocument();
   });
 

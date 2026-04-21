@@ -232,12 +232,14 @@ function ProjectAiSettingsSection({
 
   const settings = settingsQuery.data;
   const form = draft ?? settings?.settings ?? null;
+  const isDirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(settings?.settings ?? null);
 
   const saveMutation = useMutation({
     mutationFn: (payload: ProjectAISettingsResponse["settings"]) => projectsApi.updateAiSettings(projectId, payload),
     onSuccess: async (data) => {
       setDraft(data.settings);
       setSaveNotice(t("projectSettings.ai.saved"));
+      queryClient.setQueryData(["project-ai-settings", projectId], data);
       await queryClient.invalidateQueries({ queryKey: ["project-ai-settings", projectId] });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["project-ai-effective", projectId, `keeper:${projectId}`] }),
@@ -314,7 +316,11 @@ function ProjectAiSettingsSection({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Chip tone="neutral">{t("projectSettings.ai.allowedProfilesCount", { count: form.allowed_profiles?.length ?? 0 })}</Chip>
-          <Button variant="secondary" onClick={() => saveMutation.mutate(form)} disabled={saveMutation.isPending}>
+          <Button
+            variant={isDirty ? "primary" : "secondary"}
+            onClick={() => saveMutation.mutate(form)}
+            disabled={!isDirty || saveMutation.isPending}
+          >
             {saveMutation.isPending ? t("projectSettings.ai.saving") : t("projectSettings.ai.save")}
           </Button>
         </div>

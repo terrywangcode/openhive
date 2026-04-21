@@ -261,7 +261,7 @@ export default function ProjectsPage() {
               variant="secondary"
               className={`min-w-[6rem] px-[10px] shadow-none ${PROJECT_PAGE_ACTION_TEXT_CLASS} ${PROJECT_GHOST_HOVER_CLASS}`}
               style={PROJECT_COMPACT_BUTTON_STYLE}
-              onClick={openManualProjectModal}
+              onClick={openSampleWorkspace}
             >
               {t("projects.templates")}
             </Button>

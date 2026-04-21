@@ -190,8 +190,44 @@ export function getRouteContext(
 ): DashboardRouteContext {
   if (pathname.startsWith("/projects/") && pathname.includes("/local-chat")) {
     return {
-      label: translateDashboardText(language, "route.localChat"),
-      subtitle: translateDashboardText(language, "route.localChatSubtitle"),
+      label: translateDashboardText(language, "workspace.tabs.localChat"),
+      subtitle: translateDashboardText(language, "localChat.page.subtitle"),
+    };
+  }
+  if (pathname.startsWith("/projects/") && pathname.includes("/sessions")) {
+    return {
+      label: translateDashboardText(language, "workspace.tabs.sessions"),
+      subtitle: translateDashboardText(language, "projectSessions.page.defaultSubtitle"),
+    };
+  }
+  if (pathname.startsWith("/projects/") && pathname.includes("/runs")) {
+    return {
+      label: translateDashboardText(language, "workspace.tabs.runs"),
+      subtitle: translateDashboardText(language, "projectRuns.page.defaultSubtitle"),
+    };
+  }
+  if (pathname.startsWith("/projects/") && pathname.includes("/prompts")) {
+    return {
+      label: translateDashboardText(language, "workspace.tabs.prompts"),
+      subtitle: translateDashboardText(language, "promptReview.page.subtitle"),
+    };
+  }
+  if (pathname.startsWith("/projects/") && pathname.includes("/dev-tasks")) {
+    return {
+      label: translateDashboardText(language, "workspace.tabs.devTasks"),
+      subtitle: translateDashboardText(language, "devTasks.page.subtitle"),
+    };
+  }
+  if (pathname.startsWith("/projects/") && pathname.includes("/settings")) {
+    return {
+      label: translateDashboardText(language, "workspace.tabs.settings"),
+      subtitle: translateDashboardText(language, "projectSettings.page.subtitle"),
+    };
+  }
+  if (pathname.startsWith("/projects/") && pathname.includes("/usage")) {
+    return {
+      label: translateDashboardText(language, "workspace.tabs.monitoring"),
+      subtitle: translateDashboardText(language, "projectUsage.subtitle"),
     };
   }
   if (pathname.startsWith("/projects/")) {

@@ -46,14 +46,14 @@ describe("dashboard navigation helpers", () => {
   it("returns local chat context for project local chat routes", () => {
     expect(getRouteContext("/projects/proj-001/local-chat")).toEqual({
       label: "Local Chat",
-      subtitle: "Zero-dependency Keeper and Scout collaboration inside the dashboard.",
+      subtitle: "Run Keeper and Scout conversations inside the dashboard before enabling connected channels.",
     });
   });
 
   it("falls back to the shared project workspace context for other nested project routes", () => {
     expect(getRouteContext("/projects/proj-001/runs/run-001")).toEqual({
-      label: "Project Workspace",
-      subtitle: "Project agents, sessions, prompt review, runs, and setup flows.",
+      label: "Runs",
+      subtitle: "Inspect project run history, token totals, and linked trace details from one view.",
     });
   });
 
@@ -63,8 +63,8 @@ describe("dashboard navigation helpers", () => {
     expect(sections.map((section) => section.label)).toEqual(["运营", "管理"]);
     expect(sections[0]?.items.map((item) => item.label)).toContain("项目");
     expect(getRouteContext("/settings", "zh-CN")).toEqual({
-      label: "设置",
-      subtitle: "管理账户级偏好与安全默认值。",
+      label: "账户",
+      subtitle: "管理账户语言、密码和控制台偏好。",
     });
   });
 });
