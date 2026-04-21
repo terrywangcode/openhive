@@ -61,7 +61,7 @@ test.describe("Sample workspace", () => {
     await expect(page.getByText(/Validate it in Local Chat first/i)).toBeVisible({ timeout: 10000 });
   });
 
-  test("approves the sample change and updates overview plus audit feedback", async ({ page }) => {
+  test("approves the sample change and updates overview plus audit signals", async ({ page }) => {
     await loginAs(page);
     await page.goto(`/projects/${sampleProjectId}/review`);
 

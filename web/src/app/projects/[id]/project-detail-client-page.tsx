@@ -19,9 +19,9 @@ import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { SampleProjectOverview } from "./sample-workspace-sections";
-import type { AgentStatus, FeedbackRecord, InstalledSkillAssignmentInfo, KeeperPairingCodeInfo, ScoutInfo } from "@/types/api";
+import type { AgentStatus, SignalRecord, InstalledSkillAssignmentInfo, KeeperPairingCodeInfo, ScoutInfo } from "@/types/api";
 
-const FEEDBACK_SEVERITY_TONE: Record<FeedbackRecord["severity"], "danger" | "warning" | "neutral"> = {
+const FEEDBACK_SEVERITY_TONE: Record<SignalRecord["severity"], "danger" | "warning" | "neutral"> = {
   high: "danger",
   medium: "warning",
   low: "neutral",
@@ -54,8 +54,8 @@ export default function ProjectDetailPage() {
   });
 
   const feedbackQuery = useQuery({
-    queryKey: ["feedback", projectId],
-    queryFn: () => projectsApi.getFeedback(projectId, "pending", 10),
+    queryKey: ["signal", projectId],
+    queryFn: () => projectsApi.getSignals(projectId, "pending", 10),
     enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data,
   });
 
@@ -69,7 +69,7 @@ export default function ProjectDetailPage() {
   const projectPending = e2eMocks ? false : projectQuery.isPending;
   const projectError = e2eMocks ? null : projectQuery.error;
   const changes = sampleWorkspace?.auditEntries ?? (e2eMocks ? e2eMocks.mockChanges : changesQuery.data);
-  const feedback = sampleWorkspace ? [] : (e2eMocks ? e2eMocks.mockFeedback : feedbackQuery.data);
+  const feedback = sampleWorkspace ? [] : (e2eMocks ? e2eMocks.mockSignals : feedbackQuery.data);
   const channels = sampleWorkspace ? [] : (e2eMocks ? [] : channelsQuery.data);
   const isNewlyCreated = searchParams.get("setup") === "created";
   const createdFromSample = searchParams.get("source") === "sample";
@@ -120,9 +120,9 @@ export default function ProjectDetailPage() {
     },
   ], [t]);
 
-  const activeFeedback = feedback?.find((item) => item.feedback_id === selectedFeedbackId) ?? feedback?.[0] ?? null;
+  const activeFeedback = feedback?.find((item) => item.signal_id === selectedFeedbackId) ?? feedback?.[0] ?? null;
 
-  const feedbackColumns: DataTableColumn<FeedbackRecord>[] = [
+  const feedbackColumns: DataTableColumn<SignalRecord>[] = [
     {
       key: "content",
       header: t("projectOverview.reviewQueue.table.item"),
@@ -151,7 +151,7 @@ export default function ProjectDetailPage() {
       width: "w-[14%] min-w-[10rem]",
       renderCell: (item) => (
         <DataCellText
-          primary={item.feedback_type.replace(/_/g, " ")}
+          primary={item.signal_type.replace(/_/g, " ")}
           secondary={formatFeedbackStatusLabel(item.status, t)}
         />
       ),
@@ -170,8 +170,8 @@ export default function ProjectDetailPage() {
       width: "w-[18%] min-w-[9rem]",
       renderCell: (item) => (
         <ReviewQueueActionCell
-          active={activeFeedback?.feedback_id === item.feedback_id}
-          onReview={() => setSelectedFeedbackId(item.feedback_id)}
+          active={activeFeedback?.signal_id === item.signal_id}
+          onReview={() => setSelectedFeedbackId(item.signal_id)}
         />
       ),
     },
@@ -291,7 +291,7 @@ export default function ProjectDetailPage() {
                 ariaLabel={t("projectOverview.reviewQueue.ariaLabel")}
                 columns={feedbackColumns}
                 rows={feedback}
-                getRowKey={(item) => item.feedback_id}
+                getRowKey={(item) => item.signal_id}
               />
               {activeFeedback ? (
                 <ReviewQueueDetailPanel
@@ -796,7 +796,7 @@ export function ReviewQueueDetailPanel({
   item,
   projectId,
 }: {
-  item: FeedbackRecord;
+  item: SignalRecord;
   projectId: string;
 }) {
   const { language, t } = useDashboardLanguage();
@@ -825,7 +825,7 @@ export function ReviewQueueDetailPanel({
       <div className="flex flex-wrap gap-2">
         <Chip tone={FEEDBACK_SEVERITY_TONE[item.severity]}>{formatFeedbackSeverityLabel(item.severity, t)}</Chip>
         <Chip tone="neutral">{formatFeedbackStatusLabel(item.status, t)}</Chip>
-        <Chip tone="accent">{item.feedback_type.replace(/_/g, " ")}</Chip>
+        <Chip tone="accent">{item.signal_type.replace(/_/g, " ")}</Chip>
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -881,7 +881,7 @@ function DetailCard({
 }
 
 function formatFeedbackSeverityLabel(
-  severity: FeedbackRecord["severity"],
+  severity: SignalRecord["severity"],
   t: ReturnType<typeof useDashboardLanguage>["t"],
 ) {
   const labels = {
@@ -893,13 +893,13 @@ function formatFeedbackSeverityLabel(
 }
 
 function formatFeedbackStatusLabel(
-  status: FeedbackRecord["status"],
+  status: SignalRecord["status"],
   t: ReturnType<typeof useDashboardLanguage>["t"],
 ) {
-  const labels: Record<FeedbackRecord["status"], string> = {
-    pending: t("projectCommon.feedbackStatus.pending"),
-    processed: t("projectCommon.feedbackStatus.processed"),
-    ignored: t("projectCommon.feedbackStatus.ignored"),
+  const labels: Record<SignalRecord["status"], string> = {
+    pending: t("projectCommon.signalStatus.pending"),
+    processed: t("projectCommon.signalStatus.processed"),
+    ignored: t("projectCommon.signalStatus.ignored"),
   };
   return labels[status];
 }

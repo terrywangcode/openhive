@@ -52,7 +52,7 @@ def test_intent_classifier_detects_query_from_rules():
             "config": {
                 "rules": {
                     "query": ["多少", "统计", "数据", "条"],
-                    "feedback": ["漏了", "错了"],
+                    "signal": ["漏了", "错了"],
                 },
                 "llm_threshold": 0.99,
             },
@@ -72,7 +72,7 @@ def test_router_selects_handler_from_capability_config():
                 "installed_skills": [
                     {"name": "intent-classifier-hybrid", "capabilities": ["routing.intent.classify"]},
                     {"name": "data-query-basic", "capabilities": ["routing.handle.query"]},
-                    {"name": "workflow-review-handler", "capabilities": ["routing.handle.feedback"]},
+                    {"name": "workflow-review-handler", "capabilities": ["routing.handle.signal"]},
                 ],
             },
             "stage_results": {"intent-classifier-hybrid": {"intent": "query", "confidence": 0.9}},

@@ -1,8 +1,8 @@
-"""Scenario 3 — Feedback-driven evolution loop.
+"""Scenario 3 — Signal-driven evolution loop.
 
-Layer 1: Direct tool.execute() tests for QueryDataTool, ProposeFeedbackChangesTool,
+Layer 1: Direct tool.execute() tests for QueryDataTool, ProposeSignalChangesTool,
          ApproveChangeTool, NotifyPmTool.
-Layer 2: LLM-script validation for the full feedback → analysis → proposal → approval cycle.
+Layer 2: LLM-script validation for the full signal → analysis → proposal → approval cycle.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from hive.agent.scope import AgentScope
 from hive.agent.tools.keeper_tools import (
     ApproveChangeTool,
     NotifyPmTool,
-    ProposeFeedbackChangesTool,
+    ProposeSignalChangesTool,
     QueryDataTool,
 )
 from hive.plugins.base import ChangeProposal
@@ -36,21 +36,21 @@ def _scope(project_id: str = "test_proj") -> AgentScope:
 class TestQueryDataTool:
     """Direct tool.execute() tests for QueryDataTool."""
 
-    async def test_query_data_feedback_count(self):
+    async def test_query_data_signal_count(self):
         scope = _scope()
         tool = QueryDataTool(scope=scope)
         tool.db.query = AsyncMock(
             return_value=[
-                {"processed": False, "raw_content": "test feedback"},
+                {"processed": False, "raw_content": "test signal"},
                 {"processed": True, "raw_content": "handled"},
             ]
         )
 
-        result = await tool.execute(query_type="feedback_count")
-        assert "Total feedback: 2" in result
+        result = await tool.execute(query_type="signal_count")
+        assert "Total signals: 2" in result
         assert "Unprocessed: 1" in result
 
-    async def test_query_data_unprocessed_feedback(self):
+    async def test_query_data_unprocessed_signals(self):
         scope = _scope()
         tool = QueryDataTool(scope=scope)
         tool.db.query = AsyncMock(
@@ -59,7 +59,7 @@ class TestQueryDataTool:
             ]
         )
 
-        result = await tool.execute(query_type="unprocessed_feedback")
+        result = await tool.execute(query_type="unprocessed_signals")
         assert "repeated workflow failure" in result
 
     async def test_query_data_unknown_type_returns_error(self):
@@ -72,18 +72,18 @@ class TestQueryDataTool:
 
 
 # ---------------------------------------------------------------------------
-# Layer 1 — ProposeFeedbackChangesTool
+# Layer 1 — ProposeSignalChangesTool
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-class TestProposeFeedbackChangesTool:
-    """Direct tool.execute() tests for ProposeFeedbackChangesTool."""
+class TestProposeSignalChangesTool:
+    """Direct tool.execute() tests for ProposeSignalChangesTool."""
 
-    async def test_propose_feedback_changes_persists_proposals(self):
+    async def test_propose_signal_changes_persists_proposals(self):
         scope = _scope()
         plugin = MagicMock()
-        plugin.on_feedback_event = AsyncMock(
+        plugin.on_signal_event = AsyncMock(
             return_value=[
                 ChangeProposal(
                     change_type="config_update",
@@ -91,7 +91,7 @@ class TestProposeFeedbackChangesTool:
                     diff_content="confidence_threshold: 0.80 -> 0.75",
                     risk_level="low",
                     auto_apply=False,
-                    metadata={"trigger": "miss_reports", "sample_feedback": ["Message A"]},
+                    metadata={"trigger": "miss_reports", "sample_signal": ["Message A"]},
                 )
             ]
         )
@@ -99,71 +99,71 @@ class TestProposeFeedbackChangesTool:
             return_value={"passed": True, "report": "Shadow test passed.", "confidence": 0.92}
         )
 
-        tool = ProposeFeedbackChangesTool(scope=scope, evolution_plugin=plugin)
-        feedback_rows = [
+        tool = ProposeSignalChangesTool(scope=scope, evolution_plugin=plugin)
+        signal_rows = [
             {
                 "id": 11,
                 "raw_content": "Message A",
-                "feedback_type": "miss",
+                "signal_type": "miss",
                 "processed": False,
                 "created_at": "2026-04-13T08:00:00Z",
             },
             {
                 "id": 12,
                 "raw_content": "Message B",
-                "feedback_type": "miss",
+                "signal_type": "miss",
                 "processed": False,
                 "created_at": "2026-04-13T08:05:00Z",
             },
             {
                 "id": 13,
                 "raw_content": "Message C",
-                "feedback_type": "miss",
+                "signal_type": "miss",
                 "processed": False,
                 "created_at": "2026-04-13T08:10:00Z",
             },
         ]
-        tool.db.query = AsyncMock(side_effect=[feedback_rows, []])
+        tool.db.query = AsyncMock(side_effect=[signal_rows, []])
         tool.db.insert = AsyncMock(return_value={"id": 101})
         tool.db.update_one = AsyncMock(return_value=None)
 
         result = await tool.execute(limit=20)
 
-        plugin.on_feedback_event.assert_awaited_once_with("test_proj", feedback_rows)
+        plugin.on_signal_event.assert_awaited_once_with("test_proj", signal_rows)
         tool.db.insert.assert_awaited_once()
         insert_kwargs = tool.db.insert.await_args.kwargs
         assert insert_kwargs["status"] == "pending"
         assert insert_kwargs["proposal_risk_level"] == "low"
         assert insert_kwargs["proposal_application_safe"] is True
         assert insert_kwargs["proposal_metadata"]["trigger"] == "miss_reports"
-        assert insert_kwargs["proposal_metadata"]["source_feedback_ids"] == [11, 12, 13]
+        assert insert_kwargs["proposal_metadata"]["source_signal_ids"] == [11, 12, 13]
         assert "batch_signature" in insert_kwargs["proposal_metadata"]
         assert insert_kwargs["shadow_test_result"]["passed"] is True
         assert tool.db.update_one.await_count == 3
         assert "persisted 1 proposal" in result
 
-    async def test_propose_feedback_changes_no_feedback(self):
-        """Empty queue returns 'no feedback' message."""
+    async def test_propose_signal_changes_no_signals(self):
+        """Empty queue returns 'no signals' message."""
         scope = _scope()
         plugin = MagicMock()
-        plugin.on_feedback_event = AsyncMock(return_value=[])
+        plugin.on_signal_event = AsyncMock(return_value=[])
 
-        tool = ProposeFeedbackChangesTool(scope=scope, evolution_plugin=plugin)
+        tool = ProposeSignalChangesTool(scope=scope, evolution_plugin=plugin)
         tool.db.query = AsyncMock(return_value=[])
         tool.db.insert = AsyncMock(return_value={})
         tool.db.update_one = AsyncMock(return_value=None)
 
         result = await tool.execute()
 
-        assert result == "No feedback available for proposal analysis."
+        assert result == "No signals available for proposal analysis."
         tool.db.insert.assert_not_awaited()
         tool.db.update_one.assert_not_awaited()
 
-    async def test_propose_feedback_changes_duplicate_batch_skipped(self):
+    async def test_propose_signal_changes_duplicate_batch_skipped(self):
         """Duplicate batch signature should be skipped."""
         scope = _scope()
         plugin = MagicMock()
-        plugin.on_feedback_event = AsyncMock(
+        plugin.on_signal_event = AsyncMock(
             return_value=[
                 ChangeProposal(
                     change_type="config_update",
@@ -177,11 +177,11 @@ class TestProposeFeedbackChangesTool:
         )
         plugin.run_shadow_test = AsyncMock(return_value={"passed": True, "report": "ok", "confidence": 0.9})
 
-        tool = ProposeFeedbackChangesTool(scope=scope, evolution_plugin=plugin)
-        feedback_rows = [
-            {"id": 20, "raw_content": "Msg X", "feedback_type": "miss", "processed": False, "created_at": "2026-04-13"},
+        tool = ProposeSignalChangesTool(scope=scope, evolution_plugin=plugin)
+        signal_rows = [
+            {"id": 20, "raw_content": "Msg X", "signal_type": "miss", "processed": False, "created_at": "2026-04-13"},
         ]
-        # First query returns feedback, second returns existing pending proposals with matching sig
+        # First query returns signal, second returns existing pending proposals with matching sig
         # We simulate existing pending proposal with same signature
         existing_proposal = {
             "id": 99,
@@ -192,7 +192,7 @@ class TestProposeFeedbackChangesTool:
                 "batch_signature": "placeholder_will_match",
             },
         }
-        tool.db.query = AsyncMock(side_effect=[feedback_rows, [existing_proposal]])
+        tool.db.query = AsyncMock(side_effect=[signal_rows, [existing_proposal]])
         tool.db.insert = AsyncMock(return_value={"id": 102})
         tool.db.update_one = AsyncMock(return_value=None)
 
@@ -286,18 +286,18 @@ class TestNotifyPmTool:
 
 
 # ---------------------------------------------------------------------------
-# Layer 2 — Feedback evolution cycle via agent.run()
+# Layer 2 — Signal evolution cycle via agent.run()
 # ---------------------------------------------------------------------------
 
 
-def _feedback_processing_script():
-    """Keeper processes accumulated feedback and proposes changes."""
+def _signal_processing_script():
+    """Keeper processes accumulated signals and proposes changes."""
     return [
-        tool_response(("query_data", {"query_type": "unprocessed_feedback", "limit": 20})),
-        tool_response(("query_data", {"query_type": "feedback_count"})),
-        tool_response(("propose_feedback_changes", {"limit": 20})),
+        tool_response(("query_data", {"query_type": "unprocessed_signals", "limit": 20})),
+        tool_response(("query_data", {"query_type": "signal_count"})),
+        tool_response(("propose_signal_changes", {"limit": 20})),
         tool_response(("notify_pm", {
-            "message": "Feedback analysis: 3 miss reports. Recommend lowering threshold to 0.6.",
+            "message": "Signal analysis: 3 miss reports. Recommend lowering threshold to 0.6.",
         })),
         tool_response(("approve_change", {"change_id": 1, "approved": True, "comment": "Agreed."})),
         tool_response(("update_config", {
@@ -305,31 +305,31 @@ def _feedback_processing_script():
             "value": 0.6,
             "reason": "Lower threshold based on 3 miss reports",
         })),
-        text_response("Feedback processed: confidence threshold lowered to 0.6."),
+        text_response("Signal processed: confidence threshold lowered to 0.6."),
     ]
 
 
-def _no_feedback_script():
+def _no_signal_script():
     return [
-        tool_response(("query_data", {"query_type": "unprocessed_feedback", "limit": 20})),
-        text_response("No unprocessed feedback. All clear."),
+        tool_response(("query_data", {"query_type": "unprocessed_signals", "limit": 20})),
+        text_response("No unprocessed signals. All clear."),
     ]
 
 
 @pytest.mark.asyncio
-class TestFeedbackEvolutionIntegration:
-    """Full feedback → propose → approve → config change cycle via agent.run()."""
+class TestSignalEvolutionIntegration:
+    """Full signal → propose → approve → config change cycle via agent.run()."""
 
-    async def test_feedback_processing_full_cycle(self, agent_factory):
+    async def test_signal_processing_full_cycle(self, agent_factory):
         agent, provider = agent_factory(
             role="keeper",
-            tools=["query_data", "propose_feedback_changes", "notify_pm", "approve_change", "update_config"],
-            llm_script=_feedback_processing_script(),
+            tools=["query_data", "propose_signal_changes", "notify_pm", "approve_change", "update_config"],
+            llm_script=_signal_processing_script(),
         )
 
         with patch.object(agent.tools, "schemas", return_value=[]), \
              patch.object(agent.tools, "execute_envelopes", new=AsyncMock(return_value=[])):
-            result = await agent.run("Process feedback queue")
+            result = await agent.run("Process signal queue")
 
         assert "threshold" in result.lower() or "0.6" in result
         assert len(provider.call_log) == 7
@@ -337,30 +337,30 @@ class TestFeedbackEvolutionIntegration:
     async def test_tool_call_sequence_matches_expected_flow(self, agent_factory):
         agent, provider = agent_factory(
             role="keeper",
-            tools=["query_data", "propose_feedback_changes", "notify_pm", "approve_change", "update_config"],
-            llm_script=_feedback_processing_script(),
+            tools=["query_data", "propose_signal_changes", "notify_pm", "approve_change", "update_config"],
+            llm_script=_signal_processing_script(),
         )
 
         with patch.object(agent.tools, "schemas", return_value=[]), \
              patch.object(agent.tools, "execute_envelopes", new=AsyncMock(return_value=[])):
-            await agent.run("Process feedback")
+            await agent.run("Process signals")
 
         tool_names = [tc.name for resp in provider.script if resp.tool_calls for tc in resp.tool_calls]
         assert tool_names == [
-            "query_data", "query_data", "propose_feedback_changes",
+            "query_data", "query_data", "propose_signal_changes",
             "notify_pm", "approve_change", "update_config",
         ]
 
-    async def test_no_feedback_short_circuits(self, agent_factory):
+    async def test_no_signals_short_circuit(self, agent_factory):
         agent, provider = agent_factory(
             role="keeper",
             tools=["query_data", "notify_pm"],
-            llm_script=_no_feedback_script(),
+            llm_script=_no_signal_script(),
         )
 
         with patch.object(agent.tools, "schemas", return_value=[]), \
              patch.object(agent.tools, "execute_envelopes", new=AsyncMock(return_value=[])):
-            result = await agent.run("Process feedback queue")
+            result = await agent.run("Process signal queue")
 
         assert "no" in result.lower() or "clear" in result.lower()
         assert len(provider.call_log) == 2

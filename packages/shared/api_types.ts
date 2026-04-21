@@ -503,18 +503,6 @@ export type ExtensionRuntime = "builtin" | "sandboxed_package" | "remote_plugin"
 
 export type ExtensionTrustTier = "first_party" | "verified_public" | "private_signed" | "private_unreviewed" | "experimental";
 
-export interface FeedbackRecord {
-  feedback_id: string;
-  project_id: string;
-  group_id: string;
-  raw_content: string;
-  feedback_type: string;
-  severity: "low" | "medium" | "high";
-  status: "pending" | "processed" | "ignored";
-  created_at: string;
-  processed_at?: string | null;
-}
-
 export interface HTTPValidationError {
   detail?: ValidationError[];
 }
@@ -951,7 +939,7 @@ export interface ProjectSummary {
   scout_count: number;
   forager_status?: "running" | "stopped" | "error" | null;
   today_signal_count?: number;
-  pending_feedback_count?: number;
+  pending_signal_count?: number;
   created_at: string;
 }
 
@@ -1051,6 +1039,18 @@ export interface SetExtensionEnabledResponse {
   version: string;
   install_state: ExtensionInstallState;
   enabled: boolean;
+}
+
+export interface SignalRecord {
+  signal_id: string;
+  project_id: string;
+  group_id: string;
+  raw_content: string;
+  signal_type: string;
+  severity: "low" | "medium" | "high";
+  status: "pending" | "processed" | "ignored";
+  created_at: string;
+  processed_at?: string | null;
 }
 
 export interface SpanDetail {
@@ -1453,7 +1453,6 @@ export interface components {
     ExtensionKind: ExtensionKind;
     ExtensionRuntime: ExtensionRuntime;
     ExtensionTrustTier: ExtensionTrustTier;
-    FeedbackRecord: FeedbackRecord;
     HTTPValidationError: HTTPValidationError;
     InstallExtensionRequest: InstallExtensionRequest;
     InstallExtensionResponse: InstallExtensionResponse;
@@ -1520,6 +1519,7 @@ export interface components {
     ScoutInfo: ScoutInfo;
     SetExtensionEnabledRequest: SetExtensionEnabledRequest;
     SetExtensionEnabledResponse: SetExtensionEnabledResponse;
+    SignalRecord: SignalRecord;
     SpanDetail: SpanDetail;
     SyncMarketplaceSourceResponse: SyncMarketplaceSourceResponse;
     TemplateInfo: TemplateInfo;
@@ -1732,9 +1732,6 @@ export interface paths {
   "/api/projects/{project_id}/dev-tasks/{task_id}/runtime-events": {
     get: { parameters: { path: { project_id: string; task_id: string }; query?: { after?: number } }; responses: { 200: { content: { "application/json": DevTaskRuntimeEventPage } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
-  "/api/projects/{project_id}/feedback": {
-    get: { parameters: { path: { project_id: string }; query?: { status?: string | null; limit?: number } }; responses: { 200: { content: { "application/json": FeedbackRecord[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
-  };
   "/api/projects/{project_id}/keeper-pairing-code": {
     post: { parameters: { path: { project_id: string } }; responses: { 201: { content: { "application/json": KeeperPairingCodeInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
@@ -1790,6 +1787,9 @@ export interface paths {
   };
   "/api/projects/{project_id}/sessions/{session_id}/messages": {
     post: { parameters: { path: { project_id: string; session_id: string } }; requestBody: { content: { "application/json": PostSessionMessageRequest } }; responses: { 200: { content: { "application/json": ConversationSessionDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/signals": {
+    get: { parameters: { path: { project_id: string }; query?: { status?: string | null; limit?: number } }; responses: { 200: { content: { "application/json": SignalRecord[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/skill-policy": {
     get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ProjectSkillPolicyInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };

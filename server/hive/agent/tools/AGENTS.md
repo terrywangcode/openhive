@@ -7,7 +7,7 @@ Tool registry + role-specific tool implementations.
 - `base.py` — Tool ABC + @register_tool decorator
 - `registry.py` — ToolRegistry (with before/after hooks, PM notification transparency)
 - `keeper_tools.py` — Keeper-only tools (create_scout, Keeper/Scout skill assignment tools, deploy_forager, etc.)
-- `scout_tools.py` — Scout-only tools (run_skill, send_message, write_feedback)
+- `scout_tools.py` — Scout-only tools (run_skill, send_message, record_signal)
 
 ## Red Lines
 - Every tool MUST use `@register_tool` to register into the global TOOL_REGISTRY.

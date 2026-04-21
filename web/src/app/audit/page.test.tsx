@@ -161,7 +161,7 @@ describe("audit page normalization", () => {
       scout_count: 1,
       forager_status: null,
       today_signal_count: 0,
-      pending_feedback_count: 0,
+      pending_signal_count: 0,
       created_at: "2026-04-10T00:00:00Z",
     },
     {
@@ -173,7 +173,7 @@ describe("audit page normalization", () => {
       scout_count: 2,
       forager_status: "running",
       today_signal_count: 1,
-      pending_feedback_count: 1,
+      pending_signal_count: 1,
       created_at: "2026-04-11T00:00:00Z",
     },
   ];

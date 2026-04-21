@@ -96,7 +96,7 @@ async def test_review_change_applies_explicit_config_proposal_and_records_commit
             "description": "Lower classifier threshold after repeated miss reports.",
             "proposal_metadata": {
                 "trigger": "miss_reports",
-                "source_feedback_ids": [11, 12, 13],
+                "source_signal_ids": [11, 12, 13],
                 "application": {
                     "type": "config_update",
                     "key_path": "business_config.classification.confidence_threshold",
@@ -192,13 +192,13 @@ def test_change_application_engine_updates_prompt_file_from_structured_metadata(
                 "type": "prompt_update",
                 "path": "HEARTBEAT.md",
                 "mode": "append",
-                "content": "- Review the last high-severity feedback batch.\n",
+                "content": "- Review the last high-severity signal batch.\n",
             }
         },
     )
 
     content = heartbeat.read_text(encoding="utf-8")
-    assert "Review the last high-severity feedback batch." in content
+    assert "Review the last high-severity signal batch." in content
     assert result.status == "applied"
     assert result.commit_hash is not None
     assert result.affected_paths == ("HEARTBEAT.md",)

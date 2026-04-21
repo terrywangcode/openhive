@@ -148,7 +148,7 @@ export default function ProjectsPage() {
   const totalNegatives = projects.reduce((sum, project) => sum + (project.today_signal_count ?? 0), 0);
   const activeProjectCount = projects.filter((project) => project.status === "active").length;
   const attentionCount = projects.filter(
-    (project) => (project.pending_feedback_count ?? 0) > 0 || (project.today_signal_count ?? 0) > 0,
+    (project) => (project.pending_signal_count ?? 0) > 0 || (project.today_signal_count ?? 0) > 0,
   ).length;
   const showPlatformStatusWidget = health != null && health.status !== "ok";
   const availableTemplates = useMemo<TemplateInfo[]>(() => {

@@ -14,7 +14,7 @@ assignment layers can reference them without guessing at tool names.
 | `communication.pm.notify` | Notify project PMs | `project` | Send structured PM-facing updates and transparency notifications. |
 | `core.data.query` | Query scoped data | `project` | Read project-scoped data through governed query tools. |
 | `core.memory.recall` | Recall scoped memory | `agent` | Retrieve relevant persisted memory and local context. |
-| `feedback.queue.write` | Write feedback records | `project` | Record governed feedback for downstream analysis and review. |
+| `signal.queue.write` | Write signal records | `project` | Record governed signals for downstream analysis and review. |
 | `governance.change.review` | Review and approve changes | `project` | Approve or reject governed change proposals and dev-task patches. |
 | `platform.agent.restart` | Restart governed agents | `platform` | Restart managed agents through platform control flows. |
 | `platform.health.read` | Read platform health | `platform` | Inspect platform health, anomalies, and readiness state. |
@@ -48,7 +48,7 @@ policy capabilities from the built-in registry above.
 | --- | --- |
 | `routing.intent.classify` | Identifies the installed skill that produces the intent classification stage. |
 | `routing.handle.query` | Identifies the installed skill that handles query intent routing. |
-| `routing.handle.feedback` | Identifies the installed skill that handles feedback intent routing. |
+| `routing.handle.signal` | Identifies the installed skill that handles signal intent routing. |
 
 ## Current Built-In Bindings
 

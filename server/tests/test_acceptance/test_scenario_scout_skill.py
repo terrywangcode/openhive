@@ -1,4 +1,4 @@
-"""Scenario 2 — Scout receives message → calls skill → writes feedback.
+"""Scenario 2 — Scout receives message → calls skill → writes signal.
 
 Layer 1: Direct tool.execute() tests with real filesystem and mocked DB.
 Layer 2: agent.run() with real tool dispatch for the full skill chain.
@@ -15,7 +15,7 @@ from hive.agent.scope import AgentScope
 from hive.agent.tools.scout_tools import (
     RunSkillTool,
     SendMessageTool,
-    WriteFeedbackTool,
+    RecordSignalTool,
 )
 
 from .conftest import (
@@ -38,45 +38,45 @@ def _scout_scope(
 
 
 # ---------------------------------------------------------------------------
-# Layer 1 — WriteFeedbackTool
+# Layer 1 — RecordSignalTool
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-class TestWriteFeedbackTool:
-    """Direct tool.execute() tests for WriteFeedbackTool."""
+class TestRecordSignalTool:
+    """Direct tool.execute() tests for RecordSignalTool."""
 
-    async def test_write_feedback_inserts_to_db(self):
+    async def test_record_signal_inserts_to_db(self):
         scope = _scout_scope()
-        tool = WriteFeedbackTool(scope=scope)
+        tool = RecordSignalTool(scope=scope)
         tool.db = StatefulDBMock(scope)
 
         result = await tool.execute(
             raw_content="Issue #342: skill install fails",
-            feedback_type="issue_report",
+            signal_type="issue_report",
             severity="high",
             sender_name="github-user-abc",
         )
 
         assert "recorded" in result.lower()
-        rows = tool.db.tables["feedback_queue"]
+        rows = tool.db.tables["signal_queue"]
         assert len(rows) == 1
         assert rows[0]["raw_content"] == "Issue #342: skill install fails"
-        assert rows[0]["feedback_type"] == "issue_report"
+        assert rows[0]["signal_type"] == "issue_report"
         assert rows[0]["severity"] == "high"
         assert rows[0]["processed"] is False
 
-    async def test_write_feedback_defaults(self):
+    async def test_record_signal_defaults(self):
         """Default severity and type when not specified."""
         scope = _scout_scope()
-        tool = WriteFeedbackTool(scope=scope)
+        tool = RecordSignalTool(scope=scope)
         tool.db = StatefulDBMock(scope)
 
         result = await tool.execute(raw_content="Something happened")
 
-        rows = tool.db.tables["feedback_queue"]
+        rows = tool.db.tables["signal_queue"]
         assert len(rows) == 1
-        assert rows[0]["feedback_type"] == "unclassified"
+        assert rows[0]["signal_type"] == "unclassified"
         assert rows[0]["severity"] == "medium"
         assert "recorded" in result.lower()
 
@@ -229,7 +229,7 @@ class TestRunSkillTool:
 
 @pytest.mark.asyncio
 class TestScoutIssueTriageIntegration:
-    """Scout.run() triggers run_skill → write_feedback → send_message
+    """Scout.run() triggers run_skill → record_signal → send_message
     with real tool dispatch."""
 
     async def test_scout_issue_triage_end_to_end(self, agent_factory, tmp_path: Path):
@@ -243,7 +243,7 @@ class TestScoutIssueTriageIntegration:
         (proj_dir / "skills" / "promoted").mkdir(parents=True, exist_ok=True)
         install_skill_stub(proj_dir, "issue-triager")
 
-        # LLM script: run_skill → write_feedback → send_message → done
+        # LLM script: run_skill → record_signal → send_message → done
         script = [
             tool_response(("run_skill", {
                 "skill_name": "issue-triager",
@@ -252,9 +252,9 @@ class TestScoutIssueTriageIntegration:
                     "context": {"title": "Issue #342"},
                 },
             })),
-            tool_response(("write_feedback", {
+            tool_response(("record_signal", {
                 "raw_content": "Issue #342: skill install FileNotFoundError",
-                "feedback_type": "issue_report",
+                "signal_type": "issue_report",
                 "severity": "high",
             })),
             tool_response(("send_message", {
@@ -267,7 +267,7 @@ class TestScoutIssueTriageIntegration:
             role="scout",
             project_id=project_id,
             group_id=group_id,
-            tools=["run_skill", "write_feedback", "send_message"],
+            tools=["run_skill", "record_signal", "send_message"],
             installed_skills=[{
                 "name": "issue-triager",
                 "version": "1.0.0",

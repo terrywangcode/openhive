@@ -1,7 +1,7 @@
 """Plugin abstract base classes — Core layer, scenario-agnostic.
 
 Plugins extend Keeper with business-specific capabilities:
-- EvolutionPlugin: "how to evolve" — feedback analysis, shadow testing
+- EvolutionPlugin: "how to evolve" — signal analysis, shadow testing
 - DeploymentPlugin: "how to deploy" — infrastructure-specific
 - NotificationPlugin: "how to notify" — channel-specific
 
@@ -29,13 +29,13 @@ class ChangeProposal:
 
 
 class EvolutionPlugin(ABC):
-    """Analyse feedback and propose system improvements — scenario-specific."""
+    """Analyse signals and propose system improvements — scenario-specific."""
 
     @abstractmethod
-    async def on_feedback_event(
-        self, project_id: str, feedbacks: list[dict]
+    async def on_signal_event(
+        self, project_id: str, signals: list[dict]
     ) -> list[ChangeProposal]:
-        """Process accumulated feedback and return improvement proposals."""
+        """Process accumulated signals and return improvement proposals."""
         ...
 
     @abstractmethod

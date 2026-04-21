@@ -1,7 +1,7 @@
 """Tests for SkillCallValidator — issue #27.
 
 Verifies the three rule layers:
-  1. Role whitelist:  Scout may only call run_skill / send_message / write_feedback
+  1. Role whitelist:  Scout may only call run_skill / send_message / record_signal
   2. Arg safety:      SQL-like destructive keywords blocked in query_data / run_skill args
   3. Rate limit:      same tool max 3 calls per 10 s per agent
 """
@@ -29,7 +29,7 @@ def test_scout_allowed_tools_pass():
 
     v = SkillCallValidator()
     scope = _scope("scout")
-    for tool in ("run_skill", "send_message", "write_feedback", "recall_memory"):
+    for tool in ("run_skill", "send_message", "record_signal", "recall_memory"):
         allowed, reason = v.validate(scope, tool, {})
         assert allowed, f"Expected {tool!r} to be allowed for scout, got: {reason}"
 
@@ -107,7 +107,7 @@ def test_safe_query_passes_arg_check():
 
     v = SkillCallValidator()
     scope = _scope("keeper")
-    allowed, _ = v.validate(scope, "query_data", {"query_type": "feedback_count"})
+    allowed, _ = v.validate(scope, "query_data", {"query_type": "signal_count"})
     assert allowed
 
 
@@ -117,7 +117,7 @@ def test_validator_returns_capability_aware_policy_decision():
     v = SkillCallValidator()
     scope = _scope("keeper")
 
-    decision = v.decide(scope, "query_data", {"query_type": "feedback_count"})
+    decision = v.decide(scope, "query_data", {"query_type": "signal_count"})
 
     assert decision.effect == PolicyEffect.ALLOW
     assert decision.capability_id == "core.data.query"

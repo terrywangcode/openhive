@@ -17,7 +17,7 @@ from hive.agent.scope import AgentScope
 from hive.agent.tools.keeper_tools import (
     ApproveChangeTool,
     CreateScoutTool,
-    ProposeFeedbackChangesTool,
+    ProposeSignalChangesTool,
     QueryDataTool,
 )
 from hive.agent.tools.registry import ToolRegistry
@@ -78,12 +78,12 @@ def test_tool_registry_with_session_factory_wires_tools():
     factory = _fake_session_factory()
 
     registry = ToolRegistry(
-        tool_names=["create_scout", "query_data", "approve_change", "propose_feedback_changes"],
+        tool_names=["create_scout", "query_data", "approve_change", "propose_signal_changes"],
         scope=scope,
         session_factory=factory,
     )
 
-    for name in ("create_scout", "query_data", "approve_change", "propose_feedback_changes"):
+    for name in ("create_scout", "query_data", "approve_change", "propose_signal_changes"):
         tool = registry._tools.get(name)
         assert tool is not None, f"Tool {name!r} not found in registry"
         assert tool.db._session_factory is factory, (  # type: ignore[union-attr]
@@ -189,7 +189,7 @@ async def test_create_scout_return_includes_bot_invite_instructions(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_query_data_feedback_count_with_wired_factory():
+async def test_query_data_signal_count_with_wired_factory():
     """query_data tool runs without RuntimeError when session_factory is wired."""
     scope = _scope()
     factory = _fake_session_factory()
@@ -197,7 +197,7 @@ async def test_query_data_feedback_count_with_wired_factory():
     tool = QueryDataTool(scope=scope, session_factory=factory)
     tool.db.query = AsyncMock(return_value=[{"processed": True}, {"processed": False}])
 
-    result = await tool.execute(query_type="feedback_count")
+    result = await tool.execute(query_type="signal_count")
 
     assert "2" in result or "Total" in result
 
@@ -227,17 +227,17 @@ async def test_approve_change_with_wired_factory():
 
 
 @pytest.mark.asyncio
-async def test_propose_feedback_changes_with_wired_factory():
-    """propose_feedback_changes tool runs without RuntimeError when session_factory is wired."""
+async def test_propose_signal_changes_with_wired_factory():
+    """propose_signal_changes tool runs without RuntimeError when session_factory is wired."""
     scope = _scope()
     factory = _fake_session_factory()
 
-    tool = ProposeFeedbackChangesTool(scope=scope, session_factory=factory)
+    tool = ProposeSignalChangesTool(scope=scope, session_factory=factory)
     tool.db.query = AsyncMock(return_value=[])
     tool.db.insert = AsyncMock(return_value={})
     tool.db.update_one = AsyncMock(return_value=None)
 
     result = await tool.execute()
 
-    assert result == "No feedback available for proposal analysis."
+    assert result == "No signals available for proposal analysis."
     tool.db.insert.assert_not_awaited()

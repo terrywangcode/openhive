@@ -8,7 +8,7 @@ import sys
 _DEFAULT_INTENT_CAPABILITY = "routing.intent.classify"
 _DEFAULT_HANDLER_CAPABILITIES = {
     "query": "routing.handle.query",
-    "feedback": "routing.handle.feedback",
+    "signal": "routing.handle.signal",
     "blocked": None,
     "unknown": None,
 }

@@ -813,7 +813,7 @@ async def _handle_group(
                 # Scout didn't generate a reply - send a fallback message
                 fallback_msg = (
                     "Sorry, I couldn't process that request. My capabilities include: answering questions, "
-                    "querying data, and recording feedback. If needed, please contact the Keeper."
+                    "querying data, and recording signals. If needed, please contact the Keeper."
                 )
                 await feishu.send_text(msg.chat_id, fallback_msg)
                 logger.info("project_ws.scout_fallback", chat_id=msg.chat_id)

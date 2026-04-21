@@ -1,6 +1,6 @@
 """Tests for soft delete — issue #32.
 
-Core tables (Project, Agent, Group, FeedbackQueue) must have a deleted_at
+Core tables (Project, Agent, Group, SignalQueue) must have a deleted_at
 column. ScopedDB.delete() sets deleted_at instead of hard-deleting. ScopedDB
 queries auto-filter deleted rows.
 """
@@ -24,7 +24,7 @@ def _col(model_class, col_name: str):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("model_name", ["Project", "Agent", "Group", "FeedbackQueue"])
+@pytest.mark.parametrize("model_name", ["Project", "Agent", "Group", "SignalQueue"])
 def test_core_table_has_deleted_at(model_name):
     """Core tables must have a nullable deleted_at column for soft delete."""
     import hive.db.models as models

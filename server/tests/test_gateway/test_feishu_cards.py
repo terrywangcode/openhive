@@ -332,7 +332,7 @@ def card_app():
         return None
 
     async def dispatch_plugin_card_action(**kwargs) -> bool:
-        return kwargs.get("action_value", {}).get("action") == "mark_feedback_handled"
+        return kwargs.get("action_value", {}).get("action") == "mark_signal_handled"
 
     # Re-register the card callback as it appears in _mount_routes
     import asyncio
@@ -385,15 +385,15 @@ def card_app():
     return app
 
 
-def test_card_callback_mark_feedback_returns_200(card_app):
+def test_card_callback_mark_signal_returns_200(card_app):
     client = TestClient(card_app)
     payload = {
         "open_id": "ou_pm1",
         "action": {
             "value": {
-                "action": "mark_feedback_handled",
+                "action": "mark_signal_handled",
                 "project_id": "proj1",
-                "feedback_ids": ["1", "2"],
+                "signal_ids": ["1", "2"],
             }
         },
     }

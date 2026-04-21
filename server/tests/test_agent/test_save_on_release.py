@@ -217,7 +217,7 @@ async def test_scout_save_on_release_updates_group_memory_with_bounded_sections(
                     "fact_key": "issue-345",
                     "summary": (
                         "Issue #345 is being investigated by Keeper and should not "
-                        "create a second feedback item."
+                        "create a second signal item."
                     ),
                 },
                 {

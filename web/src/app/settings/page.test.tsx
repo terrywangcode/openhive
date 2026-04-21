@@ -22,7 +22,7 @@ describe("settings action state helpers", () => {
     expect(isLanguagePreferenceDirty("en", "zh-CN")).toBe(true);
   });
 
-  it("shows the password form when expanded, dirty, or displaying feedback", () => {
+  it("shows the password form when expanded, dirty, or displaying helper text", () => {
     expect(shouldShowPasswordForm(false, false, false)).toBe(false);
     expect(shouldShowPasswordForm(true, false, false)).toBe(true);
     expect(shouldShowPasswordForm(false, true, false)).toBe(true);

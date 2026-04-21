@@ -1,4 +1,4 @@
-"""Tests for Scout tools — run_skill, send_message, write_feedback."""
+"""Tests for Scout tools — run_skill, send_message, record_signal."""
 
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ import pytest
 
 from hive.agent.scope import AgentScope
 from hive.agent.tools.base import TOOL_REGISTRY
-from hive.agent.tools.scout_tools import RunSkillTool, SendMessageTool, WriteFeedbackTool
+from hive.agent.tools.scout_tools import RunSkillTool, SendMessageTool, RecordSignalTool
 
 
 def _scope() -> AgentScope:
@@ -29,14 +29,14 @@ def test_scout_tools_registered():
 
     assert "run_skill" in TOOL_REGISTRY
     assert "send_message" in TOOL_REGISTRY
-    assert "write_feedback" in TOOL_REGISTRY
+    assert "record_signal" in TOOL_REGISTRY
 
 
 def test_scout_tools_schema_valid():
     import hive.agent.tools.scout_tools  # noqa: F401
 
     scope = _scope()
-    for name in ("run_skill", "send_message", "write_feedback"):
+    for name in ("run_skill", "send_message", "record_signal"):
         instance = TOOL_REGISTRY[name](scope=scope)
         schema = instance.parameters_schema()
         assert schema["type"] == "object"
@@ -231,19 +231,19 @@ async def test_send_message_feishu_error_returns_error_string():
 
 
 # ---------------------------------------------------------------------------
-# WriteFeedbackTool
+# RecordSignalTool
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_write_feedback_inserts_to_db():
+async def test_record_signal_inserts_to_db():
     scope = _scope()
-    tool = WriteFeedbackTool(scope=scope)
+    tool = RecordSignalTool(scope=scope)
     tool.db.insert = AsyncMock(return_value={})
 
     result = await tool.execute(
         raw_content="漏了几条负面",
-        feedback_type="miss",
+        signal_type="miss",
         severity="medium",
         sender_id="ou_alice",
         sender_name="Alice",
@@ -251,30 +251,30 @@ async def test_write_feedback_inserts_to_db():
 
     tool.db.insert.assert_called_once()
     call_args = tool.db.insert.call_args
-    assert call_args[0][0] == "feedback_queue"
+    assert call_args[0][0] == "signal_queue"
     assert call_args[1]["raw_content"] == "漏了几条负面"
-    assert call_args[1]["feedback_type"] == "miss"
+    assert call_args[1]["signal_type"] == "miss"
     assert call_args[1]["processed"] is False
-    assert "recorded" in result.lower() or "feedback" in result.lower()
+    assert "recorded" in result.lower() or "signal" in result.lower()
 
 
 @pytest.mark.asyncio
-async def test_write_feedback_defaults():
+async def test_record_signal_defaults():
     scope = _scope()
-    tool = WriteFeedbackTool(scope=scope)
+    tool = RecordSignalTool(scope=scope)
     tool.db.insert = AsyncMock(return_value={})
 
     await tool.execute(raw_content="something wrong")
 
     call_kwargs = tool.db.insert.call_args[1]
-    assert call_kwargs["feedback_type"] == "unclassified"
+    assert call_kwargs["signal_type"] == "unclassified"
     assert call_kwargs["severity"] == "medium"
 
 
 @pytest.mark.asyncio
-async def test_write_feedback_handles_db_error():
+async def test_record_signal_handles_db_error():
     scope = _scope()
-    tool = WriteFeedbackTool(scope=scope)
+    tool = RecordSignalTool(scope=scope)
     tool.db.insert = AsyncMock(side_effect=RuntimeError("DB unavailable"))
 
     result = await tool.execute(raw_content="test")

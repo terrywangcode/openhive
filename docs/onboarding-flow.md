@@ -196,7 +196,7 @@ It should be the primary conversational entry point for:
 
 - group chat interaction
 - question answering in registered groups
-- collecting feedback from operational conversations
+- collecting signals from operational conversations
 
 ### Queen
 

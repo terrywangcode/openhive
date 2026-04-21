@@ -61,7 +61,7 @@ describe("sample workspace fixture", () => {
     expect(summary.keeper_status).toBe("active");
     expect(summary.scout_count).toBe(2);
     expect(summary.today_signal_count).toBe(18);
-    expect(summary.pending_feedback_count).toBe(1);
+    expect(summary.pending_signal_count).toBe(1);
   });
 });
 

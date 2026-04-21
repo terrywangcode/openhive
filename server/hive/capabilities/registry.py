@@ -13,7 +13,7 @@ class CapabilityKind(StrEnum):
 
     DATA = "data"
     COMMUNICATION = "communication"
-    FEEDBACK = "feedback"
+    SIGNAL = "signal"
     PROJECT_MANAGEMENT = "project_management"
     WORKSPACE = "workspace"
     GOVERNANCE = "governance"
@@ -121,12 +121,12 @@ BUILTIN_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         tags=("memory", "context"),
     ),
     CapabilitySpec(
-        id="feedback.queue.write",
-        title="Write feedback records",
-        description="Record governed user feedback for downstream analysis and review flows.",
-        kind=CapabilityKind.FEEDBACK,
+        id="signal.queue.write",
+        title="Write project signals",
+        description="Record governed project signals for downstream analysis and review flows.",
+        kind=CapabilityKind.SIGNAL,
         scope=CapabilityScope.PROJECT,
-        tags=("feedback", "write"),
+        tags=("signal", "write"),
     ),
     CapabilitySpec(
         id="governance.change.propose",

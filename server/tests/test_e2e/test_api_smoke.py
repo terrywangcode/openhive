@@ -208,8 +208,8 @@ def test_project_changes_404_for_nonexistent(admin_client: httpx.Client):
 
 @pytest.mark.integration
 @pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
-def test_project_feedback_404_for_nonexistent(admin_client: httpx.Client):
-    resp = admin_client.get("/api/projects/no-such-project/feedback")
+def test_project_signals_404_for_nonexistent(admin_client: httpx.Client):
+    resp = admin_client.get("/api/projects/no-such-project/signals")
     assert resp.status_code == 404
 
 
@@ -541,4 +541,4 @@ def test_projects_list_schema(admin_client: httpx.Client):
         assert proj["status"] in ("active", "paused", "archived")
         assert proj["keeper_status"] in ("active", "idle", "error", "stopped")
         assert isinstance(proj["scout_count"], int)
-        assert isinstance(proj["pending_feedback_count"], int)
+        assert isinstance(proj["pending_signal_count"], int)

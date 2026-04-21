@@ -2800,18 +2800,18 @@ class ApproveChangeTool(Tool):
 
 
 # ---------------------------------------------------------------------------
-# propose_feedback_changes
+# propose_signal_changes
 # ---------------------------------------------------------------------------
 
 
 @register_tool
-class ProposeFeedbackChangesTool(Tool):
-    """Analyze unprocessed feedback, persist proposals, and mark the batch processed."""
+class ProposeSignalChangesTool(Tool):
+    """Analyze unprocessed signals, persist proposals, and mark the batch processed."""
 
-    name = "propose_feedback_changes"
+    name = "propose_signal_changes"
     description = (
-        "Analyze the current project's feedback batch with the evolution plugin, "
-        "persist reviewable change proposals, and mark the processed feedback rows."
+        "Analyze the current project's signal batch with the evolution plugin, "
+        "persist reviewable change proposals, and mark the processed signal rows."
     )
 
     def __init__(self, scope, session_factory=None, evolution_plugin=None, **kwargs):
@@ -2825,13 +2825,13 @@ class ProposeFeedbackChangesTool(Tool):
             "properties": {
                 "limit": {
                     "type": "integer",
-                    "description": "Maximum number of unprocessed feedback rows to analyze (default 20).",
+                    "description": "Maximum number of unprocessed signal rows to analyze (default 20).",
                     "default": 20,
                 },
-                "feedback_ids": {
+                "signal_ids": {
                     "type": "array",
                     "items": {"type": "integer"},
-                    "description": "Optional explicit feedback IDs to analyze instead of the next unprocessed batch.",
+                    "description": "Optional explicit signal IDs to analyze instead of the next unprocessed batch.",
                 },
             },
         }
@@ -2839,19 +2839,19 @@ class ProposeFeedbackChangesTool(Tool):
     async def execute(
         self,
         limit: int = 20,
-        feedback_ids: list[int] | None = None,
+        signal_ids: list[int] | None = None,
         **_: Any,
     ) -> str:
-        feedback_rows = await self._load_feedback_batch(limit=limit, feedback_ids=feedback_ids)
-        if not feedback_rows:
-            return "No feedback available for proposal analysis."
+        signal_rows = await self._load_signal_batch(limit=limit, signal_ids=signal_ids)
+        if not signal_rows:
+            return "No signals available for proposal analysis."
         if self._evolution is None:
             return (
                 "No evolution plugin configured for this project. "
                 "Configure governance.evolution.plugin or inject a project-specific evolution plugin."
             )
 
-        proposals = await self._evolution.on_feedback_event(self.scope.project_id, feedback_rows)
+        proposals = await self._evolution.on_signal_event(self.scope.project_id, signal_rows)
         pending_signatures = await self._pending_proposal_signatures()
 
         persisted_ids: list[int] = []
@@ -2859,11 +2859,11 @@ class ProposeFeedbackChangesTool(Tool):
         for proposal in proposals:
             shadow_test_result = await self._run_shadow_test(proposal)
             metadata = dict(proposal.metadata)
-            source_feedback_ids = [int(row["id"]) for row in feedback_rows if row.get("id") is not None]
-            metadata["source_feedback_ids"] = source_feedback_ids
+            source_signal_ids = [int(row["id"]) for row in signal_rows if row.get("id") is not None]
+            metadata["source_signal_ids"] = source_signal_ids
             batch_signature = _proposal_batch_signature(
                 self.scope.project_id,
-                source_feedback_ids,
+                source_signal_ids,
                 proposal,
             )
             metadata["batch_signature"] = batch_signature
@@ -2892,11 +2892,11 @@ class ProposeFeedbackChangesTool(Tool):
             pending_signatures.add(batch_signature)
 
         processed_at = datetime.now(UTC)
-        for row in feedback_rows:
+        for row in signal_rows:
             if row.get("id") is None:
                 continue
             await self.db.update_one(
-                "feedback_queue",
+                "signal_queue",
                 row["id"],
                 processed=True,
                 processed_at=processed_at,
@@ -2905,31 +2905,31 @@ class ProposeFeedbackChangesTool(Tool):
         if not persisted_ids:
             if duplicate_count > 0:
                 return (
-                    f"Feedback batch analyzed and marked processed, but all {duplicate_count} "
+                    f"Signal batch analyzed and marked processed, but all {duplicate_count} "
                     "matching proposals already existed."
                 )
-            return f"Processed {len(feedback_rows)} feedback items. No change proposals were generated."
+            return f"Processed {len(signal_rows)} signal items. No change proposals were generated."
 
         summaries = [f"- Change #{proposal_id} persisted for PM review." for proposal_id in persisted_ids]
         duplicate_suffix = f" Skipped {duplicate_count} duplicate proposal(s)." if duplicate_count else ""
         return (
-            f"Processed {len(feedback_rows)} feedback items and persisted "
+            f"Processed {len(signal_rows)} signal items and persisted "
             f"{len(persisted_ids)} proposal(s) for PM review.{duplicate_suffix}\n" + "\n".join(summaries)
         )
 
-    async def _load_feedback_batch(
+    async def _load_signal_batch(
         self,
         *,
         limit: int,
-        feedback_ids: list[int] | None,
+        signal_ids: list[int] | None,
     ) -> list[dict[str, Any]]:
-        if feedback_ids:
-            feedback_id_set = {int(item) for item in feedback_ids}
-            rows = await self.db.query("feedback_queue")
-            selected = [row for row in rows if row.get("id") in feedback_id_set]
+        if signal_ids:
+            signal_id_set = {int(item) for item in signal_ids}
+            rows = await self.db.query("signal_queue")
+            selected = [row for row in rows if row.get("id") in signal_id_set]
             return selected[:limit]
 
-        rows = await self.db.query("feedback_queue", processed=False)
+        rows = await self.db.query("signal_queue", processed=False)
         rows.sort(key=lambda row: str(row.get("created_at") or ""))
         return rows[:limit]
 
@@ -2950,7 +2950,7 @@ class ProposeFeedbackChangesTool(Tool):
             result = await self._evolution.run_shadow_test(self.scope.project_id, proposal)
         except Exception as exc:  # pragma: no cover - defensive guard for plugin failures
             logger.warning(
-                "keeper_tool.propose_feedback_changes.shadow_test_failed",
+                "keeper_tool.propose_signal_changes.shadow_test_failed",
                 project_id=self.scope.project_id,
                 error=str(exc),
             )
@@ -2971,7 +2971,7 @@ class QueryDataTool(Tool):
     name = "query_data"
     description = (
         "Query project statistics from the database. "
-        "Supported queries: feedback_count, unprocessed_feedback, recent_changes."
+        "Supported queries: signal_count, unprocessed_signals, recent_changes."
     )
 
     @classmethod
@@ -2988,7 +2988,7 @@ class QueryDataTool(Tool):
             "properties": {
                 "query_type": {
                     "type": "string",
-                    "enum": ["feedback_count", "unprocessed_feedback", "recent_changes"],
+                    "enum": ["signal_count", "unprocessed_signals", "recent_changes"],
                     "description": "Type of query to run",
                 },
                 "limit": {
@@ -3001,18 +3001,18 @@ class QueryDataTool(Tool):
         }
 
     async def execute(self, query_type: str, limit: int = 20, **_: Any) -> str:
-        if query_type == "feedback_count":
-            rows = await self.db.query("feedback_queue")
+        if query_type == "signal_count":
+            rows = await self.db.query("signal_queue")
             total = len(rows)
             unprocessed = sum(1 for r in rows if not r.get("processed"))
-            return f"Total feedback: {total}. Unprocessed: {unprocessed}."
+            return f"Total signals: {total}. Unprocessed: {unprocessed}."
 
-        if query_type == "unprocessed_feedback":
-            rows = await self.db.query("feedback_queue", processed=False)
+        if query_type == "unprocessed_signals":
+            rows = await self.db.query("signal_queue", processed=False)
             if not rows:
-                return "No unprocessed feedback."
+                return "No unprocessed signals."
             items = "\n".join(f"- [{r.get('created_at', '?')}] {r.get('raw_content', '')[:100]}" for r in rows[:limit])
-            return f"Unprocessed feedback ({len(rows)} total):\n{items}"
+            return f"Unprocessed signals ({len(rows)} total):\n{items}"
 
         if query_type == "recent_changes":
             rows = await self.db.query("agent_changes")
@@ -3065,12 +3065,12 @@ class GetForagerStatusTool(Tool):
 
 def _proposal_batch_signature(
     project_id: str,
-    feedback_ids: list[int],
+    signal_ids: list[int],
     proposal: ChangeProposal,
 ) -> str:
     digest = hashlib.sha256()
     digest.update(project_id.encode("utf-8"))
-    digest.update(",".join(str(item) for item in sorted(feedback_ids)).encode("utf-8"))
+    digest.update(",".join(str(item) for item in sorted(signal_ids)).encode("utf-8"))
     digest.update(proposal.change_type.encode("utf-8"))
     digest.update(proposal.description.encode("utf-8"))
     digest.update(proposal.diff_content.encode("utf-8"))

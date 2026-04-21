@@ -49,7 +49,7 @@ def test_all_keeper_tools_registered():
         "deploy_forager",
         "update_config",
         "approve_change",
-        "propose_feedback_changes",
+        "propose_signal_changes",
         "query_data",
         "get_forager_status",
         "notify_pm",
@@ -81,7 +81,7 @@ def test_each_tool_has_valid_schema():
         "deploy_forager",
         "update_config",
         "approve_change",
-        "propose_feedback_changes",
+        "propose_signal_changes",
         "query_data",
         "get_forager_status",
         "notify_pm",
@@ -115,12 +115,12 @@ def test_tool_registry_injects_evolution_plugin_into_keeper_tools():
     plugin = MagicMock()
 
     registry = ToolRegistry(
-        tool_names=["propose_feedback_changes"],
+        tool_names=["propose_signal_changes"],
         scope=scope,
         evolution_plugin=plugin,
     )
 
-    assert registry._tools["propose_feedback_changes"]._evolution is plugin
+    assert registry._tools["propose_signal_changes"]._evolution is plugin
 
 
 # ---------------------------------------------------------------------------

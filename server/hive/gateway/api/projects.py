@@ -40,7 +40,7 @@ from packages.shared.api_types import (
     DevTaskInfo,
     DevTaskRuntimeEventPage,
     EffectiveAgentAISettings,
-    FeedbackRecord,
+    SignalRecord,
     FlatMap,
     FlatMapValue,
     InstalledSkillAssignmentInfo,
@@ -100,7 +100,7 @@ from hive.db.models import (
     AgentMetric,
     ConversationSession,
     ExtensionAssignment,
-    FeedbackQueue,
+    SignalQueue,
     Group,
     Project,
     ProjectChannel,
@@ -180,8 +180,8 @@ type _ProjectStatus = Literal["active", "paused", "archived"]
 type _AgentStatusLiteral = Literal["active", "idle", "error", "stopped"]
 type _GroupType = Literal["internal", "client"]
 type _ExtensionAssignmentType = Literal["project", "agent", "blueprint_default"]
-type _FeedbackSeverity = Literal["low", "medium", "high"]
-type _FeedbackStatus = Literal["pending", "processed", "ignored"]
+type _SignalSeverity = Literal["low", "medium", "high"]
+type _SignalStatus = Literal["pending", "processed", "ignored"]
 type _PromptTestStatus = Literal["pending", "approved", "rejected"]
 type _ConversationSource = Literal["feishu_private", "feishu_group", "web_direct", "web_group"]
 type _KeeperPairingStatus = Literal["active", "used", "expired"]
@@ -232,12 +232,12 @@ class _ProjectChannelRow(Protocol):
     is_keeper: bool
 
 
-class _FeedbackQueueRow(Protocol):
+class _SignalQueueRow(Protocol):
     id: str | int
     project_id: str
     group_id: str
     raw_content: str
-    feedback_type: str | None
+    signal_type: str | None
     severity: str | None
     processed: bool
     created_at: datetime
@@ -382,8 +382,8 @@ def _as_project_channel_row(row: object) -> _ProjectChannelRow:
     return cast(_ProjectChannelRow, row)
 
 
-def _as_feedback_row(row: object) -> _FeedbackQueueRow:
-    return cast(_FeedbackQueueRow, row)
+def _as_signal_row(row: object) -> _SignalQueueRow:
+    return cast(_SignalQueueRow, row)
 
 
 def _as_prompt_test_row(row: object) -> _PromptTestRow:
@@ -520,16 +520,16 @@ def _serialize_group_type(value: object) -> _GroupType:
     raise ValueError(f"Unsupported group type: {value!r}")
 
 
-def _serialize_feedback_severity(value: object) -> _FeedbackSeverity:
+def _serialize_signal_severity(value: object) -> _SignalSeverity:
     if value in {"low", "medium", "high"}:
-        return cast(_FeedbackSeverity, value)
+        return cast(_SignalSeverity, value)
     return "low"
 
 
-def _serialize_feedback_status(value: object) -> _FeedbackStatus:
+def _serialize_signal_status(value: object) -> _SignalStatus:
     if value in {"pending", "processed", "ignored"}:
-        return cast(_FeedbackStatus, value)
-    raise ValueError(f"Unsupported feedback status: {value!r}")
+        return cast(_SignalStatus, value)
+    raise ValueError(f"Unsupported signal status: {value!r}")
 
 
 def _serialize_prompt_test_status(value: object) -> _PromptTestStatus:
@@ -1264,15 +1264,15 @@ async def list_projects(
         scout_stmt = select(func.count()).select_from(Group).where(Group.project_id == project.id)
         scout_count = await session.scalar(scout_stmt) or 0
 
-        feedback_stmt = (
+        signal_stmt = (
             select(func.count())
-            .select_from(FeedbackQueue)
+            .select_from(SignalQueue)
             .where(
-                FeedbackQueue.project_id == project.id,
-                FeedbackQueue.processed == False,  # noqa: E712
+                SignalQueue.project_id == project.id,
+                SignalQueue.processed == False,  # noqa: E712
             )
         )
-        pending_feedback = await session.scalar(feedback_stmt) or 0
+        pending_signals = await session.scalar(signal_stmt) or 0
 
         summaries.append(
             ProjectSummary(
@@ -1284,7 +1284,7 @@ async def list_projects(
                 scout_count=scout_count,
                 forager_status=None,
                 today_signal_count=0,
-                pending_feedback_count=pending_feedback,
+                pending_signal_count=pending_signals,
                 created_at=project.created_at,
             )
         )
@@ -1380,7 +1380,7 @@ async def create_project(
         scout_count=0,
         forager_status=None,
         today_signal_count=0,
-        pending_feedback_count=0,
+        pending_signal_count=0,
         created_at=project_row.created_at,
     )
 
@@ -1682,15 +1682,15 @@ async def get_project_change_detail(
     return _serialize_change(change)
 
 
-@router.get("/{project_id}/feedback", response_model=list[FeedbackRecord])
-async def get_project_feedback(
+@router.get("/{project_id}/signals", response_model=list[SignalRecord])
+async def get_project_signals(
     project_id: str,
     status: str | None = None,
     limit: int = 50,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
-    """Get feedback queue records."""
+    """Get project signal records."""
     user_id = current_user["user_id"]
     role = current_user["role"]
 
@@ -1703,31 +1703,31 @@ async def get_project_feedback(
     if role != "admin" and project.pm_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    stmt = select(FeedbackQueue).where(FeedbackQueue.project_id == project_id)
+    stmt = select(SignalQueue).where(SignalQueue.project_id == project_id)
 
     if status == "pending":
-        stmt = stmt.where(FeedbackQueue.processed == False)  # noqa: E712
+        stmt = stmt.where(SignalQueue.processed == False)  # noqa: E712
     elif status == "processed":
-        stmt = stmt.where(FeedbackQueue.processed == True)  # noqa: E712
+        stmt = stmt.where(SignalQueue.processed == True)  # noqa: E712
 
-    stmt = stmt.order_by(FeedbackQueue.created_at.desc()).limit(limit)
+    stmt = stmt.order_by(SignalQueue.created_at.desc()).limit(limit)
 
-    feedback_result = await session.execute(stmt)
-    feedbacks = feedback_result.scalars().all()
+    signal_result = await session.execute(stmt)
+    signals = signal_result.scalars().all()
 
     return [
-        FeedbackRecord(
-            feedback_id=_serialize_record_id(feedback_row.id),
-            project_id=feedback_row.project_id,
-            group_id=feedback_row.group_id,
-            raw_content=feedback_row.raw_content,
-            feedback_type=feedback_row.feedback_type or "unknown",
-            severity=_serialize_feedback_severity(feedback_row.severity),
-            status=_serialize_feedback_status("processed" if feedback_row.processed else "pending"),
-            created_at=feedback_row.created_at,
-            processed_at=feedback_row.processed_at,
+        SignalRecord(
+            signal_id=_serialize_record_id(signal_row.id),
+            project_id=signal_row.project_id,
+            group_id=signal_row.group_id,
+            raw_content=signal_row.raw_content,
+            signal_type=signal_row.signal_type or "unknown",
+            severity=_serialize_signal_severity(signal_row.severity),
+            status=_serialize_signal_status("processed" if signal_row.processed else "pending"),
+            created_at=signal_row.created_at,
+            processed_at=signal_row.processed_at,
         )
-        for feedback_row in (_as_feedback_row(feedback) for feedback in feedbacks)
+        for signal_row in (_as_signal_row(signal) for signal in signals)
     ]
 
 
@@ -3381,7 +3381,7 @@ async def _run_scout_local_room_turn(
     elif not reply and not buffered_messenger.messages:
         fallback = (
             "Sorry, I couldn't process that request. My capabilities include: answering questions, "
-            "querying data, and recording feedback. If needed, please contact the Keeper."
+            "querying data, and recording signals. If needed, please contact the Keeper."
         )
         await append_conversation_message(
             session,

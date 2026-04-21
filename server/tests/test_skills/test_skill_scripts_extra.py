@@ -36,7 +36,7 @@ def test_pre_processor_handles_empty_message():
     assert out["error"] is None
 
 
-def test_router_routes_feedback_to_configured_handler():
+def test_router_routes_signal_to_configured_handler():
     out = _run(
         "core/router",
         {
@@ -44,17 +44,17 @@ def test_router_routes_feedback_to_configured_handler():
             "config": {
                 "installed_skills": [
                     {"name": "intent-classifier-hybrid", "capabilities": ["routing.intent.classify"]},
-                    {"name": "workflow-review-handler", "capabilities": ["routing.handle.feedback"]},
+                    {"name": "workflow-review-handler", "capabilities": ["routing.handle.signal"]},
                 ],
             },
-            "stage_results": {"intent-classifier-hybrid": {"intent": "feedback", "confidence": 0.9}},
+            "stage_results": {"intent-classifier-hybrid": {"intent": "signal", "confidence": 0.9}},
         },
     )
     assert out["selected_handler"] == "workflow-review-handler"
     assert out["skip_response"] is False
 
 
-def test_router_returns_error_when_feedback_handler_capability_is_missing():
+def test_router_returns_error_when_signal_handler_capability_is_missing():
     out = _run(
         "core/router",
         {
@@ -64,11 +64,11 @@ def test_router_returns_error_when_feedback_handler_capability_is_missing():
                     {"name": "intent-classifier-hybrid", "capabilities": ["routing.intent.classify"]},
                 ],
             },
-            "stage_results": {"intent-classifier-hybrid": {"intent": "feedback", "confidence": 0.9}},
+            "stage_results": {"intent-classifier-hybrid": {"intent": "signal", "confidence": 0.9}},
         },
     )
     assert out["selected_handler"] is None
-    assert "routing.handle.feedback" in out["error"]
+    assert "routing.handle.signal" in out["error"]
 
 
 def test_post_processor_uses_result_key_when_no_reply_key():

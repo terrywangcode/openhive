@@ -498,14 +498,14 @@
         }
       }
     },
-    "/api/projects/{project_id}/feedback": {
+    "/api/projects/{project_id}/signals": {
       "get": {
         "tags": [
           "projects"
         ],
-        "summary": "Get Project Feedback",
-        "description": "Get feedback queue records.",
-        "operationId": "get_project_feedback_api_projects__project_id__feedback_get",
+        "summary": "Get Project Signals",
+        "description": "Get project signal records.",
+        "operationId": "get_project_signals_api_projects__project_id__signals_get",
         "parameters": [
           {
             "name": "project_id",
@@ -551,9 +551,9 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/FeedbackRecord"
+                    "$ref": "#/components/schemas/SignalRecord"
                   },
-                  "title": "Response Get Project Feedback Api Projects  Project Id  Feedback Get"
+                  "title": "Response Get Project Signals Api Projects  Project Id  Signals Get"
                 }
               }
             }
@@ -9246,78 +9246,6 @@
           "experimental"
         ]
       },
-      "FeedbackRecord": {
-        "properties": {
-          "feedback_id": {
-            "type": "string",
-            "title": "Feedback Id"
-          },
-          "project_id": {
-            "type": "string",
-            "title": "Project Id"
-          },
-          "group_id": {
-            "type": "string",
-            "title": "Group Id"
-          },
-          "raw_content": {
-            "type": "string",
-            "title": "Raw Content"
-          },
-          "feedback_type": {
-            "type": "string",
-            "title": "Feedback Type"
-          },
-          "severity": {
-            "type": "string",
-            "enum": [
-              "low",
-              "medium",
-              "high"
-            ],
-            "title": "Severity"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "processed",
-              "ignored"
-            ],
-            "title": "Status"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "processed_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Processed At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "feedback_id",
-          "project_id",
-          "group_id",
-          "raw_content",
-          "feedback_type",
-          "severity",
-          "status",
-          "created_at"
-        ],
-        "title": "FeedbackRecord",
-        "description": "Feedback queue record."
-      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -11786,9 +11714,9 @@
             "title": "Today Signal Count",
             "default": 0
           },
-          "pending_feedback_count": {
+          "pending_signal_count": {
             "type": "integer",
-            "title": "Pending Feedback Count",
+            "title": "Pending Signal Count",
             "default": 0
           },
           "created_at": {
@@ -12538,6 +12466,78 @@
         ],
         "title": "SetExtensionEnabledResponse",
         "description": "Result of toggling the enabled state for an installed extension."
+      },
+      "SignalRecord": {
+        "properties": {
+          "signal_id": {
+            "type": "string",
+            "title": "Signal Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "group_id": {
+            "type": "string",
+            "title": "Group Id"
+          },
+          "raw_content": {
+            "type": "string",
+            "title": "Raw Content"
+          },
+          "signal_type": {
+            "type": "string",
+            "title": "Signal Type"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Severity"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "processed",
+              "ignored"
+            ],
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "processed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "signal_id",
+          "project_id",
+          "group_id",
+          "raw_content",
+          "signal_type",
+          "severity",
+          "status",
+          "created_at"
+        ],
+        "title": "SignalRecord",
+        "description": "Signal queue record."
       },
       "SpanDetail": {
         "properties": {

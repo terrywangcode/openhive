@@ -49,7 +49,7 @@ OpenHive does not frame this as unguided self-evolution.
 
 The intended model is:
 
-- feedback
+- signals
 - evaluation
 - approval
 - rollout
@@ -231,7 +231,7 @@ runtime, trusted extensions, approval boundaries, and fleet-style operations.
 
 OpenHive is designed for continuously operating agent systems with governed
 improvement loops. Agents can run recurring workflows around the clock, while
-changes to behavior, skills, and policies move through feedback, evaluation,
+changes to behavior, skills, and policies move through signals, evaluation,
 approval, and rollback instead of unchecked self-modification.
 
 ### Website hero-style

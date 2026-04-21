@@ -21,9 +21,9 @@ async def test_resolve_prompt_from_inline_string(tmp_path):
     scheduler = HiveScheduler(
         pool=MagicMock(), session_factory=_session_factory(), workspace=tmp_path
     )
-    config = {"prompt": "Check feedback queue now."}
+    config = {"prompt": "Check signal queue now."}
     result = scheduler._resolve_prompt("proj_a", config)
-    assert result == "Check feedback queue now."
+    assert result == "Check signal queue now."
 
 
 @pytest.mark.asyncio

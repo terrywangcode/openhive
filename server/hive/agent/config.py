@@ -99,7 +99,7 @@ def _build_keeper_prompt(project_id: str, project_config: dict, identity: dict) 
         "Your responsibilities:\n"
         "- Manage all Scouts (group assistants) in this project\n"
         "- Deploy and monitor Forager pipelines\n"
-        "- Process user feedback and propose optimisations\n"
+        "- Process project signals and propose optimisations\n"
         "- Maintain project configuration via tools\n\n"
         "Rules:\n"
         "- Use tools to take actions; never promise actions you cannot execute\n"
@@ -180,7 +180,7 @@ def build_keeper_config(
             "run_keeper_skill",
             "update_config",
             "approve_change",
-            "propose_feedback_changes",
+            "propose_signal_changes",
             "query_data",
             "get_forager_status",
             "notify_pm",
@@ -280,7 +280,7 @@ def build_scout_config(
         role="scout",
         system_prompt=scout_cfg.get(
             "role",
-            "You are a group assistant. Help users query data and collect feedback.",
+            "You are a group assistant. Help users query data and collect signals.",
         ),
         scope=AgentScope(
             project_id=project_id,
@@ -293,7 +293,7 @@ def build_scout_config(
             compact_enabled=False,
         ),
         llm=llm or LLMConfig(),
-        tools=["run_skill", "send_message", "write_feedback", "recall_memory"],
+        tools=["run_skill", "send_message", "record_signal", "recall_memory"],
         skills=installed_skills,
         rate_limits=_build_rate_limits(project_config or {}),
         profile_name=profile_name or "scout_default",

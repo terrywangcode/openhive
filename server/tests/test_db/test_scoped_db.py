@@ -18,13 +18,13 @@ def _db(project_id: str, group_id: str | None = None) -> ScopedDB:
 
 def test_apply_scope_injects_project_id():
     db = _db("project_alpha")
-    result = db._apply_scope("feedback_queue", {"raw_content": "test"})
+    result = db._apply_scope("signal_queue", {"raw_content": "test"})
     assert result["project_id"] == "project_alpha"
 
 
 def test_apply_scope_injects_group_id_for_scout():
     db = _db("project_alpha", group_id="group_001")
-    result = db._apply_scope("feedback_queue", {})
+    result = db._apply_scope("signal_queue", {})
     assert result["project_id"] == "project_alpha"
     assert result["group_id"] == "group_001"
 
@@ -32,13 +32,13 @@ def test_apply_scope_injects_group_id_for_scout():
 def test_apply_scope_raises_on_project_id_mismatch():
     db = _db("project_alpha")
     with pytest.raises(ScopeViolationError):
-        db._apply_scope("feedback_queue", {"project_id": "byd"})
+        db._apply_scope("signal_queue", {"project_id": "byd"})
 
 
 def test_apply_scope_raises_on_group_id_mismatch():
     db = _db("project_alpha", group_id="group_001")
     with pytest.raises(ScopeViolationError):
-        db._apply_scope("feedback_queue", {"group_id": "group_002"})
+        db._apply_scope("signal_queue", {"group_id": "group_002"})
 
 
 def test_apply_scope_no_group_injection_for_keeper():
@@ -96,7 +96,7 @@ def test_resolve_model_unknown_table_raises():
 async def test_query_without_session_factory_raises():
     db = _db("test")
     with pytest.raises(RuntimeError, match="session_factory"):
-        await db.query("feedback_queue")
+        await db.query("signal_queue")
 
 
 @pytest.mark.asyncio
@@ -112,8 +112,8 @@ async def test_scope_prevents_cross_project_query_logic():
     db_b = ScopedDB(scope_b)
 
     # db_b must inject byd's project_id, not project_alpha's
-    filter_a = db_a._apply_scope("feedback_queue", {})
-    filter_b = db_b._apply_scope("feedback_queue", {})
+    filter_a = db_a._apply_scope("signal_queue", {})
+    filter_b = db_b._apply_scope("signal_queue", {})
 
     assert filter_a["project_id"] == "project_alpha"
     assert filter_b["project_id"] == "byd"

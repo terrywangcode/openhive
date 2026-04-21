@@ -29,7 +29,7 @@ from hive.db.models import (
     DevTask,
     DevTaskEvent,
     ExtensionAssignment,
-    FeedbackQueue,
+    SignalQueue,
     Group,
     InviteCode,
     LlmUsage,
@@ -51,7 +51,7 @@ _TABLE_MAP: dict[str, Any] = {
     "agents": Agent,
     "groups": Group,
     "scout_tasks": ScoutTask,
-    "feedback_queue": FeedbackQueue,
+    "signal_queue": SignalQueue,
     "agent_changes": AgentChange,
     "agent_memory_entries": AgentMemoryEntry,
     "agent_metrics": AgentMetric,
@@ -75,7 +75,7 @@ _PROJECT_SCOPED = {
     "agents",
     "groups",
     "scout_tasks",
-    "feedback_queue",
+    "signal_queue",
     "agent_changes",
     "agent_memory_entries",
     "dev_tasks",
@@ -90,10 +90,10 @@ _PROJECT_SCOPED = {
 }
 
 # Tables that are additionally scoped by group_id (Scout-level isolation)
-_GROUP_SCOPED = {"scout_tasks", "feedback_queue"}
+_GROUP_SCOPED = {"scout_tasks", "signal_queue"}
 
 # Tables with soft-delete support (deleted_at column; query() auto-filters active rows)
-_SOFT_DELETE_TABLES = {"projects", "agents", "groups", "feedback_queue"}
+_SOFT_DELETE_TABLES = {"projects", "agents", "groups", "signal_queue"}
 
 
 class ScopedDB:
@@ -126,7 +126,7 @@ class ScopedDB:
         """SELECT rows from *table* that match *filters* AND the agent's scope.
 
         Args:
-            table: ORM table name (e.g. ``"feedback_queue"``).
+            table: ORM table name (e.g. ``"signal_queue"``).
             **filters: Additional column=value equality filters.
 
         Returns:

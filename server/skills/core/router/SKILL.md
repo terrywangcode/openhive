@@ -25,7 +25,7 @@ config_schema:
     type: dict
     default:
       query: "routing.handle.query"
-      feedback: "routing.handle.feedback"
+      signal: "routing.handle.signal"
       blocked: null
       unknown: null
 ---

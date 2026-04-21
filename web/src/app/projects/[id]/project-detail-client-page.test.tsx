@@ -9,7 +9,7 @@ import {
   ScoutGroupCell,
   ScoutSkillsCell,
 } from "./project-detail-client-page";
-import type { AgentStatus, FeedbackRecord, InstalledSkillAssignmentInfo, ScoutInfo } from "@/types/api";
+import type { AgentStatus, SignalRecord, InstalledSkillAssignmentInfo, ScoutInfo } from "@/types/api";
 
 const scout: ScoutInfo = {
   agent_id: "scout:operations-review:very-long-identifier",
@@ -32,12 +32,12 @@ const scout: ScoutInfo = {
   created_at: "2026-04-15T00:00:00Z",
 };
 
-const feedbackItem: FeedbackRecord = {
-  feedback_id: "fb-001",
+const feedbackItem: SignalRecord = {
+  signal_id: "fb-001",
   project_id: "proj-001",
   group_id: "oc_grp1",
   raw_content: "App keeps crashing on startup when the operator opens the settings drawer after login.",
-  feedback_type: "bug_report",
+  signal_type: "bug_report",
   severity: "high",
   status: "pending",
   created_at: "2026-04-15T09:00:00Z",
@@ -151,7 +151,7 @@ describe("ProjectAgentCard", () => {
 });
 
 describe("ReviewQueueDetailPanel", () => {
-  it("shows full feedback context and linked operator next steps", () => {
+  it("shows full signal context and linked operator next steps", () => {
     renderWithDashboardLanguage(
       <ReviewQueueDetailPanel
         item={feedbackItem}

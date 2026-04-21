@@ -45,7 +45,7 @@ class TestLongConversation:
         script = []
         for i in range(10):
             script.append(
-                tool_response(("query_data", {"query_type": "feedback_count"}))
+                tool_response(("query_data", {"query_type": "signal_count"}))
             )
         script.append(text_response("Done after 10 tool calls."))
 
@@ -77,7 +77,7 @@ class TestMaxTurns:
         """Infinite tool loop should be caught by max_turns guard."""
         # Script with more tool calls than max_turns
         script = [
-            tool_response(("query_data", {"query_type": "feedback_count"}))
+            tool_response(("query_data", {"query_type": "signal_count"}))
             for _ in range(25)
         ]
 
@@ -96,7 +96,7 @@ class TestMaxTurns:
     async def test_memory_saved_after_max_turns_error(self, agent_factory):
         """Memory.maybe_save should be called even when max_turns is exceeded."""
         script = [
-            tool_response(("query_data", {"query_type": "feedback_count"}))
+            tool_response(("query_data", {"query_type": "signal_count"}))
             for _ in range(10)
         ]
 
@@ -329,8 +329,8 @@ class TestCheckpointPersistence:
     async def test_checkpoint_saved_on_crash(self, agent_factory):
         """Verify checkpoint save is attempted even when agent crashes."""
         script = [
-            tool_response(("query_data", {"query_type": "feedback_count"})),
-            tool_response(("query_data", {"query_type": "feedback_count"})),
+            tool_response(("query_data", {"query_type": "signal_count"})),
+            tool_response(("query_data", {"query_type": "signal_count"})),
         ]
 
         agent, _ = agent_factory(

@@ -25,7 +25,7 @@ from hive.agent.tools.keeper_tools import (
 from hive.agent.tools.scout_tools import (
     RunSkillTool,
     SendMessageTool,
-    WriteFeedbackTool,
+    RecordSignalTool,
 )
 
 from .conftest import (
@@ -69,7 +69,7 @@ class TestMondayToolChain:
     """Monday: issue triage via direct tool calls."""
 
     async def test_monday_issue_triage(self, tmp_path: Path):
-        """RunSkillTool → WriteFeedbackTool → SendMessageTool chain."""
+        """RunSkillTool → RecordSignalTool → SendMessageTool chain."""
         scope = _scout_scope(group_id="oc_github_001")
         project_root = tmp_path / "openhive-internal"
         project_root.mkdir(parents=True)
@@ -88,18 +88,18 @@ class TestMondayToolChain:
         )
         assert "result" in result or "skill install" in result
 
-        # 2. Write feedback
+        # 2. Record signal
         db = StatefulDBMock(scope)
-        write_tool = WriteFeedbackTool(scope=scope)
+        write_tool = RecordSignalTool(scope=scope)
         write_tool.db = db
         result = await write_tool.execute(
             raw_content="Issue #342: skill install FileNotFoundError",
-            feedback_type="issue_report",
+            signal_type="issue_report",
             severity="high",
             sender_name="github-user-abc",
         )
         assert "recorded" in result.lower()
-        assert len(db.tables["feedback_queue"]) == 1
+        assert len(db.tables["signal_queue"]) == 1
 
         # 3. Send message (no Feishu client — stub mode)
         send_tool = SendMessageTool(scope=scope, feishu_client=None)
@@ -109,10 +109,10 @@ class TestMondayToolChain:
 
 @pytest.mark.asyncio
 class TestTuesdayToolChain:
-    """Tuesday: feedback processing via direct tool calls."""
+    """Tuesday: signal processing via direct tool calls."""
 
-    async def test_tuesday_feedback_processing(self):
-        """QueryDataTool with pre-seeded feedback rows."""
+    async def test_tuesday_signal_processing(self):
+        """QueryDataTool with pre-seeded signal rows."""
         scope = _keeper_scope()
         tool = QueryDataTool(scope=scope)
         tool.db.query = AsyncMock(
@@ -123,8 +123,8 @@ class TestTuesdayToolChain:
             ]
         )
 
-        result = await tool.execute(query_type="feedback_count")
-        assert "Total feedback: 3" in result
+        result = await tool.execute(query_type="signal_count")
+        assert "Total signals: 3" in result
         assert "Unprocessed: 2" in result
 
 
@@ -215,16 +215,16 @@ class TestSundayEvolutionChain:
         """QueryDataTool + UpdateConfigTool chain."""
         scope = _keeper_scope()
 
-        # 1. Query feedback count
+        # 1. Query signal count
         query_tool = QueryDataTool(scope=scope)
         query_tool.db.query = AsyncMock(
             return_value=[
-                {"processed": True, "raw_content": "feedback1"},
-                {"processed": True, "raw_content": "feedback2"},
+                {"processed": True, "raw_content": "signal1"},
+                {"processed": True, "raw_content": "signal2"},
             ]
         )
-        result = await query_tool.execute(query_type="feedback_count")
-        assert "Total feedback: 2" in result
+        result = await query_tool.execute(query_type="signal_count")
+        assert "Total signals: 2" in result
 
         # 2. Update config
         proj_dir = tmp_path / "openhive-internal"
@@ -257,7 +257,7 @@ class TestDogfoodingIntegration:
     """Full agent.run() for the Monday issue triage."""
 
     async def test_monday_scout_issue_triage_agent_run(self, agent_factory, tmp_path: Path):
-        """Scout.run() with real run_skill + write_feedback tools."""
+        """Scout.run() with real run_skill + record_signal tools."""
         project_id = "openhive-internal"
         group_id = "oc_github_001"
 
@@ -271,9 +271,9 @@ class TestDogfoodingIntegration:
                 "skill_name": "issue-triager",
                 "input_data": {"message": "skill install fails", "context": {"title": "Issue #342"}},
             })),
-            tool_response(("write_feedback", {
+            tool_response(("record_signal", {
                 "raw_content": "Issue #342: FileNotFoundError",
-                "feedback_type": "issue_report",
+                "signal_type": "issue_report",
                 "severity": "high",
             })),
             tool_response(("send_message", {
@@ -286,7 +286,7 @@ class TestDogfoodingIntegration:
             role="scout",
             project_id=project_id,
             group_id=group_id,
-            tools=["run_skill", "write_feedback", "send_message"],
+            tools=["run_skill", "record_signal", "send_message"],
             installed_skills=[_project_local_assignment("issue-triager")],
             llm_script=script,
         )

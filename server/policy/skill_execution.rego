@@ -6,7 +6,7 @@ default decision := {
   "rule_id": "allow.default",
 }
 
-scout_allowed := {"run_skill", "send_message", "write_feedback", "recall_memory"}
+scout_allowed := {"run_skill", "send_message", "record_signal", "recall_memory"}
 checked_tools := {"query_data", "run_skill"}
 
 decision := {"allow": false, "reason": msg, "rule_id": "role.scout_whitelist"} if {

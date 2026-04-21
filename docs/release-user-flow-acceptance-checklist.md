@@ -122,23 +122,23 @@ Pass criteria:
 - no wrong-project or wrong-group cross-talk occurs
 - the user sees either a direct reply or an expected side effect, not silence
 
-#### B4. Feedback and PM Notification Flow
+#### B4. Signal and PM Notification Flow
 
 Purpose:
 
 - prove the operator does not get stuck after the system detects actionable
-  feedback
+  signals
 
 Run:
 
-1. send a message that should create feedback
-2. verify `feedback_queue` entry creation through the product surface or DB
+1. send a message that should create a signal
+2. verify `signal_queue` entry creation through the product surface or DB
 3. verify Keeper/PM notification path
 4. verify the operator can inspect the resulting signal in the dashboard or IM
 
 Pass criteria:
 
-- feedback enters the queue within the expected window
+- the signal enters the queue within the expected window
 - the PM-facing path is actionable
 - no notification loop, duplicate card, or silent drop occurs
 

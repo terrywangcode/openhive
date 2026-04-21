@@ -133,7 +133,7 @@ async def test_after_tool_call_writes_capability_audit_for_capability_aware_tool
 
     registry = ToolRegistry(tool_names=[], scope=scope, session_factory=factory)
 
-    call = _make_tool_call("query_data", {"query_type": "feedback_count"})
+    call = _make_tool_call("query_data", {"query_type": "signal_count"})
     result = {"role": "tool", "content": "Total: 0"}
 
     with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:

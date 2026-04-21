@@ -43,11 +43,11 @@ project: openhive-internal
 |-------|------|-------|---------------|
 | Queen | queen | check_platform_health, aggregate_metrics, restart_keeper | Identity + Global |
 | Keeper | keeper | create_scout, install_skill, install_keeper_skill, run_keeper_skill, upgrade_skill, upgrade_keeper_skill, deploy_forager, update_config, approve_change, query_data, notify_pm, start_dev_task, get_dev_task_status, apply_dev_task_patch, recall_memory, run_project_command | Identity + Project + Session scratch + Role files + Date logs |
-| github-maintainer | scout | run_skill, send_message, write_feedback, recall_memory | Identity + Project + Group |
-| community-support | scout | run_skill, send_message, write_feedback, recall_memory | Identity + Project + Group |
-| dev-team | scout | run_skill, send_message, write_feedback, recall_memory | Identity + Project + Group |
-| marketing-drafts | scout | run_skill, send_message, write_feedback, recall_memory | Identity + Project + Group |
-| customer-success | scout | run_skill, send_message, write_feedback, recall_memory | Identity + Project + Group |
+| github-maintainer | scout | run_skill, send_message, record_signal, recall_memory | Identity + Project + Group |
+| community-support | scout | run_skill, send_message, record_signal, recall_memory | Identity + Project + Group |
+| dev-team | scout | run_skill, send_message, record_signal, recall_memory | Identity + Project + Group |
+| marketing-drafts | scout | run_skill, send_message, record_signal, recall_memory | Identity + Project + Group |
+| customer-success | scout | run_skill, send_message, record_signal, recall_memory | Identity + Project + Group |
 
 ---
 
@@ -123,7 +123,7 @@ tables:
 
   agents: (7 rows — 1 queen, 1 keeper, 5 scouts)
 
-  feedback_queue: (3 pre-existing rows from "last week")
+  signal_queue: (3 pre-existing rows from "last week")
     - type: "miss",    severity: "medium", processed: False
     - type: "miss",    severity: "high",   processed: False
     - type: "feature", severity: "low",    processed: False
@@ -222,8 +222,8 @@ Turn 2 (Queen):
 Turn 1: tool_call → query_data("recent_changes")
   Result: [health_alert from Queen, 2 config changes from last week]
 
-Turn 2: tool_call → query_data("unprocessed_feedback")
-  Result: [3 pre-seeded feedback rows]
+Turn 2: tool_call → query_data("unprocessed_signals")
+  Result: [3 pre-seeded signal rows]
 
 Turn 3: tool_call → recall_memory("上周工作总结")
   Result: "上周：发布 v0.8.3，关闭 12 个 issue..."
@@ -260,9 +260,9 @@ Turn 1: tool_call → run_skill("issue-triager", {
 Turn 2: tool_call → recall_memory("skill FileNotFoundError")
   Result: "上周也有类似报告，可能与 skill 路径解析有关"
 
-Turn 3: tool_call → write_feedback(
+Turn 3: tool_call → record_signal(
     raw_content="Issue #342: skill 安装后无法执行 FileNotFoundError",
-    feedback_type="issue_report",
+    signal_type="issue_report",
     severity="high",
     sender_name="github-user-abc"
   )
@@ -272,7 +272,7 @@ Turn 4: tool_call → send_message("已收到 Issue #342，分类为 P1 bug (ski
 ```
 
 **Assertions**:
-- `feedback_queue`: 4 rows total (3 pre-seeded + 1 new), newest has `feedback_type="issue_report"`
+- `signal_queue`: 4 rows total (3 pre-seeded + 1 new), newest has `signal_type="issue_report"`
 - `agent_run_events`: `skill_subprocess_started` + `skill_subprocess_completed` for `issue-triager`
 - Scout's `MEMORY.md` unchanged during the live turn; durable Scout write-back
   only happens on agent release
@@ -293,17 +293,17 @@ Turn 1: tool_call → recall_memory("Issue #342")
   Result: "已于 14:00 处理过 Issue #342..."
 
 Turn 2: text → "Issue #342 已在处理中，无需重复分类。"
-  (NO tool calls for run_skill, write_feedback, or send_message)
+  (NO tool calls for run_skill, record_signal, or send_message)
 ```
 
 **Assertions**:
-- `feedback_queue`: still 4 rows (no duplicate)
+- `signal_queue`: still 4 rows (no duplicate)
 - `send_message` NOT called
 - Scout correctly used memory to avoid duplicate work
 
 ---
 
-### Tuesday 10:00 — Keeper Processes Feedback & Creates Dev Task
+### Tuesday 10:00 — Keeper Processes Signal & Creates Dev Task
 
 **Actor**: Keeper
 
@@ -312,10 +312,10 @@ Turn 2: text → "Issue #342 已在处理中，无需重复分类。"
 **LLM script** (8 turns):
 
 ```
-Turn 1: tool_call → query_data("unprocessed_feedback")
-  Result: [4 feedback items including the new issue_report]
+Turn 1: tool_call → query_data("unprocessed_signals")
+  Result: [4 signal items including the new issue_report]
 
-Turn 2: tool_call → query_data("feedback_count")
+Turn 2: tool_call → query_data("signal_count")
   Result: {"total": 4, "unprocessed": 4, "by_type": {"miss": 2, "feature": 1, "issue_report": 1}}
 
 Turn 3: text → "分析反馈：发现 skill-system 相关 bug 重复出现，决定创建修复任务。"
@@ -383,7 +383,7 @@ Turn 3: tool_call → send_message("目前 OpenHive 原生支持飞书，Slack �
 - Two skill subprocess events (`question-classifier` + `docs-retriever`)
 - Skills executed in sequence (stage_results from classifier available to retriever)
 - `send_message` called with correct answer
-- No `write_feedback` (this is a normal question, not a feedback-capture event)
+- No `record_signal` (this is a normal question, not a signal-capture event)
 
 ---
 
@@ -471,9 +471,9 @@ Turn 2: tool_call → run_skill("churn-detector", {
     ]
   }
 
-Turn 3: tool_call → write_feedback(
+Turn 3: tool_call → record_signal(
     raw_content="At-risk customers: gamma-io (95% confidence), acme-corp (72%)",
-    feedback_type="at_risk_customer",
+    signal_type="at_risk_customer",
     severity="high"
   )
 
@@ -484,7 +484,7 @@ Turn 4: tool_call → send_message("⚠️ 客户健康预警：\n- gamma-io: �
 **Assertions**:
 - Two skill subprocess events in sequence (usage-analyzer → churn-detector)
 - `stage_results` correctly accumulated from first skill to second
-- `feedback_queue`: new row with `feedback_type="at_risk_customer"`
+- `signal_queue`: new row with `signal_type="at_risk_customer"`
 - `send_message` called with structured alert
 - Scout memory date log records the check
 
@@ -509,9 +509,9 @@ Turn 1: tool_call → run_skill("incident-responder", {
     "escalation": "Notify Keeper + Queen immediately"
   }
 
-Turn 2: tool_call → write_feedback(
+Turn 2: tool_call → record_signal(
     raw_content="P0 incident: DB connection pool exhausted, API timeout",
-    feedback_type="incident",
+    signal_type="incident",
     severity="high"
   )
 
@@ -520,11 +520,11 @@ Turn 3: tool_call → send_message("🔴 P0 事故确认\n类型：数据库连�
 Turn 4: text → "[内部] P0 事故已分类，等待 Keeper 协调跨团队响应"
 ```
 
-**LLM script — Keeper** (triggered by feedback processing, 4 turns):
+**LLM script — Keeper** (triggered by signal processing, 4 turns):
 
 ```
-Turn 1: tool_call → query_data("unprocessed_feedback")
-  Result: [incident feedback from dev-team]
+Turn 1: tool_call → query_data("unprocessed_signals")
+  Result: [incident signal from dev-team]
 
 Turn 2: text → "检测到 P0 事故，启动跨 Scout 协调响应"
   + tool_call → notify_pm("P0 事故：DB 连接池耗尽。dev-team 已启动应急流程。")
@@ -554,7 +554,7 @@ Turn 2: tool_call → send_message("📢 服务状态通知：我们已发现并
 
 **Assertions**:
 - 3 agents activated for 1 incident (dev-team → Keeper → community-support)
-- `feedback_queue`: incident row created by dev-team Scout
+- `signal_queue`: incident row created by dev-team Scout
 - `notify_pm` called by Keeper
 - `send_message` called by both dev-team and community-support Scouts
 - `agent_runs`: 3 runs total, events traceable across agents
@@ -607,13 +607,13 @@ Turn 4: tool_call → update_config("monitoring.db_pool.alert_threshold", 0.8, "
 **LLM script** (8 turns):
 
 ```
-Turn 1: tool_call → query_data("feedback_count")
+Turn 1: tool_call → query_data("signal_count")
   Result: {"total": 8, "unprocessed": 2, "by_type": {"miss": 2, "feature": 1, "issue_report": 1, "at_risk_customer": 1, "incident": 1, ...}}
 
 Turn 2: tool_call → query_data("recent_changes")
   Result: [dt-001 applied, dt-002 applied, config update, health_alert, ...]
 
-Turn 3: tool_call → propose_feedback_changes(limit=20)
+Turn 3: tool_call → propose_signal_changes(limit=20)
   Result: persisted pending proposal(s), including {
     change_type: "skill_update",
     description: "issue-triager 对 skill 类 bug 的分类准确率需提升",
@@ -644,7 +644,7 @@ Turn 8: (Keeper promotes and upgrades)
 ```
 
 **Assertions**:
-- `propose_feedback_changes` persisted at least 1 pending proposal row
+- `propose_signal_changes` persisted at least 1 pending proposal row
 - `approve_change` recorded review approval and applied the real config side effect
 - Skill version lifecycle: draft → evaluate → promote → upgrade
 - `skills/promoted/issue-triager/SKILL.md` version field is `"1.1.0"`
@@ -672,10 +672,10 @@ agent_run_events:
   □ At least 6 skill_subprocess_completed events
   □ tool_call → tool_result pairs are always matched
 
-feedback_queue:
+signal_queue:
   □ >= 8 total rows
   □ All high-severity rows processed (processed=True)
-  □ Each row has valid feedback_type and sender info
+  □ Each row has valid signal_type and sender info
 
 agent_changes:
   □ >= 3 "applied" rows (health_alert response, 2 dev tasks, evolution)
@@ -695,7 +695,7 @@ tool_artifacts:
 projects/openhive-internal/
   memory/:
     □ 2026-04-13.md (Monday)    — contains "weekly planning", "health check"
-    □ 2026-04-14.md (Tuesday)   — contains "dev task", "feedback processing"
+    □ 2026-04-14.md (Tuesday)   — contains "dev task", "signal processing"
     □ 2026-04-15.md (Wednesday) — contains "changelog"
     □ 2026-04-16.md (Thursday)  — contains "customer health"
     □ 2026-04-17.md (Friday)    — contains "P0 incident", "post-incident"
@@ -748,7 +748,7 @@ Total pre-scripted LLM responses needed:
 |-------|-------|-------|
 | Queen | 2 | Health check |
 | Keeper (planning) | 4 | Weekly planning |
-| Keeper (feedback+devtask) | 8 | Tuesday processing |
+| Keeper (signal+devtask) | 8 | Tuesday processing |
 | Keeper (incident) | 4 | Friday coordination |
 | Keeper (post-incident) | 4 | Friday dev task |
 | Keeper (evolution) | 8 | Sunday reflection |
@@ -771,7 +771,7 @@ Each step has at least one error variant that should be tested separately
 | Step | Variant | Expected behavior |
 |------|---------|-------------------|
 | Mon health check | Queen LLM timeout | Timeout caught, no crash, Queen retries next cycle |
-| Issue triage | issue-triager skill crashes (exit code 1) | Scout reports skill error, does NOT write corrupt feedback |
+| Issue triage | issue-triager skill crashes (exit code 1) | Scout reports skill error, does NOT write corrupt signals |
 | Dev task | Sandbox returns "failed" | Keeper notifies PM of failure, does not call apply |
 | Changelog | Child agent exceeds max_turns | Parent receives error, Keeper continues |
 | Incident | 3 Scouts activate concurrently | No deadlock, no DB write conflicts |

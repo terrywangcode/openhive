@@ -43,18 +43,18 @@ def _make_change(*, change_id: int = 1) -> MagicMock:
     return change
 
 
-def _make_feedback(*, feedback_id: int = 1, processed: bool = False) -> MagicMock:
-    feedback = MagicMock()
-    feedback.id = feedback_id
-    feedback.project_id = "proj1"
-    feedback.group_id = "gc_group1"
-    feedback.raw_content = "test feedback"
-    feedback.feedback_type = "negative"
-    feedback.severity = "medium"
-    feedback.processed = processed
-    feedback.processed_at = None
-    feedback.created_at = datetime(2026, 1, 1)
-    return feedback
+def _make_signal(*, signal_id: int = 1, processed: bool = False) -> MagicMock:
+    signal = MagicMock()
+    signal.id = signal_id
+    signal.project_id = "proj1"
+    signal.group_id = "gc_group1"
+    signal.raw_content = "test signal"
+    signal.signal_type = "negative"
+    signal.severity = "medium"
+    signal.processed = processed
+    signal.processed_at = None
+    signal.created_at = datetime(2026, 1, 1)
+    return signal
 
 
 def _scalar_result(items: list[object]) -> MagicMock:
@@ -95,12 +95,12 @@ async def test_get_project_changes_stringifies_numeric_change_ids() -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_project_feedback_stringifies_numeric_feedback_ids() -> None:
-    """The dashboard API always emits string ids for feedback records."""
+async def test_get_project_signals_stringifies_numeric_signal_ids() -> None:
+    """The dashboard API always emits string ids for signal records."""
     session = AsyncMock()
     session.execute.side_effect = [
         _scalar_result([_make_project()]),
-        _scalar_result([_make_feedback(feedback_id=9)]),
+        _scalar_result([_make_signal(signal_id=9)]),
     ]
 
     app = FastAPI()
@@ -109,7 +109,7 @@ async def test_get_project_feedback_stringifies_numeric_feedback_ids() -> None:
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
     client = TestClient(app)
-    response = client.get("/api/projects/proj1/feedback")
+    response = client.get("/api/projects/proj1/signals")
 
     assert response.status_code == 200
-    assert response.json()[0]["feedback_id"] == "9"
+    assert response.json()[0]["signal_id"] == "9"

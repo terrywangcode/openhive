@@ -28,18 +28,18 @@ Run after any significant change or before a release.
 - [ ] Send a message in the Feishu group — Scout processes it
 - [ ] `scout_tasks` table has a record with `state=completed`
 
-## 4. Feedback Pipeline
+## 4. Signal Pipeline
 
-- [ ] Send a message in the group that should be captured as actionable feedback (e.g., 一个需要跟进的客户问题)
-- [ ] `feedback_queue` table has a new row within ~30 seconds
-- [ ] Keeper receives the feedback notification from Scout
+- [ ] Send a message in the group that should be captured as an actionable signal (e.g., 一个需要跟进的客户问题)
+- [ ] `signal_queue` table has a new row within ~30 seconds
+- [ ] Keeper receives the signal notification from Scout
 - [ ] If a notification workflow is configured, a follow-up card is sent to the PM's private chat
 
 ## 5. Feishu Interactive Card
 
 - [ ] The operational card shows summary counts, source group, and action buttons
-- [ ] Click **"标记处理"** button → card updates and feedback is marked processed
-- [ ] `feedback_queue` row has `processed=True`
+- [ ] Click **"标记处理"** button → card updates and the signal is marked processed
+- [ ] `signal_queue` row has `processed=True`
 - [ ] Scheduled operational report card is sent at the configured time
 - [ ] Approval card shown when Keeper proposes a config change
 

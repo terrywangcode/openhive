@@ -57,7 +57,7 @@ async def test_runtime_passes_memory_system_to_compact_if_needed(tmp_path):
     tool_call = MagicMock()
     tool_call.id = "tc_1"
     tool_call.name = "query_data"
-    tool_call.arguments = {"query_type": "feedback_count"}
+    tool_call.arguments = {"query_type": "signal_count"}
 
     resp_with_tool = MagicMock()
     resp_with_tool.text = ""
@@ -115,7 +115,7 @@ async def test_runtime_refreshes_session_scratch_after_tool_round(tmp_path):
     tool_call = MagicMock()
     tool_call.id = "tc_1"
     tool_call.name = "query_data"
-    tool_call.arguments = {"query_type": "feedback_count"}
+    tool_call.arguments = {"query_type": "signal_count"}
 
     resp_with_tool = MagicMock()
     resp_with_tool.text = ""

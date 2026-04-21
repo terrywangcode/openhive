@@ -121,12 +121,12 @@ def _make_extension_assignment(
     return assignment
 
 
-def _make_feedback(
+def _make_signal(
     id: int = 1,
     project_id: str = "proj1",
     group_id: str = "gc_group1",
-    raw_content: str = "test feedback",
-    feedback_type: str = "negative",
+    raw_content: str = "test signal",
+    signal_type: str = "negative",
     severity: str = "medium",
     processed: bool = False,
 ):
@@ -135,7 +135,7 @@ def _make_feedback(
     f.project_id = project_id
     f.group_id = group_id
     f.raw_content = raw_content
-    f.feedback_type = feedback_type
+    f.signal_type = signal_type
     f.severity = severity
     f.processed = processed
     f.processed_at = None
@@ -267,9 +267,9 @@ async def test_list_projects_pm_sees_own_projects():
     session.execute.side_effect = [
         _scalar_result([project]),  # list projects
         _scalar_result([agent]),  # keeper query
-        _scalar_single(0),  # feedback count
+        _scalar_single(0),  # signal count
     ]
-    session.scalar = AsyncMock(side_effect=[1, 0])  # scout_count, pending_feedback
+    session.scalar = AsyncMock(side_effect=[1, 0])  # scout_count, pending_signals
 
     app = FastAPI()
     app.include_router(router)
@@ -1158,7 +1158,7 @@ async def test_get_project_changes_serializes_structured_proposal_fields():
     change.proposal_application_safe = True
     change.proposal_metadata = {
         "trigger": "miss_reports",
-        "source_feedback_ids": [11, 12, 13],
+        "source_signal_ids": [11, 12, 13],
         "application": {
             "status": "applied",
             "applied_at": "2026-04-13T10:00:00+00:00",
@@ -1192,15 +1192,15 @@ async def test_get_project_changes_serializes_structured_proposal_fields():
 
 
 # ---------------------------------------------------------------------------
-# get_project_feedback
+# get_project_signals
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_get_project_feedback_maps_processed_to_status():
-    """Feedback records: processed=False maps to status='pending'."""
+async def test_get_project_signals_maps_processed_to_status():
+    """Signal records: processed=False maps to status='pending'."""
     project = _make_project()
-    fb = _make_feedback(processed=False)
+    fb = _make_signal(processed=False)
 
     session = AsyncMock()
     session.execute.side_effect = [
@@ -1216,17 +1216,17 @@ async def test_get_project_feedback_maps_processed_to_status():
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
     client = TestClient(app)
-    resp = client.get("/api/projects/proj1/feedback")
+    resp = client.get("/api/projects/proj1/signals")
     assert resp.status_code == 200
     data = resp.json()
     assert data[0]["status"] == "pending"
 
 
 @pytest.mark.asyncio
-async def test_get_project_feedback_processed_maps_to_status():
-    """Feedback records: processed=True maps to status='processed'."""
+async def test_get_project_signals_processed_maps_to_status():
+    """Signal records: processed=True maps to status='processed'."""
     project = _make_project()
-    fb = _make_feedback(processed=True)
+    fb = _make_signal(processed=True)
 
     session = AsyncMock()
     session.execute.side_effect = [
@@ -1242,7 +1242,7 @@ async def test_get_project_feedback_processed_maps_to_status():
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
     client = TestClient(app)
-    resp = client.get("/api/projects/proj1/feedback")
+    resp = client.get("/api/projects/proj1/signals")
     assert resp.status_code == 200
     assert resp.json()[0]["status"] == "processed"
 
@@ -1263,7 +1263,7 @@ async def test_list_projects_admin_sees_all_projects():
         _scalar_result([other_pm_project]),  # list projects (no pm filter for admin)
         _scalar_result([agent]),  # keeper query
     ]
-    session.scalar = AsyncMock(side_effect=[0, 0])  # scout_count, pending_feedback
+    session.scalar = AsyncMock(side_effect=[0, 0])  # scout_count, pending_signals
 
     app = FastAPI()
     app.include_router(router)
@@ -2407,16 +2407,16 @@ async def test_get_project_changes_accepts_validator_triggered_rows():
 
 
 # ---------------------------------------------------------------------------
-# get_project_feedback — status filter
+# get_project_signals — status filter
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_get_project_feedback_only_pending_returned():
-    """Filtering by status=pending only returns unprocessed feedback."""
+async def test_get_project_signals_only_pending_returned():
+    """Filtering by status=pending only returns unprocessed signal."""
     project = _make_project()
-    pending_fb = _make_feedback(id=1, processed=False)
-    _make_feedback(id=2, processed=True)
+    pending_fb = _make_signal(id=1, processed=False)
+    _make_signal(id=2, processed=True)
 
     session = AsyncMock()
     # Only pending_fb is returned when filtering (DB handles the filter)
@@ -2433,7 +2433,7 @@ async def test_get_project_feedback_only_pending_returned():
     app.dependency_overrides[get_db_session] = _async_gen(session)
 
     client = TestClient(app)
-    resp = client.get("/api/projects/proj1/feedback?status=pending")
+    resp = client.get("/api/projects/proj1/signals?status=pending")
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 1

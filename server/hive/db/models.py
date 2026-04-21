@@ -1,7 +1,7 @@
 """SQLAlchemy ORM models for all Hive platform tables.
 
 Core design constraint: no business-specific enum values in Core tables.
-Fields like ``feedback_type`` and ``severity`` are plain VARCHAR; concrete
+Fields like ``signal_type`` and ``severity`` are plain VARCHAR; concrete
 values are defined by Plugin/Skill layers.
 """
 
@@ -193,11 +193,11 @@ class ScoutTask(Base):
 
 
 # ---------------------------------------------------------------------------
-# feedback_queue — Scout writes, Keeper consumes
+# signal_queue — Scout writes, Keeper consumes; storage keeps the legacy table name for migration compatibility
 # ---------------------------------------------------------------------------
 
 
-class FeedbackQueue(Base):
+class SignalQueue(Base):
     __tablename__ = "feedback_queue"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
@@ -207,7 +207,7 @@ class FeedbackQueue(Base):
     sender_id = Column(String(128), nullable=True)
     sender_name = Column(String(128), nullable=True)
     raw_content = Column(Text, nullable=False)
-    feedback_type = Column(String(32), nullable=True)  # values defined by Plugin
+    signal_type = Column("feedback_type", String(32), nullable=True)  # values defined by Plugin
     severity = Column(String(16), nullable=True)  # values defined by Plugin
     extra = Column("metadata", JSONB, default={})
     processed = Column(Boolean, default=False)

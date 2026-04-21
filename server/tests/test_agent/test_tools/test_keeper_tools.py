@@ -10,7 +10,7 @@ from hive.agent.tools.keeper_tools import (
     CreateScoutTool,
     InstallSkillTool,
     NotifyPmTool,
-    ProposeFeedbackChangesTool,
+    ProposeSignalChangesTool,
     QueryDataTool,
     UpdateConfigTool,
 )
@@ -390,18 +390,18 @@ async def test_update_config_missing_project(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_query_data_feedback_count(tmp_path):
+async def test_query_data_signal_count(tmp_path):
     scope = _scope()
     tool = QueryDataTool(scope=scope)
     tool.db.query = AsyncMock(
         return_value=[
-            {"processed": False, "raw_content": "test feedback"},
+            {"processed": False, "raw_content": "test signal"},
             {"processed": True, "raw_content": "handled"},
         ]
     )
 
-    result = await tool.execute(query_type="feedback_count")
-    assert "Total feedback: 2" in result
+    result = await tool.execute(query_type="signal_count")
+    assert "Total signals: 2" in result
     assert "Unprocessed: 1" in result
 
 
@@ -415,15 +415,15 @@ async def test_query_data_unprocessed(tmp_path):
         ]
     )
 
-    result = await tool.execute(query_type="unprocessed_feedback")
+    result = await tool.execute(query_type="unprocessed_signals")
     assert "repeated workflow failure" in result
 
 
 @pytest.mark.asyncio
-async def test_propose_feedback_changes_persists_pending_proposals():
+async def test_propose_signal_changes_persists_pending_proposals():
     scope = _scope()
     plugin = MagicMock()
-    plugin.on_feedback_event = AsyncMock(
+    plugin.on_signal_event = AsyncMock(
         return_value=[
             ChangeProposal(
                 change_type="config_update",
@@ -433,7 +433,7 @@ async def test_propose_feedback_changes_persists_pending_proposals():
                 auto_apply=False,
                 metadata={
                     "trigger": "miss_reports",
-                    "sample_feedback": ["Message A"],
+                    "sample_signal": ["Message A"],
                     "application": {
                         "type": "config_update",
                         "key_path": "business_config.classification.confidence_threshold",
@@ -453,44 +453,44 @@ async def test_propose_feedback_changes_persists_pending_proposals():
         }
     )
 
-    tool = ProposeFeedbackChangesTool(scope=scope, evolution_plugin=plugin)
-    feedback_rows = [
+    tool = ProposeSignalChangesTool(scope=scope, evolution_plugin=plugin)
+    signal_rows = [
         {
             "id": 11,
             "raw_content": "Message A",
-            "feedback_type": "miss",
+            "signal_type": "miss",
             "processed": False,
             "created_at": "2026-04-13T08:00:00Z",
         },
         {
             "id": 12,
             "raw_content": "Message B",
-            "feedback_type": "miss",
+            "signal_type": "miss",
             "processed": False,
             "created_at": "2026-04-13T08:05:00Z",
         },
         {
             "id": 13,
             "raw_content": "Message C",
-            "feedback_type": "miss",
+            "signal_type": "miss",
             "processed": False,
             "created_at": "2026-04-13T08:10:00Z",
         },
     ]
-    tool.db.query = AsyncMock(side_effect=[feedback_rows, []])
+    tool.db.query = AsyncMock(side_effect=[signal_rows, []])
     tool.db.insert = AsyncMock(return_value={"id": 101})
     tool.db.update_one = AsyncMock(return_value=None)
 
     result = await tool.execute(limit=20)
 
-    plugin.on_feedback_event.assert_awaited_once_with("test_proj", feedback_rows)
+    plugin.on_signal_event.assert_awaited_once_with("test_proj", signal_rows)
     tool.db.insert.assert_awaited_once()
     insert_kwargs = tool.db.insert.await_args.kwargs
     assert insert_kwargs["status"] == "pending"
     assert insert_kwargs["proposal_risk_level"] == "low"
     assert insert_kwargs["proposal_application_safe"] is True
     assert insert_kwargs["proposal_metadata"]["trigger"] == "miss_reports"
-    assert insert_kwargs["proposal_metadata"]["source_feedback_ids"] == [11, 12, 13]
+    assert insert_kwargs["proposal_metadata"]["source_signal_ids"] == [11, 12, 13]
     assert "batch_signature" in insert_kwargs["proposal_metadata"]
     assert insert_kwargs["shadow_test_result"]["passed"] is True
     assert tool.db.update_one.await_count == 3
@@ -498,33 +498,33 @@ async def test_propose_feedback_changes_persists_pending_proposals():
 
 
 @pytest.mark.asyncio
-async def test_propose_feedback_changes_returns_clear_message_when_batch_is_empty():
+async def test_propose_signal_changes_returns_clear_message_when_batch_is_empty():
     scope = _scope()
     plugin = MagicMock()
-    plugin.on_feedback_event = AsyncMock(return_value=[])
+    plugin.on_signal_event = AsyncMock(return_value=[])
 
-    tool = ProposeFeedbackChangesTool(scope=scope, evolution_plugin=plugin)
+    tool = ProposeSignalChangesTool(scope=scope, evolution_plugin=plugin)
     tool.db.query = AsyncMock(return_value=[])
     tool.db.insert = AsyncMock(return_value={})
     tool.db.update_one = AsyncMock(return_value=None)
 
     result = await tool.execute()
 
-    assert result == "No feedback available for proposal analysis."
+    assert result == "No signals available for proposal analysis."
     tool.db.insert.assert_not_awaited()
     tool.db.update_one.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_propose_feedback_changes_refuses_when_no_evolution_plugin_is_configured():
+async def test_propose_signal_changes_refuses_when_no_evolution_plugin_is_configured():
     scope = _scope()
-    tool = ProposeFeedbackChangesTool(scope=scope, evolution_plugin=None)
+    tool = ProposeSignalChangesTool(scope=scope, evolution_plugin=None)
     tool.db.query = AsyncMock(
         return_value=[
             {
                 "id": 11,
                 "raw_content": "Message A",
-                "feedback_type": "miss",
+                "signal_type": "miss",
                 "processed": False,
                 "created_at": "2026-04-13T08:00:00Z",
             }

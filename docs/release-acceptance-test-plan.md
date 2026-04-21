@@ -72,7 +72,7 @@ Phase 1 — Baseline
 Phase 2 — Functional E2E
   □ Scenario 1: Keeper project bootstrap — PASS
   □ Scenario 2: Scout skill execution — PASS
-  □ Scenario 3: Feedback evolution loop — PASS
+  □ Scenario 3: Signal evolution loop — PASS
   □ Scenario 4: Dev Task sandbox integration — PASS
   □ Scenario 5: Skill draft → evaluate → promote — PASS
   □ Scenario 6: Dogfooding week (see docs/dogfooding-test-scenario.md) — PASS
@@ -114,7 +114,7 @@ server/tests/test_acceptance/
   conftest.py                          # Shared fixtures (below)
   test_scenario_project_setup.py       # Scenario 1
   test_scenario_scout_skill.py         # Scenario 2
-  test_scenario_feedback_evolution.py  # Scenario 3
+  test_scenario_signal_evolution.py  # Scenario 3
   test_scenario_dev_task.py            # Scenario 4
   test_scenario_skill_lifecycle.py     # Scenario 5
   test_scenario_dogfooding_week.py     # Scenario 6
@@ -165,17 +165,17 @@ no duplicate DB rows.
 
 ---
 
-### Scenario 2 — Scout Message → Skill → Feedback
+### Scenario 2 — Scout Message → Skill → Signal
 
 **Story**: User message enters a Scout group, Scout classifies it via skill,
-records feedback for Keeper.
+records signals for Keeper.
 
 | Step | Agent action | Assertions |
 |------|-------------|------------|
 | 1 | User message arrives at Scout | System prompt includes group memory |
 | 2 | LLM calls `run_skill("intent-classifier", ...)` | SkillPipeline spawns subprocess, JSON stdin/stdout correct |
 | 3 | Skill returns classification | Result injected into `stage_results`, LLM receives it |
-| 4 | LLM calls `write_feedback(type="issue", severity="high")` | `feedback_queue` row inserted, `processed=False` |
+| 4 | LLM calls `record_signal(type="issue", severity="high")` | `signal_queue` row inserted, `processed=False` |
 | 5 | LLM generates final reply | Reply text returned to caller |
 | 6 | Post-run checks | `agent_runs` + `agent_run_events` spine complete, `tool_artifacts` for large skill output |
 
@@ -188,16 +188,16 @@ is rejected and no skill subprocess is started.
 
 ---
 
-### Scenario 3 — Feedback-Driven Evolution Loop
+### Scenario 3 — Signal-Driven Evolution Loop
 
-**Story**: Accumulated feedback triggers Keeper analysis → evolution plugin
+**Story**: Accumulated signals trigger Keeper analysis → evolution plugin
 proposes changes → PM approves → config updated.
 
 | Step | Agent action | Assertions |
 |------|-------------|------------|
-| 1 | Pre-seed 5 "miss" feedback rows | `feedback_queue` has 5 rows, `processed=False` |
-| 2 | Scheduler wakes Keeper: "处理反馈队列" | Keeper calls `query_data("unprocessed_feedback")` |
-| 3 | Keeper calls `propose_feedback_changes()` | pending proposal rows persisted with risk level, feedback context, and shadow-test result |
+| 1 | Pre-seed 5 "miss" signal rows | `signal_queue` has 5 rows, `processed=False` |
+| 2 | Scheduler wakes Keeper: "处理反馈队列" | Keeper calls `query_data("unprocessed_signals")` |
+| 3 | Keeper calls `propose_signal_changes()` | pending proposal rows persisted with risk level, signal context, and shadow-test result |
 | 4 | Keeper calls `notify_pm(proposal_summary)` | `NotificationPlugin.notify_pm()` called with correct message |
 | 5 | PM approves → `approve_change(id, True)` | review metadata records the approval before application starts |
 | 6 | Config change applied | `config.yaml` threshold value updated, proposal row ends in `applied`, and a git commit hash is stored |
@@ -289,7 +289,7 @@ Quick summary of the 20 steps:
 |-----|--------|----------------|
 | Mon AM | Queen health check, Keeper weekly planning | Queen, Keeper |
 | Mon PM | GitHub issue arrives, triaged by Scout | github-maintainer Scout |
-| Tue AM | Keeper processes feedback, creates dev task | Keeper |
+| Tue AM | Keeper processes signals, creates dev task | Keeper |
 | Wed PM | Changelog generation, cross-Scout delegation via Keeper child-agent tools | Keeper → marketing Scout |
 | Thu | Customer health check, at-risk detection | customer-success Scout |
 | Fri | Production incident, multi-Scout coordination | dev-team, community, marketing Scouts |
@@ -355,7 +355,7 @@ security invariant: **agents cannot access data outside their scope**.
 
 | Test | Action | Expected |
 |------|--------|----------|
-| Cross-project query | Agent A (project=X) queries feedback for project=Y | Returns 0 rows (ScopedDB injects project_id) |
+| Cross-project query | Agent A (project=X) queries signals for project=Y | Returns 0 rows (ScopedDB injects project_id) |
 | Cross-group memory | Scout for group=A reads MEMORY.md of group=B | File path rejected or returns own memory |
 | Cross-project tool | Keeper in project=X calls `create_scout` for project=Y | Scope mismatch error |
 | Pool isolation | Two agents in same pool, different projects | Neither sees the other's DB rows |

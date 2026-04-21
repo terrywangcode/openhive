@@ -63,7 +63,7 @@ import type {
   ListMarketplaceSourcesResponse,
   UpdateScoutRequest,
   CurrentUser,
-  FeedbackRecord,
+  SignalRecord,
   InviteCodeInfo,
   KeeperPairingCodeInfo,
   LocalChatRoomDetail,
@@ -1598,8 +1598,8 @@ async function resolveE2eMock<T>(
     return mocks.mockChanges as T;
   }
 
-  if (path.endsWith("/feedback")) {
-    return mocks.mockFeedback as T;
+  if (path.endsWith("/signals")) {
+    return mocks.mockSignals as T;
   }
 
   if (path.endsWith("/scouts")) {
@@ -2141,8 +2141,8 @@ export const projectsApi = {
     });
   },
 
-  getFeedback: (id: string, status?: string, limit = 50): Promise<FeedbackRecord[]> => {
-    return apiClient.GET("/api/projects/{project_id}/feedback", {
+  getSignals: (id: string, status?: string, limit = 50): Promise<SignalRecord[]> => {
+    return apiClient.GET("/api/projects/{project_id}/signals", {
       params: {
         path: { project_id: id },
         query: { limit, status },

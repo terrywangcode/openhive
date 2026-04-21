@@ -1,5 +1,5 @@
 # pyright: reportIncompatibleMethodOverride=false
-"""Scout tool implementations — run_skill, send_message, write_feedback.
+"""Scout tool implementations — run_skill, send_message, record_signal.
 
 Scout tools are a restricted set: Scouts cannot create agents, modify config,
 or deploy pipelines.  All DB writes go through the scope-bound ScopedDB.
@@ -45,7 +45,7 @@ class RunSkillTool(Tool):
     name = "run_skill"
     description = (
         "Execute an installed Skill to process the group message and produce a reply. "
-        "Use this for intent classification, data queries, feedback detection, etc."
+        "Use this for intent classification, data queries, signal detection, etc."
     )
 
     def __init__(
@@ -181,18 +181,18 @@ class SendMessageTool(Tool):
 
 
 # ---------------------------------------------------------------------------
-# write_feedback
+# record_signal
 # ---------------------------------------------------------------------------
 
 
 @register_tool
-class WriteFeedbackTool(Tool):
-    """Write a feedback record to the feedback queue for Keeper to process."""
+class RecordSignalTool(Tool):
+    """Write a signal record to the signal queue for Keeper to process."""
 
-    name = "write_feedback"
+    name = "record_signal"
     description = (
-        "Record user feedback into the feedback queue. "
-        "Keeper will consume and process this feedback later. "
+        "Record project signals into the signal queue. "
+        "Keeper will consume and process these signals later. "
         "Use this when a user reports a miss, error, or correction."
     )
 
@@ -206,11 +206,11 @@ class WriteFeedbackTool(Tool):
             "properties": {
                 "raw_content": {
                     "type": "string",
-                    "description": "The user's raw feedback message",
+                    "description": "The user's raw signal message",
                 },
-                "feedback_type": {
+                "signal_type": {
                     "type": "string",
-                    "description": "Category of feedback (e.g. 'miss', 'false_positive', 'correction')",
+                    "description": "Category of signal (e.g. 'miss', 'false_positive', 'correction')",
                 },
                 "severity": {
                     "type": "string",
@@ -219,11 +219,11 @@ class WriteFeedbackTool(Tool):
                 },
                 "sender_id": {
                     "type": "string",
-                    "description": "Feishu user ID of the person who gave feedback",
+                    "description": "Feishu user ID of the person who raised the signal",
                 },
                 "sender_name": {
                     "type": "string",
-                    "description": "Display name of the person who gave feedback",
+                    "description": "Display name of the person who raised the signal",
                 },
             },
             "required": ["raw_content"],
@@ -232,7 +232,7 @@ class WriteFeedbackTool(Tool):
     async def execute(
         self,
         raw_content: str,
-        feedback_type: str = "unclassified",
+        signal_type: str = "unclassified",
         severity: str = "medium",
         sender_id: str = "",
         sender_name: str = "",
@@ -240,26 +240,26 @@ class WriteFeedbackTool(Tool):
     ) -> str:
         try:
             await self.db.insert(
-                "feedback_queue",
+                "signal_queue",
                 agent_id=self.scope.agent_id,
                 group_id=self.scope.group_id or "",
                 sender_id=sender_id,
                 sender_name=sender_name,
                 raw_content=raw_content,
-                feedback_type=feedback_type,
+                signal_type=signal_type,
                 severity=severity,
                 processed=False,
             )
             logger.info(
-                "write_feedback.recorded",
+                "record_signal.recorded",
                 project_id=self.scope.project_id,
                 group_id=self.scope.group_id,
-                feedback_type=feedback_type,
+                signal_type=signal_type,
             )
-            return f"Feedback recorded (type: {feedback_type}, severity: {severity}). Keeper will review it."
+            return f"Signal recorded (type: {signal_type}, severity: {severity}). Keeper will review it."
         except Exception as exc:
-            logger.error("write_feedback.failed", error=str(exc))
-            return f"Failed to record feedback: {exc}"
+            logger.error("record_signal.failed", error=str(exc))
+            return f"Failed to record signals: {exc}"
 
 
 @register_tool

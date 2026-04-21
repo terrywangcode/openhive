@@ -26,7 +26,7 @@ BUILTIN_TOOL_CAPABILITY_IDS: dict[str, tuple[str, ...]] = {
         "governance.change.propose",
         "project.skill.manage",
     ),
-    "propose_feedback_changes": ("governance.change.propose",),
+    "propose_signal_changes": ("governance.change.propose",),
     "promote_draft": ("project.skill.manage",),
     "query_data": ("core.data.query",),
     "recall_memory": ("core.memory.recall",),
@@ -38,7 +38,7 @@ BUILTIN_TOOL_CAPABILITY_IDS: dict[str, tuple[str, ...]] = {
     "upgrade_keeper_skill": ("project.skill.manage",),
     "upgrade_skill": ("project.skill.manage",),
     "upsert_draft": ("project.skill.manage",),
-    "write_feedback": ("feedback.queue.write",),
+    "record_signal": ("signal.queue.write",),
 }
 
 BUILTIN_WORKSPACE_ACTION_CAPABILITY_IDS: dict[str, tuple[str, ...]] = {

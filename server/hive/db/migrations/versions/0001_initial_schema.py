@@ -80,7 +80,7 @@ def upgrade() -> None:
     op.create_index("idx_scout_tasks_project", "scout_tasks", ["project_id", "state"])
     op.create_index("idx_scout_tasks_group", "scout_tasks", ["group_id", "created_at"])
 
-    # feedback_queue
+    # feedback_queue (legacy storage name retained for compatibility)
     op.create_table(
         "feedback_queue",
         sa.Column("id", sa.BigInteger, primary_key=True, autoincrement=True),

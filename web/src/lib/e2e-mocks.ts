@@ -13,7 +13,7 @@ import type {
   CurrentUser,
   EffectiveAgentAISettings,
   ExtensionCatalogRecord,
-  FeedbackRecord,
+  SignalRecord,
   InstalledExtensionRecord,
   InviteCodeInfo,
   LocalChatRoomDetail,
@@ -44,7 +44,7 @@ export type E2eMocks = {
   mockInstalledSkillContents: Record<string, { skill_markdown: string; script_content: string }>;
   mockMetrics: MetricsData;
   mockChanges: ChangeRecord[];
-  mockFeedback: FeedbackRecord[];
+  mockSignals: SignalRecord[];
   mockChannels: ChannelInfo[];
   mockProjectSessions: ConversationSessionDetail[];
   mockLocalChatRooms: LocalChatRoomDetail[];
@@ -93,7 +93,7 @@ const STATIC_E2E_MOCKS: E2eMocks = {
       scout_count: 3,
       forager_status: "running",
       today_signal_count: 5,
-      pending_feedback_count: 2,
+      pending_signal_count: 2,
       created_at: "2025-01-01T00:00:00Z",
     },
     {
@@ -105,7 +105,7 @@ const STATIC_E2E_MOCKS: E2eMocks = {
       scout_count: 1,
       forager_status: null,
       today_signal_count: 0,
-      pending_feedback_count: 0,
+      pending_signal_count: 0,
       created_at: "2025-02-01T00:00:00Z",
     },
   ],
@@ -263,13 +263,13 @@ json.dump({"result": {"reply": "intent classifier ready"}, "error": None}, sys.s
       applied_at: null,
     },
   ],
-  mockFeedback: [
+  mockSignals: [
     {
-      feedback_id: "fb-001",
+      signal_id: "fb-001",
       project_id: "proj-001",
       group_id: "oc_grp1",
       raw_content: "App keeps crashing on startup",
-      feedback_type: "bug_report",
+      signal_type: "bug_report",
       severity: "high",
       status: "pending",
       created_at: "2025-05-28T09:00:00Z",

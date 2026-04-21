@@ -28,7 +28,7 @@ import {
   mockExtensionCatalog,
   mockEffectiveAgentAiSettings,
   mockMarketplaceSources,
-  mockFeedback,
+  mockSignals,
   mockInviteCodes,
   mockInstalledExtensions,
   mockLocalChatRooms,
@@ -72,7 +72,7 @@ export async function mockApi(
     mockInstalledSkillContents: overrides?.mockInstalledSkillContents ?? {},
     mockMetrics,
     mockChanges,
-    mockFeedback,
+    mockSignals,
     mockProjectSessions,
     mockLocalChatRooms,
     mockProjectRuns,
@@ -259,8 +259,8 @@ export async function mockApi(
       return;
     }
 
-    if (path.endsWith("/feedback")) {
-      await fulfillJson(mockPayload.mockFeedback);
+    if (path.endsWith("/signals")) {
+      await fulfillJson(mockPayload.mockSignals);
       return;
     }
 

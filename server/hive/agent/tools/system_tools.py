@@ -31,7 +31,7 @@ class DiscoverCapabilitiesTool(Tool):
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "What capability you need, such as 'deploy pipeline' or 'feedback classification'",
+                    "description": "What capability you need, such as 'deploy pipeline' or 'signal classification'",
                 },
                 "kind": {
                     "type": "string",

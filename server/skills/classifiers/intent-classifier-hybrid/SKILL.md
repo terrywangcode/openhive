@@ -15,7 +15,7 @@ config_schema:
     default: {}
     description: |
       Intent rule map. Keys are intent names, values are keyword lists.
-      Example: {"query": ["多少", "几条", "统计"], "feedback": ["漏了", "错了"]}
+      Example: {"query": ["多少", "几条", "统计"], "signal": ["漏了", "错了"]}
   llm_model:
     type: string
     default: "claude-haiku-4-5-20251001"
@@ -24,7 +24,7 @@ config_schema:
     default: 0.7
   intents:
     type: list
-    default: ["query", "feedback", "report", "blocked", "unknown"]
+    default: ["query", "signal", "report", "blocked", "unknown"]
 ---
 
 # intent-classifier-hybrid

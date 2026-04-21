@@ -14,7 +14,7 @@ const baseProject: ProjectSummary = {
   scout_count: 3,
   forager_status: "running",
   today_signal_count: 5,
-  pending_feedback_count: 2,
+  pending_signal_count: 2,
   created_at: "2024-01-15T08:00:00Z",
 };
 

@@ -93,7 +93,7 @@ def main() -> None:
     rules: dict = config.get("rules", {})
     llm_model: str = config.get("llm_model", "claude-haiku-4-5-20251001")
     llm_threshold: float = float(config.get("llm_threshold", 0.7))
-    intents: list[str] = config.get("intents", ["query", "feedback", "report", "blocked", "unknown"])
+    intents: list[str] = config.get("intents", ["query", "signal", "report", "blocked", "unknown"])
 
     # Phase 1: rule matching
     intent, confidence, matched_rule = classify_by_rules(text, rules)

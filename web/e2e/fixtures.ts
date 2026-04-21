@@ -15,7 +15,7 @@ import type {
   CurrentUser,
   EffectiveAgentAISettings,
   ExtensionCatalogRecord,
-  FeedbackRecord,
+  SignalRecord,
   InstalledExtensionRecord,
   InviteCodeInfo,
   LocalChatRoomDetail,
@@ -50,7 +50,7 @@ export const mockProjects: ProjectSummary[] = [
     scout_count: 3,
     forager_status: "running",
     today_signal_count: 5,
-    pending_feedback_count: 2,
+    pending_signal_count: 2,
     created_at: "2025-01-01T00:00:00Z",
   },
   {
@@ -62,7 +62,7 @@ export const mockProjects: ProjectSummary[] = [
     scout_count: 1,
     forager_status: null,
     today_signal_count: 0,
-    pending_feedback_count: 0,
+    pending_signal_count: 0,
     created_at: "2025-02-01T00:00:00Z",
   },
 ] satisfies ProjectSummary[];
@@ -1196,19 +1196,19 @@ export const mockAuditEntries = [
   },
 ];
 
-export const mockFeedback: FeedbackRecord[] = [
+export const mockSignals: SignalRecord[] = [
   {
-    feedback_id: "fb-001",
+    signal_id: "fb-001",
     project_id: "proj-001",
     group_id: "oc_grp1",
     raw_content: "App keeps crashing on startup",
-    feedback_type: "bug_report",
+    signal_type: "bug_report",
     severity: "high",
     status: "pending",
     created_at: "2025-05-28T09:00:00Z",
     processed_at: null,
   },
-] satisfies FeedbackRecord[];
+] satisfies SignalRecord[];
 
 export const mockTemplates: TemplateInfo[] = [
   {

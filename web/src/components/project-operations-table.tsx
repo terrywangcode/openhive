@@ -78,7 +78,7 @@ export function ProjectOperationsTable({
               <ProjectStatCell
                 label={t("projectsTable.columns.signals")}
                 primary={t("projectsTable.signals.flagged", { count: project.today_signal_count ?? 0 })}
-                secondary={t("projectsTable.signals.pendingReview", { count: project.pending_feedback_count ?? 0 })}
+                secondary={t("projectsTable.signals.pendingReview", { count: project.pending_signal_count ?? 0 })}
               />
 
               <ProjectStatCell

@@ -718,7 +718,7 @@ async def _route_group(
                     # Scout produced no text reply and didn't call send_message — send fallback.
                     fallback_msg = (
                         "Sorry, I couldn't process that request. My capabilities include: answering questions, "
-                        "querying data, and recording feedback. If needed, please contact the Keeper."
+                        "querying data, and recording signals. If needed, please contact the Keeper."
                     )
                     await _reply_to_inbound(adapter=feishu, msg=msg, text=fallback_msg)
                     logger.info("router.scout_fallback", group_id=group_row.id)

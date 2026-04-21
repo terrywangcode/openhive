@@ -94,7 +94,7 @@ class ProjectSummary(BaseModel):
     scout_count: int
     forager_status: Literal["running", "stopped", "error"] | None = None
     today_signal_count: int = 0
-    pending_feedback_count: int = 0
+    pending_signal_count: int = 0
     created_at: datetime
 
 
@@ -198,18 +198,18 @@ class ChangeRecord(BaseModel):
 
 
 # ============================================================================
-# Feedback Types
+# Signal Types
 # ============================================================================
 
 
-class FeedbackRecord(BaseModel):
-    """Feedback queue record."""
+class SignalRecord(BaseModel):
+    """Signal queue record."""
 
-    feedback_id: str
+    signal_id: str
     project_id: str
     group_id: str
     raw_content: str
-    feedback_type: str
+    signal_type: str
     severity: Literal["low", "medium", "high"]
     status: Literal["pending", "processed", "ignored"]
     created_at: datetime

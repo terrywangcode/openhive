@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from hive.agent.scope import AgentScope
-from hive.agent.tools.scout_tools import SendMessageTool, WriteFeedbackTool
+from hive.agent.tools.scout_tools import SendMessageTool, RecordSignalTool
 
 from .conftest import StatefulDBMock, text_response
 
@@ -31,18 +31,18 @@ class TestScopedDBIsolation:
         db_a = StatefulDBMock(scope_a)
 
         # Insert a row for project_a
-        await db_a.insert("feedback_queue", raw_content="feedback A")
+        await db_a.insert("signal_queue", raw_content="signal A")
 
         # Create a different scope (project_b) and try to query
         scope_b = AgentScope(project_id="project_b", agent_id="keeper:project_b")
         db_b = StatefulDBMock(scope_b)
 
         # project_b's DB has no rows
-        rows = await db_b.query("feedback_queue")
+        rows = await db_b.query("signal_queue")
         assert len(rows) == 0
 
         # project_a's DB has the row
-        rows = await db_a.query("feedback_queue")
+        rows = await db_a.query("signal_queue")
         assert len(rows) == 1
 
     async def test_scoped_db_rejects_cross_group_query(self):
@@ -53,19 +53,19 @@ class TestScopedDBIsolation:
         db_g1 = StatefulDBMock(scope_g1)
         db_g2 = StatefulDBMock(scope_g2)
 
-        await db_g1.insert("feedback_queue", raw_content="from g1", group_id="g1")
-        await db_g2.insert("feedback_queue", raw_content="from g2", group_id="g2")
+        await db_g1.insert("signal_queue", raw_content="from g1", group_id="g1")
+        await db_g2.insert("signal_queue", raw_content="from g2", group_id="g2")
 
         # Each DB only sees its own rows
-        rows_g1 = await db_g1.query("feedback_queue", group_id="g1")
-        rows_g2 = await db_g2.query("feedback_queue", group_id="g2")
+        rows_g1 = await db_g1.query("signal_queue", group_id="g1")
+        rows_g2 = await db_g2.query("signal_queue", group_id="g2")
         assert len(rows_g1) == 1
         assert rows_g1[0]["raw_content"] == "from g1"
         assert len(rows_g2) == 1
         assert rows_g2[0]["raw_content"] == "from g2"
 
         # Cross-group filter returns empty
-        cross = await db_g1.query("feedback_queue", group_id="g2")
+        cross = await db_g1.query("signal_queue", group_id="g2")
         assert len(cross) == 0
 
 
@@ -74,14 +74,14 @@ class TestToolScopeIsolation:
     """Tool-level scope enforcement."""
 
     async def test_scout_tool_cannot_access_other_group(self):
-        """WriteFeedbackTool uses scope.group_id, not arbitrary group."""
+        """RecordSignalTool uses scope.group_id, not arbitrary group."""
         scope = AgentScope(project_id="p1", group_id="g1", agent_id="scout:p1:g1")
-        tool = WriteFeedbackTool(scope=scope)
+        tool = RecordSignalTool(scope=scope)
         tool.db = StatefulDBMock(scope)
 
-        await tool.execute(raw_content="test feedback")
+        await tool.execute(raw_content="test signal")
 
-        rows = tool.db.tables["feedback_queue"]
+        rows = tool.db.tables["signal_queue"]
         assert len(rows) == 1
         assert rows[0]["group_id"] == "g1"
 
