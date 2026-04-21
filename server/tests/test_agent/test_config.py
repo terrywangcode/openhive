@@ -52,6 +52,7 @@ def test_build_keeper_config():
     assert "upsert_draft" in cfg.tools
     assert "evaluate_draft" in cfg.tools
     assert "promote_draft" in cfg.tools
+    assert "propose_installed_skill_edit" in cfg.tools
     assert "install_keeper_skill" in cfg.tools
     assert "deploy_forager" in cfg.tools
     assert "remove_keeper_skill" in cfg.tools

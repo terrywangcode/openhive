@@ -22,6 +22,10 @@ BUILTIN_TOOL_CAPABILITY_IDS: dict[str, tuple[str, ...]] = {
     "install_keeper_skill": ("project.skill.manage",),
     "install_skill": ("project.skill.manage",),
     "notify_pm": ("communication.pm.notify",),
+    "propose_installed_skill_edit": (
+        "governance.change.propose",
+        "project.skill.manage",
+    ),
     "propose_feedback_changes": ("governance.change.propose",),
     "promote_draft": ("project.skill.manage",),
     "query_data": ("core.data.query",),

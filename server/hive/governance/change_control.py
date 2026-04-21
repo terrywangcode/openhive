@@ -14,7 +14,12 @@ import yaml
 from hive.agent.scope import AgentScope
 from hive.db.scoped import ScopedDB
 from hive.runtime_workspace import default_projects_root
-from hive.skills.evolution import ProjectSkillEvolutionService
+from hive.skills.evolution import (
+    ProjectInstalledSkillEditConflictError,
+    ProjectInstalledSkillEvolutionService,
+    ProjectInstalledSkillNotFoundError,
+    ProjectSkillEvolutionService,
+)
 
 logger = structlog.get_logger("hive.governance.change_control")
 
@@ -231,6 +236,75 @@ class ChangeApplicationEngine:
                     "change_type": "skill_update",
                     "action": action,
                     "skill_name": skill_name,
+                },
+            )
+        if action == "edit_local_copy":
+            target_agent_id = instruction.get("target_agent_id")
+            skill_name = instruction.get("skill_name")
+            skill_markdown = instruction.get("skill_markdown")
+            script_content = instruction.get("script_content")
+            expected_local_path = instruction.get("local_path")
+            if not isinstance(target_agent_id, str) or not target_agent_id:
+                raise ChangeApplicationError("Installed skill edit proposal is missing a target_agent_id.")
+            if not isinstance(skill_name, str) or not skill_name:
+                raise ChangeApplicationError("Installed skill edit proposal is missing a skill_name.")
+            if not isinstance(skill_markdown, str):
+                raise ChangeApplicationError("Installed skill edit proposal is missing skill_markdown content.")
+            if not isinstance(script_content, str):
+                raise ChangeApplicationError("Installed skill edit proposal is missing script_content.")
+            try:
+                updated = ProjectInstalledSkillEvolutionService(self._project_dir).apply_installed_edit(
+                    target_agent_id=target_agent_id,
+                    skill_name=skill_name,
+                    skill_markdown=skill_markdown,
+                    script_content=script_content,
+                )
+            except (
+                ProjectInstalledSkillEditConflictError,
+                ProjectInstalledSkillNotFoundError,
+                ValueError,
+                FileNotFoundError,
+            ) as exc:
+                raise ChangeApplicationError(str(exc)) from exc
+
+            if (
+                isinstance(expected_local_path, str)
+                and expected_local_path
+                and expected_local_path != updated.target.local_path
+            ):
+                raise ChangeApplicationError(
+                    f"Installed skill edit proposal expected local path {expected_local_path!r}, "
+                    f"but the current assignment resolves to {updated.target.local_path!r}."
+                )
+
+            skill_dir = self._project_dir / updated.target.local_path
+            skill_md_path = skill_dir / "SKILL.md"
+            script_path = skill_dir / "scripts" / "run.py"
+            relative_paths = (
+                skill_md_path.relative_to(self._project_dir).as_posix(),
+                script_path.relative_to(self._project_dir).as_posix(),
+            )
+            commit_hash = _git_commit_paths(
+                self._project_dir,
+                f"governance: apply change #{change_id} ({description})",
+                (skill_md_path, script_path),
+            )
+            return ChangeApplicationResult(
+                status="applied",
+                affected_paths=relative_paths,
+                commit_hash=commit_hash,
+                details={
+                    "change_type": "skill_update",
+                    "action": action,
+                    "target_agent_id": updated.target.target_agent_id,
+                    "target_agent_role": updated.target.target_agent_role,
+                    "group_id": updated.target.group_id,
+                    "skill_name": updated.target.skill_name,
+                    "template_name": updated.target.template_name,
+                    "local_path": updated.target.local_path,
+                    "local_state": updated.target.local_state,
+                    "risk_level": updated.risk_level,
+                    "version": updated.metadata.version,
                 },
             )
 

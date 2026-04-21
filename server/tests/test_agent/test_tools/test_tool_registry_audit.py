@@ -95,6 +95,7 @@ def test_skill_evolution_keeper_tools_are_audited_as_notify_pm_tools():
         "upsert_draft",
         "evaluate_draft",
         "promote_draft",
+        "propose_installed_skill_edit",
         "install_keeper_skill",
         "remove_keeper_skill",
         "remove_skill",

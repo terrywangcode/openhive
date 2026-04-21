@@ -259,9 +259,10 @@ ownership semantics.
 | 2 | PM installs the skill to one concrete Keeper or Scout target | API response includes `target_agent_id`, `template_name`, `local_path`, and `local_state=clean` |
 | 3 | Runtime executes the installed skill | Execution resolves the materialized local copy, not the shared template |
 | 4 | PM edits the installed local copy | Edit API/dashboard persists `SKILL.md` and `scripts/run.py`, keeps template unchanged, and marks the local copy dirty |
-| 5 | PM repeats install or upgrade against the edited copy | API returns typed conflict metadata instead of silently replacing the local copy |
-| 6 | PM chooses overwrite or rename | Selected action is applied deterministically and audited |
-| 7 | PM removes the assignment | Runtime capability is revoked and the local working copy is removed or marked unavailable according to the configured retention behavior |
+| 5 | Keeper proposes a governed installed-skill edit and PM approves it | The proposal targets the installed local copy, approval applies it there, and runtime picks up the approved local change |
+| 6 | PM repeats install or upgrade against the edited copy | API returns typed conflict metadata instead of silently replacing the local copy |
+| 7 | PM chooses overwrite or rename | Selected action is applied deterministically and audited |
+| 8 | PM removes the assignment | Runtime capability is revoked and the local working copy is removed or marked unavailable according to the configured retention behavior |
 
 **Error variant**: Tamper `scripts/run.py` after evaluation → `promote_draft`
 raises `ProjectSkillPromotionConflictError` (fingerprint mismatch).

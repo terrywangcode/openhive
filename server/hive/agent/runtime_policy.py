@@ -71,6 +71,7 @@ class ToolRuntimePolicy:
                 "upsert_draft",
                 "evaluate_draft",
                 "promote_draft",
+                "propose_installed_skill_edit",
                 "install_keeper_skill",
                 "install_skill",
                 "upgrade_keeper_skill",

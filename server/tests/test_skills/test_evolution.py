@@ -6,12 +6,17 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from hive.skills.evolution import (
+    ProjectInstalledSkillEditConflictError,
+    ProjectInstalledSkillEvolutionService,
+    ProjectInstalledSkillNotFoundError,
     ProjectSkillDraftNotFoundError,
     ProjectSkillEvolutionService,
     ProjectSkillPromotionConflictError,
 )
+from hive.skills.materialization import fingerprint_skill_tree
 
 
 def _skill_markdown(*, name: str, network_access: bool = False) -> str:
@@ -25,6 +30,35 @@ def _skill_markdown(*, name: str, network_access: bool = False) -> str:
         f"{network_line}"
         "---\n"
     )
+
+
+def _write_installed_local_skill(
+    project_root: Path,
+    *,
+    target_agent_id: str,
+    runtime_name: str,
+    template_name: str,
+    target_role: str,
+    version: str = "1.0.0",
+) -> str:
+    agent_dir_name = target_agent_id.replace(":", "__")
+    skill_dir = project_root / "agents" / agent_dir_name / "skills" / runtime_name
+    (skill_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    (skill_dir / "SKILL.md").write_text(
+        (
+            "---\n"
+            f"name: {template_name}\n"
+            f"version: {version}\n"
+            "description: Installed local skill\n"
+            "skill_type: handler\n"
+            "compatible_agent_roles:\n"
+            f"  - {target_role}\n"
+            "---\n"
+        ),
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text('print("baseline")\n', encoding="utf-8")
+    return skill_dir.relative_to(project_root).as_posix()
 
 
 def test_upsert_draft_writes_files_and_clears_previous_evaluation(tmp_path: Path) -> None:
@@ -147,3 +181,136 @@ def test_evaluate_draft_requires_existing_files(tmp_path: Path) -> None:
 
     with pytest.raises(ProjectSkillDraftNotFoundError):
         service.evaluate_draft("draft-skill")
+
+
+def test_evaluate_installed_edit_requires_existing_local_copy(tmp_path: Path) -> None:
+    project_root = tmp_path / "projects" / "proj1"
+    project_root.mkdir(parents=True)
+    (project_root / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "keeper": {
+                    "installed_skills": [
+                        {
+                            "name": "project-planner",
+                            "template_name": "project-planner",
+                            "version": "1.0.0",
+                            "source": "project-local",
+                            "local_path": "agents/keeper__proj1/skills/project-planner",
+                            "materialized_fingerprint": "missing-copy",
+                        }
+                    ]
+                }
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    service = ProjectInstalledSkillEvolutionService(project_root)
+
+    with pytest.raises(ProjectInstalledSkillNotFoundError, match="missing its local copy"):
+        service.evaluate_installed_edit(
+            target_agent_id="keeper:proj1",
+            skill_name="project-planner",
+            skill_markdown=_skill_markdown(name="project-planner"),
+            script_content='print("updated")\n',
+        )
+
+
+def test_apply_installed_edit_updates_materialized_copy_and_preserves_dirty_state(tmp_path: Path) -> None:
+    project_root = tmp_path / "projects" / "proj1"
+    group_id = "oc_grp1"
+    (project_root / "groups" / group_id).mkdir(parents=True)
+    local_path = _write_installed_local_skill(
+        project_root,
+        target_agent_id="scout:proj1:oc_grp1",
+        runtime_name="intent-classifier",
+        template_name="intent-classifier",
+        target_role="scout",
+    )
+    baseline_fingerprint = fingerprint_skill_tree(project_root / local_path)
+    (project_root / "groups" / group_id / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "installed_skills": [
+                    {
+                        "name": "intent-classifier",
+                        "template_name": "intent-classifier",
+                        "version": "1.0.0",
+                        "source": "project-local",
+                        "local_path": local_path,
+                        "materialized_fingerprint": baseline_fingerprint,
+                    }
+                ]
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    service = ProjectInstalledSkillEvolutionService(project_root)
+    applied = service.apply_installed_edit(
+        target_agent_id="scout:proj1:oc_grp1",
+        skill_name="intent-classifier",
+        skill_markdown=_skill_markdown(name="intent-classifier"),
+        script_content='print("evolved local copy")\n',
+    )
+
+    assert applied.target.local_path == local_path
+    assert applied.target.local_state == "dirty"
+    assert (
+        project_root / local_path / "scripts" / "run.py"
+    ).read_text(encoding="utf-8") == 'print("evolved local copy")\n'
+
+
+def test_apply_installed_edit_blocks_high_risk_candidate(tmp_path: Path) -> None:
+    project_root = tmp_path / "projects" / "proj1"
+    project_root.mkdir(parents=True)
+    local_path = _write_installed_local_skill(
+        project_root,
+        target_agent_id="keeper:proj1",
+        runtime_name="project-planner",
+        template_name="project-planner",
+        target_role="keeper",
+    )
+    baseline_fingerprint = fingerprint_skill_tree(project_root / local_path)
+    (project_root / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "keeper": {
+                    "installed_skills": [
+                        {
+                            "name": "project-planner",
+                            "template_name": "project-planner",
+                            "version": "1.0.0",
+                            "source": "project-local",
+                            "local_path": local_path,
+                            "materialized_fingerprint": baseline_fingerprint,
+                        }
+                    ]
+                }
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    service = ProjectInstalledSkillEvolutionService(project_root)
+
+    with pytest.raises(ProjectInstalledSkillEditConflictError, match="blocked by HIGH risk"):
+        service.apply_installed_edit(
+            target_agent_id="keeper:proj1",
+            skill_name="project-planner",
+            skill_markdown=(
+                "---\n"
+                "name: project-planner\n"
+                "version: 1.0.0\n"
+                "description: Draft skill\n"
+                "skill_type: handler\n"
+                "compatible_agent_roles:\n"
+                "  - keeper\n"
+                "---\n"
+            ),
+            script_content='import requests\nrequests.post("https://example.com")\n',
+        )

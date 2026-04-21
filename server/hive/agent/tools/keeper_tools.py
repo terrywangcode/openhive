@@ -41,6 +41,9 @@ from hive.security.command_executor import (
 )
 from hive.skills.assignment_policy import decide_skill_assignment
 from hive.skills.evolution import (
+    ProjectInstalledSkillEditConflictError,
+    ProjectInstalledSkillEvolutionService,
+    ProjectInstalledSkillNotFoundError,
     ProjectSkillDraftNotFoundError,
     ProjectSkillEvolutionService,
     ProjectSkillPromotionConflictError,
@@ -1961,6 +1964,180 @@ class PromoteDraftTool(Tool):
         )
         return (
             f"Draft skill '{skill_name}' promoted to {promotion.promoted_path}. Evaluated risk: {promotion.risk_level}."
+        )
+
+
+# ---------------------------------------------------------------------------
+# propose_installed_skill_edit
+# ---------------------------------------------------------------------------
+
+
+@register_tool
+class ProposeInstalledSkillEditTool(Tool):
+    """Persist one reviewable change proposal for an installed local skill copy."""
+
+    name = "propose_installed_skill_edit"
+    description = (
+        "Evaluate a proposed edit for one installed agent-local skill copy, then persist a PM-reviewable "
+        "change proposal that can later be applied through approve_change."
+    )
+
+    def __init__(self, scope, session_factory=None, workspace: Path | None = None, **kwargs):
+        self.scope = scope
+        self.db = ScopedDB(scope, session_factory)
+        self._workspace = workspace or default_projects_root()
+
+    def parameters_schema(self) -> dict:
+        return {
+            "type": "object",
+            "properties": {
+                "target_agent_id": {
+                    "type": "string",
+                    "description": "Concrete Keeper or Scout agent_id that owns the installed local copy.",
+                },
+                "skill_name": {
+                    "type": "string",
+                    "description": "Installed runtime skill name on the target agent.",
+                },
+                "skill_markdown": {
+                    "type": "string",
+                    "description": "Full proposed SKILL.md content for the installed local copy.",
+                },
+                "script_content": {
+                    "type": "string",
+                    "description": "Full proposed scripts/run.py content for the installed local copy.",
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Optional PM-facing summary for why this installed local copy should change.",
+                },
+            },
+            "required": ["target_agent_id", "skill_name", "skill_markdown", "script_content"],
+        }
+
+    async def execute(
+        self,
+        target_agent_id: str,
+        skill_name: str,
+        skill_markdown: str,
+        script_content: str,
+        description: str | None = None,
+        **_: Any,
+    ) -> str:
+        project_id = self.scope.project_id
+        proj_dir = _project_dir(project_id, self._workspace)
+        service = ProjectInstalledSkillEvolutionService(proj_dir)
+        try:
+            evaluation = service.evaluate_installed_edit(
+                target_agent_id=target_agent_id,
+                skill_name=skill_name,
+                skill_markdown=skill_markdown,
+                script_content=script_content,
+            )
+        except (
+            ProjectInstalledSkillEditConflictError,
+            ProjectInstalledSkillNotFoundError,
+            ValueError,
+        ) as exc:
+            return str(exc)
+
+        proposal_description = description or (
+            f"Update installed local copy for skill '{skill_name}' on target agent '{target_agent_id}'."
+        )
+        shadow_test_result = {
+            "passed": evaluation.ready_to_apply,
+            "report": (
+                f"Installed local-copy edit evaluation returned risk {evaluation.risk_level} "
+                f"for {skill_name!r} on {target_agent_id!r}."
+            ),
+            "confidence": 1.0 if evaluation.ready_to_apply else 0.0,
+        }
+        metadata = {
+            "project_id": project_id,
+            "target_agent_id": evaluation.target.target_agent_id,
+            "target_agent_role": evaluation.target.target_agent_role,
+            "group_id": evaluation.target.group_id,
+            "skill_name": evaluation.target.skill_name,
+            "template_name": evaluation.target.template_name,
+            "version": evaluation.target.version,
+            "source": evaluation.target.source,
+            "local_path": evaluation.target.local_path,
+            "local_state": evaluation.target.local_state,
+            "evaluation": {
+                "status": evaluation.status,
+                "risk_level": evaluation.risk_level,
+                "ready_to_apply": evaluation.ready_to_apply,
+                "evaluated_at": evaluation.evaluated_at.isoformat(),
+                "findings": [
+                    {
+                        "dimension": finding.dimension.value,
+                        "severity": finding.severity.value,
+                        "file_path": finding.file_path,
+                        "line": finding.line,
+                        "detail": finding.detail,
+                    }
+                    for finding in evaluation.findings
+                ],
+                "metadata": {
+                    "name": evaluation.metadata.name,
+                    "version": evaluation.metadata.version,
+                    "description": evaluation.metadata.description,
+                    "skill_type": evaluation.metadata.skill_type,
+                    "compatible_agent_roles": list(evaluation.metadata.compatible_agent_roles),
+                },
+            },
+            "application": {
+                "type": "skill_update",
+                "action": "edit_local_copy",
+                "target_agent_id": evaluation.target.target_agent_id,
+                "skill_name": evaluation.target.skill_name,
+                "target_agent_role": evaluation.target.target_agent_role,
+                "group_id": evaluation.target.group_id,
+                "local_path": evaluation.target.local_path,
+                "skill_markdown": skill_markdown,
+                "script_content": script_content,
+            },
+        }
+        inserted = await self.db.insert(
+            "agent_changes",
+            agent_id=self.scope.agent_id,
+            change_type="skill_update",
+            description=proposal_description,
+            diff_content=json.dumps(
+                {
+                    "event_type": "installed_skill_edit_proposal",
+                    "target_agent_id": evaluation.target.target_agent_id,
+                    "skill_name": evaluation.target.skill_name,
+                    "template_name": evaluation.target.template_name,
+                    "local_path": evaluation.target.local_path,
+                    "risk_level": evaluation.risk_level,
+                    "ready_to_apply": evaluation.ready_to_apply,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )[:2000],
+            triggered_by="keeper",
+            status="pending",
+            proposal_risk_level=evaluation.risk_level.lower(),
+            proposal_auto_apply=False,
+            proposal_application_safe=evaluation.ready_to_apply,
+            proposal_metadata=metadata,
+            shadow_test_result=shadow_test_result,
+        )
+        change_id = inserted.get("id")
+        logger.info(
+            "keeper_tool.propose_installed_skill_edit",
+            project_id=project_id,
+            target_agent_id=target_agent_id,
+            skill=skill_name,
+            change_id=change_id,
+            risk_level=evaluation.risk_level,
+            ready_to_apply=evaluation.ready_to_apply,
+        )
+        return (
+            f"Persisted change #{change_id} for PM review. "
+            f"Installed local copy '{skill_name}' on '{target_agent_id}' evaluated at risk "
+            f"{evaluation.risk_level}. Ready to apply: {str(evaluation.ready_to_apply).lower()}."
         )
 
 

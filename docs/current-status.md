@@ -127,10 +127,12 @@ the current repository state and should no longer be treated as active blockers.
 - PM can now read and edit installed agent-local skill copies through the
   project skill-governance API and dashboard, with audit rows and dirty-state
   preservation for the edited local copy
+- Keeper can now persist PM-reviewable change proposals that target an
+  installed local skill copy directly, and governed change application updates
+  that local copy instead of falling back to the promoted template lane
 - the remaining governance gap is now narrower:
-  governed self-evolution and broader rollout/backfill hardening still need to
-  target the installed local copy instead of stopping at the promoted template
-  lane
+  rollout/backfill hardening still needs to cover older installed assignments
+  and longer-lived local-copy lifecycle proof
 
 ### 5. Release-oriented trust-boundary gate is executable
 

@@ -4,24 +4,25 @@ Status note:
 
 - The grant-first baseline, target-agent-first install flow, agent-local
   materialization, runtime local-copy execution, dashboard conflict surface,
-  and PM-editable installed local-copy flow are now implemented and validated
-  on the current development branch as of April 21, 2026.
-- Keep this document as the architecture/spec source for the remaining local
-  evolution and rollout-hardening work, not as a claim that the baseline is
-  still missing.
+  PM-editable installed local-copy flow, and governed local-copy proposal/apply
+  path are now implemented and validated on the current development branch as
+  of April 21, 2026.
+- Keep this document as the architecture/spec source for the remaining
+  rollout/backfill hardening work, not as a claim that the baseline is still
+  missing.
 
 ## 1. Summary
 
 - Problem:
-  - OpenHive now has the grant-first materialization baseline plus PM-editable
-    installed local copies, but the governed self-evolution and rollout story
-    is still incomplete.
+  - OpenHive now has the grant-first materialization baseline, PM-editable
+    installed local copies, and a governed local-copy proposal/apply path, but
+    rollout/backfill hardening for older installs is still incomplete.
   - Admin can still directly install skills through the same project skill API
     that PM uses.
-  - Project-local draft -> evaluate -> promote remains template-oriented and is
-    not yet repointed at installed agent-local working copies.
-  - Governed change-control still mostly reasons about config/template lanes,
-    not installed local skill copies with dirty-state preservation.
+  - Project-local draft -> evaluate -> promote remains template-oriented by
+    design and still exists alongside the installed local-copy lane.
+  - Broader rollout/backfill semantics for older installed assignments are not
+    yet fully hardened.
 - Desired outcome:
   - Admin manages install authority for PMs.
   - PM installs a skill to a target agent, not to a role-specific config slot.
@@ -348,7 +349,7 @@ Major item classification:
 - Proof level required:
   - `tested`
 - Status:
-  - `open`
+  - `done`
 
 #### Enablers
 

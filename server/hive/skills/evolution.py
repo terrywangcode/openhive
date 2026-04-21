@@ -10,8 +10,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from re import Pattern
 from re import compile as re_compile
+from tempfile import TemporaryDirectory
+
+import yaml
 
 from hive.security.skill_scanner import SecurityFinding, Severity, scan_skill
+from hive.skills.assignments import SkillAssignment, find_skill_assignment, normalize_skill_assignments
+from hive.skills.materialization import detect_local_skill_state, write_materialized_skill_content
 from hive.skills.registry import SkillMeta, SkillRegistry
 
 _SKILL_NAME_RE: Pattern[str] = re_compile(r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
@@ -28,6 +33,14 @@ class ProjectSkillDraftNotFoundError(ProjectSkillEvolutionError):
 
 class ProjectSkillPromotionConflictError(ProjectSkillEvolutionError):
     """Raised when promotion is attempted without a current passing evaluation."""
+
+
+class ProjectInstalledSkillNotFoundError(ProjectSkillEvolutionError):
+    """Raised when a requested installed local skill copy does not exist."""
+
+
+class ProjectInstalledSkillEditConflictError(ProjectSkillEvolutionError):
+    """Raised when a proposed installed-skill edit cannot be applied safely."""
 
 
 @dataclass(frozen=True)
@@ -67,6 +80,45 @@ class ProjectSkillPromotionRecord:
     promoted_at: datetime
     evaluated_at: datetime
     risk_level: str
+
+
+@dataclass(frozen=True)
+class ProjectInstalledSkillTargetRecord:
+    """Resolved installed local skill target metadata."""
+
+    target_agent_id: str
+    target_agent_role: str
+    group_id: str | None
+    skill_name: str
+    template_name: str
+    version: str
+    source: str
+    local_path: str
+    local_state: str
+    materialized_fingerprint: str | None
+
+
+@dataclass(frozen=True)
+class ProjectInstalledSkillEvaluationRecord:
+    """Evaluation result for one proposed installed local-skill edit."""
+
+    target: ProjectInstalledSkillTargetRecord
+    status: str
+    risk_level: str
+    ready_to_apply: bool
+    evaluated_at: datetime
+    findings: tuple[SecurityFinding, ...]
+    metadata: SkillMeta
+
+
+@dataclass(frozen=True)
+class ProjectInstalledSkillEditRecord:
+    """Applied edit result for one installed local skill copy."""
+
+    target: ProjectInstalledSkillTargetRecord
+    applied_at: datetime
+    risk_level: str
+    metadata: SkillMeta
 
 
 @dataclass(frozen=True)
@@ -244,6 +296,197 @@ class ProjectSkillEvolutionService:
 
     def _relative_to_project(self, path: Path) -> str:
         return path.relative_to(self._project_root).as_posix()
+
+
+class ProjectInstalledSkillEvolutionService:
+    """Evaluate and apply governed edits to one installed local skill copy."""
+
+    def __init__(self, project_root: Path) -> None:
+        self._project_root = project_root
+
+    def evaluate_installed_edit(
+        self,
+        *,
+        target_agent_id: str,
+        skill_name: str,
+        skill_markdown: str,
+        script_content: str,
+    ) -> ProjectInstalledSkillEvaluationRecord:
+        target = self._resolve_target(target_agent_id=target_agent_id, skill_name=skill_name)
+        metadata, findings, ready_to_apply = self._evaluate_candidate(
+            target=target,
+            skill_markdown=skill_markdown,
+            script_content=script_content,
+        )
+        evaluated_at = datetime.now(UTC)
+        return ProjectInstalledSkillEvaluationRecord(
+            target=target,
+            status="ready" if ready_to_apply else "blocked",
+            risk_level=self._risk_level_for(findings),
+            ready_to_apply=ready_to_apply,
+            evaluated_at=evaluated_at,
+            findings=findings,
+            metadata=metadata,
+        )
+
+    def apply_installed_edit(
+        self,
+        *,
+        target_agent_id: str,
+        skill_name: str,
+        skill_markdown: str,
+        script_content: str,
+    ) -> ProjectInstalledSkillEditRecord:
+        evaluation = self.evaluate_installed_edit(
+            target_agent_id=target_agent_id,
+            skill_name=skill_name,
+            skill_markdown=skill_markdown,
+            script_content=script_content,
+        )
+        if not evaluation.ready_to_apply:
+            raise ProjectInstalledSkillEditConflictError(
+                f"Installed skill {skill_name!r} on {target_agent_id!r} is blocked by "
+                f"{evaluation.risk_level} risk findings."
+            )
+
+        write_materialized_skill_content(
+            project_root=self._project_root,
+            local_path=evaluation.target.local_path,
+            skill_markdown=skill_markdown,
+            script_content=script_content,
+        )
+        applied_at = datetime.now(UTC)
+        refreshed_target = self._resolve_target(target_agent_id=target_agent_id, skill_name=skill_name)
+        return ProjectInstalledSkillEditRecord(
+            target=refreshed_target,
+            applied_at=applied_at,
+            risk_level=evaluation.risk_level,
+            metadata=evaluation.metadata,
+        )
+
+    def _resolve_target(
+        self,
+        *,
+        target_agent_id: str,
+        skill_name: str,
+    ) -> ProjectInstalledSkillTargetRecord:
+        target_role, group_id, assignments = self._load_assignments_for_target(target_agent_id)
+        assignment = find_skill_assignment(assignments, skill_name)
+        if assignment is None:
+            raise ProjectInstalledSkillNotFoundError(
+                f"Installed skill {skill_name!r} was not found on target agent {target_agent_id!r}."
+            )
+        if assignment.local_path is None:
+            raise ProjectInstalledSkillNotFoundError(
+                f"Installed skill {skill_name!r} on target agent {target_agent_id!r} does not have a local copy."
+            )
+        local_state = detect_local_skill_state(
+            project_root=self._project_root,
+            local_path=assignment.local_path,
+            expected_fingerprint=assignment.materialized_fingerprint,
+        )
+        if local_state == "missing":
+            raise ProjectInstalledSkillNotFoundError(
+                f"Installed skill {skill_name!r} on target agent {target_agent_id!r} is missing its local copy."
+            )
+        if local_state is None:
+            raise ProjectInstalledSkillNotFoundError(
+                f"Installed skill {skill_name!r} on target agent {target_agent_id!r} does not expose local state."
+            )
+        return ProjectInstalledSkillTargetRecord(
+            target_agent_id=target_agent_id,
+            target_agent_role=target_role,
+            group_id=group_id,
+            skill_name=assignment.name,
+            template_name=assignment.effective_template_name,
+            version=assignment.version,
+            source=assignment.source,
+            local_path=assignment.local_path,
+            local_state=local_state,
+            materialized_fingerprint=assignment.materialized_fingerprint,
+        )
+
+    def _load_assignments_for_target(
+        self,
+        target_agent_id: str,
+    ) -> tuple[str, str | None, list[SkillAssignment]]:
+        if target_agent_id == f"keeper:{self._project_root.name}":
+            config = _read_yaml(self._project_root / "config.yaml")
+            keeper_block = config.get("keeper")
+            keeper_config = keeper_block if isinstance(keeper_block, dict) else {}
+            installed = keeper_config.get("installed_skills")
+            installed_items = installed if isinstance(installed, list) else []
+            return "keeper", None, normalize_skill_assignments(installed_items)
+
+        agent_parts = target_agent_id.split(":")
+        if len(agent_parts) != 3 or agent_parts[0] != "scout":
+            raise ValueError(f"Unsupported target agent id {target_agent_id!r}.")
+        if agent_parts[1] != self._project_root.name:
+            raise ValueError(
+                f"Target agent {target_agent_id!r} does not belong to project {self._project_root.name!r}."
+            )
+        group_id = agent_parts[2]
+        group_config = _read_yaml(self._project_root / "groups" / group_id / "config.yaml")
+        installed = group_config.get("installed_skills")
+        installed_items = installed if isinstance(installed, list) else []
+        return "scout", group_id, normalize_skill_assignments(installed_items)
+
+    def _evaluate_candidate(
+        self,
+        *,
+        target: ProjectInstalledSkillTargetRecord,
+        skill_markdown: str,
+        script_content: str,
+    ) -> tuple[SkillMeta, tuple[SecurityFinding, ...], bool]:
+        with TemporaryDirectory(prefix="installed-skill-edit-") as tmpdir:
+            candidate_dir = Path(tmpdir) / "candidate"
+            script_path = candidate_dir / "scripts" / "run.py"
+            script_path.parent.mkdir(parents=True, exist_ok=True)
+            (candidate_dir / "SKILL.md").write_text(skill_markdown, encoding="utf-8")
+            script_path.write_text(script_content, encoding="utf-8")
+
+            metadata = SkillRegistry.parse_skill_file(
+                candidate_dir / "SKILL.md",
+                provenance=target.source,
+            )
+            allowed_names = {target.template_name, target.skill_name}
+            if metadata.name not in allowed_names:
+                raise ValueError(
+                    "Installed skill metadata declares name "
+                    f"{metadata.name!r}; expected one of {sorted(allowed_names)!r}."
+                )
+            if not metadata.supports_agent_role(target.target_agent_role):
+                raise ValueError(
+                    f"Installed skill metadata is not compatible with target role {target.target_agent_role!r}."
+                )
+
+            report = scan_skill(candidate_dir, network_access=metadata.network_access)
+            findings = tuple(report.findings)
+            ready_to_apply = report.risk_level not in {Severity.HIGH, Severity.CRITICAL}
+            return metadata, findings, ready_to_apply
+
+    @staticmethod
+    def _risk_level_for(findings: tuple[SecurityFinding, ...]) -> str:
+        if not findings:
+            return Severity.LOW.value
+        severities = {finding.severity for finding in findings}
+        if Severity.CRITICAL in severities:
+            return Severity.CRITICAL.value
+        if Severity.HIGH in severities:
+            return Severity.HIGH.value
+        if Severity.MEDIUM in severities:
+            return Severity.MEDIUM.value
+        return Severity.LOW.value
+
+
+def _read_yaml(path: Path) -> dict[str, object]:
+    if not path.exists():
+        return {}
+    with path.open(encoding="utf-8") as handle:
+        loaded = yaml.safe_load(handle) or {}
+    if not isinstance(loaded, dict):
+        raise ValueError(f"Expected mapping data in {path}.")
+    return loaded
 
 
 def _require_evaluation_str(evaluation: dict[str, object], key: str) -> str:

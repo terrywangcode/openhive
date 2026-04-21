@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from hive.governance.change_control import ChangeApplicationEngine, ChangeApplicationError, GovernedChangeService
+from hive.skills.materialization import fingerprint_skill_tree
 
 
 def _init_git_repo(project_root: Path) -> None:
@@ -50,6 +51,32 @@ def _write_project_config(project_root: Path, *, threshold: float = 0.7) -> None
         yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
         encoding="utf-8",
     )
+
+
+def _write_installed_local_skill(
+    project_root: Path,
+    *,
+    target_agent_id: str,
+    runtime_name: str,
+    target_role: str,
+) -> str:
+    skill_dir = project_root / "agents" / target_agent_id.replace(":", "__") / "skills" / runtime_name
+    (skill_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    (skill_dir / "SKILL.md").write_text(
+        (
+            "---\n"
+            f"name: {runtime_name}\n"
+            "version: 1.0.0\n"
+            "description: Installed local skill\n"
+            "skill_type: handler\n"
+            "compatible_agent_roles:\n"
+            f"  - {target_role}\n"
+            "---\n"
+        ),
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text('print("baseline")\n', encoding="utf-8")
+    return skill_dir.relative_to(project_root).as_posix()
 
 
 @pytest.mark.asyncio
@@ -233,6 +260,80 @@ def test_change_application_engine_upgrades_group_skill_version(tmp_path: Path) 
     assert result.status == "applied"
     assert result.commit_hash is not None
     assert result.affected_paths == ("groups/group-a/config.yaml",)
+
+
+def test_change_application_engine_applies_installed_local_skill_edit(tmp_path: Path) -> None:
+    project_root = tmp_path / "proj1"
+    group_id = "oc_grp1"
+    (project_root / "groups" / group_id).mkdir(parents=True)
+    local_path = _write_installed_local_skill(
+        project_root,
+        target_agent_id="scout:proj1:oc_grp1",
+        runtime_name="intent-classifier",
+        target_role="scout",
+    )
+    baseline_fingerprint = fingerprint_skill_tree(project_root / local_path)
+    (project_root / "groups" / group_id / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "installed_skills": [
+                    {
+                        "name": "intent-classifier",
+                        "template_name": "intent-classifier",
+                        "version": "1.0.0",
+                        "source": "project-local",
+                        "local_path": local_path,
+                        "materialized_fingerprint": baseline_fingerprint,
+                    }
+                ]
+            },
+            allow_unicode=True,
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    _init_git_repo(project_root)
+    _commit_all(project_root, "init")
+
+    engine = ChangeApplicationEngine(project_id="proj1", workspace=tmp_path)
+    result = engine.apply(
+        change_id=14,
+        change_type="skill_update",
+        description="Apply approved local evolution to the installed scout skill.",
+        proposal_metadata={
+            "application": {
+                "type": "skill_update",
+                "action": "edit_local_copy",
+                "target_agent_id": "scout:proj1:oc_grp1",
+                "skill_name": "intent-classifier",
+                "local_path": local_path,
+                "skill_markdown": (
+                    "---\n"
+                    "name: intent-classifier\n"
+                    "version: 1.0.1\n"
+                    "description: Updated local copy\n"
+                    "skill_type: handler\n"
+                    "compatible_agent_roles:\n"
+                    "  - scout\n"
+                    "---\n"
+                ),
+                "script_content": 'print("approved evolution")\n',
+            }
+        },
+    )
+
+    assert result.status == "applied"
+    assert result.commit_hash is not None
+    assert result.affected_paths == (
+        f"{local_path}/SKILL.md",
+        f"{local_path}/scripts/run.py",
+    )
+    assert (
+        project_root / local_path / "scripts" / "run.py"
+    ).read_text(encoding="utf-8") == 'print("approved evolution")\n'
+    assert result.details is not None
+    assert result.details["action"] == "edit_local_copy"
+    assert result.details["local_state"] == "dirty"
 
 
 @pytest.mark.asyncio

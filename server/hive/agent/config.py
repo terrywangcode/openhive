@@ -161,6 +161,7 @@ def build_keeper_config(
             "upsert_draft",
             "evaluate_draft",
             "promote_draft",
+            "propose_installed_skill_edit",
             "deploy_forager",
             "install_skill",
             "install_keeper_skill",
