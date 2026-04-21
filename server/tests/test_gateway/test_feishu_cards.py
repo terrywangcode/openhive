@@ -23,7 +23,7 @@ def test_approval_card_structure():
         project_name="Atlas Ops",
         change_id="42",
         change_type="config_update",
-        description="更新 prompt",
+        description="Update prompt",
         diff_summary="--- old\n+++ new",
     )
     assert card["header"]["template"] == "orange"
@@ -39,7 +39,7 @@ def test_approval_card_approve_action_value():
         project_name="P",
         change_id="99",
         change_type="skill_install",
-        description="安装技能",
+        description="Install skill",
         diff_summary="",
     )
     actions = card["elements"][-1]["actions"]
@@ -66,10 +66,10 @@ def test_approval_card_no_diff_skips_diff_element():
 
 def test_approval_card_change_type_labels():
     for change_type, expected_label in [
-        ("config_update", "配置更新"),
-        ("skill_install", "技能安装"),
-        ("forager_deploy", "采集器部署"),
-        ("manual", "手动变更"),
+        ("config_update", "Config update"),
+        ("skill_install", "Skill install"),
+        ("forager_deploy", "Forager deploy"),
+        ("manual", "Manual change"),
     ]:
         card = build_approval_card(
             project_id="p",

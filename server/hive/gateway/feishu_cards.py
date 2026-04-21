@@ -33,10 +33,10 @@ def build_approval_card(
     forager deployment that requires human approval.
     """
     type_labels: dict[str, str] = {
-        "config_update": "配置更新",
-        "skill_install": "技能安装",
-        "forager_deploy": "采集器部署",
-        "manual": "手动变更",
+        "config_update": "Config update",
+        "skill_install": "Skill install",
+        "forager_deploy": "Forager deploy",
+        "manual": "Manual change",
     }
     type_label = type_labels.get(change_type, change_type)
 
@@ -46,8 +46,8 @@ def build_approval_card(
             "text": {
                 "tag": "lark_md",
                 "content": (
-                    f"**类型：** {type_label}\n"
-                    f"**描述：** {description}"
+                    f"**Type:** {type_label}\n"
+                    f"**Description:** {description}"
                 ),
             },
         },
@@ -58,7 +58,7 @@ def build_approval_card(
             "tag": "div",
             "text": {
                 "tag": "lark_md",
-                "content": f"**变更摘要：**\n```\n{diff_summary[:800]}\n```",
+                "content": f"**Change summary:**\n```\n{diff_summary[:800]}\n```",
             },
         })
 
@@ -69,7 +69,7 @@ def build_approval_card(
             "actions": [
                 {
                     "tag": "button",
-                    "text": {"tag": "plain_text", "content": "✅ 批准"},
+                    "text": {"tag": "plain_text", "content": "Approve"},
                     "type": "primary",
                     "value": {
                         "action": "approve_change",
@@ -79,7 +79,7 @@ def build_approval_card(
                 },
                 {
                     "tag": "button",
-                    "text": {"tag": "plain_text", "content": "❌ 跳过"},
+                    "text": {"tag": "plain_text", "content": "Reject"},
                     "type": "danger",
                     "value": {
                         "action": "reject_change",
@@ -96,7 +96,7 @@ def build_approval_card(
         "header": {
             "title": {
                 "tag": "plain_text",
-                "content": f"🔔 变更审批 — {project_name}",
+                "content": f"Change approval - {project_name}",
             },
             "template": "orange",
         },
