@@ -636,6 +636,38 @@ def test_generate_benchmark_pack_from_gaia_source(tmp_path: Path) -> None:
     assert dataset_row["role"] == "scout"
 
 
+def test_generate_benchmark_pack_main_defaults_output_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    source_path = tmp_path / "gaia.jsonl"
+    profile_path = tmp_path / "profile.json"
+    source_path.write_text("", encoding="utf-8")
+    profile_path.write_text("{}", encoding="utf-8")
+    captured: dict[str, object] = {}
+
+    def _fake_generate_pack(**kwargs: object) -> dict[str, Path]:
+        captured.update(kwargs)
+        return {
+            "dataset_path": Path(".artifacts/evals/generated/datasets/demo.jsonl"),
+            "pack_path": Path(".artifacts/evals/generated/packs/demo.json"),
+            "case_dir": Path(".artifacts/evals/generated/cases/demo"),
+        }
+
+    monkeypatch.setattr(eval_benchmark_pack, "generate_pack", _fake_generate_pack)
+
+    result = eval_benchmark_pack.main(
+        [
+            "--benchmark",
+            "gaia",
+            "--source",
+            str(source_path),
+            "--profile",
+            str(profile_path),
+        ]
+    )
+
+    assert result == 0
+    assert captured["output_root"] == eval_common.repo_root() / ".artifacts" / "evals" / "generated"
+
+
 def test_live_api_expect_helpers_validate_shapes() -> None:
     response = eval_live_api.LiveResponse(status=200, body={"ok": True}, cookie="session=1")
     assert eval_live_api.expect_success(response, context="ok")["ok"] is True
@@ -931,6 +963,36 @@ def test_run_live_benchmark_orchestrates_generate_run_and_report(
     assert captured_env["project_id"] == "proj1"
     assert captured_env["api_base_url"] == "http://127.0.0.1:8080"
     assert Path(result["history_report_path"]).exists()
+
+
+def test_run_live_benchmark_main_defaults_output_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    source_path = tmp_path / "gaia.jsonl"
+    source_path.write_text("", encoding="utf-8")
+    captured: dict[str, object] = {}
+
+    def _fake_run_live_benchmark(**kwargs: object) -> dict[str, object]:
+        captured.update(kwargs)
+        return {
+            "pack_id": "gaia-live",
+            "summary": {"passed": 1, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+            "history_report_path": str(tmp_path / "history-report.md"),
+        }
+
+    monkeypatch.setattr(eval_run_live_benchmark, "run_live_benchmark", _fake_run_live_benchmark)
+
+    result = eval_run_live_benchmark.main(
+        [
+            "--benchmark",
+            "gaia",
+            "--source",
+            str(source_path),
+            "--project-id",
+            "proj-demo",
+        ]
+    )
+
+    assert result == 0
+    assert captured["output_root"] == eval_common.repo_root() / ".artifacts" / "evals" / "generated"
 
 
 def test_run_live_benchmark_requires_workspace_mapping_for_sandbox(

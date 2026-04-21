@@ -234,11 +234,13 @@ def test_sandbox_entrypoint_copies_operator_codex_config_for_source_local_runs(t
             [
                 'model = "gpt-5.4"',
                 'model_provider = "club"',
+                'preferred_auth_method = "apikey"',
                 "",
                 "[model_providers.club]",
                 'name = "ai code club"',
                 'base_url = "https://claude-code.club/openai"',
                 'wire_api = "responses"',
+                "requires_openai_auth = true",
                 'api_key = "club-secret"',
                 "",
             ]
@@ -264,9 +266,9 @@ def test_sandbox_entrypoint_copies_operator_codex_config_for_source_local_runs(t
     assert resolved == repo_root / ".runtime" / "sandbox" / "home"
     copied_config = resolved / ".codex" / "config.toml"
     copied_auth = resolved / ".codex" / "auth.json"
-    assert copied_config.read_text(encoding="utf-8") == (
-        operator_codex_dir / "config.toml"
-    ).read_text(encoding="utf-8")
+    copied_text = copied_config.read_text(encoding="utf-8")
+    assert 'preferred_auth_method = "apikey"' in copied_text
+    assert "requires_openai_auth = false" in copied_text
     assert copied_auth.read_text(encoding="utf-8") == '{"provider":"club"}\n'
     assert os.environ["HOME"] == str(resolved)
     assert os.environ["HIVE_SANDBOX_CODEX_MODEL"] == "gpt-5.4"

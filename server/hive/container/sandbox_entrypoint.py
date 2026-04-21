@@ -198,6 +198,7 @@ def _copy_operator_codex_config(*, operator_home: Path, sandbox_home: Path) -> P
     target_dir.mkdir(parents=True, exist_ok=True)
     target_config = target_dir / "config.toml"
     shutil.copy2(source_config, target_config)
+    _prefer_api_key_auth_in_sandbox_copy(target_config)
     source_auth = source_dir / "auth.json"
     if source_auth.exists():
         shutil.copy2(source_auth, target_dir / "auth.json")
@@ -212,6 +213,57 @@ def _read_codex_default_model(config_path: Path) -> str | None:
         return None
     model = payload.get("model")
     return model if isinstance(model, str) and model.strip() else None
+
+
+def _prefer_api_key_auth_in_sandbox_copy(config_path: Path) -> None:
+    """Prefer API-key auth in sandbox copies when the operator config explicitly requests it."""
+    try:
+        original = config_path.read_text(encoding="utf-8")
+        payload = tomllib.loads(original)
+    except (OSError, tomllib.TOMLDecodeError):
+        return
+
+    preferred_auth = payload.get("preferred_auth_method")
+    provider_id = payload.get("model_provider")
+    providers = payload.get("model_providers")
+    if preferred_auth != "apikey" or not isinstance(provider_id, str) or not provider_id.strip():
+        return
+    if not isinstance(providers, dict):
+        return
+    provider_payload = providers.get(provider_id)
+    if not isinstance(provider_payload, dict):
+        return
+
+    has_api_key_path = any(
+        isinstance(provider_payload.get(key), str) and provider_payload.get(key, "").strip()
+        for key in ("api_key", "env_key")
+    )
+    if not has_api_key_path:
+        return
+
+    section_header = f"[model_providers.{provider_id}]"
+    updated_lines: list[str] = []
+    in_target_section = False
+    inserted = False
+
+    for line in original.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if in_target_section and not inserted:
+                updated_lines.append("requires_openai_auth = false")
+                inserted = True
+            in_target_section = stripped == section_header
+        if in_target_section and stripped.startswith("requires_openai_auth"):
+            line = "requires_openai_auth = false"
+            inserted = True
+        updated_lines.append(line)
+
+    if in_target_section and not inserted:
+        updated_lines.append("requires_openai_auth = false")
+
+    updated = "\n".join(updated_lines) + ("\n" if original.endswith("\n") else "")
+    if updated != original:
+        config_path.write_text(updated, encoding="utf-8")
 
 
 def _provider_secret_from_settings(settings, env_key: str) -> str:
