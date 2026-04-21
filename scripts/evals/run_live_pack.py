@@ -15,7 +15,7 @@ import urllib.request
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -41,6 +41,9 @@ class ManagedService:
     log_path: Path
 
 
+Reporter = Callable[[str], None]
+
+
 def run_live_pack(
     *,
     pack_path: Path,
@@ -52,12 +55,15 @@ def run_live_pack(
     sandbox_base_url: str,
     ensure_local_services: bool,
     keep_started_services: bool,
+    reporter: Reporter | None = None,
     root: Path | None = None,
 ) -> dict[str, Any]:
     base = repo_root() if root is None else root
     managed_services: list[ManagedService] = []
+    emit = _noop_reporter if reporter is None else reporter
     try:
         if ensure_local_services:
+            emit(f"[preflight] pack={pack_path}")
             managed_services = ensure_services_ready(
                 specs=_service_specs(
                     api_base_url=api_base_url,
@@ -65,6 +71,7 @@ def run_live_pack(
                     sandbox_base_url=sandbox_base_url,
                 ),
                 root=base,
+                reporter=emit,
             )
         payload = run_pack(
             pack_path=pack_path,
@@ -74,7 +81,7 @@ def run_live_pack(
             root=base,
         )
         started_services = [
-            {"name": item.spec.name, "log_path": str(item.log_path.relative_to(base))}
+            {"name": item.spec.name, "log_path": _display_path(item.log_path, root=base)}
             for item in managed_services
         ]
         payload["started_services"] = started_services
@@ -82,6 +89,15 @@ def run_live_pack(
     finally:
         if managed_services and not keep_started_services:
             stop_managed_services(managed_services)
+            emit(
+                "[cleanup] stopped started services: "
+                + ", ".join(item.spec.name for item in managed_services)
+            )
+        elif managed_services:
+            emit(
+                "[cleanup] keeping started services running: "
+                + ", ".join(item.spec.name for item in managed_services)
+            )
 
 
 def ensure_services_ready(
@@ -90,27 +106,44 @@ def ensure_services_ready(
     root: Path,
     health_check=None,
     start_service=None,
+    reporter: Reporter | None = None,
 ) -> list[ManagedService]:
     checker = _service_healthy if health_check is None else health_check
     starter = start_service or _start_service
+    emit = _noop_reporter if reporter is None else reporter
     managed: list[ManagedService] = []
     try:
         for spec in specs:
             if checker(spec.health_url):
+                emit(f"[ready] {spec.name}: already running at {spec.health_url}")
                 continue
+            emit(f"[start] {spec.name}: not reachable at {spec.health_url}")
             managed_service = starter(spec, root)
             managed.append(managed_service)
+            emit(
+                f"[start] {spec.name}: launching `{_format_command(spec.command)}` "
+                f"in `{spec.cwd}`; logs -> `{_display_path(managed_service.log_path, root=root)}`"
+            )
             deadline = time.monotonic() + spec.startup_timeout_sec
             while time.monotonic() < deadline:
                 if checker(spec.health_url):
+                    emit(f"[ready] {spec.name}: healthy at {spec.health_url}")
                     break
                 if managed_service.process.poll() is not None:
+                    emit(
+                        f"[error] {spec.name}: exited before becoming healthy; "
+                        f"logs -> `{_display_path(managed_service.log_path, root=root)}`"
+                    )
                     raise RuntimeError(
                         f"Service '{spec.name}' exited before becoming healthy. "
                         f"See {managed_service.log_path}."
                     )
                 time.sleep(1.0)
             else:
+                emit(
+                    f"[error] {spec.name}: timed out waiting for {spec.health_url}; "
+                    f"logs -> `{_display_path(managed_service.log_path, root=root)}`"
+                )
                 raise RuntimeError(
                     f"Timed out waiting for service '{spec.name}' at {spec.health_url}. "
                     f"See {managed_service.log_path}."
@@ -185,6 +218,52 @@ def _service_healthy(url: str, timeout_sec: float = 2.0) -> bool:
         return False
 
 
+def _emit_run_report(
+    *,
+    payload: dict[str, Any],
+    root: Path,
+) -> None:
+    started_services = payload.get("started_services") or []
+    if started_services:
+        print("Started local services for this run:", flush=True)
+        for item in started_services:
+            print(f"- {item['name']}: {item['log_path']}", flush=True)
+    else:
+        print("All required live services were already running.", flush=True)
+    print(json.dumps(payload["summary"], ensure_ascii=True), flush=True)
+    failed_cases = [item for item in payload.get("results", []) if item.get("status") == "failed"]
+    if failed_cases:
+        print("Failed case artifacts:", flush=True)
+        for item in failed_cases:
+            stdout_path = item.get("stdout_path") or "-"
+            stderr_path = item.get("stderr_path") or "-"
+            reason = item.get("reason") or item.get("summary") or "Case failed."
+            print(f"- {item['case_id']}: {reason}", flush=True)
+            print(f"  stdout: {stdout_path}", flush=True)
+            print(f"  stderr: {stderr_path}", flush=True)
+    summary_path = (
+        resolve_repo_path(payload["run"]["record_root"], root=root)
+        / payload["pack"]["pack_id"]
+        / payload["run"]["run_id"]
+        / "summary.md"
+    )
+    print(f"Summary written to {summary_path}", flush=True)
+
+
+def _display_path(path: Path, *, root: Path) -> str:
+    with suppress(ValueError):
+        return str(path.relative_to(root))
+    return str(path)
+
+
+def _format_command(command: list[str]) -> str:
+    return " ".join(command)
+
+
+def _noop_reporter(_: str) -> None:
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pack", required=True)
@@ -209,25 +288,25 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    payload = run_live_pack(
-        pack_path=resolve_repo_path(args.pack),
-        label=args.label or None,
-        metadata=parse_metadata(args.meta),
-        record_root=args.record_root or None,
-        api_base_url=args.api_base_url,
-        dashboard_base_url=args.dashboard_base_url,
-        sandbox_base_url=args.sandbox_base_url,
-        ensure_local_services=not args.no_ensure_local_services,
-        keep_started_services=bool(args.keep_started_services),
-    )
-    print(json.dumps(payload["summary"], ensure_ascii=True))
-    summary_path = (
-        resolve_repo_path(payload["run"]["record_root"])
-        / payload["pack"]["pack_id"]
-        / payload["run"]["run_id"]
-        / "summary.md"
-    )
-    print(f"Summary written to {summary_path}")
+    base = repo_root()
+    try:
+        payload = run_live_pack(
+            pack_path=resolve_repo_path(args.pack, root=base),
+            label=args.label or None,
+            metadata=parse_metadata(args.meta),
+            record_root=args.record_root or None,
+            api_base_url=args.api_base_url,
+            dashboard_base_url=args.dashboard_base_url,
+            sandbox_base_url=args.sandbox_base_url,
+            ensure_local_services=not args.no_ensure_local_services,
+            keep_started_services=bool(args.keep_started_services),
+            reporter=lambda line: print(line, flush=True),
+            root=base,
+        )
+    except Exception as exc:
+        print(f"[error] eval-live failed: {exc}", file=sys.stderr, flush=True)
+        return 1
+    _emit_run_report(payload=payload, root=base)
     return 0 if payload["summary"]["failed"] == 0 else 1
 
 

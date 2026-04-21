@@ -268,6 +268,145 @@ def test_ensure_services_ready_raises_when_service_never_becomes_healthy(tmp_pat
         )
 
 
+def test_ensure_services_ready_reports_readiness_and_log_hints(tmp_path: Path) -> None:
+    backend = eval_run_live_pack.ServiceSpec(
+        name="backend",
+        health_url="http://127.0.0.1:8080/healthz",
+        command=["uv", "run", "uvicorn", "hive.main:app", "--port", "8080"],
+        cwd="server",
+        startup_timeout_sec=5.0,
+    )
+    dashboard = eval_run_live_pack.ServiceSpec(
+        name="dashboard",
+        health_url="http://localhost:3000/dashboard-healthz",
+        command=["npm", "run", "dev"],
+        cwd="web",
+        startup_timeout_sec=5.0,
+    )
+    states = {
+        backend.health_url: [True],
+        dashboard.health_url: [False, True],
+    }
+    emitted: list[str] = []
+
+    class FakeProcess:
+        def __init__(self) -> None:
+            self.pid = 11111
+
+        def poll(self) -> None:
+            return None
+
+        def wait(self, timeout: float | None = None) -> int:
+            del timeout
+            return 0
+
+    def fake_check(url: str) -> bool:
+        queue = states[url]
+        value = queue[0]
+        if len(queue) > 1:
+            queue.pop(0)
+        return value
+
+    def fake_start(spec, root: Path):
+        return eval_run_live_pack.ManagedService(
+            spec=spec,
+            process=FakeProcess(),
+            log_path=root / ".artifacts" / "logs" / "eval-services" / f"{spec.name}.log",
+        )
+
+    eval_run_live_pack.ensure_services_ready(
+        specs=[backend, dashboard],
+        root=tmp_path,
+        health_check=fake_check,
+        start_service=fake_start,
+        reporter=emitted.append,
+    )
+
+    assert emitted[0] == "[ready] backend: already running at http://127.0.0.1:8080/healthz"
+    assert emitted[1] == "[start] dashboard: not reachable at http://localhost:3000/dashboard-healthz"
+    assert "logs -> `.artifacts/logs/eval-services/dashboard.log`" in emitted[2]
+    assert emitted[3] == "[ready] dashboard: healthy at http://localhost:3000/dashboard-healthz"
+
+
+def test_emit_run_report_lists_started_services_and_summary(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    payload = {
+        "pack": {"pack_id": "openhive-live-operator"},
+        "run": {"run_id": "run-1", "record_root": ".artifacts/evals"},
+        "summary": {
+            "total": 3,
+            "executed": 3,
+            "passed": 3,
+            "failed": 0,
+            "skipped": 0,
+            "pass_rate": 100.0,
+        },
+        "started_services": [
+            {"name": "sandbox", "log_path": ".artifacts/logs/eval-services/sandbox.log"},
+        ],
+    }
+
+    eval_run_live_pack._emit_run_report(payload=payload, root=tmp_path)
+
+    captured = capsys.readouterr()
+    assert "Started local services for this run:" in captured.out
+    assert "- sandbox: .artifacts/logs/eval-services/sandbox.log" in captured.out
+    assert '"passed": 3' in captured.out
+    assert "Summary written to" in captured.out
+
+
+def test_emit_run_report_lists_failed_case_artifacts(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    payload = {
+        "pack": {"pack_id": "openhive-live-operator"},
+        "run": {"run_id": "run-2", "record_root": ".artifacts/evals"},
+        "summary": {
+            "total": 3,
+            "executed": 3,
+            "passed": 2,
+            "failed": 1,
+            "skipped": 0,
+            "pass_rate": 66.67,
+        },
+        "started_services": [],
+        "results": [
+            {
+                "case_id": "live-user-flow",
+                "status": "failed",
+                "reason": "Expected exit code 0, got 1.",
+                "stdout_path": ".artifacts/evals/live-user-flow/stdout.log",
+                "stderr_path": ".artifacts/evals/live-user-flow/stderr.log",
+            }
+        ],
+    }
+
+    eval_run_live_pack._emit_run_report(payload=payload, root=tmp_path)
+
+    captured = capsys.readouterr()
+    assert "Failed case artifacts:" in captured.out
+    assert "- live-user-flow: Expected exit code 0, got 1." in captured.out
+    assert "stdout: .artifacts/evals/live-user-flow/stdout.log" in captured.out
+    assert "stderr: .artifacts/evals/live-user-flow/stderr.log" in captured.out
+
+
+def test_main_prints_clean_error_for_failed_preflight(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    pack_path = tmp_path / "pack.json"
+    pack_path.write_text("{}", encoding="utf-8")
+
+    def fake_run_live_pack(**kwargs):
+        del kwargs
+        raise RuntimeError("Timed out waiting for service 'sandbox'. See sandbox.log.")
+
+    monkeypatch.setattr(eval_run_live_pack, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(eval_run_live_pack, "run_live_pack", fake_run_live_pack)
+
+    exit_code = eval_run_live_pack.main(["--pack", str(pack_path)])
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "[error] eval-live failed: Timed out waiting for service 'sandbox'. See sandbox.log." in captured.err
+
+
 def test_run_pack_rejects_duplicate_case_ids(tmp_path: Path) -> None:
     dataset_dir = tmp_path / "evals" / "datasets"
     dataset_dir.mkdir(parents=True, exist_ok=True)
