@@ -127,7 +127,8 @@ def create_app(
 
     # --- Feishu card callback ---
 
-    from hive.gateway.card_handlers import handle_change_approval, handle_mark_feedback
+    from hive.gateway.card_handlers import handle_change_approval
+    from hive.plugins.notification.sentiment_card_actions import dispatch_sentiment_card_action
 
     @app.post("/webhook/feishu/card")
     async def feishu_card_callback(request: Request) -> Response:
@@ -145,15 +146,7 @@ def create_app(
         action: str = action_value.get("action", "")
         operator_id: str = payload.get("open_id", "")
 
-        if action == "mark_feedback_handled":
-            asyncio.create_task(
-                handle_mark_feedback(
-                    project_id=action_value.get("project_id", ""),
-                    feedback_ids=action_value.get("feedback_ids", []),
-                    session_factory=session_factory,
-                )
-            )
-        elif action in ("approve_change", "reject_change"):
+        if action in ("approve_change", "reject_change"):
             asyncio.create_task(
                 handle_change_approval(
                     project_id=action_value.get("project_id", ""),
@@ -165,6 +158,16 @@ def create_app(
                     workspace=workspace,
                 )
             )
+        elif action:
+            async def _dispatch_plugin_action() -> None:
+                handled = await dispatch_sentiment_card_action(
+                    action_value=action_value,
+                    session_factory=session_factory,
+                )
+                if not handled:
+                    logger.debug("app.card_callback.unknown_action", action=action)
+
+            asyncio.create_task(_dispatch_plugin_action())
         else:
             logger.debug("app.card_callback.unknown_action", action=action)
 

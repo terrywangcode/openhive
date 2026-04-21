@@ -789,9 +789,10 @@ def _start_feishu_ws(
     *, settings, pool, gateway_bot, auth, feishu_client, session_factory, workspace, bot_limiter=None
 ) -> object | None:
     """Build event handlers and start the Feishu WebSocket client."""
-    from hive.gateway.card_handlers import handle_change_approval, handle_mark_feedback
+    from hive.gateway.card_handlers import handle_change_approval
     from hive.gateway.feishu_ws import build_event_handler, start_ws_client
     from hive.gateway.router import route_message
+    from hive.plugins.notification.sentiment_card_actions import dispatch_sentiment_card_action
 
     loop = asyncio.get_running_loop()
 
@@ -820,13 +821,7 @@ def _start_feishu_ws(
             operator_id=operator_id,
             project_id=action_value.get("project_id"),
         )
-        if action == "mark_feedback_handled":
-            await handle_mark_feedback(
-                project_id=action_value.get("project_id", ""),
-                feedback_ids=action_value.get("feedback_ids", []),
-                session_factory=session_factory,
-            )
-        elif action in ("approve_change", "reject_change"):
+        if action in ("approve_change", "reject_change"):
             await handle_change_approval(
                 project_id=action_value.get("project_id", ""),
                 change_id=action_value.get("change_id", ""),
@@ -836,6 +831,13 @@ def _start_feishu_ws(
                 session_factory=session_factory,
                 workspace=workspace,
             )
+        elif action:
+            handled = await dispatch_sentiment_card_action(
+                action_value=action_value,
+                session_factory=session_factory,
+            )
+            if not handled:
+                logger.debug("card.callback.unknown_action", action=action)
 
     event_handler = build_event_handler(
         encrypt_key=settings.feishu_encrypt_key,

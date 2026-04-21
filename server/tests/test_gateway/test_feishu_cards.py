@@ -84,61 +84,6 @@ def test_approval_card_change_type_labels():
 
 
 # ---------------------------------------------------------------------------
-# card_handlers — handle_mark_feedback
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_handle_mark_feedback_marks_rows_processed():
-    """handle_mark_feedback updates FeedbackQueue rows to processed=True."""
-    from hive.gateway.card_handlers import handle_mark_feedback
-
-    session = AsyncMock()
-    session.execute = AsyncMock()
-    session.commit = AsyncMock()
-
-    from contextlib import asynccontextmanager
-
-    @asynccontextmanager
-    async def session_factory():
-        yield session
-
-    await handle_mark_feedback(
-        project_id="proj1",
-        feedback_ids=["10", "11"],
-        session_factory=session_factory,
-    )
-
-    assert session.execute.call_count == 2  # one UPDATE per feedback_id
-    session.commit.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_handle_mark_feedback_empty_list_commits_nothing():
-    """Empty feedback_ids list → no execute calls, still commits."""
-    from hive.gateway.card_handlers import handle_mark_feedback
-
-    session = AsyncMock()
-    session.execute = AsyncMock()
-    session.commit = AsyncMock()
-
-    from contextlib import asynccontextmanager
-
-    @asynccontextmanager
-    async def session_factory():
-        yield session
-
-    await handle_mark_feedback(
-        project_id="proj1",
-        feedback_ids=[],
-        session_factory=session_factory,
-    )
-
-    session.execute.assert_not_called()
-    session.commit.assert_called_once()
-
-
-# ---------------------------------------------------------------------------
 # card_handlers — handle_change_approval
 # ---------------------------------------------------------------------------
 
@@ -383,11 +328,11 @@ def card_app():
     pool = MagicMock()
     workspace = None
 
-    async def handle_mark_feedback(**kwargs) -> None:
-        return None
-
     async def handle_change_approval(**kwargs) -> None:
         return None
+
+    async def dispatch_plugin_card_action(**kwargs) -> bool:
+        return kwargs.get("action_value", {}).get("action") == "mark_feedback_handled"
 
     # Re-register the card callback as it appears in _mount_routes
     import asyncio
@@ -412,15 +357,7 @@ def card_app():
         action = action_value.get("action", "")
         operator_id = payload.get("open_id", "")
 
-        if action == "mark_feedback_handled":
-            asyncio.create_task(
-                handle_mark_feedback(
-                    project_id=action_value.get("project_id", ""),
-                    feedback_ids=action_value.get("feedback_ids", []),
-                    session_factory=session_factory,
-                )
-            )
-        elif action in ("approve_change", "reject_change"):
+        if action in ("approve_change", "reject_change"):
             asyncio.create_task(
                 handle_change_approval(
                     project_id=action_value.get("project_id", ""),
@@ -430,6 +367,13 @@ def card_app():
                     pool=pool,
                     session_factory=session_factory,
                     workspace=workspace,
+                )
+            )
+        elif action:
+            asyncio.create_task(
+                dispatch_plugin_card_action(
+                    action_value=action_value,
+                    session_factory=session_factory,
                 )
             )
 

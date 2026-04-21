@@ -1,4 +1,4 @@
-"""Async handlers for Feishu interactive card button callbacks.
+"""Gateway-owned handlers for Feishu control-plane card callbacks.
 
 Imported by main.py's card callback route. Kept in a separate module
 so tests can import handlers without loading the full main.py (which
@@ -12,28 +12,6 @@ import structlog
 from hive.governance.change_control import GovernedChangeService
 
 logger = structlog.get_logger("hive.gateway.card_handlers")
-
-
-async def handle_mark_feedback(
-    project_id: str,
-    feedback_ids: list[str],
-    session_factory,
-) -> None:
-    """Mark feedback items as processed when PM clicks 'Already handled'."""
-    from sqlalchemy import update
-
-    from hive.db.models import FeedbackQueue
-
-    async with session_factory() as session:
-        for fid in feedback_ids:
-            await session.execute(update(FeedbackQueue).where(FeedbackQueue.id == int(fid)).values(processed=True))
-        await session.commit()
-
-    logger.info(
-        "card.feedback_marked_handled",
-        project_id=project_id,
-        count=len(feedback_ids),
-    )
 
 
 async def handle_change_approval(

@@ -42,6 +42,7 @@ openhive/
 │   │   ├── plugins/              # Business-specific extensions
 │   │   │   └── notification/     # Channel-specific notification plugins
 │   │   │       ├── feishu.py     # PM/group notification delivery via Feishu
+│   │   │       ├── sentiment_card_actions.py  # Business-owned Feishu card callback handlers
 │   │   │       └── sentiment_cards.py  # Business-owned sentiment alert/report cards
 │   │   ├── skills/               # Skill execution engine
 │   │   ├── forager/              # Pipeline engine
