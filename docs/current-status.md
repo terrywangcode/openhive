@@ -113,12 +113,21 @@ the current repository state and should no longer be treated as active blockers.
   the admin-managed project skill-policy surface for Keeper and Scout grants
 - Keeper and Scout credential allowlists are now both derived from installed
   skill metadata rather than a Keeper wildcard fallback
-- the current shipped model is still assignment-first:
-  installs update Keeper and Scout `installed_skills` config entries, but they
-  do not yet materialize a target-agent-owned working copy under the runtime
-  workspace
-- new project defaults still seed broad PM install grants today, so "admin
-  manages PM install authority" is not yet a complete product truth
+- new project defaults now fail closed for PM install authority until an admin
+  updates the project skill policy
+- installed-skill mutations are now target-agent-first:
+  Keeper and Scout installs, upgrades, and removes resolve a concrete
+  `target_agent_id`, preserve install provenance, and materialize a local
+  working copy under the project runtime workspace
+- runtime execution now prefers the materialized local copy and fails closed if
+  that copy is missing instead of silently falling back to a shared template
+- the dashboard project skill-governance flow now targets concrete agents,
+  shows template/local-copy metadata, and exposes typed conflict handling for
+  overwrite/rename decisions
+- the remaining governance gap is no longer "grant-first installs are missing";
+  it is the follow-up editing/evolution slice so PM-driven changes and governed
+  change control can mutate the installed local copy rather than only the
+  promoted template lane
 
 ### 5. Release-oriented trust-boundary gate is executable
 
@@ -188,9 +197,9 @@ The next public hardening themes are:
    current targeted release helper and acceptance slice
 3. remove any remaining direct agent-side secret reads and prove the runtime
    secret boundary with integration, e2e, and smoke coverage
-4. complete the next skill-governance slice so admin-managed PM grants fail
-   closed by default and skill installs materialize agent-local runtime copies
-   instead of only editing config assignments
+4. complete the next skill-governance slice so PM edits and governed
+   self-evolution operate on installed agent-local copies with the same closed
+   loop rigor as install/upgrade/remove
 
 See `docs/issue-drafts/skill-governance-and-validation-gaps.md` for more
 concrete draft scopes for the skill/runtime governance gaps.

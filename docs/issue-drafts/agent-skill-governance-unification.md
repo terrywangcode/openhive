@@ -12,6 +12,11 @@ Status:
 
 - Core implementation for OH-GAP-05, OH-GAP-06, and OH-GAP-07 is now present
   on the current development branch as of April 16, 2026.
+- The follow-up grant-first and agent-local materialization baseline is also
+  now implemented on the current development branch as of April 21, 2026:
+  PM install grants fail closed by default, install/upgrade/remove resolve a
+  concrete target agent, materialize a local runtime copy, and the dashboard
+  exposes typed conflict handling for overwrite and rename decisions.
 - Keep this document as the architecture record and issue-shaping source for
   follow-up refinements, not as a statement that those baseline slices are
   still missing.
@@ -182,20 +187,26 @@ exists as a first-class surface.
 
 ### Slice 4 - Grant-first policy and agent-local materialization
 
-The next durable slice is no longer about adding baseline installed-skill
-support. That baseline now exists. The remaining architectural gap is that the
-current implementation is still assignment-first instead of grant-first and
-still executes shared template skills instead of target-agent-owned runtime
-copies.
+This baseline slice is now implemented.
 
-Desired follow-up direction:
+Delivered behavior:
 
-- admin manages PM install authority by default
-- PM installs against a concrete target agent
+- PM install rights fail closed by default until admin grants them
+- PM and admin install flows resolve a concrete `target_agent_id`
 - builtin and promoted project-local skills remain templates
 - install materializes a working copy into the target agent runtime workspace
-- later PM edits and agent self-evolution mutate the local copy, not the
-  template
+- runtime execution uses the local copy first and fails closed on missing local
+  state
+- the dashboard exposes typed conflict handling for reinstall/upgrade flows
+
+The remaining follow-up direction is narrower:
+
+- PM edits and agent self-evolution should mutate the installed local copy, not
+  only the promoted template lane
+- governed change-control flows should preserve local-copy provenance and dirty
+  state when applying edits
+- rollout/backfill and release proof should continue to harden around that
+  local-copy editing model
 
 The detailed execution-ready spec for that next slice lives in:
 

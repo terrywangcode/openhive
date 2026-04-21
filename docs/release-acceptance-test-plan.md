@@ -155,6 +155,14 @@ error message returned.
 **Idempotency variant**: Run step 1 twice → second call returns "already exists",
 no duplicate DB rows.
 
+**Governance variant**:
+
+- new project skill policy resolves PM install authority to fail closed by
+  default
+- the install API returns a typed conflict response when the selected target
+  agent already owns the requested runtime skill name
+- overwrite or rename only proceeds after an explicit operator choice
+
 ---
 
 ### Scenario 2 — Scout Message → Skill → Feedback
@@ -238,6 +246,21 @@ run data and `agent_changes`.
 | 5 | `security-scan("data-cleaner")` | API resolves the promoted project-local skill and reports the expected risk level |
 | 6 | `install_skill(group_id, "data-cleaner", source="project-local")` | Scout config stores pinned `{name, version, source}` assignment |
 | 7 | Scout calls `run_skill("data-cleaner", ...)` | New skill executes successfully using the pinned assignment |
+
+### Scenario 7 — Agent-local install ownership and conflict flow
+
+**Story**: PM installs a skill to one concrete agent, receives local-copy
+metadata, then resolves a reinstall or upgrade conflict without losing runtime
+ownership semantics.
+
+| Step | Agent action | Assertions |
+|------|-------------|------------|
+| 1 | Admin grants PM one allowlisted skill for one target-agent role | Project skill policy reflects fail-closed default plus explicit grant |
+| 2 | PM installs the skill to one concrete Keeper or Scout target | API response includes `target_agent_id`, `template_name`, `local_path`, and `local_state=clean` |
+| 3 | Runtime executes the installed skill | Execution resolves the materialized local copy, not the shared template |
+| 4 | PM repeats install with the same runtime name | API returns typed `status=conflict` with supported actions |
+| 5 | PM chooses overwrite or rename | Selected action is applied deterministically and audited |
+| 6 | PM removes the assignment | Runtime capability is revoked and the local working copy is removed or marked unavailable according to the configured retention behavior |
 
 **Error variant**: Tamper `scripts/run.py` after evaluation → `promote_draft`
 raises `ProjectSkillPromotionConflictError` (fingerprint mismatch).

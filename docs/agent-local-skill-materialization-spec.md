@@ -1,19 +1,26 @@
 # Structural Spec: Grant-First Agent-Local Skill Materialization
 
+Status note:
+
+- The grant-first baseline, target-agent-first install flow, agent-local
+  materialization, runtime local-copy execution, and dashboard conflict surface
+  are now implemented and validated on the current development branch as of
+  April 21, 2026.
+- Keep this document as the architecture/spec source for the remaining local
+  edit/evolution and rollout-hardening work, not as a claim that the baseline
+  is still missing.
+
 ## 1. Summary
 
 - Problem:
-  - OpenHive now has a working installed-skill governance baseline, but the
-    shipped model is still assignment-first instead of grant-first.
+  - OpenHive now has the grant-first materialization baseline, but the local
+    edit and evolution story is still incomplete.
   - Admin can still directly install skills through the same project skill API
     that PM uses.
-  - PM install rights default to broad `allow_any=true` grants for both Keeper
-    and Scout.
-  - Skill installation currently mutates `installed_skills` entries in Keeper
-    and Scout config files, but it does not materialize a real agent-local
-    working copy under the runtime workspace.
-  - Runtime execution still resolves builtin and promoted project-local skill
-    templates directly instead of executing a target-agent-owned copy.
+  - Project-local draft -> evaluate -> promote remains template-oriented and is
+    not yet repointed at installed agent-local working copies.
+  - Governed change-control still mostly reasons about config/template lanes,
+    not installed local skill copies with dirty-state preservation.
 - Desired outcome:
   - Admin manages install authority for PMs.
   - PM installs a skill to a target agent, not to a role-specific config slot.
@@ -74,10 +81,8 @@ Major item classification:
   - migrate execution lookup from template-first to agent-local-first
   - add deterministic migration for existing installed assignments
 - bug:
-  - current default policy grants PM broad install rights before admin
-    authorization
-  - current runtime model overstates "install" because it only edits config and
-    does not create an agent-owned working copy
+  - current local-edit story still overclaims installed-skill ownership because
+    post-install mutation flows remain centered on template lanes
 - spike:
   - decide the minimum viable conflict-resolution model for local-copy upgrades
 
@@ -120,7 +125,7 @@ Major item classification:
 ### Epic: Grant-First Policy And Target-Agent Model
 
 - Type: story + enabler
-- Current status: `open`
+- Current status: `partially_done`
 - Why it exists:
   - the current platform allows PM installs by default and still lets admin use
     the same install path, which weakens the intended governance model
@@ -148,10 +153,9 @@ Major item classification:
   - install APIs still accept role-oriented targets and allow direct admin
     install execution
 - Missing proof still required:
-  - PM denied by default on new projects
-  - PM allowed only when admin grants the relevant skill set
-  - admin direct install path either removed from operator flow or narrowed to
-    override-only semantics with explicit audit shape
+  - admin/project docs make the override-only admin install semantics explicit
+  - PM install authority can optionally narrow beyond role-wide policy if the
+    product later introduces per-PM grant granularity
 
 #### Stories
 
@@ -172,7 +176,7 @@ Major item classification:
 - Proof level required:
   - `tested`
 - Status:
-  - `open`
+  - `done`
 
 ##### Story: PM installs skills against a concrete target agent
 
@@ -190,7 +194,7 @@ Major item classification:
 - Proof level required:
   - `tested`
 - Status:
-  - `open`
+  - `done`
 
 #### Enablers
 
@@ -212,7 +216,7 @@ Major item classification:
 - Proof level required:
   - `tested`
 - Status:
-  - `open`
+  - `partially_done`
 
 #### Tasks
 
@@ -228,6 +232,8 @@ Major item classification:
   - new project config seeds PM grants with empty effective install rights
 - Validation owner / lane:
   - backend unit/integration
+- Current status:
+  - `done`
 
 ##### Task: Add target-agent-first install API contract
 
@@ -243,11 +249,13 @@ Major item classification:
   - frontend and backend share one typed target-agent contract
 - Validation owner / lane:
   - shared contract + backend + frontend
+- Current status:
+  - `done`
 
 ### Epic: Agent-Local Skill Materialization And Execution
 
 - Type: feature + enabler
-- Current status: `open`
+- Current status: `partially_done`
 - Why it exists:
   - current install mutates config only and still executes shared templates
     rather than agent-owned runtime copies
@@ -276,9 +284,8 @@ Major item classification:
   - project-local promoted skill templates already exist
   - installed-skill execution is already gated by explicit assignments
 - Missing proof still required:
-  - install creates a concrete agent-local working copy
-  - runtime executes the local copy, not the template
   - PM edit and governed evolution paths can safely target the local copy
+  - rollout/backfill behavior is explicit for older installed assignments
 
 #### Stories
 
@@ -302,7 +309,7 @@ Major item classification:
 - Proof level required:
   - `tested`
 - Status:
-  - `open`
+  - `done`
 
 ##### Story: Runtime executes installed local copies first
 
@@ -321,7 +328,7 @@ Major item classification:
 - Proof level required:
   - `tested`
 - Status:
-  - `open`
+  - `done`
 
 ##### Story: PM and governed evolution modify the local copy
 
@@ -361,7 +368,7 @@ Major item classification:
 - Proof level required:
   - `tested`
 - Status:
-  - `open`
+  - `done`
 
 ##### Enabler: Add provenance-rich installed-skill record shape
 
@@ -380,7 +387,7 @@ Major item classification:
 - Proof level required:
   - `tested`
 - Status:
-  - `open`
+  - `done`
 
 #### Bugs
 
@@ -405,7 +412,7 @@ Major item classification:
 - Proof level required:
   - `tested`
 - Status:
-  - `open`
+  - `superseded`
 
 #### Spikes
 
@@ -442,6 +449,8 @@ Major item classification:
     the installed assignment
 - Validation owner / lane:
   - backend unit/integration
+- Current status:
+  - `done`
 
 ##### Task: Change skill resolution to agent-local-first for installed skills
 
@@ -457,11 +466,13 @@ Major item classification:
     on missing local state
 - Validation owner / lane:
   - backend acceptance/integration
+- Current status:
+  - `done`
 
 ### Epic: Operator Conflict Handling, Migration, And Release Proof
 
 - Type: story + enabler + spike
-- Current status: `open`
+- Current status: `partially_done`
 - Why it exists:
   - the new model must be operable for existing projects and auditable when a
     skill name already exists on the target agent
@@ -485,9 +496,8 @@ Major item classification:
   - acceptance and E2E lanes already prove draft/promote/install/execute and
     extension assignment loops
 - Missing proof still required:
-  - deterministic migration for existing installed assignments
-  - operator-visible conflict resolution
-  - release plan and dashboard E2E coverage for the new install model
+  - deterministic migration/backfill semantics for older installed assignments
+  - release proof for post-install local editing/evolution behavior
 
 #### Stories
 
@@ -508,7 +518,7 @@ Major item classification:
 - Proof level required:
   - `tested`
 - Status:
-  - `open`
+  - `done`
 
 ##### Story: Existing installed assignments migrate safely
 
@@ -545,7 +555,7 @@ Major item classification:
 - Proof level required:
   - `tested`
 - Status:
-  - `open`
+  - `done`
 
 ##### Enabler: Expand release and E2E proof plan
 
@@ -564,7 +574,7 @@ Major item classification:
 - Proof level required:
   - `tested`
 - Status:
-  - `open`
+  - `done`
 
 #### Tasks
 
@@ -581,6 +591,8 @@ Major item classification:
   - one deterministic rollout approach is documented and covered by tests
 - Validation owner / lane:
   - backend integration/acceptance
+- Current status:
+  - `open`
 
 ##### Task: Add dashboard conflict dialog and agent-local state visibility
 
@@ -595,6 +607,8 @@ Major item classification:
   - PM can see origin template, local copy state, and supported conflict actions
 - Validation owner / lane:
   - frontend unit + Playwright
+- Current status:
+  - `done`
 
 ## 5. Validation Plan
 
@@ -669,10 +683,8 @@ Recommended narrow validation commands once implemented:
   - optional release smoke runs confirm the local-copy runtime model on a real
     backend process, with saved evidence if maintainers choose to collect it
 - Still blocked if:
-  - install still only edits config
-  - runtime silently falls back to builtin or promoted templates
-  - PM can install without explicit admin authorization
-  - reinstall conflict semantics remain string-only or ambiguous
+  - PM edit or governed self-evolution still bypass installed local copies
+  - rollout/backfill semantics for older installs remain ambiguous
 
 ## 7. Recommended Delivery Order
 

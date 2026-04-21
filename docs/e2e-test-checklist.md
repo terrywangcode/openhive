@@ -94,6 +94,11 @@ Run after any significant change or before a release.
       request is rejected
 - [ ] Execute the promoted skill after installation and confirm the Scout uses
       the installed assignment successfully
+- [ ] Confirm the installed assignment reports `template_name`, `local_path`,
+      and local state metadata in the project detail payload
+- [ ] Repeat the install with the same runtime name and confirm the dashboard
+      shows the overwrite/rename conflict decision instead of silently
+      replacing the local copy
 
 ## 12. Curated Starter Extensions — Document Reader Loop
 
