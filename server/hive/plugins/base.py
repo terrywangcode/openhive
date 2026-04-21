@@ -82,7 +82,7 @@ class NotificationPlugin(ABC):
     async def notify_pm_with_card(self, project_id: str, card: dict) -> str:
         """Send an interactive card to the PM bound to *project_id*.
 
-        *card* is a dict built by feishu_cards.py helpers.
+        *card* is a Feishu card payload built by plugin or gateway helpers.
         Default implementation falls back to notify_pm with a plain-text summary.
         Concrete subclasses should override this to use the native card API.
         Returns sender ID on success, empty string on failure.

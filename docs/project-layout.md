@@ -23,7 +23,7 @@ openhive/
 │   │   ├── gateway/              # Platform gateway (LLM-free)
 │   │   │   ├── feishu.py         # FeishuClient (lark-oapi SDK) — send text + cards
 │   │   │   ├── feishu_ws.py      # WebSocket long-connection event dispatcher
-│   │   │   ├── feishu_cards.py   # Interactive card builders (alert, daily report, approval)
+│   │   │   ├── feishu_cards.py   # Gateway-owned interactive card builders (approval/control-plane)
 │   │   │   ├── card_handlers.py  # Card button action handlers
 │   │   │   ├── password.py       # scrypt password hashing + verification
 │   │   │   ├── middleware.py     # Dashboard session token encode/decode + FastAPI dependency
@@ -40,6 +40,9 @@ openhive/
 │   │   │       └── auth.py       # POST /api/auth/login, GET /api/auth/me, POST /api/auth/logout
 │   │   ├── pool/                 # Agent lifecycle management
 │   │   ├── plugins/              # Business-specific extensions
+│   │   │   └── notification/     # Channel-specific notification plugins
+│   │   │       ├── feishu.py     # PM/group notification delivery via Feishu
+│   │   │       └── sentiment_cards.py  # Business-owned sentiment alert/report cards
 │   │   ├── skills/               # Skill execution engine
 │   │   ├── forager/              # Pipeline engine
 │   │   ├── security/             # Content wrapping + credential resolution

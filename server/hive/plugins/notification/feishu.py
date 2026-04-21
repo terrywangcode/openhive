@@ -65,8 +65,8 @@ class FeishuNotificationPlugin(NotificationPlugin):
     ) -> str:
         """Send an interactive card to the PM bound to *project_id*.
 
-        *card* is a dict built by feishu_cards.py helpers
-        (build_alert_card, build_daily_report_card, build_approval_card).
+        *card* is a Feishu interactive card payload built by the relevant
+        gateway or plugin-owned helper module.
         Returns the PM's Feishu user_id on success, empty string on failure.
         """
         pm_feishu_id = await self._get_pm_feishu_id(project_id)

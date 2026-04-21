@@ -143,7 +143,7 @@ async def test_notify_pm_with_card_sends_card_not_text():
     """notify_pm_with_card() uses send_card_message, not send_text.
 
     Regression: the NotificationPlugin lacked a card-sending method, so
-    alert/approval cards built by feishu_cards.py had no delivery path.
+    interactive cards built by gateway or plugin helpers had no delivery path.
     """
     plugin, feishu = _make_plugin_with_card()
 

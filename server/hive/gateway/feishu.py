@@ -215,7 +215,7 @@ class FeishuClient:
     async def send_card_message(self, chat_id: str, card: dict) -> None:
         """Send an interactive card message to *chat_id*.
 
-        *card* is a Feishu card dict built by feishu_cards.py helpers.
+        *card* is a Feishu card dict built by gateway or plugin-owned helpers.
         """
         request = (
             CreateMessageRequest.builder()

@@ -35,7 +35,7 @@ Run after any significant change or before a release.
 - [ ] Keeper receives the feedback notification from Scout
 - [ ] Alert card is sent to PM's private chat (requires Issue #2 / Feishu cards)
 
-## 5. Feishu Interactive Card (requires feishu_cards.py)
+## 5. Feishu Interactive Card
 
 - [ ] Alert card shows: negative count, keywords, source group, action buttons
 - [ ] Click **"标记处理"** button → card updates, feedback marked processed
