@@ -1,0 +1,9 @@
+{
+  "pack_id": "openhive-live-operator",
+  "display_name": "OpenHive Live Operator Eval",
+  "description": "Live operator pack for the running backend, dashboard, and sandbox surfaces. Use after the local stack is up.",
+  "dataset_path": "evals/datasets/openhive_live_v1.jsonl",
+  "default_timeout_sec": 1800,
+  "record_root": ".artifacts/evals"
+}
+

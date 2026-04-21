@@ -1,0 +1,711 @@
+"""Tests for the repo-native OpenHive eval harness scripts."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+
+def _load_module(*relative_parts: str):
+    script_path = Path(__file__).resolve().parents[3].joinpath(*relative_parts)
+    module_name = "_eval_harness_" + "_".join(relative_parts).replace(".", "_")
+    spec = importlib.util.spec_from_file_location(module_name, script_path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+eval_common = _load_module("scripts", "evals", "common.py")
+eval_run = _load_module("scripts", "evals", "run.py")
+eval_report = _load_module("scripts", "evals", "report.py")
+eval_external_case = _load_module("scripts", "evals", "run_external_case.py")
+eval_benchmark_pack = _load_module("scripts", "evals", "generate_benchmark_pack.py")
+eval_live_api = _load_module("scripts", "evals", "live_api.py")
+eval_live_local_chat = _load_module("scripts", "evals", "runners", "live_local_chat.py")
+eval_live_sandbox_task = _load_module("scripts", "evals", "runners", "live_sandbox_task.py")
+eval_reference_text = _load_module("scripts", "evals", "judges", "reference_text.py")
+eval_task_status = _load_module("scripts", "evals", "judges", "task_status.py")
+eval_workspace_map = _load_module("scripts", "evals", "workspace_map.py")
+eval_run_live_benchmark = _load_module("scripts", "evals", "run_live_benchmark.py")
+
+
+def test_run_pack_writes_results_and_history(tmp_path: Path) -> None:
+    repo_root = tmp_path
+    script_dir = repo_root / "tools"
+    script_dir.mkdir(parents=True, exist_ok=True)
+
+    pass_script = script_dir / "pass_case.py"
+    pass_script.write_text("print('ok')\n", encoding="utf-8")
+
+    dataset_dir = repo_root / "evals" / "datasets"
+    dataset_dir.mkdir(parents=True, exist_ok=True)
+    dataset_path = dataset_dir / "demo.jsonl"
+    dataset_path.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "id": "case-pass",
+                        "title": "Passes",
+                        "role": "keeper",
+                        "lane": "governance",
+                        "summary": "pass case",
+                        "cwd": ".",
+                        "command": [sys.executable, str(pass_script)],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "id": "case-skip",
+                        "title": "Skips",
+                        "role": "platform",
+                        "lane": "operator",
+                        "summary": "skip case",
+                        "cwd": ".",
+                        "command": [sys.executable, str(pass_script)],
+                        "required_env": ["MISSING_DEMO_ENV"],
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    pack_dir = repo_root / "evals" / "packs"
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    pack_path = pack_dir / "demo.json"
+    pack_path.write_text(
+        json.dumps(
+            {
+                "pack_id": "demo-pack",
+                "display_name": "Demo Pack",
+                "description": "Demo pack",
+                "dataset_path": "evals/datasets/demo.jsonl",
+                "record_root": ".artifacts/evals",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = eval_run.run_pack(
+        pack_path=pack_path,
+        label="baseline",
+        metadata={"keeper_model": "demo"},
+        root=repo_root,
+    )
+
+    assert payload["summary"]["passed"] == 1
+    assert payload["summary"]["skipped"] == 1
+    assert payload["summary"]["failed"] == 0
+    run_dir = repo_root / payload["run"]["record_root"] / payload["pack"]["pack_id"] / payload["run"]["run_id"]
+    assert (run_dir / "summary.md").exists()
+    history_path = repo_root / ".artifacts" / "evals" / "history" / "demo-pack.jsonl"
+    history_rows = eval_common.read_history(history_path)
+    assert len(history_rows) == 1
+    assert history_rows[0]["counts"]["passed"] == 1
+
+
+def test_run_pack_rejects_duplicate_case_ids(tmp_path: Path) -> None:
+    dataset_dir = tmp_path / "evals" / "datasets"
+    dataset_dir.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "evals" / "packs").mkdir(parents=True, exist_ok=True)
+
+    dataset_path = dataset_dir / "duplicate.jsonl"
+    row = {
+        "id": "dup",
+        "title": "Duplicate",
+        "role": "keeper",
+        "lane": "governance",
+        "summary": "duplicate",
+        "cwd": ".",
+        "command": [sys.executable, "--version"],
+    }
+    dataset_path.write_text(
+        json.dumps(row) + "\n" + json.dumps(row) + "\n",
+        encoding="utf-8",
+    )
+    pack_path = tmp_path / "evals" / "packs" / "duplicate.json"
+    pack_path.write_text(
+        json.dumps(
+            {
+                "pack_id": "duplicate-pack",
+                "display_name": "Duplicate Pack",
+                "description": "Duplicate pack",
+                "dataset_path": "evals/datasets/duplicate.jsonl",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Duplicate case id"):
+        eval_run.run_pack(pack_path=pack_path, root=tmp_path)
+
+
+def test_build_history_report_renders_latest_delta(tmp_path: Path) -> None:
+    record_root = tmp_path / ".artifacts" / "evals"
+    history_path = record_root / "history" / "demo-pack.jsonl"
+    eval_common.append_history(
+        history_path,
+        {
+            "run_id": "run-1",
+            "pack_id": "demo-pack",
+            "display_name": "Demo Pack",
+            "label": "baseline",
+            "started_at": "2026-04-20T00:00:00+00:00",
+            "finished_at": "2026-04-20T00:10:00+00:00",
+            "counts": {"total": 2, "executed": 2, "passed": 1, "failed": 1, "skipped": 0, "pass_rate": 50.0},
+            "rollups": {
+                "by_role": [{"role": "keeper", "passed": 1, "failed": 1, "skipped": 0, "pass_rate": 50.0}],
+                "by_lane": [{"lane": "governance", "passed": 1, "failed": 1, "skipped": 0, "pass_rate": 50.0}],
+            },
+            "delta": None,
+            "metadata": {"keeper_model": "demo-a"},
+            "git": {"commit": "a" * 40, "branch": "main", "dirty": False},
+            "run_dir": ".artifacts/evals/demo-pack/run-1",
+        },
+    )
+    eval_common.append_history(
+        history_path,
+        {
+            "run_id": "run-2",
+            "pack_id": "demo-pack",
+            "display_name": "Demo Pack",
+            "label": "candidate",
+            "started_at": "2026-04-21T00:00:00+00:00",
+            "finished_at": "2026-04-21T00:10:00+00:00",
+            "counts": {"total": 2, "executed": 2, "passed": 2, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+            "rollups": {
+                "by_role": [{"role": "keeper", "passed": 2, "failed": 0, "skipped": 0, "pass_rate": 100.0}],
+                "by_lane": [{"lane": "governance", "passed": 2, "failed": 0, "skipped": 0, "pass_rate": 100.0}],
+            },
+            "delta": {
+                "previous_run_id": "run-1",
+                "pass_rate_delta": 50.0,
+                "passed_delta": 1,
+                "failed_delta": -1,
+                "skipped_delta": 0,
+            },
+            "metadata": {"keeper_model": "demo-b"},
+            "git": {"commit": "b" * 40, "branch": "main", "dirty": True},
+            "run_dir": ".artifacts/evals/demo-pack/run-2",
+        },
+    )
+
+    report = eval_report.build_history_report(
+        pack_id="demo-pack",
+        record_root=record_root,
+        limit=5,
+    )
+
+    assert "Latest pass rate: 100.0%" in report
+    assert "Pass rate delta: 50.0pp" in report
+    assert "`run-2`" in report
+
+
+def test_run_external_case_executes_profile_and_judge(tmp_path: Path) -> None:
+    repo_root = tmp_path
+    tools_dir = repo_root / "tools"
+    tools_dir.mkdir(parents=True, exist_ok=True)
+
+    executor_script = tools_dir / "executor.py"
+    executor_script.write_text(
+        (
+            "import argparse, json\n"
+            "parser = argparse.ArgumentParser()\n"
+            "parser.add_argument('--case-file', required=True)\n"
+            "parser.add_argument('--output-file', required=True)\n"
+            "args = parser.parse_args()\n"
+            "with open(args.case_file, 'r', encoding='utf-8') as handle:\n"
+            "    case = json.load(handle)\n"
+            "with open(args.output_file, 'w', encoding='utf-8') as handle:\n"
+            "    json.dump({'prompt': case['prompt'], 'case_id': case['benchmark_case_id']}, handle)\n"
+            "print('executed')\n"
+        ),
+        encoding="utf-8",
+    )
+    judge_script = tools_dir / "judge.py"
+    judge_script.write_text(
+        (
+            "import argparse, json\n"
+            "parser = argparse.ArgumentParser()\n"
+            "parser.add_argument('--output-file', required=True)\n"
+            "args = parser.parse_args()\n"
+            "with open(args.output_file, 'r', encoding='utf-8') as handle:\n"
+            "    payload = json.load(handle)\n"
+            "assert payload['case_id'] == 'gaia-1'\n"
+            "print('judged')\n"
+        ),
+        encoding="utf-8",
+    )
+
+    case_dir = repo_root / "cases"
+    case_dir.mkdir()
+    case_path = case_dir / "gaia-1.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "gaia",
+                "benchmark_case_id": "gaia-1",
+                "title": "Question",
+                "prompt": "What is 2+2?",
+                "metadata": {"level": 1},
+            }
+        ),
+        encoding="utf-8",
+    )
+    profile_path = repo_root / "profile.json"
+    profile_path.write_text(
+        json.dumps(
+            {
+                "mode": "subprocess",
+                "cwd": ".",
+                "command": [
+                    sys.executable,
+                    str(executor_script),
+                    "--case-file",
+                    "{case_file}",
+                    "--output-file",
+                    "{output_file}",
+                ],
+                "judge": {
+                    "mode": "subprocess",
+                    "cwd": ".",
+                    "command": [
+                        sys.executable,
+                        str(judge_script),
+                        "--output-file",
+                        "{output_file}",
+                    ],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = eval_external_case.run_external_case(
+        case_file=case_path,
+        profile_path=profile_path,
+        root=repo_root,
+    )
+
+    assert payload["executor"]["returncode"] == 0
+    assert payload["judge"]["returncode"] == 0
+    assert (repo_root / ".artifacts" / "evals" / "external_cases" / "gaia" / "gaia-1" / "output.json").exists()
+
+
+def test_generate_benchmark_pack_from_gaia_source(tmp_path: Path) -> None:
+    repo_root = tmp_path
+    source_path = repo_root / "gaia.jsonl"
+    source_path.write_text(
+        json.dumps(
+            {
+                "task_id": "gaia-1",
+                "Question": "Summarize the evidence.",
+                "Final answer": "Answer",
+                "Level": "1",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    profile_path = repo_root / "profile.json"
+    profile_path.write_text(json.dumps({"mode": "noop"}), encoding="utf-8")
+
+    result = eval_benchmark_pack.generate_pack(
+        benchmark="gaia",
+        source_path=source_path,
+        output_root=repo_root / "evals" / "generated",
+        profile_path=profile_path,
+        pack_id="gaia-sample",
+        root=repo_root,
+    )
+
+    dataset_path = result["dataset_path"]
+    pack_path = result["pack_path"]
+    case_dir = result["case_dir"]
+    assert dataset_path.exists()
+    assert pack_path.exists()
+    generated_case = json.loads(next(case_dir.glob("*.json")).read_text(encoding="utf-8"))
+    assert generated_case["benchmark"] == "gaia"
+    assert generated_case["benchmark_case_id"] == "gaia-1"
+    assert generated_case["reference_answer"] == "Answer"
+    dataset_row = json.loads(dataset_path.read_text(encoding="utf-8").splitlines()[0])
+    assert dataset_row["command"][:2] == ["python3", "scripts/evals/run_external_case.py"]
+    assert dataset_row["role"] == "scout"
+
+
+def test_live_api_expect_helpers_validate_shapes() -> None:
+    response = eval_live_api.LiveResponse(status=200, body={"ok": True}, cookie="session=1")
+    assert eval_live_api.expect_success(response, context="ok")["ok"] is True
+
+    list_response = eval_live_api.LiveResponse(status=200, body=[{"id": "row"}])
+    assert eval_live_api.expect_list(list_response, context="rows")[0]["id"] == "row"
+
+
+def test_live_local_chat_runner_uses_room_create_and_message_post(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "gaia",
+                "benchmark_case_id": "gaia-1",
+                "prompt": "Summarize the update.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            self.calls: list[tuple[str, str, dict[str, object] | None]] = []
+
+        def login(self) -> dict[str, object]:
+            self.calls.append(("LOGIN", "/api/auth/login", None))
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del include_cookie
+            self.calls.append((method, path, payload))
+            if path.endswith("/local-chat/rooms"):
+                return eval_live_api.LiveResponse(
+                    status=201,
+                    body={"room_id": "room-1"},
+                )
+            return eval_live_api.LiveResponse(
+                status=200,
+                body={
+                    "room_id": "room-1",
+                    "transcript_session_id": "sess-1",
+                    "message_count": 2,
+                    "messages": [
+                        {"role": "user", "content_text": "Summarize the update."},
+                        {"role": "assistant", "content_text": "The update is green."},
+                    ],
+                },
+            )
+
+    monkeypatch.setattr(eval_live_local_chat, "LiveApiClient", FakeClient)
+    payload = eval_live_local_chat.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        room_id=None,
+        room_name="Bench Room",
+        sender_id="runner",
+        sender_name="Runner",
+        timeout_sec=5.0,
+    )
+
+    assert payload["room_id"] == "room-1"
+    assert payload["latest_reply"]["content_text"] == "The update is green."
+    assert output_path.exists()
+
+
+def test_live_sandbox_runner_polls_and_auto_approves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "terminal-bench",
+                "benchmark_case_id": "tb-1",
+                "prompt": "Update tracked.txt",
+                "source_record": {
+                    "repo": "demo-repo",
+                    "target_paths": ["tracked.txt"],
+                    "acceptance_criteria": ["tracked.txt is updated"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    workspace_root = tmp_path / "repos"
+    (workspace_root / "demo-repo").mkdir(parents=True, exist_ok=True)
+    output_path = tmp_path / "sandbox-output.json"
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            self.status_index = 0
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del payload, include_cookie
+            if method == "POST" and path.endswith("/dev-tasks"):
+                return eval_live_api.LiveResponse(status=201, body={"id": "task-1", "status": "running"})
+            if method == "GET" and path.endswith("/dev-tasks/task-1"):
+                self.status_index += 1
+                if self.status_index == 1:
+                    return eval_live_api.LiveResponse(status=200, body={"id": "task-1", "status": "running"})
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={"id": "task-1", "status": "awaiting_approval", "result_summary": "Patch ready"},
+                )
+            if method == "POST" and path.endswith("/dev-tasks/task-1/approval"):
+                return eval_live_api.LiveResponse(status=200, body={"id": "task-1", "status": "applied"})
+            if method == "GET" and path.endswith("/dev-tasks/task-1/artifacts"):
+                return eval_live_api.LiveResponse(status=200, body=[{"artifact_id": "patch-1", "kind": "patch"}])
+            if method == "GET" and path.endswith("/dev-tasks/task-1/runtime-events"):
+                return eval_live_api.LiveResponse(status=200, body={"items": [{"event_kind": "lifecycle"}]})
+            raise AssertionError(f"Unexpected request: {method} {path}")
+
+    monkeypatch.setattr(eval_live_sandbox_task, "LiveApiClient", FakeClient)
+    monkeypatch.setattr(eval_live_sandbox_task.time, "sleep", lambda _: None)
+
+    payload = eval_live_sandbox_task.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        backend="codex",
+        network_mode="disabled",
+        auto_approve=True,
+        requested_by="runner",
+        requested_via_agent_id="keeper:proj1",
+        timeout_sec=10.0,
+        poll_interval_sec=0.01,
+        workspace_root=str(workspace_root),
+        workspace_map_path=None,
+        upload_workspace_archive=False,
+    )
+
+    assert payload["task_id"] == "task-1"
+    assert payload["final"]["status"] == "applied"
+    assert payload["workspace_path"].endswith("demo-repo")
+    assert output_path.exists()
+
+
+def test_workspace_map_prefers_case_over_repo_and_root(tmp_path: Path) -> None:
+    workspace_root = tmp_path / "repos"
+    (workspace_root / "repo-from-root").mkdir(parents=True, exist_ok=True)
+    case_workspace = tmp_path / "case-workspace"
+    case_workspace.mkdir()
+    repo_workspace = tmp_path / "repo-workspace"
+    repo_workspace.mkdir()
+    map_path = tmp_path / "workspace-map.json"
+    map_path.write_text(
+        json.dumps(
+            {
+                "defaults": {"workspace_root": str(workspace_root)},
+                "repos": {
+                    "owner/repo-from-root": {
+                        "workspace_path": str(repo_workspace),
+                        "upload_workspace_archive": True,
+                    }
+                },
+                "cases": {
+                    "bench-case-1": {
+                        "workspace_path": str(case_workspace),
+                        "checkout_ref": "abc123",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    case = {
+        "benchmark_case_id": "bench-case-1",
+        "source_record": {"repo": "owner/repo-from-root"},
+    }
+
+    resolved = eval_workspace_map.resolve_workspace_spec(
+        case=case,
+        workspace_root=str(workspace_root),
+        workspace_map_path=str(map_path),
+    )
+
+    assert resolved["workspace_path"] == str(case_workspace)
+    assert resolved["checkout_ref"] == "abc123"
+    assert resolved["source"] == "case_map"
+
+
+def test_workspace_map_falls_back_to_workspace_root_suffix(tmp_path: Path) -> None:
+    workspace_root = tmp_path / "repos"
+    repo_workspace = workspace_root / "demo-repo"
+    repo_workspace.mkdir(parents=True, exist_ok=True)
+
+    resolved = eval_workspace_map.resolve_workspace_spec(
+        case={"source_record": {"repo": "org/demo-repo"}},
+        workspace_root=str(workspace_root),
+        workspace_map_path=None,
+    )
+
+    assert resolved["workspace_path"] == str(repo_workspace)
+    assert resolved["source"] == "workspace_root"
+
+
+def test_run_live_benchmark_orchestrates_generate_run_and_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generated_pack_path = tmp_path / "generated" / "packs" / "gaia-live.json"
+    generated_case_dir = tmp_path / "generated" / "cases" / "gaia-live"
+    generated_dataset_path = tmp_path / "generated" / "datasets" / "gaia-live.jsonl"
+    generated_pack_path.parent.mkdir(parents=True, exist_ok=True)
+    generated_case_dir.mkdir(parents=True, exist_ok=True)
+    generated_dataset_path.parent.mkdir(parents=True, exist_ok=True)
+    generated_pack_path.write_text("{}", encoding="utf-8")
+    generated_dataset_path.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_preflight_login",
+        lambda **_: None,
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "generate_pack",
+        lambda **_: {
+            "pack_path": generated_pack_path,
+            "dataset_path": generated_dataset_path,
+            "case_dir": generated_case_dir,
+        },
+    )
+    captured_env = {}
+
+    def _fake_run_pack(**kwargs):
+        captured_env["project_id"] = os.environ.get("HIVE_EVAL_PROJECT_ID")
+        captured_env["api_base_url"] = os.environ.get("HIVE_API_BASE_URL")
+        return {
+            "pack": {"pack_id": "gaia-live"},
+            "run": {
+                "run_id": "run-1",
+                "record_root": ".artifacts/evals",
+            },
+            "summary": {"passed": 1, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+        }
+
+    monkeypatch.setattr(eval_run_live_benchmark, "run_pack", _fake_run_pack)
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "build_history_report",
+        lambda **_: "# report\n",
+    )
+
+    result = eval_run_live_benchmark.run_live_benchmark(
+        benchmark="gaia",
+        source_path=tmp_path / "gaia.jsonl",
+        profile_path=tmp_path / "gaia-profile.json",
+        output_root=tmp_path / "generated",
+        pack_id="gaia-live",
+        display_name=None,
+        label="live",
+        metadata={"keeper_model": "demo"},
+        record_root=".artifacts/evals",
+        project_id="proj1",
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        workspace_root=None,
+        workspace_map_path=None,
+        room_id="room-1",
+        room_name="Bench Room",
+        report_limit=5,
+        root=tmp_path,
+    )
+
+    assert result["pack_id"] == "gaia-live"
+    assert captured_env["project_id"] == "proj1"
+    assert captured_env["api_base_url"] == "http://127.0.0.1:8080"
+    assert Path(result["history_report_path"]).exists()
+
+
+def test_run_live_benchmark_requires_workspace_mapping_for_sandbox(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generated_pack_path = tmp_path / "generated" / "packs" / "tb-live.json"
+    generated_case_dir = tmp_path / "generated" / "cases" / "tb-live"
+    generated_dataset_path = tmp_path / "generated" / "datasets" / "tb-live.jsonl"
+    generated_pack_path.parent.mkdir(parents=True, exist_ok=True)
+    generated_case_dir.mkdir(parents=True, exist_ok=True)
+    generated_dataset_path.parent.mkdir(parents=True, exist_ok=True)
+    generated_pack_path.write_text("{}", encoding="utf-8")
+    generated_dataset_path.write_text("", encoding="utf-8")
+    (generated_case_dir / "case.json").write_text(
+        json.dumps({"benchmark_case_id": "tb-1", "source_record": {"repo": "org/demo-repo"}}),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(eval_run_live_benchmark, "_preflight_login", lambda **_: None)
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "generate_pack",
+        lambda **_: {
+            "pack_path": generated_pack_path,
+            "dataset_path": generated_dataset_path,
+            "case_dir": generated_case_dir,
+        },
+    )
+
+    with pytest.raises(ValueError, match="Sandbox benchmarks require either"):
+        eval_run_live_benchmark.run_live_benchmark(
+            benchmark="terminal-bench",
+            source_path=tmp_path / "terminal.json",
+            profile_path=tmp_path / "terminal-profile.json",
+            output_root=tmp_path / "generated",
+            pack_id="tb-live",
+            display_name=None,
+            label="live",
+            metadata={},
+            record_root=".artifacts/evals",
+            project_id="proj1",
+            api_base_url="http://127.0.0.1:8080",
+            username="admin",
+            password="admin123",
+            workspace_root=None,
+            workspace_map_path=None,
+            room_id=None,
+            room_name=None,
+            report_limit=5,
+            root=tmp_path,
+        )
+
+
+def test_reference_text_judge_uses_latest_reply(tmp_path: Path) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(json.dumps({"reference_answer": "OpenHive is green"}), encoding="utf-8")
+    output_path = tmp_path / "output.json"
+    output_path.write_text(
+        json.dumps({"latest_reply": {"content_text": "OpenHive is green today."}}),
+        encoding="utf-8",
+    )
+
+    result = eval_reference_text.judge(case_file=case_path, output_file=output_path, mode="contains")
+    assert result["status"] == "passed"
+
+
+def test_task_status_judge_requires_allowed_status(tmp_path: Path) -> None:
+    output_path = tmp_path / "output.json"
+    output_path.write_text(json.dumps({"final": {"status": "applied"}}), encoding="utf-8")
+    result = eval_task_status.judge(output_file=output_path, allowed_statuses={"applied"})
+    assert result["status"] == "passed"

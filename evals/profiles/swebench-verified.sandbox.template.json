@@ -1,0 +1,25 @@
+{
+  "mode": "subprocess",
+  "cwd": ".",
+  "command": [
+    "python3",
+    "scripts/evals/runners/live_sandbox_task.py",
+    "--case-file",
+    "{case_file}",
+    "--output-file",
+    "{output_file}"
+  ],
+  "env": {},
+  "judge": {
+    "mode": "subprocess",
+    "cwd": ".",
+    "command": [
+      "python3",
+      "scripts/evals/judges/task_status.py",
+      "--output-file",
+      "{output_file}",
+      "--allow-status",
+      "applied"
+    ]
+  }
+}

@@ -1,0 +1,126 @@
+# OpenHive Evaluation Packs
+
+This directory stores versioned OpenHive evaluation inputs that should remain in
+Git, while run outputs belong under `.artifacts/evals/`.
+
+## Layout
+
+- `datasets/` — JSONL case lists. Each line is one runnable case.
+- `packs/` — JSON pack manifests that point at one dataset and define the
+  default record root and timeout.
+- `profiles/` — external benchmark execution-profile templates consumed by
+  `scripts/evals/run_external_case.py`
+- `generated/` — optional generated benchmark packs; keep generated outputs out
+  of Git unless you intentionally want to version a curated subset
+- `workspaces/` — local workspace-mapping conventions and examples for
+  benchmark repos used by the live sandbox runner
+
+## Dataset Schema
+
+Each dataset row is a JSON object with these fields:
+
+- `id` — stable case id
+- `title` — short human-readable name
+- `role` — `keeper`, `scout`, `forager`, or `platform`
+- `lane` — capability lane such as `governance`, `sandbox`, or `shadow_eval`
+- `summary` — one-line purpose statement
+- `cwd` — repo-relative working directory
+- `command` — argv array to execute
+- `tags` — searchable labels for rollups and future filtering
+- `timeout_sec` — optional per-case timeout override
+- `required_env` — optional env vars that gate live-only cases
+- `env` — optional extra env vars for the subprocess
+- `expected_exit_code` — optional success exit code, defaults to `0`
+
+## Commands
+
+Run one pack and persist a record:
+
+```bash
+python3 scripts/evals/run.py --pack evals/packs/openhive-core-offline.json
+python3 scripts/evals/run.py --pack evals/packs/openhive-core-smoke.json
+python3 scripts/evals/run.py --pack evals/packs/openhive-live-operator.json --label local-live
+```
+
+Attach metadata that helps later comparisons:
+
+```bash
+python3 scripts/evals/run.py \
+  --pack evals/packs/openhive-core-offline.json \
+  --label gpt-5.4 \
+  --meta keeper_model=gpt-5.4 \
+  --meta scout_model=gpt-5.4-mini
+```
+
+Render the longitudinal markdown report for one pack:
+
+```bash
+python3 scripts/evals/report.py --pack-id openhive-core-offline
+```
+
+Generate a benchmark-backed pack from a local export:
+
+```bash
+python3 scripts/evals/generate_benchmark_pack.py \
+  --benchmark gaia \
+  --source /path/to/gaia_subset.jsonl \
+  --profile evals/profiles/gaia.local-chat.template.json \
+  --pack-id gaia-local-chat-sample
+```
+
+The generator writes:
+
+- a JSONL dataset under `evals/generated/datasets/`
+- a pack manifest under `evals/generated/packs/`
+- one normalized case artifact per source record under `evals/generated/cases/`
+
+Those generated dataset rows invoke `scripts/evals/run_external_case.py`, which
+uses the referenced execution profile to dispatch the case into your real
+OpenHive runner or judge.
+
+Run the whole live benchmark flow in one command:
+
+```bash
+python3 scripts/evals/run_live_benchmark.py \
+  --benchmark gaia \
+  --source /path/to/gaia_subset.jsonl \
+  --project-id proj_demo \
+  --pack-id gaia-local-chat-live
+```
+
+That command will:
+
+1. preflight dashboard login
+2. generate the benchmark dataset and pack
+3. run the generated pack against the live OpenHive APIs
+4. write a per-run `history-report.md` next to the run artifacts
+
+Profile templates now point at repo-native live runners:
+
+- `evals/profiles/gaia.local-chat.template.json` -> `scripts/evals/runners/live_local_chat.py`
+- `evals/profiles/terminal-bench.sandbox.template.json` -> `scripts/evals/runners/live_sandbox_task.py`
+- `evals/profiles/swebench-verified.sandbox.template.json` -> `scripts/evals/runners/live_sandbox_task.py`
+
+Live runner env vars:
+
+- `HIVE_EVAL_PROJECT_ID` — required target project id
+- `HIVE_EVAL_USERNAME` / `HIVE_EVAL_PASSWORD` — dashboard login credentials
+- `HIVE_API_BASE_URL` — backend base URL, defaults to `http://127.0.0.1:8080`
+- `HIVE_EVAL_LOCAL_CHAT_ROOM_ID` — optional existing Local Chat room for GAIA
+- `HIVE_BENCH_WORKSPACE_ROOT` — optional repo root used to resolve benchmark repo names for sandbox tasks
+- `HIVE_BENCH_WORKSPACE_MAP` — optional JSON map that resolves benchmark case ids or repo ids to local workspace paths
+- `HIVE_EVAL_SANDBOX_AUTO_APPROVE` — defaults to `1`; set to `0` to inspect awaiting-approval results without applying
+
+See `evals/workspaces/README.md` for the workspace resolution order and JSON
+map format.
+
+## Authoring Guidance
+
+- Keep datasets narrow and versioned. Create a new `*_v2.jsonl` when the task
+  set changes materially.
+- Prefer stable acceptance tests and verification scripts over ad hoc shell
+  probes.
+- Reserve live packs for flows that need a running backend, dashboard, or
+  sandbox.
+- Keep generated records out of Git. The harness writes summaries, per-case
+  stdout/stderr, and history indexes under `.artifacts/evals/`.

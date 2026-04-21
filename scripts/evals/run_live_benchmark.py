@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Generate, run, and report one live external benchmark pack against OpenHive."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from common import ensure_directory, parse_metadata, repo_root, resolve_repo_path  # noqa: E402,I001
+from generate_benchmark_pack import ADAPTER_DEFAULTS, generate_pack  # noqa: E402
+from live_api import LiveApiClient  # noqa: E402
+from report import build_history_report  # noqa: E402
+from run import run_pack  # noqa: E402
+
+
+DEFAULT_PROFILES = {
+    "gaia": "evals/profiles/gaia.local-chat.template.json",
+    "terminal-bench": "evals/profiles/terminal-bench.sandbox.template.json",
+    "swe-bench-verified": "evals/profiles/swebench-verified.sandbox.template.json",
+}
+SANDBOX_BENCHMARKS = {"terminal-bench", "swe-bench-verified"}
+
+
+def run_live_benchmark(
+    *,
+    benchmark: str,
+    source_path: Path,
+    profile_path: Path,
+    output_root: Path,
+    pack_id: str | None,
+    display_name: str | None,
+    label: str | None,
+    metadata: dict[str, str],
+    record_root: str,
+    project_id: str,
+    api_base_url: str,
+    username: str,
+    password: str,
+    workspace_root: str | None,
+    workspace_map_path: str | None,
+    room_id: str | None,
+    room_name: str | None,
+    report_limit: int,
+    root: Path | None = None,
+) -> dict[str, Any]:
+    base = repo_root() if root is None else root
+    if benchmark not in ADAPTER_DEFAULTS:
+        raise ValueError(f"Unsupported benchmark: {benchmark}")
+    if not project_id:
+        raise ValueError("project_id is required for live benchmark runs.")
+
+    _preflight_login(
+        api_base_url=api_base_url,
+        username=username,
+        password=password,
+    )
+
+    generated = generate_pack(
+        benchmark=benchmark,
+        source_path=source_path,
+        output_root=output_root,
+        profile_path=profile_path,
+        pack_id=pack_id,
+        display_name=display_name,
+        record_root=record_root,
+        root=base,
+    )
+    if benchmark in SANDBOX_BENCHMARKS:
+        _ensure_workspace_mapping_available(
+            case_dir=generated["case_dir"],
+            workspace_root=workspace_root,
+            workspace_map_path=workspace_map_path,
+        )
+
+    env_updates = {
+        "HIVE_API_BASE_URL": api_base_url,
+        "HIVE_EVAL_PROJECT_ID": project_id,
+        "HIVE_EVAL_USERNAME": username,
+        "HIVE_EVAL_PASSWORD": password,
+    }
+    if workspace_root:
+        env_updates["HIVE_BENCH_WORKSPACE_ROOT"] = workspace_root
+    if workspace_map_path:
+        env_updates["HIVE_BENCH_WORKSPACE_MAP"] = workspace_map_path
+    if room_id:
+        env_updates["HIVE_EVAL_LOCAL_CHAT_ROOM_ID"] = room_id
+    if room_name:
+        env_updates["HIVE_EVAL_LOCAL_CHAT_ROOM_NAME"] = room_name
+
+    with _temporary_env(env_updates):
+        payload = run_pack(
+            pack_path=generated["pack_path"],
+            label=label or "live",
+            metadata=metadata,
+            record_root_override=record_root,
+            root=base,
+        )
+
+    history_report = build_history_report(
+        pack_id=payload["pack"]["pack_id"],
+        record_root=resolve_repo_path(record_root, root=base),
+        limit=report_limit,
+    )
+    run_dir = resolve_repo_path(
+        f"{payload['run']['record_root']}/{payload['pack']['pack_id']}/{payload['run']['run_id']}",
+        root=base,
+    )
+    ensure_directory(run_dir)
+    history_report_path = run_dir / "history-report.md"
+    history_report_path.write_text(history_report, encoding="utf-8")
+    return {
+        "generated": {key: str(value) for key, value in generated.items()},
+        "run_id": payload["run"]["run_id"],
+        "pack_id": payload["pack"]["pack_id"],
+        "pack_path": str(generated["pack_path"]),
+        "history_report_path": str(history_report_path),
+        "summary": payload["summary"],
+    }
+
+
+def _preflight_login(*, api_base_url: str, username: str, password: str) -> None:
+    client = LiveApiClient(
+        base_url=api_base_url,
+        username=username,
+        password=password,
+    )
+    client.login()
+
+
+def _ensure_workspace_mapping_available(
+    *,
+    case_dir: Path,
+    workspace_root: str | None,
+    workspace_map_path: str | None,
+) -> None:
+    if workspace_root or workspace_map_path:
+        return
+    for case_path in case_dir.glob("*.json"):
+        text = case_path.read_text(encoding="utf-8")
+        if "\"workspace_path\"" in text or "\"repo_path\"" in text:
+            return
+    raise ValueError(
+        "Sandbox benchmarks require either HIVE_BENCH_WORKSPACE_ROOT, "
+        "HIVE_BENCH_WORKSPACE_MAP, or inline workspace paths in the source export."
+    )
+
+
+@contextmanager
+def _temporary_env(updates: dict[str, str]) -> Iterator[None]:
+    previous = {key: os.environ.get(key) for key in updates}
+    try:
+        for key, value in updates.items():
+            os.environ[key] = value
+        yield
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--benchmark", required=True, choices=tuple(sorted(ADAPTER_DEFAULTS)))
+    parser.add_argument("--source", required=True, help="Path to a local benchmark JSON/JSONL export.")
+    parser.add_argument("--profile", default="", help="Optional profile override.")
+    parser.add_argument("--output-root", default="evals/generated")
+    parser.add_argument("--pack-id", default="")
+    parser.add_argument("--display-name", default="")
+    parser.add_argument("--label", default="live")
+    parser.add_argument("--record-root", default=".artifacts/evals")
+    parser.add_argument("--meta", action="append", default=[], help="Attach run metadata in key=value form.")
+    parser.add_argument("--report-limit", type=int, default=10)
+    parser.add_argument("--api-base-url", default=os.environ.get("HIVE_API_BASE_URL", "http://127.0.0.1:8080"))
+    parser.add_argument("--project-id", default=os.environ.get("HIVE_EVAL_PROJECT_ID", ""))
+    parser.add_argument(
+        "--username",
+        default=(
+            os.environ.get("HIVE_EVAL_USERNAME")
+            or os.environ.get("HIVE_LIVE_ACCEPTANCE_ADMIN_USERNAME")
+            or os.environ.get("HIVE_ADMIN_USERNAME")
+            or "admin"
+        ),
+    )
+    parser.add_argument(
+        "--password",
+        default=(
+            os.environ.get("HIVE_EVAL_PASSWORD")
+            or os.environ.get("HIVE_LIVE_ACCEPTANCE_ADMIN_PASSWORD")
+            or os.environ.get("HIVE_ADMIN_PASSWORD")
+            or "admin123"
+        ),
+    )
+    parser.add_argument("--workspace-root", default=os.environ.get("HIVE_BENCH_WORKSPACE_ROOT", ""))
+    parser.add_argument("--workspace-map", default=os.environ.get("HIVE_BENCH_WORKSPACE_MAP", ""))
+    parser.add_argument("--room-id", default=os.environ.get("HIVE_EVAL_LOCAL_CHAT_ROOM_ID", ""))
+    parser.add_argument("--room-name", default=os.environ.get("HIVE_EVAL_LOCAL_CHAT_ROOM_NAME", ""))
+    args = parser.parse_args(argv)
+
+    metadata = parse_metadata(args.meta)
+    profile = args.profile or DEFAULT_PROFILES[args.benchmark]
+    result = run_live_benchmark(
+        benchmark=args.benchmark,
+        source_path=resolve_repo_path(args.source),
+        profile_path=resolve_repo_path(profile),
+        output_root=resolve_repo_path(args.output_root),
+        pack_id=args.pack_id or None,
+        display_name=args.display_name or None,
+        label=args.label or None,
+        metadata=metadata,
+        record_root=args.record_root,
+        project_id=args.project_id,
+        api_base_url=args.api_base_url,
+        username=args.username,
+        password=args.password,
+        workspace_root=args.workspace_root or None,
+        workspace_map_path=args.workspace_map or None,
+        room_id=args.room_id or None,
+        room_name=args.room_name or None,
+        report_limit=args.report_limit,
+    )
+    print(result)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

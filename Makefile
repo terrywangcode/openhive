@@ -1,4 +1,4 @@
-.PHONY: run run-sandbox test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate k8s-preview-plan k8s-preview-install validate validate-full validate-ci validate-release validate-release-live-backend validate-release-scan verify-api kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
+.PHONY: run run-sandbox test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate k8s-preview-plan k8s-preview-install validate validate-full validate-ci validate-release validate-release-live-backend validate-release-scan verify-api eval-core eval-smoke eval-live eval-report eval-generate-benchmark eval-live-benchmark kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
 
 # === Backend ===
 run:
@@ -80,6 +80,31 @@ validate-release-scan:
 
 verify-api:
 	python3 scripts/verify/api_smoke.py
+
+eval-core:
+	python3 scripts/evals/run.py --pack evals/packs/openhive-core-offline.json
+
+eval-smoke:
+	python3 scripts/evals/run.py --pack evals/packs/openhive-core-smoke.json
+
+eval-live:
+	python3 scripts/evals/run.py --pack evals/packs/openhive-live-operator.json --label live
+
+eval-report:
+	@test -n "$(pack)" || (echo "Usage: make eval-report pack=<pack-id>" && exit 1)
+	python3 scripts/evals/report.py --pack-id "$(pack)"
+
+eval-generate-benchmark:
+	@test -n "$(benchmark)" || (echo "Usage: make eval-generate-benchmark benchmark=<gaia|terminal-bench|swe-bench-verified> source=<path> profile=<path> [pack_id=<id>]" && exit 1)
+	@test -n "$(source)" || (echo "Missing required source=<path>" && exit 1)
+	@test -n "$(profile)" || (echo "Missing required profile=<path>" && exit 1)
+	python3 scripts/evals/generate_benchmark_pack.py --benchmark "$(benchmark)" --source "$(source)" --profile "$(profile)" $(if $(pack_id),--pack-id "$(pack_id)")
+
+eval-live-benchmark:
+	@test -n "$(benchmark)" || (echo "Usage: make eval-live-benchmark benchmark=<gaia|terminal-bench|swe-bench-verified> source=<path> project_id=<project-id> [pack_id=<id>]" && exit 1)
+	@test -n "$(source)" || (echo "Missing required source=<path>" && exit 1)
+	@test -n "$(project_id)" || (echo "Missing required project_id=<project-id>" && exit 1)
+	python3 scripts/evals/run_live_benchmark.py --benchmark "$(benchmark)" --source "$(source)" --project-id "$(project_id)" $(if $(pack_id),--pack-id "$(pack_id)") $(if $(profile),--profile "$(profile)") $(if $(workspace_root),--workspace-root "$(workspace_root)") $(if $(workspace_map),--workspace-map "$(workspace_map)") $(if $(room_id),--room-id "$(room_id)") $(if $(room_name),--room-name "$(room_name)")
 
 # === Knowledge base ===
 # These KB targets use repo-local wrappers in `scripts/`, while the reusable

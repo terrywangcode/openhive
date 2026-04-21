@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "workspace_root": "/Users/your-user/bench-checkouts"
+  },
+  "repos": {
+    "django/django": {
+      "workspace_path": "/Users/your-user/bench-checkouts/django",
+      "upload_workspace_archive": false
+    },
+    "pallets/flask": {
+      "workspace_path": "/Users/your-user/bench-checkouts/flask",
+      "upload_workspace_archive": false
+    }
+  },
+  "cases": {
+    "django__django-11179": {
+      "workspace_path": "/Users/your-user/bench-checkouts/django",
+      "checkout_ref": "replace-with-benchmark-base-commit"
+    }
+  },
+  "repo_aliases": {
+    "sympy": {
+      "workspace_path": "/Users/your-user/bench-checkouts/sympy",
+      "upload_workspace_archive": true
+    }
+  }
+}

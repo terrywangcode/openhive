@@ -175,6 +175,33 @@ cd web && npm run build
 cd web && npm run test:e2e
 ```
 
+## Evaluation Harness
+
+Use the repo-native eval harness when you want repeatable OpenHive scorecards
+and longitudinal records under `.artifacts/evals/`:
+
+```bash
+make eval-core
+python3 scripts/evals/run.py --pack evals/packs/openhive-core-smoke.json
+make eval-live
+make eval-report pack=openhive-core-offline
+python3 scripts/evals/generate_benchmark_pack.py --benchmark gaia --source /path/to/export.jsonl --profile evals/profiles/gaia.local-chat.template.json
+python3 scripts/evals/run_live_benchmark.py --benchmark gaia --source /path/to/export.jsonl --project-id proj_demo
+python3 scripts/evals/run.py --pack evals/packs/openhive-core-offline.json --label baseline
+python3 scripts/evals/report.py --pack-id openhive-core-offline
+```
+
+- `eval-core` runs the checked-in offline pack backed by acceptance tests and
+  shadow/sandbox regression slices
+- `eval-live` runs the live operator pack for a running backend, dashboard, and
+  sandbox
+- `eval-report` renders the persisted history index into a markdown trend report
+- benchmark sandbox runners can use `HIVE_BENCH_WORKSPACE_MAP=/path/to/map.json`
+  to resolve case ids or repo ids to local repo checkouts deterministically
+
+See `docs/evaluation-harness.md` and `evals/README.md` for the schema, record
+layout, and extension workflow.
+
 ## Local Artifacts
 
 Keep local runtime byproducts out of the repo root.

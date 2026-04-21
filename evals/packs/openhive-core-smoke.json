@@ -1,0 +1,9 @@
+{
+  "pack_id": "openhive-core-smoke",
+  "display_name": "OpenHive Core Smoke Eval",
+  "description": "Compact smoke pack for the highest-signal OpenHive acceptance and shadow/sandbox lanes.",
+  "dataset_path": "evals/datasets/openhive_core_v1.jsonl",
+  "default_timeout_sec": 900,
+  "record_root": ".artifacts/evals"
+}
+

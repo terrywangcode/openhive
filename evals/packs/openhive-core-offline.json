@@ -1,0 +1,8 @@
+{
+  "pack_id": "openhive-core-offline",
+  "display_name": "OpenHive Core Offline Eval",
+  "description": "Expanded offline pack covering governance, security boundaries, Scout routing, Local Chat, skill lifecycle, sandbox review, scheduler, and shadow-eval reliability.",
+  "dataset_path": "evals/datasets/openhive_core_v2.jsonl",
+  "default_timeout_sec": 900,
+  "record_root": ".artifacts/evals"
+}

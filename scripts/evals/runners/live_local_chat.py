@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Run one benchmark prompt through a live OpenHive Local Chat room."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+SCRIPT_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from live_api import LiveApiClient, expect_success  # noqa: E402
+
+
+def run_case(
+    *,
+    case_file: Path,
+    output_file: Path,
+    api_base_url: str,
+    username: str,
+    password: str,
+    project_id: str,
+    room_id: str | None,
+    room_name: str,
+    sender_id: str,
+    sender_name: str,
+    timeout_sec: float,
+) -> dict[str, Any]:
+    case = json.loads(case_file.read_text(encoding="utf-8"))
+    client = LiveApiClient(
+        base_url=api_base_url,
+        username=username,
+        password=password,
+        timeout_sec=timeout_sec,
+    )
+    client.login()
+    effective_room_id = room_id
+    created_room = None
+    if not effective_room_id:
+        created_room = expect_success(
+            client.request_json(
+                "POST",
+                f"/api/projects/{project_id}/local-chat/rooms",
+                payload={"room_name": room_name},
+            ),
+            context="create local chat room",
+        )
+        effective_room_id = _require_string(created_room.get("room_id"), "room_id")
+
+    room_detail = expect_success(
+        client.request_json(
+            "POST",
+            f"/api/projects/{project_id}/local-chat/rooms/{effective_room_id}/messages",
+            payload={
+                "sender_id": sender_id,
+                "sender_name": sender_name,
+                "content_text": _require_string(case.get("prompt"), "prompt"),
+            },
+        ),
+        context="post local chat room message",
+    )
+    messages = room_detail.get("messages", [])
+    latest_reply = _latest_reply(messages)
+    payload = {
+        "benchmark": case.get("benchmark"),
+        "benchmark_case_id": case.get("benchmark_case_id"),
+        "project_id": project_id,
+        "room_id": effective_room_id,
+        "created_room": created_room,
+        "transcript_session_id": room_detail.get("transcript_session_id"),
+        "latest_reply": latest_reply,
+        "message_count": room_detail.get("message_count"),
+        "messages": messages,
+    }
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    output_file.write_text(json.dumps(payload, indent=2, ensure_ascii=True), encoding="utf-8")
+    return payload
+
+
+def _latest_reply(messages: Any) -> dict[str, Any] | None:
+    if not isinstance(messages, list):
+        return None
+    for message in reversed(messages):
+        if isinstance(message, dict) and message.get("role") in {"assistant", "tool"}:
+            return message
+    return None
+
+
+def _require_string(value: Any, field_name: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise RuntimeError(f"Expected non-empty string for {field_name}")
+    return value
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--case-file", required=True)
+    parser.add_argument("--output-file", required=True)
+    parser.add_argument("--api-base-url", default=os.environ.get("HIVE_API_BASE_URL", "http://127.0.0.1:8080"))
+    default_username = (
+        os.environ.get("HIVE_EVAL_USERNAME")
+        or os.environ.get("HIVE_LIVE_ACCEPTANCE_ADMIN_USERNAME")
+        or os.environ.get("HIVE_ADMIN_USERNAME")
+        or "admin"
+    )
+    default_password = (
+        os.environ.get("HIVE_EVAL_PASSWORD")
+        or os.environ.get("HIVE_LIVE_ACCEPTANCE_ADMIN_PASSWORD")
+        or os.environ.get("HIVE_ADMIN_PASSWORD")
+        or "admin123"
+    )
+    parser.add_argument("--username", default=default_username)
+    parser.add_argument("--password", default=default_password)
+    parser.add_argument("--project-id", default=os.environ.get("HIVE_EVAL_PROJECT_ID", ""))
+    parser.add_argument("--room-id", default=os.environ.get("HIVE_EVAL_LOCAL_CHAT_ROOM_ID", ""))
+    parser.add_argument("--room-name", default=os.environ.get("HIVE_EVAL_LOCAL_CHAT_ROOM_NAME", "Benchmark Eval"))
+    parser.add_argument("--sender-id", default=os.environ.get("HIVE_EVAL_SENDER_ID", "benchmark-runner"))
+    parser.add_argument("--sender-name", default=os.environ.get("HIVE_EVAL_SENDER_NAME", "Benchmark Runner"))
+    parser.add_argument("--timeout-sec", type=float, default=float(os.environ.get("HIVE_EVAL_TIMEOUT_SEC", "15")))
+    args = parser.parse_args(argv)
+
+    if not args.project_id:
+        raise SystemExit("--project-id or HIVE_EVAL_PROJECT_ID is required")
+
+    payload = run_case(
+        case_file=Path(args.case_file),
+        output_file=Path(args.output_file),
+        api_base_url=args.api_base_url,
+        username=args.username,
+        password=args.password,
+        project_id=args.project_id,
+        room_id=args.room_id or None,
+        room_name=args.room_name,
+        sender_id=args.sender_id,
+        sender_name=args.sender_name,
+        timeout_sec=args.timeout_sec,
+    )
+    print(json.dumps(payload, indent=2, ensure_ascii=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
