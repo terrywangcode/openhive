@@ -67,6 +67,32 @@ async def test_run_returns_llm_text(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_skill_inventory_preload_failures_do_not_block_reply(tmp_path):
+    config = _make_config(tmp_path, tools=["list_assigned_skills"])
+    agent = HiveAgent(config)
+
+    registry_mock = MagicMock()
+    registry_mock.schemas.return_value = [
+        {"name": "list_assigned_skills", "description": "skill inventory", "input_schema": {"type": "object"}}
+    ]
+    registry_mock.execute_envelopes = AsyncMock(side_effect=RuntimeError("db unavailable"))
+    agent.tools = registry_mock
+
+    captured_messages: list[dict] = []
+
+    async def mock_chat(messages, tools=None):
+        captured_messages.extend(messages)
+        return _llm_response("I can still answer.")
+
+    with patch.object(agent.llm, "chat", new=mock_chat):
+        result = await agent.run("list your skills.")
+
+    assert result == "I can still answer."
+    registry_mock.execute_envelopes.assert_awaited_once()
+    assert not any(msg["role"] == "tool" for msg in captured_messages)
+
+
+@pytest.mark.asyncio
 async def test_run_prepends_sender(tmp_path):
     config = _make_config(tmp_path)
     agent = HiveAgent(config)

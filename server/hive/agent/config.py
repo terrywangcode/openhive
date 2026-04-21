@@ -106,6 +106,22 @@ def _build_keeper_prompt(project_id: str, project_config: dict, identity: dict) 
         "- Notify the PM for every significant operation, but only once per distinct issue or state change\n"
         "- Keep responses concise; include data when relevant\n"
         "- Operate strictly within this project's scope\n"
+        "- When asked which skills are installed or assigned for Keeper or Scouts, call list_assigned_skills before answering\n"
+        "- When you are unsure whether a skill is available in this project, call list_assigned_skills first\n"
+    )
+
+
+def _build_scout_prompt(scout_cfg: dict) -> str:
+    base_prompt = scout_cfg.get(
+        "role",
+        "You are a group assistant. Help users query data and collect signals.",
+    )
+    return (
+        f"{base_prompt}\n\n"
+        "Rules:\n"
+        "- Use tools to take actions inside your assigned group scope\n"
+        "- When asked which skills or capabilities are installed for you, call list_assigned_skills before answering\n"
+        "- When you are unsure which installed skill is available, call list_assigned_skills first\n"
     )
 
 
@@ -158,6 +174,7 @@ def build_keeper_config(
         ),
         llm=llm or LLMConfig(),
         tools=[
+            "list_assigned_skills",
             "start_dev_task",
             "get_dev_task_status",
             "apply_dev_task_patch",
@@ -278,10 +295,7 @@ def build_scout_config(
     return AgentConfig(
         agent_id=agent_id,
         role="scout",
-        system_prompt=scout_cfg.get(
-            "role",
-            "You are a group assistant. Help users query data and collect signals.",
-        ),
+        system_prompt=_build_scout_prompt(scout_cfg),
         scope=AgentScope(
             project_id=project_id,
             group_id=group_id,
@@ -293,7 +307,7 @@ def build_scout_config(
             compact_enabled=False,
         ),
         llm=llm or LLMConfig(),
-        tools=["run_skill", "send_message", "record_signal", "recall_memory"],
+        tools=["list_assigned_skills", "run_skill", "send_message", "record_signal", "recall_memory"],
         skills=installed_skills,
         rate_limits=_build_rate_limits(project_config or {}),
         profile_name=profile_name or "scout_default",

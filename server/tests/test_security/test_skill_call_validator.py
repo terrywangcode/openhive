@@ -29,7 +29,7 @@ def test_scout_allowed_tools_pass():
 
     v = SkillCallValidator()
     scope = _scope("scout")
-    for tool in ("run_skill", "send_message", "record_signal", "recall_memory"):
+    for tool in ("list_assigned_skills", "run_skill", "send_message", "record_signal", "recall_memory"):
         allowed, reason = v.validate(scope, tool, {})
         assert allowed, f"Expected {tool!r} to be allowed for scout, got: {reason}"
 
@@ -61,6 +61,7 @@ def test_keeper_all_tools_pass_whitelist():
     v = SkillCallValidator()
     scope = _scope("keeper")
     for tool in (
+        "list_assigned_skills",
         "start_dev_task",
         "get_dev_task_status",
         "create_scout",

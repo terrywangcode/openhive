@@ -48,6 +48,7 @@ def test_build_keeper_config():
     assert cfg.scope.group_id is None
     assert cfg.memory_config.compact_enabled is True
     assert cfg.memory_config.path == "projects/test_proj/MEMORY.md"
+    assert "list_assigned_skills" in cfg.tools
     assert "create_scout" in cfg.tools
     assert "delegate_task" in cfg.tools
     assert "wait_for_delegation" in cfg.tools
@@ -104,11 +105,13 @@ def test_build_scout_config():
 def test_keeper_system_prompt_contains_project_name():
     cfg = build_keeper_config("test_proj", _SAMPLE_PROJECT_CONFIG)
     assert "Test Project" in cfg.system_prompt
+    assert "list_assigned_skills" in cfg.system_prompt
 
 
 def test_scout_system_prompt_comes_from_config():
     cfg = build_scout_config("test_proj", "oc_group_001", _SAMPLE_GROUP_CONFIG)
     assert "test group assistant" in cfg.system_prompt
+    assert "list_assigned_skills" in cfg.system_prompt
 
 
 def test_keeper_tools_list_non_empty():
@@ -118,7 +121,7 @@ def test_keeper_tools_list_non_empty():
 
 def test_scout_tools_list():
     cfg = build_scout_config("test_proj", "oc_group_001", _SAMPLE_GROUP_CONFIG)
-    assert set(cfg.tools) == {"run_skill", "send_message", "record_signal", "recall_memory"}
+    assert set(cfg.tools) == {"list_assigned_skills", "run_skill", "send_message", "record_signal", "recall_memory"}
 
 
 def test_build_keeper_config_accepts_resolved_ai_settings():

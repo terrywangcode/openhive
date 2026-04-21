@@ -35,7 +35,7 @@ from hive.agent.hooks import (
 from hive.agent.llm import LLMClient
 from hive.agent.memory import MemorySystem
 from hive.agent.prompt_assembler import PromptAssembler
-from hive.agent.providers.base import TokenUsage
+from hive.agent.providers.base import TokenUsage, ToolCall
 from hive.agent.runtime_policy import build_runtime_policy
 from hive.agent.tool_output import microcompact_tool_results
 from hive.agent.tools.orchestration import ToolExecutionEnvelope
@@ -68,6 +68,16 @@ _OVERFLOW_PATTERNS = [
     r"input.*too long",
 ]
 OVERFLOW_RE = re.compile("|".join(_OVERFLOW_PATTERNS), re.IGNORECASE)
+_SKILL_INVENTORY_PATTERNS = (
+    re.compile(r"\blist (your |the )?(assigned |installed )?skills?\b", re.IGNORECASE),
+    re.compile(r"\bwhat (skills?|capabilities) do you have\b", re.IGNORECASE),
+    re.compile(r"\bwhich skills? do you have\b", re.IGNORECASE),
+    re.compile(r"\bwhat are your skills\b", re.IGNORECASE),
+    re.compile(r"\b(?:assigned|installed) skills?\b", re.IGNORECASE),
+    re.compile(r"你.*(?:技能|能力)"),
+    re.compile(r"(?:已安装|分配的).{0,4}(?:技能|能力)"),
+    re.compile(r"列出.*(?:技能|能力)"),
+)
 
 
 def _debug_prompt_enabled() -> bool:
@@ -306,12 +316,17 @@ class HiveAgent:
                 ),
             )
 
+            messages, preloaded_tool_calls = await self._maybe_preload_skill_inventory(
+                input_msg=input_msg,
+                messages=messages,
+            )
+
             # Phase 2: Agent Loop
             total_usage = TokenUsage()
             resp = None
             session_start = time.time()
             llm_calls = 0
-            tool_calls = 0
+            tool_calls = preloaded_tool_calls
 
             max_turns = self.config.max_turns or self.default_max_turns
             for turn in range(max_turns):
@@ -665,6 +680,93 @@ class HiveAgent:
     # -------------------------------------------------------------------------
     # Helpers
     # -------------------------------------------------------------------------
+
+    async def _maybe_preload_skill_inventory(
+        self,
+        *,
+        input_msg: str,
+        messages: list[dict],
+    ) -> tuple[list[dict], int]:
+        """Preload assigned-skill inventory for direct inventory questions."""
+        if not self._should_preload_skill_inventory(input_msg):
+            return messages, 0
+        if self.tools is None:
+            return messages, 0
+
+        tool_call = ToolCall(
+            id=f"preload_assigned_skills_{uuid.uuid4().hex[:8]}",
+            name="list_assigned_skills",
+            arguments={},
+        )
+        try:
+            raw_envelopes = await self.tools.execute_envelopes([tool_call])
+            envelopes = microcompact_tool_results(raw_envelopes, policy=self.runtime_policy)
+        except Exception as exc:
+            logger.warning(
+                "agent.skill_inventory_preload_failed",
+                agent_id=self.config.agent_id,
+                error_type=type(exc).__name__,
+                error=str(exc),
+            )
+            await self._record_run_event(
+                "tool",
+                "preloaded_skill_inventory_failed",
+                {
+                    "tool_name": tool_call.name,
+                    "tool_use_id": tool_call.id,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            return messages, 0
+        if not envelopes:
+            return messages, 0
+
+        synthetic_messages = list(messages)
+        synthetic_messages.append(
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": tool_call.id,
+                        "type": "function",
+                        "function": {
+                            "name": tool_call.name,
+                            "arguments": json.dumps(tool_call.arguments),
+                        },
+                    }
+                ],
+            }
+        )
+        synthetic_messages.extend(envelope.to_message() for envelope in envelopes)
+        await self._record_run_event(
+            "tool",
+            "preloaded_skill_inventory",
+            {
+                "tool_name": tool_call.name,
+                "tool_use_id": tool_call.id,
+                "result_count": len(envelopes),
+                "normalized_chars": sum(len(envelope.content) for envelope in envelopes),
+            },
+        )
+        return synthetic_messages, 1
+
+    def _should_preload_skill_inventory(self, input_msg: str) -> bool:
+        if self.config.role not in {"keeper", "scout"}:
+            return False
+        if not input_msg.strip():
+            return False
+        if self.tools is None:
+            return False
+
+        tool_schemas = self.tools.schemas()
+        if not any(schema.get("name") == "list_assigned_skills" for schema in tool_schemas):
+            return False
+
+        lowered = input_msg.strip().lower()
+        if "install skill" in lowered or "install a skill" in lowered or "install skills" in lowered:
+            return False
+        return any(pattern.search(input_msg) for pattern in _SKILL_INVENTORY_PATTERNS)
 
     async def _save_checkpoint(self, messages: list[dict]) -> None:
         """Persist the last 20 messages to agent_checkpoints for crash recovery.
