@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -141,9 +143,19 @@ def _configure_source_local_codex_defaults(*, tasks_root: Path, repo_root: Path)
     if tasks_root != (repo_root / ".runtime" / "sandbox" / "tasks"):
         return None
 
+    operator_home = Path(os.environ.get("HOME", "")).expanduser()
     codex_home = repo_root / ".runtime" / "sandbox" / "home"
     codex_home.mkdir(parents=True, exist_ok=True)
     os.environ["HOME"] = str(codex_home)
+    copied_config = _copy_operator_codex_config(
+        operator_home=operator_home,
+        sandbox_home=codex_home,
+    )
+    if copied_config is not None:
+        copied_model = _read_codex_default_model(copied_config)
+        if copied_model:
+            os.environ.setdefault("HIVE_SANDBOX_CODEX_MODEL", copied_model)
+        return codex_home
 
     has_explicit_provider_bootstrap = any(
         os.getenv(key)
@@ -171,6 +183,35 @@ def _configure_source_local_codex_defaults(*, tasks_root: Path, repo_root: Path)
         "true" if requires_openai_auth else "false",
     )
     return codex_home
+
+
+def _copy_operator_codex_config(*, operator_home: Path, sandbox_home: Path) -> Path | None:
+    """Seed source-local sandbox HOME from the operator's Codex config when available."""
+    if not operator_home:
+        return None
+    source_dir = (operator_home / ".codex").resolve()
+    source_config = source_dir / "config.toml"
+    if not source_config.exists():
+        return None
+
+    target_dir = sandbox_home / ".codex"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target_config = target_dir / "config.toml"
+    shutil.copy2(source_config, target_config)
+    source_auth = source_dir / "auth.json"
+    if source_auth.exists():
+        shutil.copy2(source_auth, target_dir / "auth.json")
+    return target_config
+
+
+def _read_codex_default_model(config_path: Path) -> str | None:
+    """Read the top-level Codex default model from config.toml when present."""
+    try:
+        payload = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    model = payload.get("model")
+    return model if isinstance(model, str) and model.strip() else None
 
 
 def _provider_secret_from_settings(settings, env_key: str) -> str:

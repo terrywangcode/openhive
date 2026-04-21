@@ -201,8 +201,9 @@ def test_sandbox_entrypoint_bootstraps_source_local_codex_defaults(tmp_path: Pat
 
     repo_root = tmp_path / "repo"
     tasks_root = repo_root / ".runtime" / "sandbox" / "tasks"
+    monkeypatch.setenv("HOME", str(tmp_path / "no-codex-home"))
     for key in (
-        "HOME",
+        "HIVE_SANDBOX_CODEX_MODEL",
         "HIVE_SANDBOX_CODEX_PROVIDER_ID",
         "HIVE_SANDBOX_CODEX_PROVIDER_NAME",
         "HIVE_SANDBOX_CODEX_BASE_URL",
@@ -220,6 +221,56 @@ def test_sandbox_entrypoint_bootstraps_source_local_codex_defaults(tmp_path: Pat
     assert os.environ["HIVE_SANDBOX_CODEX_BASE_URL"] == "https://dashscope.aliyuncs.com/compatible-mode/v1"
     assert os.environ["HIVE_SANDBOX_CODEX_ENV_KEY"] == "QWEN_API_KEY"
     assert os.environ["HIVE_SANDBOX_CODEX_REQUIRES_OPENAI_AUTH"] == "false"
+
+
+def test_sandbox_entrypoint_copies_operator_codex_config_for_source_local_runs(tmp_path: Path, monkeypatch):
+    from hive.container.sandbox_entrypoint import _configure_source_local_codex_defaults
+
+    operator_home = tmp_path / "operator-home"
+    operator_codex_dir = operator_home / ".codex"
+    operator_codex_dir.mkdir(parents=True)
+    (operator_codex_dir / "config.toml").write_text(
+        "\n".join(
+            [
+                'model = "gpt-5.4"',
+                'model_provider = "club"',
+                "",
+                "[model_providers.club]",
+                'name = "ai code club"',
+                'base_url = "https://claude-code.club/openai"',
+                'wire_api = "responses"',
+                'api_key = "club-secret"',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (operator_codex_dir / "auth.json").write_text('{"provider":"club"}\n', encoding="utf-8")
+    repo_root = tmp_path / "repo"
+    tasks_root = repo_root / ".runtime" / "sandbox" / "tasks"
+    monkeypatch.setenv("HOME", str(operator_home))
+    for key in (
+        "HIVE_SANDBOX_CODEX_PROVIDER_ID",
+        "HIVE_SANDBOX_CODEX_PROVIDER_NAME",
+        "HIVE_SANDBOX_CODEX_BASE_URL",
+        "HIVE_SANDBOX_CODEX_ENV_KEY",
+        "HIVE_SANDBOX_CODEX_REQUIRES_OPENAI_AUTH",
+        "HIVE_SANDBOX_CODEX_MODEL",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    resolved = _configure_source_local_codex_defaults(tasks_root=tasks_root, repo_root=repo_root)
+
+    assert resolved == repo_root / ".runtime" / "sandbox" / "home"
+    copied_config = resolved / ".codex" / "config.toml"
+    copied_auth = resolved / ".codex" / "auth.json"
+    assert copied_config.read_text(encoding="utf-8") == (
+        operator_codex_dir / "config.toml"
+    ).read_text(encoding="utf-8")
+    assert copied_auth.read_text(encoding="utf-8") == '{"provider":"club"}\n'
+    assert os.environ["HOME"] == str(resolved)
+    assert os.environ["HIVE_SANDBOX_CODEX_MODEL"] == "gpt-5.4"
+    assert "HIVE_SANDBOX_CODEX_PROVIDER_ID" not in os.environ
 
 
 def test_sandbox_entrypoint_preserves_existing_codex_config(tmp_path: Path):
