@@ -750,6 +750,26 @@ export interface ProjectExtensionAssignment {
   assigned_by: string;
 }
 
+export interface ProjectInstalledSkillContentInfo {
+  target_agent_id: string;
+  target_agent_role: "keeper" | "scout";
+  group_id?: string | null;
+  skill_name: string;
+  template_name?: string | null;
+  version: string;
+  source: "builtin" | "project-local";
+  local_path: string;
+  local_state: "clean" | "dirty" | "missing";
+  skill_markdown: string;
+  script_content: string;
+}
+
+export interface ProjectInstalledSkillContentUpdateRequest {
+  target_agent_id: string;
+  skill_markdown: string;
+  script_content: string;
+}
+
 export interface ProjectSkillActorGrantInfo {
   keeper: ProjectSkillInstallGrantInfo;
   scout: ProjectSkillInstallGrantInfo;
@@ -1467,6 +1487,8 @@ export interface components {
     ProjectCapabilityBundleAssignment: ProjectCapabilityBundleAssignment;
     ProjectDetail: ProjectDetail;
     ProjectExtensionAssignment: ProjectExtensionAssignment;
+    ProjectInstalledSkillContentInfo: ProjectInstalledSkillContentInfo;
+    ProjectInstalledSkillContentUpdateRequest: ProjectInstalledSkillContentUpdateRequest;
     ProjectSkillActorGrantInfo: ProjectSkillActorGrantInfo;
     ProjectSkillCatalogItem: ProjectSkillCatalogItem;
     ProjectSkillCatalogResponse: ProjectSkillCatalogResponse;
@@ -1787,6 +1809,10 @@ export interface paths {
   };
   "/api/projects/{project_id}/skills/install": {
     post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ProjectSkillInstallRequest } }; responses: { 200: { content: { "application/json": ProjectSkillInstallResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/skills/installed/{skill_name}/content": {
+    get: { parameters: { path: { project_id: string; skill_name: string }; query: { target_agent_id: string } }; responses: { 200: { content: { "application/json": ProjectInstalledSkillContentInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    put: { parameters: { path: { project_id: string; skill_name: string } }; requestBody: { content: { "application/json": ProjectInstalledSkillContentUpdateRequest } }; responses: { 200: { content: { "application/json": ProjectInstalledSkillContentInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/skills/remove": {
     post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ProjectSkillRemoveRequest } }; responses: { 200: { content: { "application/json": ProjectSkillRemoveResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };

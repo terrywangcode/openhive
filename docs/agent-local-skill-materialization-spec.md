@@ -3,18 +3,19 @@
 Status note:
 
 - The grant-first baseline, target-agent-first install flow, agent-local
-  materialization, runtime local-copy execution, and dashboard conflict surface
-  are now implemented and validated on the current development branch as of
-  April 21, 2026.
+  materialization, runtime local-copy execution, dashboard conflict surface,
+  and PM-editable installed local-copy flow are now implemented and validated
+  on the current development branch as of April 21, 2026.
 - Keep this document as the architecture/spec source for the remaining local
-  edit/evolution and rollout-hardening work, not as a claim that the baseline
-  is still missing.
+  evolution and rollout-hardening work, not as a claim that the baseline is
+  still missing.
 
 ## 1. Summary
 
 - Problem:
-  - OpenHive now has the grant-first materialization baseline, but the local
-    edit and evolution story is still incomplete.
+  - OpenHive now has the grant-first materialization baseline plus PM-editable
+    installed local copies, but the governed self-evolution and rollout story
+    is still incomplete.
   - Admin can still directly install skills through the same project skill API
     that PM uses.
   - Project-local draft -> evaluate -> promote remains template-oriented and is
@@ -28,8 +29,8 @@ Status note:
     workspace.
   - Builtin and promoted project-local skills remain templates, not mutable
     execution sources.
-  - PM edits and agent self-evolution operate on the installed agent-local
-    copy, with explicit provenance and conflict handling.
+  - PM edits and later agent self-evolution operate on the installed
+    agent-local copy, with explicit provenance and conflict handling.
 - Primary users/roles affected:
   - admin
   - PM

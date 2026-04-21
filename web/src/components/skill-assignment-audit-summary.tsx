@@ -4,7 +4,7 @@ import { Chip } from "@/components/ui/chip";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import type { ChangeRecord } from "@/types/api";
 
-type SkillAssignmentAuditAction = "install" | "upgrade" | "remove";
+type SkillAssignmentAuditAction = "install" | "upgrade" | "remove" | "edit";
 type SkillAssignmentAuditSource = "builtin" | "project-local";
 type SkillAssignmentAuditTarget = "keeper" | "scout";
 
@@ -103,7 +103,12 @@ export function parseSkillAssignmentAuditPayload(change: ChangeRecord): SkillAss
   try {
     const parsed = JSON.parse(change.diff_content) as Record<string, unknown>;
     const rawEventType = parsed.event_type;
-    if (rawEventType !== "skill_assignment_install" && rawEventType !== "skill_assignment_upgrade" && rawEventType !== "skill_assignment_remove") {
+    if (
+      rawEventType !== "skill_assignment_install"
+      && rawEventType !== "skill_assignment_upgrade"
+      && rawEventType !== "skill_assignment_remove"
+      && rawEventType !== "skill_assignment_edit"
+    ) {
       return null;
     }
     const rawTargetAgentRole = parsed.target_agent_role;

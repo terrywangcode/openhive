@@ -41,6 +41,7 @@ export type E2eMocks = {
   mockUser: CurrentUser;
   mockProjects: ProjectSummary[];
   mockProjectDetail: ProjectDetail;
+  mockInstalledSkillContents: Record<string, { skill_markdown: string; script_content: string }>;
   mockMetrics: MetricsData;
   mockChanges: ChangeRecord[];
   mockFeedback: FeedbackRecord[];
@@ -175,6 +176,38 @@ const STATIC_E2E_MOCKS: E2eMocks = {
         applied_at: null,
       },
     ],
+  },
+  mockInstalledSkillContents: {
+    "keeper:proj-001::project-planner": {
+      skill_markdown: `---
+name: project-planner
+version: 2.0.0
+description: Project planner
+skill_type: handler
+compatible_agent_roles:
+  - keeper
+---
+`,
+      script_content: `import json, sys
+json.load(sys.stdin)
+json.dump({"result": {"reply": "project planner ready"}, "error": None}, sys.stdout)
+`,
+    },
+    "scout:proj-001:grp1::intent-classifier": {
+      skill_markdown: `---
+name: intent-classifier
+version: 1.0.0
+description: Intent classifier
+skill_type: handler
+compatible_agent_roles:
+  - scout
+---
+`,
+      script_content: `import json, sys
+json.load(sys.stdin)
+json.dump({"result": {"reply": "intent classifier ready"}, "error": None}, sys.stdout)
+`,
+    },
   },
   mockMetrics: {
     metric_name: "signal_count",

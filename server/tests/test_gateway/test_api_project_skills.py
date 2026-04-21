@@ -254,3 +254,208 @@ def test_project_skill_security_scan_prefers_promoted_copy_after_promotion(tmp_p
     assert payload["skill_name"] == "shared-skill"
     assert payload["risk_level"] == "LOW"
     assert any(f["dimension"] == "network" for f in payload["findings"])
+
+
+def test_get_installed_skill_content_returns_materialized_files(tmp_path: Path) -> None:
+    import yaml
+
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+    project_dir = workspace / "proj1"
+    materialized_dir = project_dir / "agents" / "keeper__proj1" / "skills" / "project-planner"
+    (materialized_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    (materialized_dir / "SKILL.md").write_text(
+        "---\nname: project-planner\nversion: 2.0.0\n---\n",
+        encoding="utf-8",
+    )
+    (materialized_dir / "scripts" / "run.py").write_text(
+        'print("local copy")\n',
+        encoding="utf-8",
+    )
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "project": {"id": "proj1", "name": "Project 1"},
+                "keeper": {
+                    "installed_skills": [
+                        {
+                            "name": "project-planner",
+                            "template_name": "project-planner",
+                            "version": "2.0.0",
+                            "source": "project-local",
+                            "local_path": "agents/keeper__proj1/skills/project-planner",
+                            "materialized_fingerprint": "baseline-fingerprint",
+                            "install_mode": "override",
+                        }
+                    ]
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    client = _build_app(workspace=workspace, session=session)
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project()),
+    ), patch.object(
+        projects_api,
+        "_get_agent_for_project",
+        AsyncMock(return_value=MagicMock(id="keeper:proj1", role="keeper", group_id=None, deleted_at=None)),
+    ):
+        response = client.get(
+            "/api/projects/proj1/skills/installed/project-planner/content",
+            params={"target_agent_id": "keeper:proj1"},
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["target_agent_id"] == "keeper:proj1"
+    assert payload["target_agent_role"] == "keeper"
+    assert payload["template_name"] == "project-planner"
+    assert payload["local_path"] == "agents/keeper__proj1/skills/project-planner"
+    assert payload["local_state"] == "dirty"
+    assert 'print("local copy")' in payload["script_content"]
+    assert "version: 2.0.0" in payload["skill_markdown"]
+
+
+def test_update_installed_skill_content_marks_copy_dirty_and_audits(tmp_path: Path) -> None:
+    import yaml
+
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+    project_dir = workspace / "proj1"
+    group_dir = project_dir / "groups" / "oc_grp1"
+    group_dir.mkdir(parents=True)
+    materialized_dir = project_dir / "agents" / "scout__proj1__oc_grp1" / "skills" / "intent-classifier"
+    (materialized_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    (materialized_dir / "SKILL.md").write_text(
+        "---\nname: intent-classifier\nversion: 1.0.0\n---\n",
+        encoding="utf-8",
+    )
+    (materialized_dir / "scripts" / "run.py").write_text(
+        'print("before edit")\n',
+        encoding="utf-8",
+    )
+    (project_dir / "config.yaml").write_text(
+        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        encoding="utf-8",
+    )
+    (group_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "group": {"id": "oc_grp1", "name": "Group 1", "type": "client"},
+                "scout": {"role": "assistant"},
+                "installed_skills": [
+                    {
+                        "name": "intent-classifier",
+                        "template_name": "intent-classifier",
+                        "version": "1.0.0",
+                        "source": "project-local",
+                        "local_path": "agents/scout__proj1__oc_grp1/skills/intent-classifier",
+                        "materialized_fingerprint": "baseline-fingerprint",
+                        "install_mode": "catalog",
+                    }
+                ],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+    client = _build_app(workspace=workspace, session=session)
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project()),
+    ), patch.object(
+        projects_api,
+        "_get_agent_for_project",
+        AsyncMock(
+            return_value=MagicMock(
+                id="scout:proj1:oc_grp1",
+                role="scout",
+                group_id="oc_grp1",
+                deleted_at=None,
+            )
+        ),
+    ):
+        response = client.put(
+            "/api/projects/proj1/skills/installed/intent-classifier/content",
+            json={
+                "target_agent_id": "scout:proj1:oc_grp1",
+                "skill_markdown": "---\nname: intent-classifier\nversion: 1.0.0\n---\n",
+                "script_content": 'print("after edit")\n',
+            },
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["target_agent_id"] == "scout:proj1:oc_grp1"
+    assert payload["target_agent_role"] == "scout"
+    assert payload["local_state"] == "dirty"
+    assert payload["script_content"] == 'print("after edit")\n'
+    assert (materialized_dir / "scripts" / "run.py").read_text(encoding="utf-8") == 'print("after edit")\n'
+    saved = yaml.safe_load((group_dir / "config.yaml").read_text(encoding="utf-8"))
+    assert saved["installed_skills"][0]["materialized_fingerprint"] == "baseline-fingerprint"
+    session.commit.assert_awaited_once()
+    audit_row = session.add.call_args.args[0]
+    assert audit_row.change_type == "skill_update"
+    assert audit_row.status == "applied"
+    assert "Edited skill" in audit_row.description
+    assert "skill_assignment_edit" in audit_row.diff_content
+
+
+def test_get_installed_skill_content_rejects_assignment_without_local_copy(tmp_path: Path) -> None:
+    import yaml
+
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+    project_dir = workspace / "proj1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "project": {"id": "proj1", "name": "Project 1"},
+                "keeper": {
+                    "installed_skills": [
+                        {
+                            "name": "project-planner",
+                            "version": "2.0.0",
+                            "source": "project-local",
+                        }
+                    ]
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    client = _build_app(workspace=workspace, session=session)
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project()),
+    ), patch.object(
+        projects_api,
+        "_get_agent_for_project",
+        AsyncMock(return_value=MagicMock(id="keeper:proj1", role="keeper", group_id=None, deleted_at=None)),
+    ):
+        response = client.get(
+            "/api/projects/proj1/skills/installed/project-planner/content",
+            params={"target_agent_id": "keeper:proj1"},
+        )
+
+    assert response.status_code == 409
+    assert "materialized local copy" in response.json()["detail"]

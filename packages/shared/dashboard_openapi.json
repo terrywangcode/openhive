@@ -3217,6 +3217,127 @@
         }
       }
     },
+    "/api/projects/{project_id}/skills/installed/{skill_name}/content": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get Installed Skill Content",
+        "description": "Return the editable files for one installed materialized skill copy.",
+        "operationId": "get_installed_skill_content_api_projects__project_id__skills_installed__skill_name__content_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "skill_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Skill Name"
+            }
+          },
+          {
+            "name": "target_agent_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Target Agent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectInstalledSkillContentInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Update Installed Skill Content",
+        "description": "Persist edited files for one installed materialized skill copy.",
+        "operationId": "update_installed_skill_content_api_projects__project_id__skills_installed__skill_name__content_put",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "skill_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Skill Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectInstalledSkillContentUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectInstalledSkillContentInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/skills/drafts/{skill_name}": {
       "put": {
         "tags": [
@@ -10429,6 +10550,122 @@
         ],
         "title": "ProjectExtensionAssignment",
         "description": "One extension assignment to a project or agent target."
+      },
+      "ProjectInstalledSkillContentInfo": {
+        "properties": {
+          "target_agent_id": {
+            "type": "string",
+            "title": "Target Agent Id"
+          },
+          "target_agent_role": {
+            "type": "string",
+            "enum": [
+              "keeper",
+              "scout"
+            ],
+            "title": "Target Agent Role"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "skill_name": {
+            "type": "string",
+            "title": "Skill Name"
+          },
+          "template_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Name"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "project-local"
+            ],
+            "title": "Source"
+          },
+          "local_path": {
+            "type": "string",
+            "title": "Local Path"
+          },
+          "local_state": {
+            "type": "string",
+            "enum": [
+              "clean",
+              "dirty",
+              "missing"
+            ],
+            "title": "Local State"
+          },
+          "skill_markdown": {
+            "type": "string",
+            "title": "Skill Markdown"
+          },
+          "script_content": {
+            "type": "string",
+            "title": "Script Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_agent_id",
+          "target_agent_role",
+          "skill_name",
+          "version",
+          "source",
+          "local_path",
+          "local_state",
+          "skill_markdown",
+          "script_content"
+        ],
+        "title": "ProjectInstalledSkillContentInfo",
+        "description": "Editable content for one installed materialized skill copy."
+      },
+      "ProjectInstalledSkillContentUpdateRequest": {
+        "properties": {
+          "target_agent_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Target Agent Id"
+          },
+          "skill_markdown": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Skill Markdown"
+          },
+          "script_content": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Script Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_agent_id",
+          "skill_markdown",
+          "script_content"
+        ],
+        "title": "ProjectInstalledSkillContentUpdateRequest",
+        "description": "Request to edit one installed materialized skill copy."
       },
       "ProjectSkillActorGrantInfo": {
         "properties": {

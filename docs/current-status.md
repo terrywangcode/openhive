@@ -124,10 +124,13 @@ the current repository state and should no longer be treated as active blockers.
 - the dashboard project skill-governance flow now targets concrete agents,
   shows template/local-copy metadata, and exposes typed conflict handling for
   overwrite/rename decisions
-- the remaining governance gap is no longer "grant-first installs are missing";
-  it is the follow-up editing/evolution slice so PM-driven changes and governed
-  change control can mutate the installed local copy rather than only the
-  promoted template lane
+- PM can now read and edit installed agent-local skill copies through the
+  project skill-governance API and dashboard, with audit rows and dirty-state
+  preservation for the edited local copy
+- the remaining governance gap is now narrower:
+  governed self-evolution and broader rollout/backfill hardening still need to
+  target the installed local copy instead of stopping at the promoted template
+  lane
 
 ### 5. Release-oriented trust-boundary gate is executable
 
@@ -197,9 +200,9 @@ The next public hardening themes are:
    current targeted release helper and acceptance slice
 3. remove any remaining direct agent-side secret reads and prove the runtime
    secret boundary with integration, e2e, and smoke coverage
-4. complete the next skill-governance slice so PM edits and governed
-   self-evolution operate on installed agent-local copies with the same closed
-   loop rigor as install/upgrade/remove
+4. finish the remaining skill-governance follow-up so governed self-evolution,
+   migration/backfill, and rollout proof operate on installed agent-local
+   copies with the same closed-loop rigor as install/upgrade/remove/edit
 
 See `docs/issue-drafts/skill-governance-and-validation-gaps.md` for more
 concrete draft scopes for the skill/runtime governance gaps.

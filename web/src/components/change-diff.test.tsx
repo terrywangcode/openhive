@@ -129,4 +129,32 @@ describe("ChangeDiff", () => {
     expect(screen.getByText("Current 2.0.0")).toBeInTheDocument();
     expect(screen.getByText("Project-local")).toBeInTheDocument();
   });
+
+  it("renders structured skill assignment summary for local-copy edit audits", async () => {
+    const skillChange: ChangeRecord = {
+      ...baseChange,
+      change_type: "skill_update",
+      description: "Edited skill 'project-planner' for keeper in project 'proj1'.",
+      diff_content: JSON.stringify({
+        event_type: "skill_assignment_edit",
+        target_agent_role: "keeper",
+        target_agent_id: "keeper:proj1",
+        group_id: null,
+        skill_name: "project-planner",
+        template_name: "project-planner",
+        version: "2.0.0",
+        source: "project-local",
+        local_state: "dirty",
+        install_mode: "catalog",
+        message: "Updated the materialized local copy for skill 'project-planner' on target agent keeper:proj1.",
+      }),
+    };
+
+    renderWithLanguage(<ChangeDiff change={skillChange} />);
+    await userEvent.click(screen.getByRole("button"));
+
+    expect(screen.getByText("Edit")).toBeInTheDocument();
+    expect(screen.getByText("Local copy changed")).toBeInTheDocument();
+    expect(screen.getByText("Current 2.0.0")).toBeInTheDocument();
+  });
 });

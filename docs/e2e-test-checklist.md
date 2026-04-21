@@ -96,6 +96,9 @@ Run after any significant change or before a release.
       the installed assignment successfully
 - [ ] Confirm the installed assignment reports `template_name`, `local_path`,
       and local state metadata in the project detail payload
+- [ ] Edit the installed local copy through the dashboard and confirm the save
+      succeeds without mutating the shared promoted template
+- [ ] Confirm the edited local copy reports `local_state=dirty`
 - [ ] Repeat the install with the same runtime name and confirm the dashboard
       shows the overwrite/rename conflict decision instead of silently
       replacing the local copy

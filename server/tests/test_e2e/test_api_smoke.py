@@ -250,6 +250,83 @@ def test_project_skill_draft_eval_and_promote_round_trip(admin_client: httpx.Cli
     assert promote_resp.json()["status"] == "promoted"
 
 
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_ADMIN_TOKEN, reason="TEST_ADMIN_TOKEN not set")
+def test_installed_skill_local_copy_content_round_trip(admin_client: httpx.Client):
+    create_resp = admin_client.post(
+        "/api/projects",
+        json={
+            "project_name": f"Skill Local Edit {uuid4().hex[:8]}",
+            "keywords": ["smoke"],
+            "template_name": None,
+        },
+    )
+    assert create_resp.status_code == 201
+    project_id = create_resp.json()["project_id"]
+
+    draft_resp = admin_client.put(
+        f"/api/projects/{project_id}/skills/drafts/local-edit-skill",
+        json={
+            "skill_markdown": (
+                "---\n"
+                "name: local-edit-skill\n"
+                "version: 1.0.0\n"
+                "description: Local edit smoke skill\n"
+                "skill_type: handler\n"
+                "compatible_agent_roles:\n"
+                "  - keeper\n"
+                "---\n"
+            ),
+            "script_content": (
+                "import json, sys\n"
+                "json.load(sys.stdin)\n"
+                'json.dump({"result": {"reply": "template"}, "error": None}, sys.stdout)\n'
+            ),
+        },
+    )
+    assert draft_resp.status_code == 200
+
+    evaluate_resp = admin_client.post(f"/api/projects/{project_id}/skills/drafts/local-edit-skill/evaluate")
+    assert evaluate_resp.status_code == 200
+    promote_resp = admin_client.post(f"/api/projects/{project_id}/skills/drafts/local-edit-skill/promote")
+    assert promote_resp.status_code == 200
+
+    install_resp = admin_client.post(
+        f"/api/projects/{project_id}/skills/install",
+        json={
+            "target_agent_role": "keeper",
+            "skill_name": "local-edit-skill",
+            "source": "project-local",
+            "install_mode": "override",
+            "override_reason": "API smoke install for local-copy edit path",
+        },
+    )
+    assert install_resp.status_code == 200
+    assert install_resp.json()["local_path"]
+
+    read_resp = admin_client.get(
+        f"/api/projects/{project_id}/skills/installed/local-edit-skill/content",
+        params={"target_agent_id": f"keeper:{project_id}"},
+    )
+    assert read_resp.status_code == 200
+    assert "template" in read_resp.json()["script_content"]
+
+    update_resp = admin_client.put(
+        f"/api/projects/{project_id}/skills/installed/local-edit-skill/content",
+        json={
+            "target_agent_id": f"keeper:{project_id}",
+            "skill_markdown": read_resp.json()["skill_markdown"],
+            "script_content": (
+                "import json, sys\n"
+                "json.load(sys.stdin)\n"
+                'json.dump({"result": {"reply": "edited local copy"}, "error": None}, sys.stdout)\n'
+            ),
+        },
+    )
+    assert update_resp.status_code == 200
+    assert update_resp.json()["local_state"] == "dirty"
+
+
 # ---------------------------------------------------------------------------
 # Admin
 # ---------------------------------------------------------------------------

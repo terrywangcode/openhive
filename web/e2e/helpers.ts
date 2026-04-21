@@ -69,6 +69,7 @@ export async function mockApi(
     mockUser,
     mockProjects,
     mockProjectDetail,
+    mockInstalledSkillContents: overrides?.mockInstalledSkillContents ?? {},
     mockMetrics,
     mockChanges,
     mockFeedback,

@@ -19,6 +19,8 @@ import type {
   PlatformAISettings_Output,
   ProjectAISettings_Input,
   ProjectAISettingsResponse,
+  ProjectInstalledSkillContentInfo,
+  ProjectInstalledSkillContentUpdateRequest,
   ProjectSkillCatalogItem,
   ProjectSkillCatalogResponse,
   ProjectSkillInstallRequest,
@@ -410,6 +412,74 @@ function resolveMockSkillTarget(
 
 function buildMockLocalSkillPath(agentId: string, runtimeName: string): string {
   return `agents/${agentId.replaceAll(":", "__")}/skills/${runtimeName}`;
+}
+
+function buildMockInstalledSkillContentKey(agentId: string, skillName: string): string {
+  return `${agentId}::${skillName}`;
+}
+
+function buildMockInstalledSkillMarkdown(skillName: string, version: string): string {
+  return `---
+name: ${skillName}
+version: ${version}
+description: ${skillName}
+skill_type: handler
+---
+`;
+}
+
+function buildMockInstalledSkillScript(skillName: string): string {
+  return `import json, sys
+json.load(sys.stdin)
+json.dump({"result": {"reply": "${skillName} ready"}, "error": None}, sys.stdout)
+`;
+}
+
+function getMockInstalledSkillContent(
+  mocks: E2eMocks,
+  target: MockSkillTarget,
+  assignment: InstalledSkillAssignmentInfo,
+): ProjectInstalledSkillContentInfo {
+  const key = buildMockInstalledSkillContentKey(target.agentId, assignment.name);
+  const existing = mocks.mockInstalledSkillContents[key] ?? {
+    skill_markdown: buildMockInstalledSkillMarkdown(assignment.template_name ?? assignment.name, assignment.version ?? "1.0.0"),
+    script_content: buildMockInstalledSkillScript(assignment.name),
+  };
+  return {
+    target_agent_id: target.agentId,
+    target_agent_role: target.role,
+    group_id: target.groupId,
+    skill_name: assignment.name,
+    template_name: assignment.template_name ?? null,
+    version: assignment.version ?? "1.0.0",
+    source: assignment.source ?? "builtin",
+    local_path: assignment.local_path ?? buildMockLocalSkillPath(target.agentId, assignment.name),
+    local_state: assignment.local_state ?? "clean",
+    skill_markdown: existing.skill_markdown,
+    script_content: existing.script_content,
+  };
+}
+
+function setMockInstalledSkillContent(
+  mocks: E2eMocks,
+  target: MockSkillTarget,
+  assignment: InstalledSkillAssignmentInfo,
+  content: { skill_markdown: string; script_content: string },
+): void {
+  mocks.mockInstalledSkillContents = {
+    ...mocks.mockInstalledSkillContents,
+    [buildMockInstalledSkillContentKey(target.agentId, assignment.name)]: content,
+  };
+}
+
+function removeMockInstalledSkillContent(
+  mocks: E2eMocks,
+  target: MockSkillTarget,
+  skillName: string,
+): void {
+  const next = { ...mocks.mockInstalledSkillContents };
+  delete next[buildMockInstalledSkillContentKey(target.agentId, skillName)];
+  mocks.mockInstalledSkillContents = next;
 }
 
 function buildMockInstalledSkillAssignment({
@@ -997,6 +1067,10 @@ async function resolveE2eMock<T>(
       target,
       mergeMockSkillAssignments(currentAssignments, [nextAssignment]),
     );
+    setMockInstalledSkillContent(mocks, target, nextAssignment, {
+      skill_markdown: buildMockInstalledSkillMarkdown(selected.skill_name, selected.version),
+      script_content: buildMockInstalledSkillScript(runtimeName),
+    });
 
     const status = current ? "already_installed" : "installed";
     return {
@@ -1073,6 +1147,19 @@ async function resolveE2eMock<T>(
         : item
     ));
     replaceMockTargetAssignments(mocks, target, nextAssignments);
+    const nextAssignment = nextAssignments.find((item) => item.name === body.skill_name) ?? current;
+    setMockInstalledSkillContent(
+      mocks,
+      target,
+      nextAssignment,
+      {
+        skill_markdown: buildMockInstalledSkillMarkdown(
+          nextAssignment.template_name ?? nextAssignment.name,
+          body.target_version.trim(),
+        ),
+        script_content: getMockInstalledSkillContent(mocks, target, current).script_content,
+      },
+    );
     return {
       target_agent_id: target.agentId,
       target_agent_role: target.role,
@@ -1123,6 +1210,7 @@ async function resolveE2eMock<T>(
       target,
       currentAssignments.filter((item) => item.name !== body.skill_name),
     );
+    removeMockInstalledSkillContent(mocks, target, body.skill_name);
     return {
       target_agent_id: target.agentId,
       target_agent_role: target.role,
@@ -1134,6 +1222,72 @@ async function resolveE2eMock<T>(
       status: "removed",
       message: `Skill '${body.skill_name}' removed from target agent ${target.agentId}.`,
     } satisfies ProjectSkillRemoveResponse as T;
+  }
+
+  const installedSkillContentMatch = path.match(/^\/api\/projects\/[^/]+\/skills\/installed\/([^/]+)\/content$/);
+  if (installedSkillContentMatch && method === "GET") {
+    const skillName = decodeURIComponent(installedSkillContentMatch[1] ?? "");
+    const targetAgentId = url.searchParams.get("target_agent_id") ?? "";
+    const target = resolveMockSkillTarget(mocks.mockProjectDetail, { target_agent_id: targetAgentId });
+    if (!target) {
+      return reject(404, "Target agent not found");
+    }
+    const currentAssignments = target.role === "keeper"
+      ? getMockKeeperAssignments(mocks.mockProjectDetail)
+      : getMockScoutAssignments(mocks.mockProjectDetail, target.scoutIndex ?? 0);
+    const current = currentAssignments.find((item) => item.name === skillName);
+    if (!current) {
+      return reject(404, `Skill '${skillName}' is not installed on target agent ${target.agentId}.`);
+    }
+    if (!current.local_path) {
+      return reject(409, `Installed skill '${skillName}' on target agent ${target.agentId} does not have a materialized local copy.`);
+    }
+    if (current.local_state === "missing") {
+      return reject(409, `Installed skill '${skillName}' on target agent ${target.agentId} is missing its materialized local copy. Reinstall it before editing.`);
+    }
+    return getMockInstalledSkillContent(mocks, target, current) as T;
+  }
+
+  if (installedSkillContentMatch && method === "PUT") {
+    const skillName = decodeURIComponent(installedSkillContentMatch[1] ?? "");
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as ProjectInstalledSkillContentUpdateRequest
+      : null;
+    if (!body) {
+      return reject(400, "Missing installed skill content payload");
+    }
+    const target = resolveMockSkillTarget(mocks.mockProjectDetail, { target_agent_id: body.target_agent_id });
+    if (!target) {
+      return reject(404, "Target agent not found");
+    }
+    const currentAssignments = target.role === "keeper"
+      ? getMockKeeperAssignments(mocks.mockProjectDetail)
+      : getMockScoutAssignments(mocks.mockProjectDetail, target.scoutIndex ?? 0);
+    const current = currentAssignments.find((item) => item.name === skillName);
+    if (!current) {
+      return reject(404, `Skill '${skillName}' is not installed on target agent ${target.agentId}.`);
+    }
+    if (!current.local_path) {
+      return reject(409, `Installed skill '${skillName}' on target agent ${target.agentId} does not have a materialized local copy.`);
+    }
+    const nextAssignments = currentAssignments.map((item) => (
+      item.name === skillName
+        ? {
+            ...item,
+            local_state: "dirty" as const,
+          }
+        : item
+    ));
+    replaceMockTargetAssignments(mocks, target, nextAssignments);
+    const nextAssignment = nextAssignments.find((item) => item.name === skillName) ?? current;
+    setMockInstalledSkillContent(mocks, target, nextAssignment, {
+      skill_markdown: body.skill_markdown,
+      script_content: body.script_content,
+    });
+    return {
+      ...getMockInstalledSkillContent(mocks, target, nextAssignment),
+      local_state: "dirty",
+    } satisfies ProjectInstalledSkillContentInfo as T;
   }
 
   if (path.match(/^\/api\/projects\/[^/]+\/agents\/[^/]+\/ai-settings\/effective$/) && method === "GET") {
@@ -1920,6 +2074,28 @@ export const projectsApi = {
   removeSkill: (id: string, data: ProjectSkillRemoveRequest): Promise<ProjectSkillRemoveResponse> =>
     apiClient.POST("/api/projects/{project_id}/skills/remove", {
       params: { path: { project_id: id } },
+      body: data,
+    }),
+
+  getInstalledSkillContent: (
+    id: string,
+    skillName: string,
+    targetAgentId: string,
+  ): Promise<ProjectInstalledSkillContentInfo> =>
+    apiClient.GET("/api/projects/{project_id}/skills/installed/{skill_name}/content", {
+      params: {
+        path: { project_id: id, skill_name: skillName },
+        query: { target_agent_id: targetAgentId },
+      },
+    }),
+
+  updateInstalledSkillContent: (
+    id: string,
+    skillName: string,
+    data: ProjectInstalledSkillContentUpdateRequest,
+  ): Promise<ProjectInstalledSkillContentInfo> =>
+    apiClient.PUT("/api/projects/{project_id}/skills/installed/{skill_name}/content", {
+      params: { path: { project_id: id, skill_name: skillName } },
       body: data,
     }),
 

@@ -115,3 +115,51 @@ def detect_local_skill_state(
         return "clean"
     current = fingerprint_skill_tree(skill_dir)
     return "clean" if current == expected_fingerprint else "dirty"
+
+
+def _resolve_materialized_skill_dir(*, project_root: Path, local_path: str) -> Path:
+    """Resolve one stored local skill path inside the project root."""
+    candidate = (project_root / local_path).resolve(strict=False)
+    resolved_project_root = project_root.resolve(strict=False)
+    if not candidate.is_relative_to(resolved_project_root):
+        raise ValueError(f"Local skill path {local_path!r} escapes the project workspace.")
+    return candidate
+
+
+def read_materialized_skill_content(
+    *,
+    project_root: Path,
+    local_path: str,
+) -> tuple[str, str]:
+    """Return the editable content for one materialized local skill copy."""
+    skill_dir = _resolve_materialized_skill_dir(project_root=project_root, local_path=local_path)
+    skill_md_path = skill_dir / "SKILL.md"
+    script_path = skill_dir / "scripts" / "run.py"
+    if not skill_dir.exists():
+        raise FileNotFoundError(f"Materialized skill directory {local_path!r} does not exist.")
+    if not skill_md_path.exists():
+        raise FileNotFoundError(f"Materialized skill {local_path!r} is missing SKILL.md.")
+    if not script_path.exists():
+        raise FileNotFoundError(f"Materialized skill {local_path!r} is missing scripts/run.py.")
+    return (
+        skill_md_path.read_text(encoding="utf-8"),
+        script_path.read_text(encoding="utf-8"),
+    )
+
+
+def write_materialized_skill_content(
+    *,
+    project_root: Path,
+    local_path: str,
+    skill_markdown: str,
+    script_content: str,
+) -> None:
+    """Persist edited content for one materialized local skill copy."""
+    skill_dir = _resolve_materialized_skill_dir(project_root=project_root, local_path=local_path)
+    if not skill_dir.exists():
+        raise FileNotFoundError(f"Materialized skill directory {local_path!r} does not exist.")
+    skill_md_path = skill_dir / "SKILL.md"
+    script_path = skill_dir / "scripts" / "run.py"
+    script_path.parent.mkdir(parents=True, exist_ok=True)
+    skill_md_path.write_text(skill_markdown, encoding="utf-8")
+    script_path.write_text(script_content, encoding="utf-8")

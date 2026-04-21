@@ -135,7 +135,11 @@ from hive.skills.evolution import (
     ProjectSkillEvolutionService,
     ProjectSkillPromotionConflictError,
 )
-from hive.skills.materialization import detect_local_skill_state
+from hive.skills.materialization import (
+    detect_local_skill_state,
+    read_materialized_skill_content,
+    write_materialized_skill_content,
+)
 from hive.tracing import get_trace_id
 
 if TYPE_CHECKING:
@@ -184,7 +188,7 @@ type _ConversationSource = Literal["feishu_private", "feishu_group", "web_direct
 type _KeeperPairingStatus = Literal["active", "used", "expired"]
 type _ToolExecutionContext = Literal["tool", "skill"]
 type _ProjectSkillRiskLevel = Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
-type _ProjectSkillMutationAction = Literal["install", "upgrade", "remove"]
+type _ProjectSkillMutationAction = Literal["install", "upgrade", "remove", "edit"]
 type _QueryParamValue = str | int | float | bool | None
 type _QueryParams = Mapping[str, _QueryParamValue | list[_QueryParamValue] | tuple[_QueryParamValue, ...]]
 
@@ -818,6 +822,30 @@ class ProjectSkillRemoveResponse(BaseModel):
     source: Literal["builtin", "project-local"] | None = None
     status: Literal["removed", "not_installed"]
     message: str
+
+
+class ProjectInstalledSkillContentInfo(BaseModel):
+    """Editable content for one installed materialized skill copy."""
+
+    target_agent_id: str
+    target_agent_role: Literal["keeper", "scout"]
+    group_id: str | None = None
+    skill_name: str
+    template_name: str | None = None
+    version: str
+    source: Literal["builtin", "project-local"]
+    local_path: str
+    local_state: Literal["clean", "dirty", "missing"]
+    skill_markdown: str
+    script_content: str
+
+
+class ProjectInstalledSkillContentUpdateRequest(BaseModel):
+    """Request to edit one installed materialized skill copy."""
+
+    target_agent_id: str = Field(min_length=1)
+    skill_markdown: str = Field(min_length=1)
+    script_content: str = Field(min_length=1)
 
 
 class _BufferedLocalChatMessenger:
@@ -2007,6 +2035,45 @@ def _read_installed_skill_assignment(
     return None
 
 
+def _require_editable_materialized_skill_assignment(
+    *,
+    project_id: str,
+    workspace: Path,
+    target: _SkillMutationTarget,
+    skill_name: str,
+) -> InstalledSkillAssignmentInfo:
+    """Return one installed assignment only when its local copy is editable."""
+    assignment = _read_installed_skill_assignment(
+        project_id=project_id,
+        workspace=workspace,
+        target=target,
+        skill_name=skill_name,
+        group_id=target.group_id,
+    )
+    if assignment is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Installed skill '{skill_name}' was not found on target agent {target.agent_id}.",
+        )
+    if not assignment.local_path:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Installed skill '{skill_name}' on target agent {target.agent_id} "
+                "does not have a materialized local copy."
+            ),
+        )
+    if assignment.local_state == "missing":
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Installed skill '{skill_name}' on target agent {target.agent_id} "
+                "is missing its materialized local copy. Reinstall it before editing."
+            ),
+        )
+    return assignment
+
+
 async def _resolve_skill_mutation_target(
     *,
     session: AsyncSession,
@@ -2089,6 +2156,7 @@ def _write_project_skill_assignment_audit_event(
         "install": "Installed",
         "upgrade": "Updated",
         "remove": "Removed",
+        "edit": "Edited",
     }[action]
     if outcome == "rejected":
         action_label = "Rejected"
@@ -4606,6 +4674,175 @@ async def remove_project_skill(
         source=before.source,
         status="removed",
         message=message,
+    )
+
+
+@router.get(
+    "/{project_id}/skills/installed/{skill_name}/content",
+    response_model=ProjectInstalledSkillContentInfo,
+)
+async def get_installed_skill_content(
+    project_id: str,
+    skill_name: str,
+    target_agent_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+) -> ProjectInstalledSkillContentInfo:
+    """Return the editable files for one installed materialized skill copy."""
+    await _get_project_for_user(project_id, current_user, session)
+    target = await _resolve_skill_mutation_target(
+        session=session,
+        project_id=project_id,
+        target_agent_id=target_agent_id,
+        legacy_target_agent_role=None,
+        legacy_group_id=None,
+    )
+    assignment = _require_editable_materialized_skill_assignment(
+        project_id=project_id,
+        workspace=workspace,
+        target=target,
+        skill_name=skill_name,
+    )
+    assert assignment.local_path is not None
+    project_root = workspace / project_id
+    try:
+        skill_markdown, script_content = read_materialized_skill_content(
+            project_root=project_root,
+            local_path=assignment.local_path,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    refreshed_assignment = _read_installed_skill_assignment(
+        project_id=project_id,
+        workspace=workspace,
+        target=target,
+        skill_name=skill_name,
+        group_id=target.group_id,
+    )
+    if (
+        refreshed_assignment is None
+        or refreshed_assignment.local_path is None
+        or refreshed_assignment.local_state is None
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Installed skill '{skill_name}' on target agent {target.agent_id} "
+                "could not be reloaded after reading its local copy."
+            ),
+        )
+
+    return ProjectInstalledSkillContentInfo(
+        target_agent_id=target.agent_id,
+        target_agent_role=target.role,
+        group_id=target.group_id,
+        skill_name=refreshed_assignment.name,
+        template_name=refreshed_assignment.template_name,
+        version=refreshed_assignment.version,
+        source=refreshed_assignment.source,
+        local_path=refreshed_assignment.local_path,
+        local_state=refreshed_assignment.local_state,
+        skill_markdown=skill_markdown,
+        script_content=script_content,
+    )
+
+
+@router.put(
+    "/{project_id}/skills/installed/{skill_name}/content",
+    response_model=ProjectInstalledSkillContentInfo,
+)
+async def update_installed_skill_content(
+    project_id: str,
+    skill_name: str,
+    request: ProjectInstalledSkillContentUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+) -> ProjectInstalledSkillContentInfo:
+    """Persist edited files for one installed materialized skill copy."""
+    project = await _get_project_for_user(project_id, current_user, session)
+    target = await _resolve_skill_mutation_target(
+        session=session,
+        project_id=project_id,
+        target_agent_id=request.target_agent_id,
+        legacy_target_agent_role=None,
+        legacy_group_id=None,
+    )
+    assignment = _require_editable_materialized_skill_assignment(
+        project_id=project_id,
+        workspace=workspace,
+        target=target,
+        skill_name=skill_name,
+    )
+    assert assignment.local_path is not None
+    project_root = workspace / project_id
+    try:
+        write_materialized_skill_content(
+            project_root=project_root,
+            local_path=assignment.local_path,
+            skill_markdown=request.skill_markdown,
+            script_content=request.script_content,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    updated_assignment = _read_installed_skill_assignment(
+        project_id=project_id,
+        workspace=workspace,
+        target=target,
+        skill_name=skill_name,
+        group_id=target.group_id,
+    )
+    if updated_assignment is None or updated_assignment.local_path is None or updated_assignment.local_state is None:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Installed skill '{skill_name}' on target agent {target.agent_id} "
+                "could not be reloaded after editing its local copy."
+            ),
+        )
+
+    _write_project_skill_assignment_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        action="edit",
+        target_agent_id=target.agent_id,
+        target_agent_role=target.role,
+        group_id=target.group_id,
+        skill_name=updated_assignment.name,
+        template_name=updated_assignment.template_name,
+        requested_version=None,
+        version=updated_assignment.version,
+        source=updated_assignment.source,
+        local_path=updated_assignment.local_path,
+        local_state=updated_assignment.local_state,
+        previous_version=assignment.version,
+        previous_source=assignment.source,
+        install_mode=updated_assignment.install_mode or "catalog",
+        override_reason=None,
+        outcome="applied",
+        message=(
+            f"Updated the materialized local copy for skill '{skill_name}' "
+            f"on target agent {target.agent_id}."
+        ),
+    )
+    await session.commit()
+
+    return ProjectInstalledSkillContentInfo(
+        target_agent_id=target.agent_id,
+        target_agent_role=target.role,
+        group_id=target.group_id,
+        skill_name=updated_assignment.name,
+        template_name=updated_assignment.template_name,
+        version=updated_assignment.version,
+        source=updated_assignment.source,
+        local_path=updated_assignment.local_path,
+        local_state=updated_assignment.local_state,
+        skill_markdown=request.skill_markdown,
+        script_content=request.script_content,
     )
 
 

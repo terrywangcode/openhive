@@ -31,6 +31,11 @@ type SkillTargetOption = {
   label: string;
   subtitle: string;
 };
+type InstalledSkillEditorDraft = {
+  key: string;
+  skillMarkdown: string;
+  scriptContent: string;
+};
 
 const ACTOR_ROLES: readonly ActorRole[] = ["pm", "admin", "system"];
 const TARGET_ROLES: readonly TargetAgentRole[] = ["keeper", "scout"];
@@ -69,6 +74,11 @@ export function ProjectSkillGovernanceSection({
   const [upgradeTargetVersion, setUpgradeTargetVersion] = useState("");
   const [installConflict, setInstallConflict] = useState<ProjectSkillInstallResponse | null>(null);
   const [upgradeConflict, setUpgradeConflict] = useState<ProjectSkillUpgradeResponse | null>(null);
+  const [installedSkillEditorDraft, setInstalledSkillEditorDraft] = useState<InstalledSkillEditorDraft>({
+    key: "",
+    skillMarkdown: "",
+    scriptContent: "",
+  });
 
   const effectiveCatalogActorRole: ActorRole = isAdmin ? catalogActorRole : "pm";
 
@@ -149,6 +159,11 @@ export function ProjectSkillGovernanceSection({
   const selectedManagedAssignment = activeManagedAssignments.find((assignment) => assignment.name === effectiveManagedSkillName) ?? null;
   const selectedManagedVersion = selectedManagedAssignment?.version ?? "latest";
   const selectedManagedSource = selectedManagedAssignment?.source ?? "builtin";
+  const selectedManagedTargetAgentId = selectedTarget?.agentId ?? null;
+  const selectedManagedEditorKey = `${selectedManagedTargetAgentId ?? ""}:${effectiveManagedSkillName}:${selectedManagedAssignment?.local_path ?? ""}`;
+  const selectedManagedHasEditableLocalCopy = Boolean(
+    selectedManagedAssignment?.local_path && selectedManagedAssignment.local_state !== "missing",
+  );
   const uniqueScoutSkills = useMemo(
     () => {
       const seen = new Set<string>();
@@ -175,9 +190,30 @@ export function ProjectSkillGovernanceSection({
     [project.scouts],
   );
 
+  const installedSkillContentQuery = useQuery({
+    queryKey: ["project-skill-installed-content", projectId, selectedManagedTargetAgentId, effectiveManagedSkillName],
+    queryFn: () => projectsApi.getInstalledSkillContent(
+      projectId,
+      effectiveManagedSkillName,
+      selectedManagedTargetAgentId ?? "",
+    ),
+    enabled: Boolean(selectedManagedTargetAgentId && effectiveManagedSkillName && selectedManagedHasEditableLocalCopy),
+  });
+
   const isDirty = policy !== null
     && basePolicy !== null
     && JSON.stringify(policy) !== JSON.stringify(basePolicy);
+  const activeInstalledSkillEditorDraft = installedSkillEditorDraft.key === selectedManagedEditorKey
+    ? installedSkillEditorDraft
+    : {
+        key: selectedManagedEditorKey,
+        skillMarkdown: installedSkillContentQuery.data?.skill_markdown ?? "",
+        scriptContent: installedSkillContentQuery.data?.script_content ?? "",
+      };
+  const editorIsDirty = installedSkillContentQuery.data
+    ? activeInstalledSkillEditorDraft.skillMarkdown !== installedSkillContentQuery.data.skill_markdown
+      || activeInstalledSkillEditorDraft.scriptContent !== installedSkillContentQuery.data.script_content
+    : false;
 
   const saveMutation = useMutation({
     mutationFn: (nextPolicy: SkillPolicyDraft) => projectsApi.updateSkillPolicy(projectId, { install_grants: nextPolicy }),
@@ -261,6 +297,31 @@ export function ProjectSkillGovernanceSection({
       setInstallConflict(null);
       setUpgradeConflict(null);
       await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+    },
+  });
+
+  const updateInstalledContentMutation = useMutation({
+    mutationFn: (payload: {
+      skillName: string;
+      targetAgentId: string;
+      skillMarkdown: string;
+      scriptContent: string;
+    }) => projectsApi.updateInstalledSkillContent(projectId, payload.skillName, {
+      target_agent_id: payload.targetAgentId,
+      skill_markdown: payload.skillMarkdown,
+      script_content: payload.scriptContent,
+    }),
+    onSuccess: async (data) => {
+      setInstallNotice(t("projectSettings.skills.editorSaved"));
+      setInstalledSkillEditorDraft({
+        key: `${data.target_agent_id}:${data.skill_name}:${data.local_path ?? ""}`,
+        skillMarkdown: data.skill_markdown,
+        scriptContent: data.script_content,
+      });
+      await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+      await queryClient.invalidateQueries({
+        queryKey: ["project-skill-installed-content", projectId, data.target_agent_id, data.skill_name],
+      });
     },
   });
 
@@ -367,6 +428,11 @@ export function ProjectSkillGovernanceSection({
       {removeMutation.error instanceof ApiError ? (
         <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {removeMutation.error.message}
+        </div>
+      ) : null}
+      {updateInstalledContentMutation.error instanceof ApiError ? (
+        <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          {updateInstalledContentMutation.error.message}
         </div>
       ) : null}
 
@@ -737,6 +803,116 @@ export function ProjectSkillGovernanceSection({
                   </div>
                 </div>
               ) : null}
+
+              <div className="mt-4 rounded-[0.95rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h5 className="text-sm font-semibold text-[var(--text-primary)]">
+                      {t("projectSettings.skills.editorTitle")}
+                    </h5>
+                    <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
+                      {t("projectSettings.skills.editorDescription")}
+                    </p>
+                  </div>
+                  {installedSkillContentQuery.data?.local_path ? (
+                    <Chip tone="neutral">
+                      {t("projectSettings.skills.editorPathLabel", { path: installedSkillContentQuery.data.local_path })}
+                    </Chip>
+                  ) : null}
+                </div>
+
+                {!selectedManagedAssignment ? (
+                  <div className="mt-4 rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-3 text-sm text-[var(--text-secondary)]">
+                    {t("projectSettings.skills.editorEmpty")}
+                  </div>
+                ) : !selectedManagedHasEditableLocalCopy ? (
+                  <div className="mt-4 rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-3 text-sm text-[var(--text-secondary)]">
+                    {t("projectSettings.skills.editorUnavailable")}
+                  </div>
+                ) : installedSkillContentQuery.isPending ? (
+                  <div className="mt-4 rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-3 text-sm text-[var(--text-secondary)]">
+                    {t("projectSettings.skills.editorLoading")}
+                  </div>
+                ) : installedSkillContentQuery.error instanceof ApiError ? (
+                  <div className="mt-4 rounded-[0.9rem] border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-800">
+                    {installedSkillContentQuery.error.message}
+                  </div>
+                ) : installedSkillContentQuery.data ? (
+                  <>
+                    <p className="mt-4 text-xs leading-5 text-[var(--text-tertiary)]">
+                      {t("projectSettings.skills.editorTemplateIsolation")}
+                    </p>
+                    <div className="mt-4 grid gap-3">
+                      <label className="block">
+                        <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">
+                          {t("projectSettings.skills.editorSkillMarkdown")}
+                        </span>
+                        <textarea
+                          value={activeInstalledSkillEditorDraft.skillMarkdown}
+                          onChange={(event) => setInstalledSkillEditorDraft({
+                            ...activeInstalledSkillEditorDraft,
+                            skillMarkdown: event.target.value,
+                          })}
+                          rows={10}
+                          className="min-h-[12rem] w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3.5 py-3 font-mono text-xs leading-6 text-[var(--text-primary)] transition outline-none hover:border-[var(--border-strong)] focus:border-[var(--border-strong)] focus:bg-[#fbfbf9] focus:shadow-[0_0_0_3px_rgba(17,23,20,0.04)]"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">
+                          {t("projectSettings.skills.editorScriptContent")}
+                        </span>
+                        <textarea
+                          value={activeInstalledSkillEditorDraft.scriptContent}
+                          onChange={(event) => setInstalledSkillEditorDraft({
+                            ...activeInstalledSkillEditorDraft,
+                            scriptContent: event.target.value,
+                          })}
+                          rows={12}
+                          className="min-h-[14rem] w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3.5 py-3 font-mono text-xs leading-6 text-[var(--text-primary)] transition outline-none hover:border-[var(--border-strong)] focus:border-[var(--border-strong)] focus:bg-[#fbfbf9] focus:shadow-[0_0_0_3px_rgba(17,23,20,0.04)]"
+                        />
+                      </label>
+                    </div>
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-xs leading-5 text-[var(--text-tertiary)]">
+                        {t("projectSettings.skills.editorHelper")}
+                      </p>
+                      <Button
+                        variant={editorIsDirty ? "primary" : "secondary"}
+                        disabled={
+                          updateInstalledContentMutation.isPending
+                          || !selectedManagedTargetAgentId
+                          || !editorIsDirty
+                          || activeInstalledSkillEditorDraft.skillMarkdown.trim().length === 0
+                          || activeInstalledSkillEditorDraft.scriptContent.trim().length === 0
+                        }
+                        onClick={() => {
+                          if (!selectedManagedTargetAgentId) {
+                            return;
+                          }
+                          setSaveNotice(null);
+                          setInstallNotice(null);
+                          setInstallConflict(null);
+                          setUpgradeConflict(null);
+                          updateInstalledContentMutation.mutate({
+                            skillName: effectiveManagedSkillName,
+                            targetAgentId: selectedManagedTargetAgentId,
+                            skillMarkdown: activeInstalledSkillEditorDraft.skillMarkdown,
+                            scriptContent: activeInstalledSkillEditorDraft.scriptContent,
+                          });
+                        }}
+                      >
+                        {updateInstalledContentMutation.isPending
+                          ? t("projectSettings.skills.editorSaving")
+                          : t("projectSettings.skills.editorSave")}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="mt-4 rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-3 text-sm text-[var(--text-secondary)]">
+                    {t("projectSettings.skills.editorEmpty")}
+                  </div>
+                )}
+              </div>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs leading-5 text-[var(--text-tertiary)]">
