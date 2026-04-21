@@ -69,7 +69,7 @@ class DelegationConfig:
 
 @dataclass
 class AgentConfig:
-    agent_id: str  # e.g. "keeper:xiaomi_auto"
+    agent_id: str  # e.g. "keeper:project_alpha"
     role: str  # "keeper" | "scout" | "queen" | "worker"
     system_prompt: str  # Role definition + behavioural guidelines
     scope: AgentScope  # Immutable isolation boundary

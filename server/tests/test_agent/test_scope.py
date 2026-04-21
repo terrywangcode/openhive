@@ -12,16 +12,18 @@ def test_scope_is_frozen():
 
 
 def test_keeper_memory_path():
-    scope = AgentScope(project_id="xiaomi", agent_id="keeper:xiaomi")
-    assert scope.memory_path.as_posix() == "projects/xiaomi/MEMORY.md"
+    scope = AgentScope(project_id="project_alpha", agent_id="keeper:project_alpha")
+    assert scope.memory_path.as_posix() == "projects/project_alpha/MEMORY.md"
     assert scope.group_id is None
 
 
 def test_scout_memory_path():
     scope = AgentScope(
-        project_id="xiaomi", group_id="oc_feishu_001", agent_id="scout:xiaomi:oc_feishu_001"
+        project_id="project_alpha",
+        group_id="oc_feishu_001",
+        agent_id="scout:project_alpha:oc_feishu_001",
     )
-    assert scope.memory_path.as_posix() == "projects/xiaomi/groups/oc_feishu_001/MEMORY.md"
+    assert scope.memory_path.as_posix() == "projects/project_alpha/groups/oc_feishu_001/MEMORY.md"
 
 
 def test_platform_scope():

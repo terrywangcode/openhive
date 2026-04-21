@@ -120,7 +120,7 @@ class ProjectChannel(Base):
 class Agent(Base):
     __tablename__ = "agents"
 
-    id = Column(String(128), primary_key=True)  # "keeper:xiaomi" | "scout:xiaomi:group_xxx"
+    id = Column(String(128), primary_key=True)  # "keeper:project_alpha" | "scout:project_alpha:group_xxx"
     project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
     role = Column(String(20), nullable=False)  # keeper | scout
     group_id = Column(String(128), nullable=True)

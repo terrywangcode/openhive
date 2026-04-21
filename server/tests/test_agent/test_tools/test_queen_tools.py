@@ -160,16 +160,16 @@ async def test_restart_keeper_calls_pool_release():
     session_factory, session = _session_factory_with_session()
     tool = RestartKeeperTool(scope=_scope(), pool=mock_pool, session_factory=session_factory)
 
-    result = await tool.execute(project_id="xiaomi_auto")
+    result = await tool.execute(project_id="project_alpha")
 
-    mock_pool.release.assert_awaited_once_with("keeper:xiaomi_auto")
-    assert "xiaomi_auto" in result
+    mock_pool.release.assert_awaited_once_with("keeper:project_alpha")
+    assert "project_alpha" in result
     assert "released" in result.lower() or "restart" in result.lower()
     assert session.add.call_count == 2
     platform_change = session.add.call_args_list[0].args[0]
     project_change = session.add.call_args_list[1].args[0]
     assert platform_change.project_id is None
-    assert project_change.project_id == "xiaomi_auto"
+    assert project_change.project_id == "project_alpha"
     assert project_change.agent_id == "queen:__platform__"
     assert "run_id=" in project_change.diff_content
     assert session.commit.await_count == 2
