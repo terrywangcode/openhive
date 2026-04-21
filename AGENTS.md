@@ -125,6 +125,10 @@ Frontend work must import shared API types from `packages/shared/` and use the p
 
 Prefer the repo-local workflow files when the task matches them:
 
+- `codex-skills/` entries are checked-in workflow files for this repo, not
+  auto-registered Codex CLI `$skill-name` shortcuts. Open the matching
+  `SKILL.md` file directly instead of relying on `$...` syntax.
+
 - Use `codex-skills/openhive-review-workflow/SKILL.md` for reviews, audits, release-hardening checks, and issue shaping.
 - Use `codex-skills/openhive-public-surfaces/SKILL.md` for public docs, website, marketplace, and shared-context maintenance.
 - Use `docs/prompts/README.md` when you need copy-paste prompt entrypoints instead of free-form prompting.

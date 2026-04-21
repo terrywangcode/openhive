@@ -205,13 +205,17 @@ For most changes:
 
 ## Review Workflow
 
-For repository-grounded review or check work, use the repo-local skill:
+For repository-grounded review or check work, use the repo-local workflow file:
 
 - `codex-skills/openhive-review-workflow/SKILL.md`
 
 Copy-paste prompts live in:
 
 - `docs/prompts/openhive-review-workflow.md`
+
+The `codex-skills/` files are checked into this repo as workflow guides. In the
+current Codex CLI, they are not auto-discoverable `$skill-name` aliases, so
+open the `SKILL.md` file directly when you want to use one.
 
 Use this workflow when you want review output tied to:
 
@@ -223,7 +227,7 @@ Use this workflow when you want review output tied to:
 ## Public-Surface Workflow
 
 For repository-grounded website, marketplace, and public-doc maintenance, use
-the repo-local skill:
+the repo-local workflow file:
 
 - `codex-skills/openhive-public-surfaces/SKILL.md`
 

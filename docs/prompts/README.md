@@ -2,11 +2,15 @@
 
 This directory stores copy-paste prompts for repeatable OpenHive workflows.
 
-Prefer the matching repo-local skill when you are using Codex inside this
+Prefer the matching repo-local workflow file when you are using Codex inside this
 repository:
 
 - `codex-skills/openhive-review-workflow/SKILL.md`
 - `codex-skills/openhive-public-surfaces/SKILL.md`
+
+These `codex-skills/` files are repo-local workflow guides, not auto-registered
+Codex CLI `$skill-name` shortcuts. Open the matching `SKILL.md` file directly
+and tell Codex to follow it.
 
 ## Available Prompt Packs
 
