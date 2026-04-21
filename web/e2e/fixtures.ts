@@ -137,7 +137,7 @@ export const mockProjectDetail: ProjectDetail = {
 } satisfies ProjectDetail;
 
 export const mockMetrics: MetricsData = {
-  metric_name: "negative_count",
+  metric_name: "signal_count",
   data_points: [
     { date: "2025-05-25", value: 12 },
     { date: "2025-05-26", value: 8 },

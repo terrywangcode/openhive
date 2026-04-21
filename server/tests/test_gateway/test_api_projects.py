@@ -2281,13 +2281,13 @@ async def test_get_project_metrics_with_data():
 
     metric1 = MagicMock()
     metric1.agent_id = "keeper:proj1"
-    metric1.metric_type = "negative_count"
+    metric1.metric_type = "signal_count"
     metric1.created_at = datetime(2026, 3, 20, 10, 0, 0)
     metric1.value = 3  # numeric value
 
     metric2 = MagicMock()
     metric2.agent_id = "keeper:proj1"
-    metric2.metric_type = "negative_count"
+    metric2.metric_type = "signal_count"
     metric2.created_at = datetime(2026, 3, 20, 15, 0, 0)  # same date, different time
     metric2.value = {"count": 2}  # JSONB dict value
 
@@ -2317,13 +2317,13 @@ async def test_get_project_metrics_with_data():
 
 
 @pytest.mark.asyncio
-async def test_get_project_metrics_accepts_legacy_negative_count_alias():
-    """Legacy negative_count requests map to the neutral signal_count contract."""
+async def test_get_project_metrics_rejects_legacy_negative_count_alias():
+    """Legacy negative_count requests now fail loudly with a migration hint."""
     project = _make_project()
 
     metric = MagicMock()
     metric.agent_id = "keeper:proj1"
-    metric.metric_type = "negative_count"
+    metric.metric_type = "signal_count"
     metric.created_at = datetime(2026, 3, 20, 10, 0, 0)
     metric.value = {"count": 3}
 
@@ -2344,8 +2344,8 @@ async def test_get_project_metrics_accepts_legacy_negative_count_alias():
     client = TestClient(app)
     resp = client.get("/api/projects/proj1/metrics?metric_name=negative_count&days=7")
 
-    assert resp.status_code == 200
-    assert resp.json()["metric_name"] == "signal_count"
+    assert resp.status_code == 400
+    assert "signal_count" in resp.json()["detail"]
 
 
 # ---------------------------------------------------------------------------
