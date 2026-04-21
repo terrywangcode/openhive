@@ -561,7 +561,7 @@ Acceptance:
 
 Acceptance:
 
-- file upload -> analysis -> sentiment labels -> artifact works end to end
+- file upload -> analysis -> structured labels -> artifact works end to end
 
 ### Epic 9.2 - Trend Monitoring Blueprint
 

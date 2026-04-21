@@ -125,7 +125,7 @@ def test_extension_assignment_denies_disabled_extension() -> None:
 
 
 def test_capability_bundle_assignment_denies_when_suggested_extension_missing() -> None:
-    bundle = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.resolve("bundle.trend_monitor")
+    bundle = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.resolve("bundle.prompt.eval")
 
     decision = capability_bundle_assignment_decision(
         bundle,

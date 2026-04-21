@@ -6,7 +6,7 @@
 
 OpenHive 是一个面向受治理 Agent 系统的自托管平台预览版。每个项目由一个 **Keeper** 智能体管理，它可以创建驻守在群聊中的 **Scout** 助手，同时 **Forager** 流水线在后台运行自动化数据处理工作流。当前仓库内置了飞书作为基线消息集成，但产品定位并不限定在单一 IM。
 
-平台开箱即用地提供了完整的舆情监测用例，但运行时完全场景无关；你可以替换成自己的 Skills 和 Plugins 来构建任何业务工作流。
+平台运行时完全场景无关；你可以替换成自己的 Skills、Plugins、Bundles 与 Templates 来构建任何业务工作流。
 
 ---
 
@@ -16,7 +16,7 @@ OpenHive 是一个面向受治理 Agent 系统的自托管平台预览版。每�
 Hive（平台网关）
  ├── Keeper   — 每个项目一个，项目的 PM 智能体（Claude Sonnet）
  ├── Scout    — 每个群聊一个，群助手（Claude Haiku）
- └── Forager  — 自动化后台流水线（分类 / 预警 / 日报）
+ └── Forager  — 自动化后台流水线（分析 / 通知 / 报告）
 ```
 
 | 名称 | 角色 |
@@ -24,7 +24,7 @@ Hive（平台网关）
 | **Hive** | 平台网关 — 路由消息、管理凭证、运行调度器 |
 | **Keeper** | 项目管理智能体；创建 Scout、部署 Forager、处理反馈 |
 | **Scout** | 群聊助手；查询数据、收集反馈、运行 Skills |
-| **Forager** | 7×24 数据处理流水线（情感分类器 → 预警 → 日报） |
+| **Forager** | 7×24 后台流水线，处理定时分析、通知、报告等任务 |
 | **Skill** | 无状态能力单元，作为子进程执行（stdin/stdout JSON） |
 | **Plugin** | 业务特定扩展，注入到 Keeper（Evolution、Deployment、Notification） |
 
@@ -74,7 +74,7 @@ Hive（平台网关）
 
 - **统一智能体循环** — 单个 `HiveAgent` 类通过 `AgentConfig` 注入处理所有角色
 - **飞书（Lark）集成** — 官方 `lark-oapi` SDK，WebSocket 长连接，私聊和群聊
-- **互动卡片通知** — 预警卡片（负面激增）、日报卡片、审批卡片（含操作按钮）
+- **互动卡片通知** — 审批卡片，以及由插件提供的业务卡片（含操作按钮）
 - **卡片动作处理** — PM 直接在飞书中点击"已处理"/"批准"/"拒绝"
 - **多轮项目创建** — `GatewayBot` 引导 PM 完成项目设置，无需 LLM
 - **邀请码准入** — 白名单 + 一次性邀请码用于 PM 入驻
@@ -215,7 +215,7 @@ openhive/
 │   │   ├── gateway/              # 平台网关（无 LLM）
 │   │   │   ├── feishu.py         # FeishuClient（lark-oapi SDK）— 发送文本 + 卡片
 │   │   │   ├── feishu_ws.py      # WebSocket 长连接事件分发器
-│   │   │   ├── feishu_cards.py   # 互动卡片构建器（预警、日报、审批）
+│   │   │   ├── feishu_cards.py   # 网关层 Feishu 审批卡片构建器
 │   │   │   ├── card_handlers.py  # 卡片按钮动作处理器
 │   │   │   ├── password.py       # scrypt 密码哈希 + 验证
 │   │   │   ├── middleware.py     # 仪表盘 session token 编解码 + FastAPI 依赖
@@ -237,9 +237,9 @@ openhive/
 │   ├── skills/                   # Skill 库（子进程脚本）
 │   │   ├── core/                 # pre-processor、router、post-processor
 │   │   ├── classifiers/          # intent-classifier-hybrid
-│   │   ├── detectors/            # feedback-detector-sentiment
+│   │   ├── detectors/            # 业务检测类 Skills（示例）
 │   │   ├── handlers/             # data-query-basic
-│   │   └── pipeline-skills/      # sentiment-classifier、alert-sender-feishu、report-generator-daily
+│   │   └── pipeline-skills/      # 业务流水线 Skills（示例）
 │   ├── projects/                 # 运行时项目数据（除配置模板外 gitignore）
 │   └── tests/                    # 335 个单元测试（pytest + pytest-asyncio）
 ├── web/
@@ -306,7 +306,7 @@ Keeper 初始化 → 向 PM 发送介绍私信
    ↓ pre-processor（规范化，去除 @提及）
    ↓ intent-classifier-hybrid（规则 → LLM 兜底）
    ↓ router（根据意图选择处理器）
-   ↓ handler（data-query-basic 或 feedback-detector-sentiment）
+   ↓ handler（由已安装 Skill 能力解析得到）
    ↓ post-processor（格式化回复）
    → Scout 向群发送回复
 ```
@@ -318,8 +318,8 @@ Scout.write_feedback() → feedback_queue 表
    ↓（cron：每天 18:00）
 Keeper 唤醒 → query_data（未处理反馈）
    ↓
-SentimentEvolutionPlugin.on_feedback_event()
-   → ChangeProposal 列表（漏判率、误判率、高严重性）
+已配置的 Evolution 插件处理反馈事件
+   → ChangeProposal 列表（项目范围内的调整建议）
    ↓
 Keeper 向 PM 发送审批卡片 → PM 在飞书中点击批准/拒绝
    ↓ WebSocket card_action 事件 → handle_change_approval()

@@ -20,7 +20,7 @@ from hive.gateway.feishu_cards import build_approval_card
 def test_approval_card_structure():
     card = build_approval_card(
         project_id="proj1",
-        project_name="小米汽车",
+        project_name="Atlas Ops",
         change_id="42",
         change_type="config_update",
         description="更新 prompt",

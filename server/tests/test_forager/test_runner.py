@@ -27,17 +27,17 @@ def test_load_pipeline_config_parses_yaml(tmp_path):
         "project_id": "proj_a",
         "pipeline_name": "hourly-classify",
         "schedule": "0 * * * *",
-        "steps": ["fetch", "sentiment-classifier", "alert-sender-feishu"],
+        "steps": ["fetch", "analyze-signals", "publish-summary"],
         "step_configs": {
-            "sentiment-classifier": {"model": "claude-haiku-4-5-20251001"},
+            "analyze-signals": {"model": "claude-haiku-4-5-20251001"},
         },
     })
     runner = ForagerRunner(workspace=tmp_path)
     config = runner.load_pipeline_config("proj_a")
 
     assert config.pipeline_name == "hourly-classify"
-    assert config.steps == ["fetch", "sentiment-classifier", "alert-sender-feishu"]
-    assert config.step_configs["sentiment-classifier"]["model"] == "claude-haiku-4-5-20251001"
+    assert config.steps == ["fetch", "analyze-signals", "publish-summary"]
+    assert config.step_configs["analyze-signals"]["model"] == "claude-haiku-4-5-20251001"
 
 
 def test_load_pipeline_config_raises_not_found(tmp_path):

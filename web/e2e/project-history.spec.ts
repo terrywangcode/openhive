@@ -8,7 +8,7 @@ function buildPagedSessions(count: number): ConversationSessionDetail[] {
     return {
       session_id: `sess-${String(sessionNumber).padStart(3, "0")}`,
       project_id: "proj-001",
-      agent_id: index % 2 === 0 ? "keeper:proj-001" : "scout:proj-001:launch-feedback",
+      agent_id: index % 2 === 0 ? "keeper:proj-001" : "scout:proj-001:launch-ops",
       agent_role: index % 2 === 0 ? "keeper" : "scout",
       source: index % 2 === 0 ? "web_direct" : "web_group",
       counterparty_id: index % 2 === 0 ? "admin" : null,

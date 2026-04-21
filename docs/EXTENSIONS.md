@@ -96,7 +96,7 @@ A blueprint typically defines:
 - default channel bindings
 
 Use a blueprint when you want a ready-to-run starting point for a use case such
-as sentiment monitoring, tabular analysis, or support QA.
+as governed review loops, tabular analysis, or support QA.
 
 ## Relationship Between Plugins And Skills
 

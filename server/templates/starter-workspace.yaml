@@ -1,0 +1,10 @@
+template:
+  name: "Starter Workspace"
+  description: "General-purpose starter project with neutral defaults"
+
+  keeper_identity:
+    vibe: "professional, concise, adaptable"
+
+  default_skills: []
+  default_schedules: {}
+  pipeline_steps: []

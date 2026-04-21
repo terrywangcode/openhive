@@ -9,7 +9,6 @@ import yaml
 
 from hive.errors import ConfigError
 from hive.plugins.evolution.factory import resolve_project_evolution_plugin
-from hive.plugins.evolution.sentiment import SentimentEvolutionPlugin
 
 
 def _write_project_config(project_root: Path, payload: dict) -> None:
@@ -29,7 +28,7 @@ def test_resolve_project_evolution_plugin_returns_none_when_not_configured(tmp_p
     assert plugin is None
 
 
-def test_resolve_project_evolution_plugin_builds_builtin_sentiment_plugin(tmp_path: Path) -> None:
+def test_resolve_project_evolution_plugin_rejects_configured_builtin_id(tmp_path: Path) -> None:
     project_root = tmp_path / "proj1"
     project_root.mkdir(parents=True)
     _write_project_config(
@@ -38,15 +37,14 @@ def test_resolve_project_evolution_plugin_builds_builtin_sentiment_plugin(tmp_pa
             "project": {"id": "proj1"},
             "governance": {
                 "evolution": {
-                    "plugin": "builtin.sentiment",
+                    "plugin": "builtin.review.monitor",
                 }
             },
         },
     )
 
-    plugin = resolve_project_evolution_plugin(project_id="proj1", workspace=tmp_path)
-
-    assert isinstance(plugin, SentimentEvolutionPlugin)
+    with pytest.raises(ConfigError, match="ships no built-in business evolution plugins"):
+        resolve_project_evolution_plugin(project_id="proj1", workspace=tmp_path)
 
 
 def test_resolve_project_evolution_plugin_rejects_unknown_plugin_id(tmp_path: Path) -> None:

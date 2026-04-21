@@ -81,7 +81,7 @@ def test_capability_bundle_assignments_are_project_scoped():
     db = _db("project_alpha")
     result = db._apply_scope(
         "capability_bundle_assignments",
-        {"bundle_id": "bundle.trend_monitor"},
+        {"bundle_id": "bundle.prompt.eval"},
     )
     assert result["project_id"] == "project_alpha"
 

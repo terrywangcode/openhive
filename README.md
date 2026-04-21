@@ -15,8 +15,8 @@ is designed around secure execution, approval boundaries, auditability, trusted
 extensions, and fleet-style operations for many agents.
 
 The current repository ships a self-hosted platform preview with a packaged
-sentiment-monitoring example and a baseline Feishu integration, but that
-example is only one workload on top of a general platform. The intended
+generic starter template and a baseline Feishu integration, but that preview
+setup is only one workload on top of a general platform. The intended
 platform direction is broader, including:
 
 - **Secure Internal Agents** — coding, research, docs, and internal ops
@@ -83,8 +83,8 @@ Hive (platform gateway)
         └─────────────────────────────────────┘
 
 ┌──────────────────── Web Dashboard (Next.js) ────────────────────────────────┐
-│  /projects      — overview, keeper status, pending feedback counts           │
-│  /projects/[id] — detail: agents, trend chart, scouts, changes, feedback    │
+│  /projects      — overview, keeper status, pending work-item counts          │
+│  /projects/[id] — detail: agents, trend chart, scouts, changes, work items  │
 │  /audit         — full change history with inline diff viewer                │
 │  /admin         — user management, invite codes                              │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -105,10 +105,10 @@ Hive (platform gateway)
 
 - **Unified agent loop** — a single `HiveAgent` class handles all roles via `AgentConfig` injection
 - **Feishu (Lark) integration** — official `lark-oapi` SDK with WebSocket long connection, DM and group chat
-- **Interactive card notifications** — alert cards (negative spike), daily report cards, approval cards with action buttons
+- **Interactive card notifications** — approval cards plus plugin-owned operational cards with action buttons
 - **Card action handling** — PM clicks "mark handled" / "approve" / "reject" directly inside Feishu
 - **Multi-channel Feishu support** — multiple Feishu apps per project; one channel designated as Keeper DM
-- **Template-driven project creation** — `GatewayBot` offers pre-built templates (e.g. Sentiment Monitoring); PM picks a number or selects Custom; `GET /api/templates` exposes the same list in the Dashboard
+- **Template-driven project creation** — `GatewayBot` offers pre-built templates (e.g. Starter Workspace); PM picks a number or selects Custom; `GET /api/templates` exposes the same list in the Dashboard
 - **Multi-turn project creation** — `GatewayBot` guides PMs through template → name → keywords → confirm without LLM
 - **Invite-code admission** — whitelist + one-time invite codes for PM onboarding
 - **Layered memory** — MEMORY.md + role files + time-decayed date logs + GLOBAL.md budget system
@@ -363,7 +363,7 @@ Group message arrives
    ↓ pre-processor (normalise, strip @mentions)
    ↓ intent-classifier-hybrid (rules → LLM fallback)
    ↓ router (select handler from intent)
-   ↓ handler (data-query-basic or feedback-detector-sentiment)
+   ↓ handler (resolved from installed skill capabilities)
    ↓ post-processor (format reply)
    → Scout sends reply to group
 ```
@@ -375,8 +375,8 @@ Scout.write_feedback() → feedback_queue table
    ↓ (cron: 18:00 daily)
 Keeper wakes up → query_data (unprocessed feedback)
    ↓
-SentimentEvolutionPlugin.on_feedback_event()
-   → ChangeProposal list (miss rate, FP rate, high-severity)
+Configured evolution plugin handles feedback events
+   → ChangeProposal list (project-scoped adjustments)
    ↓
 Keeper sends approval card to PM → PM clicks Approve/Reject in Feishu
    ↓ WebSocket card_action event → handle_change_approval()

@@ -128,7 +128,7 @@ def create_app(
     # --- Feishu card callback ---
 
     from hive.gateway.card_handlers import handle_change_approval
-    from hive.plugins.notification.sentiment_card_actions import dispatch_sentiment_card_action
+    from hive.plugins.notification.card_actions import dispatch_plugin_card_action
 
     @app.post("/webhook/feishu/card")
     async def feishu_card_callback(request: Request) -> Response:
@@ -160,7 +160,7 @@ def create_app(
             )
         elif action:
             async def _dispatch_plugin_action() -> None:
-                handled = await dispatch_sentiment_card_action(
+                handled = await dispatch_plugin_card_action(
                     action_value=action_value,
                     session_factory=session_factory,
                 )

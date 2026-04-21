@@ -19,9 +19,9 @@ import type {
   SampleWorkspaceId,
 } from "@/lib/sample-workspace-types";
 
-export const SAMPLE_WORKSPACE_ID: SampleWorkspaceId = "customer-signal-monitor";
-export const SAMPLE_PROJECT_ID = "sample-customer-signal-monitor";
-export const SAMPLE_TEMPLATE_KEY = "sample_customer_signal_monitor";
+export const SAMPLE_WORKSPACE_ID: SampleWorkspaceId = "operations-review-sample";
+export const SAMPLE_PROJECT_ID = "sample-operations-review";
+export const SAMPLE_TEMPLATE_KEY = "sample_operations_review";
 export const SAMPLE_CREATE_SOURCE = "sample";
 export const SAMPLE_CREATE_SOURCE_PARAM = "source";
 export const SAMPLE_CREATE_SAMPLE_PROJECT_PARAM = "sampleProjectId";
@@ -81,7 +81,7 @@ export function buildSampleWorkspace(
       triggered_by: "keeper",
       status: "pending",
       diff_content: [
-        "rule: safety_escalation_threshold",
+        "rule: review_escalation_threshold",
         "before: confidence >= 0.86 AND severity in {high, critical}",
         "after: confidence >= 0.72 AND severity in {medium, high, critical}",
       ].join("\n"),
@@ -98,7 +98,7 @@ export function buildSampleWorkspace(
       description: copy.auditDescriptions.reviewOpened,
       triggered_by: "pm",
       status: "applied",
-      diff_content: "review_window=7d\nqueue=safety-review",
+      diff_content: "review_window=7d\nqueue=operations-review",
       related_run_id: SAMPLE_REVIEW_RUN_ID,
       related_trace_id: "trace-keeper-sample-review-001",
       created_at: "2026-04-12T09:18:00Z",
@@ -112,21 +112,21 @@ export function buildSampleWorkspace(
       description: copy.auditDescriptions.taxonomyRefresh,
       triggered_by: "keeper",
       status: "applied",
-      diff_content: "skills=router,post-processor,safety-cluster-rollup",
+      diff_content: "skills=router,post-processor,workflow-cluster-rollup",
       related_run_id: "run-scout-sample-ops-001",
       related_trace_id: "trace-scout-sample-ops-001",
       created_at: "2026-04-11T16:10:00Z",
       applied_at: "2026-04-11T16:12:00Z",
     },
     {
-      change_id: "change-sample-feedback-detection-tune",
+      change_id: "change-sample-signal-detection-tune",
       project_id: SAMPLE_PROJECT_ID,
       agent_id: `scout:${SAMPLE_PROJECT_ID}:client`,
       change_type: "prompt_update",
-      description: copy.auditDescriptions.feedbackDetectionTune,
+      description: copy.auditDescriptions.signalDetectionTune,
       triggered_by: "keeper",
       status: "applied",
-      diff_content: "added_tags=safety,recall,repeat_failure",
+      diff_content: "added_tags=handoff,routing,repeat_failure",
       related_run_id: "run-scout-sample-customer-001",
       related_trace_id: "trace-scout-sample-customer-001",
       created_at: "2026-04-09T11:40:00Z",
@@ -248,7 +248,7 @@ export function buildSampleWorkspace(
         category: "input",
         event_type: "operator_request",
         payload: {
-          summary: "Review complaint spike and recommend whether to tighten the escalation rule.",
+          summary: "Review the routing-drift spike and recommend whether to lower the escalation threshold.",
         },
         created_at: "2026-04-12T09:16:01Z",
       },
@@ -258,7 +258,7 @@ export function buildSampleWorkspace(
         event_type: "trend_assessment",
         payload: {
           rising_days: 3,
-          safety_tagged_messages: 18,
+          repeated_failure_signals: 18,
           suggested_action: "propose_threshold_update",
         },
         created_at: "2026-04-12T09:16:14Z",
@@ -278,7 +278,7 @@ export function buildSampleWorkspace(
       {
         span_id: "span-keeper-sample-review-root",
         parent_span_id: null,
-        operation: "keeper.review_pending_signal_spike",
+        operation: "keeper.review_pending_workflow_spike",
         status: "ok",
         start_time: "2026-04-12T09:16:00Z",
         duration_ms: 52_000,
@@ -306,7 +306,7 @@ export function buildSampleWorkspace(
 
   runDetails["run-scout-sample-backfill-001"] = {
     ...runDetails["run-scout-sample-backfill-001"],
-    error_message: "Mock timeout while replaying an earlier complaint batch.",
+    error_message: "Mock timeout while replaying an earlier workflow-signal batch.",
     events: createRunEvents([
       {
         sequence_no: 1,
@@ -362,7 +362,7 @@ export function buildSampleWorkspace(
           role: "user",
           sender_id: "sample-operator",
           sender_name: copy.previewOperatorName,
-          content_text: "Why are safety complaints suddenly showing up more often this week?",
+          content_text: "Why are repeated follow-up failures showing up more often this week?",
           created_at: "2026-04-12T09:12:00Z",
         }),
         createMessage({
@@ -375,7 +375,7 @@ export function buildSampleWorkspace(
           role: "assistant",
           sender_id: `keeper:${SAMPLE_PROJECT_ID}`,
           sender_name: "Keeper",
-          content_text: "Safety-tagged complaints rose for three straight days, mostly around delayed follow-up on recall questions.",
+          content_text: "Repeated follow-up failures rose for three straight days, mostly around delayed handoffs between intake and review.",
           created_at: "2026-04-12T09:12:18Z",
         }),
         createMessage({
@@ -401,7 +401,7 @@ export function buildSampleWorkspace(
           role: "assistant",
           sender_id: `keeper:${SAMPLE_PROJECT_ID}`,
           sender_name: "Keeper",
-          content_text: "I proposed lowering the safety-escalation confidence threshold inside this project only. The change is now waiting in review.",
+          content_text: "I proposed lowering the escalation confidence threshold inside this project only. The change is now waiting in review.",
           created_at: "2026-04-12T09:16:52Z",
         }),
       ],
@@ -431,7 +431,7 @@ export function buildSampleWorkspace(
           role: "user",
           sender_id: "customer-101",
           sender_name: "Alex P.",
-          content_text: "I reported a brake warning yesterday and still have not heard back.",
+          content_text: "I reported the same handoff issue yesterday and still have not heard back.",
           created_at: "2026-04-12T08:58:00Z",
         }),
         createMessage({
@@ -444,7 +444,7 @@ export function buildSampleWorkspace(
           role: "assistant",
           sender_id: `scout:${SAMPLE_PROJECT_ID}:client`,
           sender_name: "Scout",
-          content_text: "Tagged as safety-sensitive and added to the complaint cluster for ops review.",
+          content_text: "Tagged as a repeated follow-up failure and added to the ops review cluster.",
           created_at: "2026-04-12T08:58:16Z",
         }),
         createMessage({
@@ -457,7 +457,7 @@ export function buildSampleWorkspace(
           role: "user",
           sender_id: "customer-212",
           sender_name: "R. Chen",
-          content_text: "This is the second time the same safety ticket was closed without a callback.",
+          content_text: "This is the second time the same workflow ticket was closed without a callback.",
           created_at: "2026-04-12T09:04:11Z",
         }),
         createMessage({
@@ -470,7 +470,7 @@ export function buildSampleWorkspace(
           role: "assistant",
           sender_id: `scout:${SAMPLE_PROJECT_ID}:client`,
           sender_name: "Scout",
-          content_text: "Repeated safety complaint detected. Escalation confidence is rising above the current threshold.",
+          content_text: "Repeated workflow failure detected. Escalation confidence is rising above the current threshold.",
           created_at: "2026-04-12T09:04:45Z",
         }),
       ],
@@ -500,7 +500,7 @@ export function buildSampleWorkspace(
           role: "assistant",
           sender_id: `scout:${SAMPLE_PROJECT_ID}:ops`,
           sender_name: "Scout",
-          content_text: "Three safety-tagged complaints now share the same follow-up failure pattern. Recommending Keeper review.",
+          content_text: "Three workflow failures now share the same follow-up pattern. Recommending Keeper review.",
           created_at: "2026-04-11T16:00:18Z",
         }),
         createMessage({
@@ -571,7 +571,7 @@ export function buildSampleWorkspace(
           group_name: copy.scouts.client.groupName,
           group_type: "client",
           status: "active",
-          installed_skills: ["intent-classifier", "feedback-detector"],
+          installed_skills: ["intent-classifier", "signal-detector"],
           channel_id: null,
           role_description: copy.scouts.client.roleDescription,
           created_at: "2026-04-01T09:05:00Z",
@@ -582,7 +582,7 @@ export function buildSampleWorkspace(
           group_name: copy.scouts.ops.groupName,
           group_type: "internal",
           status: "active",
-          installed_skills: ["router", "post-processor", "safety-cluster-rollup"],
+          installed_skills: ["router", "post-processor", "workflow-cluster-rollup"],
           channel_id: null,
           role_description: copy.scouts.ops.roleDescription,
           created_at: "2026-04-01T09:06:00Z",

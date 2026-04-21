@@ -7,7 +7,7 @@ test.describe("Project detail page", () => {
     await page.goto("/projects/proj-001");
     await expect(page.getByText("Loading project…")).not.toBeVisible({ timeout: 15000 });
 
-    await expect(page.getByRole("heading", { name: "Xiaomi Auto", level: 1 })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Project Atlas", level: 1 })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 10000 });
   });
 

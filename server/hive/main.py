@@ -792,7 +792,7 @@ def _start_feishu_ws(
     from hive.gateway.card_handlers import handle_change_approval
     from hive.gateway.feishu_ws import build_event_handler, start_ws_client
     from hive.gateway.router import route_message
-    from hive.plugins.notification.sentiment_card_actions import dispatch_sentiment_card_action
+    from hive.plugins.notification.card_actions import dispatch_plugin_card_action
 
     loop = asyncio.get_running_loop()
 
@@ -832,7 +832,7 @@ def _start_feishu_ws(
                 workspace=workspace,
             )
         elif action:
-            handled = await dispatch_sentiment_card_action(
+            handled = await dispatch_plugin_card_action(
                 action_value=action_value,
                 session_factory=session_factory,
             )

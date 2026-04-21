@@ -42,20 +42,19 @@ openhive/
 │   │   ├── plugins/              # Business-specific extensions
 │   │   │   └── notification/     # Channel-specific notification plugins
 │   │   │       ├── feishu.py     # PM/group notification delivery via Feishu
-│   │   │       ├── sentiment_card_actions.py  # Business-owned Feishu card callback handlers
-│   │   │       └── sentiment_cards.py  # Business-owned sentiment alert/report cards
+│   │   │       ├── card_actions.py  # Neutral plugin card-action dispatcher
 │   │   ├── skills/               # Skill execution engine
 │   │   ├── forager/              # Pipeline engine
 │   │   ├── security/             # Content wrapping + credential resolution
 │   │   └── db/                   # ScopedDB + SQLAlchemy models + Alembic
 │   ├── templates/                # Project templates (YAML, one per use-case)
-│   │   └── sentiment-monitoring.yaml
+│   │   └── starter-workspace.yaml
 │   ├── skills/                   # Skill library (subprocess scripts)
 │   │   ├── core/                 # pre-processor, router, post-processor
 │   │   ├── classifiers/          # intent-classifier-hybrid
-│   │   ├── detectors/            # feedback-detector-sentiment
+│   │   ├── detectors/            # reserved for project-local detector imports; public repo ships no vertical examples
 │   │   ├── handlers/             # data-query-basic
-│   │   └── pipeline-skills/      # sentiment-classifier, alert-sender-feishu, report-generator-daily
+│   │   └── pipeline-skills/      # reserved for project-local pipeline imports; public repo ships no vertical examples
 │   ├── runtime-seeds/            # Versioned runtime seeds and templates copied into the mutable workspace
 │   └── tests/                    # Backend tests (pytest + pytest-asyncio)
 ├── .runtime/                     # Generated local runtime workspace (`projects/`, `extensions/`), ignored by Git

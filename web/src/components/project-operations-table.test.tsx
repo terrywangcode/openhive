@@ -7,7 +7,7 @@ import type { ProjectSummary } from "@/types/api";
 
 const baseProject: ProjectSummary = {
   project_id: "proj-abc",
-  project_name: "Xiaomi Auto",
+  project_name: "Project Atlas",
   status: "active",
   pm_user_id: "user-1",
   keeper_status: "active",
@@ -26,7 +26,7 @@ describe("ProjectOperationsTable", () => {
   it("renders project identity and operational metrics in the list layout", () => {
     renderWithLanguage(<ProjectOperationsTable projects={[baseProject]} currentProjectId="proj-abc" />);
 
-    expect(screen.getByText("Xiaomi Auto")).toBeInTheDocument();
+    expect(screen.getByText("Project Atlas")).toBeInTheDocument();
     expect(screen.getByText("Current project")).toBeInTheDocument();
     expect(screen.getByText("5 flagged")).toBeInTheDocument();
     expect(screen.getByText("2 pending review")).toBeInTheDocument();

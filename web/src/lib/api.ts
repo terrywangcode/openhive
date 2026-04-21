@@ -256,10 +256,10 @@ const MOCK_ROLE_COMPATIBLE_SKILLS: Record<"keeper" | "scout", ProjectSkillCatalo
       compatible_agent_roles: ["scout"],
     },
     {
-      skill_name: "feedback-detector",
+      skill_name: "signal-detector",
       version: "1.2.0",
       source: "project-local",
-      description: "Detect actionable feedback signals in Scout message streams.",
+      description: "Detect actionable workflow signals in Scout message streams.",
       compatible_agent_roles: ["scout"],
     },
     {

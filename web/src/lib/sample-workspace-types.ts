@@ -8,7 +8,7 @@ import type {
   TemplateInfo,
 } from "@/types/api";
 
-export type SampleWorkspaceId = "customer-signal-monitor";
+export type SampleWorkspaceId = "operations-review-sample";
 
 export type SampleNarrativeCardKey = "detect" | "propose" | "govern";
 

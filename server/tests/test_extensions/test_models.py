@@ -56,15 +56,15 @@ def test_skill_pack_manifest_example_validates() -> None:
         {
             **_extension_payload(
                 extension_type="skill_pack",
-                extension_id="skill_pack.trend.monitor",
+                extension_id="skill_pack.workflow.review",
             ),
-            "skill_names": ["trend-monitor", "alert-writer"],
-            "recommended_capability_bundles": ["bundle.trend_monitor"],
+            "skill_names": ["workflow-review", "alert-writer"],
+            "recommended_capability_bundles": ["bundle.prompt.eval"],
             "evolution_allowed": True,
         }
     )
 
-    assert manifest.skill_names == ("trend-monitor", "alert-writer")
+    assert manifest.skill_names == ("workflow-review", "alert-writer")
     assert manifest.evolution_allowed is True
 
 
@@ -73,21 +73,21 @@ def test_bundle_manifest_example_validates() -> None:
         {
             **_extension_payload(
                 extension_type="bundle",
-                extension_id="bundle.trend.monitor",
+                extension_id="bundle.workflow.review",
             ),
             "included_extensions": [
                 "plugin.feishu.delivery",
-                "skill_pack.trend.monitor",
+                "skill_pack.workflow.review",
             ],
-            "default_capability_bundle_ids": ["bundle.trend_monitor"],
+            "default_capability_bundle_ids": ["bundle.prompt.eval"],
             "default_recipe_ids": ["recipe.prompt_eval"],
-            "dashboard_presets": ["preset.trend-monitor"],
+            "dashboard_presets": ["preset.prompt-eval"],
         }
     )
 
     assert manifest.included_extensions == (
         "plugin.feishu.delivery",
-        "skill_pack.trend.monitor",
+        "skill_pack.workflow.review",
     )
 
 
@@ -116,9 +116,9 @@ def test_parse_extension_manifest_dispatches_by_extension_type() -> None:
         {
             **_extension_payload(
                 extension_type="skill_pack",
-                extension_id="skill_pack.feedback.review",
+                extension_id="skill_pack.workflow.review",
             ),
-            "skill_names": ["feedback-review"],
+            "skill_names": ["workflow-review"],
         }
     )
 
@@ -146,6 +146,6 @@ def test_extension_manifest_rejects_duplicate_list_entries() -> None:
                     extension_type="skill_pack",
                     extension_id="skill_pack.duplicate",
                 ),
-                "skill_names": ["trend-monitor", "trend-monitor"],
+                "skill_names": ["analytics-summary", "analytics-summary"],
             }
         )

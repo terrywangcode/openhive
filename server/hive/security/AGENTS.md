@@ -9,7 +9,7 @@ Security utilities. Prompt injection protection + secret placeholder resolution.
 
 ## Red Lines
 - `content_wrapper.wrap()` receives `task_description` from the caller.
-  **NEVER** hardcode business terms ("sentiment classification", etc.) in wrap().
+  **NEVER** hardcode business terms ("ticket triage", vertical taxonomies, etc.) in wrap().
 - `credential_resolver.resolve()` reads ONLY from `os.environ`.
   **NEVER** read secrets from files, DB, or network.
 - Resolved real secrets MUST NEVER be written to logs. Filter before any structlog `bind()` call.

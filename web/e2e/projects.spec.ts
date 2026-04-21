@@ -21,7 +21,7 @@ test.describe("Projects list", () => {
     await expect(page.getByRole("heading", { name: "Governed review" })).toBeVisible({ timeout: 10000 });
 
     await page.getByRole("button", { name: "Open guided sample" }).click();
-    await expect(page).toHaveURL("/projects/sample-customer-signal-monitor");
+    await expect(page).toHaveURL("/projects/sample-operations-review");
   });
 
   test("renders project rows with explicit actions", async ({ page }) => {
@@ -29,13 +29,13 @@ test.describe("Projects list", () => {
     await page.goto("/projects");
     await expect(page.getByText("Loading projects...")).not.toBeVisible({ timeout: 15000 });
 
-    const xiaomiRow = page.locator("article").filter({ hasText: "Xiaomi Auto" });
+    const atlasRow = page.locator("article").filter({ hasText: "Project Atlas" });
     const testProjectRow = page.locator("article").filter({ hasText: "Test Project" });
 
-    await expect(xiaomiRow).toBeVisible({ timeout: 10000 });
+    await expect(atlasRow).toBeVisible({ timeout: 10000 });
     await expect(testProjectRow).toBeVisible({ timeout: 10000 });
-    await expect(xiaomiRow.getByRole("link", { name: "Open" })).toBeVisible({ timeout: 10000 });
-    await expect(xiaomiRow.getByRole("link", { name: "Audit" })).toBeVisible({ timeout: 10000 });
+    await expect(atlasRow.getByRole("link", { name: "Open" })).toBeVisible({ timeout: 10000 });
+    await expect(atlasRow.getByRole("link", { name: "Audit" })).toBeVisible({ timeout: 10000 });
   });
 
   test("supports search and status filters", async ({ page }) => {
@@ -45,7 +45,7 @@ test.describe("Projects list", () => {
 
     await page.getByLabel("Search").fill("Test");
     await expect(page.locator("article").filter({ hasText: "Test Project" })).toBeVisible({ timeout: 10000 });
-    await expect(page.locator("article").filter({ hasText: "Xiaomi Auto" })).toHaveCount(0);
+    await expect(page.locator("article").filter({ hasText: "Project Atlas" })).toHaveCount(0);
 
     await page.getByLabel("Search").fill("");
     await page.getByLabel("Project status").selectOption("active");
@@ -74,7 +74,7 @@ test.describe("Projects list", () => {
     await expect(page.getByText("Loading projects...")).not.toBeVisible({ timeout: 15000 });
 
     await page.getByRole("button", { name: /New project/i }).first().click();
-    await page.getByLabel(/Project name/i).fill("Xiaomi Auto");
+    await page.getByLabel(/Project name/i).fill("Project Atlas");
     await page.getByRole("button", { name: /Create project/i }).click();
 
     await expect(page).toHaveURL(/\/projects\/proj-001\?setup=created/);

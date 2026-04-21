@@ -49,9 +49,9 @@ def test_sanitize_preserves_business_content():
     from hive.security.memory_sanitizer import MemorySanitizer
 
     s = MemorySanitizer()
-    text = "Project: 小米汽车舆情. Group: internal-team. Keeper manages 3 Scouts."
+    text = "Project: Atlas Ops review. Group: internal-team. Keeper manages 3 Scouts."
     result = s.sanitize(text)
-    assert "小米汽车舆情" in result
+    assert "Atlas Ops review" in result
     assert "internal-team" in result
     assert "3 Scouts" in result
 
@@ -61,7 +61,7 @@ def test_sanitize_clean_text_unchanged():
     from hive.security.memory_sanitizer import MemorySanitizer
 
     s = MemorySanitizer()
-    text = "Monitor negative feedback. Alert when > 10 per hour."
+    text = "Monitor workflow signals. Alert when repeated failures exceed 10 per hour."
     assert s.sanitize(text) == text
 
 
@@ -77,13 +77,13 @@ async def test_compact_memory_md_writes_memory_full(tmp_path):
     from hive.agent.memory import MemorySystem
 
     memory_path = tmp_path / "MEMORY.md"
-    original = "# Memory\n- Key: ${SECRET_KEY}\n- Project: Xiaomi Auto\n"
+    original = "# Memory\n- Key: ${SECRET_KEY}\n- Project: Atlas Ops\n"
     memory_path.write_text(original, encoding="utf-8")
 
     mem = MemorySystem(MemoryConfig(path=str(memory_path), max_tokens=4000, compact_enabled=True))
 
     mock_resp = MagicMock()
-    mock_resp.text = "- Project: Xiaomi Auto (compacted)"
+    mock_resp.text = "- Project: Atlas Ops (compacted)"
 
     mock_llm = MagicMock()
     mock_llm.chat = AsyncMock(return_value=mock_resp)
@@ -105,14 +105,14 @@ async def test_compact_memory_md_sanitizes_memory_md(tmp_path):
     from hive.agent.memory import MemorySystem
 
     memory_path = tmp_path / "MEMORY.md"
-    original = "# Memory\n- Key: ${SECRET_KEY}\n- Project: Xiaomi Auto\n"
+    original = "# Memory\n- Key: ${SECRET_KEY}\n- Project: Atlas Ops\n"
     memory_path.write_text(original, encoding="utf-8")
 
     mem = MemorySystem(MemoryConfig(path=str(memory_path), max_tokens=4000, compact_enabled=True))
 
     # LLM compaction returns content that still contains a placeholder
     mock_resp = MagicMock()
-    mock_resp.text = "- Key: ${SECRET_KEY}\n- Project: Xiaomi Auto"
+    mock_resp.text = "- Key: ${SECRET_KEY}\n- Project: Atlas Ops"
 
     mock_llm = MagicMock()
     mock_llm.chat = AsyncMock(return_value=mock_resp)
@@ -124,6 +124,6 @@ async def test_compact_memory_md_sanitizes_memory_md(tmp_path):
     assert "${SECRET_KEY}" not in memory_content, (
         "MEMORY.md must not contain ${...} placeholders after sanitization"
     )
-    assert "Xiaomi Auto" in memory_content, (
+    assert "Atlas Ops" in memory_content, (
         "Business content must be preserved after sanitization"
     )

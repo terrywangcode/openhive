@@ -250,7 +250,7 @@ async def test_remove_skill_deletes_assignment(tmp_path):
         "scout": {"role": "assistant"},
         "installed_skills": [
             {"name": "intent-classifier", "version": "1.0.0"},
-            {"name": "feedback-detector", "version": "1.1.0"},
+            {"name": "signal-detector", "version": "1.1.0"},
         ],
     }
     (group_dir / "config.yaml").write_text(yaml.dump(config), encoding="utf-8")
@@ -265,5 +265,5 @@ async def test_remove_skill_deletes_assignment(tmp_path):
         )
 
     updated = yaml.safe_load((group_dir / "config.yaml").read_text())
-    assert updated["installed_skills"] == [{"name": "feedback-detector", "version": "1.1.0"}]
+    assert updated["installed_skills"] == [{"name": "signal-detector", "version": "1.1.0"}]
     assert "removed" in result.lower()

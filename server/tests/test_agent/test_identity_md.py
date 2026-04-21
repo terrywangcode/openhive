@@ -38,14 +38,14 @@ def _make_memory(tmp_path: Path, *, compact_enabled: bool = True) -> MemorySyste
 async def test_identity_md_included_when_present(tmp_path):
     """When IDENTITY.md exists, its content appears first in the loaded context."""
     mem = _make_memory(tmp_path)
-    (tmp_path / "IDENTITY.md").write_text("# Identity\nI am Keeper for Xiaomi Auto.", encoding="utf-8")
+    (tmp_path / "IDENTITY.md").write_text("# Identity\nI am Keeper for Atlas Ops.", encoding="utf-8")
 
     context = await mem.load()
 
     assert "Agent Identity" in context or "IDENTITY" in context.upper(), (
         "Expected IDENTITY.md section header in loaded context"
     )
-    assert "Xiaomi Auto" in context, "Expected IDENTITY.md content in loaded context"
+    assert "Atlas Ops" in context, "Expected IDENTITY.md content in loaded context"
 
 
 @pytest.mark.asyncio

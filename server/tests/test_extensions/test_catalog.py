@@ -247,11 +247,8 @@ def test_repo_builtin_catalog_includes_shipped_first_party_bundle_families() -> 
     assert "skill_pack.prompt.eval" in ids
     assert "bundle.prompt.eval" in ids
     assert "blueprint.prompt.eval" in ids
-    assert "skill_pack.trend.monitor" in ids
-    assert "bundle.trend.monitor" in ids
-    assert "blueprint.trend.monitor" in ids
 
-    for extension_id in ("bundle.excel.analysis", "bundle.prompt.eval", "bundle.trend.monitor"):
+    for extension_id in ("bundle.excel.analysis", "bundle.prompt.eval"):
         bundle = next(item for item in result.items if item.extension_id == extension_id)
         assert bundle.source_id == "builtin"
         assert bundle.docs_url is not None

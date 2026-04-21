@@ -65,7 +65,7 @@ def test_evaluate_smoke_includes_admin_checks_when_token_present():
             {
                 "items": [
                     {
-                        "extension_id": "bundle.trend.monitor",
+                        "extension_id": "bundle.prompt.eval",
                         "source_id": "builtin",
                     }
                 ],

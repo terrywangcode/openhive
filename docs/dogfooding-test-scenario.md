@@ -383,7 +383,7 @@ Turn 3: tool_call → send_message("目前 OpenHive 原生支持飞书，Slack �
 - Two skill subprocess events (`question-classifier` + `docs-retriever`)
 - Skills executed in sequence (stage_results from classifier available to retriever)
 - `send_message` called with correct answer
-- No `write_feedback` (this is a normal question, not negative feedback)
+- No `write_feedback` (this is a normal question, not a feedback-capture event)
 
 ---
 

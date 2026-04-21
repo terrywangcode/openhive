@@ -19,12 +19,12 @@ const sampleData: MetricsDataPoint[] = [
 
 describe("TrendChart", () => {
   it("renders the ECharts component when data is present", () => {
-    render(<TrendChart data={sampleData} title="Negative Feedback" />);
+    render(<TrendChart data={sampleData} title="Signals Over Time" />);
     expect(screen.getByTestId("echarts")).toBeInTheDocument();
   });
 
   it("passes title, dates, and values into the chart option", () => {
-    render(<TrendChart data={sampleData} title="Negative Feedback" />);
+    render(<TrendChart data={sampleData} title="Signals Over Time" />);
 
     const chart = screen.getByTestId("echarts");
     const option = JSON.parse(chart.getAttribute("data-option") ?? "{}") as {
@@ -33,13 +33,13 @@ describe("TrendChart", () => {
       series?: Array<{ data?: number[] }>;
     };
 
-    expect(option.title?.text).toBe("Negative Feedback");
+    expect(option.title?.text).toBe("Signals Over Time");
     expect(option.xAxis?.data).toEqual(["2024-01-01", "2024-01-02", "2024-01-03"]);
     expect(option.series?.[0]?.data).toEqual([3, 7, 2]);
   });
 
   it("still renders a chart shell when data array is empty", () => {
-    render(<TrendChart data={[]} title="Negative Feedback" />);
+    render(<TrendChart data={[]} title="Signals Over Time" />);
 
     const chart = screen.getByTestId("echarts");
     const option = JSON.parse(chart.getAttribute("data-option") ?? "{}") as {

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { loginAs } from "./helpers";
 
-const sampleProjectId = "sample-customer-signal-monitor";
+const sampleProjectId = "sample-operations-review";
 
 test.describe("Sample workspace", () => {
   test("renders the guided sample overview with story, pending review, and audit snapshot", async ({ page }) => {
@@ -33,7 +33,7 @@ test.describe("Sample workspace", () => {
     await page.goto(`/projects/${sampleProjectId}/sessions`);
 
     await expect(page.getByRole("heading", { name: "Highlighted session" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("Customer Safety Signals")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Signal Intake Lane")).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("link", { name: "Open transcript" }).first()).toBeVisible({ timeout: 10000 });
 
     await page.getByRole("link", { name: "Open transcript" }).first().click();
@@ -47,11 +47,11 @@ test.describe("Sample workspace", () => {
 
     await page.getByRole("link", { name: "Create from this sample" }).first().click();
 
-    await expect(page).toHaveURL(/\/projects\?source=sample&sampleProjectId=sample-customer-signal-monitor/);
+    await expect(page).toHaveURL(/\/projects\?source=sample&sampleProjectId=sample-operations-review/);
     await expect(page.getByRole("heading", { name: "Create from guided sample" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByLabel(/Project name/i)).toHaveValue("Customer Signal Monitor Pilot");
-    await expect(page.getByLabel(/Template/i)).toHaveValue("sample_customer_signal_monitor");
-    await expect(page.getByLabel(/Keywords/i)).toHaveValue("customer safety, complaint triage, escalation review");
+    await expect(page.getByLabel(/Project name/i)).toHaveValue("Operations Review Pilot");
+    await expect(page.getByLabel(/Template/i)).toHaveValue("sample_operations_review");
+    await expect(page.getByLabel(/Keywords/i)).toHaveValue("handoff latency, routing drift, escalation review");
     await expect(page.getByText(/Connected channels stay optional follow-up work/i).first()).toBeVisible({ timeout: 10000 });
 
     await page.getByRole("button", { name: "Create project" }).click();
@@ -66,7 +66,7 @@ test.describe("Sample workspace", () => {
     await page.goto(`/projects/${sampleProjectId}/review`);
 
     await expect(page.getByRole("heading", { name: "Project-scoped review" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("Tighten escalation threshold for safety complaints")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Lower escalation threshold for repeated follow-up failures")).toBeVisible({ timeout: 10000 });
     await page.getByRole("button", { name: "Approve sample change" }).click();
 
     await expect(page.getByText("Approved. The sample now shows a governed project rollout path.")).toBeVisible({ timeout: 10000 });

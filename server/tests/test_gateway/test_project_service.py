@@ -11,7 +11,7 @@ def test_slugify_ascii():
 
 def test_slugify_chinese():
     """Chinese characters produce a non-empty slug."""
-    result = slugify("小米汽车舆情监测")
+    result = slugify("运营评审示例")
     assert len(result) > 0
 
 

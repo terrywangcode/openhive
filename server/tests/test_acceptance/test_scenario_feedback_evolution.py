@@ -55,12 +55,12 @@ class TestQueryDataTool:
         tool = QueryDataTool(scope=scope)
         tool.db.query = AsyncMock(
             return_value=[
-                {"processed": False, "raw_content": "negative feedback", "created_at": "2026-03-22"},
+                {"processed": False, "raw_content": "repeated workflow failure", "created_at": "2026-03-22"},
             ]
         )
 
         result = await tool.execute(query_type="unprocessed_feedback")
-        assert "negative feedback" in result
+        assert "repeated workflow failure" in result
 
     async def test_query_data_unknown_type_returns_error(self):
         scope = _scope()

@@ -12,7 +12,7 @@ function buildPagedRuns(count: number): AgentRunListItem[] {
       run_id: `run-${String(runNumber).padStart(3, "0")}`,
       trace_id: `trace-${String(runNumber).padStart(3, "0")}`,
       project_id: "proj-001",
-      agent_id: index % 2 === 0 ? "keeper:proj-001" : "scout:proj-001:launch-feedback",
+      agent_id: index % 2 === 0 ? "keeper:proj-001" : "scout:proj-001:launch-ops",
       role: index % 2 === 0 ? "keeper" : "scout",
       invocation_source: index % 2 === 0 ? "web_direct" : "web_group",
       sender_name: index % 2 === 0 ? "Admin User" : "Launch Feedback",

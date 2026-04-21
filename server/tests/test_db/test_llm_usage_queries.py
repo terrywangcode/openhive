@@ -37,7 +37,7 @@ async def test_get_token_usage_returns_rows():
     ]
     session = _make_session(rows)
 
-    result = await get_token_usage(session, project_id="xiaomi", days=7)
+    result = await get_token_usage(session, project_id="proj_usage", days=7)
 
     assert len(result) == 3
     assert result[0].date == "2026-05-26"

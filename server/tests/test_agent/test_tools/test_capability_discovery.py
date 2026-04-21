@@ -124,21 +124,21 @@ async def test_discover_capabilities_searches_installed_skills(
     registry = ToolRegistry(
         tool_names=["run_skill", "send_message"],
         scope=_scout_scope(),
-        skills=["data-query-basic", "feedback-detector-sentiment"],
+        skills=["data-query-basic"],
     )
     registry._validator.validate = MagicMock(return_value=(True, ""))
     registry._before_tool_call = AsyncMock(return_value=None)
     registry._after_tool_call = AsyncMock(return_value=None)
 
     results = await registry.execute_envelopes(
-        [_call("discover_capabilities", "disc_2", query="feedback", kind="skills")]
+        [_call("discover_capabilities", "disc_2", query="query", kind="skills")]
     )
 
     payload = json.loads(results[0].content)
 
     assert payload["matched_tools"] == []
-    assert payload["matched_skills"][0]["name"] == "feedback-detector-sentiment"
-    assert "feedback" in payload["matched_skills"][0]["description"].lower()
+    assert payload["matched_skills"][0]["name"] == "data-query-basic"
+    assert "quer" in payload["matched_skills"][0]["description"].lower()
 
 
 @pytest.mark.asyncio
@@ -222,13 +222,13 @@ async def test_discover_capabilities_uses_exact_installed_skill_assignment(
         project_root,
         skill_name="shared-skill",
         version="1.0.0",
-        description="legacy feedback recovery workflow",
-        capabilities=["feedback-recovery"],
+        description="legacy workflow recovery",
+        capabilities=["workflow-recovery"],
     )
     (project_root / "shared-skill" / "SKILL.md").write_text(
         (
-            "---\nname: shared-skill\nversion: 1.0.0\ndescription: legacy feedback recovery workflow\n"
-            "skill_type: handler\ncapabilities:\n  - feedback-recovery\n---\n"
+            "---\nname: shared-skill\nversion: 1.0.0\ndescription: legacy workflow recovery\n"
+            "skill_type: handler\ncapabilities:\n  - workflow-recovery\n---\n"
             "# shared-skill\n\n"
             "Ask for the failed workflow ID before taking recovery steps.\n"
             "- Confirm whether the incident is still active.\n"
@@ -246,7 +246,7 @@ async def test_discover_capabilities_uses_exact_installed_skill_assignment(
     registry._after_tool_call = AsyncMock(return_value=None)
 
     results = await registry.execute_envelopes(
-        [_call("discover_capabilities", "disc_3", query="feedback recovery", kind="skills")]
+        [_call("discover_capabilities", "disc_3", query="workflow recovery", kind="skills")]
     )
 
     payload = json.loads(results[0].content)
@@ -259,8 +259,8 @@ async def test_discover_capabilities_uses_exact_installed_skill_assignment(
             "name": "shared-skill",
             "version": "1.0.0",
             "source": "project-local",
-            "description": "legacy feedback recovery workflow",
-            "capabilities": ["feedback-recovery"],
+            "description": "legacy workflow recovery",
+            "capabilities": ["workflow-recovery"],
             "usage_hint": (
                 "# shared-skill\n\n"
                 "Ask for the failed workflow ID before taking recovery steps.\n"

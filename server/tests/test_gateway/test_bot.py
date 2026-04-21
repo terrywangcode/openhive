@@ -175,6 +175,6 @@ async def test_try_handle_invite_code_uses_provider_specific_adapter(tmp_path):
 
 
 def test_slugify():
-    assert slugify("小米汽车舆情监测") != ""
+    assert slugify("运营评审示例") != ""
     assert len(slugify("a" * 100)) <= 64
     assert slugify("Test Project") == "test_project"

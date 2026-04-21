@@ -56,7 +56,6 @@ TOOL_DB_IMPORT_PREFIXES = DIRECT_DB_IMPORT_PREFIXES + (
     "hive.db.queries",
 )
 CONCRETE_PLUGIN_IMPORT_PREFIXES = (
-    "hive.plugins.evolution.sentiment",
     "hive.plugins.notification.feishu",
     "hive.plugins.deployment.docker",
     "hive.plugins.deployment.kubernetes",
@@ -64,7 +63,6 @@ CONCRETE_PLUGIN_IMPORT_PREFIXES = (
 CORE_SKILL_NAME_LITERALS = (
     "intent-classifier-hybrid",
     "data-query-basic",
-    "feedback-detector-sentiment",
 )
 GOVERNANCE_LEAK_LITERALS = (
     "miss_reports",

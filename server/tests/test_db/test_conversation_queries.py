@@ -129,7 +129,7 @@ def _memory_entry_row(**overrides):
 def _extension_assignment_row(**overrides):
     row = MagicMock()
     row.project_id = overrides.get("project_id", "proj_1")
-    row.extension_id = overrides.get("extension_id", "bundle.trend.monitor")
+    row.extension_id = overrides.get("extension_id", "bundle.prompt.eval")
     row.version = overrides.get("version", "1.2.3")
     row.assignment_type = overrides.get("assignment_type", "project")
     row.agent_id = overrides.get("agent_id", "")
@@ -142,7 +142,7 @@ def _extension_assignment_row(**overrides):
 def _capability_bundle_assignment_row(**overrides):
     row = MagicMock()
     row.project_id = overrides.get("project_id", "proj_1")
-    row.bundle_id = overrides.get("bundle_id", "bundle.trend_monitor")
+    row.bundle_id = overrides.get("bundle_id", "bundle.prompt.eval")
     row.assignment_type = overrides.get("assignment_type", "project")
     row.agent_id = overrides.get("agent_id", "")
     row.assigned_by = overrides.get("assigned_by", "admin")
@@ -523,7 +523,7 @@ async def test_list_effective_extension_assignments_returns_typed_rows():
     assert assignments == [
         ExtensionAssignmentRecord(
             project_id="proj_1",
-            extension_id="bundle.trend.monitor",
+            extension_id="bundle.prompt.eval",
             version="1.2.3",
             assignment_type="project",
             agent_id=None,
@@ -549,7 +549,7 @@ async def test_list_effective_capability_bundle_assignments_returns_typed_rows()
     assert assignments == [
         CapabilityBundleAssignmentRecord(
             project_id="proj_1",
-            bundle_id="bundle.trend_monitor",
+            bundle_id="bundle.prompt.eval",
             assignment_type="project",
             agent_id=None,
             assigned_by="admin",

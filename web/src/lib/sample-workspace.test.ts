@@ -19,10 +19,10 @@ import { sampleWorkspaceCatalogs } from "@/lib/i18n/sample-workspace-catalogs";
 import { isSampleProjectId, loadSampleWorkspace } from "@/lib/sample-workspace-loader";
 
 describe("sample workspace fixture", () => {
-  it("matches the documented Customer Signal Monitor contract", () => {
-    expect(SAMPLE_WORKSPACE.sampleId).toBe("customer-signal-monitor");
+  it("matches the documented Operations Review contract", () => {
+    expect(SAMPLE_WORKSPACE.sampleId).toBe("operations-review-sample");
     expect(SAMPLE_WORKSPACE.project.project_id).toBe(SAMPLE_PROJECT_ID);
-    expect(SAMPLE_WORKSPACE.project.project_name).toBe("Customer Signal Monitor");
+    expect(SAMPLE_WORKSPACE.project.project_name).toBe("Operations Review");
     expect(SAMPLE_WORKSPACE.project.scouts).toHaveLength(2);
     expect(SAMPLE_WORKSPACE.runs).toHaveLength(5);
     expect(SAMPLE_WORKSPACE.sessions).toHaveLength(3);
@@ -79,7 +79,7 @@ describe("sample workspace loader", () => {
     loaded!.review.status = "approved";
 
     const reloaded = loadSampleWorkspace(SAMPLE_PROJECT_ID);
-    expect(reloaded?.project.project_name).toBe("Customer Signal Monitor");
+    expect(reloaded?.project.project_name).toBe("Operations Review");
     expect(reloaded?.review.status).toBe("pending");
     expect(loadSampleWorkspace("proj-001")).toBeNull();
   });
@@ -87,8 +87,8 @@ describe("sample workspace loader", () => {
   it("can resolve the sample fixture through the catalog-driven language path", () => {
     const localized = loadSampleWorkspace(SAMPLE_PROJECT_ID, "zh-CN");
 
-    expect(localized?.project.project_name).toBe("客户信号监控");
-    expect(localized?.review.title).toBe("收紧安全投诉的升级阈值");
+    expect(localized?.project.project_name).toBe("运营评审");
+    expect(localized?.review.title).toBe("降低重复跟进失败的升级阈值");
     expect(localized?.narrative.headline).toBe("通过一个项目看懂 OpenHive 如何运行与治理");
   });
 
@@ -107,16 +107,16 @@ describe("sample project creation draft", () => {
 
     expect(draft.sourceProjectId).toBe(SAMPLE_PROJECT_ID);
     expect(draft.template.key).toBe(SAMPLE_TEMPLATE_KEY);
-    expect(draft.projectName).toBe("Customer Signal Monitor Pilot");
-    expect(draft.keywords).toEqual(["customer safety", "complaint triage", "escalation review"]);
+    expect(draft.projectName).toBe("Operations Review Pilot");
+    expect(draft.keywords).toEqual(["handoff latency", "routing drift", "escalation review"]);
     expect(draft.href).toBe(buildSampleProjectCreateHref(SAMPLE_PROJECT_ID));
   });
 
   it("keeps the create-project draft localized for other dashboard languages", () => {
     const draft = getSampleProjectCreateDraft("zh-CN");
 
-    expect(draft.projectName).toBe("客户信号监控试运行");
-    expect(draft.keywords).toEqual(["客户安全", "投诉分诊", "升级评审"]);
+    expect(draft.projectName).toBe("运营评审试运行");
+    expect(draft.keywords).toEqual(["交接延迟", "路由漂移", "升级评审"]);
   });
 
   it("recognizes the sample create-project route marker", () => {
@@ -168,7 +168,7 @@ describe("sample review decisions", () => {
     const approved = applySampleReviewDecision(localized!, "approved", "zh-CN");
 
     expect(approved.review.successNotice).toBe("已批准。示例现在展示了一个受治理的项目发布路径。");
-    expect(approved.auditEntries[0]?.description).toBe("预览操作员已批准安全升级阈值调整。");
+    expect(approved.auditEntries[0]?.description).toBe("预览操作员已批准升级阈值调整。");
     expect(approved.narrative.recentActivity[0]?.title).toBe("评审已批准");
   });
 });

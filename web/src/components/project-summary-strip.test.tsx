@@ -7,7 +7,7 @@ import type { ProjectDetail } from "@/types/api";
 
 const project: ProjectDetail = {
   project_id: "proj-001",
-  project_name: "Xiaomi Auto",
+  project_name: "Project Atlas",
   status: "active",
   pm_user_id: "admin",
   created_at: "2025-01-01T00:00:00Z",

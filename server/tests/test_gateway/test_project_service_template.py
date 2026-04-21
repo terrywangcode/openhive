@@ -22,14 +22,14 @@ async def test_create_project_with_template_writes_skills(tmp_path):
     # Create a template file in tmp_path/templates/
     templates_dir = tmp_path / "templates"
     templates_dir.mkdir()
-    (templates_dir / "sentiment-monitoring.yaml").write_text(
+    (templates_dir / "starter-workspace.yaml").write_text(
         yaml.dump({
             "template": {
-                "name": "Sentiment Monitoring",
-                "description": "Brand sentiment pipeline",
-                "default_skills": ["intent-classifier-hybrid", "data-query-basic"],
+                "name": "Starter Workspace",
+                "description": "General-purpose starter template",
+                "default_skills": ["intent-classifier-hybrid", "project-planner"],
                 "default_schedules": {"daily_report": {"cron": "0 9 * * *"}},
-                "pipeline_steps": ["sentiment-classifier", "alert-sender-feishu"],
+                "pipeline_steps": ["signal-collector", "summary-publisher"],
             }
         }),
         encoding="utf-8",
@@ -42,13 +42,13 @@ async def test_create_project_with_template_writes_skills(tmp_path):
         pm_user_id="ou_pm1",
         session=session,
         workspace=tmp_path,
-        template_name="sentiment-monitoring",
+        template_name="starter-workspace",
         templates_root=templates_dir,
     )
 
     config = yaml.safe_load((tmp_path / project_id / "config.yaml").read_text())
     assert "intent-classifier-hybrid" in config.get("default_skills", [])
-    assert "data-query-basic" in config.get("default_skills", [])
+    assert "project-planner" in config.get("default_skills", [])
     assert config["skill_policy"]["install_grants"]["pm"]["keeper"]["allow_override"] is False
     assert config["schedules"].get("daily_report") is not None
 
@@ -60,12 +60,12 @@ async def test_create_project_with_template_writes_pipeline_yaml(tmp_path):
 
     templates_dir = tmp_path / "templates"
     templates_dir.mkdir()
-    (templates_dir / "sentiment-monitoring.yaml").write_text(
+    (templates_dir / "starter-workspace.yaml").write_text(
         yaml.dump({
             "template": {
-                "name": "Sentiment Monitoring",
+                "name": "Starter Workspace",
                 "description": "desc",
-                "pipeline_steps": ["sentiment-classifier", "alert-sender-feishu"],
+                "pipeline_steps": ["signal-collector", "summary-publisher"],
             }
         }),
         encoding="utf-8",
@@ -78,14 +78,14 @@ async def test_create_project_with_template_writes_pipeline_yaml(tmp_path):
         pm_user_id="ou_pm1",
         session=session,
         workspace=tmp_path,
-        template_name="sentiment-monitoring",
+        template_name="starter-workspace",
         templates_root=templates_dir,
     )
 
     pipeline_path = tmp_path / project_id / "pipeline" / "pipeline.yaml"
     assert pipeline_path.exists()
     pipeline = yaml.safe_load(pipeline_path.read_text())
-    assert "sentiment-classifier" in pipeline["steps"]
+    assert "signal-collector" in pipeline["steps"]
 
 
 @pytest.mark.asyncio

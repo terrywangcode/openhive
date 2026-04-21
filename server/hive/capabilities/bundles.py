@@ -118,7 +118,7 @@ BUILTIN_CAPABILITY_BUNDLES: tuple[CapabilityBundleSpec, ...] = (
             "platform.health.read",
             "platform.metrics.read",
         ),
-        suggested_extension_ids=("bundle.trend.monitor",),
+        suggested_extension_ids=(),
     ),
     CapabilityBundleSpec(
         bundle_id="bundle.prompt.eval",
@@ -133,19 +133,6 @@ BUILTIN_CAPABILITY_BUNDLES: tuple[CapabilityBundleSpec, ...] = (
             "workspace.task.manage",
         ),
         suggested_extension_ids=("bundle.prompt.eval", "skill_pack.prompt.eval"),
-    ),
-    CapabilityBundleSpec(
-        bundle_id="bundle.trend_monitor",
-        display_name="Trend Monitor",
-        description="Monitor scoped signals, notify PMs, and manage scouts for trend-driven projects.",
-        capability_ids=(
-            "communication.message.send",
-            "communication.pm.notify",
-            "core.data.query",
-            "feedback.queue.write",
-            "project.scout.manage",
-        ),
-        suggested_extension_ids=("bundle.trend.monitor", "skill_pack.trend.monitor"),
     ),
 )
 

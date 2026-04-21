@@ -47,7 +47,7 @@ async def create_project(
         pm_user_id: Platform username of the PM who owns the project.
         session: Active async DB session.
         workspace: Root directory for project files (e.g. ``projects/``).
-        template_name: Optional template key (e.g. ``"customer-feedback"``).
+        template_name: Optional template key (e.g. ``"starter-workspace"``).
             When supplied, template defaults are merged into config.yaml and
             pipeline/pipeline.yaml is written from template.pipeline_steps.
         templates_root: Override for templates directory (used in tests).

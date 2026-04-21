@@ -9,12 +9,12 @@ from hive.security.content_wrapper import wrap
 
 def test_wrap_returns_xml_envelope():
     items = [{"text": "Hello world"}]
-    result = wrap(items, source="feishu_group", task_description="classify sentiment")
+    result = wrap(items, source="feishu_group", task_description="summarize workflow signals")
 
     assert "<EXTERNAL_DATA" in result
     assert "</EXTERNAL_DATA" in result
     assert 'source="feishu_group"' in result
-    assert "classify sentiment" in result
+    assert "summarize workflow signals" in result
     assert "Hello world" in result
 
 

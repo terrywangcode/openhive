@@ -19,8 +19,8 @@ def _write_pipeline_yaml(tmp_path: Path, project_id: str, data: dict) -> None:
 
 def _make_pipeline_result(success: bool = True) -> dict:
     return {
-        "stage_results": {"sentiment-classifier": {"result": "negative", "error": None}},
-        "final_result": {"result": "negative", "error": None},
+        "stage_results": {"analyze-signals": {"result": "ok", "error": None}},
+        "final_result": {"result": "ok", "error": None},
     }
 
 
@@ -35,9 +35,9 @@ async def test_no_shadow_prompt_no_db_write(tmp_path):
         "project_id": "proj_a",
         "pipeline_name": "test",
         "schedule": "",
-        "steps": ["sentiment-classifier"],
+        "steps": ["analyze-signals"],
         "step_configs": {
-            "sentiment-classifier": {"model": "haiku"},
+            "analyze-signals": {"model": "haiku"},
         },
     })
 
@@ -58,8 +58,10 @@ async def test_no_shadow_prompt_no_db_write(tmp_path):
     # No PromptTestResult should be added to session
     for call in mock_session.add.call_args_list:
         from hive.db.models import PromptTestResult
-        assert not isinstance(call.args[0], PromptTestResult), \
-            "PromptTestResult should NOT be written when shadow_prompt is absent"
+
+        assert not isinstance(
+            call.args[0], PromptTestResult
+        ), "PromptTestResult should NOT be written when shadow_prompt is absent"
 
     assert result.success is True
 
@@ -75,9 +77,9 @@ async def test_shadow_prompt_writes_prompt_test_result(tmp_path):
         "project_id": "proj_b",
         "pipeline_name": "shadow-test",
         "schedule": "",
-        "steps": ["sentiment-classifier"],
+        "steps": ["analyze-signals"],
         "step_configs": {
-            "sentiment-classifier": {
+            "analyze-signals": {
                 "model": "haiku",
                 "production_prompt": "Classify: {text}",
                 "shadow_prompt": "New classifier prompt: {text}",
@@ -88,16 +90,20 @@ async def test_shadow_prompt_writes_prompt_test_result(tmp_path):
     runner = ForagerRunner(workspace=tmp_path)
 
     # First call = production run, second call = shadow run
-    production_output = {"result": "negative", "error": None}
-    shadow_output = {"result": "neutral", "error": None}  # differs from production
+    production_output = {"result": "flagged", "error": None}
+    shadow_output = {"result": "clear", "error": None}  # differs from production
 
     call_count = 0
+
     async def mock_run(*args, **kwargs):
         nonlocal call_count
         call_count += 1
         if call_count == 1:
-            return {"stage_results": {"sentiment-classifier": production_output}, "final_result": production_output}
-        return {"stage_results": {"sentiment-classifier": shadow_output}, "final_result": shadow_output}
+            return {
+                "stage_results": {"analyze-signals": production_output},
+                "final_result": production_output,
+            }
+        return {"stage_results": {"analyze-signals": shadow_output}, "final_result": shadow_output}
 
     mock_pipeline = MagicMock()
     mock_pipeline.run = mock_run
@@ -131,9 +137,9 @@ async def test_shadow_output_not_forwarded_to_notification(tmp_path):
         "project_id": "proj_c",
         "pipeline_name": "shadow-notify",
         "schedule": "",
-        "steps": ["sentiment-classifier"],
+        "steps": ["analyze-signals"],
         "step_configs": {
-            "sentiment-classifier": {
+            "analyze-signals": {
                 "shadow_prompt": "Shadow prompt",
             },
         },
@@ -142,12 +148,12 @@ async def test_shadow_output_not_forwarded_to_notification(tmp_path):
     runner = ForagerRunner(workspace=tmp_path)
 
     production_result = {
-        "stage_results": {"sentiment-classifier": {"result": "negative"}},
-        "final_result": {"result": "negative"},
+        "stage_results": {"analyze-signals": {"result": "ok"}},
+        "final_result": {"result": "ok"},
     }
     shadow_result = {
-        "stage_results": {"sentiment-classifier": {"result": "positive"}},
-        "final_result": {"result": "positive"},
+        "stage_results": {"analyze-signals": {"result": "shadow-ok"}},
+        "final_result": {"result": "shadow-ok"},
     }
 
     call_count = 0
@@ -178,5 +184,6 @@ async def test_shadow_output_not_forwarded_to_notification(tmp_path):
     for call_args, call_kwargs in notification_calls:
         for arg in call_args:
             if isinstance(arg, dict):
-                assert "shadow" not in str(arg).lower() or "shadow_prompt" not in str(arg), \
-                    "Shadow results should not appear in notification calls"
+                assert (
+                    "shadow" not in str(arg).lower() or "shadow_prompt" not in str(arg)
+                ), "Shadow results should not appear in notification calls"

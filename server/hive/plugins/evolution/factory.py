@@ -1,8 +1,8 @@
 """Project-scoped evolution plugin selection for composition roots.
 
 Core runtime code should not import business plugin implementations directly.
-This module keeps the selection logic at the plugin/composition boundary and
-resolves one project's configured evolution behavior from runtime config.
+The public repository intentionally ships no built-in business evolution
+plugins; projects must provide their own plugin package if they need one.
 """
 
 from __future__ import annotations
@@ -14,12 +14,10 @@ import structlog
 from hive.config import load_project_config
 from hive.errors import ConfigError, NotFoundError
 from hive.plugins.base import EvolutionPlugin
-from hive.plugins.evolution.sentiment import SentimentEvolutionPlugin
 
 logger = structlog.get_logger("hive.plugins.evolution.factory")
 
 _CONFIGURED_PLUGIN_PATH = ("governance", "evolution", "plugin")
-_BUILTIN_SENTIMENT_PLUGIN_ID = "builtin.sentiment"
 
 
 def resolve_project_evolution_plugin(
@@ -30,8 +28,8 @@ def resolve_project_evolution_plugin(
     """Return the configured evolution plugin for one project, if any.
 
     The authoritative source of truth is project config. When no plugin is
-    configured, the caller receives ``None`` and can surface a clear refusal
-    instead of silently falling back to one business implementation.
+    configured, the caller receives ``None`` and can surface a clear refusal.
+    The public repo does not ship built-in business evolution implementations.
     """
 
     try:
@@ -54,12 +52,10 @@ def resolve_project_evolution_plugin(
         )
         return None
 
-    if plugin_id == _BUILTIN_SENTIMENT_PLUGIN_ID:
-        return SentimentEvolutionPlugin()
-
     raise ConfigError(
         f"Unsupported evolution plugin {plugin_id!r} for project {project_id!r}. "
-        f"Supported values: {_BUILTIN_SENTIMENT_PLUGIN_ID!r}."
+        "The public repository ships no built-in business evolution plugins; "
+        "provide the plugin from a private or project-local package instead."
     )
 
 

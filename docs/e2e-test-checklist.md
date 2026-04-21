@@ -9,7 +9,7 @@ Run after any significant change or before a release.
 
 ## 1. Project Creation via Feishu
 
-- [ ] Send `创建项目 小米汽车` to the Hive bot in a private chat
+- [ ] Send `创建项目 Alpha 项目` to the Hive bot in a private chat
 - [ ] Bot replies with confirmation and project_id
 - [ ] Project appears in Dashboard at `http://localhost:3000/projects`
 - [ ] Project status is `active`, keeper_status is `active`
@@ -18,7 +18,7 @@ Run after any significant change or before a release.
 
 - [ ] Send `你好` to the Keeper (the bot in your private chat, after project creation)
 - [ ] Keeper responds with a greeting referencing the project
-- [ ] Send `给我一份今日摘要` — Keeper generates a summary (may be empty if no data)
+- [ ] Send `给我一份项目摘要` — Keeper generates a summary (may be empty if no data)
 - [ ] Memory is saved: `projects/<id>/MEMORY.md` exists and has content
 
 ## 3. Scout Creation & Group Routing
@@ -28,19 +28,19 @@ Run after any significant change or before a release.
 - [ ] Send a message in the Feishu group — Scout processes it
 - [ ] `scout_tasks` table has a record with `state=completed`
 
-## 4. Feedback Pipeline (negative detection)
+## 4. Feedback Pipeline
 
-- [ ] Send a message in the group that triggers negative feedback (e.g., 带负面情绪的反馈)
+- [ ] Send a message in the group that should be captured as actionable feedback (e.g., 一个需要跟进的客户问题)
 - [ ] `feedback_queue` table has a new row within ~30 seconds
 - [ ] Keeper receives the feedback notification from Scout
-- [ ] Alert card is sent to PM's private chat (requires Issue #2 / Feishu cards)
+- [ ] If a notification workflow is configured, a follow-up card is sent to the PM's private chat
 
 ## 5. Feishu Interactive Card
 
-- [ ] Alert card shows: negative count, keywords, source group, action buttons
-- [ ] Click **"标记处理"** button → card updates, feedback marked processed
+- [ ] The operational card shows summary counts, source group, and action buttons
+- [ ] Click **"标记处理"** button → card updates and feedback is marked processed
 - [ ] `feedback_queue` row has `processed=True`
-- [ ] Daily report card sent at scheduled time (07:00 by default)
+- [ ] Scheduled operational report card is sent at the configured time
 - [ ] Approval card shown when Keeper proposes a config change
 
 ## 6. Dashboard — Project Overview
@@ -52,7 +52,7 @@ Run after any significant change or before a release.
 ## 7. Dashboard — Project Detail
 
 - [ ] Agents section shows Keeper (active) and Scout(s)
-- [ ] Negative Trend chart renders (may be empty for new projects)
+- [ ] Signal Trend chart renders (may be empty for new projects)
 - [ ] 7D / 30D range selector works
 - [ ] Scouts table shows group name, type, status
 - [ ] Recent Changes section shows last 10 changes

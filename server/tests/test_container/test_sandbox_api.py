@@ -926,7 +926,7 @@ def test_get_dev_task_persists_preview_artifact_lineage_for_recipe_tasks(tmp_pat
                 return_value=[
                     ExtensionAssignmentRecord(
                         project_id="proj_1",
-                        extension_id="bundle.trend.monitor",
+                        extension_id="bundle.prompt.eval",
                         version="1.2.3",
                         assignment_type="project",
                         agent_id=None,
@@ -943,7 +943,7 @@ def test_get_dev_task_persists_preview_artifact_lineage_for_recipe_tasks(tmp_pat
                 return_value=[
                     CapabilityBundleAssignmentRecord(
                         project_id="proj_1",
-                        bundle_id="bundle.trend_monitor",
+                        bundle_id="bundle.prompt.eval",
                         assignment_type="project",
                         agent_id=None,
                         assigned_by="admin",
@@ -973,7 +973,7 @@ def test_get_dev_task_persists_preview_artifact_lineage_for_recipe_tasks(tmp_pat
     ]
     assert preview_artifact["metadata"]["lineage"]["extensions"] == [
         {
-            "extension_id": "bundle.trend.monitor",
+            "extension_id": "bundle.prompt.eval",
             "version": "1.2.3",
             "assignment_type": "project",
             "agent_id": None,
@@ -982,7 +982,7 @@ def test_get_dev_task_persists_preview_artifact_lineage_for_recipe_tasks(tmp_pat
     ]
     assert preview_artifact["metadata"]["lineage"]["capability_bundles"] == [
         {
-            "bundle_id": "bundle.trend_monitor",
+            "bundle_id": "bundle.prompt.eval",
             "assignment_type": "project",
             "agent_id": None,
         }

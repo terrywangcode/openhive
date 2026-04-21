@@ -113,7 +113,7 @@ def test_unauthenticated_capability_bundle_assign_returns_401(client: httpx.Clie
         "/api/capabilities/bundles/assign",
         json={
             "project_id": "proj-001",
-            "bundle_id": "bundle.trend_monitor",
+            "bundle_id": "bundle.prompt.eval",
             "assignment_type": "project",
         },
     )
@@ -387,7 +387,7 @@ def test_extensions_install_enable_round_trip(admin_client: httpx.Client):
     catalog_resp = admin_client.get("/api/extensions/catalog")
     assert catalog_resp.status_code == 200
     catalog_items = catalog_resp.json()["items"]
-    target = next((item for item in catalog_items if item.get("extension_id") == "bundle.trend.monitor"), None)
+    target = next((item for item in catalog_items if item.get("extension_id") == "bundle.prompt.eval"), None)
     assert target is not None
     assert target["source_id"] == "builtin"
 

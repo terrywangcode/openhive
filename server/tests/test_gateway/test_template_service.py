@@ -17,10 +17,10 @@ def test_load_templates_discovers_yaml_files(tmp_path):
     """load_templates() returns one TemplateConfig per YAML file found."""
     from hive.gateway.template_service import load_templates
 
-    _write_template(tmp_path, "sentiment-monitoring", {
+    _write_template(tmp_path, "starter-workspace", {
         "template": {
-            "name": "Sentiment Monitoring",
-            "description": "Brand sentiment pipeline",
+            "name": "Starter Workspace",
+            "description": "General-purpose starter template",
             "default_skills": ["intent-classifier-hybrid"],
             "default_schedules": {"daily_report": {"cron": "0 9 * * *"}},
         }
@@ -33,7 +33,7 @@ def test_load_templates_discovers_yaml_files(tmp_path):
     })
 
     templates = load_templates(tmp_path)
-    assert "sentiment-monitoring" in templates
+    assert "starter-workspace" in templates
     assert "custom-other" in templates
 
 
@@ -80,9 +80,9 @@ def test_apply_template_merges_skills(tmp_path):
     from hive.gateway.template_service import TemplateConfig, apply_template
 
     tmpl = TemplateConfig(
-        name="Sentiment Monitoring",
+        name="Starter Workspace",
         description="test",
-        default_skills=["intent-classifier-hybrid", "feedback-detector-sentiment"],
+        default_skills=["intent-classifier-hybrid", "project-planner"],
     )
     base = {"project": {"id": "proj1"}, "business_config": {}}
     result = apply_template(base, tmpl)
@@ -95,7 +95,7 @@ def test_apply_template_merges_schedules(tmp_path):
     from hive.gateway.template_service import TemplateConfig, apply_template
 
     tmpl = TemplateConfig(
-        name="Sentiment Monitoring",
+        name="Starter Workspace",
         description="test",
         default_schedules={"daily_report": {"cron": "0 9 * * *"}},
     )

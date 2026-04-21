@@ -73,7 +73,7 @@ OpenHive is:
 OpenHive is not:
 
 - a single vertical AI application
-- only a sentiment-monitoring product
+- only a single-use-case monitoring product
 - just a chat assistant framework
 - just a cloud resource launcher
 - a promise of unrestricted autonomous execution
@@ -198,8 +198,8 @@ Prefer stronger phrases such as:
 
 Avoid leading with:
 
-- sentiment-monitoring platform
-- public-opinion platform
+- single-use-case monitoring platform
+- single-market monitoring platform
 - unlimited autonomous agents
 - cloud agent launcher
 - one-click army of agents

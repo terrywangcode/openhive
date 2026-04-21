@@ -114,7 +114,7 @@ def test_list_capability_bundles_returns_builtin_specs() -> None:
     payload = response.json()
     assert payload["total"] >= 4
     assert any(item["bundle_id"] == "bundle.excel_analysis" for item in payload["items"])
-    assert any(item["bundle_id"] == "bundle.trend_monitor" for item in payload["items"])
+    assert any(item["bundle_id"] == "bundle.prompt.eval" for item in payload["items"])
 
 
 def test_assign_excel_capability_bundle_requires_enabled_excel_extension() -> None:
@@ -142,7 +142,7 @@ def test_assign_excel_capability_bundle_requires_enabled_excel_extension() -> No
 
 def test_assign_capability_bundle_to_project() -> None:
     app, session = _build_app(
-        marketplace_service=_FakeMarketplaceService([_installed_extension("bundle.trend.monitor", enabled=True)])
+        marketplace_service=_FakeMarketplaceService([_installed_extension("bundle.prompt.eval", enabled=True)])
     )
     session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
     session.execute.return_value = _scalar_result(None)
@@ -152,7 +152,7 @@ def test_assign_capability_bundle_to_project() -> None:
         "/api/capabilities/bundles/assign",
         json={
             "project_id": "proj-001",
-            "bundle_id": "bundle.trend_monitor",
+            "bundle_id": "bundle.prompt.eval",
             "assignment_type": "project",
         },
     )
@@ -160,10 +160,10 @@ def test_assign_capability_bundle_to_project() -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["project_id"] == "proj-001"
-    assert payload["bundle_id"] == "bundle.trend_monitor"
+    assert payload["bundle_id"] == "bundle.prompt.eval"
     assert payload["assignment_type"] == "project"
     assert payload["agent_id"] is None
-    assert "project.scout.manage" in payload["capability_ids"]
+    assert "workspace.file.write" in payload["capability_ids"]
     session.add.assert_called_once()
     session.commit.assert_awaited_once()
 
@@ -212,7 +212,7 @@ def test_assign_capability_bundle_rejects_pm_without_project_access() -> None:
         "/api/capabilities/bundles/assign",
         json={
             "project_id": "proj-001",
-            "bundle_id": "bundle.trend_monitor",
+            "bundle_id": "bundle.prompt.eval",
             "assignment_type": "project",
         },
     )
@@ -246,7 +246,7 @@ def test_assign_capability_bundle_requires_enabled_suggested_extension() -> None
         "/api/capabilities/bundles/assign",
         json={
             "project_id": "proj-001",
-            "bundle_id": "bundle.trend_monitor",
+            "bundle_id": "bundle.prompt.eval",
             "assignment_type": "project",
         },
     )
@@ -255,4 +255,4 @@ def test_assign_capability_bundle_requires_enabled_suggested_extension() -> None
     detail = response.json()["detail"]
     assert detail["effect"] == "deny"
     assert detail["rule_id"] == "capability_bundle.assignment.missing_enabled_extension"
-    assert "bundle.trend.monitor" in detail["reason"]
+    assert "bundle.prompt.eval" in detail["reason"]

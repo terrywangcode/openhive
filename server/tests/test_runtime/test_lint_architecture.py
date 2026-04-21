@@ -90,7 +90,7 @@ def test_core_plugin_import_boundary_rejects_concrete_plugin_imports(tmp_path: P
     repo_root = tmp_path / "repo"
     path = repo_root / "server" / "hive" / "agent" / "tools" / "bad_tool.py"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("from hive.plugins.evolution.sentiment import SentimentEvolutionPlugin\n", encoding="utf-8")
+    path.write_text("from hive.plugins.notification.feishu import FeishuNotificationPlugin\n", encoding="utf-8")
 
     violations = lint_architecture.check_core_plugin_import_boundary(repo_root)
 
