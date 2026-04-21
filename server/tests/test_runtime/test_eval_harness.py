@@ -35,6 +35,7 @@ eval_reference_text = _load_module("scripts", "evals", "judges", "reference_text
 eval_task_status = _load_module("scripts", "evals", "judges", "task_status.py")
 eval_workspace_map = _load_module("scripts", "evals", "workspace_map.py")
 eval_run_live_benchmark = _load_module("scripts", "evals", "run_live_benchmark.py")
+eval_run_live_pack = _load_module("scripts", "evals", "run_live_pack.py")
 
 
 def test_run_pack_writes_results_and_history(tmp_path: Path) -> None:
@@ -112,6 +113,159 @@ def test_run_pack_writes_results_and_history(tmp_path: Path) -> None:
     history_rows = eval_common.read_history(history_path)
     assert len(history_rows) == 1
     assert history_rows[0]["counts"]["passed"] == 1
+
+
+def test_run_pack_allows_case_env_to_satisfy_required_env(tmp_path: Path) -> None:
+    repo_root = tmp_path
+    script_dir = repo_root / "tools"
+    script_dir.mkdir(parents=True, exist_ok=True)
+
+    echo_script = script_dir / "echo_env.py"
+    echo_script.write_text(
+        "import os\nprint(os.environ['SERVER_URL'])\n",
+        encoding="utf-8",
+    )
+
+    dataset_dir = repo_root / "evals" / "datasets"
+    dataset_dir.mkdir(parents=True, exist_ok=True)
+    dataset_path = dataset_dir / "env-demo.jsonl"
+    dataset_path.write_text(
+        json.dumps(
+            {
+                "id": "case-env-default",
+                "title": "Uses env default",
+                "role": "platform",
+                "lane": "operator",
+                "summary": "env default satisfies required env",
+                "cwd": ".",
+                "command": [sys.executable, str(echo_script)],
+                "required_env": ["SERVER_URL"],
+                "env": {"SERVER_URL": "http://127.0.0.1:8080"},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    pack_dir = repo_root / "evals" / "packs"
+    pack_dir.mkdir(parents=True, exist_ok=True)
+    pack_path = pack_dir / "env-demo.json"
+    pack_path.write_text(
+        json.dumps(
+            {
+                "pack_id": "env-demo-pack",
+                "display_name": "Env Demo Pack",
+                "description": "Env demo pack",
+                "dataset_path": "evals/datasets/env-demo.jsonl",
+                "record_root": ".artifacts/evals",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = eval_run.run_pack(
+        pack_path=pack_path,
+        root=repo_root,
+    )
+
+    assert payload["summary"]["passed"] == 1
+    assert payload["summary"]["skipped"] == 0
+
+
+def test_ensure_services_ready_starts_only_missing_services(tmp_path: Path) -> None:
+    backend = eval_run_live_pack.ServiceSpec(
+        name="backend",
+        health_url="http://127.0.0.1:8080/healthz",
+        command=["backend"],
+        cwd=".",
+        startup_timeout_sec=5.0,
+    )
+    dashboard = eval_run_live_pack.ServiceSpec(
+        name="dashboard",
+        health_url="http://localhost:3000/dashboard-healthz",
+        command=["dashboard"],
+        cwd=".",
+        startup_timeout_sec=5.0,
+    )
+    states = {
+        backend.health_url: [False, True],
+        dashboard.health_url: [True],
+    }
+    started: list[str] = []
+
+    class FakeProcess:
+        def __init__(self) -> None:
+            self.pid = 12345
+
+        def poll(self) -> None:
+            return None
+
+        def wait(self, timeout: float | None = None) -> int:
+            del timeout
+            return 0
+
+    def fake_check(url: str) -> bool:
+        queue = states[url]
+        value = queue[0]
+        if len(queue) > 1:
+            queue.pop(0)
+        return value
+
+    def fake_start(spec, root: Path):
+        del root
+        started.append(spec.name)
+        return eval_run_live_pack.ManagedService(
+            spec=spec,
+            process=FakeProcess(),
+            log_path=tmp_path / f"{spec.name}.log",
+        )
+
+    managed = eval_run_live_pack.ensure_services_ready(
+        specs=[backend, dashboard],
+        root=tmp_path,
+        health_check=fake_check,
+        start_service=fake_start,
+    )
+
+    assert started == ["backend"]
+    assert [item.spec.name for item in managed] == ["backend"]
+
+
+def test_ensure_services_ready_raises_when_service_never_becomes_healthy(tmp_path: Path) -> None:
+    sandbox = eval_run_live_pack.ServiceSpec(
+        name="sandbox",
+        health_url="http://127.0.0.1:8091/healthz",
+        command=["sandbox"],
+        cwd=".",
+        startup_timeout_sec=0.01,
+    )
+
+    class FakeProcess:
+        def __init__(self) -> None:
+            self.pid = 23456
+
+        def poll(self) -> None:
+            return None
+
+        def wait(self, timeout: float | None = None) -> int:
+            del timeout
+            return 0
+
+    def fake_start(spec, root: Path):
+        del root
+        return eval_run_live_pack.ManagedService(
+            spec=spec,
+            process=FakeProcess(),
+            log_path=tmp_path / f"{spec.name}.log",
+        )
+
+    with pytest.raises(RuntimeError, match="Timed out waiting for service 'sandbox'"):
+        eval_run_live_pack.ensure_services_ready(
+            specs=[sandbox],
+            root=tmp_path,
+            health_check=lambda _: False,
+            start_service=fake_start,
+        )
 
 
 def test_run_pack_rejects_duplicate_case_ids(tmp_path: Path) -> None:

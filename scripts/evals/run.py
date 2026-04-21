@@ -136,7 +136,8 @@ def _run_case(
 ) -> dict[str, Any]:
     effective_timeout = case.timeout_sec or pack_timeout_sec
     case_dir = ensure_directory(cases_dir / case.case_id)
-    missing_env = [name for name in case.required_env if not os.environ.get(name)]
+    effective_env = {**os.environ, **case.env}
+    missing_env = [name for name in case.required_env if not effective_env.get(name)]
     started_at = utc_now_iso()
     if missing_env:
         result = {
@@ -161,13 +162,12 @@ def _run_case(
         return result
 
     cwd = resolve_repo_path(case.cwd, root=root)
-    env = {**os.environ, **case.env}
     start = time.monotonic()
     try:
         completed = subprocess.run(
             list(case.command),
             cwd=cwd,
-            env=env,
+            env=effective_env,
             capture_output=True,
             text=True,
             timeout=effective_timeout,

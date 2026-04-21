@@ -88,7 +88,7 @@ eval-smoke:
 	python3 scripts/evals/run.py --pack evals/packs/openhive-core-smoke.json
 
 eval-live:
-	python3 scripts/evals/run.py --pack evals/packs/openhive-live-operator.json --label live
+	python3 scripts/evals/run_live_pack.py --pack evals/packs/openhive-live-operator.json --label live
 
 eval-report:
 	@test -n "$(pack)" || (echo "Usage: make eval-report pack=<pack-id>" && exit 1)

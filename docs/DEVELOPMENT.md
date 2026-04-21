@@ -193,8 +193,8 @@ python3 scripts/evals/report.py --pack-id openhive-core-offline
 
 - `eval-core` runs the checked-in offline pack backed by acceptance tests and
   shadow/sandbox regression slices
-- `eval-live` runs the live operator pack for a running backend, dashboard, and
-  sandbox
+- `eval-live` runs the live operator pack and will auto-start missing local
+  backend, dashboard, and sandbox services before the run
 - `eval-report` renders the persisted history index into a markdown trend report
 - benchmark sandbox runners can use `HIVE_BENCH_WORKSPACE_MAP=/path/to/map.json`
   to resolve case ids or repo ids to local repo checkouts deterministically

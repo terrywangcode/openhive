@@ -66,23 +66,28 @@ function cookieHeaderFromResponse(response) {
 }
 
 async function requestJson(url, { method = 'GET', cookie = '', body = undefined } = {}) {
-  const response = await fetch(url, {
-    method,
-    headers: {
-      ...(cookie ? { cookie } : {}),
-      ...(body ? { 'content-type': 'application/json' } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-    redirect: 'manual',
-  });
-  const text = await response.text();
-  const parsed = text ? JSON.parse(text) : null;
-  return {
-    ok: response.ok,
-    status: response.status,
-    body: parsed,
-    cookie: cookieHeaderFromResponse(response),
-  };
+  try {
+    const response = await fetch(url, {
+      method,
+      headers: {
+        ...(cookie ? { cookie } : {}),
+        ...(body ? { 'content-type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      redirect: 'manual',
+    });
+    const text = await response.text();
+    const parsed = text ? JSON.parse(text) : null;
+    return {
+      ok: response.ok,
+      status: response.status,
+      body: parsed,
+      cookie: cookieHeaderFromResponse(response),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Request to ${url} failed: ${message}`);
+  }
 }
 
 function makeWorkspace(workspaceDir, initialContent) {

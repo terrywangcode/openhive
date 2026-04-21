@@ -90,6 +90,12 @@ Run the live pack:
 make eval-live
 ```
 
+`make eval-live` now wraps the pack with `scripts/evals/run_live_pack.py`,
+which preflights the local backend, dashboard, and sandbox endpoints and
+auto-starts any missing service before the run. Services started by the wrapper
+are stopped again after the run unless you pass `--keep-started-services` to
+the script directly.
+
 Attach metadata that makes trend reports more useful:
 
 ```bash
