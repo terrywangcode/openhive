@@ -2098,7 +2098,11 @@ class UpgradeSkillTool(Tool):
                 )
                 if compatibility_error is not None:
                     return compatibility_error
-                resolved_version = _read_skill_version(skill_meta.script_path.parent.parent, template_name, target_version)
+                resolved_version = _read_skill_version(
+                    skill_meta.script_path.parent.parent,
+                    template_name,
+                    target_version,
+                )
                 installed[i] = _build_materialized_skill_entry(
                     project_root=proj_dir,
                     agent_id=resolved_agent_id,
@@ -2236,7 +2240,11 @@ class UpgradeKeeperSkillTool(Tool):
                 )
                 if compatibility_error is not None:
                     return compatibility_error
-                resolved_version = _read_skill_version(skill_meta.script_path.parent.parent, template_name, target_version)
+                resolved_version = _read_skill_version(
+                    skill_meta.script_path.parent.parent,
+                    template_name,
+                    target_version,
+                )
                 installed[i] = _build_materialized_skill_entry(
                     project_root=proj_dir,
                     agent_id=f"keeper:{project_id}",

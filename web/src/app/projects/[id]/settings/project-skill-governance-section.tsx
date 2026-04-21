@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -54,7 +54,7 @@ export function ProjectSkillGovernanceSection({
   const [draftPolicy, setDraftPolicy] = useState<SkillPolicyDraft | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [installNotice, setInstallNotice] = useState<string | null>(null);
-  const [selectedTargetAgentId, setSelectedTargetAgentId] = useState<string>(
+  const [rawSelectedTargetAgentId, setSelectedTargetAgentId] = useState<string>(
     project.agents.find((agent) => agent.agent_type === "keeper")?.agent_id
       ?? project.scouts[0]?.agent_id
       ?? `keeper:${project.project_id}`,
@@ -128,12 +128,9 @@ export function ProjectSkillGovernanceSection({
     [project, t],
   );
 
-  useEffect(() => {
-    if (!targetOptions.some((target) => target.agentId === selectedTargetAgentId)) {
-      setSelectedTargetAgentId(targetOptions[0]?.agentId ?? "");
-    }
-  }, [selectedTargetAgentId, targetOptions]);
-
+  const selectedTargetAgentId = targetOptions.some((target) => target.agentId === rawSelectedTargetAgentId)
+    ? rawSelectedTargetAgentId
+    : targetOptions[0]?.agentId ?? "";
   const installedKeeperSkills = project.keeper_installed_skills ?? [];
   const keeperSkillAssignments = normalizeSkillAssignments(
     project.keeper_skill_assignments,

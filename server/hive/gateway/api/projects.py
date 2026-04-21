@@ -717,7 +717,7 @@ class ProjectSkillInstallRequest(BaseModel):
     conflict_action: Literal["cancel", "overwrite", "rename"] | None = None
 
     @model_validator(mode="after")
-    def validate_target(self) -> "ProjectSkillInstallRequest":
+    def validate_target(self) -> ProjectSkillInstallRequest:
         if self.target_agent_id:
             return self
         if self.target_agent_role == "keeper":
@@ -757,7 +757,7 @@ class ProjectSkillUpgradeRequest(BaseModel):
     conflict_action: Literal["cancel", "overwrite", "rename"] | None = None
 
     @model_validator(mode="after")
-    def validate_target(self) -> "ProjectSkillUpgradeRequest":
+    def validate_target(self) -> ProjectSkillUpgradeRequest:
         if self.target_agent_id:
             return self
         if self.target_agent_role == "keeper":
@@ -796,7 +796,7 @@ class ProjectSkillRemoveRequest(BaseModel):
     override_reason: str | None = None
 
     @model_validator(mode="after")
-    def validate_target(self) -> "ProjectSkillRemoveRequest":
+    def validate_target(self) -> ProjectSkillRemoveRequest:
         if self.target_agent_id:
             return self
         if self.target_agent_role == "keeper":
@@ -2048,8 +2048,9 @@ async def _resolve_skill_mutation_target(
                 group_id=legacy_group_id,
             )
         agent_row = _as_agent_row(agent)
+        fallback_agent_id = f"scout:{project_id}:{legacy_group_id}"
         return _SkillMutationTarget(
-            agent_id=agent_row.id if isinstance(agent_row.id, str) and agent_row.id else f"scout:{project_id}:{legacy_group_id}",
+            agent_id=agent_row.id if isinstance(agent_row.id, str) and agent_row.id else fallback_agent_id,
             role="scout",
             group_id=legacy_group_id,
         )
@@ -4543,6 +4544,11 @@ async def remove_project_skill(
         )
 
     if after is not None:
+        template_name = (
+            after.template_name
+            if after is not None
+            else before.template_name if before is not None else None
+        )
         _write_project_skill_assignment_audit_event(
             session=session,
             current_user=current_user,
@@ -4552,7 +4558,7 @@ async def remove_project_skill(
             target_agent_role=target.role,
             group_id=target.group_id,
             skill_name=request.skill_name,
-            template_name=after.template_name if after is not None else before.template_name if before is not None else None,
+            template_name=template_name,
             requested_version=None,
             version=after.version,
             source=after.source,

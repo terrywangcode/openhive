@@ -31,6 +31,34 @@ def _scope(project_id: str = "test_proj") -> AgentScope:
     return AgentScope(project_id=project_id, agent_id=f"keeper:{project_id}")
 
 
+def _target_agent_id(group_id: str, project_id: str = "test_proj") -> str:
+    return f"scout:{project_id}:{group_id}"
+
+
+def _write_project_config(proj_dir: Path, *, scout_allowed_skills: list[str] | None = None) -> None:
+    proj_dir.mkdir(parents=True, exist_ok=True)
+    (proj_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "project": {"id": proj_dir.name},
+                "skill_policy": {
+                    "install_grants": {
+                        "pm": {
+                            "scout": {
+                                "allow_any": False,
+                                "allow_override": False,
+                                "allowed_skills": scout_allowed_skills or [],
+                            }
+                        }
+                    }
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+
 def _mock_db_new_group(tool, channel_id: str = "ch_001") -> None:
     """Set up ScopedDB mocks for a fresh create_scout (no existing records)."""
     tool.db.insert = AsyncMock(return_value={})
@@ -174,6 +202,7 @@ class TestInstallSkillTool:
 
     async def test_install_skill_appends_to_config(self, tmp_path: Path):
         scope = _scope()
+        _write_project_config(tmp_path / "test_proj", scout_allowed_skills=["intent-classifier"])
 
         # Setup: group dir with empty skills
         group_dir = tmp_path / "test_proj" / "groups" / "oc_g1"
@@ -202,6 +231,7 @@ class TestInstallSkillTool:
             ):
                 result = await tool.execute(
                     group_id="oc_g1",
+                    target_agent_id=_target_agent_id("oc_g1"),
                     skill_name="intent-classifier",
                 )
 
@@ -211,8 +241,9 @@ class TestInstallSkillTool:
         assert "installed" in result.lower() or "intent" in result
 
     async def test_install_skill_duplicate_blocked(self, tmp_path: Path):
-        """Skill already in config — should refuse."""
+        """Matching runtime installs are treated as a reinstall."""
         scope = _scope()
+        _write_project_config(tmp_path / "test_proj", scout_allowed_skills=["intent-classifier"])
         group_dir = tmp_path / "test_proj" / "groups" / "oc_g1"
         group_dir.mkdir(parents=True)
         config = {
@@ -234,9 +265,15 @@ class TestInstallSkillTool:
             "hive.agent.tools.keeper_tools.SkillRegistry.for_project",
             return_value=SkillRegistry(skills_root=tmp_path),
         ):
-            result = await tool.execute(group_id="oc_g1", skill_name="intent-classifier")
+            result = await tool.execute(
+                group_id="oc_g1",
+                target_agent_id=_target_agent_id("oc_g1"),
+                skill_name="intent-classifier",
+            )
 
-        assert "already installed" in result
+        updated = yaml.safe_load((group_dir / "config.yaml").read_text())
+        assert len(updated["installed_skills"]) == 1
+        assert "reinstalled" in result.lower()
 
     async def test_install_skill_not_found_returns_error(self, tmp_path: Path):
         """Skill not in directory — should return not found."""
@@ -260,6 +297,7 @@ class TestInstallSkillTool:
     async def test_install_skill_critical_risk_blocked(self, tmp_path: Path):
         """Mock security scanner returns CRITICAL — should block."""
         scope = _scope()
+        _write_project_config(tmp_path / "test_proj", scout_allowed_skills=["evil-skill"])
         group_dir = tmp_path / "test_proj" / "groups" / "oc_g1"
         group_dir.mkdir(parents=True)
         (group_dir / "config.yaml").write_text(
@@ -294,7 +332,11 @@ class TestInstallSkillTool:
             "hive.agent.tools.keeper_tools.SkillRegistry.for_project",
             return_value=SkillRegistry(skills_root=tmp_path),
         ), patch("hive.security.skill_scanner.scan_skill", return_value=critical_report):
-            result = await tool.execute(group_id="oc_g1", skill_name="evil-skill")
+            result = await tool.execute(
+                group_id="oc_g1",
+                target_agent_id=_target_agent_id("oc_g1"),
+                skill_name="evil-skill",
+            )
 
         assert "blocked" in result.lower() or "critical" in result.lower()
 
@@ -310,18 +352,28 @@ class TestUpgradeSkillTool:
 
     async def test_upgrade_skill_updates_version(self, tmp_path: Path):
         scope = _scope()
+        _write_project_config(tmp_path / "test_proj", scout_allowed_skills=["issue-triager"])
         group_dir = tmp_path / "test_proj" / "groups" / "oc_g1"
         group_dir.mkdir(parents=True)
         config = {
             "group": {"id": "oc_g1"},
-            "installed_skills": [{"name": "issue-triager", "version": "1.0.0"}],
+            "installed_skills": [{"name": "issue-triager", "version": "1.0.0", "source": "project-local"}],
         }
         (group_dir / "config.yaml").write_text(yaml.dump(config), encoding="utf-8")
+        skill_dir = tmp_path / "test_proj" / "skills" / "promoted" / "issue-triager"
+        (skill_dir / "scripts").mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text(
+            "---\nname: issue-triager\nversion: 2.0.0\ndescription: x\nskill_type: handler\n"
+            "compatible_agent_roles:\n  - scout\n---\n",
+            encoding="utf-8",
+        )
+        (skill_dir / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
 
         tool = UpgradeSkillTool(scope=scope, workspace=tmp_path)
         with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
             result = await tool.execute(
                 group_id="oc_g1",
+                target_agent_id=_target_agent_id("oc_g1"),
                 skill_name="issue-triager",
                 target_version="2.0.0",
             )
@@ -333,6 +385,7 @@ class TestUpgradeSkillTool:
 
     async def test_upgrade_skill_not_installed_returns_error(self, tmp_path: Path):
         scope = _scope()
+        _write_project_config(tmp_path / "test_proj", scout_allowed_skills=["nonexistent"])
         group_dir = tmp_path / "test_proj" / "groups" / "oc_g1"
         group_dir.mkdir(parents=True)
         (group_dir / "config.yaml").write_text(
@@ -343,6 +396,7 @@ class TestUpgradeSkillTool:
         tool = UpgradeSkillTool(scope=scope, workspace=tmp_path)
         result = await tool.execute(
             group_id="oc_g1",
+            target_agent_id=_target_agent_id("oc_g1"),
             skill_name="nonexistent",
             target_version="2.0.0",
         )
@@ -462,7 +516,24 @@ class TestFullBootstrapIntegration:
         proj_dir.mkdir(parents=True, exist_ok=True)
         (proj_dir / "SCOUTS_REGISTRY.md").write_text("# Scouts\n", encoding="utf-8")
         (proj_dir / "config.yaml").write_text(
-            yaml.dump({"project": {"id": project_id}, "installed_skills": []}),
+            yaml.dump(
+                {
+                    "project": {"id": project_id},
+                    "installed_skills": [],
+                    "skill_policy": {
+                        "install_grants": {
+                            "pm": {
+                                "scout": {
+                                    "allow_any": False,
+                                    "allow_override": False,
+                                    "allowed_skills": ["intent-classifier"],
+                                }
+                            }
+                        }
+                    },
+                },
+                sort_keys=False,
+            ),
             encoding="utf-8",
         )
         # Pre-create group dir (as if create_scout already ran)
@@ -485,6 +556,7 @@ class TestFullBootstrapIntegration:
         script = [
             tool_response(("install_skill", {
                 "group_id": "oc_test_001",
+                "target_agent_id": "scout:test_proj:oc_test_001",
                 "skill_name": "intent-classifier",
             })),
             tool_response(("deploy_forager", {

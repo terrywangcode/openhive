@@ -173,6 +173,22 @@ async def test_install_skill_blocks_critical(tmp_path):
     workspace = tmp_path / "projects"
     proj_dir = workspace / "test_proj"
     proj_dir.mkdir(parents=True)
+    (proj_dir / "config.yaml").write_text(
+        """
+project:
+  id: test_proj
+skill_policy:
+  install_grants:
+    pm:
+      scout:
+        allow_any: false
+        allow_override: false
+        allowed_skills:
+          - evil-skill
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
     group_dir = proj_dir / "groups" / "grp1"
     group_dir.mkdir(parents=True)
     import yaml
@@ -197,7 +213,11 @@ async def test_install_skill_blocks_critical(tmp_path):
     scope = AgentScope(project_id="test_proj", agent_id="keeper:test_proj")
     tool = InstallSkillTool(scope=scope, workspace=workspace)
 
-    result = await tool.execute(group_id="grp1", skill_name="evil-skill")
+    result = await tool.execute(
+        group_id="grp1",
+        target_agent_id="scout:test_proj:grp1",
+        skill_name="evil-skill",
+    )
     assert "blocked" in result.lower()
     assert "CRITICAL" in result
 
@@ -211,6 +231,22 @@ async def test_install_skill_warns_on_medium_proceeds(tmp_path):
     workspace = tmp_path / "projects"
     proj_dir = workspace / "test_proj"
     proj_dir.mkdir(parents=True)
+    (proj_dir / "config.yaml").write_text(
+        """
+project:
+  id: test_proj
+skill_policy:
+  install_grants:
+    pm:
+      scout:
+        allow_any: false
+        allow_override: false
+        allowed_skills:
+          - safe-skill
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
     group_dir = proj_dir / "groups" / "grp1"
     group_dir.mkdir(parents=True)
     import yaml
@@ -235,7 +271,11 @@ async def test_install_skill_warns_on_medium_proceeds(tmp_path):
     scope = AgentScope(project_id="test_proj", agent_id="keeper:test_proj")
     tool = InstallSkillTool(scope=scope, workspace=workspace)
 
-    result = await tool.execute(group_id="grp1", skill_name="safe-skill")
+    result = await tool.execute(
+        group_id="grp1",
+        target_agent_id="scout:test_proj:grp1",
+        skill_name="safe-skill",
+    )
     assert "installed" in result.lower()
 
 

@@ -15,6 +15,10 @@ def _scope() -> AgentScope:
     return AgentScope(project_id="test_proj", agent_id="keeper:test_proj")
 
 
+def _target_agent_id(group_id: str) -> str:
+    return f"scout:test_proj:{group_id}"
+
+
 def _make_workspace(tmp_path: Path):
     """Return (workspace, skills_root) where workspace/.. / skills = skills_root."""
     workspace = tmp_path / "projects"
@@ -22,6 +26,13 @@ def _make_workspace(tmp_path: Path):
     skills_root = tmp_path / "skills"
     skills_root.mkdir(parents=True)
     return workspace, skills_root
+
+
+def _write_project_config(project_dir: Path) -> None:
+    (project_dir / "config.yaml").write_text(
+        yaml.dump({"project": {"id": project_dir.name}}, sort_keys=False),
+        encoding="utf-8",
+    )
 
 
 @pytest.mark.asyncio
@@ -32,6 +43,7 @@ async def test_install_skill_updates_registry_skill_list(tmp_path):
 
     group_dir = workspace / "test_proj" / "groups" / "oc_g1"
     group_dir.mkdir(parents=True)
+    _write_project_config(workspace / "test_proj")
     group_config = {
         "group": {"id": "oc_g1", "name": "Inner", "type": "internal"},
         "scout": {"role": "assistant"},
@@ -67,7 +79,12 @@ async def test_install_skill_updates_registry_skill_list(tmp_path):
             "hive.agent.tools.keeper_tools.SkillRegistry.for_project",
             return_value=SkillRegistry(skills_root=skills_root),
         ):
-            await tool.execute(group_id="oc_g1", skill_name="data-query-basic")
+            await tool.execute(
+                group_id="oc_g1",
+                target_agent_id=_target_agent_id("oc_g1"),
+                skill_name="data-query-basic",
+                actor_role="admin",
+            )
 
     content = registry.read_text(encoding="utf-8")
     assert "data-query-basic" in content
@@ -80,6 +97,7 @@ async def test_install_skill_with_config_overrides_stores_dict(tmp_path):
 
     group_dir = workspace / "test_proj" / "groups" / "oc_g2"
     group_dir.mkdir(parents=True)
+    _write_project_config(workspace / "test_proj")
     group_config = {
         "group": {"id": "oc_g2"},
         "scout": {"role": "x"},
@@ -105,8 +123,10 @@ async def test_install_skill_with_config_overrides_stores_dict(tmp_path):
         ):
             await tool.execute(
                 group_id="oc_g2",
+                target_agent_id=_target_agent_id("oc_g2"),
                 skill_name="intent-classifier",
                 config_overrides={"llm_model": "claude-haiku-4-5-20251001"},
+                actor_role="admin",
             )
 
     config = yaml.safe_load((group_dir / "config.yaml").read_text())
@@ -115,6 +135,8 @@ async def test_install_skill_with_config_overrides_stores_dict(tmp_path):
         isinstance(s, dict)
         and s["name"] == "intent-classifier"
         and s["source"] == "builtin"
+        and s["template_name"] == "intent-classifier"
+        and s["local_path"].startswith("agents/scout__test_proj__oc_g2/skills/intent-classifier")
         and s["config"]["llm_model"] == "claude-haiku-4-5-20251001"
         for s in installed
     )

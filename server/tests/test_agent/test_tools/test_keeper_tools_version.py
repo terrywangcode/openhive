@@ -15,6 +15,10 @@ def _scope(project_id: str = "test_proj") -> AgentScope:
     return AgentScope(project_id=project_id, agent_id=f"keeper:{project_id}")
 
 
+def _target_agent_id(group_id: str, project_id: str = "test_proj") -> str:
+    return f"scout:{project_id}:{group_id}"
+
+
 def _make_skill_dir(tmp_path: Path, skill_name: str, version: str = "1.0.0") -> Path:
     """Create a minimal skill directory that SkillRegistry can parse.
 
@@ -39,6 +43,11 @@ def _make_skill_dir(tmp_path: Path, skill_name: str, version: str = "1.0.0") -> 
 
 
 def _make_group_config(proj_dir: Path, group_id: str) -> Path:
+    proj_dir.mkdir(parents=True, exist_ok=True)
+    (proj_dir / "config.yaml").write_text(
+        yaml.dump({"project": {"id": proj_dir.name}}, sort_keys=False),
+        encoding="utf-8",
+    )
     group_dir = proj_dir / "groups" / group_id
     group_dir.mkdir(parents=True)
     config = {
@@ -73,15 +82,19 @@ async def test_install_skill_pins_version(tmp_path):
         ):
             result = await tool.execute(
                 group_id="oc_g1",
+                target_agent_id=_target_agent_id("oc_g1"),
                 skill_name="intent-classifier",
+                actor_role="admin",
             )
 
     updated = yaml.safe_load((group_dir / "config.yaml").read_text())
     skill_entry = updated["installed_skills"][0]
     assert isinstance(skill_entry, dict)
     assert skill_entry["name"] == "intent-classifier"
+    assert skill_entry["template_name"] == "intent-classifier"
     assert skill_entry["version"] == "1.2.0"
     assert skill_entry["source"] == "builtin"
+    assert skill_entry["local_path"].startswith("agents/scout__test_proj__oc_g1/skills/intent-classifier")
     assert "installed" in result.lower() or "intent" in result
 
 
@@ -102,8 +115,10 @@ async def test_install_skill_respects_explicit_version(tmp_path):
         ):
             await tool.execute(
                 group_id="oc_g1",
+                target_agent_id=_target_agent_id("oc_g1"),
                 skill_name="intent-classifier",
                 version="1.0.0",
+                actor_role="admin",
             )
 
     updated = yaml.safe_load((group_dir / "config.yaml").read_text())
@@ -129,14 +144,17 @@ async def test_install_skill_can_pin_project_local_promoted_skill(tmp_path):
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
         await tool.execute(
             group_id="oc_g1",
+            target_agent_id=_target_agent_id("oc_g1"),
             skill_name="intent-classifier",
             source="project-local",
+            actor_role="admin",
         )
 
     updated = yaml.safe_load((group_dir / "config.yaml").read_text())
     skill_entry = updated["installed_skills"][0]
     assert skill_entry["version"] == "3.0.0"
     assert skill_entry["source"] == "project-local"
+    assert skill_entry["template_name"] == "intent-classifier"
 
 
 # ---------------------------------------------------------------------------
@@ -154,16 +172,26 @@ async def test_upgrade_skill_updates_version(tmp_path):
     config = {
         "group": {"id": "oc_g1"},
         "scout": {"role": "assistant"},
-        "installed_skills": [{"name": "intent-classifier", "version": "1.0.0"}],
+        "installed_skills": [{"name": "intent-classifier", "version": "1.0.0", "source": "project-local"}],
     }
     (group_dir / "config.yaml").write_text(yaml.dump(config), encoding="utf-8")
+    promoted_dir = proj_dir / "skills" / "promoted" / "intent-classifier"
+    (promoted_dir / "scripts").mkdir(parents=True)
+    (promoted_dir / "SKILL.md").write_text(
+        "---\nname: intent-classifier\nversion: 2.0.0\ndescription: upgraded\nskill_type: handler\n"
+        "compatible_agent_roles:\n  - scout\n---\n",
+        encoding="utf-8",
+    )
+    (promoted_dir / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
 
     tool = UpgradeSkillTool(scope=scope, workspace=tmp_path)
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
         result = await tool.execute(
             group_id="oc_g1",
+            target_agent_id=_target_agent_id("oc_g1"),
             skill_name="intent-classifier",
             target_version="2.0.0",
+            actor_role="admin",
         )
 
     updated = yaml.safe_load((group_dir / "config.yaml").read_text())
@@ -188,8 +216,10 @@ async def test_upgrade_skill_not_installed_returns_error(tmp_path):
     tool = UpgradeSkillTool(scope=scope, workspace=tmp_path)
     result = await tool.execute(
         group_id="oc_g1",
+        target_agent_id=_target_agent_id("oc_g1"),
         skill_name="nonexistent-skill",
         target_version="2.0.0",
+        actor_role="admin",
     )
     assert "not installed" in result.lower() or "not found" in result.lower()
 
@@ -201,8 +231,10 @@ async def test_upgrade_skill_missing_group(tmp_path):
     tool = UpgradeSkillTool(scope=scope, workspace=tmp_path)
     result = await tool.execute(
         group_id="nonexistent-group",
+        target_agent_id=_target_agent_id("nonexistent-group"),
         skill_name="intent-classifier",
         target_version="2.0.0",
+        actor_role="admin",
     )
     assert "not found" in result.lower() or "create" in result.lower()
 
@@ -227,7 +259,9 @@ async def test_remove_skill_deletes_assignment(tmp_path):
     with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
         result = await tool.execute(
             group_id="oc_g1",
+            target_agent_id=_target_agent_id("oc_g1"),
             skill_name="intent-classifier",
+            actor_role="admin",
         )
 
     updated = yaml.safe_load((group_dir / "config.yaml").read_text())

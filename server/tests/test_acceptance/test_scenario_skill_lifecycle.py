@@ -73,6 +73,29 @@ def _scout_scope(project_id: str = "test_proj", group_id: str = "oc_test_001") -
     )
 
 
+def _write_project_config(project_root: Path, *, scout_allowed_skills: list[str]) -> None:
+    (project_root / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "project": {"id": project_root.name},
+                "skill_policy": {
+                    "install_grants": {
+                        "pm": {
+                            "scout": {
+                                "allow_any": False,
+                                "allow_override": False,
+                                "allowed_skills": scout_allowed_skills,
+                            }
+                        }
+                    }
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+
 # ---------------------------------------------------------------------------
 # Tests — Evolution Service (direct, no LLM)
 # ---------------------------------------------------------------------------
@@ -205,6 +228,7 @@ def _skill_lifecycle_script():
         # Turn 3: install on Scout
         tool_response(("install_skill", {
             "group_id": "oc_test_001",
+            "target_agent_id": "scout:test_project:oc_test_001",
             "skill_name": "data-cleaner",
             "version": "1.0.0",
         })),
@@ -322,6 +346,7 @@ class TestFullProjectLocalSkillLifecycle:
         project_root = workspace_root / project_id
         project_root.mkdir(parents=True)
         (project_root / "SCOUTS_REGISTRY.md").write_text("# Scouts\n", encoding="utf-8")
+        _write_project_config(project_root, scout_allowed_skills=["data-cleaner"])
         create_group_dir(project_root, group_id)
 
         service = ProjectSkillEvolutionService(project_root=project_root)
@@ -348,19 +373,21 @@ class TestFullProjectLocalSkillLifecycle:
         with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc123"):
             install_result = await install_tool.execute(
                 group_id=group_id,
+                target_agent_id=f"scout:{project_id}:{group_id}",
                 skill_name="data-cleaner",
                 version="1.0.0",
             )
         assert "installed" in install_result.lower()
 
         group_config = yaml.safe_load((project_root / "groups" / group_id / "config.yaml").read_text())
-        assert group_config["installed_skills"] == [
-            {
-                "name": "data-cleaner",
-                "version": "1.0.0",
-                "source": "project-local",
-            }
-        ]
+        installed_skill = group_config["installed_skills"][0]
+        assert installed_skill["name"] == "data-cleaner"
+        assert installed_skill["template_name"] == "data-cleaner"
+        assert installed_skill["version"] == "1.0.0"
+        assert installed_skill["source"] == "project-local"
+        assert installed_skill["local_path"].startswith(
+            f"agents/scout__{project_id}__{group_id}/skills/data-cleaner"
+        )
 
         execute_tool = RunSkillTool(
             scope=scout_scope,
