@@ -51,9 +51,9 @@ openhive/
 │   │   └── starter-workspace.yaml
 │   ├── skills/                   # Skill library (subprocess scripts)
 │   │   ├── core/                 # pre-processor, router, post-processor
-│   │   ├── classifiers/          # intent-classifier-hybrid
+│   │   ├── classifiers/          # shared classifier skills
 │   │   ├── detectors/            # reserved for project-local detector imports; public repo ships no vertical examples
-│   │   ├── handlers/             # data-query-basic
+│   │   ├── handlers/             # shared handler skills
 │   │   └── pipeline-skills/      # reserved for project-local pipeline imports; public repo ships no vertical examples
 │   ├── runtime-seeds/            # Versioned runtime seeds and templates copied into the mutable workspace
 │   └── tests/                    # Backend tests (pytest + pytest-asyncio)
