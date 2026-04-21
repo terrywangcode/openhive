@@ -421,6 +421,7 @@ async def _recover_pending_messages(
                     config = build_keeper_config(
                         r.project_id,
                         project_config,
+                        project_root=(workspace / r.project_id) if workspace is not None else None,
                         llm=llm_config_from_effective_settings(resolved_ai),
                         profile_name=resolved_ai.effective_profile,
                         llm_source=resolved_ai.effective_source,
@@ -450,6 +451,7 @@ async def _recover_pending_messages(
                         group_config,
                         group_uuid=r.group_id,
                         project_config=project_config,
+                        project_root=(workspace / r.project_id) if workspace is not None else None,
                         llm=llm_config_from_effective_settings(resolved_ai),
                         profile_name=resolved_ai.effective_profile,
                         llm_source=resolved_ai.effective_source,

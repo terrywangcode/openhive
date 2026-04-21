@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import hive.gateway.api.projects as projects_api
+from hive.agent.config import build_scout_config
 from hive.agent.scope import AgentScope
 from hive.agent.tools.scout_tools import RunSkillTool
 from hive.gateway.api.projects import (
@@ -308,3 +309,57 @@ async def test_governed_installed_skill_edit_updates_runtime_after_application(t
         encoding="utf-8",
     )
     assert "template reply" in promoted_script
+
+
+@pytest.mark.asyncio
+async def test_legacy_installed_assignment_is_backfilled_and_executes_from_local_copy(tmp_path: Path) -> None:
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+    project_root = workspace / "proj1"
+    group_id = "oc_grp1"
+    group_dir = project_root / "groups" / group_id
+    group_dir.mkdir(parents=True)
+
+    (project_root / "config.yaml").write_text(
+        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        encoding="utf-8",
+    )
+    (group_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "group": {"id": group_id, "name": "Group 1", "type": "client"},
+                "scout": {"role": "assistant"},
+                "installed_skills": [
+                    {"name": "intent-classifier", "version": "1.0.0", "source": "project-local"}
+                ],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    _write_promoted_skill(project_root, skill_name="intent-classifier", reply="legacy backfill reply")
+
+    config = build_scout_config(
+        "proj1",
+        group_id,
+        yaml.safe_load((group_dir / "config.yaml").read_text(encoding="utf-8")),
+        group_uuid=group_id,
+        project_root=project_root,
+    )
+    assert config.skills[0].local_path == "agents/scout__proj1__oc_grp1/skills/intent-classifier"
+
+    execute_tool = RunSkillTool(
+        scope=AgentScope(project_id="proj1", group_id=group_id, agent_id="scout:proj1:oc_grp1"),
+        workspace=workspace,
+        installed_skills=config.skills,
+    )
+    execution_result = await execute_tool.execute(
+        skill_name="intent-classifier",
+        input_data={"message": "classify this", "context": {}},
+    )
+
+    payload = json.loads(execution_result)
+    assert payload["result"]["reply"] == "legacy backfill reply"
+    saved = yaml.safe_load((group_dir / "config.yaml").read_text(encoding="utf-8"))
+    assert saved["installed_skills"][0]["local_path"] == "agents/scout__proj1__oc_grp1/skills/intent-classifier"
+    assert saved["installed_skills"][0]["materialized_fingerprint"]

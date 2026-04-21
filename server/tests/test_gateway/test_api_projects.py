@@ -1330,12 +1330,33 @@ async def test_get_project_detail_includes_keeper_installed_skills(tmp_path: Pat
 
     project_dir = tmp_path / "proj1"
     project_dir.mkdir(parents=True)
+    _write_skill(
+        project_dir / "skills" / "promoted",
+        "project-planner",
+        version="1.0.0",
+        network_access=False,
+        script_body='print("keeper")\n',
+        compatible_roles=["keeper"],
+    )
     (project_dir / "config.yaml").write_text(
-        "project:\n  id: proj1\nkeeper:\n  installed_skills:\n    - name: project-planner\n      version: 1.0.0\n",
+        (
+            "project:\n  id: proj1\nkeeper:\n  installed_skills:\n"
+            "    - name: project-planner\n"
+            "      version: 1.0.0\n"
+            "      source: project-local\n"
+        ),
         encoding="utf-8",
     )
     group_dir = project_dir / "groups" / "gc_group1"
     group_dir.mkdir(parents=True)
+    _write_skill(
+        project_dir / "skills" / "promoted",
+        "intent-classifier",
+        version="2.1.0",
+        network_access=False,
+        script_body='print("scout")\n',
+        compatible_roles=["scout"],
+    )
     (group_dir / "config.yaml").write_text(
         (
             "group:\n  id: gc_group1\n"
@@ -1374,10 +1395,10 @@ async def test_get_project_detail_includes_keeper_installed_skills(tmp_path: Pat
         {
             "name": "project-planner",
             "version": "1.0.0",
-            "source": "builtin",
-            "template_name": None,
-            "local_path": None,
-            "local_state": None,
+            "source": "project-local",
+            "template_name": "project-planner",
+            "local_path": "agents/keeper__proj1/skills/project-planner",
+            "local_state": "clean",
             "install_mode": "catalog",
         }
     ]
@@ -1387,12 +1408,14 @@ async def test_get_project_detail_includes_keeper_installed_skills(tmp_path: Pat
             "name": "intent-classifier",
             "version": "2.1.0",
             "source": "project-local",
-            "template_name": None,
-            "local_path": None,
-            "local_state": None,
+            "template_name": "intent-classifier",
+            "local_path": "agents/scout__proj1__uuid_gc_group1/skills/intent-classifier",
+            "local_state": "clean",
             "install_mode": "catalog",
         }
     ]
+    assert (project_dir / "agents" / "keeper__proj1" / "skills" / "project-planner").exists()
+    assert (project_dir / "agents" / "scout__proj1__uuid_gc_group1" / "skills" / "intent-classifier").exists()
 
 
 @pytest.mark.asyncio

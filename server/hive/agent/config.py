@@ -7,9 +7,11 @@ the HiveAgent runtime itself is fully scenario-agnostic.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from hive.agent.scope import AgentScope
 from hive.skills.assignments import SkillAssignment, normalize_skill_assignments
+from hive.skills.backfill import InstalledSkillBackfillService
 
 
 @dataclass
@@ -130,13 +132,19 @@ def build_keeper_config(
     project_id: str,
     project_config: dict,
     *,
+    project_root: Path | None = None,
     llm: LLMConfig | None = None,
     profile_name: str | None = None,
     llm_source: str | None = None,
 ) -> AgentConfig:
     """Build Keeper AgentConfig from a project's config.yaml dict."""
     identity = project_config.get("keeper_identity", {})
-    installed_skills = normalize_skill_assignments(project_config.get("keeper", {}).get("installed_skills", []))
+    raw_keeper_entries = project_config.get("keeper", {}).get("installed_skills", [])
+    installed_entries: list[object] = list(raw_keeper_entries) if isinstance(raw_keeper_entries, list) else []
+    if project_root is not None and (project_root / "config.yaml").exists():
+        backfill_result = InstalledSkillBackfillService(project_root).backfill_keeper_assignments()
+        installed_entries = [record.assignment for record in backfill_result.records]
+    installed_skills = normalize_skill_assignments(installed_entries)
     return AgentConfig(
         agent_id=f"keeper:{project_id}",
         role="keeper",
@@ -242,6 +250,7 @@ def build_scout_config(
     *,
     group_uuid: str | None = None,
     project_config: dict | None = None,
+    project_root: Path | None = None,
     llm: LLMConfig | None = None,
     profile_name: str | None = None,
     llm_source: str | None = None,
@@ -254,10 +263,18 @@ def build_scout_config(
         Falls back to group_id for backwards compatibility.
     """
     scout_cfg = group_config.get("scout", {})
-    installed_skills = normalize_skill_assignments(group_config.get("installed_skills", []))
     # Use group UUID as the unique agent identifier when available.
     # This allows multiple Scouts in the same Feishu group (different channels).
     agent_id = f"scout:{project_id}:{group_uuid or group_id}"
+    raw_group_entries = group_config.get("installed_skills", [])
+    installed_entries: list[object] = list(raw_group_entries) if isinstance(raw_group_entries, list) else []
+    if project_root is not None and (project_root / "groups" / group_id / "config.yaml").exists():
+        backfill_result = InstalledSkillBackfillService(project_root).backfill_scout_assignments(
+            group_id=group_id,
+            target_agent_id=agent_id,
+        )
+        installed_entries = [record.assignment for record in backfill_result.records]
+    installed_skills = normalize_skill_assignments(installed_entries)
     return AgentConfig(
         agent_id=agent_id,
         role="scout",

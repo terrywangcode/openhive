@@ -130,6 +130,8 @@ from hive.db.queries import (
     map_run_ids_for_trace_ids,
 )
 from hive.errors import ConfigError, NotFoundError
+from hive.skills.assignments import SkillAssignment
+from hive.skills.backfill import InstalledSkillBackfillService
 from hive.skills.evolution import (
     ProjectSkillDraftNotFoundError,
     ProjectSkillEvolutionService,
@@ -927,6 +929,26 @@ def _serialize_installed_skill_assignments(
 
     assignments: list[InstalledSkillAssignmentInfo] = []
     for entry in entries:
+        if isinstance(entry, SkillAssignment):
+            assignments.append(
+                InstalledSkillAssignmentInfo(
+                    name=entry.name,
+                    version=entry.version,
+                    source=entry.source,
+                    template_name=entry.template_name,
+                    local_path=entry.local_path,
+                    local_state=cast(
+                        Literal["clean", "dirty", "missing"] | None,
+                        detect_local_skill_state(
+                            project_root=project_root,
+                            local_path=entry.local_path,
+                            expected_fingerprint=entry.materialized_fingerprint,
+                        ) if project_root is not None else None,
+                    ),
+                    install_mode=entry.install_mode,
+                )
+            )
+            continue
         if isinstance(entry, dict):
             name = entry.get("name")
             if not isinstance(name, str) or not name:
@@ -1441,6 +1463,8 @@ async def get_project_detail(
         if serialized_assignment.assignment_type == "agent" and serialized_assignment.agent_id:
             scout_extension_assignments.setdefault(serialized_assignment.agent_id, []).append(serialized_assignment)
 
+    backfill_service = InstalledSkillBackfillService(project_root)
+
     def _read_group_config(config_path: str | None, ws: Path) -> dict:
         """Return parsed config.yaml for a group, or {} on any error."""
         if not config_path:
@@ -1460,7 +1484,14 @@ async def get_project_detail(
     scout_infos = []
     for scout in (_as_group_row(item) for item in scouts):
         cfg = _read_group_config(scout.config_path, workspace)
-        raw_skills = cfg.get("installed_skills", [])
+        raw_installed_skills = cfg.get("installed_skills", [])
+        raw_skills: list[object] = list(raw_installed_skills) if isinstance(raw_installed_skills, list) else []
+        if cfg:
+            backfill_result = backfill_service.backfill_scout_assignments(
+                group_id=scout.chat_id,
+                target_agent_id=f"scout:{project_id}:{scout.id}",
+            )
+            raw_skills = [record.assignment for record in backfill_result.records]
         installed_skill_assignments = _serialize_installed_skill_assignments(raw_skills, project_root=project_root)
         scout_infos.append(
             ScoutInfo(
@@ -1482,10 +1513,15 @@ async def get_project_detail(
         project_config = load_project_config(project_id, workspace=workspace)
     except NotFoundError:
         project_config = {}
-    keeper_skill_assignments = _serialize_installed_skill_assignments(
-        project_config.get("keeper", {}).get("installed_skills", []),
-        project_root=project_root,
+    keeper_raw_skills: list[object] = (
+        list(project_config.get("keeper", {}).get("installed_skills", []))
+        if isinstance(project_config.get("keeper", {}).get("installed_skills", []), list)
+        else []
     )
+    if project_config:
+        keeper_backfill = backfill_service.backfill_keeper_assignments()
+        keeper_raw_skills = [record.assignment for record in keeper_backfill.records]
+    keeper_skill_assignments = _serialize_installed_skill_assignments(keeper_raw_skills, project_root=project_root)
     keeper_installed_skills = [assignment.name for assignment in keeper_skill_assignments]
 
     changes_result = await session.execute(
@@ -2016,20 +2052,23 @@ def _read_installed_skill_assignment(
     group_id: str | None = None,
 ) -> InstalledSkillAssignmentInfo | None:
     """Return the normalized installed assignment for one target agent."""
+    project_root = workspace / project_id
+    backfill_service = InstalledSkillBackfillService(project_root)
     if target.role == "keeper":
-        config = load_project_config(project_id, workspace=workspace)
-        entries = config.get("keeper", {}).get("installed_skills", [])
+        entries = [record.assignment for record in backfill_service.backfill_keeper_assignments().records]
     else:
         effective_group_id = target.group_id or group_id
         if not effective_group_id:
             return None
-        config = load_group_config(project_id, effective_group_id, workspace=workspace)
-        entries = config.get("installed_skills", [])
+        entries = [
+            record.assignment
+            for record in backfill_service.backfill_scout_assignments(
+                group_id=effective_group_id,
+                target_agent_id=target.agent_id,
+            ).records
+        ]
 
-    if not isinstance(entries, list):
-        return None
-
-    for assignment in _serialize_installed_skill_assignments(entries, project_root=workspace / project_id):
+    for assignment in _serialize_installed_skill_assignments(entries, project_root=project_root):
         if assignment.name == skill_name:
             return assignment
     return None
@@ -2839,6 +2878,7 @@ async def create_keeper_web_session(
     config = build_keeper_config(
         project_id,
         project_config,
+        project_root=(workspace / project_id) if workspace is not None else None,
         llm=llm_config_from_effective_settings(keeper_ai),
         profile_name=keeper_ai.effective_profile,
         llm_source=keeper_ai.effective_source,
@@ -2925,6 +2965,7 @@ async def post_project_session_message(
     config = build_keeper_config(
         project_id,
         project_config,
+        project_root=(workspace / project_id) if workspace is not None else None,
         llm=llm_config_from_effective_settings(keeper_ai),
         profile_name=keeper_ai.effective_profile,
         llm_source=keeper_ai.effective_source,
@@ -3142,6 +3183,7 @@ async def post_local_chat_room_message(
             group_config,
             group_uuid=room_row.id,
             project_config=project_config,
+            project_root=(workspace / project_id) if workspace is not None else None,
             llm=llm_config_from_effective_settings(scout_ai),
             profile_name=scout_ai.effective_profile,
             llm_source=scout_ai.effective_source,

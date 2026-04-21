@@ -973,6 +973,7 @@ class DelegateTaskTool(Tool):
             group_config,
             group_uuid=group_row.id,
             project_config=project_config,
+            project_root=_project_dir(self.scope.project_id, self._workspace),
             llm=llm,
             profile_name=profile_name,
             llm_source=llm_source,

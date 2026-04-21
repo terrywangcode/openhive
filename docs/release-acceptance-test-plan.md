@@ -263,6 +263,8 @@ ownership semantics.
 | 6 | PM repeats install or upgrade against the edited copy | API returns typed conflict metadata instead of silently replacing the local copy |
 | 7 | PM chooses overwrite or rename | Selected action is applied deterministically and audited |
 | 8 | PM removes the assignment | Runtime capability is revoked and the local working copy is removed or marked unavailable according to the configured retention behavior |
+| 9 | Runtime or project detail reads one legacy installed assignment with no `local_path` yet | The system lazy-backfills a deterministic agent-local copy when the template is still available, persists `local_path` / `materialized_fingerprint`, and keeps the runtime working |
+| 10 | Runtime or project detail reads one legacy installed assignment whose exact historical template is no longer available | The system preserves the legacy assignment without a silent overwrite, reports no local copy yet, and still allows upgrade/remove to move that assignment onto the new lane |
 
 **Error variant**: Tamper `scripts/run.py` after evaluation → `promote_draft`
 raises `ProjectSkillPromotionConflictError` (fingerprint mismatch).

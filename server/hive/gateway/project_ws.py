@@ -467,6 +467,7 @@ async def _handle_private(
     config = build_keeper_config(
         project_id,
         project_config,
+        project_root=(workspace / project_id) if workspace is not None else None,
         llm=llm_config_from_effective_settings(keeper_ai),
         profile_name=keeper_ai.effective_profile,
         llm_source=keeper_ai.effective_source,
@@ -702,6 +703,7 @@ async def _handle_group(
         group_config,
         group_uuid=group_row.id,
         project_config=project_config,
+        project_root=(workspace / group_row.project_id) if workspace is not None else None,
         llm=llm_config_from_effective_settings(scout_ai),
         profile_name=scout_ai.effective_profile,
         llm_source=scout_ai.effective_source,

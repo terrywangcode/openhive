@@ -5,24 +5,25 @@ Status note:
 - The grant-first baseline, target-agent-first install flow, agent-local
   materialization, runtime local-copy execution, dashboard conflict surface,
   PM-editable installed local-copy flow, and governed local-copy proposal/apply
-  path are now implemented and validated on the current development branch as
-  of April 21, 2026.
+  path, and lazy backfill for legacy installed assignments are now implemented
+  and validated on the current development branch as of April 21, 2026.
 - Keep this document as the architecture/spec source for the remaining
-  rollout/backfill hardening work, not as a claim that the baseline is still
-  missing.
+  rollout proof and longer-lived local-copy lifecycle work, not as a claim
+  that the baseline is still missing.
 
 ## 1. Summary
 
 - Problem:
   - OpenHive now has the grant-first materialization baseline, PM-editable
-    installed local copies, and a governed local-copy proposal/apply path, but
-    rollout/backfill hardening for older installs is still incomplete.
+    installed local copies, a governed local-copy proposal/apply path, and
+    lazy backfill for older installs, but broader rollout proof is still
+    incomplete.
   - Admin can still directly install skills through the same project skill API
     that PM uses.
   - Project-local draft -> evaluate -> promote remains template-oriented by
     design and still exists alongside the installed local-copy lane.
-  - Broader rollout/backfill semantics for older installed assignments are not
-    yet fully hardened.
+  - Longer-lived lifecycle and release-proof coverage still need more runtime
+    evidence.
 - Desired outcome:
   - Admin manages install authority for PMs.
   - PM installs a skill to a target agent, not to a role-specific config slot.
@@ -498,8 +499,7 @@ Major item classification:
   - acceptance and E2E lanes already prove draft/promote/install/execute and
     extension assignment loops
 - Missing proof still required:
-  - deterministic migration/backfill semantics for older installed assignments
-  - release proof for post-install local editing/evolution behavior
+  - broader release proof for post-install local editing/evolution behavior
 
 #### Stories
 
@@ -537,7 +537,7 @@ Major item classification:
 - Proof level required:
   - `tested`
 - Status:
-  - `open`
+  - `done`
 
 #### Enablers
 
@@ -594,7 +594,7 @@ Major item classification:
 - Validation owner / lane:
   - backend integration/acceptance
 - Current status:
-  - `open`
+  - `done`
 
 ##### Task: Add dashboard conflict dialog and agent-local state visibility
 
@@ -686,7 +686,7 @@ Recommended narrow validation commands once implemented:
     backend process, with saved evidence if maintainers choose to collect it
 - Still blocked if:
   - PM edit or governed self-evolution still bypass installed local copies
-  - rollout/backfill semantics for older installs remain ambiguous
+  - longer-lived rollout proof for legacy installs remains ambiguous
 
 ## 7. Recommended Delivery Order
 

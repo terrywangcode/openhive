@@ -130,9 +130,13 @@ the current repository state and should no longer be treated as active blockers.
 - Keeper can now persist PM-reviewable change proposals that target an
   installed local skill copy directly, and governed change application updates
   that local copy instead of falling back to the promoted template lane
+- legacy Keeper and Scout installed-skill assignments now lazy-backfill into
+  agent-local materialized copies the first time the runtime or operator read
+  path touches them, while preserving legacy template-first fallback when the
+  exact historical template can no longer be materialized safely
 - the remaining governance gap is now narrower:
-  rollout/backfill hardening still needs to cover older installed assignments
-  and longer-lived local-copy lifecycle proof
+  longer-lived local-copy lifecycle proof and broader release evidence still
+  need more hardening
 
 ### 5. Release-oriented trust-boundary gate is executable
 
@@ -202,9 +206,9 @@ The next public hardening themes are:
    current targeted release helper and acceptance slice
 3. remove any remaining direct agent-side secret reads and prove the runtime
    secret boundary with integration, e2e, and smoke coverage
-4. finish the remaining skill-governance follow-up so governed self-evolution,
-   migration/backfill, and rollout proof operate on installed agent-local
-   copies with the same closed-loop rigor as install/upgrade/remove/edit
+4. finish the remaining skill-governance follow-up so longer-lived lifecycle
+   proof and rollout evidence operate on installed agent-local copies with the
+   same closed-loop rigor as install/upgrade/remove/edit
 
 See `docs/issue-drafts/skill-governance-and-validation-gaps.md` for more
 concrete draft scopes for the skill/runtime governance gaps.

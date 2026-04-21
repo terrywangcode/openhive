@@ -1,5 +1,9 @@
 """Tests for AgentConfig factory functions."""
 
+from pathlib import Path
+
+import yaml
+
 from hive.agent.ai_settings import (
     build_default_platform_ai_settings,
     llm_config_from_effective_settings,
@@ -136,3 +140,50 @@ def test_build_keeper_config_accepts_resolved_ai_settings():
     assert cfg.profile_name == "balanced"
     assert cfg.llm_source == "project_default"
     assert cfg.llm.model == "qwen3-max"
+
+
+def test_build_scout_config_backfills_legacy_assignment_when_project_root_provided(tmp_path: Path):
+    project_root = tmp_path / "test_proj"
+    group_dir = project_root / "groups" / "oc_group_001"
+    group_dir.mkdir(parents=True)
+    (group_dir / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "group": {"id": "oc_group_001"},
+                "scout": {"role": "You are a test group assistant."},
+                "installed_skills": [
+                    {"name": "intent-classifier-hybrid", "version": "1.0.0", "source": "project-local"}
+                ],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    skill_dir = project_root / "skills" / "promoted" / "intent-classifier-hybrid"
+    (skill_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    (skill_dir / "SKILL.md").write_text(
+        (
+            "---\nname: intent-classifier-hybrid\nversion: 1.0.0\n"
+            "description: Test skill\nskill_type: handler\n"
+            "compatible_agent_roles:\n  - scout\n---\n"
+        ),
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text('print("ok")\n', encoding="utf-8")
+
+    cfg = build_scout_config(
+        "test_proj",
+        "oc_group_001",
+        {
+            "group": {"id": "oc_group_001"},
+            "scout": {"role": "You are a test group assistant."},
+            "installed_skills": [{"name": "intent-classifier-hybrid", "version": "1.0.0", "source": "project-local"}],
+        },
+        group_uuid="agent-uuid",
+        project_root=project_root,
+        project_config=_SAMPLE_PROJECT_CONFIG,
+    )
+
+    assert cfg.skills[0].local_path == "agents/scout__test_proj__agent-uuid/skills/intent-classifier-hybrid"
+    saved = yaml.safe_load((group_dir / "config.yaml").read_text(encoding="utf-8"))
+    assert saved["installed_skills"][0]["local_path"] == cfg.skills[0].local_path

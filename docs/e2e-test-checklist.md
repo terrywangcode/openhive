@@ -102,6 +102,11 @@ Run after any significant change or before a release.
 - [ ] Repeat the install with the same runtime name and confirm the dashboard
       shows the overwrite/rename conflict decision instead of silently
       replacing the local copy
+- [ ] Seed one legacy installed assignment without `local_path` metadata,
+      reopen the project detail or runtime path, and confirm the system
+      materializes a deterministic agent-local copy and persists
+      `local_path` / `materialized_fingerprint` when the template is still
+      available
 
 ## 12. Curated Starter Extensions — Document Reader Loop
 

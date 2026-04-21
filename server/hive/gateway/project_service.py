@@ -207,6 +207,7 @@ async def activate_keeper(
     config = build_keeper_config(
         project_id,
         project_config,
+        project_root=(workspace / project_id) if workspace is not None else None,
         llm=llm_config_from_effective_settings(keeper_ai),
         profile_name=keeper_ai.effective_profile,
         llm_source=keeper_ai.effective_source,
