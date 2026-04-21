@@ -3,6 +3,10 @@
 These issue drafts capture the hardening gaps identified during the repository
 review on April 14, 2026.
 
+They are preserved as historical issue-shaping notes. Some of the gaps below
+have since been closed in the main repository; check `docs/current-status.md`
+before treating any item here as an active blocker.
+
 Use them together with:
 
 - `docs/current-status.md`

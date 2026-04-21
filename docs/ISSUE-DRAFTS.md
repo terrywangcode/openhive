@@ -3,6 +3,11 @@
 This document converts the current platform backlog into public follow-up drafts
 that can be adapted into issue tracker entries with minimal rewriting.
 
+These drafts are planning material, not a statement that every item remains
+open in the current repository state. When a draft overlaps with recently
+landed work, treat it as historical issue-shaping context unless
+`docs/current-status.md` or a newer tracked doc still lists it as active.
+
 It is intentionally split across two project surfaces:
 
 - `openhive` - the main runtime, dashboard, local marketplace, and channel work

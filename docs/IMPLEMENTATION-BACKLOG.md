@@ -3,6 +3,11 @@
 This document translates the current platform design into a structured backlog
 for the next implementation phase.
 
+It is a tracked planning artifact, not a literal snapshot of what is still
+unfinished on the current branch. Some items may already be complete or partly
+landed; use `docs/current-status.md` and newer implementation-focused docs to
+separate active follow-up from historical execution planning.
+
 It is written as a tracked planning document so readers can:
 
 - translate roadmap themes into issue-sized implementation slices
@@ -30,6 +35,10 @@ Treat each backlog item below as one of:
 
 The wording is intentionally close to issue titles and acceptance criteria so
 the public implementation direction stays easy to follow.
+
+When a backlog item conflicts with the current repository state, prefer the
+live code plus `docs/current-status.md`, and read the backlog wording as the
+historical shape of the intended workstream.
 
 ## Milestone Overview
 
