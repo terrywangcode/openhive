@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      try {
+        if (window.localStorage.getItem("openhive_v22_sidebar_collapsed") === "true") {
+          document.documentElement.classList.add("sidebar-collapsed");
+        }
+      } catch (error) {
+        void error;
+      }
+    </script>
+    <title>OpenHive Platform Concept v2.2 - Extensions</title>
+  </head>
+  <body data-page="extensions" class="platform-body">
+    <div class="page-shell">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <a class="brand" href="projects.html">
+            <div class="brand-mark">OH</div>
+            <div class="brand-copy">
+              <strong>OpenHive</strong>
+              <span>v2.2</span>
+            </div>
+          </a>
+          <button id="sidebar-toggle" class="sidebar-toggle sidebar-toggle-sidebar" type="button" aria-label="Collapse sidebar" aria-expanded="true">
+            <span class="sidebar-toggle-icon" aria-hidden="true">
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-left"></span>
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-right"></span>
+            </span>
+          </button>
+        </div>
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <div class="nav-group">
+            <div class="nav-section-label">Operate</div>
+            <a class="nav-link" href="projects.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-projects"></span><span>Projects</span></span>
+              <span class="nav-link-count">4</span>
+            </a>
+            <a class="nav-link" href="usage.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-usage"></span><span>Usage</span></span>
+            </a>
+            <a class="nav-link" href="audit.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-audit"></span><span>Audit</span></span>
+              <span class="nav-link-count">12</span>
+            </a>
+          </div>
+          <div class="nav-group">
+            <div class="nav-section-label">Manage</div>
+            <a class="nav-link is-active" href="extensions.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Extensions</span></span>
+              <span class="nav-link-count">27</span>
+            </a>
+            <a class="nav-link" href="settings.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Settings</span></span>
+            </a>
+            <a class="nav-link" href="admin.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-admin"></span><span>Admin</span></span>
+            </a>
+          </div>
+        </nav>
+        <div class="sidebar-spacer"></div>
+        <div class="sidebar-note">
+          <strong>Catalog plus governance</strong>
+          <p>Extensions are discoverable as a first-class module, while source trust and rollout warnings stay attached to the same surface.</p>
+        </div>
+      </aside>
+      <main class="content">
+        <div class="platform-appbar">
+          <div class="workspace-switchers">
+            <button class="workspace-chip is-active" type="button">Personal</button>
+            <span class="workspace-separator">/</span>
+            <button class="workspace-chip" type="button">OpenHive Platform</button>
+          </div>
+          <div class="platform-appnav">
+            <a class="platform-appnav-link is-active" href="projects.html">Console</a>
+            <a class="platform-appnav-link" href="#">API Docs</a>
+            <div class="avatar-chip">TW</div>
+          </div>
+        </div>
+        <div class="platform-canvas">
+          <div class="topbar topbar-page">
+            <div class="topbar-copy">
+              <div class="topbar-breadcrumbs"><span>OpenHive Platform</span><span>/</span><span>Extensions</span></div>
+            </div>
+          </div>
+
+          <section class="page-header page-header-platform">
+            <div class="page-header-copy">
+              <div class="kicker">Extensions</div>
+              <h1 class="page-title">Extension hub</h1>
+              <p class="page-subtitle">Catalog, install state, trust posture, and source observability live together so operators can decide quickly whether an extension is safe to use.</p>
+            </div>
+            <div class="page-actions page-actions-compact">
+              <a class="ghost-button" href="audit.html">Open audit</a>
+              <button class="primary-button" type="button">Add source</button>
+            </div>
+          </section>
+
+          <div class="summary-chip-row">
+            <span class="table-mini-chip is-accent">27 catalog entries</span>
+            <span class="table-mini-chip">9 installed</span>
+            <span class="table-mini-chip">6 enabled</span>
+            <span class="table-mini-chip">4 sources</span>
+            <span class="status-badge warn"><span class="dot"></span>2 warnings</span>
+          </div>
+
+          <nav class="console-section-nav surface-stack" aria-label="Extension sections">
+            <a class="console-section-link" href="#catalog-priority">Priority</a>
+            <a class="console-section-link" href="#catalog-filters">Catalog filters</a>
+            <a class="console-section-link" href="#catalog-results">Catalog</a>
+            <a class="console-section-link" href="#source-health">Sources</a>
+            <a class="console-section-link" href="#governance-posture">Governance</a>
+          </nav>
+
+          <section class="console-overview-grid surface-stack" aria-label="Extension overview shortcuts">
+            <article class="console-overview-card" id="catalog-priority">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">review</span>
+                  <h4>2 extensions need trust review</h4>
+                </div>
+                <span class="status-badge warn"><span class="dot"></span>Priority</span>
+              </div>
+              <p>Governance work should be visible before browsing the whole catalog, because approval state changes whether install actions are safe.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="#governance-posture">Open governance</a>
+                <a class="ghost-button" href="audit.html">Audit</a>
+              </div>
+            </article>
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">most used</span>
+                  <h4>signal-triage-bundle</h4>
+                </div>
+                <span class="table-mini-chip">3 projects / 8 agents</span>
+              </div>
+              <p>The hub should surface blast radius early so operators know which package deserves the fastest review.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="extension-detail.html">Open detail</a>
+              </div>
+            </article>
+            <article class="console-overview-card" id="source-health">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">sources</span>
+                  <h4>Marketplace and mirrors healthy</h4>
+                </div>
+                <span class="table-mini-chip">4 connected</span>
+              </div>
+              <p>Source sync and secret posture belong next to catalog discovery so operators can judge whether an install problem is package-level or source-level.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="#source-health-panel">Open sources</a>
+              </div>
+            </article>
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">assignments</span>
+                  <h4>Project rollout stays explicit</h4>
+                </div>
+                <span class="table-mini-chip">detail-driven</span>
+              </div>
+              <p>Install can start in the hub, but project or agent assignment should still route into extension detail or project settings.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="extension-detail.html">Assignment flow</a>
+                <a class="ghost-button" href="project-detail.html">Project settings</a>
+              </div>
+            </article>
+          </section>
+
+          <section id="catalog-filters" class="surface surface-compact surface-stack">
+            <div class="surface-header">
+              <div>
+                <span class="kicker">Filters</span>
+                <strong class="surface-title">Catalog scope</strong>
+                <p class="surface-copy">The extension hub stays searchable but not overwhelming: type, source, trust tier, then free-text lookup.</p>
+              </div>
+              <button class="ghost-button" type="button">Clear filters</button>
+            </div>
+            <div class="form-grid-2">
+              <label class="field-shell field-shell-wide">
+                <span class="mini-label">Type</span>
+                <div class="select-shell select-shell-block"><select><option>All types</option><option>bundle</option><option>skill_pack</option><option>integration</option></select></div>
+              </label>
+              <label class="field-shell field-shell-wide">
+                <span class="mini-label">Source</span>
+                <div class="select-shell select-shell-block"><select><option>All sources</option><option>first_party_marketplace</option><option>git</option><option>local</option></select></div>
+              </label>
+              <label class="field-shell field-shell-wide">
+                <span class="mini-label">Trust tier</span>
+                <div class="select-shell select-shell-block"><select><option>All trust tiers</option><option>first_party</option><option>reviewed_third_party</option><option>unreviewed</option></select></div>
+              </label>
+              <label class="field-shell field-shell-wide">
+                <span class="mini-label">Search</span>
+                <input class="text-input" type="text" value="signal" />
+              </label>
+            </div>
+          </section>
+
+          <section class="hero-rail surface-stack">
+            <section id="catalog-results" class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Merged catalog</span>
+                  <strong class="surface-title">Installable packages</strong>
+                  <p class="surface-copy">Cards keep the same operational rhythm: what it is, how trusted it is, whether it is installed, then the next explicit action.</p>
+                </div>
+                <span class="table-mini-chip">6 results</span>
+              </div>
+              <div class="catalog-grid">
+                <article class="catalog-card">
+                  <div class="catalog-card-head">
+                    <div>
+                      <span class="mini-label">bundle</span>
+                      <h4>signal-triage-bundle</h4>
+                    </div>
+                    <span class="status-badge good"><span class="dot"></span>Enabled</span>
+                  </div>
+                  <p>First-party response triage, summary generation, and Keeper escalation helpers used across release and support workflows.</p>
+                  <div class="summary-chip-row">
+                    <span class="table-mini-chip">first-party</span>
+                    <span class="table-mini-chip">approved</span>
+                    <span class="table-mini-chip">v2.3.1</span>
+                    <span class="table-mini-chip">3 projects</span>
+                    <span class="table-mini-chip">8 agents</span>
+                  </div>
+                  <div class="catalog-card-actions">
+                    <a class="ghost-button" href="extension-detail.html">Details</a>
+                    <button class="primary-button" type="button">Disable</button>
+                  </div>
+                </article>
+
+                <article class="catalog-card">
+                  <div class="catalog-card-head">
+                    <div>
+                      <span class="mini-label">skill_pack</span>
+                      <h4>release-scout-sentiment-pack</h4>
+                    </div>
+                    <span class="status-badge warn"><span class="dot"></span>Installed</span>
+                  </div>
+                  <p>Scout-side sentiment and complaint extraction helpers for launch feedback rooms and release monitoring queues.</p>
+                  <div class="summary-chip-row">
+                    <span class="table-mini-chip">reviewed_third_party</span>
+                    <span class="table-mini-chip">needs rollout check</span>
+                    <span class="table-mini-chip">2 projects</span>
+                  </div>
+                  <div class="catalog-card-actions">
+                    <a class="ghost-button" href="extension-detail.html">Details</a>
+                    <button class="primary-button" type="button">Enable</button>
+                  </div>
+                </article>
+
+                <article class="catalog-card">
+                  <div class="catalog-card-head">
+                    <div>
+                      <span class="mini-label">integration</span>
+                      <h4>trace-summarizer</h4>
+                    </div>
+                    <span class="status-badge neutral"><span class="dot"></span>Catalog only</span>
+                  </div>
+                  <p>Summarizes run traces into operator-readable review bundles and links directly into audit.</p>
+                  <div class="summary-chip-row">
+                    <span class="table-mini-chip">first-party marketplace</span>
+                    <span class="table-mini-chip">not installed</span>
+                    <span class="table-mini-chip">0 assignments</span>
+                  </div>
+                  <div class="catalog-card-actions">
+                    <a class="ghost-button" href="extension-detail.html">Details</a>
+                    <button class="primary-button" type="button">Install</button>
+                  </div>
+                </article>
+
+                <article class="catalog-card">
+                  <div class="catalog-card-head">
+                    <div>
+                      <span class="mini-label">bundle</span>
+                      <h4>governance-logger</h4>
+                    </div>
+                    <span class="status-badge good"><span class="dot"></span>Enabled</span>
+                  </div>
+                  <p>Captures extension, prompt, and provider changes into a normalized audit trail for admin review.</p>
+                  <div class="summary-chip-row">
+                    <span class="table-mini-chip">local source mirror</span>
+                    <span class="table-mini-chip">approved</span>
+                    <span class="table-mini-chip">platform-wide</span>
+                  </div>
+                  <div class="catalog-card-actions">
+                    <a class="ghost-button" href="extension-detail.html">Details</a>
+                    <button class="primary-button" type="button">Manage</button>
+                  </div>
+                </article>
+              </div>
+            </section>
+
+            <div class="stack-grid">
+              <div id="source-health-panel" class="hero-rail-card">
+                <div class="surface-header">
+                  <div>
+                    <span class="kicker">Source observability</span>
+                    <strong class="surface-title">Marketplace and mirrors</strong>
+                  </div>
+                </div>
+                <div class="detail-list">
+                  <div class="extension-source-card"><h4>first-party-marketplace</h4><p>Healthy sync / 15 min ago / 0 unresolved validation errors.</p></div>
+                  <div class="extension-source-card"><h4>reviewed-git-mirror</h4><p>Healthy sync / 34 min ago / 1 package awaiting trust review.</p></div>
+                  <div class="extension-source-card"><h4>local-team-registry</h4><p>Manual refresh only / last updated yesterday / no drift detected.</p></div>
+                </div>
+              </div>
+
+              <div id="governance-posture" class="hero-rail-card">
+                <div class="surface-header">
+                  <div>
+                    <span class="kicker">Governance posture</span>
+                    <strong class="surface-title">What needs attention</strong>
+                  </div>
+                </div>
+                <div class="detail-list">
+                  <div class="detail-card"><h4>2 extensions awaiting trust review</h4><p>Keep the trust signal inside the card so an operator can decide before opening detail. The next step is governance review, not install.</p></div>
+                  <div class="detail-card"><h4>1 source with manual secret rotation</h4><p>The source remains available, but install and update actions should stay cautious until rotation completes.</p></div>
+                  <div class="detail-card"><h4>Project assignment stays explicit</h4><p>Assignments should happen from extension detail or project settings, not from an ambiguous card click.</p></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>

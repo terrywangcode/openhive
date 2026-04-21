@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      try {
+        if (window.localStorage.getItem("openhive_v22_sidebar_collapsed") === "true") {
+          document.documentElement.classList.add("sidebar-collapsed");
+        }
+      } catch (error) {
+        void error;
+      }
+    </script>
+    <title>OpenHive Platform Concept v2.2 - Project Workspace</title>
+  </head>
+  <body data-page="projects" class="platform-body">
+    <div class="page-shell">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <a class="brand" href="projects.html">
+            <div class="brand-mark">OH</div>
+            <div class="brand-copy">
+              <strong>OpenHive</strong>
+              <span>v2.2</span>
+            </div>
+          </a>
+          <button id="sidebar-toggle" class="sidebar-toggle sidebar-toggle-sidebar" type="button" aria-label="Collapse sidebar" aria-expanded="true">
+            <span class="sidebar-toggle-icon" aria-hidden="true">
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-left"></span>
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-right"></span>
+            </span>
+          </button>
+        </div>
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <div class="nav-group">
+            <div class="nav-section-label">Operate</div>
+            <a class="nav-link is-active" href="projects.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-projects"></span><span>Projects</span></span>
+              <span class="nav-link-count">4</span>
+            </a>
+            <a class="nav-link" href="usage.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-usage"></span><span>Usage</span></span>
+            </a>
+            <a class="nav-link" href="audit.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-audit"></span><span>Audit</span></span>
+              <span class="nav-link-count">12</span>
+            </a>
+          </div>
+          <div class="nav-group">
+            <div class="nav-section-label">Manage</div>
+            <a class="nav-link" href="extensions.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Extensions</span></span>
+              <span class="nav-link-count">27</span>
+            </a>
+            <a class="nav-link" href="settings.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Settings</span></span>
+            </a>
+            <a class="nav-link" href="admin.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-admin"></span><span>Admin</span></span>
+            </a>
+          </div>
+        </nav>
+        <div class="sidebar-spacer"></div>
+        <div class="sidebar-note">
+          <strong>Project workspace</strong>
+          <p>This prototype keeps all project-scoped functions inside one stable workspace grammar instead of scattering them across unrelated pages.</p>
+        </div>
+      </aside>
+      <main class="content">
+        <div class="platform-appbar">
+          <div class="workspace-switchers">
+            <button class="workspace-chip is-active" type="button">Personal</button>
+            <span class="workspace-separator">/</span>
+            <button class="workspace-chip" type="button">OpenHive Platform</button>
+          </div>
+          <div class="platform-appnav">
+            <a class="platform-appnav-link is-active" href="projects.html">Console</a>
+            <a class="platform-appnav-link" href="#">API Docs</a>
+            <div class="avatar-chip">TW</div>
+          </div>
+        </div>
+        <div class="platform-canvas">
+          <div class="topbar topbar-page">
+            <div class="topbar-copy">
+              <div class="topbar-breadcrumbs"><a href="projects.html">Projects</a><span>/</span><span>Release Sentinel</span></div>
+            </div>
+            <div class="topbar-right">
+              <a class="ghost-button" href="audit.html">Open audit</a>
+            </div>
+          </div>
+
+          <section class="page-header page-header-platform">
+            <div class="page-header-copy">
+              <div class="kicker">Project workspace</div>
+              <h1 class="page-title">Release Sentinel</h1>
+              <p class="page-subtitle">Project setup, Local Chat, sessions, runs, prompt review, dev tasks, extension assignments, and usage in one workspace.</p>
+            </div>
+            <div class="page-actions page-actions-compact">
+              <button class="ghost-button" type="button" data-project-view="settings">Project Settings</button>
+              <button class="primary-button" type="button" data-project-view="local-chat">Open Local Chat</button>
+            </div>
+          </section>
+
+          <div class="summary-chip-row">
+            <span class="table-mini-chip is-accent">current project</span>
+            <span class="table-mini-chip">project_id proj_release_sentinel</span>
+            <span class="table-mini-chip">pm_user_id pm_li</span>
+            <span class="table-mini-chip">keeper keeper-release</span>
+            <span class="table-mini-chip">6 scouts</span>
+            <span class="table-mini-chip">3 channels</span>
+            <span class="status-badge warn"><span class="dot"></span>Needs review</span>
+          </div>
+
+          <div class="project-local-nav surface-stack">
+            <div class="project-nav-group">
+              <span class="project-nav-group-label">Home</span>
+              <button class="tab-link is-active" type="button" data-project-view="overview">Overview</button>
+            </div>
+            <div class="project-nav-group">
+              <span class="project-nav-group-label">Operate</span>
+              <button class="tab-link" type="button" data-project-view="local-chat">Local Chat</button>
+              <button class="tab-link" type="button" data-project-view="sessions">Sessions</button>
+              <button class="tab-link" type="button" data-project-view="runs">Runs</button>
+            </div>
+            <div class="project-nav-group">
+              <span class="project-nav-group-label">Govern</span>
+              <button class="tab-link" type="button" data-project-view="prompts">Prompt Review</button>
+              <button class="tab-link" type="button" data-project-view="dev-tasks">Dev Tasks</button>
+              <a class="tab-link project-nav-link" href="audit.html">Audit</a>
+            </div>
+            <div class="project-nav-group">
+              <span class="project-nav-group-label">Configure</span>
+              <button class="tab-link" type="button" data-project-view="settings">Project Settings</button>
+              <a class="tab-link project-nav-link" href="extensions.html">Extensions</a>
+            </div>
+            <div class="project-nav-group">
+              <span class="project-nav-group-label">Observe</span>
+              <button class="tab-link" type="button" data-project-view="usage">Usage</button>
+            </div>
+          </div>
+
+          <section class="workspace-command-bar surface-stack" aria-label="Workspace shortcuts">
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">start here</span>
+                  <h4>Local rehearsal</h4>
+                </div>
+                <span class="table-mini-chip">Operate</span>
+              </div>
+              <p>Validate Keeper behavior and create a synthetic Scout room before touching live channels.</p>
+              <div class="console-overview-card-actions">
+                <button class="primary-button" type="button" data-project-view="local-chat">Open Local Chat</button>
+              </div>
+            </article>
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">investigate</span>
+                  <h4>Runs and sessions</h4>
+                </div>
+                <span class="table-mini-chip">Observe</span>
+              </div>
+              <p>Trace a complaint cluster back to the exact run, session, and route that produced it.</p>
+              <div class="console-overview-card-actions">
+                <button class="ghost-button" type="button" data-project-view="runs">Open Runs</button>
+                <button class="ghost-button" type="button" data-project-view="sessions">Open Sessions</button>
+              </div>
+            </article>
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">govern</span>
+                  <h4>Prompt and task review</h4>
+                </div>
+                <span class="status-badge warn"><span class="dot"></span>2 pending</span>
+              </div>
+              <p>Open the governed review surfaces when behavior changed and an approval or rollback decision is needed.</p>
+              <div class="console-overview-card-actions">
+                <button class="primary-button" type="button" data-project-view="prompts">Review prompts</button>
+                <button class="ghost-button" type="button" data-project-view="dev-tasks">Dev tasks</button>
+              </div>
+            </article>
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">configure</span>
+                  <h4>Channels, AI, extensions</h4>
+                </div>
+                <span class="table-mini-chip">Project settings</span>
+              </div>
+              <p>Keep Keeper routing, provider defaults, and extension assignments discoverable from one obvious configuration center.</p>
+              <div class="console-overview-card-actions">
+                <button class="primary-button" type="button" data-project-view="settings">Open settings</button>
+                <a class="ghost-button" href="extensions.html">Extension hub</a>
+              </div>
+            </article>
+          </section>
+
+          <div class="surface-stack">
+            <section class="project-view" data-project-panel="overview">
+              <div class="stack-grid">
+                <section class="surface surface-compact">
+                  <div class="workspace-view-hero">
+                    <div class="workspace-view-copy">
+                      <span class="kicker">Project overview</span>
+                      <strong class="surface-title">Setup path and operator context</strong>
+                      <p class="surface-copy">The overview prioritizes actual next steps: validate locally, review pending changes, then wire Keeper-facing channels and extension governance.</p>
+                    </div>
+                    <div class="workspace-view-actions">
+                      <a class="ghost-button" href="audit.html">Audit</a>
+                      <button class="primary-button" type="button" data-project-view="settings">Configure project</button>
+                    </div>
+                  </div>
+                  <div class="flow-grid">
+                    <div class="flow-card"><span class="mini-label">1. Local validation</span><h4>Open Local Chat</h4><p>Send the first Keeper message and create a Scout room before connecting real messaging surfaces.</p></div>
+                    <div class="flow-card"><span class="mini-label">2. Connected routing</span><h4>Designate Keeper channel</h4><p>Only one project channel should be marked as the PM-facing Keeper route.</p></div>
+                    <div class="flow-card"><span class="mini-label">3. Govern rollout</span><h4>Review prompts and extensions</h4><p>Every behavior change leaves an audit trail and should have an obvious rollback path.</p></div>
+                  </div>
+                </section>
+
+                <div class="detail-grid">
+                  <section class="surface surface-compact">
+                    <div class="surface-header">
+                      <div>
+                        <span class="kicker">Recent changes</span>
+                        <strong class="surface-title">Reviewable activity</strong>
+                        <p class="surface-copy">The most recent project-scoped changes that still matter to the operator.</p>
+                      </div>
+                      <span class="table-mini-chip">3 recent</span>
+                    </div>
+                    <div class="timeline-list">
+                      <article class="timeline-item">
+                        <div class="timeline-item-top"><strong>Prompt batch updated</strong><span class="status-badge warn"><span class="dot"></span>Pending</span></div>
+                        <p>Escalation wording changed in the release issue classifier and now waits on PM approval.</p>
+                        <div class="timeline-item-meta">change_type prompt_update / triggered_by pm / 12 min ago</div>
+                      </article>
+                      <article class="timeline-item">
+                        <div class="timeline-item-top"><strong>Keeper pairing code regenerated</strong><span class="status-badge neutral"><span class="dot"></span>Tracked</span></div>
+                        <p>The one-time pairing command rotated after the previous command expired.</p>
+                        <div class="timeline-item-meta">change_type manual / triggered_by system / 2 hr ago</div>
+                      </article>
+                      <article class="timeline-item">
+                        <div class="timeline-item-top"><strong>Webhook channel verified</strong><span class="status-badge good"><span class="dot"></span>Applied</span></div>
+                        <p>Incoming backup route passed a connectivity and secret-binding check.</p>
+                        <div class="timeline-item-meta">change_type config_update / triggered_by system / Yesterday</div>
+                      </article>
+                    </div>
+                  </section>
+
+                  <section class="surface surface-compact">
+                    <div class="surface-header">
+                      <div>
+                        <span class="kicker">Review queue</span>
+                        <strong class="surface-title">Operator attention</strong>
+                        <p class="surface-copy">Open items that should push the PM into audit, sessions, or prompt review.</p>
+                      </div>
+                      <span class="status-badge warn"><span class="dot"></span>2 open</span>
+                    </div>
+                    <div class="detail-list">
+                      <div class="detail-card"><h4>Release complaint cluster</h4><p>12 unresolved negatives in the last 6 hours. Suggested next step: inspect the linked Scout run and verify prompt routing.</p></div>
+                      <div class="detail-card"><h4>False positive escalation</h4><p>Compare the transcript from Launch Beta against the candidate guardrail wording before approving the batch.</p></div>
+                    </div>
+                  </section>
+                </div>
+
+                <section class="surface surface-compact">
+                  <div class="surface-header">
+                    <div>
+                      <span class="kicker">Agents and channels</span>
+                      <strong class="surface-title">Current project runtime</strong>
+                      <p class="surface-copy">Keep the quick project summary operational: active agents, Scout coverage, and the current Keeper route.</p>
+                    </div>
+                  </div>
+                  <div class="stack-grid-3">
+                    <div class="detail-card"><span class="mini-label">keeper</span><h4>keeper-release</h4><p>PM-facing coordinator. Healthy, paired, and bound to channel <span class="code-inline">ch_keeper_cn</span>.</p></div>
+                    <div class="detail-card"><span class="mini-label">scouts</span><h4>6 active routes</h4><p>Launch Alpha, Launch Beta, Bug Watch, CN Feedback, Intl Support, and Rollback Queue.</p></div>
+                    <div class="detail-card"><span class="mini-label">extensions</span><h4>5 assigned packages</h4><p>Signal triage bundle, release issue classifier, trace summarizer, governance logger, and scout sentiment pack.</p></div>
+                  </div>
+                </section>
+              </div>
+            </section>
+
+            <section class="project-view" data-project-panel="local-chat" hidden>
+              <div class="stack-grid">
+                <section class="surface surface-compact">
+                  <div class="workspace-view-hero">
+                    <div class="workspace-view-copy">
+                      <span class="kicker">Local Chat</span>
+                      <strong class="surface-title">Keeper and Scout rehearsal workspace</strong>
+                      <p class="surface-copy">This mock represents the dashboard-native test path before operators commit to connected channel traffic.</p>
+                    </div>
+                    <div class="workspace-view-actions">
+                      <button class="ghost-button" type="button" data-project-view="sessions">Session archive</button>
+                      <button class="primary-button" type="button">Start new room</button>
+                    </div>
+                  </div>
+                  <div class="detail-grid">
+                    <div class="form-card">
+                      <span class="mini-label">keeper_web_chat</span>
+                      <h4>Message Keeper directly</h4>
+                      <p>Ask Keeper to summarize a run, inspect a pending change, or propose a Scout routing update.</p>
+                      <div class="form-grid">
+                        <label class="field-shell field-shell-wide">
+                          <span class="mini-label">First message</span>
+                          <textarea class="text-area" rows="4" placeholder="Summarize the launch complaint spike and tell me whether the current prompt should be reverted."></textarea>
+                        </label>
+                        <div class="inline-actions">
+                          <button class="primary-button" type="button">Start chat</button>
+                          <button class="ghost-button" type="button">Use sample prompt</button>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="form-card">
+                      <span class="mini-label">scout_room</span>
+                      <h4>Create a local Scout room</h4>
+                      <p>Mock a room, assign a synthetic actor, and test Scout behavior without any external network dependency.</p>
+                      <div class="form-grid-2">
+                        <label class="field-shell field-shell-wide"><span class="mini-label">Room name</span><input class="text-input" type="text" value="Launch rehearsal room" /></label>
+                        <label class="field-shell field-shell-wide"><span class="mini-label">Actor</span><div class="select-shell select-shell-block"><select><option>operator</option><option>scout_candidate</option><option>custom actor</option></select></div></label>
+                      </div>
+                      <div class="inline-actions"><button class="primary-button" type="button">Create room</button><button class="ghost-button" type="button">Open existing room</button></div>
+                    </div>
+                  </div>
+                </section>
+
+                <div class="detail-grid">
+                  <section class="surface surface-compact">
+                    <div class="surface-header">
+                      <div><span class="kicker">Keeper transcript</span><strong class="surface-title">Current local thread</strong></div>
+                      <span class="table-mini-chip">14 messages</span>
+                    </div>
+                    <div class="timeline-list">
+                      <article class="timeline-item"><div class="timeline-item-top"><strong>PM Li</strong><span class="timeline-item-meta">09:14</span></div><p>Summarize the last six release complaints and tell me whether they are the same failure mode.</p></article>
+                      <article class="timeline-item"><div class="timeline-item-top"><strong>Keeper</strong><span class="timeline-item-meta">09:14</span></div><p>Eight complaints cluster around the same activation blocker. Two are likely duplicates. I would inspect the Prompt Review batch before responding to users.</p></article>
+                      <article class="timeline-item"><div class="timeline-item-top"><strong>PM Li</strong><span class="timeline-item-meta">09:15</span></div><p>Create a Scout rehearsal room for the CN launch queue and propose the first routing rules.</p></article>
+                    </div>
+                  </section>
+                  <section class="surface surface-compact">
+                    <div class="surface-header">
+                      <div><span class="kicker">Scout room</span><strong class="surface-title">Launch rehearsal room</strong></div>
+                      <span class="status-badge neutral"><span class="dot"></span>1 room</span>
+                    </div>
+                    <div class="timeline-list">
+                      <article class="timeline-item"><div class="timeline-item-top"><strong>operator</strong><span class="timeline-item-meta">09:18</span></div><p>New complaint: activation code rejected after update.</p></article>
+                      <article class="timeline-item"><div class="timeline-item-top"><strong>Scout candidate</strong><span class="timeline-item-meta">09:18</span></div><p>Tagged as release/activation and routed to Keeper. Confidence 0.84. Suggested follow-up is to compare against the last 12 hours of CN launch transcripts.</p></article>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </section>
+
+            <section class="project-view" data-project-panel="sessions" hidden>
+              <div class="stack-grid">
+                <section class="surface surface-compact">
+                  <div class="workspace-view-hero">
+                    <div class="workspace-view-copy">
+                      <span class="kicker">Sessions</span>
+                      <strong class="surface-title">Conversation history</strong>
+                      <p class="surface-copy">The session surface separates list-level filtering from transcript detail so operators can scan first and drill in second.</p>
+                    </div>
+                    <div class="workspace-view-actions">
+                      <button class="ghost-button" type="button" data-project-view="local-chat">Open Local Chat</button>
+                    </div>
+                  </div>
+                  <div class="workspace-toolbar">
+                    <div class="filter-row filter-row-compact">
+                      <div class="select-shell"><select><option>Source: all</option><option>web_direct</option><option>feishu_private</option><option>feishu_group</option></select></div>
+                      <div class="select-shell"><select><option>Agent: all</option><option>keeper-release</option><option>scout-launch-cn</option><option>scout-launch-intl</option></select></div>
+                    </div>
+                    <div class="results-meta">3 visible sessions</div>
+                  </div>
+                  <div class="table prototype-table-wrapper">
+                    <div class="table-header-row prototype-table prototype-table-5">
+                      <div class="table-header">Conversation</div><div class="table-header">Source</div><div class="table-header">Activity</div><div class="table-header">Messages</div><div class="table-header">Open</div>
+                    </div>
+                    <div class="table-row prototype-table prototype-table-5">
+                      <div class="table-cell"><strong class="table-primary">PM Li / keeper-release</strong><div class="table-subtext">sess_web_01 / trace-991a</div></div>
+                      <div class="table-cell">web_direct</div>
+                      <div class="table-cell">last active 09:14<div class="table-subtext">started 09:12</div></div>
+                      <div class="table-cell">14<div class="table-subtext">messages</div></div>
+                      <div class="table-cell"><a class="projects-action-link is-primary" href="#">Open transcript</a></div>
+                    </div>
+                    <div class="table-row prototype-table prototype-table-5">
+                      <div class="table-cell"><strong class="table-primary">Launch Alpha / scout-launch-cn</strong><div class="table-subtext">sess_group_77 / trace-97bc</div></div>
+                      <div class="table-cell">feishu_group</div>
+                      <div class="table-cell">last active 08:41<div class="table-subtext">started 07:42</div></div>
+                      <div class="table-cell">26<div class="table-subtext">messages</div></div>
+                      <div class="table-cell"><a class="projects-action-link is-primary" href="#">Open transcript</a></div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </section>
+
+            <section class="project-view" data-project-panel="runs" hidden>
+              <div class="stack-grid">
+                <section class="surface surface-compact">
+                  <div class="workspace-view-hero">
+                    <div class="workspace-view-copy">
+                      <span class="kicker">Runs</span>
+                      <strong class="surface-title">Runtime executions</strong>
+                      <p class="surface-copy">Runs stay table-driven, but the selected run should still expose enough context to explain prompt, tool, and trace behavior.</p>
+                    </div>
+                    <div class="workspace-view-actions">
+                      <button class="ghost-button" type="button">Clear filters</button>
+                    </div>
+                  </div>
+                  <div class="workspace-toolbar">
+                    <div class="filter-row filter-row-compact">
+                      <div class="select-shell"><select><option>Agent: all</option><option>keeper-release</option><option>scout-launch-cn</option><option>scout-launch-intl</option></select></div>
+                      <div class="select-shell"><select><option>Status: all</option><option>completed</option><option>running</option><option>failed</option></select></div>
+                    </div>
+                    <div class="results-meta">3 visible runs</div>
+                  </div>
+                  <div class="detail-grid">
+                    <div>
+                      <div class="table prototype-table-wrapper">
+                        <div class="table-header-row prototype-table prototype-table-6">
+                          <div class="table-header">Run</div><div class="table-header">Status</div><div class="table-header">Agent</div><div class="table-header">Source</div><div class="table-header">Usage</div><div class="table-header">Open</div>
+                        </div>
+                        <div class="table-row prototype-table prototype-table-6">
+                          <div class="table-cell"><strong class="table-primary">run_991a</strong><div class="table-subtext">trace-991a / started 09:14</div></div>
+                          <div class="table-cell"><span class="status-badge good"><span class="dot"></span>completed</span></div>
+                          <div class="table-cell">keeper-release</div>
+                          <div class="table-cell">web_direct / PM Li</div>
+                          <div class="table-cell">18.4k<div class="table-subtext">3 llm / 2 tool</div></div>
+                          <div class="table-cell"><a class="projects-action-link is-primary" href="#">Open run</a></div>
+                        </div>
+                        <div class="table-row prototype-table prototype-table-6">
+                          <div class="table-cell"><strong class="table-primary">run_988d</strong><div class="table-subtext">trace-988d / started 08:53</div></div>
+                          <div class="table-cell"><span class="status-badge warn"><span class="dot"></span>failed</span></div>
+                          <div class="table-cell">scout-launch-intl</div>
+                          <div class="table-cell">feishu_group / Launch Beta</div>
+                          <div class="table-cell">9.2k<div class="table-subtext">2 llm / 1 tool</div></div>
+                          <div class="table-cell"><a class="projects-action-link is-primary" href="#">Open run</a></div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="mock-inspector">
+                      <div class="surface surface-compact">
+                        <div class="surface-header">
+                          <div><span class="kicker">Selected run</span><strong class="surface-title">run_991a</strong></div>
+                          <span class="status-badge good"><span class="dot"></span>completed</span>
+                        </div>
+                        <div class="detail-list">
+                          <div class="detail-list-row"><span class="mini-label">agent_id</span><strong class="mono-text">keeper-release</strong></div>
+                          <div class="detail-list-row"><span class="mini-label">trace_id</span><strong class="mono-text">trace-991a</strong></div>
+                          <div class="detail-list-row"><span class="mini-label">tool_calls</span><strong>2</strong></div>
+                          <div class="detail-list-row"><span class="mini-label">llm_calls</span><strong>3</strong></div>
+                        </div>
+                      </div>
+                      <div class="surface surface-compact">
+                        <div class="surface-header"><div><span class="kicker">Events</span><strong class="surface-title">Recent payloads</strong></div></div>
+                        <pre class="code-block">{
+  "event_type": "tool_call.completed",
+  "tool_name": "search_transcripts",
+  "matched_items": 12,
+  "duration_ms": 418
+}</pre>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </section>
+
+            <section class="project-view" data-project-panel="prompts" hidden>
+              <div class="stack-grid">
+                <section class="surface surface-compact">
+                  <div class="workspace-view-hero">
+                    <div class="workspace-view-copy">
+                      <span class="kicker">Prompt Review</span>
+                      <strong class="surface-title">Review queue and selected candidate</strong>
+                      <p class="surface-copy">The prototype keeps prompt review explicitly governed: approval, rejection, and linked evidence all stay together.</p>
+                    </div>
+                    <div class="workspace-view-actions">
+                      <button class="ghost-button" type="button">Open audit</button>
+                    </div>
+                  </div>
+                  <div class="detail-grid">
+                    <div class="detail-list">
+                      <div class="review-card">
+                        <div class="timeline-item-top"><h4>Escalation wording v12</h4><span class="status-badge warn"><span class="dot"></span>Pending</span></div>
+                        <p>Compare production and candidate wording for the escalation block. Candidate improves clustering but increases fallback tone.</p>
+                        <div class="timeline-item-meta">test_id pt-201 / shadow_prompt.release_escalation_v12</div>
+                      </div>
+                      <div class="review-card">
+                        <div class="timeline-item-top"><h4>Classifier guardrail fix</h4><span class="status-badge good"><span class="dot"></span>Approved</span></div>
+                        <p>Approved yesterday after sample-by-sample review. Guardrail fix for repeated issue bundles.</p>
+                        <div class="timeline-item-meta">test_id pt-198 / shadow_prompt.guardrail_fix</div>
+                      </div>
+                    </div>
+                    <div class="surface surface-compact">
+                      <div class="surface-header"><div><span class="kicker">Selected test</span><strong class="surface-title">Escalation wording v12</strong><p class="surface-copy">Inspect baseline and candidate scores before approving rollout.</p></div></div>
+                      <div class="review-compare-grid">
+                        <div class="compare-card"><span class="mini-label">Production</span><strong>92%</strong><p>Current approved prompt score.</p></div>
+                        <div class="compare-card"><span class="mini-label">Candidate</span><strong>89%</strong><p>New prompt under review.</p></div>
+                      </div>
+                      <div class="inline-actions">
+                        <button class="primary-button" type="button">Approve</button>
+                        <button class="ghost-button" type="button">Reject</button>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </section>
+
+            <section class="project-view" data-project-panel="dev-tasks" hidden>
+              <div class="stack-grid">
+                <section class="surface surface-compact">
+                  <div class="workspace-view-hero">
+                    <div class="workspace-view-copy">
+                      <span class="kicker">Dev Tasks</span>
+                      <strong class="surface-title">Sandboxed task review workflow</strong>
+                      <p class="surface-copy">This mock mirrors the project-scoped coding task path: runtime events, patch review, approval, and apply-back status.</p>
+                    </div>
+                    <div class="workspace-view-actions">
+                      <button class="primary-button" type="button">Create dev task</button>
+                    </div>
+                  </div>
+                  <div class="detail-grid">
+                    <div class="detail-list">
+                      <div class="detail-card"><span class="mini-label">task-118</span><h4>Fix release escalation false positives</h4><p>State: awaiting approval. Sandbox generated a patch touching routing prompts and the review summary component.</p></div>
+                      <div class="detail-card"><span class="mini-label">task-113</span><h4>Add extension governance warnings</h4><p>State: completed. Applied back to the project branch after operator review.</p></div>
+                    </div>
+                    <div class="surface surface-compact">
+                      <div class="surface-header"><div><span class="kicker">Selected task</span><strong class="surface-title">task-118</strong><p class="surface-copy">Operators should be able to understand the task state without reading raw sandbox logs first.</p></div></div>
+                      <div class="detail-list">
+                        <div class="detail-list-row"><span class="mini-label">status</span><strong>awaiting_approval</strong></div>
+                        <div class="detail-list-row"><span class="mini-label">changed files</span><strong class="mono-text">server/hive/router.py, web/src/components/prompt-review-panel.tsx</strong></div>
+                        <div class="detail-list-row"><span class="mini-label">artifacts</span><strong>patch, changed-files, review summary</strong></div>
+                      </div>
+                      <pre class="code-block">Patch summary
+- tightens escalation threshold
+- adds review note to candidate prompt panel
+- keeps API contract unchanged</pre>
+                      <div class="inline-actions">
+                        <button class="primary-button" type="button">Approve and apply</button>
+                        <button class="ghost-button" type="button">Request changes</button>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </section>
+
+            <section class="project-view" data-project-panel="settings" hidden>
+              <div class="stack-grid">
+                <section class="surface surface-compact">
+                  <div class="workspace-view-hero">
+                    <div class="workspace-view-copy">
+                      <span class="kicker">Project Settings</span>
+                      <strong class="surface-title">Configuration center</strong>
+                      <p class="surface-copy">Channels, Scout bindings, AI settings, and extension governance stay together so PMs do not need to guess where project configuration lives.</p>
+                    </div>
+                    <div class="workspace-view-actions">
+                      <a class="ghost-button" href="extension-detail.html">Open assigned extension</a>
+                    </div>
+                  </div>
+                  <div class="flow-grid">
+                    <div class="flow-card"><span class="mini-label">channels</span><h4>3 configured</h4><p>Exactly one project channel is marked as the Keeper-facing route.</p></div>
+                    <div class="flow-card"><span class="mini-label">scouts</span><h4>6 bound groups</h4><p>Scout rooms stay channel-aware and show both routing type and installed capabilities.</p></div>
+                    <div class="flow-card"><span class="mini-label">ai defaults</span><h4>release-default</h4><p>Allowed profiles, role overrides, and the effective runtime chain are visible on the same page.</p></div>
+                  </div>
+                </section>
+
+                <div class="detail-grid">
+                  <section class="surface surface-compact">
+                    <div class="surface-header"><div><span class="kicker">Setup status</span><strong class="surface-title">Return path to overview</strong><p class="surface-copy">Settings should still point operators back to the setup story, not become a dead-end form page.</p></div><a class="ghost-button" href="#">Return to Keeper pairing</a></div>
+                    <div class="flow-grid">
+                      <div class="flow-card"><span class="mini-label">1</span><h4>Channels complete</h4><p>3 channels configured and secrets checked.</p></div>
+                      <div class="flow-card"><span class="mini-label">2</span><h4>Keeper ready</h4><p>Route <span class="code-inline">ch_keeper_cn</span> is designated as the Keeper channel.</p></div>
+                      <div class="flow-card"><span class="mini-label">3</span><h4>Next step</h4><p>Prompt review batch v12 still needs approval before wider rollout.</p></div>
+                    </div>
+                  </section>
+
+                  <section class="surface surface-compact">
+                    <div class="surface-header"><div><span class="kicker">Project AI</span><strong class="surface-title">Defaults and effective runtime</strong></div><button class="primary-button" type="button">Save</button></div>
+                    <div class="form-grid-2">
+                      <label class="field-shell field-shell-wide"><span class="mini-label">Default profile</span><div class="select-shell select-shell-block"><select><option>release-default</option><option>release-low-latency</option><option>release-guarded</option></select></div></label>
+                      <label class="field-shell field-shell-wide"><span class="mini-label">Keeper override</span><div class="select-shell select-shell-block"><select><option>inherit project default</option><option>release-guarded</option></select></div></label>
+                    </div>
+                    <div class="detail-card"><h4>Effective runtime preview</h4><p>keeper-release -> profile <span class="code-inline">release-guarded</span> -> provider <span class="code-inline">openai-primary</span> -> model <span class="code-inline">gpt-5.4</span>.</p></div>
+                  </section>
+                </div>
+
+                <div class="detail-grid">
+                  <section class="surface surface-compact">
+                    <div class="surface-header"><div><span class="kicker">Channels</span><strong class="surface-title">Configured records</strong></div><button class="ghost-button" type="button">Add channel</button></div>
+                    <div class="table prototype-table-wrapper">
+                      <div class="table-header-row prototype-table prototype-table-4"><div class="table-header">Label</div><div class="table-header">channel_id</div><div class="table-header">feishu_app_id</div><div class="table-header">is_keeper</div></div>
+                      <div class="table-row prototype-table prototype-table-4"><div class="table-cell"><strong class="table-primary">Keeper CN</strong><div class="table-subtext">Launch Alpha, Launch Beta</div></div><div class="table-cell">ch_keeper_cn</div><div class="table-cell">cli_8c1b2f</div><div class="table-cell">true</div></div>
+                      <div class="table-row prototype-table prototype-table-4"><div class="table-cell"><strong class="table-primary">Webhook Intake</strong><div class="table-subtext">Bug Watch</div></div><div class="table-cell">ch_webhook_ops</div><div class="table-cell">wh_release_ops</div><div class="table-cell">false</div></div>
+                    </div>
+                  </section>
+                  <section class="surface surface-compact">
+                    <div class="surface-header"><div><span class="kicker">Skill governance</span><strong class="surface-title">Assigned extension packs</strong></div><a class="ghost-button" href="extensions.html">Open hub</a></div>
+                    <div class="detail-list">
+                      <div class="detail-card"><h4>signal-triage-bundle</h4><p>Assigned to Keeper at project level. Review status: approved. Source: first-party marketplace.</p></div>
+                      <div class="detail-card"><h4>release-scout-sentiment-pack</h4><p>Assigned to Scout routes only. Trust tier: reviewed third-party. Next action: verify rollout after provider save.</p></div>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </section>
+
+            <section class="project-view" data-project-panel="usage" hidden>
+              <div class="stack-grid">
+                <section class="surface surface-compact">
+                  <div class="workspace-view-hero">
+                    <div class="workspace-view-copy">
+                      <span class="kicker">Project usage</span>
+                      <strong class="surface-title">Token usage by model, agent, and session</strong>
+                      <p class="surface-copy">Project monitoring should answer three questions quickly: how much, by whom, and where it happened.</p>
+                    </div>
+                    <div class="workspace-view-actions">
+                      <button class="ghost-button" type="button">7d</button>
+                      <button class="ghost-button" type="button">14d</button>
+                      <button class="primary-button" type="button">30d</button>
+                    </div>
+                  </div>
+                  <div class="mini-kpi-grid">
+                    <div class="mini-kpi-card"><span class="mini-label">input tokens</span><strong>374,910</strong></div>
+                    <div class="mini-kpi-card"><span class="mini-label">output tokens</span><strong>131,835</strong></div>
+                    <div class="mini-kpi-card"><span class="mini-label">models</span><strong>2</strong></div>
+                    <div class="mini-kpi-card"><span class="mini-label">requests</span><strong>540</strong></div>
+                  </div>
+                </section>
+
+                <div class="detail-grid">
+                  <section class="surface surface-compact">
+                    <div class="surface-header"><div><span class="kicker">Daily</span><strong class="surface-title">Daily usage by model</strong></div></div>
+                    <div class="table prototype-table-wrapper">
+                      <div class="table-header-row prototype-table prototype-table-4"><div class="table-header">Date</div><div class="table-header">Model</div><div class="table-header">Input</div><div class="table-header">Output</div></div>
+                      <div class="table-row prototype-table prototype-table-4"><div class="table-cell">2026-04-10</div><div class="table-cell">gpt-5.4</div><div class="table-cell">148,200</div><div class="table-cell">52,110</div></div>
+                      <div class="table-row prototype-table prototype-table-4"><div class="table-cell">2026-04-09</div><div class="table-cell">gpt-5.4</div><div class="table-cell">132,400</div><div class="table-cell">48,720</div></div>
+                      <div class="table-row prototype-table prototype-table-4"><div class="table-cell">2026-04-08</div><div class="table-cell">gpt-5.4-mini</div><div class="table-cell">94,310</div><div class="table-cell">31,005</div></div>
+                    </div>
+                  </section>
+                  <section class="surface surface-compact">
+                    <div class="surface-header"><div><span class="kicker">Agents</span><strong class="surface-title">Agent breakdown</strong></div></div>
+                    <div class="table prototype-table-wrapper">
+                      <div class="table-header-row prototype-table prototype-table-5"><div class="table-header">agent_id</div><div class="table-header">Model</div><div class="table-header">Requests</div><div class="table-header">Cost</div><div class="table-header">Total tokens</div></div>
+                      <div class="table-row prototype-table prototype-table-5"><div class="table-cell">keeper-release</div><div class="table-cell">gpt-5.4</div><div class="table-cell">182</div><div class="table-cell">$412</div><div class="table-cell">200,310</div></div>
+                      <div class="table-row prototype-table prototype-table-5"><div class="table-cell">scout-launch-cn</div><div class="table-cell">gpt-5.4-mini</div><div class="table-cell">241</div><div class="table-cell">$188</div><div class="table-cell">125,315</div></div>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>

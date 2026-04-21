@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      try {
+        if (window.localStorage.getItem("openhive_v22_sidebar_collapsed") === "true") {
+          document.documentElement.classList.add("sidebar-collapsed");
+        }
+      } catch (error) {
+        void error;
+      }
+    </script>
+    <title>OpenHive Platform Concept v2.2 - Admin</title>
+  </head>
+  <body data-page="admin" class="platform-body">
+    <div class="page-shell">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <a class="brand" href="projects.html">
+            <div class="brand-mark">OH</div>
+            <div class="brand-copy">
+              <strong>OpenHive</strong>
+              <span>v2.2</span>
+            </div>
+          </a>
+          <button id="sidebar-toggle" class="sidebar-toggle sidebar-toggle-sidebar" type="button" aria-label="Collapse sidebar" aria-expanded="true">
+            <span class="sidebar-toggle-icon" aria-hidden="true">
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-left"></span>
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-right"></span>
+            </span>
+          </button>
+        </div>
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <div class="nav-group">
+            <div class="nav-section-label">Operate</div>
+            <a class="nav-link" href="projects.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-projects"></span><span>Projects</span></span>
+              <span class="nav-link-count">4</span>
+            </a>
+            <a class="nav-link" href="usage.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-usage"></span><span>Usage</span></span>
+            </a>
+            <a class="nav-link" href="audit.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-audit"></span><span>Audit</span></span>
+              <span class="nav-link-count">12</span>
+            </a>
+          </div>
+          <div class="nav-group">
+            <div class="nav-section-label">Manage</div>
+            <a class="nav-link" href="extensions.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Extensions</span></span>
+              <span class="nav-link-count">27</span>
+            </a>
+            <a class="nav-link" href="settings.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Settings</span></span>
+            </a>
+            <a class="nav-link is-active" href="admin.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-admin"></span><span>Admin</span></span>
+            </a>
+          </div>
+        </nav>
+        <div class="sidebar-spacer"></div>
+        <div class="sidebar-note">
+          <strong>Admin is a control plane</strong>
+          <p>Monitoring, provider governance, and user onboarding are grouped here so operators do not have to guess whether a task belongs in settings, audit, or projects.</p>
+        </div>
+      </aside>
+      <main class="content">
+        <div class="platform-appbar">
+          <div class="workspace-switchers">
+            <button class="workspace-chip is-active" type="button">Personal</button>
+            <span class="workspace-separator">/</span>
+            <button class="workspace-chip" type="button">OpenHive Platform</button>
+          </div>
+          <div class="platform-appnav">
+            <a class="platform-appnav-link is-active" href="projects.html">Console</a>
+            <a class="platform-appnav-link" href="#">API Docs</a>
+            <div class="avatar-chip">TW</div>
+          </div>
+        </div>
+        <div class="platform-canvas">
+          <div class="topbar topbar-page">
+            <div class="topbar-copy">
+              <div class="topbar-breadcrumbs"><span>OpenHive Platform</span><span>/</span><span>Admin</span></div>
+            </div>
+          </div>
+
+          <section class="page-header page-header-platform">
+            <div class="page-header-copy">
+              <div class="kicker">Admin</div>
+              <h1 class="page-title">Platform admin</h1>
+              <p class="page-subtitle">Queen monitor, platform AI settings, provider catalog, user management, and invite codes in one operations surface.</p>
+            </div>
+            <div class="page-actions page-actions-compact">
+              <a class="ghost-button" href="audit.html">Platform audit</a>
+              <button class="primary-button" type="button">Refresh</button>
+            </div>
+          </section>
+
+          <section id="overview" class="surface surface-compact surface-stack platform-status-banner">
+            <div class="surface-header">
+              <div>
+                <span class="kicker">Overview</span>
+                <strong class="surface-title">Admin posture</strong>
+                <p class="surface-copy">Healthy Queen heartbeat, no blocked secret rotations, 3 active invite codes, and 1 orphaned project needing cleanup.</p>
+              </div>
+              <span class="status-badge good"><span class="dot"></span>Platform healthy</span>
+            </div>
+            <div class="mini-kpi-grid">
+              <div class="mini-kpi-card"><span class="mini-label">authorized_users</span><strong>18</strong></div>
+              <div class="mini-kpi-card"><span class="mini-label">pending_activation</span><strong>2</strong></div>
+              <div class="mini-kpi-card"><span class="mini-label">invite_codes</span><strong>3</strong></div>
+              <div class="mini-kpi-card"><span class="mini-label">providers_ready</span><strong>4 / 5</strong></div>
+            </div>
+          </section>
+
+          <nav class="console-section-nav surface-stack" aria-label="Admin sections">
+            <a class="console-section-link" href="#overview">Overview</a>
+            <a class="console-section-link" href="#runtime">Runtime</a>
+            <a class="console-section-link" href="#maintenance">Maintenance</a>
+            <a class="console-section-link" href="#ai-controls">AI and Providers</a>
+            <a class="console-section-link" href="#access">Users and Access</a>
+          </nav>
+
+          <section class="console-overview-grid surface-stack" aria-label="Admin module overview">
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">runtime</span>
+                  <h4>Queen and platform runs</h4>
+                </div>
+                <span class="status-badge good"><span class="dot"></span>Healthy</span>
+              </div>
+              <p>Heartbeat current, 9 platform runs today, and 4 governed approvals still waiting in queue.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="#runtime">Open runtime</a>
+              </div>
+            </article>
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">maintenance</span>
+                  <h4>Orphan cleanup</h4>
+                </div>
+                <span class="status-badge warn"><span class="dot"></span>1 older than 30d</span>
+              </div>
+              <p>Potentially destructive cleanup stays visible as its own admin module instead of disappearing into a long form page.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="#maintenance">Open maintenance</a>
+              </div>
+            </article>
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">ai</span>
+                  <h4>Profiles and providers</h4>
+                </div>
+                <span class="table-mini-chip">4 / 5 ready</span>
+              </div>
+              <p>Policy, profile defaults, and provider secret posture are grouped so admins can review model governance without hopping views.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="#ai-controls">Open AI controls</a>
+              </div>
+            </article>
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">access</span>
+                  <h4>Users and invite flow</h4>
+                </div>
+                <span class="table-mini-chip">2 pending activation</span>
+              </div>
+              <p>User onboarding, Feishu binding, and invite-code lifecycle now read like one console module.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="#access">Open access</a>
+              </div>
+            </article>
+          </section>
+
+          <section id="runtime" class="hero-rail surface-stack">
+            <section class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Queen monitor</span>
+                  <strong class="surface-title">Runtime status and recent runs</strong>
+                  <p class="surface-copy">Admin keeps the highest-risk monitoring first: Queen health, queue posture, and the latest control-plane runs.</p>
+                </div>
+                <span class="status-badge good"><span class="dot"></span>Heartbeat current</span>
+              </div>
+              <div class="stack-grid-3">
+                <div class="detail-card"><span class="mini-label">queen_agent_id</span><h4>queen-platform</h4><p>last heartbeat 22 sec ago / schedule healthy / no backlog.</p></div>
+                <div class="detail-card"><span class="mini-label">review queue</span><h4>4 pending approvals</h4><p>Mostly prompt and extension assignment changes, all within expected range.</p></div>
+                <div class="detail-card"><span class="mini-label">platform runs</span><h4>9 today</h4><p>4 completed, 4 applied, 1 warning-level retry after secret verification.</p></div>
+              </div>
+              <div class="table prototype-table-wrapper">
+                <div class="table-header-row prototype-table prototype-table-6">
+                  <div class="table-header">Run</div>
+                  <div class="table-header">Status</div>
+                  <div class="table-header">Agent</div>
+                  <div class="table-header">Type</div>
+                  <div class="table-header">Started</div>
+                  <div class="table-header">Open</div>
+                </div>
+                <div class="table-row prototype-table prototype-table-6">
+                  <div class="table-cell"><strong class="table-primary">run_q449</strong><div class="table-subtext">trace-q449</div></div>
+                  <div class="table-cell"><span class="status-badge good"><span class="dot"></span>completed</span></div>
+                  <div class="table-cell">queen-platform</div>
+                  <div class="table-cell">provider_secret_verify</div>
+                  <div class="table-cell">09:03</div>
+                  <div class="table-cell"><a class="projects-action-link is-primary" href="audit.html">Audit</a></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-6">
+                  <div class="table-cell"><strong class="table-primary">run_q447</strong><div class="table-subtext">trace-q447</div></div>
+                  <div class="table-cell"><span class="status-badge warn"><span class="dot"></span>retry</span></div>
+                  <div class="table-cell">queen-platform</div>
+                  <div class="table-cell">catalog_sync</div>
+                  <div class="table-cell">08:41</div>
+                  <div class="table-cell"><a class="projects-action-link is-primary" href="audit.html">Audit</a></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-6">
+                  <div class="table-cell"><strong class="table-primary">run_q444</strong><div class="table-subtext">trace-q444</div></div>
+                  <div class="table-cell"><span class="status-badge good"><span class="dot"></span>applied</span></div>
+                  <div class="table-cell">queen-platform</div>
+                  <div class="table-cell">orphan_cleanup_scan</div>
+                  <div class="table-cell">07:58</div>
+                  <div class="table-cell"><a class="projects-action-link is-primary" href="audit.html">Audit</a></div>
+                </div>
+              </div>
+            </section>
+
+            <div class="stack-grid">
+              <div class="hero-rail-card">
+                <div class="surface-header">
+                  <div>
+                    <span class="kicker">Signals</span>
+                    <strong class="surface-title">What needs admin attention</strong>
+                  </div>
+                </div>
+                <div class="detail-list">
+                  <div class="detail-card"><h4>OpenAI primary secret rotated</h4><p>Verified and healthy, but keep an eye on provider fallbacks for the next hour.</p></div>
+                  <div class="detail-card"><h4>1 orphaned project older than 30 days</h4><p>Cleanup is ready, but the archive path still needs an explicit confirmation.</p></div>
+                </div>
+              </div>
+
+              <div class="hero-rail-card">
+                <div class="surface-header">
+                  <div>
+                    <span class="kicker">Shortcuts</span>
+                    <strong class="surface-title">Common admin routes</strong>
+                  </div>
+                </div>
+                <div class="inline-actions">
+                  <a class="ghost-button" href="#providers">Provider catalog</a>
+                  <a class="ghost-button" href="#users">Users</a>
+                  <a class="ghost-button" href="#invite-codes">Invite codes</a>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="maintenance" class="surface surface-compact surface-stack">
+            <div class="surface-header">
+              <div>
+                <span class="kicker">Maintenance</span>
+                <strong class="surface-title">Orphaned project cleanup</strong>
+                <p class="surface-copy">Cleanup is kept visible in Admin instead of being buried inside settings, because it is operationally risky and belongs with other platform controls.</p>
+              </div>
+              <button class="primary-button" type="button">Archive orphaned projects</button>
+            </div>
+            <div class="notice-banner notice-warning">
+              <strong>Warning:</strong> archiving is destructive for the project workspace and should always require a confirmation step in production.
+            </div>
+            <div class="table prototype-table-wrapper">
+              <div class="table-header-row prototype-table prototype-table-4">
+                <div class="table-header">Project</div>
+                <div class="table-header">Owner</div>
+                <div class="table-header">Config path</div>
+                <div class="table-header">Created</div>
+              </div>
+              <div class="table-row prototype-table prototype-table-4">
+                <div class="table-cell"><strong class="table-primary">Marketplace Demo Legacy</strong><div class="table-subtext">proj_market_demo_legacy</div></div>
+                <div class="table-cell">former_pm_23</div>
+                <div class="table-cell">.runtime/projects/proj_market_demo_legacy</div>
+                <div class="table-cell">2025-12-11</div>
+              </div>
+              <div class="table-row prototype-table prototype-table-4">
+                <div class="table-cell"><strong class="table-primary">CS Sync Sandbox</strong><div class="table-subtext">proj_cs_sync_sandbox</div></div>
+                <div class="table-cell">ops_ann</div>
+                <div class="table-cell">.runtime/projects/proj_cs_sync_sandbox</div>
+                <div class="table-cell">2026-01-19</div>
+              </div>
+            </div>
+          </section>
+
+          <section id="ai-controls" class="surface surface-compact surface-stack">
+            <div class="surface-header">
+              <div>
+                <span class="kicker">AI and providers</span>
+                <strong class="surface-title">Model policy, profiles, and provider readiness</strong>
+                <p class="surface-copy">This section groups model defaults with provider readiness so platform admins can reason about policy and infrastructure together.</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="detail-grid surface-stack">
+            <section class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Platform AI settings</span>
+                  <strong class="surface-title">Profiles and defaults</strong>
+                  <p class="surface-copy">Platform defaults should be understandable without opening each provider card, so profile-to-model mapping appears first.</p>
+                </div>
+              </div>
+              <div class="mini-kpi-grid">
+                <div class="mini-kpi-card"><span class="mini-label">profiles</span><strong>5 active</strong></div>
+                <div class="mini-kpi-card"><span class="mini-label">approved_models</span><strong>9</strong></div>
+                <div class="mini-kpi-card"><span class="mini-label">fallback_chain</span><strong>enabled</strong></div>
+              </div>
+              <div class="table prototype-table-wrapper">
+                <div class="table-header-row prototype-table prototype-table-5">
+                  <div class="table-header">Profile</div>
+                  <div class="table-header">Provider</div>
+                  <div class="table-header">Model</div>
+                  <div class="table-header">Usage</div>
+                  <div class="table-header">State</div>
+                </div>
+                <div class="table-row prototype-table prototype-table-5">
+                  <div class="table-cell">default-production</div>
+                  <div class="table-cell">openai-primary</div>
+                  <div class="table-cell">gpt-5.4</div>
+                  <div class="table-cell">Keeper production</div>
+                  <div class="table-cell"><span class="status-badge good"><span class="dot"></span>active</span></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-5">
+                  <div class="table-cell">cost-guarded-scout</div>
+                  <div class="table-cell">openai-primary</div>
+                  <div class="table-cell">gpt-5.4-mini</div>
+                  <div class="table-cell">Scout classification</div>
+                  <div class="table-cell"><span class="status-badge good"><span class="dot"></span>active</span></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-5">
+                  <div class="table-cell">local-rehearsal</div>
+                  <div class="table-cell">fallback-shared</div>
+                  <div class="table-cell">gpt-4.1-mini</div>
+                  <div class="table-cell">Local Chat and tests</div>
+                  <div class="table-cell"><span class="status-badge neutral"><span class="dot"></span>override ready</span></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="surface surface-compact" id="providers">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Provider catalog</span>
+                  <strong class="surface-title">Providers, models, and secret posture</strong>
+                  <p class="surface-copy">The provider view exposes secret readiness and approved models, which are the highest-signal admin checks.</p>
+                </div>
+              </div>
+              <div class="detail-list">
+                <div class="admin-panel-card"><h4>openai-primary</h4><p>enabled / secret ready / 4 approved models / last rotated 2026-04-21 08:30</p></div>
+                <div class="admin-panel-card"><h4>fallback-shared</h4><p>enabled / secret ready / 3 approved models / used for local rehearsal and fallback chains</p></div>
+                <div class="admin-panel-card"><h4>ollama-lab</h4><p>disabled / unmanaged secret mode / local-only endpoint for experimental testing</p></div>
+              </div>
+            </section>
+          </section>
+
+          <section id="access" class="surface surface-compact surface-stack">
+            <div class="surface-header">
+              <div>
+                <span class="kicker">Users and access</span>
+                <strong class="surface-title">Accounts, activation, bindings, and invite flow</strong>
+                <p class="surface-copy">Identity operations should read like one module. User state and invite-code lifecycle are grouped here instead of hiding in unrelated admin corners.</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="detail-grid surface-stack">
+            <section class="surface surface-compact" id="users">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Users</span>
+                  <strong class="surface-title">Authorized users and activation state</strong>
+                  <p class="surface-copy">User status, binding, and activation stay together so admins can resolve onboarding issues without jumping between multiple tools.</p>
+                </div>
+              </div>
+              <div class="table prototype-table-wrapper">
+                <div class="table-header-row prototype-table prototype-table-5">
+                  <div class="table-header">User</div>
+                  <div class="table-header">Role</div>
+                  <div class="table-header">Status</div>
+                  <div class="table-header">Binding</div>
+                  <div class="table-header">Action</div>
+                </div>
+                <div class="table-row prototype-table prototype-table-5">
+                  <div class="table-cell"><strong class="table-primary">terrywong</strong><div class="table-subtext">admin</div></div>
+                  <div class="table-cell">admin</div>
+                  <div class="table-cell"><span class="status-badge good"><span class="dot"></span>active</span></div>
+                  <div class="table-cell">feishu bound / last login today</div>
+                  <div class="table-cell"><a class="projects-action-link is-primary" href="#">Manage</a></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-5">
+                  <div class="table-cell"><strong class="table-primary">ops_ann</strong><div class="table-subtext">operator</div></div>
+                  <div class="table-cell">operator</div>
+                  <div class="table-cell"><span class="status-badge good"><span class="dot"></span>active</span></div>
+                  <div class="table-cell">feishu bound / invite redeemed</div>
+                  <div class="table-cell"><a class="projects-action-link is-primary" href="#">Manage</a></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-5">
+                  <div class="table-cell"><strong class="table-primary">pm_yu</strong><div class="table-subtext">operator</div></div>
+                  <div class="table-cell">operator</div>
+                  <div class="table-cell"><span class="status-badge warn"><span class="dot"></span>pending activation</span></div>
+                  <div class="table-cell">no binding yet</div>
+                  <div class="table-cell"><a class="projects-action-link is-primary" href="#">Resend activation</a></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="surface surface-compact" id="invite-codes">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Invite codes</span>
+                  <strong class="surface-title">Onboarding paths</strong>
+                  <p class="surface-copy">Invite codes are first-class admin data, not hidden settings. That makes user onboarding and code rotation far easier to discover.</p>
+                </div>
+                <button class="primary-button" type="button">Create invite code</button>
+              </div>
+              <div class="table prototype-table-wrapper">
+                <div class="table-header-row prototype-table prototype-table-4">
+                  <div class="table-header">Code</div>
+                  <div class="table-header">Usage</div>
+                  <div class="table-header">Expires</div>
+                  <div class="table-header">State</div>
+                </div>
+                <div class="table-row prototype-table prototype-table-4">
+                  <div class="table-cell"><strong class="table-primary">OPS-ALPHA-2026</strong><div class="table-subtext">support-team rollout</div></div>
+                  <div class="table-cell">2 / 5 redeemed</div>
+                  <div class="table-cell">2026-05-01</div>
+                  <div class="table-cell"><span class="status-badge good"><span class="dot"></span>active</span></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-4">
+                  <div class="table-cell"><strong class="table-primary">PM-BETA-0421</strong><div class="table-subtext">marketplace pilot</div></div>
+                  <div class="table-cell">0 / 3 redeemed</div>
+                  <div class="table-cell">2026-04-28</div>
+                  <div class="table-cell"><span class="status-badge neutral"><span class="dot"></span>unused</span></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-4">
+                  <div class="table-cell"><strong class="table-primary">LEGACY-CLOSE-01</strong><div class="table-subtext">deprecated batch</div></div>
+                  <div class="table-cell">5 / 5 redeemed</div>
+                  <div class="table-cell">2026-04-10</div>
+                  <div class="table-cell"><span class="status-badge warn"><span class="dot"></span>expired</span></div>
+                </div>
+              </div>
+            </section>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>

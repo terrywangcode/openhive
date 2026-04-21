@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      try {
+        if (window.localStorage.getItem("openhive_v22_sidebar_collapsed") === "true") {
+          document.documentElement.classList.add("sidebar-collapsed");
+        }
+      } catch (error) {
+        void error;
+      }
+    </script>
+    <title>OpenHive Platform Concept v2.2 - Usage</title>
+  </head>
+  <body data-page="usage" class="platform-body">
+    <div class="page-shell">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <a class="brand" href="projects.html">
+            <div class="brand-mark">OH</div>
+            <div class="brand-copy">
+              <strong>OpenHive</strong>
+              <span>v2.2</span>
+            </div>
+          </a>
+          <button id="sidebar-toggle" class="sidebar-toggle sidebar-toggle-sidebar" type="button" aria-label="Collapse sidebar" aria-expanded="true">
+            <span class="sidebar-toggle-icon" aria-hidden="true">
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-left"></span>
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-right"></span>
+            </span>
+          </button>
+        </div>
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <div class="nav-group">
+            <div class="nav-section-label">Operate</div>
+            <a class="nav-link" href="projects.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-projects"></span><span>Projects</span></span>
+              <span class="nav-link-count">4</span>
+            </a>
+            <a class="nav-link is-active" href="usage.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-usage"></span><span>Usage</span></span>
+            </a>
+            <a class="nav-link" href="audit.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-audit"></span><span>Audit</span></span>
+              <span class="nav-link-count">12</span>
+            </a>
+          </div>
+          <div class="nav-group">
+            <div class="nav-section-label">Manage</div>
+            <a class="nav-link" href="extensions.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Extensions</span></span>
+              <span class="nav-link-count">27</span>
+            </a>
+            <a class="nav-link" href="settings.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Settings</span></span>
+            </a>
+            <a class="nav-link" href="admin.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-admin"></span><span>Admin</span></span>
+            </a>
+          </div>
+        </nav>
+        <div class="sidebar-spacer"></div>
+        <div class="sidebar-note">
+          <strong>Usage is operational</strong>
+          <p>The account usage page should explain where cost and model activity come from, not behave like a detached BI dashboard.</p>
+        </div>
+      </aside>
+      <main class="content">
+        <div class="platform-appbar">
+          <div class="workspace-switchers">
+            <button class="workspace-chip is-active" type="button">Personal</button>
+            <span class="workspace-separator">/</span>
+            <button class="workspace-chip" type="button">OpenHive Platform</button>
+          </div>
+          <div class="platform-appnav">
+            <a class="platform-appnav-link is-active" href="projects.html">Console</a>
+            <a class="platform-appnav-link" href="#">API Docs</a>
+            <div class="avatar-chip">TW</div>
+          </div>
+        </div>
+        <div class="platform-canvas">
+          <div class="topbar topbar-page">
+            <div class="topbar-copy">
+              <div class="topbar-breadcrumbs"><span>OpenHive Platform</span><span>/</span><span>Usage</span></div>
+            </div>
+          </div>
+
+          <section class="page-header page-header-platform">
+            <div class="page-header-copy">
+              <div class="kicker">Usage</div>
+              <h1 class="page-title">Account usage</h1>
+              <p class="page-subtitle">Global token, request, and project-level usage in one place, with the same table grammar operators already learn inside project workspaces.</p>
+            </div>
+            <div class="page-actions page-actions-compact">
+              <a class="ghost-button" href="project-detail.html">Open project usage</a>
+              <button class="primary-button" type="button">Export CSV</button>
+            </div>
+          </section>
+
+          <div class="summary-chip-row">
+            <span class="table-mini-chip is-accent">window 30d</span>
+            <span class="table-mini-chip">4 active projects</span>
+            <span class="table-mini-chip">3 models</span>
+            <span class="table-mini-chip">1,348 requests</span>
+            <span class="table-mini-chip">estimated cost $1,284</span>
+          </div>
+
+          <nav class="console-section-nav surface-stack" aria-label="Usage sections">
+            <a class="console-section-link" href="#alerts">Alerts</a>
+            <a class="console-section-link" href="#projects-breakdown">Top projects</a>
+            <a class="console-section-link" href="#trend-and-models">Trend and models</a>
+            <a class="console-section-link" href="#guardrails">Guardrails</a>
+          </nav>
+
+          <section class="console-overview-grid surface-stack" aria-label="Usage overview shortcuts">
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">priority</span>
+                  <h4>Investigate prompt-linked spike</h4>
+                </div>
+                <span class="status-badge warn"><span class="dot"></span>Highest</span>
+              </div>
+              <p>Release Sentinel cost jumped immediately after a prompt batch change, so the fastest route is audit first, then the project workspace.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="#alerts">Open alerts</a>
+                <a class="ghost-button" href="audit.html">Audit</a>
+              </div>
+            </article>
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">top project</span>
+                  <h4>Release Sentinel</h4>
+                </div>
+                <span class="table-mini-chip">42% of total tokens</span>
+              </div>
+              <p>The most expensive project should always be one click away from the global usage surface.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="#projects-breakdown">Top projects</a>
+                <a class="ghost-button" href="project-detail.html">Workspace</a>
+              </div>
+            </article>
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">policy</span>
+                  <h4>Provider and model health</h4>
+                </div>
+                <span class="status-badge good"><span class="dot"></span>Stable</span>
+              </div>
+              <p>No requests landed on disabled providers or disallowed models in the active window, but drift still needs a visible checkpoint.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="#guardrails">Guardrails</a>
+                <a class="ghost-button" href="admin.html#ai-controls">AI controls</a>
+              </div>
+            </article>
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">trend</span>
+                  <h4>Confirm model mix</h4>
+                </div>
+                <span class="table-mini-chip">3 active models</span>
+              </div>
+              <p>After triage, operators still need a compact daily trend to decide whether the anomaly is isolated or systemic.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="#trend-and-models">Open trend</a>
+              </div>
+            </article>
+          </section>
+
+          <section id="alerts" class="hero-rail surface-stack">
+            <section class="surface surface-compact">
+              <div class="workspace-view-hero">
+                <div class="workspace-view-copy">
+                  <span class="kicker">Anomaly monitor</span>
+                  <strong class="surface-title">Cost spikes and investigation entry points</strong>
+                  <p class="surface-copy">This landing view behaves more like a control surface than a report. The first question is what changed, then where the operator should drill in.</p>
+                </div>
+                <div class="workspace-view-actions">
+                  <span class="status-badge warn"><span class="dot"></span>2 items need review</span>
+                </div>
+              </div>
+              <div class="mini-kpi-grid">
+                <div class="mini-kpi-card"><span class="mini-label">input_tokens</span><strong>912,440</strong></div>
+                <div class="mini-kpi-card"><span class="mini-label">output_tokens</span><strong>435,180</strong></div>
+                <div class="mini-kpi-card"><span class="mini-label">total_tokens</span><strong>1,347,620</strong></div>
+                <div class="mini-kpi-card"><span class="mini-label">projects</span><strong>4</strong></div>
+              </div>
+              <div class="detail-list">
+                <div class="operation-card">
+                  <div class="operation-card-head">
+                    <div>
+                      <span class="mini-label">cost spike</span>
+                      <h4>Release Sentinel +22% after prompt batch v12</h4>
+                    </div>
+                    <span class="status-badge warn"><span class="dot"></span>Investigate</span>
+                  </div>
+                  <p>Spend increased immediately after a governed prompt update. The likely next step is to inspect the related audit record and compare the last failed run against the new batch.</p>
+                  <div class="inline-actions">
+                    <a class="ghost-button" href="audit.html">Open audit</a>
+                    <a class="primary-button" href="project-detail.html">Open project</a>
+                  </div>
+                </div>
+                <div class="operation-card">
+                  <div class="operation-card-head">
+                    <div>
+                      <span class="mini-label">runtime drift</span>
+                      <h4>Executive Escalation Desk is growing fastest</h4>
+                    </div>
+                    <span class="status-badge neutral"><span class="dot"></span>Watch</span>
+                  </div>
+                  <p>Week-over-week growth is expected, but this project now consumes enough volume that admins may want to revisit provider policy and fallback profile defaults.</p>
+                  <div class="inline-actions">
+                    <a class="ghost-button" href="admin.html#ai-controls">Open AI controls</a>
+                    <a class="primary-button" href="project-detail.html">Open workspace</a>
+                  </div>
+                </div>
+                <div class="operation-card">
+                  <div class="operation-card-head">
+                    <div>
+                      <span class="mini-label">low activity</span>
+                      <h4>Marketplace Onboarding Pilot still below expected floor</h4>
+                    </div>
+                    <span class="status-badge good"><span class="dot"></span>Expected</span>
+                  </div>
+                  <p>Low usage is acceptable during setup, but if the project should already be live, this is a discoverable way back to project configuration.</p>
+                  <div class="inline-actions">
+                    <button class="ghost-button" type="button">Dismiss</button>
+                    <a class="primary-button" href="project-detail.html">Check setup</a>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <div class="stack-grid">
+              <div class="hero-rail-card">
+                <div class="surface-header">
+                  <div>
+                    <span class="kicker">Drill-down routes</span>
+                    <strong class="surface-title">Where operators usually go next</strong>
+                  </div>
+                </div>
+                <div class="detail-list">
+                  <div class="detail-card"><h4>Project workspace</h4><p>Use when one project owns the anomaly and configuration may be the root cause.</p></div>
+                  <div class="detail-card"><h4>Audit review</h4><p>Use when cost changes correlate with governed prompt, extension, or runtime-policy updates.</p></div>
+                  <div class="detail-card"><h4>Admin AI controls</h4><p>Use when the anomaly spans multiple projects or suggests provider/model drift.</p></div>
+                </div>
+              </div>
+
+              <div class="hero-rail-card" id="guardrails">
+                <div class="surface-header">
+                  <div>
+                    <span class="kicker">Window posture</span>
+                    <strong class="surface-title">30-day guardrails</strong>
+                  </div>
+                  <span class="table-mini-chip">Apr 1 - Apr 21</span>
+                </div>
+                <div class="detail-list">
+                  <div class="detail-list-row"><strong>Highest consumer</strong><span class="table-subtext">Release Sentinel / 42% of all tokens</span></div>
+                  <div class="detail-list-row"><strong>Fastest growth</strong><span class="table-subtext">Executive Escalation Desk / +18% week over week</span></div>
+                  <div class="detail-list-row"><strong>Provider health</strong><span class="table-subtext">No usage landed on disabled providers or unapproved models</span></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="projects-breakdown" class="detail-grid surface-stack">
+            <section class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Project breakdown</span>
+                  <strong class="surface-title">Usage by project</strong>
+                  <p class="surface-copy">The same projects that appear in the main console stay visible here, so cost review is never detached from the operational workspace.</p>
+                </div>
+                <a class="ghost-button" href="projects.html">Open projects</a>
+              </div>
+              <div class="table prototype-table-wrapper">
+                <div class="table-header-row prototype-table prototype-table-6">
+                  <div class="table-header">Project</div>
+                  <div class="table-header">Model</div>
+                  <div class="table-header">Requests</div>
+                  <div class="table-header">Cost</div>
+                  <div class="table-header">Total tokens</div>
+                  <div class="table-header">Open</div>
+                </div>
+                <div class="table-row prototype-table prototype-table-6">
+                  <div class="table-cell"><strong class="table-primary">Release Sentinel</strong><div class="table-subtext">proj_release_sentinel</div></div>
+                  <div class="table-cell">gpt-5.4</div>
+                  <div class="table-cell">412</div>
+                  <div class="table-cell">$544</div>
+                  <div class="table-cell">566,300</div>
+                  <div class="table-cell"><a class="projects-action-link is-primary" href="project-detail.html">Workspace</a></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-6">
+                  <div class="table-cell"><strong class="table-primary">Executive Escalation Desk</strong><div class="table-subtext">proj_executive_escalation_desk</div></div>
+                  <div class="table-cell">gpt-5.4</div>
+                  <div class="table-cell">286</div>
+                  <div class="table-cell">$372</div>
+                  <div class="table-cell">394,100</div>
+                  <div class="table-cell"><a class="projects-action-link is-primary" href="project-detail.html">Workspace</a></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-6">
+                  <div class="table-cell"><strong class="table-primary">Customer Success Watch</strong><div class="table-subtext">proj_customer_success_watch</div></div>
+                  <div class="table-cell">gpt-5.4-mini</div>
+                  <div class="table-cell">501</div>
+                  <div class="table-cell">$286</div>
+                  <div class="table-cell">312,440</div>
+                  <div class="table-cell"><a class="projects-action-link is-primary" href="project-detail.html">Workspace</a></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-6">
+                  <div class="table-cell"><strong class="table-primary">Marketplace Onboarding Pilot</strong><div class="table-subtext">proj_marketplace_onboarding_pilot</div></div>
+                  <div class="table-cell">gpt-4.1-mini</div>
+                  <div class="table-cell">149</div>
+                  <div class="table-cell">$82</div>
+                  <div class="table-cell">74,780</div>
+                  <div class="table-cell"><a class="projects-action-link is-primary" href="project-detail.html">Workspace</a></div>
+                </div>
+              </div>
+            </section>
+
+            <section id="trend-and-models" class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Trend and models</span>
+                  <strong class="surface-title">Daily usage by model and recent notes</strong>
+                  <p class="surface-copy">Once the anomaly is clear, operators can confirm the trend line and model mix without losing the path back to the affected project.</p>
+                </div>
+              </div>
+              <div class="table prototype-table-wrapper">
+                <div class="table-header-row prototype-table prototype-table-5">
+                  <div class="table-header">Date</div>
+                  <div class="table-header">Model</div>
+                  <div class="table-header">Input</div>
+                  <div class="table-header">Output</div>
+                  <div class="table-header">Notes</div>
+                </div>
+                <div class="table-row prototype-table prototype-table-5">
+                  <div class="table-cell">2026-04-21</div>
+                  <div class="table-cell">gpt-5.4</div>
+                  <div class="table-cell">48,200</div>
+                  <div class="table-cell">17,440</div>
+                  <div class="table-cell">Release Sentinel complaint spike</div>
+                </div>
+                <div class="table-row prototype-table prototype-table-5">
+                  <div class="table-cell">2026-04-20</div>
+                  <div class="table-cell">gpt-5.4-mini</div>
+                  <div class="table-cell">39,880</div>
+                  <div class="table-cell">15,030</div>
+                  <div class="table-cell">Customer Success Watch session replay</div>
+                </div>
+                <div class="table-row prototype-table prototype-table-5">
+                  <div class="table-cell">2026-04-19</div>
+                  <div class="table-cell">gpt-4.1-mini</div>
+                  <div class="table-cell">31,410</div>
+                  <div class="table-cell">11,980</div>
+                  <div class="table-cell">Marketplace pilot setup and local chat</div>
+                </div>
+              </div>
+              <div class="detail-grid surface-stack-tight">
+                <div class="detail-card"><h4>gpt-5.4</h4><p>58% of total usage. Default for Keeper production profiles and most visible in today's anomaly set.</p></div>
+                <div class="detail-card"><h4>gpt-5.4-mini</h4><p>29% of total usage. Common on Scout classification and summarization routes.</p></div>
+              </div>
+            </section>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>

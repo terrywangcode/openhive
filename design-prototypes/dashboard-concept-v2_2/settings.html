@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      try {
+        if (window.localStorage.getItem("openhive_v22_sidebar_collapsed") === "true") {
+          document.documentElement.classList.add("sidebar-collapsed");
+        }
+      } catch (error) {
+        void error;
+      }
+    </script>
+    <title>OpenHive Platform Concept v2.2 - Settings</title>
+  </head>
+  <body data-page="settings" class="platform-body">
+    <div class="page-shell">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <a class="brand" href="projects.html">
+            <div class="brand-mark">OH</div>
+            <div class="brand-copy">
+              <strong>OpenHive</strong>
+              <span>v2.2</span>
+            </div>
+          </a>
+          <button id="sidebar-toggle" class="sidebar-toggle sidebar-toggle-sidebar" type="button" aria-label="Collapse sidebar" aria-expanded="true">
+            <span class="sidebar-toggle-icon" aria-hidden="true">
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-left"></span>
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-right"></span>
+            </span>
+          </button>
+        </div>
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <div class="nav-group">
+            <div class="nav-section-label">Operate</div>
+            <a class="nav-link" href="projects.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-projects"></span><span>Projects</span></span>
+              <span class="nav-link-count">4</span>
+            </a>
+            <a class="nav-link" href="usage.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-usage"></span><span>Usage</span></span>
+            </a>
+            <a class="nav-link" href="audit.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-audit"></span><span>Audit</span></span>
+              <span class="nav-link-count">12</span>
+            </a>
+          </div>
+          <div class="nav-group">
+            <div class="nav-section-label">Manage</div>
+            <a class="nav-link" href="extensions.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Extensions</span></span>
+              <span class="nav-link-count">27</span>
+            </a>
+            <a class="nav-link is-active" href="settings.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Settings</span></span>
+            </a>
+            <a class="nav-link" href="admin.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-admin"></span><span>Admin</span></span>
+            </a>
+          </div>
+        </nav>
+        <div class="sidebar-spacer"></div>
+        <div class="sidebar-note">
+          <strong>Settings stays narrow</strong>
+          <p>Account-level settings should not become a dumping ground for project config or platform operations.</p>
+        </div>
+      </aside>
+      <main class="content">
+        <div class="platform-appbar">
+          <div class="workspace-switchers">
+            <button class="workspace-chip is-active" type="button">Personal</button>
+            <span class="workspace-separator">/</span>
+            <button class="workspace-chip" type="button">OpenHive Platform</button>
+          </div>
+          <div class="platform-appnav">
+            <a class="platform-appnav-link is-active" href="projects.html">Console</a>
+            <a class="platform-appnav-link" href="#">API Docs</a>
+            <div class="avatar-chip">TW</div>
+          </div>
+        </div>
+        <div class="platform-canvas">
+          <div class="topbar topbar-page">
+            <div class="topbar-copy">
+              <div class="topbar-breadcrumbs"><span>OpenHive Platform</span><span>/</span><span>Settings</span></div>
+            </div>
+          </div>
+
+          <section class="page-header page-header-platform">
+            <div class="page-header-copy">
+              <div class="kicker">Settings</div>
+              <h1 class="page-title">Account settings</h1>
+              <p class="page-subtitle">Personal security and language preferences only. Project configuration and platform operations stay in their own dedicated surfaces.</p>
+            </div>
+          </section>
+
+          <section class="console-overview-grid surface-stack" aria-label="Settings overview shortcuts">
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">account</span>
+                  <h4>Password and security</h4>
+                </div>
+                <span class="table-mini-chip">personal</span>
+              </div>
+              <p>Use this page for your own account posture only. Password and personal preferences stay local to the signed-in user.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="#account-security">Open security</a>
+              </div>
+            </article>
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">preferences</span>
+                  <h4>Language preview and save</h4>
+                </div>
+                <span class="status-badge good"><span class="dot"></span>Saved</span>
+              </div>
+              <p>Language can preview live, but save state still needs to read clearly so users know whether the preference is persistent.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="#language-preference">Open language</a>
+              </div>
+            </article>
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">not here</span>
+                  <h4>Project configuration</h4>
+                </div>
+                <span class="table-mini-chip">workspace-owned</span>
+              </div>
+              <p>Keeper routes, Scout bindings, usage, and extension rollout should be found in the project workspace, not hidden inside account settings.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="project-detail.html">Go to project</a>
+              </div>
+            </article>
+            <article class="console-overview-card">
+              <div class="console-overview-card-top">
+                <div>
+                  <span class="mini-label">not here</span>
+                  <h4>Platform controls</h4>
+                </div>
+                <span class="table-mini-chip">admin-only</span>
+              </div>
+              <p>Providers, users, invite codes, and Queen monitoring stay in Admin so the personal settings page remains intentionally narrow.</p>
+              <div class="console-overview-card-actions">
+                <a class="primary-button" href="admin.html">Go to admin</a>
+              </div>
+            </article>
+          </section>
+
+          <section class="surface surface-compact surface-stack">
+            <div class="surface-header">
+              <div>
+                <span class="kicker">Scope</span>
+                <strong class="surface-title">What belongs here</strong>
+                <p class="surface-copy">This page is intentionally narrow. It avoids the common console mistake of hiding project setup or admin controls inside a generic settings bucket.</p>
+              </div>
+            </div>
+            <div class="stack-grid-3">
+              <div class="detail-card"><span class="mini-label">here</span><h4>Password and language</h4><p>User-level security and display preferences only.</p></div>
+              <div class="detail-card"><span class="mini-label">project scope</span><h4>Project settings stay in workspace</h4><p>Keeper channels, Scout bindings, and extension assignment remain inside the project workspace.</p></div>
+              <div class="detail-card"><span class="mini-label">admin scope</span><h4>Platform controls stay in Admin</h4><p>Provider catalog, users, invite codes, and Queen monitor do not appear in personal settings.</p></div>
+            </div>
+          </section>
+
+          <section class="detail-grid surface-stack">
+            <section id="account-security" class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Account</span>
+                  <strong class="surface-title">Signed in as terrywong / admin</strong>
+                  <p class="surface-copy">The password panel is compact by default, but the form is still visible enough to understand what will change.</p>
+                </div>
+              </div>
+              <div class="detail-card">
+                <h4>Password</h4>
+                <p>Change your account password here. This does not modify provider secrets, project credentials, or invite-code state.</p>
+              </div>
+              <div class="form-grid">
+                <label class="field-shell field-shell-wide"><span class="mini-label">Current password</span><input class="text-input" type="password" value="current-password" /></label>
+                <label class="field-shell field-shell-wide"><span class="mini-label">New password</span><input class="text-input" type="password" value="openhive-strong-pass" /></label>
+                <label class="field-shell field-shell-wide"><span class="mini-label">Confirm password</span><input class="text-input" type="password" value="openhive-strong-pass" /></label>
+                <div class="inline-actions">
+                  <button class="ghost-button" type="button">Hide form</button>
+                  <button class="primary-button" type="button">Change password</button>
+                </div>
+              </div>
+            </section>
+
+            <section id="language-preference" class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Preferences</span>
+                  <strong class="surface-title">Language preference</strong>
+                  <p class="surface-copy">The live preview can change immediately, but persistence is still an explicit save action.</p>
+                </div>
+              </div>
+              <div class="notice-banner notice-success">
+                <strong>Saved preference:</strong> Follow browser language. The current preview resolves to English.
+              </div>
+              <div class="form-grid">
+                <label class="field-shell field-shell-wide">
+                  <span class="mini-label">Display language</span>
+                  <div class="select-shell select-shell-block"><select><option>System / browser default</option><option>English</option><option>Simplified Chinese</option></select></div>
+                </label>
+                <div class="detail-card">
+                  <h4>Preview state</h4>
+                  <p>When an operator changes the selector, the shell can preview instantly, but the page still needs a clear saved and not-saved distinction.</p>
+                </div>
+                <div class="inline-actions">
+                  <button class="ghost-button" type="button" disabled>Save disabled - no changes</button>
+                  <button class="primary-button" type="button">Preview another language</button>
+                </div>
+              </div>
+            </section>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>

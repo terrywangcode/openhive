@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      try {
+        if (window.localStorage.getItem("openhive_v22_sidebar_collapsed") === "true") {
+          document.documentElement.classList.add("sidebar-collapsed");
+        }
+      } catch (error) {
+        void error;
+      }
+    </script>
+    <title>OpenHive Platform Concept v2.2 - Extension Detail</title>
+  </head>
+  <body data-page="extensions" class="platform-body">
+    <div class="page-shell">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <a class="brand" href="projects.html">
+            <div class="brand-mark">OH</div>
+            <div class="brand-copy">
+              <strong>OpenHive</strong>
+              <span>v2.2</span>
+            </div>
+          </a>
+          <button id="sidebar-toggle" class="sidebar-toggle sidebar-toggle-sidebar" type="button" aria-label="Collapse sidebar" aria-expanded="true">
+            <span class="sidebar-toggle-icon" aria-hidden="true">
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-left"></span>
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-right"></span>
+            </span>
+          </button>
+        </div>
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <div class="nav-group">
+            <div class="nav-section-label">Operate</div>
+            <a class="nav-link" href="projects.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-projects"></span><span>Projects</span></span>
+              <span class="nav-link-count">4</span>
+            </a>
+            <a class="nav-link" href="usage.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-usage"></span><span>Usage</span></span>
+            </a>
+            <a class="nav-link" href="audit.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-audit"></span><span>Audit</span></span>
+              <span class="nav-link-count">12</span>
+            </a>
+          </div>
+          <div class="nav-group">
+            <div class="nav-section-label">Manage</div>
+            <a class="nav-link is-active" href="extensions.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Extensions</span></span>
+              <span class="nav-link-count">27</span>
+            </a>
+            <a class="nav-link" href="settings.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Settings</span></span>
+            </a>
+            <a class="nav-link" href="admin.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-admin"></span><span>Admin</span></span>
+            </a>
+          </div>
+        </nav>
+        <div class="sidebar-spacer"></div>
+        <div class="sidebar-note">
+          <strong>Sensitive actions need detail</strong>
+          <p>Assignment, trust review, and rollout guidance belong on a dedicated detail page instead of being hidden behind generic card clicks.</p>
+        </div>
+      </aside>
+      <main class="content">
+        <div class="platform-appbar">
+          <div class="workspace-switchers">
+            <button class="workspace-chip is-active" type="button">Personal</button>
+            <span class="workspace-separator">/</span>
+            <button class="workspace-chip" type="button">OpenHive Platform</button>
+          </div>
+          <div class="platform-appnav">
+            <a class="platform-appnav-link is-active" href="projects.html">Console</a>
+            <a class="platform-appnav-link" href="#">API Docs</a>
+            <div class="avatar-chip">TW</div>
+          </div>
+        </div>
+        <div class="platform-canvas">
+          <div class="topbar topbar-page">
+            <div class="topbar-copy">
+              <div class="topbar-breadcrumbs"><a href="extensions.html">Extensions</a><span>/</span><span>signal-triage-bundle</span></div>
+            </div>
+          </div>
+
+          <section class="page-header page-header-platform">
+            <div class="page-header-copy">
+              <div class="kicker">Extensions</div>
+              <h1 class="page-title">signal-triage-bundle</h1>
+              <p class="page-subtitle">One extension detail page for install state, assignment targets, source lineage, and rollout guidance.</p>
+            </div>
+            <div class="page-actions page-actions-compact">
+              <a class="ghost-button" href="extensions.html">Back to hub</a>
+              <a class="primary-button" href="audit.html">Open audit</a>
+            </div>
+          </section>
+
+          <div class="summary-chip-row">
+            <span class="table-mini-chip is-accent">bundle</span>
+            <span class="table-mini-chip">first-party marketplace</span>
+            <span class="table-mini-chip">approved</span>
+            <span class="table-mini-chip">version v2.3.1</span>
+            <span class="status-badge good"><span class="dot"></span>Installed and enabled</span>
+          </div>
+
+          <section class="surface surface-compact surface-stack">
+            <div class="workspace-view-hero">
+              <div class="workspace-view-copy">
+                <span class="kicker">Overview</span>
+                <strong class="surface-title">Signal triage and escalation helpers</strong>
+                <p class="surface-copy">This package bundles complaint detection, sentiment aggregation, run summary formatting, and the Keeper escalation handoff used by multiple projects.</p>
+              </div>
+              <div class="workspace-view-actions">
+                <button class="ghost-button" type="button">Disable</button>
+                <button class="primary-button" type="button">Reinstall</button>
+              </div>
+            </div>
+            <div class="detail-grid">
+              <div class="detail-card">
+                <span class="mini-label">runtime</span>
+                <h4>skill_bundle runtime</h4>
+                <p>Compatible with Keeper project assignments and Scout-side assignment where the project allows extension installs.</p>
+              </div>
+              <div class="detail-card">
+                <span class="mini-label">publisher</span>
+                <h4>OpenHive Core</h4>
+                <p>Shipped from the first-party marketplace and mirrored to the local registry for predictable installs.</p>
+              </div>
+              <div class="detail-card">
+                <span class="mini-label">docs</span>
+                <h4>docs/extensions/signal-triage-bundle</h4>
+                <p>Operators can reach docs, version notes, and install guidance without leaving the console context.</p>
+              </div>
+              <div class="detail-card">
+                <span class="mini-label">review posture</span>
+                <h4>Approved for general rollout</h4>
+                <p>Last reviewed 2026-04-18 after the release-monitoring prompt package was updated.</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="detail-grid surface-stack">
+            <section class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Assignment</span>
+                  <strong class="surface-title">Assign to project or agent</strong>
+                  <p class="surface-copy">The assignment workflow stays explicit: choose the target, show current scope, and expose the install status before the final action.</p>
+                </div>
+              </div>
+              <div class="form-grid">
+                <div class="form-grid-2">
+                  <label class="field-shell field-shell-wide">
+                    <span class="mini-label">Assignment type</span>
+                    <div class="select-shell select-shell-block"><select><option>Project</option><option>Agent</option></select></div>
+                  </label>
+                  <label class="field-shell field-shell-wide">
+                    <span class="mini-label">Project</span>
+                    <div class="select-shell select-shell-block"><select><option>Release Sentinel</option><option>Customer Success Watch</option><option>Executive Escalation Desk</option></select></div>
+                  </label>
+                </div>
+                <label class="field-shell field-shell-wide">
+                  <span class="mini-label">Agent</span>
+                  <div class="select-shell select-shell-block"><select><option>keeper-release</option><option>scout-launch-cn</option><option>scout-bug-watch</option></select></div>
+                </label>
+                <div class="inline-actions">
+                  <button class="ghost-button" type="button">Remove assignment</button>
+                  <button class="primary-button" type="button">Assign extension</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Current assignments</span>
+                  <strong class="surface-title">Where it is already active</strong>
+                  <p class="surface-copy">Operators can verify the target list before assigning again, which avoids duplicate or ambiguous rollout states.</p>
+                </div>
+              </div>
+              <div class="table prototype-table-wrapper">
+                <div class="table-header-row prototype-table prototype-table-4">
+                  <div class="table-header">Scope</div>
+                  <div class="table-header">Target</div>
+                  <div class="table-header">Version</div>
+                  <div class="table-header">State</div>
+                </div>
+                <div class="table-row prototype-table prototype-table-4">
+                  <div class="table-cell">project</div>
+                  <div class="table-cell">Release Sentinel</div>
+                  <div class="table-cell">v2.3.1</div>
+                  <div class="table-cell"><span class="status-badge good"><span class="dot"></span>enabled</span></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-4">
+                  <div class="table-cell">agent</div>
+                  <div class="table-cell">scout-launch-cn</div>
+                  <div class="table-cell">v2.3.1</div>
+                  <div class="table-cell"><span class="status-badge good"><span class="dot"></span>enabled</span></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-4">
+                  <div class="table-cell">project</div>
+                  <div class="table-cell">Customer Success Watch</div>
+                  <div class="table-cell">v2.2.9</div>
+                  <div class="table-cell"><span class="status-badge warn"><span class="dot"></span>upgrade suggested</span></div>
+                </div>
+              </div>
+            </section>
+          </section>
+
+          <section class="detail-grid surface-stack">
+            <section class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Source and trust</span>
+                  <strong class="surface-title">Lineage</strong>
+                  <p class="surface-copy">The detail page keeps source identity, trust tier, and install reference visible without forcing a jump back to the catalog.</p>
+                </div>
+              </div>
+              <div class="detail-list">
+                <div class="detail-list-row"><strong>source_id</strong><span class="table-subtext mono-text">first-party-marketplace</span></div>
+                <div class="detail-list-row"><strong>install_ref</strong><span class="table-subtext mono-text">openhive://signal-triage-bundle@v2.3.1</span></div>
+                <div class="detail-list-row"><strong>trust tier</strong><span class="table-subtext">first_party</span></div>
+                <div class="detail-list-row"><strong>review status</strong><span class="table-subtext">approved</span></div>
+              </div>
+              <code class="code-block">last_sync: 2026-04-21 08:12
+secret_binding_status: ready
+publisher_signature: verified
+source_mode: managed_marketplace</code>
+            </section>
+
+            <section class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Rollout guidance</span>
+                  <strong class="surface-title">What to check before expanding use</strong>
+                </div>
+              </div>
+              <div class="timeline-list">
+                <article class="timeline-item">
+                  <div class="timeline-item-top"><strong>Project settings still own effective behavior</strong><span class="table-mini-chip">important</span></div>
+                  <p>Installing a bundle is not enough. Confirm the target project has the right provider profile and Keeper route first.</p>
+                </article>
+                <article class="timeline-item">
+                  <div class="timeline-item-top"><strong>Audit should capture every assignment</strong><span class="table-mini-chip">governance</span></div>
+                  <p>Every install, enable, assign, and unassign action should leave a readable audit trail for later review.</p>
+                </article>
+                <article class="timeline-item">
+                  <div class="timeline-item-top"><strong>Prefer detail page for sensitive actions</strong><span class="table-mini-chip">ux</span></div>
+                  <p>The hub card is fine for install status, but assignment belongs here because the consequences are project-specific.</p>
+                </article>
+              </div>
+            </section>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>

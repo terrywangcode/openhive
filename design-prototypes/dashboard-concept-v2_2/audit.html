@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      try {
+        if (window.localStorage.getItem("openhive_v22_sidebar_collapsed") === "true") {
+          document.documentElement.classList.add("sidebar-collapsed");
+        }
+      } catch (error) {
+        void error;
+      }
+    </script>
+    <title>OpenHive Platform Concept v2.2 - Audit</title>
+  </head>
+  <body data-page="audit" class="platform-body">
+    <div class="page-shell">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <a class="brand" href="projects.html">
+            <div class="brand-mark">OH</div>
+            <div class="brand-copy">
+              <strong>OpenHive</strong>
+              <span>v2.2</span>
+            </div>
+          </a>
+          <button id="sidebar-toggle" class="sidebar-toggle sidebar-toggle-sidebar" type="button" aria-label="Collapse sidebar" aria-expanded="true">
+            <span class="sidebar-toggle-icon" aria-hidden="true">
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-left"></span>
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-right"></span>
+            </span>
+          </button>
+        </div>
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <div class="nav-group">
+            <div class="nav-section-label">Operate</div>
+            <a class="nav-link" href="projects.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-projects"></span><span>Projects</span></span>
+              <span class="nav-link-count">4</span>
+            </a>
+            <a class="nav-link" href="usage.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-usage"></span><span>Usage</span></span>
+            </a>
+            <a class="nav-link is-active" href="audit.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-audit"></span><span>Audit</span></span>
+              <span class="nav-link-count">12</span>
+            </a>
+          </div>
+          <div class="nav-group">
+            <div class="nav-section-label">Manage</div>
+            <a class="nav-link" href="extensions.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Extensions</span></span>
+              <span class="nav-link-count">27</span>
+            </a>
+            <a class="nav-link" href="settings.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Settings</span></span>
+            </a>
+            <a class="nav-link" href="admin.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-admin"></span><span>Admin</span></span>
+            </a>
+          </div>
+        </nav>
+        <div class="sidebar-spacer"></div>
+        <div class="sidebar-note">
+          <strong>Review should be fast</strong>
+          <p>Filters stay high in the page, rows stay explicit, and the selected change keeps enough context to approve or reject without hunting elsewhere.</p>
+        </div>
+      </aside>
+      <main class="content">
+        <div class="platform-appbar">
+          <div class="workspace-switchers">
+            <button class="workspace-chip is-active" type="button">Personal</button>
+            <span class="workspace-separator">/</span>
+            <button class="workspace-chip" type="button">OpenHive Platform</button>
+          </div>
+          <div class="platform-appnav">
+            <a class="platform-appnav-link is-active" href="projects.html">Console</a>
+            <a class="platform-appnav-link" href="#">API Docs</a>
+            <div class="avatar-chip">TW</div>
+          </div>
+        </div>
+        <div class="platform-canvas">
+          <div class="topbar topbar-page">
+            <div class="topbar-copy">
+              <div class="topbar-breadcrumbs"><span>OpenHive Platform</span><span>/</span><span>Audit</span></div>
+            </div>
+          </div>
+
+          <section class="page-header page-header-platform">
+            <div class="page-header-copy">
+              <div class="kicker">Audit</div>
+              <h1 class="page-title">Audit review</h1>
+              <p class="page-subtitle">One review queue for project-scoped changes and platform governance, with filters kept above the list and a persistent inspector on the right.</p>
+            </div>
+            <div class="page-actions page-actions-compact">
+              <button class="ghost-button" type="button">Platform scope</button>
+              <button class="primary-button" type="button">Export records</button>
+            </div>
+          </section>
+
+          <div class="summary-chip-row">
+            <span class="table-mini-chip is-accent">12 visible changes</span>
+            <span class="table-mini-chip">4 awaiting approval</span>
+            <span class="table-mini-chip">3 platform changes</span>
+            <span class="table-mini-chip">scope project + platform</span>
+            <span class="status-badge warn"><span class="dot"></span>Needs review</span>
+          </div>
+
+          <section class="surface surface-compact surface-stack">
+            <div class="surface-header">
+              <div>
+                <span class="kicker">Filters</span>
+                <strong class="surface-title">Review scope and event type</strong>
+                <p class="surface-copy">The filter grammar matches the real audit page: scope first, then project, change type, actor, and date window.</p>
+              </div>
+              <button class="ghost-button" type="button">Clear filters</button>
+            </div>
+            <div class="form-grid-2">
+              <label class="field-shell field-shell-wide">
+                <span class="mini-label">Scope</span>
+                <div class="select-shell select-shell-block">
+                  <select>
+                    <option>Project</option>
+                    <option>Platform</option>
+                  </select>
+                </div>
+              </label>
+              <label class="field-shell field-shell-wide">
+                <span class="mini-label">Project</span>
+                <div class="select-shell select-shell-block">
+                  <select>
+                    <option>Release Sentinel</option>
+                    <option>Customer Success Watch</option>
+                    <option>Executive Escalation Desk</option>
+                  </select>
+                </div>
+              </label>
+              <label class="field-shell field-shell-wide">
+                <span class="mini-label">Change type</span>
+                <div class="select-shell select-shell-block">
+                  <select>
+                    <option>All types</option>
+                    <option>config_update</option>
+                    <option>manual</option>
+                    <option>skill_install</option>
+                    <option>capability_usage</option>
+                  </select>
+                </div>
+              </label>
+              <label class="field-shell field-shell-wide">
+                <span class="mini-label">Triggered by</span>
+                <div class="select-shell select-shell-block">
+                  <select>
+                    <option>All actors</option>
+                    <option>keeper</option>
+                    <option>pm</option>
+                    <option>system</option>
+                    <option>validator</option>
+                  </select>
+                </div>
+              </label>
+            </div>
+          </section>
+
+          <section class="hero-rail surface-stack">
+            <section class="surface surface-compact">
+              <div class="surface-header">
+                <div>
+                  <span class="kicker">Audit records</span>
+                  <strong class="surface-title">Review queue</strong>
+                  <p class="surface-copy">Rows stay explicit and action-oriented. The operator should never need to guess whether a record opens an inspector, a run, or a project settings page.</p>
+                </div>
+                <span class="table-mini-chip">page 1 / 1</span>
+              </div>
+              <div class="table prototype-table-wrapper">
+                <div class="table-header-row prototype-table prototype-table-6">
+                  <div class="table-header">Event</div>
+                  <div class="table-header">Scope</div>
+                  <div class="table-header">Actor</div>
+                  <div class="table-header">Timeline</div>
+                  <div class="table-header">Trace</div>
+                  <div class="table-header">Action</div>
+                </div>
+                <div class="table-row prototype-table prototype-table-6">
+                  <div class="table-cell"><strong class="table-primary">Prompt batch updated</strong><div class="table-subtext">Escalation wording changed in the release issue classifier.</div></div>
+                  <div class="table-cell">Release Sentinel<div class="table-subtext">project</div></div>
+                  <div class="table-cell">pm<div class="table-subtext">keeper-release</div></div>
+                  <div class="table-cell">2026-04-21 09:14<div class="table-subtext">awaiting approval</div></div>
+                  <div class="table-cell">run_991a<div class="table-subtext">trace-991a</div></div>
+                  <div class="table-cell"><a class="projects-action-link is-primary" href="#selected-change">Inspect</a></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-6">
+                  <div class="table-cell"><strong class="table-primary">Provider secret rotated</strong><div class="table-subtext">openai-primary secret rebound after verification failure.</div></div>
+                  <div class="table-cell">Platform<div class="table-subtext">platform</div></div>
+                  <div class="table-cell">system<div class="table-subtext">queen</div></div>
+                  <div class="table-cell">2026-04-21 08:32<div class="table-subtext">applied</div></div>
+                  <div class="table-cell">run_q449<div class="table-subtext">trace-q449</div></div>
+                  <div class="table-cell"><a class="projects-action-link is-primary" href="#selected-change">Inspect</a></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-6">
+                  <div class="table-cell"><strong class="table-primary">Extension assignment added</strong><div class="table-subtext">signal-triage-bundle assigned to Keeper at project scope.</div></div>
+                  <div class="table-cell">Customer Success Watch<div class="table-subtext">project</div></div>
+                  <div class="table-cell">pm<div class="table-subtext">keeper-cs</div></div>
+                  <div class="table-cell">2026-04-20 18:05<div class="table-subtext">applied</div></div>
+                  <div class="table-cell">run_97ec<div class="table-subtext">trace-97ec</div></div>
+                  <div class="table-cell"><a class="projects-action-link is-primary" href="#selected-change">Inspect</a></div>
+                </div>
+                <div class="table-row prototype-table prototype-table-6">
+                  <div class="table-cell"><strong class="table-primary">Invite code created</strong><div class="table-subtext">New operator onboarding code issued for support team.</div></div>
+                  <div class="table-cell">Platform<div class="table-subtext">platform</div></div>
+                  <div class="table-cell">admin<div class="table-subtext">manual</div></div>
+                  <div class="table-cell">2026-04-20 11:44<div class="table-subtext">applied</div></div>
+                  <div class="table-cell">--<div class="table-subtext">no run linked</div></div>
+                  <div class="table-cell"><a class="projects-action-link is-primary" href="#selected-change">Inspect</a></div>
+                </div>
+              </div>
+            </section>
+
+            <div class="stack-grid" id="selected-change">
+              <section class="surface surface-compact">
+                <div class="surface-header">
+                  <div>
+                    <span class="kicker">Inspector</span>
+                    <strong class="surface-title">Selected change</strong>
+                    <p class="surface-copy">The inspector explains what changed, why it happened, and where the operator should go next.</p>
+                  </div>
+                  <span class="status-badge warn"><span class="dot"></span>Awaiting approval</span>
+                </div>
+                <div class="detail-list">
+                  <div class="detail-list-row"><strong>change_id</strong><span class="table-subtext mono-text">chg_prompt_release_421</span></div>
+                  <div class="detail-list-row"><strong>scope</strong><span class="table-subtext">Release Sentinel / project</span></div>
+                  <div class="detail-list-row"><strong>agent_id</strong><span class="table-subtext mono-text">keeper-release</span></div>
+                  <div class="detail-list-row"><strong>linked run</strong><span class="table-subtext mono-text">run_991a / trace-991a</span></div>
+                </div>
+                <div class="inline-actions">
+                  <a class="ghost-button" href="project-detail.html">Open project</a>
+                  <button class="primary-button" type="button">Approve change</button>
+                </div>
+              </section>
+
+              <section class="surface surface-compact">
+                <div class="surface-header">
+                  <div>
+                    <span class="kicker">Description</span>
+                    <strong class="surface-title">Change summary</strong>
+                  </div>
+                </div>
+                <div class="detail-card">
+                  <h4>Escalation wording tightened after false positives</h4>
+                  <p>The PM updated the release issue classifier so neutral launch chatter no longer pages the Keeper route. This change should be compared against the last two failed runs before rollout.</p>
+                </div>
+                <code class="code-block">before: escalate when complaint OR bug keywords appear
+after: escalate only when complaint AND severity marker appear
+review_note: compare Launch Beta transcript before apply</code>
+              </section>
+
+              <section class="surface surface-compact">
+                <div class="surface-header">
+                  <div>
+                    <span class="kicker">Next steps</span>
+                    <strong class="surface-title">Recommended operator path</strong>
+                  </div>
+                </div>
+                <div class="timeline-list">
+                  <article class="timeline-item">
+                    <div class="timeline-item-top"><strong>1. Compare transcripts</strong><span class="table-mini-chip">run-linked</span></div>
+                    <p>Open the failing run and compare the last Scout trace to the current candidate prompt.</p>
+                  </article>
+                  <article class="timeline-item">
+                    <div class="timeline-item-top"><strong>2. Review extension impact</strong><span class="table-mini-chip">governance</span></div>
+                    <p>Check whether the signal-triage bundle already compensates for the same false positive pattern.</p>
+                  </article>
+                  <article class="timeline-item">
+                    <div class="timeline-item-top"><strong>3. Apply or reject</strong><span class="table-mini-chip">explicit</span></div>
+                    <p>Keep the final action visible here instead of hiding it behind a table row click.</p>
+                  </article>
+                </div>
+              </section>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      try {
+        if (window.localStorage.getItem("openhive_v22_sidebar_collapsed") === "true") {
+          document.documentElement.classList.add("sidebar-collapsed");
+        }
+      } catch (error) {
+        void error;
+      }
+    </script>
+    <title>OpenHive Platform Concept v2.2 - Projects</title>
+  </head>
+  <body data-page="projects" class="platform-body">
+    <div class="page-shell">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <a class="brand" href="projects.html">
+            <div class="brand-mark">OH</div>
+            <div class="brand-copy">
+              <strong>OpenHive</strong>
+              <span>v2.2</span>
+            </div>
+          </a>
+          <button id="sidebar-toggle" class="sidebar-toggle sidebar-toggle-sidebar" type="button" aria-label="Collapse sidebar" aria-expanded="true">
+            <span class="sidebar-toggle-icon" aria-hidden="true">
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-left"></span>
+              <span class="sidebar-toggle-pane sidebar-toggle-pane-right"></span>
+            </span>
+          </button>
+        </div>
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <div class="nav-group">
+            <div class="nav-section-label">Operate</div>
+            <a class="nav-link is-active" href="projects.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-projects"></span><span>Projects</span></span>
+              <span class="nav-link-count">4</span>
+            </a>
+            <a class="nav-link" href="usage.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-usage"></span><span>Usage</span></span>
+            </a>
+            <a class="nav-link" href="audit.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-audit"></span><span>Audit</span></span>
+              <span class="nav-link-count">12</span>
+            </a>
+          </div>
+          <div class="nav-group">
+            <div class="nav-section-label">Manage</div>
+            <a class="nav-link" href="extensions.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Extensions</span></span>
+              <span class="nav-link-count">27</span>
+            </a>
+            <a class="nav-link" href="settings.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-settings"></span><span>Settings</span></span>
+            </a>
+            <a class="nav-link" href="admin.html">
+              <span class="nav-link-main"><span class="nav-icon nav-icon-admin"></span><span>Admin</span></span>
+            </a>
+          </div>
+        </nav>
+        <div class="sidebar-spacer"></div>
+        <div class="sidebar-note">
+          <strong>Full dashboard prototype</strong>
+          <p>v2.2 expands the concept set to cover the current project, extension, admin, monitoring, and governance surfaces with mock data.</p>
+        </div>
+      </aside>
+      <main class="content">
+        <div class="platform-appbar">
+          <div class="workspace-switchers">
+            <button class="workspace-chip is-active" type="button">Personal</button>
+            <span class="workspace-separator">/</span>
+            <button class="workspace-chip" type="button">OpenHive Platform</button>
+          </div>
+          <div class="platform-appnav">
+            <a class="platform-appnav-link is-active" href="projects.html">Console</a>
+            <a class="platform-appnav-link" href="#">API Docs</a>
+            <div class="avatar-chip">TW</div>
+          </div>
+        </div>
+        <div class="platform-canvas">
+          <div class="topbar topbar-page">
+            <div class="topbar-copy">
+              <div class="topbar-breadcrumbs"><span>OpenHive Platform</span><span>/</span><span>Projects</span></div>
+            </div>
+          </div>
+
+          <section class="page-header page-header-platform">
+            <div class="page-header-copy">
+              <div class="kicker">Projects</div>
+              <h1 class="page-title">Projects</h1>
+              <p class="page-subtitle">Create project workspaces, scan setup progress, and route into project-scoped monitoring, configuration, and governance.</p>
+            </div>
+            <div class="page-actions page-actions-compact">
+              <button class="ghost-button" type="button" data-open-project-modal>Templates</button>
+              <button class="primary-button" type="button" data-open-project-modal>New project</button>
+            </div>
+          </section>
+
+          <div id="projects-page-notice" class="notice-banner notice-success surface-stack" hidden></div>
+
+          <section class="surface surface-compact surface-stack platform-status-banner">
+            <div class="surface-header">
+              <div>
+                <span class="kicker">Platform status</span>
+                <strong class="surface-title">Healthy platform</strong>
+                <p class="surface-copy">Gateway healthy, Queen heartbeat current, 4 active workspaces, and no blocked credential rotations.</p>
+              </div>
+              <span class="status-badge good"><span class="dot"></span>Healthy</span>
+            </div>
+          </section>
+
+          <section class="hero-rail surface-stack">
+            <section class="surface surface-compact">
+              <div class="workspace-view-hero">
+                <div class="workspace-view-copy">
+                  <span class="kicker">Project operations</span>
+                  <strong class="surface-title">All projects</strong>
+                  <p class="surface-copy">The index is list-first: setup status, signals, activity, and explicit actions stay readable without entering a project.</p>
+                </div>
+                <div class="workspace-view-actions">
+                  <span class="table-mini-chip">4 projects</span>
+                  <button class="primary-button" type="button" data-open-project-modal>New project</button>
+                </div>
+              </div>
+              <div class="mini-kpi-grid projects-kpi-grid">
+                <div class="mini-kpi-card"><span class="mini-label">ready_for_pairing</span><strong>2</strong></div>
+                <div class="mini-kpi-card"><span class="mini-label">active_agents</span><strong>11</strong></div>
+                <div class="mini-kpi-card"><span class="mini-label">signals_today</span><strong>23</strong></div>
+              </div>
+              <div class="workspace-toolbar projects-toolbar-shell">
+                <div class="filter-row filter-row-compact">
+                  <div class="search-shell search-shell-compact"><span aria-hidden="true">Search</span><input type="text" placeholder="Search project_name, project_id, or pm_user_id" /></div>
+                  <div class="select-shell"><select><option>Status: all</option><option>active</option><option>paused</option><option>archived</option></select></div>
+                  <div class="select-shell"><select><option>Keeper: all</option><option>active</option><option>needs_setup</option></select></div>
+                </div>
+                <div class="results-meta">Sorted by recent activity</div>
+              </div>
+              <div class="projects-list">
+                <div class="projects-list-header">
+                  <div class="table-header">Project</div>
+                  <div class="table-header">Signals</div>
+                  <div class="table-header">Setup</div>
+                  <div class="table-header">Activity</div>
+                  <div class="table-header">Actions</div>
+                </div>
+
+                <article class="projects-list-row is-current">
+                  <div class="projects-list-main">
+                    <div class="projects-list-main-top">
+                      <div class="projects-list-title-block">
+                        <div class="project-home-title-row">
+                          <a class="surface-title projects-list-title-link" href="project-detail.html">Release Sentinel</a>
+                          <span class="status-badge warn"><span class="dot"></span>Needs review</span>
+                        </div>
+                        <p class="surface-copy projects-list-summary">Release feedback monitoring with Keeper routing, launch-channel Scouts, prompt review, and operator-governed approvals.</p>
+                      </div>
+                      <div class="projects-list-statuses">
+                        <span class="projects-current-chip">Current project</span>
+                        <span class="status-badge good"><span class="dot"></span>Keeper active</span>
+                      </div>
+                    </div>
+                    <div class="summary-chip-row projects-list-meta">
+                      <span class="table-mini-chip">project_id proj_release_sentinel</span>
+                      <span class="table-mini-chip">pm_user_id pm_li</span>
+                      <span class="table-mini-chip">created 2026-03-22</span>
+                    </div>
+                  </div>
+                  <div class="projects-list-cell"><div class="projects-stat-stack"><strong>8 flagged</strong><span class="table-subtext">2 pending review</span></div></div>
+                  <div class="projects-list-cell"><div class="projects-stat-stack"><strong>Keeper pairing ready</strong><span class="table-subtext">3 channels, 6 scouts</span></div></div>
+                  <div class="projects-list-cell"><div class="projects-stat-stack"><strong>12 min ago</strong><span class="table-subtext">3 active agents</span></div></div>
+                  <div class="projects-list-actions">
+                    <a class="projects-action-link is-primary" href="project-detail.html"><span class="projects-action-icon projects-action-icon-open" aria-hidden="true"></span><span>Open</span></a>
+                    <a class="projects-action-link" href="audit.html"><span class="projects-action-icon projects-action-icon-audit" aria-hidden="true"></span><span>Audit</span></a>
+                  </div>
+                </article>
+
+                <article class="projects-list-row">
+                  <div class="projects-list-main">
+                    <div class="projects-list-main-top">
+                      <div class="projects-list-title-block">
+                        <div class="project-home-title-row">
+                          <a class="surface-title projects-list-title-link" href="project-detail.html">Customer Success Watch</a>
+                          <span class="status-badge good"><span class="dot"></span>Healthy</span>
+                        </div>
+                        <p class="surface-copy projects-list-summary">Transcript review and detractor routing for service teams, with lighter prompt iteration and weekly audit review.</p>
+                      </div>
+                    </div>
+                    <div class="summary-chip-row projects-list-meta">
+                      <span class="table-mini-chip">project_id proj_customer_success_watch</span>
+                      <span class="table-mini-chip">pm_user_id ops_ann</span>
+                      <span class="table-mini-chip">created 2026-03-27</span>
+                    </div>
+                  </div>
+                  <div class="projects-list-cell"><div class="projects-stat-stack"><strong>4 flagged</strong><span class="table-subtext">1 pending review</span></div></div>
+                  <div class="projects-list-cell"><div class="projects-stat-stack"><strong>Keeper paired</strong><span class="table-subtext">2 channels, 4 scouts</span></div></div>
+                  <div class="projects-list-cell"><div class="projects-stat-stack"><strong>29 min ago</strong><span class="table-subtext">4 active agents</span></div></div>
+                  <div class="projects-list-actions">
+                    <a class="projects-action-link is-primary" href="project-detail.html"><span class="projects-action-icon projects-action-icon-open" aria-hidden="true"></span><span>Open</span></a>
+                    <a class="projects-action-link" href="audit.html"><span class="projects-action-icon projects-action-icon-audit" aria-hidden="true"></span><span>Audit</span></a>
+                  </div>
+                </article>
+
+                <article class="projects-list-row">
+                  <div class="projects-list-main">
+                    <div class="projects-list-main-top">
+                      <div class="projects-list-title-block">
+                        <div class="project-home-title-row">
+                          <a class="surface-title projects-list-title-link" href="project-detail.html">Executive Escalation Desk</a>
+                          <span class="status-badge neutral"><span class="dot"></span>Scaling</span>
+                        </div>
+                        <p class="surface-copy projects-list-summary">High-trust routing with stricter extension governance, provider approvals, and platform-admin oversight.</p>
+                      </div>
+                    </div>
+                    <div class="summary-chip-row projects-list-meta">
+                      <span class="table-mini-chip">project_id proj_executive_escalation_desk</span>
+                      <span class="table-mini-chip">pm_user_id terry</span>
+                      <span class="table-mini-chip">created 2026-04-01</span>
+                    </div>
+                  </div>
+                  <div class="projects-list-cell"><div class="projects-stat-stack"><strong>7 flagged</strong><span class="table-subtext">3 pending review</span></div></div>
+                  <div class="projects-list-cell"><div class="projects-stat-stack"><strong>Keeper paired</strong><span class="table-subtext">2 channels, 5 scouts</span></div></div>
+                  <div class="projects-list-cell"><div class="projects-stat-stack"><strong>7 min ago</strong><span class="table-subtext">2 active agents</span></div></div>
+                  <div class="projects-list-actions">
+                    <a class="projects-action-link is-primary" href="project-detail.html"><span class="projects-action-icon projects-action-icon-open" aria-hidden="true"></span><span>Open</span></a>
+                    <a class="projects-action-link" href="audit.html"><span class="projects-action-icon projects-action-icon-audit" aria-hidden="true"></span><span>Audit</span></a>
+                  </div>
+                </article>
+
+                <article class="projects-list-row">
+                  <div class="projects-list-main">
+                    <div class="projects-list-main-top">
+                      <div class="projects-list-title-block">
+                        <div class="project-home-title-row">
+                          <a class="surface-title projects-list-title-link" href="project-detail.html">Marketplace Onboarding Pilot</a>
+                          <span class="status-badge warn"><span class="dot"></span>Needs setup</span>
+                        </div>
+                        <p class="surface-copy projects-list-summary">New project seeded from an approved template, awaiting channel credentials, Keeper designation, and first-run validation.</p>
+                      </div>
+                    </div>
+                    <div class="summary-chip-row projects-list-meta">
+                      <span class="table-mini-chip">project_id proj_marketplace_onboarding_pilot</span>
+                      <span class="table-mini-chip">pm_user_id pm_yu</span>
+                      <span class="table-mini-chip">created 2026-04-09</span>
+                    </div>
+                  </div>
+                  <div class="projects-list-cell"><div class="projects-stat-stack"><strong>0 flagged</strong><span class="table-subtext">0 pending review</span></div></div>
+                  <div class="projects-list-cell"><div class="projects-stat-stack"><strong>Keeper needs setup</strong><span class="table-subtext">0 channels, 0 scouts</span></div></div>
+                  <div class="projects-list-cell"><div class="projects-stat-stack"><strong>Just now</strong><span class="table-subtext">0 active agents</span></div></div>
+                  <div class="projects-list-actions">
+                    <a class="projects-action-link is-primary" href="project-detail.html"><span class="projects-action-icon projects-action-icon-open" aria-hidden="true"></span><span>Open</span></a>
+                    <a class="projects-action-link" href="audit.html"><span class="projects-action-icon projects-action-icon-audit" aria-hidden="true"></span><span>Audit</span></a>
+                  </div>
+                </article>
+              </div>
+            </section>
+
+            <div class="stack-grid">
+              <div class="hero-rail-card">
+                <div class="surface-header">
+                  <div>
+                    <span class="kicker">Platform health</span>
+                    <strong class="surface-title">Current health</strong>
+                  </div>
+                  <span class="status-badge good"><span class="dot"></span>Healthy</span>
+                </div>
+                <div class="mini-kpi-grid">
+                  <div class="mini-kpi-card"><span class="mini-label">DB</span><strong>healthy</strong></div>
+                  <div class="mini-kpi-card"><span class="mini-label">active_agents</span><strong>11</strong></div>
+                  <div class="mini-kpi-card"><span class="mini-label">attention</span><strong>3</strong></div>
+                </div>
+              </div>
+
+              <div class="hero-rail-card">
+                <div class="surface-header">
+                  <div>
+                    <span class="kicker">First-run path</span>
+                    <strong class="surface-title">What new teams do next</strong>
+                  </div>
+                </div>
+                <div class="flow-grid">
+                  <div class="flow-card"><span class="mini-label">1</span><h4>Open the template</h4><p>Start with a known project shape instead of asking for provider setup first.</p></div>
+                  <div class="flow-card"><span class="mini-label">2</span><h4>Validate locally</h4><p>Use Local Chat and test runs before wiring external channels.</p></div>
+                  <div class="flow-card"><span class="mini-label">3</span><h4>Connect channels</h4><p>Only after the operator flow works should PMs complete Keeper pairing.</p></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="project-create-modal" class="prototype-modal" hidden aria-hidden="true">
+            <div class="prototype-modal-backdrop" data-close-project-modal></div>
+            <div class="prototype-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="project-create-title">
+              <div class="surface surface-compact prototype-modal-card">
+                <div class="surface-header">
+                  <div>
+                    <span class="kicker">New project</span>
+                    <strong id="project-create-title" class="surface-title">Create Project</strong>
+                    <p class="surface-copy">Mock the real create-project flow with template, project_name, and optional keywords.</p>
+                  </div>
+                  <button class="icon-button" type="button" aria-label="Close" data-close-project-modal>X</button>
+                </div>
+                <form id="project-create-form" class="mock-form-panel">
+                  <label class="field-shell field-shell-wide">
+                    <span class="mini-label">Template</span>
+                    <div class="select-shell select-shell-block">
+                      <select id="project-template">
+                        <option value="custom">Custom - start from scratch</option>
+                        <option value="release_monitoring">Release monitoring</option>
+                        <option value="cs_watch">Customer success watch</option>
+                        <option value="marketplace_pilot">Marketplace onboarding pilot</option>
+                      </select>
+                    </div>
+                  </label>
+                  <label class="field-shell field-shell-wide">
+                    <span class="mini-label">project_name</span>
+                    <input id="project-name-input" class="text-input" type="text" placeholder="e.g. Marketplace Onboarding Pilot" />
+                  </label>
+                  <label class="field-shell field-shell-wide">
+                    <span class="mini-label">Keywords</span>
+                    <input class="text-input" type="text" placeholder="e.g. plugin sync, invite flow, onboarding issue" />
+                  </label>
+                  <div class="action-row modal-actions">
+                    <button class="ghost-button" type="button" data-close-project-modal>Cancel</button>
+                    <button class="primary-button" type="submit">Create Project</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>
