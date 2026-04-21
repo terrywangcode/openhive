@@ -289,9 +289,9 @@ export default function ProjectDetailPage() {
 
       <ProjectConsoleMap projectId={projectId} />
 
-      <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-        <Surface className="space-y-4">
-          <div className="flex items-start justify-between gap-3">
+      <section className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+        <Surface className="min-w-0 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <SectionHeading
               title={t("projectOverview.recentChanges.title")}
               description={t("projectOverview.recentChanges.description")}
@@ -309,8 +309,8 @@ export default function ProjectDetailPage() {
           )}
         </Surface>
 
-        <Surface className="space-y-4">
-          <div className="flex items-start justify-between gap-3">
+        <Surface className="min-w-0 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <SectionHeading
               title={t("projectOverview.reviewQueue.title")}
               description={t("projectOverview.reviewQueue.description")}
@@ -321,11 +321,19 @@ export default function ProjectDetailPage() {
             <EmptyState title={t("projectOverview.reviewQueue.emptyTitle")} description={t("projectOverview.reviewQueue.emptyDescription")} />
           ) : (
             <div className="space-y-4">
+              <div className="md:hidden">
+                <MobileReviewQueueList
+                  items={feedback}
+                  activeFeedbackId={activeFeedback?.signal_id ?? null}
+                  onReview={(item) => setSelectedFeedbackId(item.signal_id)}
+                />
+              </div>
               <DataTable
                 ariaLabel={t("projectOverview.reviewQueue.ariaLabel")}
                 columns={feedbackColumns}
                 rows={feedback}
                 getRowKey={(item) => item.signal_id}
+                className="hidden md:block"
               />
               {activeFeedback ? (
                 <ReviewQueueDetailPanel
@@ -360,12 +368,18 @@ export default function ProjectDetailPage() {
         {project.scouts.length === 0 ? (
           <EmptyState title={t("projectOverview.scouts.emptyTitle")} description={t("projectOverview.scouts.emptyDescription")} />
         ) : (
-          <DataTable
-            ariaLabel={t("projectOverview.scouts.ariaLabel")}
-            columns={scoutColumns}
-            rows={project.scouts}
-            getRowKey={(scout) => scout.agent_id}
-          />
+          <>
+            <div className="md:hidden">
+              <MobileScoutsList scouts={project.scouts} />
+            </div>
+            <DataTable
+              ariaLabel={t("projectOverview.scouts.ariaLabel")}
+              columns={scoutColumns}
+              rows={project.scouts}
+              getRowKey={(scout) => scout.agent_id}
+              className="hidden md:block"
+            />
+          </>
         )}
       </Surface>
     </ProjectWorkspaceShell>
@@ -1018,6 +1032,63 @@ export function ReviewQueueActionCell({
   );
 }
 
+export function MobileReviewQueueList({
+  items,
+  activeFeedbackId,
+  onReview,
+}: {
+  items: SignalRecord[];
+  activeFeedbackId: string | null;
+  onReview: (item: SignalRecord) => void;
+}) {
+  const { language, t } = useDashboardLanguage();
+
+  return (
+    <div className="space-y-3">
+      {items.map((item) => {
+        const active = activeFeedbackId === item.signal_id;
+
+        return (
+          <Surface
+            key={item.signal_id}
+            tone={active ? "tint" : "muted"}
+            padding="compact"
+            className="space-y-3 shadow-none"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                  {item.raw_content}
+                </p>
+                <p className="mt-1 break-all font-mono text-xs text-[var(--text-secondary)]">
+                  {item.group_id}
+                </p>
+              </div>
+              <Chip tone={FEEDBACK_SEVERITY_TONE[item.severity]}>
+                {formatFeedbackSeverityLabel(item.severity, t)}
+              </Chip>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Chip tone="neutral">{item.signal_type.replace(/_/g, " ")}</Chip>
+              <Chip tone="neutral">{formatFeedbackStatusLabel(item.status, t)}</Chip>
+              <Chip tone="neutral">{formatDashboardDateTime(language, item.created_at)}</Chip>
+            </div>
+
+            <Button
+              variant={active ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => onReview(item)}
+            >
+              {t("projectOverview.reviewQueue.actions.review")}
+            </Button>
+          </Surface>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ReviewQueueDetailPanel({
   item,
   projectId,
@@ -1082,6 +1153,54 @@ export function ReviewQueueDetailPanel({
         </div>
       </div>
     </Surface>
+  );
+}
+
+export function MobileScoutsList({ scouts }: { scouts: ScoutInfo[] }) {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <div className="space-y-3">
+      {scouts.map((scout) => {
+        const assignments = getScoutSkillAssignments(scout);
+
+        return (
+          <Surface key={scout.agent_id} tone="muted" padding="compact" className="space-y-3 shadow-none">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                  {scout.group_name}
+                </p>
+                <p className="mt-1 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+                  {scout.role_description ?? scout.agent_id}
+                </p>
+              </div>
+              <AgentStatusBadge status={scout.status} />
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Chip tone="neutral">{formatScoutGroupTypeLabel(scout.group_type, t)}</Chip>
+              <Chip tone="neutral">{scout.channel_id ?? t("projectOverview.scouts.noChannel")}</Chip>
+            </div>
+
+            {assignments.length > 0 ? (
+              <InstalledSkillAssignmentsList assignments={assignments} />
+            ) : (
+              <p className="text-sm text-[var(--text-secondary)]">{t("projectOverview.scouts.noSkills")}</p>
+            )}
+
+            <div className="rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                {t("projectOverview.scouts.table.group")}
+              </p>
+              <p className="mt-1 break-all font-mono text-xs text-[var(--text-secondary)]">
+                {scout.group_id}
+              </p>
+            </div>
+          </Surface>
+        );
+      })}
+    </div>
   );
 }
 
