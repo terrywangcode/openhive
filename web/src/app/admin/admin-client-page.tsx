@@ -315,12 +315,17 @@ function OrphanedProjectsSection() {
         ) : (
           <>
             <Notice tone="warning">{t("admin.maintenance.warning")}</Notice>
-            <DataTable
-              ariaLabel={t("admin.maintenance.ariaLabel")}
-              rows={orphanedProjects}
-              columns={columns}
-              getRowKey={(project) => project.project_id}
-            />
+            <div className="md:hidden">
+              <OrphanedProjectsMobileList projects={orphanedProjects} />
+            </div>
+            <div className="hidden md:block">
+              <DataTable
+                ariaLabel={t("admin.maintenance.ariaLabel")}
+                rows={orphanedProjects}
+                columns={columns}
+                getRowKey={(project) => project.project_id}
+              />
+            </div>
           </>
         )}
       </Surface>
@@ -2220,6 +2225,50 @@ export function InviteCodesMobileList({
               ) : null}
             </div>
           ) : null}
+        </article>
+      ))}
+    </div>
+  );
+}
+
+export function OrphanedProjectsMobileList({
+  projects,
+}: {
+  projects: OrphanedProjectInfo[];
+}) {
+  const { t, language } = useDashboardLanguage();
+
+  return (
+    <div className="space-y-3">
+      {projects.map((project) => (
+        <article
+          key={project.project_id}
+          className="overflow-hidden rounded-[1.1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                {t("admin.maintenance.table.project")}
+              </p>
+              <h3 className="mt-1 text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                {project.project_name}
+              </h3>
+              <p className="mt-1 break-all font-mono text-xs text-[var(--text-secondary)]">
+                {project.project_id}
+              </p>
+            </div>
+            <Chip tone="warning">{t("admin.maintenance.stats.actionNeeded")}</Chip>
+          </div>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            <MobileMetaCard label={t("admin.maintenance.table.owner")} value={project.pm_user_id ?? "--"} />
+            <MobileMetaCard label={t("admin.maintenance.table.created")} value={formatTimestamp(language, project.created_at)} />
+            <MobileMetaCard
+              label={t("admin.maintenance.table.config")}
+              value={project.config_path}
+              mono
+              className="sm:col-span-2"
+            />
+          </div>
         </article>
       ))}
     </div>
