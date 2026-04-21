@@ -1,12 +1,40 @@
 # OpenHive
 
+[![CI](https://github.com/TerryWongCode/openhive/actions/workflows/ci.yml/badge.svg)](https://github.com/TerryWongCode/openhive/actions/workflows/ci.yml)
+
 [English](README.md) | 简体中文
 
-**通用业务自动化多智能体平台**
+**一个面向受治理 Agent 系统的开源控制平面。**
 
-OpenHive 是一个面向受治理 Agent 系统的自托管平台预览版。每个项目由一个 **Keeper** 智能体管理，它可以创建驻守在群聊中的 **Scout** 助手，同时 **Pipeline** 在后台执行定时或常驻的自动化任务。当前仓库内置了飞书作为基线消息集成，但产品定位并不限定在单一 IM。
+OpenHive 帮助团队在生产环境中创建、运行并治理 Agent 系统。每个项目由一个
+**Keeper** Agent 管理，**Scout** 助手运行在群聊中，**Pipeline** 任务则在后台执
+行定时工作流。
 
-平台运行时完全场景无关；你可以替换成自己的 Skills、Plugins、Bundles 与 Templates 来构建任何业务工作流。
+平台运行时本身与业务场景无关：系统行为来自模板、技能、插件、能力包与策略，
+而不是写死在核心代码中的垂直业务逻辑。OpenHive 的设计重点是安全执行、审批边
+界、可审计性、可信扩展，以及面向多 Agent 场景的控制平面式运营能力。
+
+当前仓库提供的是一个自托管的平台预览版，内含一个打包好的通用 starter 模板和
+基线 Feishu 集成。但这个预览形态只是通用平台上的一个落地工作负载。更长期的
+产品方向还包括：
+
+- **内部安全 Agent** — 编程、研究、文档与内部运营
+- **研究与监控工作流** — 周期性分析、告警与报告
+- **面向客户与运营的 Agent 编队** — 在同一个控制平面下管理多类相关 Agent
+
+当前的 `0.9.x External Preview` 目标是一个**自托管平台预览版**：单仓库、单数
+据库、单仪表盘，并提供基于源码的本地安装路径，让你从 clone 到登录再到创建第
+一个项目，无需额外基础设施。Feishu 目前只是默认的消息集成基线，而不是产品定
+义本身。
+
+当前支持的预览安装模式是 **`preview_local`**：
+
+- PostgreSQL 通过 `docker compose` 运行
+- 后端通过 `uv` 从源码运行
+- 仪表盘通过 `npm` 从源码运行
+
+安装模式矩阵以及未来安装器流程的归属边界，见
+[`docs/installation-modes.md`](docs/installation-modes.md)。
 
 ---
 
@@ -14,19 +42,19 @@ OpenHive 是一个面向受治理 Agent 系统的自托管平台预览版。每�
 
 ```
 Hive（平台网关）
- ├── Keeper   — 每个项目一个，项目的 PM 智能体（Claude Sonnet）
+ ├── Keeper   — 每个项目一个，项目的 PM Agent（Claude Sonnet）
  ├── Scout    — 每个群聊一个，群助手（Claude Haiku）
- └── Pipeline — 后台自动化任务（分析 / 通知 / 报告）
+ └── Pipeline — 用于分类 / 告警 / 报告等工作流的后台任务
 ```
 
 | 名称 | 角色 |
 |------|------|
-| **Hive** | 平台网关 — 路由消息、管理凭证、运行调度器 |
-| **Keeper** | 项目管理智能体；创建 Scout、部署流水线任务、处理反馈 |
+| **Hive** | 平台网关 —— 路由消息、管理凭证、运行调度器 |
+| **Keeper** | 项目管理 Agent；创建 Scout、部署 pipeline 任务、处理反馈 |
 | **Scout** | 群聊助手；查询数据、收集反馈、运行 Skills |
-| **Pipeline** | 后台执行通道，负责定时分析、通知、报告等自动化任务 |
-| **Skill** | 无状态能力单元，作为子进程执行（stdin/stdout JSON） |
-| **Plugin** | 业务特定扩展，注入到 Keeper（Evolution、Deployment、Notification） |
+| **Pipeline** | 后台执行通道，负责定时分析、告警、报告及其他自动化任务 |
+| **Skill** | 无状态能力单元，以子进程方式执行（stdin/stdout JSON） |
+| **Plugin** | 为平台增加能力的扩展，例如连接器、策略包或部署目标 |
 
 ---
 
@@ -34,60 +62,83 @@ Hive（平台网关）
 
 ```
 ┌──────────────────── Hive Gateway（常驻，无 LLM）─────────────────────────┐
-│  飞书 WebSocket（lark-oapi SDK）→  消息路由  →  授权检查                  │
+│  飞书 WebSocket（lark-oapi SDK） → 消息路由 → 授权检查                   │
 │  Gateway Bot（项目创建，无 LLM）                                         │
-│  仪表盘鉴权（用户名/密码）·  凭证代理  ·  APScheduler                    │
+│  仪表盘鉴权（用户名/密码） · 凭证代理 · APScheduler                      │
 └──────────────────────────┬──────────────────────────────────────────────┘
                            │  按需唤醒
               ┌────────────┼────────────┐
               ▼            ▼            ▼
         HiveAgent      HiveAgent    HiveAgent     ← 统一运行时
-        Keeper         Scout        Scout         ← 配置区分角色
+        Keeper         Scout        Scout         ← 通过配置区分角色
         (Sonnet)       (Haiku)      (Haiku)
 
               ↕ stdout/stdin JSON 子进程
         ┌─────────────────────────────────────┐
         │  Skills / Pipeline-Skills           │
-        │  预处理器 → 分类器 →                 │
-        │  路由器 → 处理器 → 后处理器          │
+        │  预处理器 → 分类器 →                │
+        │  路由器 → 处理器 → 后处理器         │
         └─────────────────────────────────────┘
 
 ┌──────────────────── Web 仪表盘（Next.js）──────────────────────────────────┐
-│  /projects      — 总览：keeper 状态、待处理反馈数量                         │
-│  /projects/[id] — 详情：智能体、趋势图、Scout、变更记录、反馈               │
-│  /audit         — 完整变更历史，内联 diff 查看器                            │
-│  /admin         — 用户管理、邀请码                                          │
+│  /projects      — 总览、keeper 状态、待处理工作项数量                     │
+│  /projects/[id] — 详情：agents、趋势图、scouts、变更、工作项              │
+│  /audit         — 完整变更历史与内联 diff 查看器                          │
+│  /admin         — 用户管理、邀请码                                        │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
 **核心设计原则：**
 
-- **一套运行时 + N 套配置** — `HiveAgent` 是唯一的智能体类；Keeper/Scout/Queen 是不同配置的实例。
-- **Scope 隔离** — 所有数据库操作通过 `ScopedDB`，自动强制执行 `project_id`/`group_id` 边界。
-- **Skills 是子进程** — 每个 Skill 作为沙箱 Python 脚本运行；无直接数据库访问，无共享状态。
-- **Gateway 无 LLM** — 平台入口点仅使用规则匹配；路由不消耗 LLM tokens。
-- **密钥永不到达智能体** — `CredentialProxy` 签发一次性 token；智能体从不直接持有 API 密钥。
+- **一套运行时，N 套配置** —— `HiveAgent` 是唯一的 Agent 类；Keeper / Scout / Queen 只是不同配置的实例。
+- **Scope 隔离** —— 所有数据库操作都通过 `ScopedDB`，自动强制执行 `project_id` / `group_id` 边界。
+- **Skills 是子进程** —— 每个 Skill 作为沙箱 Python 脚本运行；无直接数据库访问、无共享状态。
+- **Gateway 无 LLM** —— 平台入口点只做规则匹配；路由过程不消耗 LLM token。
+- **密钥由 Gateway 统一管理** —— OpenHive 已经集中处理 secret 解析、加密频道存储，以及基于 relay 的 sandbox 模型访问；但当前进程内 `LocalAgentPool` 路径还没有完全实现“仅 Gateway 持有 Agent LLM 密钥”的最终边界。
+- **治理优先于扩张** —— 审批、审计、发布、回滚与可信扩展，比单纯增加 Agent 数量更重要。
 
 ---
 
 ## 特性
 
-- **统一智能体循环** — 单个 `HiveAgent` 类通过 `AgentConfig` 注入处理所有角色
-- **飞书（Lark）集成** — 官方 `lark-oapi` SDK，WebSocket 长连接，私聊和群聊
-- **互动卡片通知** — 审批卡片，以及由插件提供的业务卡片（含操作按钮）
-- **卡片动作处理** — PM 直接在飞书中点击"已处理"/"批准"/"拒绝"
-- **多轮项目创建** — `GatewayBot` 引导 PM 完成项目设置，无需 LLM
-- **邀请码准入** — 白名单 + 一次性邀请码用于 PM 入驻
-- **分层记忆** — MEMORY.md + 角色文件 + 时间衰减日期日志 + GLOBAL.md 预算系统
-- **记忆压缩** — LLM 驱动的 MEMORY.md 压缩，自动备份/恢复
-- **工具透明化** — Keeper 关键操作在执行前后自动通知 PM
-- **配置驱动调度器** — cron 调度存在 `config.yaml`；`HEARTBEAT.md` 可编辑无需改代码
-- **Skill 流水线** — 串行子进程执行，`stage_results` 链式传递，超时保护
-- **反馈闭环** — Scout 写入 `feedback_queue` → Keeper 分析 → `ChangeProposal` → PM 通过卡片审批
-- **Docker 流水线运行时** — pipeline-skills 作为 Docker 容器运行，支持重启时 drain
-- **Web 仪表盘** — Next.js 应用，含项目总览、趋势图（ECharts）、带 diff 查看器的审计日志、管理面板
-- **仪表盘鉴权** — 用户名/密码登录，scrypt 密码哈希；HMAC 签名的 session cookie；管理员通过环境变量自动创建
-- **多 LLM 提供商** — Anthropic Claude、OpenAI、DeepSeek、Qwen、Ollama（OpenAI 兼容）
+- **统一 Agent 循环** —— 单个 `HiveAgent` 类通过 `AgentConfig` 注入处理全部角色
+- **Feishu（Lark）集成** —— 官方 `lark-oapi` SDK，WebSocket 长连接，支持私聊与群聊
+- **交互式卡片通知** —— 包括审批卡片，以及由插件拥有的业务操作卡片
+- **卡片动作处理** —— PM 可直接在 Feishu 中点击“已处理 / 批准 / 拒绝”
+- **多 Feishu Channel 支持** —— 每个项目可配置多个 Feishu app，并指定一个 Keeper 私聊通道
+- **模板驱动项目创建** —— `GatewayBot` 提供预置模板（例如 Starter Workspace）；PM 可以按编号选择或切换为 Custom；`GET /api/templates` 也向仪表盘暴露同一份模板列表
+- **多轮项目创建** —— `GatewayBot` 在无 LLM 的前提下引导 PM 完成 模板 → 名称 → 关键词 → 确认 流程
+- **邀请码准入** —— 白名单 + 一次性邀请码用于 PM 入驻
+- **分层记忆** —— MEMORY.md + 角色文件 + 带时间衰减的日期日志 + GLOBAL.md 预算系统
+- **记忆压缩** —— 基于 LLM 的 MEMORY.md 压缩，带自动备份 / 恢复
+- **工具透明化** —— Keeper 的关键操作在执行前后都会通知 PM
+- **配置驱动调度器** —— cron 调度定义在 `config.yaml` 中；`HEARTBEAT.md` 可由 PM 直接编辑而不改代码
+- **Skill 流水线** —— 串行子进程执行，支持 `stage_results` 传递和超时保护
+- **反馈闭环** —— Scout 写入 `feedback_queue` → Keeper 分析 → `ChangeProposal` → PM 通过卡片审批
+- **Skill 版本隔离** —— 每个项目独立锁定 Skill 版本；升级为显式选择，不会被动打断运行
+- **Prompt 影子测试** —— Pipeline 并行运行生产与 shadow prompt，比较输出差异，并把结果存到仪表盘供 PM 审核
+- **软删除** —— 项目、群组和 Agent 通过 `deleted_at` 逻辑删除，而不是物理删除，保留审计轨迹
+- **限流** —— Gateway 与 Dashboard API 具备按用户的滑动窗口限流
+- **Docker pipeline runtime** —— pipeline-skills 以 Docker 容器方式运行，支持重启前 drain
+- **Web 仪表盘** —— Next.js 应用，包含项目总览、趋势图（ECharts）、带 diff 查看器的审计日志、管理面板和 prompt-test review
+- **仪表盘鉴权** —— 用户名 / 密码登录，密码使用 scrypt 哈希，session 使用 HMAC 签名，管理员可从环境变量自举
+- **多 LLM 提供商** —— Anthropic Claude、OpenAI、DeepSeek、Qwen、Ollama（OpenAI-compatible）
+
+---
+
+## 预览版范围
+
+- **支持路径** —— `preview_local`：本地 Docker PostgreSQL + 源码运行后端与仪表盘
+- **核心运维流程** —— 登录 Dashboard，创建项目，查看 sessions / runs / traces，管理 channels 和 Scouts
+- **可选集成** —— 当提供 app 凭证时，可启用 Feishu Bot 消息与 channel 绑定
+- **实验性运行面** —— 受治理的 workspace-task sandbox 已经存在于后端和 K8s 基线中，你也可以通过 `make run-sandbox` 在本地运行 `http://127.0.0.1:8091`；但它目前仍是实验性的运维流程，而不是预览版默认要求
+- **当前信任边界限制** —— `preview_local` 仍然通过进程内 `LocalAgentPool` 运行 Keeper 和 Scout，因此“供应商密钥仅驻留在 Gateway”的边界目前只在 relay-backed sandbox 路径上完全成立，默认的进程内 Agent 路径尚未完全达到该目标
+- **明确延后项** —— 完整 hardened 的 sandbox 产品化、超出当前 `codex` 路径的 provider-neutral sandbox backend、多 IM 扩展，以及 v2 容器编排工作
+
+发布门槛与显式延后项见
+**[`docs/preview-release-checklist.md`](docs/preview-release-checklist.md)**。
+当前预览路径与未来打包型 `docker_quickstart` 的差异见
+**[`docs/installation-modes.md`](docs/installation-modes.md)**。
 
 ---
 
@@ -100,9 +151,9 @@ Hive（平台网关）
 | LLM | Anthropic Claude（Sonnet 4.6 / Haiku 4.5） |
 | 数据库 | PostgreSQL 16 + asyncpg |
 | ORM | SQLAlchemy 2.0（async） |
-| 飞书 SDK | lark-oapi（WebSocket 长连接） |
+| Feishu SDK | lark-oapi（WebSocket 长连接） |
 | 调度器 | APScheduler |
-| 容器 | Docker（Pipeline 流水线） |
+| 容器 | Docker（pipelines） |
 | 配置 | Pydantic Settings + YAML |
 | 日志 | structlog |
 | 包管理器 | uv |
@@ -116,165 +167,166 @@ Hive（平台网关）
 
 ## 快速开始
 
-完整设置指南（含故障排查）参见 **[docs/getting-started.md](docs/getting-started.md)**。
+完整安装指南与故障排查见
+**[docs/getting-started.md](docs/getting-started.md)**。
+该文档描述的是受支持的 `preview_local` 路径，而不是打包式的
+`docker_quickstart`。
+未来由安装器托管的 `.env` 边界规划见
+**[`docs/env-ownership.md`](docs/env-ownership.md)**。
 
 ### 前置要求
 
 - Python 3.12+、Node.js 18+
 - [uv](https://docs.astral.sh/uv/)（`pip install uv`）
-- Docker（PostgreSQL + Pipeline 流水线）
-- （可选）[飞书开放平台](https://open.feishu.cn)应用 — 仅 Bot 消息功能需要
+- Docker（用于 pgvector-backed PostgreSQL 与 pipelines）
+- （可选）一个 [Feishu Open Platform](https://open.feishu.cn) 应用 —— 仅在需要 Bot 消息时使用
 
-### 1. 克隆并配置
+### 1. 克隆并初始化
 
 ```bash
 git clone https://github.com/your-org/openhive.git
 cd openhive
-cp .env.example .env   # 然后编辑填入实际值
+cd server
+uv sync --all-extras
+uv run openhive setup
 ```
 
-`.env` 关键变量：
+`openhive setup` 现在是推荐的 preview-local 入口。它会创建托管的
+`.env`、写入 `.openhive/install-state.json`、启动本地 Docker PostgreSQL、
+执行迁移，并打印后续启动后端 / 仪表盘所需命令。
 
-```dotenv
-DATABASE_URL=postgresql+asyncpg://hive:password@localhost:5432/hive
-ANTHROPIC_API_KEY=sk-ant-...
-DASHBOARD_SESSION_SECRET=生产环境请修改此值
+当前 `preview_local` 流程固定使用本地端口：`5432`（PostgreSQL）、
+`8080`（API）、`3000`（dashboard dev server）；自定义端口标志暂时不属于受支持的安装契约。
 
-# 管理员账号（首次启动时自动创建）
-HIVE_ADMIN_USERNAME=admin
-HIVE_ADMIN_PASSWORD=请修改此密码
+安装器 CLI 的语言解析优先级为：
 
-# 飞书（可选 — 仅 Bot 消息功能需要）
-FEISHU_APP_ID=cli_xxx
-FEISHU_APP_SECRET=xxx
-FEISHU_VERIFICATION_TOKEN=xxx
-FEISHU_ENCRYPT_KEY=xxx
+1. `--lang`
+2. `.openhive/install-state.json` 中持久化的安装偏好
+3. `OPENHIVE_LANG`
+4. 系统 locale
+5. 英文兜底
+
+初始化完成后：
+
+```bash
+cd ..
+make run
+cd web
+npm install
+npm run dev
 ```
 
-### 2. 启动 PostgreSQL
+只读的安装器辅助命令：
+
+```bash
+cd server
+uv run openhive status
+uv run openhive doctor
+```
+
+面向已有 `preview_local` 安装的生命周期命令：
+
+```bash
+cd server
+uv run openhive update --yes
+uv run openhive uninstall --yes
+uv run openhive purge --confirm "PURGE OPENHIVE"
+```
+
+- `openhive update` 会保留 operator 自己管理的仓库文件、刷新安装器元数据，并在未显式传入 `--skip-migrate` 时执行待处理迁移
+- `openhive uninstall` 会停止受管理的 preview-local 服务，并将安装标记为 inactive，同时保留项目数据和配置备份
+- `openhive purge` 是破坏性路径；它会在完成 typed confirmation 后，仅删除受管理的本地 preview-local 资源，不会触碰外部 PostgreSQL 资源
+- 对尚未实现运行时归属模型的 deferred install modes，这些生命周期命令会 fail closed
+
+### 1A. 手动贡献者回退路径
+
+```bash
+cp .env.example .env   # 然后按需填写实际值
+```
+
+未来安装器流程应只管理文档中明确属于 OpenHive 的那部分配置，同时保留与 OpenHive 无关的 operator 自有 key；详见
+[`docs/env-ownership.md`](docs/env-ownership.md)。
+
+### 2. 手动启动 PostgreSQL
 
 ```bash
 docker compose up -d postgres
 ```
 
-### 3. 安装依赖并迁移数据库
+仓库自带的 `docker-compose.yml` 使用 `pgvector/pgvector:pg16`，因此本地数据库支持混合记忆检索所需的 `vector` 扩展。
+
+### 3. 手动安装依赖并迁移
 
 ```bash
-cd server && uv sync --all-extras && uv run alembic upgrade head
+cd server
+uv sync --all-extras
+uv run alembic upgrade head
 ```
 
 ### 4. 运行后端
 
 ```bash
-make run        # http://localhost:8080
+make run        # 启动 http://localhost:8080
 curl http://localhost:8080/healthz   # {"status":"ok"}
 ```
 
-### 5. 运行仪表盘
+### 5. 可选：运行 sandbox
+
+如果你想在本地体验 Keeper 驱动的 dev-task 工作流，请在第二个终端里启动 sandbox：
+
+```bash
+make run-sandbox   # 启动 http://localhost:8091
+curl http://localhost:8091/healthz   # {"status":"ok","role":"sandbox"}
+```
+
+这条 sandbox 路径今天已经可用，但在 `preview_local` 中仍属于实验性的运维流程，而不是预览版默认要求。
+
+### 6. 运行 Dashboard
 
 ```bash
 cd web && npm install && npm run dev   # http://localhost:3000
 ```
 
-仪表盘的 API 请求通过 Next.js rewrites 代理到 `:8080`，开发环境无需配置 CORS。
+API 请求通过 Next.js rewrites 代理到 `:8080`，并且生产构建不会依赖远程字体拉取。
 
-### 6. 登录仪表盘
+### 7. 登录 Dashboard
 
-打开 `http://localhost:3000`，会自动跳转到登录页面。
+打开 `http://localhost:3000`，系统会自动跳转到登录页。
 使用 `.env` 中设置的管理员凭证（`HIVE_ADMIN_USERNAME` / `HIVE_ADMIN_PASSWORD`）登录。
 
-登录后，进入 **Admin** 页面可创建 PM 用户账号（用户名 + 密码）。
+登录后，进入 **Admin** 页面即可创建 PM 用户账号（用户名 + 密码）。
 
-### 7. 运行测试
+### 8. 创建第一个项目
+
+在 Dashboard 中打开 **Projects**，点击 **New Project**。
+
+- 选择模板
+- 设置项目名称和关键词
+- 保存项目，并确认它出现在列表中
+
+如果你还希望接入实时 Feishu 路由，请在核心 Dashboard 流程跑通后，前往项目 **Settings** 页面添加 Feishu channel。
+
+### 9. 运行测试
 
 ```bash
-make test          # 335 个后端单元测试（无需启动服务器）
-cd web && npm test # 41 个前端组件测试
-make test-e2e      # API 冒烟测试（需先执行 make run）
+make test          # 后端单元测试（无需启动服务器）
+cd web && npm test # 前端组件测试
+make test-e2e      # API 冒烟测试（需要活着的后端服务）
 ```
 
 ---
 
 ## 项目结构
 
-```
-openhive/
-├── server/
-│   ├── hive/
-│   │   ├── main.py               # FastAPI 入口点（uvicorn hive.main:app）
-│   │   ├── config.py             # Pydantic Settings
-│   │   ├── errors.py             # 类型化异常层次结构
-│   │   ├── agent/                # 统一智能体运行时
-│   │   │   ├── runtime.py        # HiveAgent — 单一智能体循环
-│   │   │   ├── config.py         # AgentConfig + 工厂函数
-│   │   │   ├── memory.py         # 分层记忆，LLM 压缩
-│   │   │   ├── context.py        # 上下文窗口管理器
-│   │   │   ├── llm.py            # LLMClient
-│   │   │   ├── providers/        # Anthropic + OpenAI 兼容提供商
-│   │   │   └── tools/            # ToolRegistry + Keeper/Scout 工具
-│   │   ├── gateway/              # 平台网关（无 LLM）
-│   │   │   ├── feishu.py         # FeishuClient（lark-oapi SDK）— 发送文本 + 卡片
-│   │   │   ├── feishu_ws.py      # WebSocket 长连接事件分发器
-│   │   │   ├── feishu_cards.py   # 网关层 Feishu 审批卡片构建器
-│   │   │   ├── card_handlers.py  # 卡片按钮动作处理器
-│   │   │   ├── password.py       # scrypt 密码哈希 + 验证
-│   │   │   ├── middleware.py     # 仪表盘 session token 编解码 + FastAPI 依赖
-│   │   │   ├── router.py         # 消息路由
-│   │   │   ├── bot.py            # GatewayBot（项目创建，无 LLM）
-│   │   │   ├── auth.py           # AuthChecker（白名单 + 邀请码）
-│   │   │   ├── scheduler.py      # 配置驱动 cron 调度器
-│   │   │   ├── credential_proxy.py
-│   │   │   └── api/              # 仪表盘 REST API
-│   │   │       ├── projects.py   # GET /api/projects/{id}、metrics、changes、feedback
-│   │   │       ├── admin.py      # GET/POST /api/admin/users、invite-codes
-│   │   │       └── auth.py       # POST /api/auth/login、GET /api/auth/me、POST /api/auth/logout
-│   │   ├── pool/                 # 智能体生命周期管理
-│   │   ├── plugins/              # 业务特定扩展
-│   │   ├── skills/               # Skill 执行引擎
-│   │   ├── pipelines/            # 流水线引擎
-│   │   ├── security/             # 内容包装 + 凭证解析
-│   │   └── db/                   # ScopedDB + SQLAlchemy 模型 + Alembic
-│   ├── skills/                   # Skill 库（子进程脚本）
-│   │   ├── core/                 # pre-processor、router、post-processor
-│   │   ├── classifiers/          # intent-classifier-hybrid
-│   │   ├── detectors/            # 业务检测类 Skills（示例）
-│   │   ├── handlers/             # data-query-basic
-│   │   └── pipeline-skills/      # 业务流水线 Skills（示例）
-│   ├── projects/                 # 运行时项目数据（除配置模板外 gitignore）
-│   └── tests/                    # 335 个单元测试（pytest + pytest-asyncio）
-├── web/
-│   └── src/
-│       ├── app/
-│       │   ├── login/            # 用户名/密码登录页
-│       │   ├── projects/         # 项目总览 + 详情页
-│       │   ├── audit/            # 审计日志页，含 diff 查看器和筛选器
-│       │   └── admin/            # 用户 + 邀请码管理
-│       ├── components/
-│       │   ├── navbar.tsx        # 客户端导航栏，含用户菜单 + 退出登录
-│       │   ├── project-card.tsx  # 项目摘要卡片
-│       │   ├── agent-status.tsx  # 智能体状态徽章 + 卡片
-│       │   ├── trend-chart.tsx   # ECharts 折线图 + 时间范围选择器
-│       │   ├── change-diff.tsx   # 可展开的内联 diff 查看器
-│       │   └── pagination.tsx    # 通用分页组件
-│       ├── lib/
-│       │   ├── api.ts            # 类型化 API 客户端（projectsApi、adminApi、authApi）
-│       │   ├── auth-context.tsx  # AuthProvider + useAuth() hook
-│       │   └── providers.tsx     # TanStack QueryClientProvider + AuthProvider
-│       ├── middleware.ts         # Next.js 中间件（鉴权重定向）
-│       └── types/
-│           └── api.ts            # TypeScript API 类型（与 packages/shared/ 同步）
-├── packages/
-│   └── shared/
-│       ├── api_types.py          # Pydantic 模型 — API 契约的唯一来源
-│       └── api_types.ts          # TypeScript 类型（与 api_types.py 手动同步）
-├── docs/
-│   ├── getting-started.md        # 完整设置指南（含故障排查）
-│   └── e2e-test-checklist.md     # 手动端到端流水线检查单
-├── docker-compose.yml
-├── Dockerfile.gateway
-├── Makefile
-└── .env.example
-```
+仓库目录地图现在统一放在
+**[docs/project-layout.md](docs/project-layout.md)**。
+
+当你需要快速了解这些目录层级时，请使用它：
+
+- `server/hive/` 下的后端运行时与 Gateway 代码
+- `web/src/` 下的 Dashboard 页面与组件
+- `packages/shared/` 下的共享 API 契约
+- `docs/` 下的公开文档；维护者私有说明与知识库位于当前公开仓库之外的 companion repo 中
 
 ---
 
@@ -283,30 +335,30 @@ openhive/
 ### PM 入驻
 
 ```
-管理员在仪表盘（/admin）创建 PM 账号
+管理员在 Dashboard (/admin) 创建 PM 账号
    ↓
-PM 使用用户名/密码登录仪表盘
+PM 使用用户名 / 密码登录 Dashboard
    ↓
-PM 打开飞书 → 向 Hive Bot 发送消息
+PM 打开 Feishu → 向 Hive Bot 发送消息
    ↓
-AuthChecker：PM 的飞书 ID 是否绑定了平台用户？
-   否  → "请输入邀请码"
+AuthChecker：PM 的 Feishu ID 是否已绑定平台用户？
+   否  → “请输入邀请码”
    是 ↓
-GatewayBot：PM 有项目吗？
-   否  → 多轮创建流程（名称 → 关键词 → 确认）
+GatewayBot：PM 是否已经有项目？
+   否  → 多轮创建流程（模板 → 名称 → 关键词 → 确认）
    是 → 路由到 Keeper
    ↓
 Keeper 初始化 → 向 PM 发送介绍私信
 ```
 
-### 群聊消息流程
+### 群聊消息流
 
 ```
 群消息到达
-   ↓ pre-processor（规范化，去除 @提及）
+   ↓ pre-processor（标准化，去除 @mentions）
    ↓ intent-classifier-hybrid（规则 → LLM 兜底）
-   ↓ router（根据意图选择处理器）
-   ↓ handler（由已安装 Skill 能力解析得到）
+   ↓ router（按意图选择 handler）
+   ↓ handler（从已安装 skill 的能力中解析得到）
    ↓ post-processor（格式化回复）
    → Scout 向群发送回复
 ```
@@ -318,10 +370,10 @@ Scout.write_feedback() → feedback_queue 表
    ↓（cron：每天 18:00）
 Keeper 唤醒 → query_data（未处理反馈）
    ↓
-已配置的 Evolution 插件处理反馈事件
-   → ChangeProposal 列表（项目范围内的调整建议）
+已配置的 evolution plugin 处理反馈事件
+   → ChangeProposal 列表（项目范围内的调整）
    ↓
-Keeper 向 PM 发送审批卡片 → PM 在飞书中点击批准/拒绝
+Keeper 向 PM 发送审批卡片 → PM 在 Feishu 中点击 Approve / Reject
    ↓ WebSocket card_action 事件 → handle_change_approval()
 ```
 
@@ -329,7 +381,7 @@ Keeper 向 PM 发送审批卡片 → PM 在飞书中点击批准/拒绝
 
 ## 编写自定义 Skill
 
-每个 Skill 是一个通过 stdin/stdout 通信的独立 Python 脚本：
+每个 Skill 都是一个通过 stdin/stdout 通信的独立 Python 脚本：
 
 ```python
 # skills/my-skill/scripts/run.py
@@ -345,7 +397,7 @@ if __name__ == "__main__":
     main()
 ```
 
-在旁边添加 `SKILL.md`：
+然后在旁边添加一个 `SKILL.md`：
 
 ```yaml
 ---
@@ -361,8 +413,8 @@ compatible_group_types:
 ```
 
 通过 Keeper 安装：
-> PM："将 my-skill 安装到内部群"
-> Keeper：Skill 'my-skill' 已安装到群 oc_xxx。
+> PM：“把 my-skill 安装到 internal group”
+> Keeper：Skill `my-skill` 已安装到群 `oc_xxx`。
 
 ---
 
@@ -382,7 +434,7 @@ class MyEvolutionPlugin(EvolutionPlugin):
         )]
 
     async def run_shadow_test(self, project_id, proposal):
-        return {"passed": True, "report": "看起来不错。"}
+        return {"passed": True, "report": "Looks good."}
 ```
 
 ---
@@ -393,18 +445,21 @@ class MyEvolutionPlugin(EvolutionPlugin):
 
 | 变量 | 描述 | 默认值 |
 |------|------|--------|
-| `DATABASE_URL` | PostgreSQL async URL | `postgresql+asyncpg://hive:password@localhost:5432/hive` |
-| `ANTHROPIC_API_KEY` | Anthropic API 密钥 | — |
-| `DASHBOARD_SESSION_SECRET` | 仪表盘 session token 的 HMAC 签名密钥 | `change-me-in-production` |
-| `HIVE_ADMIN_USERNAME` | 引导管理员用户名 | `admin` |
-| `HIVE_ADMIN_PASSWORD` | 引导管理员密码（自动创建时必填） | — |
-| `HIVE_ADMIN_FEISHU_USER_ID` | 管理员飞书用户 ID（可选，用于 Bot 绑定） | — |
-| `HIVE_WORKSPACE` | 项目数据目录 | `/data/hive` |
-| `HIVE_MAX_ACTIVE_AGENTS` | 最大并发智能体数 | `20` |
-| `FEISHU_APP_ID` | 飞书应用 ID（可选 — 仅 Bot 消息需要） | — |
-| `FEISHU_APP_SECRET` | 飞书应用密钥 | — |
-| `FEISHU_VERIFICATION_TOKEN` | 飞书验证 token | — |
-| `FEISHU_ENCRYPT_KEY` | 飞书加密密钥（用于 WebSocket 事件订阅） | — |
+| `DATABASE_URL` | PostgreSQL 异步连接 URL | `postgresql+asyncpg://hive:password@localhost:5432/hive` |
+| `DB_PASSWORD` | 本地 PostgreSQL 容器使用的密码（供 `docker compose` 使用） | `password` |
+| `ANTHROPIC_API_KEY` | Anthropic API key | — |
+| `DASHBOARD_SESSION_SECRET` | Dashboard session token 的 HMAC key | `change-me-in-production` |
+| `HIVE_ADMIN_USERNAME` | 初始管理员用户名 | `admin` |
+| `HIVE_ADMIN_PASSWORD` | 初始管理员密码（自动创建时必填） | — |
+| `HIVE_ADMIN_FEISHU_USER_ID` | 可选的管理员 Feishu ID，用于 bot 绑定 | — |
+| `HIVE_WORKSPACE` | 项目数据根目录（源码运行默认是 `server`，compose gateway 中为 `/data`） | `server` |
+| `HIVE_SANDBOX_URL` | Keeper dev-task 工作流使用的可选本地 sandbox API 地址 | `http://127.0.0.1:8091` |
+| `HIVE_INTERNAL_SECRET` | preview-local relay 与 sandbox 流程使用的内部共享 secret | — |
+| `HIVE_MAX_ACTIVE_AGENTS` | 最大并发 Agent 数量 | `20` |
+| `FEISHU_APP_ID` | Feishu app ID（可选 —— 用于 bot 消息） | — |
+| `FEISHU_APP_SECRET` | Feishu app secret | — |
+| `FEISHU_VERIFICATION_TOKEN` | Feishu verification token | — |
+| `FEISHU_ENCRYPT_KEY` | Feishu encrypt key（用于 WebSocket 事件订阅） | — |
 
 ### 项目配置（`projects/{id}/config.yaml`）
 
@@ -430,25 +485,27 @@ schedules:
   pipeline:
     cron: "0 * * * *"
     run_pipeline: true
-    prompt: "检查流水线结果。"
+    prompt: "检查 pipeline 结果。"
 ```
+
+`pm_user_id` 是 PM 在平台中的用户名。用于 Keeper pairing 的 Feishu 账户会单独存放在 `project_pm_bindings.feishu_user_id` 中。
 
 ---
 
-## Make 命令
+## Make Targets
 
 ```bash
 make run          # 启动后端（热重载，:8080）
-make dev-web      # 启动仪表盘开发服务器（:3000）
+make dev-web      # 启动 Dashboard 开发服务器（:3000）
 make test         # 后端单元测试（无需启动服务器）
-make test-e2e     # API 冒烟测试（需先执行 make run）
+make test-e2e     # API 冒烟测试（需要活着的后端）
 make lint         # ruff（后端）+ eslint（前端）
 make format       # ruff format
 make migrate      # alembic upgrade head
-make db           # 通过 docker compose 启动 PostgreSQL
+make db           # 通过 docker compose 启动 pgvector-backed PostgreSQL
 make db-stop      # 停止 PostgreSQL
 make install      # uv sync --all-extras + npm install
-make build-web    # 仪表盘生产构建
+make build-web    # Dashboard 生产构建
 ```
 
 ---
@@ -457,13 +514,17 @@ make build-web    # 仪表盘生产构建
 
 | 阶段 | 状态 | 描述 |
 |------|------|------|
-| Week 1 | 完成 | 核心运行时、Gateway、DB、Security |
-| Week 2 | 完成 | Keeper 工具、Scheduler、Plugins |
-| Week 3 | 完成 | Scout 工具、Skill 引擎、6 个 skills |
-| Week 4 | 完成 | Pipeline 流水线、反馈闭环 |
-| Week 5 | 完成 | Web 仪表盘 — 项目总览、趋势图、管理面板 |
-| Week 6 | 完成 | 飞书互动卡片、审计日志、端到端测试套件 |
-| Phase 2 | 计划中 | Queen 智能体、向量记忆、K8s 部署 |
+| Week 1–4 | 完成 | 核心运行时、Gateway、DB、Security、Keeper / Scout tools、pipeline |
+| Week 5–6 | 完成 | Web Dashboard、Feishu 交互卡片、审计日志、e2e 测试套件 |
+| W14 | 完成 | 多 Feishu Channel 支持、Dashboard channel 配置 UI |
+| W15 | 完成 | 软删除、限流、Dashboard auth 加固 |
+| W16 | 完成 | Prompt shadow testing（Pipeline + Dashboard review） |
+| W17 | 完成 | Scout 管理 UI、channel-scout 关联 |
+| W18 | 完成 | Queen heartbeat、平台健康检查端点 |
+| W19 | 完成 | 多语言注入检测、记忆脱敏 |
+| W20 | 完成 | Skill 版本隔离、Dashboard 中的 prompt shadow test 审核 |
+| W21 | 完成 | 项目模板机制 —— 5 分钟 onboarding（#50），lint clean |
+| v2.0 | 进行中 | Queen agent、K8s NetworkPolicy，以及在已落地 OPA policy runtime 和 PgVector hybrid memory search 之后的后续平台工作 |
 
 ---
 
@@ -471,11 +532,14 @@ make build-web    # 仪表盘生产构建
 
 参见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
+对于已发布版本的维护和热修复，还请参见
+[docs/release-workflow.md](docs/release-workflow.md)。
+
 所有代码、注释、提交消息和文档必须使用英文。
-发送到飞书的用户可见消息（运行时）可以使用中文。
+运行时发送到 Feishu 的用户可见消息可以使用中文。
 
 ---
 
 ## 许可证
 
-MIT — 参见 [LICENSE](LICENSE)。
+MIT —— 见 [LICENSE](LICENSE)。
