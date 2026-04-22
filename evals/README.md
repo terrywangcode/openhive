@@ -87,8 +87,13 @@ Those generated dataset rows invoke `scripts/evals/run_external_case.py`, which
 uses the referenced execution profile to dispatch the case into your real
 OpenHive runner or judge.
 
-Versioned smoke fixtures live under `evals/samples/`. For sandbox-backed
-samples, materialize the local git workspaces first:
+Use `capability:<name>` tags when a pack should contribute to cross-run
+capability tracking. The built-in reports now roll up those tags into separate
+`memory`, `decision`, `coordination`, and `extraction` snapshots when present.
+
+Versioned smoke fixtures live under `evals/samples/`. The GAIA and Keeper-web
+fixtures exercise Scout and Keeper directly through the live chat/session APIs.
+For sandbox-backed samples, materialize the local git workspaces first:
 
 ```bash
 python3 scripts/evals/materialize_sample_workspaces.py
@@ -124,7 +129,8 @@ and follow-up recall behavior in the eval harness.
 
 `scripts/evals/report_sample_benchmarks.py` keeps probe packs such as
 `gaia-memory-probes` in a separate section so capability gaps do not dilute the
-green smoke aggregate.
+green smoke aggregate, while still exposing a capability snapshot for each
+pack and for the aggregate latest run.
 
 Run the whole live benchmark flow in one command:
 
@@ -156,7 +162,7 @@ That suite command will:
 
 1. run `evals/packs/openhive-agent-scenarios.json`
 2. materialize local sample workspaces under `.artifacts/evals/sample-workspaces/`
-3. run the GAIA, Terminal-Bench, and SWE-Bench smoke samples against the live OpenHive APIs
+3. run the GAIA, Keeper-web, Terminal-Bench, and SWE-Bench smoke samples against the live OpenHive APIs
 4. optionally run probe packs such as `gaia-memory-probes`
 5. refresh both `.artifacts/evals/sample-benchmark-report.md` and `.artifacts/evals/benchmark-trend-report.md`
 6. write a suite summary record under `.artifacts/evals/suites/`
@@ -164,6 +170,7 @@ That suite command will:
 Profile templates now point at repo-native live runners:
 
 - `evals/profiles/gaia.local-chat.template.json` -> `scripts/evals/runners/live_local_chat.py`
+- `evals/profiles/keeper-web.template.json` -> `scripts/evals/runners/live_keeper_session.py`
 - `evals/profiles/terminal-bench.sandbox.template.json` -> `scripts/evals/runners/live_sandbox_task.py`
 - `evals/profiles/swebench-verified.sandbox.template.json` -> `scripts/evals/runners/live_sandbox_task.py`
 

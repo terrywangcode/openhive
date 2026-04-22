@@ -32,11 +32,12 @@ def run_case(
     timeout_sec: float,
 ) -> dict[str, Any]:
     case = json.loads(case_file.read_text(encoding="utf-8"))
+    effective_timeout_sec = _effective_timeout_sec(case=case, default_timeout_sec=timeout_sec)
     client = LiveApiClient(
         base_url=api_base_url,
         username=username,
         password=password,
-        timeout_sec=timeout_sec,
+        timeout_sec=effective_timeout_sec,
     )
     client.login()
     effective_room_id = room_id
@@ -162,6 +163,13 @@ def _require_string(value: Any, field_name: str) -> str:
     if not isinstance(value, str) or not value:
         raise RuntimeError(f"Expected non-empty string for {field_name}")
     return value
+
+
+def _effective_timeout_sec(*, case: dict[str, Any], default_timeout_sec: float) -> float:
+    raw_timeout = case.get("timeout_sec")
+    if isinstance(raw_timeout, (int, float)) and raw_timeout > 0:
+        return max(default_timeout_sec, float(raw_timeout))
+    return default_timeout_sec
 
 
 def main(argv: list[str] | None = None) -> int:

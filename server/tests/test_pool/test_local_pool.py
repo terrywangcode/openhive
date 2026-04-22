@@ -1,5 +1,6 @@
 """Tests for LocalAgentPool — create/release lifecycle and idle cleanup."""
 
+import asyncio
 import time
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -162,6 +163,49 @@ async def test_capacity_limit_raises_after_timeout():
     with patch("hive.pool.local.HiveAgent"):
         with pytest.raises(PoolError, match="capacity"):
             await pool.get_or_create(_config("keeper:new"))
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_waits_without_holding_lock() -> None:
+    pool = LocalAgentPool(max_active=1)
+
+    existing = MagicMock()
+    existing.touch = MagicMock()
+    existing.memory = MagicMock()
+    existing.memory.save_on_release = AsyncMock()
+    pool.active["keeper:existing"] = existing
+
+    async def _short_wait() -> None:
+        deadline = time.time() + 0.2
+        while len(pool.active) >= pool.MAX_ACTIVE:
+            if time.time() > deadline:
+                raise PoolError("Agent pool at capacity (1 active agents). Try again later.")
+            await asyncio.sleep(0.01)
+
+    pool._wait_for_slot = _short_wait
+
+    async def _release_existing() -> None:
+        await asyncio.sleep(0.05)
+        await pool.release("keeper:existing")
+
+    release_task = asyncio.create_task(_release_existing())
+
+    with (
+        patch("hive.pool.local.HiveAgent") as mock_agent,
+        patch("hive.pool.local.resolve_project_evolution_plugin", return_value="plugin"),
+    ):
+        instance = MagicMock()
+        instance.memory = MagicMock()
+        instance.memory.save_on_release = AsyncMock()
+        instance._last_active = time.time()
+        mock_agent.return_value = instance
+
+        agent = await pool.get_or_create(_config("keeper:new"))
+
+    await release_task
+
+    assert agent is instance
+    assert "keeper:new" in pool.active
 
 
 @pytest.mark.asyncio

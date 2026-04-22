@@ -16,7 +16,10 @@ async def test_build_agent_pool_defaults_to_local_backend(tmp_path, monkeypatch)
     monkeypatch.delenv("HOSTNAME", raising=False)
     pool = MagicMock()
     deployment_plugin = MagicMock()
-    settings = SimpleNamespace()
+    settings = SimpleNamespace(
+        hive_max_active_agents=37,
+        hive_agent_idle_timeout=123,
+    )
     workspace = tmp_path / "projects"
     workspace.mkdir()
 
@@ -38,6 +41,8 @@ async def test_build_agent_pool_defaults_to_local_backend(tmp_path, monkeypatch)
     local_pool.assert_called_once()
     assert local_pool.call_args.kwargs["workspace"] == workspace
     assert local_pool.call_args.kwargs["deployment_plugin"] is deployment_plugin
+    assert local_pool.call_args.kwargs["max_active"] == 37
+    assert local_pool.call_args.kwargs["idle_timeout"] == 123
 
 
 @pytest.mark.asyncio

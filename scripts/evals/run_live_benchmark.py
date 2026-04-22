@@ -24,6 +24,7 @@ from run import run_pack  # noqa: E402
 
 DEFAULT_PROFILES = {
     "gaia": "evals/profiles/gaia.local-chat.template.json",
+    "keeper-web": "evals/profiles/keeper-web.template.json",
     "terminal-bench": "evals/profiles/terminal-bench.sandbox.template.json",
     "swe-bench-verified": "evals/profiles/swebench-verified.sandbox.template.json",
 }

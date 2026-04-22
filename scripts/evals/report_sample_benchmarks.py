@@ -17,6 +17,7 @@ from common import ensure_directory, read_history, resolve_repo_path  # noqa: E4
 
 DEFAULT_PACK_IDS = (
     "gaia-smoke-samples",
+    "keeper-web-smoke-samples",
     "terminal-bench-smoke-samples",
     "swebench-verified-smoke-samples",
 )
@@ -122,13 +123,34 @@ def build_sample_benchmark_report(
             lines.append(
                 f"- Slowest latest case: `{case['case_id']}` at {case['duration_sec']}s ({case['status']})"
             )
+        top_capabilities = _format_rollup_summary(row.get("rollups", {}).get("by_capability", []), key="capability")
+        if top_capabilities:
+            lines.append(f"- Capability snapshot: {top_capabilities}")
+        lines.append("")
+    capability_rows = _aggregate_rollup_rows(latest_rows, rollup_key="by_capability", field_name="capability")
+    if capability_rows:
+        lines.extend(
+            [
+                "## Capability Snapshot",
+                "",
+                "| Capability | Passed | Failed | Skipped | Pass rate |",
+                "| --- | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for row in capability_rows:
+            lines.append(
+                f"| {row['capability']} | {row['passed']} | {row['failed']} | {row['skipped']} | {row['pass_rate']}% |"
+            )
         lines.append("")
     if probe_rows:
         lines.extend(
             [
                 "## Probe Packs",
                 "",
-                "Probe packs are tracked separately from the green smoke aggregate because they capture current capability gaps or stretch behavior.",
+                (
+                    "Probe packs are tracked separately from the green smoke aggregate because they "
+                    "capture current capability gaps or stretch behavior."
+                ),
                 "",
                 "| Pack | Latest run | Label | Pass rate | Passed | Failed | Skipped | Commit |",
                 "| --- | --- | --- | ---: | ---: | ---: | ---: | --- |",
@@ -147,6 +169,46 @@ def build_sample_benchmark_report(
             )
         lines.append("")
     return "\n".join(lines)
+
+
+def _aggregate_rollup_rows(
+    rows: list[dict[str, Any]],
+    *,
+    rollup_key: str,
+    field_name: str,
+) -> list[dict[str, Any]]:
+    buckets: dict[str, dict[str, int]] = {}
+    for row in rows:
+        for item in row.get("rollups", {}).get(rollup_key, []):
+            value = item.get(field_name)
+            if not isinstance(value, str) or not value:
+                continue
+            bucket = buckets.setdefault(value, {"passed": 0, "failed": 0, "skipped": 0})
+            bucket["passed"] += int(item.get("passed", 0))
+            bucket["failed"] += int(item.get("failed", 0))
+            bucket["skipped"] += int(item.get("skipped", 0))
+    result: list[dict[str, Any]] = []
+    for key in sorted(buckets):
+        bucket = buckets[key]
+        executed = bucket["passed"] + bucket["failed"]
+        pass_rate = round((bucket["passed"] / executed) * 100, 2) if executed else 0.0
+        result.append(
+            {
+                field_name: key,
+                "passed": bucket["passed"],
+                "failed": bucket["failed"],
+                "skipped": bucket["skipped"],
+                "pass_rate": pass_rate,
+            }
+        )
+    return result
+
+
+def _format_rollup_summary(rows: list[dict[str, Any]], *, key: str) -> str:
+    if not rows:
+        return ""
+    ordered = sorted(rows, key=lambda item: (-float(item.get("pass_rate", 0.0)), str(item.get(key, ""))))
+    return ", ".join(f"{item[key]} {item['pass_rate']}%" for item in ordered[:3] if isinstance(item.get(key), str))
 
 
 def main(argv: list[str] | None = None) -> int:

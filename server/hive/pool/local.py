@@ -73,6 +73,9 @@ class LocalAgentPool(AgentPool):
         workspace: Path | None = None,
         deployment_plugin=None,
         encryption_key: str | None = None,
+        *,
+        max_active: int | None = None,
+        idle_timeout: int | None = None,
     ):
         self.active: dict[str, HiveAgent] = {}
         self._lock = asyncio.Lock()
@@ -82,6 +85,8 @@ class LocalAgentPool(AgentPool):
         self._workspace = workspace or default_projects_root()
         self._deployment_plugin = deployment_plugin
         self._encryption_key = encryption_key
+        self.MAX_ACTIVE = max_active if max_active is not None else type(self).MAX_ACTIVE
+        self.IDLE_TIMEOUT = idle_timeout if idle_timeout is not None else type(self).IDLE_TIMEOUT
         self._llm_relay_service = None
         if credential_proxy is not None:
             from hive.gateway.dev_task_relay import GatewayAgentRelayService
@@ -104,62 +109,76 @@ class LocalAgentPool(AgentPool):
         Raises:
             PoolError: if the active-agent limit is reached and no slot opens.
         """
-        async with self._lock:
-            if config.agent_id in self.active:
-                self.active[config.agent_id].touch()
-                return self.active[config.agent_id]
+        while True:
+            async with self._lock:
+                if config.agent_id in self.active:
+                    self.active[config.agent_id].touch()
+                    return self.active[config.agent_id]
 
-            if len(self.active) >= self.MAX_ACTIVE:
-                await self._wait_for_slot()
+                if len(self.active) < self.MAX_ACTIVE:
+                    break
 
-            llm_relay = None
-            if self._llm_relay_service is not None:
-                from hive.gateway.dev_task_relay import AgentRelayClient
+            await self._wait_for_slot()
 
-                llm_relay = AgentRelayClient(
-                    service=self._llm_relay_service,
-                    agent_id=config.agent_id,
-                    project_id=config.scope.project_id,
-                )
-                await llm_relay.ensure_model_available(config.llm.model)
-                if config.llm.fallback_model:
-                    await llm_relay.ensure_model_available(config.llm.fallback_model)
+        llm_relay = None
+        if self._llm_relay_service is not None:
+            from hive.gateway.dev_task_relay import AgentRelayClient
 
-            agent = HiveAgent(
-                config,
-                api_key=None,
-                llm_relay=llm_relay,
-                evolution_plugin=resolve_project_evolution_plugin(
-                    project_id=config.scope.project_id,
-                    workspace=self._workspace,
-                ),
-                session_factory=self._session_factory,
-                pool=self,
-                rate_limit_backend=self._rate_limit_backend,
-                deployment_plugin=self._deployment_plugin,
+            llm_relay = AgentRelayClient(
+                service=self._llm_relay_service,
+                agent_id=config.agent_id,
+                project_id=config.scope.project_id,
             )
-            # Restore checkpoint if one exists (best-effort; never raises)
-            checkpoint = await self._load_checkpoint(config.agent_id)
-            if checkpoint:
-                agent._checkpoint_messages = checkpoint.get("conversation_jsonb", [])
-                agent.memory.restore_session_scratch(checkpoint.get("session_scratch_summary"))
-                memory_snapshot = checkpoint.get("memory_md_snapshot")
-                if memory_snapshot:
-                    agent.memory.path.write_text(memory_snapshot, encoding="utf-8")
-                logger.info(
-                    "pool.checkpoint_restored",
-                    agent_id=config.agent_id,
-                    turns=len(agent._checkpoint_messages),
-                )
-            self.active[config.agent_id] = agent
+            await llm_relay.ensure_model_available(config.llm.model)
+            if config.llm.fallback_model:
+                await llm_relay.ensure_model_available(config.llm.fallback_model)
 
-            # Register credential permissions
-            if self._credential_proxy:
-                allowed = self._get_allowed_credentials(config)
-                self._credential_proxy.register_agent(config.agent_id, allowed)
+        agent = HiveAgent(
+            config,
+            api_key=None,
+            llm_relay=llm_relay,
+            evolution_plugin=resolve_project_evolution_plugin(
+                project_id=config.scope.project_id,
+                workspace=self._workspace,
+            ),
+            session_factory=self._session_factory,
+            pool=self,
+            rate_limit_backend=self._rate_limit_backend,
+            deployment_plugin=self._deployment_plugin,
+        )
+        # Restore checkpoint if one exists (best-effort; never raises)
+        checkpoint = await self._load_checkpoint(config.agent_id)
+        if checkpoint:
+            agent._checkpoint_messages = checkpoint.get("conversation_jsonb", [])
+            agent.memory.restore_session_scratch(checkpoint.get("session_scratch_summary"))
+            memory_snapshot = checkpoint.get("memory_md_snapshot")
+            if memory_snapshot:
+                agent.memory.path.write_text(memory_snapshot, encoding="utf-8")
+            logger.info(
+                "pool.checkpoint_restored",
+                agent_id=config.agent_id,
+                turns=len(agent._checkpoint_messages),
+            )
 
-            logger.info("pool.create", agent_id=config.agent_id, role=config.role)
-            return agent
+        while True:
+            async with self._lock:
+                existing = self.active.get(config.agent_id)
+                if existing is not None:
+                    existing.touch()
+                    return existing
+
+                if len(self.active) < self.MAX_ACTIVE:
+                    self.active[config.agent_id] = agent
+
+                    # Register credential permissions
+                    if self._credential_proxy:
+                        allowed = self._get_allowed_credentials(config)
+                        self._credential_proxy.register_agent(config.agent_id, allowed)
+
+                    logger.info("pool.create", agent_id=config.agent_id, role=config.role)
+                    return agent
+
+            await self._wait_for_slot()
 
     async def release(self, agent_id: str) -> None:
         """Persist agent memory, then remove it from the active pool."""

@@ -156,8 +156,14 @@ def test_post_local_chat_room_message_routes_through_web_group_and_persists_repl
     pool = MagicMock()
     scout = MagicMock()
     scout.tools = None
-    scout.run = AsyncMock(return_value="Scout reply")
+
+    async def _run_after_commit(text: str, *, sender: str, session_id: str) -> str:
+        assert db.commit.await_count == 1
+        return "Scout reply"
+
+    scout.run = AsyncMock(side_effect=_run_after_commit)
     pool.get_or_create = AsyncMock(return_value=scout)
+    pool.release = AsyncMock()
     choose_session = AsyncMock(return_value=conversation)
     append_message = AsyncMock()
     bind_trace = AsyncMock()
@@ -199,8 +205,10 @@ def test_post_local_chat_room_message_routes_through_web_group_and_persists_repl
     assert append_message.await_args_list[0].kwargs["sender_name"] == "Alice"
     assert append_message.await_args_list[1].kwargs["role"] == "assistant"
     assert append_message.await_args_list[1].kwargs["content_text"] == "Scout reply"
+    assert db.commit.await_count == 2
     bind_trace.assert_awaited_once()
     scout.run.assert_awaited_once_with("What changed today?", sender="Alice", session_id="sess_room_1")
+    pool.release.assert_awaited_once_with("scout:proj1:room_1")
 
 
 def test_post_local_chat_room_message_persists_send_message_tool_output_without_fallback():
@@ -223,11 +231,13 @@ def test_post_local_chat_room_message_persists_send_message_tool_output_without_
     scout.tools = tools
 
     async def _run_with_tool(text: str, *, sender: str, session_id: str):
+        assert db.commit.await_count == 1
         await send_tool.execute(text="Tool follow-up for the room")
         return ""
 
     scout.run = AsyncMock(side_effect=_run_with_tool)
     pool.get_or_create = AsyncMock(return_value=scout)
+    pool.release = AsyncMock()
     append_message = AsyncMock()
     room_detail = {
         "room_id": room.id,
@@ -265,6 +275,8 @@ def test_post_local_chat_room_message_persists_send_message_tool_output_without_
     assert append_message.await_args_list[0].kwargs["role"] == "user"
     assert append_message.await_args_list[1].kwargs["role"] == "assistant"
     assert append_message.await_args_list[1].kwargs["content_text"] == "Tool follow-up for the room"
+    assert db.commit.await_count == 2
+    pool.release.assert_awaited_once_with("scout:proj1:room_1")
 
 
 def test_post_local_chat_room_message_returns_room_detail_when_scout_setup_fails():

@@ -4,7 +4,7 @@ This directory stores versioned benchmark sample sources and workspace seeds for
 OpenHive eval smoke runs.
 
 - `benchmark-sources/` contains small benchmark exports that match the GAIA,
-  Terminal-Bench, and SWE-bench Verified adapters used by
+  Keeper-web, Terminal-Bench, and SWE-bench Verified adapters used by
   `scripts/evals/generate_benchmark_pack.py`.
 - `workspace-seeds/` contains plain files that can be materialized into local
   git repos under `.artifacts/evals/sample-workspaces/` for sandbox-backed
@@ -23,8 +23,19 @@ directly visible from the sandbox process.
 
 The sample GAIA rows are synthetic GAIA-format prompts so the repo can keep a
 stable smoke fixture without redistributing gated benchmark questions. The
-default smoke pack includes a multi-turn Local Chat flow through the
+default smoke pack now mixes single-turn extraction, multi-turn Scout Local
+Chat memory, multi-sender room handoffs, and latest-state overrides through the
 `conversation` field consumed by `scripts/evals/runners/live_local_chat.py`.
+
+Each sample row can also declare `capabilities`, which the generated eval
+dataset turns into `capability:<name>` tags. The sample and trend reports then
+roll those tags up so long-term tracking can separate `memory`, `decision`,
+`coordination`, and `extraction` progress.
+
+The Keeper-web rows are synthetic PM-facing prompts that exercise Keeper
+through `/keeper-sessions` and `/sessions/{id}/messages`, so the benchmark suite
+tracks Keeper single-turn governance decisions, follow-up memory, and memory
+overrides separately from sandbox Codex dev-task performance.
 
 Optional memory probes live in `benchmark-sources/gaia-memory-probes.jsonl`.
 Those cases are useful for checking follow-up recall behavior, but they are not

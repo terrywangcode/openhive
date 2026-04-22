@@ -49,11 +49,10 @@ def main(argv: list[str] | None = None) -> int:
         if attempt >= max_attempts or not is_transient_codex_failure(combined_output):
             return completed.returncode if completed.returncode != 0 else 1
 
-        print(
-            f"[openhive] Retrying Codex after transient provider failure ({attempt}/{max_attempts})...",
-            file=sys.stderr,
-            flush=True,
+        sys.stderr.write(
+            f"[openhive] Retrying Codex after transient provider failure ({attempt}/{max_attempts})...\n"
         )
+        sys.stderr.flush()
         time.sleep(retry_delay_sec)
 
     return 1

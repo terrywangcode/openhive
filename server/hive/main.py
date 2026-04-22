@@ -307,6 +307,8 @@ def _build_agent_pool(
             workspace=workspace,
             deployment_plugin=deployment_plugin,
             encryption_key=str(getattr(settings, "dashboard_session_secret", "") or ""),
+            max_active=int(_settings_value(settings, "hive_max_active_agents", 20) or 20),
+            idle_timeout=int(_settings_value(settings, "hive_agent_idle_timeout", 900) or 900),
         )
         logger.info("main.pool_selected", backend=pool_backend, controller_id=controller_id)
         return pool, pool_backend, None, controller_id

@@ -248,6 +248,7 @@ def _build_summary(
     rollups = {
         "by_role": _rollup(results, "role"),
         "by_lane": _rollup(results, "lane"),
+        "by_capability": _rollup_tag_prefix(results, prefix="capability:", field_name="capability"),
         "slowest_cases": sorted(
             (
                 {
@@ -315,6 +316,38 @@ def _rollup(results: list[dict[str, Any]], field_name: str) -> list[dict[str, An
     return rows
 
 
+def _rollup_tag_prefix(results: list[dict[str, Any]], *, prefix: str, field_name: str) -> list[dict[str, Any]]:
+    buckets: dict[str, Counter[str]] = defaultdict(Counter)
+    for item in results:
+        raw_tags = item.get("tags", [])
+        if not isinstance(raw_tags, list):
+            continue
+        seen_values: set[str] = set()
+        for tag in raw_tags:
+            if not isinstance(tag, str) or not tag.startswith(prefix):
+                continue
+            value = tag[len(prefix) :].strip()
+            if not value or value in seen_values:
+                continue
+            seen_values.add(value)
+            buckets[value][item["status"]] += 1
+    rows = []
+    for key in sorted(buckets):
+        bucket = buckets[key]
+        executed = bucket["passed"] + bucket["failed"]
+        pass_rate = round((bucket["passed"] / executed) * 100, 2) if executed else 0.0
+        rows.append(
+            {
+                field_name: key,
+                "passed": bucket["passed"],
+                "failed": bucket["failed"],
+                "skipped": bucket["skipped"],
+                "pass_rate": pass_rate,
+            }
+        )
+    return rows
+
+
 def _render_summary_markdown(payload: dict[str, Any]) -> str:
     summary = payload["summary"]
     delta = payload["delta"]
@@ -364,6 +397,7 @@ def _render_summary_markdown(payload: dict[str, Any]) -> str:
     for heading, rows, key in (
         ("By Role", payload["rollups"]["by_role"], "role"),
         ("By Lane", payload["rollups"]["by_lane"], "lane"),
+        ("By Capability", payload["rollups"]["by_capability"], "capability"),
     ):
         lines.extend(
             [

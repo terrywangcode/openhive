@@ -29,6 +29,7 @@ eval_report = _load_module("scripts", "evals", "report.py")
 eval_external_case = _load_module("scripts", "evals", "run_external_case.py")
 eval_benchmark_pack = _load_module("scripts", "evals", "generate_benchmark_pack.py")
 eval_live_api = _load_module("scripts", "evals", "live_api.py")
+eval_live_keeper_session = _load_module("scripts", "evals", "runners", "live_keeper_session.py")
 eval_live_local_chat = _load_module("scripts", "evals", "runners", "live_local_chat.py")
 eval_live_sandbox_task = _load_module("scripts", "evals", "runners", "live_sandbox_task.py")
 eval_reference_text = _load_module("scripts", "evals", "judges", "reference_text.py")
@@ -473,6 +474,9 @@ def test_build_history_report_renders_latest_delta(tmp_path: Path) -> None:
             "rollups": {
                 "by_role": [{"role": "keeper", "passed": 1, "failed": 1, "skipped": 0, "pass_rate": 50.0}],
                 "by_lane": [{"lane": "governance", "passed": 1, "failed": 1, "skipped": 0, "pass_rate": 50.0}],
+                "by_capability": [
+                    {"capability": "decision", "passed": 1, "failed": 1, "skipped": 0, "pass_rate": 50.0}
+                ],
             },
             "delta": None,
             "metadata": {"keeper_model": "demo-a"},
@@ -493,6 +497,9 @@ def test_build_history_report_renders_latest_delta(tmp_path: Path) -> None:
             "rollups": {
                 "by_role": [{"role": "keeper", "passed": 2, "failed": 0, "skipped": 0, "pass_rate": 100.0}],
                 "by_lane": [{"lane": "governance", "passed": 2, "failed": 0, "skipped": 0, "pass_rate": 100.0}],
+                "by_capability": [
+                    {"capability": "decision", "passed": 2, "failed": 0, "skipped": 0, "pass_rate": 100.0}
+                ],
             },
             "delta": {
                 "previous_run_id": "run-1",
@@ -515,6 +522,8 @@ def test_build_history_report_renders_latest_delta(tmp_path: Path) -> None:
 
     assert "Latest pass rate: 100.0%" in report
     assert "Pass rate delta: 50.0pp" in report
+    assert "Capability Rollup" in report
+    assert "| decision | 2 | 0 | 0 | 100.0% |" in report
     assert "`run-2`" in report
 
 
@@ -653,7 +662,18 @@ def test_generate_benchmark_pack_from_gaia_source(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
         ("benchmark", "source_rel", "profile_rel", "expected_count"),
     [
-        ("gaia", "evals/samples/benchmark-sources/gaia-smoke.jsonl", "evals/profiles/gaia.local-chat.template.json", 4),
+        (
+            "gaia",
+            "evals/samples/benchmark-sources/gaia-smoke.jsonl",
+            "evals/profiles/gaia.local-chat.template.json",
+            14,
+        ),
+        (
+            "keeper-web",
+            "evals/samples/benchmark-sources/keeper-web-smoke.jsonl",
+            "evals/profiles/keeper-web.template.json",
+            11,
+        ),
         (
             "terminal-bench",
             "evals/samples/benchmark-sources/terminal-bench-smoke.json",
@@ -688,6 +708,116 @@ def test_committed_sample_benchmark_sources_generate_packs(
     dataset_rows = [json.loads(line) for line in result["dataset_path"].read_text(encoding="utf-8").splitlines()]
     assert len(dataset_rows) == expected_count
     assert len(list(result["case_dir"].glob("*.json"))) == expected_count
+
+
+def test_keeper_web_priority_sample_matches_prompt_ordering(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    result = eval_benchmark_pack.generate_pack(
+        benchmark="keeper-web",
+        source_path=repo_root / "evals/samples/benchmark-sources/keeper-web-smoke.jsonl",
+        output_root=tmp_path / "generated",
+        profile_path=repo_root / "evals/profiles/keeper-web.template.json",
+        pack_id="keeper-web-sample",
+        root=repo_root,
+    )
+
+    case_path = result["case_dir"] / "keeper-smoke-priority-order.json"
+    case = json.loads(case_path.read_text(encoding="utf-8"))
+    assert case["prompt"].endswith("SEV-1, SEV-2, SEV-3.")
+    assert case["reference_answer"] == "SEV-1, SEV-2, SEV-3"
+    dataset_rows = [json.loads(line) for line in result["dataset_path"].read_text(encoding="utf-8").splitlines()]
+    priority_row = next(row for row in dataset_rows if row["id"] == "keeper-web-keeper-smoke-priority-order")
+    assert "capability:decision" in priority_row["tags"]
+
+
+def test_keeper_web_harder_samples_include_memory_and_decision_tags(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    result = eval_benchmark_pack.generate_pack(
+        benchmark="keeper-web",
+        source_path=repo_root / "evals/samples/benchmark-sources/keeper-web-smoke.jsonl",
+        output_root=tmp_path / "generated",
+        profile_path=repo_root / "evals/profiles/keeper-web.template.json",
+        pack_id="keeper-web-sample",
+        root=repo_root,
+    )
+
+    mixed_case = json.loads((result["case_dir"] / "keeper-smoke-memory-decision-hold.json").read_text(encoding="utf-8"))
+    dataset_rows = [json.loads(line) for line in result["dataset_path"].read_text(encoding="utf-8").splitlines()]
+    mixed_row = next(row for row in dataset_rows if row["id"] == "keeper-web-keeper-smoke-memory-decision-hold")
+    assert mixed_case["capabilities"] == ["memory", "decision"]
+    assert "capability:memory" in mixed_row["tags"]
+    assert "capability:decision" in mixed_row["tags"]
+    latest_owner_case = json.loads(
+        (result["case_dir"] / "keeper-smoke-memory-latest-owner.json").read_text(encoding="utf-8")
+    )
+    assert latest_owner_case["reference_answer"] == "Priya"
+    assert len(latest_owner_case["source_record"]["conversation"]) == 5
+
+
+def test_gaia_smoke_samples_cover_multi_sender_room_state(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    result = eval_benchmark_pack.generate_pack(
+        benchmark="gaia",
+        source_path=repo_root / "evals/samples/benchmark-sources/gaia-smoke.jsonl",
+        output_root=tmp_path / "generated",
+        profile_path=repo_root / "evals/profiles/gaia.local-chat.template.json",
+        pack_id="gaia-sample",
+        root=repo_root,
+    )
+
+    owner_case = json.loads((result["case_dir"] / "gaia-smoke-room-owner.json").read_text(encoding="utf-8"))
+    status_case = json.loads((result["case_dir"] / "gaia-smoke-status-override.json").read_text(encoding="utf-8"))
+    decision_case = json.loads(
+        (result["case_dir"] / "gaia-smoke-team-rollout-decision.json").read_text(encoding="utf-8")
+    )
+    combined_case = json.loads((result["case_dir"] / "gaia-smoke-room-window-owner.json").read_text(encoding="utf-8"))
+    insufficient_case = json.loads(
+        (result["case_dir"] / "gaia-smoke-team-rollout-insufficient.json").read_text(encoding="utf-8")
+    )
+    assert owner_case["reference_answer"] == "Elena"
+    assert owner_case["capabilities"] == ["coordination"]
+    assert owner_case["source_record"]["conversation"][0]["sender_name"] == "Alice"
+    assert owner_case["source_record"]["conversation"][1]["sender_name"] == "Bob"
+    assert status_case["reference_answer"] == "green"
+    assert status_case["capabilities"] == ["coordination"]
+    assert len(status_case["source_record"]["conversation"]) == 3
+    assert decision_case["capabilities"] == ["coordination", "decision"]
+    assert len(decision_case["source_record"]["conversation"]) == 4
+    assert combined_case["reference_answer"] == "Jules, 18:45"
+    assert combined_case["capabilities"] == ["coordination", "memory"]
+    assert insufficient_case["reference_answer"] == "insufficient"
+    assert insufficient_case["capabilities"] == ["coordination", "decision"]
+
+
+def test_gaia_memory_probe_samples_cover_overrides(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    result = eval_benchmark_pack.generate_pack(
+        benchmark="gaia",
+        source_path=repo_root / "evals/samples/benchmark-sources/gaia-memory-probes.jsonl",
+        output_root=tmp_path / "generated",
+        profile_path=repo_root / "evals/profiles/gaia.local-chat.template.json",
+        pack_id="gaia-probe-sample",
+        root=repo_root,
+    )
+
+    override_case = json.loads((result["case_dir"] / "gaia-probe-memory-override.json").read_text(encoding="utf-8"))
+    cross_speaker_case = json.loads(
+        (result["case_dir"] / "gaia-probe-memory-cross-speaker-override.json").read_text(encoding="utf-8")
+    )
+    unknown_case = json.loads(
+        (result["case_dir"] / "gaia-probe-memory-unassigned-owner.json").read_text(encoding="utf-8")
+    )
+    assert override_case["reference_answer"] == "Theo ready"
+    assert override_case["capabilities"] == ["memory"]
+    assert len(override_case["source_record"]["conversation"]) == 3
+    assert cross_speaker_case["capabilities"] == ["memory", "coordination"]
+    assert len(cross_speaker_case["source_record"]["conversation"]) == 3
+    assert unknown_case["reference_answer"] == "unassigned"
+    assert unknown_case["capabilities"] == ["memory", "coordination"]
+    window_override_case = json.loads(
+        (result["case_dir"] / "gaia-probe-memory-window-override.json").read_text(encoding="utf-8")
+    )
+    assert window_override_case["reference_answer"] == "19:15 UTC confirmed"
 
 
 def test_materialize_sample_workspaces_recreates_clean_git_repos(tmp_path: Path) -> None:
@@ -731,7 +861,12 @@ def test_sample_benchmark_report_summarizes_latest_pack_runs(tmp_path: Path) -> 
             "finished_at": "2026-04-22T00:00:01+00:00",
             "counts": {"total": 3, "passed": 3, "failed": 0, "skipped": 0, "pass_rate": 100.0},
             "git": {"commit": "abcdef1234567890"},
-            "rollups": {"slowest_cases": [{"case_id": "gaia-case", "duration_sec": 1.5, "status": "passed"}]},
+            "rollups": {
+                "by_capability": [
+                    {"capability": "extraction", "passed": 2, "failed": 0, "skipped": 0, "pass_rate": 100.0}
+                ],
+                "slowest_cases": [{"case_id": "gaia-case", "duration_sec": 1.5, "status": "passed"}],
+            },
         },
         "terminal-bench-smoke-samples": {
             "pack_id": "terminal-bench-smoke-samples",
@@ -748,7 +883,25 @@ def test_sample_benchmark_report_summarizes_latest_pack_runs(tmp_path: Path) -> 
                 "failed_delta": -1,
                 "skipped_delta": 0,
             },
-            "rollups": {"slowest_cases": [{"case_id": "terminal-case", "duration_sec": 4.0, "status": "passed"}]},
+            "rollups": {
+                "by_capability": [
+                    {"capability": "decision", "passed": 2, "failed": 1, "skipped": 0, "pass_rate": 66.67}
+                ],
+                "slowest_cases": [{"case_id": "terminal-case", "duration_sec": 4.0, "status": "passed"}],
+            },
+        },
+        "keeper-web-smoke-samples": {
+            "pack_id": "keeper-web-smoke-samples",
+            "display_name": "keeper-web benchmark pack",
+            "run_id": "run-keeper",
+            "label": "samples",
+            "finished_at": "2026-04-22T00:00:02.500000+00:00",
+            "counts": {"total": 2, "passed": 2, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+            "git": {"commit": "cafebabedeadbeef"},
+            "rollups": {
+                "by_capability": [{"capability": "memory", "passed": 2, "failed": 0, "skipped": 0, "pass_rate": 100.0}],
+                "slowest_cases": [{"case_id": "keeper-case", "duration_sec": 2.0, "status": "passed"}],
+            },
         },
         "gaia-memory-probes": {
             "pack_id": "gaia-memory-probes",
@@ -764,15 +917,18 @@ def test_sample_benchmark_report_summarizes_latest_pack_runs(tmp_path: Path) -> 
         (history_dir / f"{pack_id}.jsonl").write_text(json.dumps(payload) + "\n", encoding="utf-8")
 
     report = eval_sample_report.build_sample_benchmark_report(
-        pack_ids=["gaia-smoke-samples", "terminal-bench-smoke-samples", "missing-pack"],
+        pack_ids=["gaia-smoke-samples", "keeper-web-smoke-samples", "terminal-bench-smoke-samples", "missing-pack"],
         probe_pack_ids=["gaia-memory-probes"],
         record_root=tmp_path,
     )
 
-    assert "Aggregate pass rate: 83.33%" in report
+    assert "Aggregate pass rate: 87.5%" in report
     assert "`gaia-smoke-samples`" in report
+    assert "`keeper-web-smoke-samples`" in report
     assert "`terminal-bench-smoke-samples`" in report
     assert "terminal-case" in report
+    assert "Capability Snapshot" in report
+    assert "decision" in report
     assert "Probe packs are tracked separately" in report
 
 
@@ -788,6 +944,11 @@ def test_benchmark_trend_report_summarizes_recent_history(tmp_path: Path) -> Non
             "finished_at": "2026-04-20T00:00:00+00:00",
             "counts": {"total": 6, "passed": 5, "failed": 1, "skipped": 0, "pass_rate": 83.33},
             "git": {"commit": "a" * 40},
+            "rollups": {
+                "by_capability": [
+                    {"capability": "decision", "passed": 5, "failed": 1, "skipped": 0, "pass_rate": 83.33}
+                ]
+            },
         },
         {
             "run_id": "scenario-2",
@@ -804,6 +965,11 @@ def test_benchmark_trend_report_summarizes_recent_history(tmp_path: Path) -> Non
                 "skipped_delta": 0,
             },
             "git": {"commit": "b" * 40},
+            "rollups": {
+                "by_capability": [
+                    {"capability": "decision", "passed": 6, "failed": 0, "skipped": 0, "pass_rate": 100.0}
+                ]
+            },
         },
     ]
     gaia_probe_rows = [
@@ -815,6 +981,11 @@ def test_benchmark_trend_report_summarizes_recent_history(tmp_path: Path) -> Non
             "finished_at": "2026-04-21T00:05:00+00:00",
             "counts": {"total": 2, "passed": 0, "failed": 2, "skipped": 0, "pass_rate": 0.0},
             "git": {"commit": "c" * 40},
+            "rollups": {
+                "by_capability": [
+                    {"capability": "memory", "passed": 0, "failed": 2, "skipped": 0, "pass_rate": 0.0}
+                ]
+            },
         }
     ]
     (history_dir / "openhive-agent-scenarios.jsonl").write_text(
@@ -836,6 +1007,8 @@ def test_benchmark_trend_report_summarizes_recent_history(tmp_path: Path) -> Non
     assert "Stable aggregate pass rate: 100.0%" in report
     assert "`openhive-agent-scenarios`" in report
     assert "16.67pp" in report
+    assert "Stable Capability Snapshot" in report
+    assert "Capability snapshot: decision 100.0%" in report
     assert "Probe packs stay separate from the stable aggregate" in report
     assert "`scenario-2`" in report
 
@@ -1066,6 +1239,217 @@ def test_live_local_chat_runner_supports_multi_turn_conversation(
         payload["conversation_turns"][-1]["request"]["content_text"]
         == "What is the codename? Reply with only the codename."
     )
+
+
+def test_live_local_chat_runner_uses_case_timeout_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "gaia",
+                "benchmark_case_id": "gaia-timeout-1",
+                "prompt": "Reply with only ok.",
+                "timeout_sec": 60,
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    observed: dict[str, object] = {}
+
+    class FakeClient:
+        def __init__(self, **kwargs: object) -> None:
+            observed["timeout_sec"] = kwargs["timeout_sec"]
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del method, include_cookie
+            if path.endswith("/local-chat/rooms"):
+                return eval_live_api.LiveResponse(status=201, body={"room_id": "room-1"})
+            return eval_live_api.LiveResponse(
+                status=200,
+                body={
+                    "room_id": "room-1",
+                    "transcript_session_id": "sess-1",
+                    "message_count": 2,
+                    "messages": [
+                        {"role": "user", "content_text": str(payload["content_text"])},
+                        {"role": "assistant", "content_text": "ok"},
+                    ],
+                },
+            )
+
+    monkeypatch.setattr(eval_live_local_chat, "LiveApiClient", FakeClient)
+    payload = eval_live_local_chat.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        room_id=None,
+        room_name="Bench Room",
+        sender_id="runner",
+        sender_name="Runner",
+        timeout_sec=5.0,
+    )
+
+    assert observed["timeout_sec"] == 60.0
+    assert payload["latest_reply"]["content_text"] == "ok"
+
+
+def test_live_keeper_session_runner_creates_session_and_posts_follow_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "keeper-web",
+                "benchmark_case_id": "keeper-1",
+                "prompt": "fallback prompt",
+                "source_record": {
+                    "conversation": [
+                        "Please remember that the launch owner is Nora.",
+                        "Who is the launch owner? Reply with only Nora ready.",
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            self.calls: list[tuple[str, str, dict[str, object] | None]] = []
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del include_cookie
+            self.calls.append((method, path, payload))
+            if path.endswith("/keeper-sessions"):
+                return eval_live_api.LiveResponse(
+                    status=201,
+                    body={
+                        "session_id": "sess-1",
+                        "message_count": 2,
+                        "messages": [
+                            {"role": "user", "content_text": "Please remember that the launch owner is Nora."},
+                            {"role": "assistant", "content_text": "Stored."},
+                        ],
+                    },
+                )
+            return eval_live_api.LiveResponse(
+                status=200,
+                body={
+                    "session_id": "sess-1",
+                    "message_count": 4,
+                    "messages": [
+                        {"role": "user", "content_text": "Please remember that the launch owner is Nora."},
+                        {"role": "assistant", "content_text": "Stored."},
+                        {"role": "user", "content_text": "Who is the launch owner? Reply with only Nora ready."},
+                        {"role": "assistant", "content_text": "Nora ready"},
+                    ],
+                },
+            )
+
+    monkeypatch.setattr(eval_live_keeper_session, "LiveApiClient", FakeClient)
+    payload = eval_live_keeper_session.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        timeout_sec=5.0,
+    )
+
+    assert payload["session_id"] == "sess-1"
+    assert payload["latest_reply"]["content_text"] == "Nora ready"
+    assert len(payload["conversation_turns"]) == 2
+    assert output_path.exists()
+
+
+def test_live_keeper_session_runner_uses_case_timeout_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "keeper-web",
+                "benchmark_case_id": "keeper-timeout-1",
+                "prompt": "Reply with only ready.",
+                "timeout_sec": 45,
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    observed: dict[str, object] = {}
+
+    class FakeClient:
+        def __init__(self, **kwargs: object) -> None:
+            observed["timeout_sec"] = kwargs["timeout_sec"]
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del method, include_cookie, payload
+            return eval_live_api.LiveResponse(
+                status=201,
+                body={
+                    "session_id": "sess-1",
+                    "message_count": 2,
+                    "messages": [
+                        {"role": "user", "content_text": "Reply with only ready."},
+                        {"role": "assistant", "content_text": "ready"},
+                    ],
+                },
+            )
+
+    monkeypatch.setattr(eval_live_keeper_session, "LiveApiClient", FakeClient)
+    payload = eval_live_keeper_session.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        timeout_sec=5.0,
+    )
+
+    assert observed["timeout_sec"] == 45.0
+    assert payload["latest_reply"]["content_text"] == "ready"
 
 
 def test_live_sandbox_runner_polls_and_auto_approves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1541,11 +1925,12 @@ def test_run_benchmark_suite_requires_project_id_when_live_enabled(tmp_path: Pat
             sandbox_base_url="http://127.0.0.1:8091",
             username="admin",
             password="admin123",
-            label="suite",
-            metadata={},
-            include_probes=False,
-            skip_live=False,
-            skip_offline=False,
+        label="suite",
+        metadata={},
+        include_probes=False,
+        agent_only=False,
+        skip_live=False,
+        skip_offline=False,
             record_root=tmp_path / ".artifacts" / "evals",
             generated_output_root=tmp_path / ".artifacts" / "evals" / "generated",
             sample_workspace_root=tmp_path / ".artifacts" / "evals" / "sample-workspaces",
@@ -1607,6 +1992,7 @@ def test_run_benchmark_suite_offline_only_writes_reports(
         label="suite",
         metadata={"keeper_model": "demo"},
         include_probes=False,
+        agent_only=False,
         skip_live=True,
         skip_offline=False,
         record_root=tmp_path / ".artifacts" / "evals",
@@ -1698,6 +2084,7 @@ def test_run_benchmark_suite_live_path_ensures_services_and_sets_timeout_env(
         label="suite",
         metadata={},
         include_probes=True,
+        agent_only=False,
         skip_live=False,
         skip_offline=False,
         record_root=tmp_path / ".artifacts" / "evals",
@@ -1717,9 +2104,79 @@ def test_run_benchmark_suite_live_path_ensures_services_and_sets_timeout_env(
 
     service_specs = observed["service_specs"]
     assert [spec.name for spec in service_specs] == ["backend", "sandbox"]
-    assert observed["timeouts"] == ["45.0"] * 4
+    assert observed["timeouts"] == ["45.0"] * 5
     assert os.environ.get("HIVE_EVAL_TIMEOUT_SEC") != "45.0"
-    assert len(result["live_runs"]) == 4
+    assert len(result["live_runs"]) == 5
+
+
+def test_run_benchmark_suite_agent_only_skips_workspace_materialization(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    observed: dict[str, object] = {"pack_ids": []}
+
+    monkeypatch.setattr(
+        eval_benchmark_suite,
+        "run_pack",
+        lambda **_: {
+            "pack": {"pack_id": "openhive-agent-scenarios"},
+            "run": {"run_id": "offline-run"},
+            "summary": {"total": 6, "passed": 6, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+        },
+    )
+    monkeypatch.setattr(eval_benchmark_suite, "ensure_services_ready", lambda **_: [])
+    monkeypatch.setattr(
+        eval_benchmark_suite,
+        "materialize_sample_workspaces",
+        lambda **_: pytest.fail("agent-only mode should not materialize sandbox workspaces"),
+    )
+
+    def _fake_run_live_benchmark(**kwargs: object) -> dict[str, object]:
+        observed["pack_ids"].append(kwargs["pack_id"])
+        return {
+            "pack_id": kwargs["pack_id"],
+            "run_id": f"{kwargs['pack_id']}-run",
+            "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+            "history_report_path": str(tmp_path / f"{kwargs['pack_id']}.md"),
+        }
+
+    monkeypatch.setattr(eval_benchmark_suite, "run_live_benchmark", _fake_run_live_benchmark)
+    monkeypatch.setattr(eval_benchmark_suite, "build_sample_benchmark_report", lambda **_: "# sample report\n")
+    monkeypatch.setattr(eval_benchmark_suite, "build_benchmark_trend_report", lambda **_: "# trend report\n")
+
+    result = eval_benchmark_suite.run_benchmark_suite(
+        project_id="proj-demo",
+        api_base_url="http://127.0.0.1:8080",
+        sandbox_base_url="http://127.0.0.1:8091",
+        username="admin",
+        password="admin123",
+        label="suite-agent",
+        metadata={},
+        include_probes=True,
+        agent_only=True,
+        skip_live=False,
+        skip_offline=False,
+        record_root=tmp_path / ".artifacts" / "evals",
+        generated_output_root=tmp_path / ".artifacts" / "evals" / "generated",
+        sample_workspace_root=tmp_path / ".artifacts" / "evals" / "sample-workspaces",
+        sample_workspace_seed_root=tmp_path / "seeds",
+        sample_report_path=tmp_path / ".artifacts" / "evals" / "sample-benchmark-report.md",
+        trend_report_path=tmp_path / ".artifacts" / "evals" / "benchmark-trend-report.md",
+        report_limit=5,
+        live_timeout_sec=45.0,
+        ensure_local_services=True,
+        keep_started_services=False,
+        room_id=None,
+        room_name=None,
+        root=tmp_path,
+    )
+
+    assert result["workspace_result"] is None
+    assert observed["pack_ids"] == [
+        "gaia-smoke-samples",
+        "keeper-web-smoke-samples",
+        "gaia-memory-probes",
+    ]
 
 
 def test_reference_text_judge_uses_latest_reply(tmp_path: Path) -> None:

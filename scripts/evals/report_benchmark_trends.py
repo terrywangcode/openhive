@@ -81,6 +81,27 @@ def build_benchmark_trend_report(
                 f"`{snapshot['commit_short']}` |"
             )
         lines.append("")
+        capability_snapshot = _aggregate_rollup_snapshot(
+            stable_snapshots,
+            rollup_key="by_capability",
+            field_name="capability",
+        )
+        if capability_snapshot:
+            lines.extend(
+                [
+                    "## Stable Capability Snapshot",
+                    "",
+                    "| Capability | Passed | Failed | Skipped | Pass rate |",
+                    "| --- | ---: | ---: | ---: | ---: |",
+                ]
+            )
+            for row in capability_snapshot:
+                lines.append(
+                    "| "
+                    f"{row['capability']} | {row['passed']} | {row['failed']} | "
+                    f"{row['skipped']} | {row['pass_rate']}% |"
+                )
+            lines.append("")
         _append_recent_run_tables(lines, stable_snapshots, heading="Stable Pack History")
 
     if probe_snapshots:
@@ -106,6 +127,27 @@ def build_benchmark_trend_report(
                 f"`{snapshot['commit_short']}` |"
             )
         lines.append("")
+        capability_snapshot = _aggregate_rollup_snapshot(
+            probe_snapshots,
+            rollup_key="by_capability",
+            field_name="capability",
+        )
+        if capability_snapshot:
+            lines.extend(
+                [
+                    "## Probe Capability Snapshot",
+                    "",
+                    "| Capability | Passed | Failed | Skipped | Pass rate |",
+                    "| --- | ---: | ---: | ---: | ---: |",
+                ]
+            )
+            for row in capability_snapshot:
+                lines.append(
+                    "| "
+                    f"{row['capability']} | {row['passed']} | {row['failed']} | "
+                    f"{row['skipped']} | {row['pass_rate']}% |"
+                )
+            lines.append("")
         _append_recent_run_tables(lines, probe_snapshots, heading="Probe Pack History")
 
     return "\n".join(lines)
@@ -114,6 +156,10 @@ def build_benchmark_trend_report(
 def _append_recent_run_tables(lines: list[str], snapshots: list[dict[str, Any]], *, heading: str) -> None:
     lines.extend([f"## {heading}", ""])
     for snapshot in snapshots:
+        capability_snapshot = _format_rollup_summary(
+            snapshot["latest_rollups"].get("by_capability", []),
+            key="capability",
+        ) or "n/a"
         lines.extend(
             [
                 f"### {snapshot['display_name']}",
@@ -123,6 +169,7 @@ def _append_recent_run_tables(lines: list[str], snapshots: list[dict[str, Any]],
                 f"- Latest run: `{snapshot['latest_run_id']}`",
                 f"- Latest pass rate: {snapshot['latest_counts']['pass_rate']}%",
                 f"- Recent average pass rate: {snapshot['recent_average_pass_rate']}%",
+                f"- Capability snapshot: {capability_snapshot}",
                 "",
                 "| Run ID | Label | Finished | Pass rate | Passed | Failed | Skipped | Commit |",
                 "| --- | --- | --- | ---: | ---: | ---: | ---: | --- |",
@@ -171,9 +218,50 @@ def _build_pack_snapshot(pack_id: str, rows: list[dict[str, Any]], limit: int) -
         "latest_counts": latest["counts"],
         "recent_average_pass_rate": recent_average_pass_rate,
         "recent_rows": list(reversed(recent_rows)),
+        "latest_rollups": latest.get("rollups", {}),
         "delta_text": f"{delta['pass_rate_delta']}pp" if isinstance(delta, dict) else "n/a",
         "commit_short": commit[:12] if isinstance(commit, str) and commit else "n/a",
     }
+
+
+def _aggregate_rollup_snapshot(
+    snapshots: list[dict[str, Any]],
+    *,
+    rollup_key: str,
+    field_name: str,
+) -> list[dict[str, Any]]:
+    buckets: dict[str, dict[str, int]] = {}
+    for snapshot in snapshots:
+        for row in snapshot.get("latest_rollups", {}).get(rollup_key, []):
+            value = row.get(field_name)
+            if not isinstance(value, str) or not value:
+                continue
+            bucket = buckets.setdefault(value, {"passed": 0, "failed": 0, "skipped": 0})
+            bucket["passed"] += int(row.get("passed", 0))
+            bucket["failed"] += int(row.get("failed", 0))
+            bucket["skipped"] += int(row.get("skipped", 0))
+    results: list[dict[str, Any]] = []
+    for key in sorted(buckets):
+        bucket = buckets[key]
+        executed = bucket["passed"] + bucket["failed"]
+        pass_rate = round((bucket["passed"] / executed) * 100, 2) if executed else 0.0
+        results.append(
+            {
+                field_name: key,
+                "passed": bucket["passed"],
+                "failed": bucket["failed"],
+                "skipped": bucket["skipped"],
+                "pass_rate": pass_rate,
+            }
+        )
+    return results
+
+
+def _format_rollup_summary(rows: list[dict[str, Any]], *, key: str) -> str:
+    if not rows:
+        return ""
+    ordered = sorted(rows, key=lambda item: (-float(item.get("pass_rate", 0.0)), str(item.get(key, ""))))
+    return ", ".join(f"{item[key]} {item['pass_rate']}%" for item in ordered[:3] if isinstance(item.get(key), str))
 
 
 def main(argv: list[str] | None = None) -> int:

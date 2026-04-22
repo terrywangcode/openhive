@@ -23,6 +23,12 @@ ADAPTER_DEFAULTS = {
         "timeout_sec": 1800,
         "summary": "External GAIA benchmark case replayed through an OpenHive research profile.",
     },
+    "keeper-web": {
+        "role": "keeper",
+        "lane": "pm_assist",
+        "timeout_sec": 1800,
+        "summary": "Synthetic Keeper web-session case replayed through an OpenHive PM-facing reasoning profile.",
+    },
     "terminal-bench": {
         "role": "keeper",
         "lane": "sandbox",
@@ -93,7 +99,13 @@ def generate_pack(
                 "--profile",
                 _display(profile_path, base),
             ],
-            "tags": ["external", benchmark, case["role"], case["lane"]],
+            "tags": [
+                "external",
+                benchmark,
+                case["role"],
+                case["lane"],
+                *[f"capability:{capability}" for capability in case["capabilities"]],
+            ],
             "timeout_sec": case["timeout_sec"],
         }
         rows.append(json.dumps(row, ensure_ascii=True))
@@ -143,6 +155,7 @@ def _normalize_case(*, benchmark: str, raw: dict[str, Any]) -> dict[str, Any]:
         if key in raw and isinstance(raw[key], (str, int, float, bool)):
             metadata[key.lower()] = raw[key]
     metadata.setdefault("expected_status", "applied" if benchmark in {"terminal-bench", "swe-bench-verified"} else "")
+    capabilities = _extract_capabilities(raw)
     return {
         "benchmark": benchmark,
         "benchmark_case_id": benchmark_case_id,
@@ -153,6 +166,7 @@ def _normalize_case(*, benchmark: str, raw: dict[str, Any]) -> dict[str, Any]:
         "summary": defaults["summary"],
         "timeout_sec": int(raw.get("timeout_sec", defaults["timeout_sec"])),
         "metadata": metadata,
+        "capabilities": capabilities,
         "reference_answer": _first_optional_string(
             raw,
             ("reference_answer", "answer", "Final answer", "gold", "expected_output", "patch"),
@@ -200,6 +214,22 @@ def _first_optional_string(raw: dict[str, Any], candidates: tuple[str, ...]) -> 
         if isinstance(value, str) and value.strip():
             return value.strip()
     return None
+
+
+def _extract_capabilities(raw: dict[str, Any]) -> list[str]:
+    raw_value = raw.get("capabilities", raw.get("capability"))
+    if raw_value is None:
+        return []
+    if isinstance(raw_value, str) and raw_value.strip():
+        return [slugify(raw_value)]
+    if isinstance(raw_value, list):
+        capabilities: list[str] = []
+        for item in raw_value:
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError("Expected non-empty string items for capabilities")
+            capabilities.append(slugify(item))
+        return capabilities
+    raise ValueError("Expected string or list for capabilities")
 
 
 def _display(path: Path, root: Path) -> str:

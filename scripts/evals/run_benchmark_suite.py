@@ -51,6 +51,15 @@ SAMPLE_BENCHMARK_RUNS = (
         "source": "evals/samples/benchmark-sources/gaia-smoke.jsonl",
         "pack_id": "gaia-smoke-samples",
         "display_name": "GAIA Smoke Samples",
+        "category": "agent",
+        "needs_workspace_map": False,
+    },
+    {
+        "benchmark": "keeper-web",
+        "source": "evals/samples/benchmark-sources/keeper-web-smoke.jsonl",
+        "pack_id": "keeper-web-smoke-samples",
+        "display_name": "Keeper Web Smoke Samples",
+        "category": "agent",
         "needs_workspace_map": False,
     },
     {
@@ -58,6 +67,7 @@ SAMPLE_BENCHMARK_RUNS = (
         "source": "evals/samples/benchmark-sources/terminal-bench-smoke.json",
         "pack_id": "terminal-bench-smoke-samples",
         "display_name": "Terminal-Bench Smoke Samples",
+        "category": "sandbox",
         "needs_workspace_map": True,
     },
     {
@@ -65,6 +75,7 @@ SAMPLE_BENCHMARK_RUNS = (
         "source": "evals/samples/benchmark-sources/swebench-verified-smoke.json",
         "pack_id": "swebench-verified-smoke-samples",
         "display_name": "SWE-Bench Verified Smoke Samples",
+        "category": "sandbox",
         "needs_workspace_map": True,
     },
 )
@@ -90,6 +101,7 @@ def run_benchmark_suite(
     label: str,
     metadata: dict[str, str],
     include_probes: bool,
+    agent_only: bool,
     skip_live: bool,
     skip_offline: bool,
     record_root: Path,
@@ -145,13 +157,20 @@ def run_benchmark_suite(
 
         if not skip_live:
             with _temporary_env({"HIVE_EVAL_TIMEOUT_SEC": str(live_timeout_sec)}):
-                workspace_result = materialize_sample_workspaces(
-                    seed_root=sample_workspace_seed_root,
-                    output_root=sample_workspace_root,
-                )
-                workspace_map_path = Path(str(workspace_result["workspace_map_path"]))
-                for config in SAMPLE_BENCHMARK_RUNS:
-                    workspace_map_arg = str(workspace_map_path) if config["needs_workspace_map"] else None
+                selected_sample_runs = [
+                    config
+                    for config in SAMPLE_BENCHMARK_RUNS
+                    if not agent_only or str(config.get("category", "")) == "agent"
+                ]
+                workspace_map_arg: str | None = None
+                if any(bool(config["needs_workspace_map"]) for config in selected_sample_runs):
+                    workspace_result = materialize_sample_workspaces(
+                        seed_root=sample_workspace_seed_root,
+                        output_root=sample_workspace_root,
+                    )
+                    workspace_map_arg = str(Path(str(workspace_result["workspace_map_path"])))
+                for config in selected_sample_runs:
+                    per_run_workspace_map_arg = workspace_map_arg if config["needs_workspace_map"] else None
                     live_runs.append(
                         run_live_benchmark(
                             benchmark=str(config["benchmark"]),
@@ -168,7 +187,7 @@ def run_benchmark_suite(
                             username=username,
                             password=password,
                             workspace_root=None,
-                            workspace_map_path=workspace_map_arg,
+                            workspace_map_path=per_run_workspace_map_arg,
                             room_id=room_id,
                             room_name=room_name,
                             report_limit=report_limit,
@@ -233,6 +252,7 @@ def run_benchmark_suite(
         "label": label,
         "metadata": metadata,
         "include_probes": include_probes,
+        "agent_only": agent_only,
         "skip_live": skip_live,
         "skip_offline": skip_offline,
         "live_timeout_sec": live_timeout_sec,
@@ -274,6 +294,7 @@ def _suite_service_specs(*, api_base_url: str, sandbox_base_url: str) -> list[Se
 def _default_profile_path(benchmark: str, *, root: Path) -> Path:
     profile_map = {
         "gaia": "evals/profiles/gaia.local-chat.template.json",
+        "keeper-web": "evals/profiles/keeper-web.template.json",
         "terminal-bench": "evals/profiles/terminal-bench.sandbox.template.json",
         "swe-bench-verified": "evals/profiles/swebench-verified.sandbox.template.json",
     }
@@ -341,6 +362,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--label", default="suite")
     parser.add_argument("--meta", action="append", default=[], help="Attach suite metadata in key=value form.")
     parser.add_argument("--include-probes", action="store_true")
+    parser.add_argument(
+        "--agent-only",
+        action="store_true",
+        help="Run only Keeper/Scout-facing benchmark packs and skip sandbox Codex packs.",
+    )
     parser.add_argument("--skip-live", action="store_true")
     parser.add_argument("--skip-offline", action="store_true")
     parser.add_argument("--record-root", default=".artifacts/evals")
@@ -366,6 +392,7 @@ def main(argv: list[str] | None = None) -> int:
         label=args.label,
         metadata=parse_metadata(args.meta),
         include_probes=args.include_probes,
+        agent_only=args.agent_only,
         skip_live=args.skip_live,
         skip_offline=args.skip_offline,
         record_root=Path(args.record_root),

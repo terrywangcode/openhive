@@ -203,7 +203,12 @@ def test_create_keeper_web_session_returns_transcript_detail():
     db.execute.return_value = _scalar_result([_project(pm_user_id="pm_user")])
     pool = MagicMock()
     keeper = MagicMock()
-    keeper.run = AsyncMock(return_value="keeper reply")
+
+    async def _run_after_commit(text: str, *, sender: str, session_id: str) -> str:
+        assert db.commit.await_count == 1
+        return "keeper reply"
+
+    keeper.run = AsyncMock(side_effect=_run_after_commit)
     pool.get_or_create = AsyncMock(return_value=keeper)
 
     web_session = _session_row()
@@ -227,6 +232,7 @@ def test_create_keeper_web_session_returns_transcript_detail():
         patch("hive.gateway.api.projects.build_keeper_config", return_value=MagicMock(agent_id="keeper:proj1")),
         patch("hive.gateway.api.projects.choose_conversation_session", choose_session),
         patch("hive.gateway.api.projects.append_conversation_message", AsyncMock()),
+        patch("hive.gateway.api.projects.bind_trace_llm_usage_to_session", AsyncMock()),
         patch(
             "hive.gateway.api.projects.list_conversation_messages",
             AsyncMock(return_value=[_message_row(), assistant_message]),
@@ -245,6 +251,7 @@ def test_create_keeper_web_session_returns_transcript_detail():
     assert body["session_id"] == "sess_1"
     assert body["messages"][-1]["content_text"] == "keeper reply"
     assert choose_session.await_args.kwargs["source"] == "web_direct"
+    assert db.commit.await_count == 2
     pool.get_or_create.assert_awaited_once()
     keeper.run.assert_awaited_once_with("Need an update", sender="pm_user", session_id="sess_1")
 

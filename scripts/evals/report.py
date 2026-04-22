@@ -67,7 +67,11 @@ def build_history_report(
                 f"- Skipped delta: {latest_delta['skipped_delta']}",
             ]
         )
-    for heading, key in (("Role Rollup", "by_role"), ("Lane Rollup", "by_lane")):
+    for heading, key in (
+        ("Role Rollup", "by_role"),
+        ("Lane Rollup", "by_lane"),
+        ("Capability Rollup", "by_capability"),
+    ):
         lines.extend(
             [
                 "",
@@ -78,7 +82,7 @@ def build_history_report(
             ]
         )
         for row in latest.get("rollups", {}).get(key, []):
-            value_key = "role" if key == "by_role" else "lane"
+            value_key = "role" if key == "by_role" else "lane" if key == "by_lane" else "capability"
             lines.append(
                 f"| {row[value_key]} | {row['passed']} | {row['failed']} | {row['skipped']} | {row['pass_rate']}% |"
             )

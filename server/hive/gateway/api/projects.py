@@ -2905,6 +2905,7 @@ async def create_keeper_web_session(
         sender_name=inbound.sender_display_name or inbound.sender_id,
         message_source_id=None,
     )
+    await session.commit()
     reply = await _run_keeper_dashboard_turn(
         session=session,
         keeper=keeper,
@@ -3162,6 +3163,7 @@ async def post_local_chat_room_message(
         sender_name=sender_name,
         message_source_id=None,
     )
+    await session.commit()
 
     try:
         project_config = load_project_config(project_id, workspace=workspace)
@@ -3215,16 +3217,24 @@ async def post_local_chat_room_message(
             scout_agent_id=scout_agent_id,
         )
 
-    await _run_scout_local_room_turn(
-        session=session,
-        scout=scout,
-        room=room,
-        conversation=conversation,
-        project_id=project_id,
-        agent_id=scout_agent_id,
-        content_text=content_text,
-        sender_name=sender_name,
-    )
+    try:
+        await _run_scout_local_room_turn(
+            session=session,
+            scout=scout,
+            room=room,
+            conversation=conversation,
+            project_id=project_id,
+            agent_id=scout_agent_id,
+            content_text=content_text,
+            sender_name=sender_name,
+        )
+    finally:
+        await _release_web_local_agent(
+            pool,
+            agent_id=scout_agent_id,
+            project_id=project_id,
+            context="local_chat_room_turn",
+        )
     return await _build_local_chat_room_detail(
         session,
         room,
@@ -3397,6 +3407,26 @@ async def _run_scout_local_room_turn(
         )
 
     await session.commit()
+
+
+async def _release_web_local_agent(
+    pool,
+    *,
+    agent_id: str,
+    project_id: str,
+    context: str,
+) -> None:
+    """Release one web-local agent after a dashboard turn so rooms do not pin pool slots."""
+    try:
+        await pool.release(agent_id)
+    except Exception as exc:
+        logger.warning(
+            "projects.web_local_agent_release_failed",
+            project_id=project_id,
+            agent_id=agent_id,
+            context=context,
+            error=str(exc),
+        )
 
 
 async def _run_keeper_dashboard_turn(
