@@ -295,45 +295,6 @@ export default function LocalChatClientPage() {
             </div>
           ) : null}
 
-          <form
-            className="space-y-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (sendKeeperMessage.isPending) {
-                return;
-              }
-              sendKeeperMessage.mutate(keeperDraft);
-            }}
-          >
-            <label className="block">
-              <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{t("localChat.page.messageToKeeper")}</span>
-              <textarea
-                value={keeperDraft}
-                onChange={(event) => setKeeperDraft(event.target.value)}
-                rows={4}
-                placeholder={t("localChat.page.messageToKeeperPlaceholder")}
-                className={TEXTAREA_CLASS}
-              />
-            </label>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-sm text-[var(--danger-primary)]">
-                {sendKeeperMessage.error instanceof Error ? sendKeeperMessage.error.message : ""}
-              </div>
-              <Button
-                type="submit"
-                size="sm"
-                className="w-full justify-center sm:w-auto"
-                disabled={sendKeeperMessage.isPending || keeperDraft.trim().length === 0}
-              >
-                {sendKeeperMessage.isPending
-                  ? t("localChat.page.sending")
-                  : activeKeeperSessionId
-                    ? t("localChat.page.sendToKeeper")
-                    : t("localChat.page.startKeeperChat")}
-              </Button>
-            </div>
-          </form>
-
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -348,6 +309,56 @@ export default function LocalChatClientPage() {
             </div>
             <ConversationTranscript messages={keeperSession?.messages ?? []} projectId={projectId} />
           </div>
+
+          <Surface tone="muted" padding="compact" className="space-y-4 shadow-none">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                {t("localChat.page.messageToKeeper")}
+              </p>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                {t("localChat.page.replyToKeeperDescription")}
+              </p>
+            </div>
+
+            <form
+              className="space-y-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (sendKeeperMessage.isPending) {
+                  return;
+                }
+                sendKeeperMessage.mutate(keeperDraft);
+              }}
+            >
+              <label className="block">
+                <span className="sr-only">{t("localChat.page.messageToKeeper")}</span>
+                <textarea
+                  value={keeperDraft}
+                  onChange={(event) => setKeeperDraft(event.target.value)}
+                  rows={4}
+                  placeholder={t("localChat.page.messageToKeeperPlaceholder")}
+                  className={TEXTAREA_CLASS}
+                />
+              </label>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-sm text-[var(--danger-primary)]">
+                  {sendKeeperMessage.error instanceof Error ? sendKeeperMessage.error.message : ""}
+                </div>
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="w-full justify-center sm:w-auto"
+                  disabled={sendKeeperMessage.isPending || keeperDraft.trim().length === 0}
+                >
+                  {sendKeeperMessage.isPending
+                    ? t("localChat.page.sending")
+                    : activeKeeperSessionId
+                      ? t("localChat.page.sendToKeeper")
+                      : t("localChat.page.startKeeperChat")}
+                </Button>
+              </div>
+            </form>
+          </Surface>
         </Surface>
 
         <Surface className="space-y-5">

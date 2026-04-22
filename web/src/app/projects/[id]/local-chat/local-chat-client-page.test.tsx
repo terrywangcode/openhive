@@ -1,0 +1,141 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import LocalChatClientPage from "./local-chat-client-page";
+import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
+import type { ConversationSessionDetail, ConversationSessionListItem, LocalChatRoomSummary, ProjectDetail } from "@/types/api";
+
+vi.mock("next/navigation", () => ({
+  useParams: () => ({ id: "proj-123" }),
+  usePathname: () => "/projects/proj-123/local-chat",
+}));
+
+const { projectsApi } = vi.hoisted(() => ({
+  projectsApi: {
+    get: vi.fn(),
+    listSessions: vi.fn(),
+    getSession: vi.fn(),
+    listLocalChatRooms: vi.fn(),
+    getLocalChatRoom: vi.fn(),
+    postSessionMessage: vi.fn(),
+    createKeeperSession: vi.fn(),
+    createLocalChatRoom: vi.fn(),
+    postLocalChatRoomMessage: vi.fn(),
+  },
+}));
+
+vi.mock("@/lib/api", () => ({
+  projectsApi,
+}));
+
+const project: ProjectDetail = {
+  project_id: "proj-123",
+  project_name: "Xiaomi Auto Sentiment Monitor",
+  status: "active",
+  pm_user_id: "pm_bob",
+  created_at: "2026-04-01T09:00:00Z",
+  agents: [
+    {
+      agent_id: "keeper:proj-123",
+      agent_type: "keeper",
+      status: "active",
+      last_active: "2026-04-22T10:00:00Z",
+      error_message: null,
+    },
+  ],
+  scouts: [],
+  recent_changes: [],
+};
+
+const keeperSessionSummary: ConversationSessionListItem = {
+  session_id: "sess-1",
+  project_id: "proj-123",
+  agent_id: "keeper:proj-123",
+  agent_role: "keeper",
+  source: "web_direct",
+  counterparty_id: "pm_bob",
+  counterparty_name: "pm_bob",
+  group_id: null,
+  status: "active",
+  message_count: 2,
+  started_at: "2026-04-22T10:00:00Z",
+  last_message_at: "2026-04-22T10:03:00Z",
+  last_trace_id: "trace-1",
+};
+
+const keeperSessionDetail: ConversationSessionDetail = {
+  ...keeperSessionSummary,
+  messages: [
+    {
+      message_id: "msg-1",
+      role: "user",
+      sender_name: "pm_bob",
+      content_text: "How is it going?",
+      created_at: "2026-04-22T10:00:00Z",
+      trace_id: "trace-1",
+      run_id: "run-1",
+    },
+    {
+      message_id: "msg-2",
+      role: "assistant",
+      sender_name: "Keeper",
+      content_text: "Project status update.",
+      created_at: "2026-04-22T10:03:00Z",
+      trace_id: "trace-1",
+      run_id: "run-1",
+    },
+  ],
+};
+
+const rooms: LocalChatRoomSummary[] = [];
+
+describe("LocalChatClientPage", () => {
+  beforeEach(() => {
+    projectsApi.get.mockReset();
+    projectsApi.listSessions.mockReset();
+    projectsApi.getSession.mockReset();
+    projectsApi.listLocalChatRooms.mockReset();
+    projectsApi.getLocalChatRoom.mockReset();
+    projectsApi.postSessionMessage.mockReset();
+    projectsApi.createKeeperSession.mockReset();
+    projectsApi.createLocalChatRoom.mockReset();
+    projectsApi.postLocalChatRoomMessage.mockReset();
+
+    projectsApi.get.mockResolvedValue(project);
+    projectsApi.listSessions.mockResolvedValue([keeperSessionSummary]);
+    projectsApi.getSession.mockResolvedValue(keeperSessionDetail);
+    projectsApi.listLocalChatRooms.mockResolvedValue(rooms);
+    projectsApi.getLocalChatRoom.mockResolvedValue(null);
+  });
+
+  it("puts the transcript before the keeper composer so replies stay close to the latest context", async () => {
+    renderWithClient(<LocalChatClientPage />);
+
+    const transcriptLabel = await screen.findByText("Transcript");
+    const composerDescription = screen.getByText(
+      "Reply from the latest Keeper context without scrolling away from the conversation.",
+    );
+
+    expect(transcriptLabel.compareDocumentPosition(composerDescription) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open session detail" })).toHaveAttribute(
+      "href",
+      "/projects/proj-123/sessions/sess-1",
+    );
+  });
+});
+
+function renderWithClient(ui: ReactNode) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <DashboardLanguageProvider>{ui}</DashboardLanguageProvider>
+    </QueryClientProvider>,
+  );
+}
