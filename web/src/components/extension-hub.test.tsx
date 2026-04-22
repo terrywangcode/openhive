@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import {
   DetailFactGrid,
   ExtensionCatalogCard,
+  ExtensionSection,
   SourceObservabilityList,
 } from "./extension-hub";
 import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
@@ -116,6 +117,19 @@ describe("DetailFactGrid", () => {
     const value = screen.getByText("builtin://analytics/very-long-runtime-reference");
     expect(value).toHaveClass("break-all");
     expect(value).toHaveClass("font-mono");
+  });
+});
+
+describe("ExtensionSection", () => {
+  it("passes through anchor ids for in-page console navigation", () => {
+    render(
+      <ExtensionSection id="install-state" title="Install state">
+        <div>Body</div>
+      </ExtensionSection>,
+    );
+
+    expect(document.getElementById("install-state")).toBeInTheDocument();
+    expect(screen.getByText("Install state")).toBeInTheDocument();
   });
 });
 

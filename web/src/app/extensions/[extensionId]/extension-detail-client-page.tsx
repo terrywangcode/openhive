@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ConsoleSectionDirectory } from "@/components/console-section-directory";
 import {
   DetailFactGrid,
   ExtensionActionError,
@@ -124,6 +125,15 @@ export default function ExtensionDetailClientPage() {
   const hasCurrentAssignmentForTarget = selectedTargetExtensionAssignments.some((assignment) => (
     assignment.extension_id === extensionId && assignment.assignment_type === assignmentType
   ));
+  const directoryItems = [
+    { id: "extension-overview", title: t("extensions.detail.overviewTitle"), description: t("extensions.detail.overviewDescription") },
+    { id: "extension-source", title: t("extensions.detail.sourceTitle"), description: t("extensions.detail.sourceDescription") },
+    { id: "extension-trust-review", title: t("extensions.detail.trustReviewTitle"), description: t("extensions.detail.trustReviewDescription") },
+    { id: "extension-governance-context", title: t("extensions.detail.governanceContextTitle"), description: t("extensions.detail.governanceContextDescription") },
+    { id: "extension-capabilities", title: t("extensions.detail.capabilitiesTitle"), description: t("extensions.detail.capabilitiesDescription") },
+    { id: "extension-install-state", title: t("extensions.detail.installStateTitle"), description: t("extensions.detail.installStateDescription") },
+    { id: "extension-assignment", title: t("extensions.detail.assignmentTitle"), description: t("extensions.detail.assignmentDescription") },
+  ];
 
   const installMutation = useMutation({
     mutationFn: () => extensionsApi.install({
@@ -306,9 +316,16 @@ export default function ExtensionDetailClientPage() {
         </div>
       </div>
 
+      <ConsoleSectionDirectory
+        title={t("extensions.detail.directoryTitle")}
+        description={t("extensions.detail.directoryDescription")}
+        items={directoryItems}
+      />
+
       <ExtensionActionError error={(actionError ?? (loadError as Error | null))} />
 
       <ExtensionSection
+        id="extension-overview"
         title={t("extensions.detail.overviewTitle")}
         description={t("extensions.detail.overviewDescription")}
       >
@@ -327,6 +344,7 @@ export default function ExtensionDetailClientPage() {
 
       <div className="grid gap-6 xl:grid-cols-2">
         <ExtensionSection
+          id="extension-source"
           title={t("extensions.detail.sourceTitle")}
           description={t("extensions.detail.sourceDescription")}
         >
@@ -341,6 +359,7 @@ export default function ExtensionDetailClientPage() {
         </ExtensionSection>
 
         <ExtensionSection
+          id="extension-trust-review"
           title={t("extensions.detail.trustReviewTitle")}
           description={t("extensions.detail.trustReviewDescription")}
         >
@@ -367,6 +386,7 @@ export default function ExtensionDetailClientPage() {
 
       <div className="grid gap-6 xl:grid-cols-2">
         <ExtensionSection
+          id="extension-source-observability"
           title={t("extensions.detail.sourceObservabilityTitle")}
           description={t("extensions.detail.sourceObservabilityDescription")}
         >
@@ -377,6 +397,7 @@ export default function ExtensionDetailClientPage() {
         </ExtensionSection>
 
         <ExtensionSection
+          id="extension-governance-context"
           title={t("extensions.detail.governanceContextTitle")}
           description={t("extensions.detail.governanceContextDescription")}
         >
@@ -398,6 +419,7 @@ export default function ExtensionDetailClientPage() {
 
       <div className="grid gap-6 xl:grid-cols-2">
         <ExtensionSection
+          id="extension-capabilities"
           title={t("extensions.detail.capabilitiesTitle")}
           description={t("extensions.detail.capabilitiesDescription")}
         >
@@ -414,6 +436,7 @@ export default function ExtensionDetailClientPage() {
         </ExtensionSection>
 
         <ExtensionSection
+          id="extension-channels"
           title={t("extensions.detail.channelsTitle")}
           description={t("extensions.detail.channelsDescription")}
         >
@@ -432,6 +455,7 @@ export default function ExtensionDetailClientPage() {
       </div>
 
       <ExtensionSection
+        id="extension-install-state"
         title={t("extensions.detail.installStateTitle")}
         description={t("extensions.detail.installStateDescription")}
       >
@@ -463,6 +487,7 @@ export default function ExtensionDetailClientPage() {
       </ExtensionSection>
 
       <ExtensionSection
+        id="extension-assignment"
         title={t("extensions.detail.assignmentTitle")}
         description={t("extensions.detail.assignmentDescription")}
       >
