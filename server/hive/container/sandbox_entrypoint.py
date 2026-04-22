@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -197,10 +198,43 @@ def _copy_operator_codex_config(*, operator_home: Path, sandbox_home: Path) -> P
     target_config = target_dir / "config.toml"
     shutil.copy2(source_config, target_config)
     _prefer_api_key_auth_in_sandbox_copy(target_config)
+    selected_provider = _read_selected_codex_provider(target_config)
     source_auth = source_dir / "auth.json"
     if source_auth.exists():
-        shutil.copy2(source_auth, target_dir / "auth.json")
+        _copy_operator_codex_auth(
+            source_auth=source_auth,
+            target_auth=(target_dir / "auth.json"),
+            selected_provider=selected_provider,
+        )
     return target_config
+
+
+def _copy_operator_codex_auth(
+    *,
+    source_auth: Path,
+    target_auth: Path,
+    selected_provider: dict[str, str | bool] | None,
+) -> None:
+    """Copy auth.json while ensuring the selected provider env key matches the copied config."""
+    try:
+        payload = json.loads(source_auth.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        shutil.copy2(source_auth, target_auth)
+        return
+    if not isinstance(payload, dict):
+        shutil.copy2(source_auth, target_auth)
+        return
+
+    normalized = {str(key): value for key, value in payload.items()}
+    env_key = selected_provider.get("env_key") if isinstance(selected_provider, dict) else None
+    api_key = selected_provider.get("api_key") if isinstance(selected_provider, dict) else None
+    if isinstance(env_key, str) and env_key and isinstance(api_key, str) and api_key:
+        normalized[env_key] = api_key
+
+    target_auth.write_text(
+        json.dumps(normalized, ensure_ascii=True, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
 
 def _read_codex_default_model(config_path: Path) -> str | None:

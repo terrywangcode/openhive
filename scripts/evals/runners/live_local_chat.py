@@ -14,7 +14,7 @@ SCRIPT_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from live_api import LiveApiClient, expect_success  # noqa: E402
+from live_api import LiveApiClient, expect_success, request_json_with_retry  # noqa: E402
 
 
 def run_case(
@@ -43,10 +43,12 @@ def run_case(
     created_room = None
     if not effective_room_id:
         created_room = expect_success(
-            client.request_json(
+            request_json_with_retry(
+                client,
                 "POST",
                 f"/api/projects/{project_id}/local-chat/rooms",
                 payload={"room_name": room_name},
+                context="create local chat room",
             ),
             context="create local chat room",
         )
@@ -60,10 +62,12 @@ def run_case(
         default_sender_name=sender_name,
     ):
         room_detail = expect_success(
-            client.request_json(
+            request_json_with_retry(
+                client,
                 "POST",
                 f"/api/projects/{project_id}/local-chat/rooms/{effective_room_id}/messages",
                 payload=turn,
+                context="post local chat room message",
             ),
             context="post local chat room message",
         )
@@ -131,7 +135,10 @@ def _conversation_turns(
             raise RuntimeError(f"Expected string or object for conversation[{index}]")
         turns.append(
             {
-                "sender_id": _require_string(raw_turn.get("sender_id", default_sender_id), f"conversation[{index}].sender_id"),
+                "sender_id": _require_string(
+                    raw_turn.get("sender_id", default_sender_id),
+                    f"conversation[{index}].sender_id",
+                ),
                 "sender_name": _require_string(
                     raw_turn.get("sender_name", default_sender_name),
                     f"conversation[{index}].sender_name",

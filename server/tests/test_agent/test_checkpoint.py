@@ -197,3 +197,84 @@ async def test_runtime_reuses_restored_checkpoint_messages(tmp_path):
 
     assert messages[0]["content"] == "restored summary"
     assert messages[-1]["content"] == "[From: Tester] continue"
+
+
+@pytest.mark.asyncio
+async def test_runtime_saves_checkpoint_after_plain_text_turn(tmp_path):
+    """A no-tool reply must still refresh the in-memory checkpoint for the next run."""
+    from hive.agent.runtime import HiveAgent
+
+    config = _config(tmp_path)
+
+    @asynccontextmanager
+    async def fake_sf():
+        session = AsyncMock()
+        session.add = MagicMock()
+        session.execute = AsyncMock(return_value=_empty_execute_result())
+        session.commit = AsyncMock()
+        session.flush = AsyncMock()
+        yield session
+
+    responses = iter(
+        [
+            MagicMock(
+                text="Got it, I will remember that.",
+                tool_calls=[],
+                usage=MagicMock(input_tokens=10, output_tokens=5),
+                stop_reason="stop",
+            ),
+            MagicMock(
+                text="Mira. hello!",
+                tool_calls=[],
+                usage=MagicMock(input_tokens=10, output_tokens=5),
+                stop_reason="stop",
+            ),
+        ]
+    )
+    provider = MagicMock(
+        context_window=200_000,
+        count_tokens=MagicMock(return_value=0),
+    )
+    captured_upserts: list[dict] = []
+
+    async def _fake_upsert(table: str, **kwargs):
+        captured_upserts.append({"table": table, **kwargs})
+
+    captured_second_run_messages: list[dict] = []
+
+    async def _capture_chat(messages, tools=None, **kwargs):
+        del tools, kwargs
+        if len(captured_second_run_messages) == 0 and any(
+            message.get("content") == "[From: Tester] Who owns the deployment?"
+            for message in messages
+        ):
+            captured_second_run_messages.extend(dict(message) for message in messages)
+        return next(responses)
+
+    provider.chat = AsyncMock(side_effect=_capture_chat)
+
+    with patch("hive.agent.llm.create_provider", return_value=provider):
+        agent = HiveAgent(config, session_factory=fake_sf)
+        agent.db.upsert = _fake_upsert
+        agent.db.update_one = AsyncMock(return_value=None)
+        await agent.run("Remember that the deployment owner is Mira.", sender="Tester")
+        await agent.run("Who owns the deployment?", sender="Tester")
+
+    checkpoint_upserts = [row for row in captured_upserts if row["table"] == "agent_checkpoints"]
+    assert checkpoint_upserts, "Expected a checkpoint save for plain text turns."
+    assert any(
+        message["content"] == "[From: Tester] Remember that the deployment owner is Mira."
+        for message in agent._checkpoint_messages
+    )
+    assert any(
+        message["content"] == "Got it, I will remember that."
+        for message in agent._checkpoint_messages
+    )
+    assert any(
+        message["content"] == "[From: Tester] Remember that the deployment owner is Mira."
+        for message in captured_second_run_messages
+    )
+    assert any(
+        message["content"] == "Got it, I will remember that."
+        for message in captured_second_run_messages
+    )

@@ -1,4 +1,4 @@
-.PHONY: run run-sandbox test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate k8s-preview-plan k8s-preview-install validate validate-full validate-ci validate-release validate-release-live-backend validate-release-scan verify-api eval-core eval-smoke eval-live eval-report eval-generate-benchmark eval-live-benchmark eval-sample-workspaces eval-benchmark-samples eval-benchmark-sample-report kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
+.PHONY: run run-sandbox test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate k8s-preview-plan k8s-preview-install validate validate-full validate-ci validate-release validate-release-live-backend validate-release-scan verify-api eval-core eval-smoke eval-live eval-agent-scenarios eval-report eval-generate-benchmark eval-live-benchmark eval-sample-workspaces eval-benchmark-samples eval-benchmark-sample-report eval-benchmark-trends eval-benchmark-suite kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
 
 # === Backend ===
 run:
@@ -90,6 +90,9 @@ eval-smoke:
 eval-live:
 	python3 scripts/evals/run_live_pack.py --pack evals/packs/openhive-live-operator.json --label live
 
+eval-agent-scenarios:
+	python3 scripts/evals/run.py --pack evals/packs/openhive-agent-scenarios.json --label scenarios
+
 eval-report:
 	@test -n "$(pack)" || (echo "Usage: make eval-report pack=<pack-id>" && exit 1)
 	python3 scripts/evals/report.py --pack-id "$(pack)"
@@ -118,6 +121,13 @@ eval-benchmark-samples:
 
 eval-benchmark-sample-report:
 	python3 scripts/evals/report_sample_benchmarks.py
+
+eval-benchmark-trends:
+	python3 scripts/evals/report_benchmark_trends.py
+
+eval-benchmark-suite:
+	@if [ -z "$(project_id)" ] && [ -z "$(skip_live)" ]; then echo "Usage: make eval-benchmark-suite project_id=<project-id> [include_probes=1] [skip_live=1] [skip_offline=1]"; exit 1; fi
+	python3 scripts/evals/run_benchmark_suite.py $(if $(project_id),--project-id "$(project_id)") $(if $(include_probes),--include-probes) $(if $(skip_live),--skip-live) $(if $(skip_offline),--skip-offline) $(if $(label),--label "$(label)") $(if $(api_base_url),--api-base-url "$(api_base_url)") $(if $(room_id),--room-id "$(room_id)") $(if $(room_name),--room-name "$(room_name)")
 
 # === Knowledge base ===
 # These KB targets use repo-local wrappers in `scripts/`, while the reusable

@@ -38,6 +38,8 @@ eval_run_live_benchmark = _load_module("scripts", "evals", "run_live_benchmark.p
 eval_run_live_pack = _load_module("scripts", "evals", "run_live_pack.py")
 eval_sample_workspaces = _load_module("scripts", "evals", "materialize_sample_workspaces.py")
 eval_sample_report = _load_module("scripts", "evals", "report_sample_benchmarks.py")
+eval_trend_report = _load_module("scripts", "evals", "report_benchmark_trends.py")
+eval_benchmark_suite = _load_module("scripts", "evals", "run_benchmark_suite.py")
 
 
 def test_run_pack_writes_results_and_history(tmp_path: Path) -> None:
@@ -387,6 +389,16 @@ def test_emit_run_report_lists_failed_case_artifacts(capsys: pytest.CaptureFixtu
     assert "- live-user-flow: Expected exit code 0, got 1." in captured.out
     assert "stdout: .artifacts/evals/live-user-flow/stdout.log" in captured.out
     assert "stderr: .artifacts/evals/live-user-flow/stderr.log" in captured.out
+
+
+def test_service_healthy_returns_false_on_socket_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _raise_timeout(request, timeout: float):
+        del request, timeout
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(eval_run_live_pack.urllib.request, "urlopen", _raise_timeout)
+
+    assert eval_run_live_pack._service_healthy("http://127.0.0.1:8080/healthz") is False
 
 
 def test_main_prints_clean_error_for_failed_preflight(
@@ -764,6 +776,70 @@ def test_sample_benchmark_report_summarizes_latest_pack_runs(tmp_path: Path) -> 
     assert "Probe packs are tracked separately" in report
 
 
+def test_benchmark_trend_report_summarizes_recent_history(tmp_path: Path) -> None:
+    history_dir = tmp_path / "history"
+    history_dir.mkdir(parents=True, exist_ok=True)
+    openhive_rows = [
+        {
+            "run_id": "scenario-1",
+            "pack_id": "openhive-agent-scenarios",
+            "display_name": "OpenHive Agent Scenario Eval",
+            "label": "baseline",
+            "finished_at": "2026-04-20T00:00:00+00:00",
+            "counts": {"total": 6, "passed": 5, "failed": 1, "skipped": 0, "pass_rate": 83.33},
+            "git": {"commit": "a" * 40},
+        },
+        {
+            "run_id": "scenario-2",
+            "pack_id": "openhive-agent-scenarios",
+            "display_name": "OpenHive Agent Scenario Eval",
+            "label": "candidate",
+            "finished_at": "2026-04-21T00:00:00+00:00",
+            "counts": {"total": 6, "passed": 6, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+            "delta": {
+                "previous_run_id": "scenario-1",
+                "pass_rate_delta": 16.67,
+                "passed_delta": 1,
+                "failed_delta": -1,
+                "skipped_delta": 0,
+            },
+            "git": {"commit": "b" * 40},
+        },
+    ]
+    gaia_probe_rows = [
+        {
+            "run_id": "probe-1",
+            "pack_id": "gaia-memory-probes",
+            "display_name": "GAIA Memory Probes",
+            "label": "probes",
+            "finished_at": "2026-04-21T00:05:00+00:00",
+            "counts": {"total": 2, "passed": 0, "failed": 2, "skipped": 0, "pass_rate": 0.0},
+            "git": {"commit": "c" * 40},
+        }
+    ]
+    (history_dir / "openhive-agent-scenarios.jsonl").write_text(
+        "\n".join(json.dumps(row) for row in openhive_rows) + "\n",
+        encoding="utf-8",
+    )
+    (history_dir / "gaia-memory-probes.jsonl").write_text(
+        "\n".join(json.dumps(row) for row in gaia_probe_rows) + "\n",
+        encoding="utf-8",
+    )
+
+    report = eval_trend_report.build_benchmark_trend_report(
+        pack_ids=["openhive-agent-scenarios"],
+        probe_pack_ids=["gaia-memory-probes"],
+        record_root=tmp_path,
+        limit=5,
+    )
+
+    assert "Stable aggregate pass rate: 100.0%" in report
+    assert "`openhive-agent-scenarios`" in report
+    assert "16.67pp" in report
+    assert "Probe packs stay separate from the stable aggregate" in report
+    assert "`scenario-2`" in report
+
+
 def test_generate_benchmark_pack_main_defaults_output_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     source_path = tmp_path / "gaia.jsonl"
     profile_path = tmp_path / "profile.json"
@@ -802,6 +878,41 @@ def test_live_api_expect_helpers_validate_shapes() -> None:
 
     list_response = eval_live_api.LiveResponse(status=200, body=[{"id": "row"}])
     assert eval_live_api.expect_list(list_response, context="rows")[0]["id"] == "row"
+
+
+def test_live_api_request_json_with_retry_retries_rate_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    responses = iter(
+        [
+            eval_live_api.LiveResponse(status=429, body={"detail": "wait"}, retry_after_sec=0.25),
+            eval_live_api.LiveResponse(status=200, body={"ok": True}),
+        ]
+    )
+    sleep_calls: list[float] = []
+
+    class FakeClient:
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del method, path, payload, include_cookie
+            return next(responses)
+
+    monkeypatch.setattr(eval_live_api.time, "sleep", sleep_calls.append)
+
+    response = eval_live_api.request_json_with_retry(
+        FakeClient(),
+        "POST",
+        "/api/projects/proj/dev-tasks",
+        payload={"prompt": "retry"},
+        context="create dev task",
+    )
+
+    assert response.status == 200
+    assert sleep_calls == [0.25]
 
 
 def test_live_local_chat_runner_uses_room_create_and_message_post(
@@ -951,7 +1062,10 @@ def test_live_local_chat_runner_supports_multi_turn_conversation(
 
     assert payload["latest_reply"]["content_text"] == "BLUE-COMET"
     assert len(payload["conversation_turns"]) == 2
-    assert payload["conversation_turns"][-1]["request"]["content_text"] == "What is the codename? Reply with only the codename."
+    assert (
+        payload["conversation_turns"][-1]["request"]["content_text"]
+        == "What is the codename? Reply with only the codename."
+    )
 
 
 def test_live_sandbox_runner_polls_and_auto_approves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1035,6 +1149,91 @@ def test_live_sandbox_runner_polls_and_auto_approves(tmp_path: Path, monkeypatch
     assert payload["final"]["status"] == "applied"
     assert payload["workspace_path"].endswith("demo-repo")
     assert output_path.exists()
+
+
+def test_live_sandbox_runner_retries_rate_limited_create(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "terminal-bench",
+                "benchmark_case_id": "tb-retry",
+                "prompt": "Update tracked.txt",
+                "source_record": {
+                    "repo": "demo-repo",
+                    "target_paths": ["tracked.txt"],
+                    "acceptance_criteria": ["tracked.txt is updated"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    workspace_root = tmp_path / "repos"
+    (workspace_root / "demo-repo").mkdir(parents=True, exist_ok=True)
+    output_path = tmp_path / "sandbox-output.json"
+    sleep_calls: list[float] = []
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            self.create_attempts = 0
+            self.status_index = 0
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del payload, include_cookie
+            if method == "POST" and path.endswith("/dev-tasks"):
+                self.create_attempts += 1
+                if self.create_attempts == 1:
+                    return eval_live_api.LiveResponse(
+                        status=429,
+                        body={"detail": "Too many requests. Please wait before retrying."},
+                        retry_after_sec=0.2,
+                    )
+                return eval_live_api.LiveResponse(status=201, body={"id": "task-1", "status": "running"})
+            if method == "GET" and path.endswith("/dev-tasks/task-1"):
+                self.status_index += 1
+                if self.status_index == 1:
+                    return eval_live_api.LiveResponse(status=200, body={"id": "task-1", "status": "running"})
+                return eval_live_api.LiveResponse(status=200, body={"id": "task-1", "status": "applied"})
+            if method == "GET" and path.endswith("/dev-tasks/task-1/artifacts"):
+                return eval_live_api.LiveResponse(status=200, body=[{"artifact_id": "patch-1", "kind": "patch"}])
+            if method == "GET" and path.endswith("/dev-tasks/task-1/runtime-events"):
+                return eval_live_api.LiveResponse(status=200, body={"items": [{"event_kind": "lifecycle"}]})
+            raise AssertionError(f"Unexpected request: {method} {path}")
+
+    monkeypatch.setattr(eval_live_sandbox_task, "LiveApiClient", FakeClient)
+    monkeypatch.setattr(eval_live_sandbox_task.time, "sleep", sleep_calls.append)
+
+    payload = eval_live_sandbox_task.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        backend="codex",
+        network_mode="disabled",
+        auto_approve=True,
+        requested_by="runner",
+        requested_via_agent_id="keeper:proj1",
+        timeout_sec=10.0,
+        poll_interval_sec=0.01,
+        workspace_root=str(workspace_root),
+        workspace_map_path=None,
+        upload_workspace_archive=False,
+    )
+
+    assert payload["final"]["status"] == "applied"
+    assert sleep_calls[0] == 0.2
 
 
 def test_live_sandbox_runner_can_auto_reject(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1332,6 +1531,195 @@ def test_run_live_benchmark_requires_workspace_mapping_for_sandbox(
             report_limit=5,
             root=tmp_path,
         )
+
+
+def test_run_benchmark_suite_requires_project_id_when_live_enabled(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="project_id is required"):
+        eval_benchmark_suite.run_benchmark_suite(
+            project_id="",
+            api_base_url="http://127.0.0.1:8080",
+            sandbox_base_url="http://127.0.0.1:8091",
+            username="admin",
+            password="admin123",
+            label="suite",
+            metadata={},
+            include_probes=False,
+            skip_live=False,
+            skip_offline=False,
+            record_root=tmp_path / ".artifacts" / "evals",
+            generated_output_root=tmp_path / ".artifacts" / "evals" / "generated",
+            sample_workspace_root=tmp_path / ".artifacts" / "evals" / "sample-workspaces",
+            sample_workspace_seed_root=tmp_path / "seeds",
+            sample_report_path=tmp_path / ".artifacts" / "evals" / "sample-benchmark-report.md",
+            trend_report_path=tmp_path / ".artifacts" / "evals" / "benchmark-trend-report.md",
+            report_limit=5,
+            live_timeout_sec=30.0,
+            ensure_local_services=True,
+            keep_started_services=False,
+            room_id=None,
+            room_name=None,
+            root=tmp_path,
+        )
+
+
+def test_run_benchmark_suite_offline_only_writes_reports(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    captured: dict[str, object] = {}
+
+    def _fake_run_pack(**kwargs: object) -> dict[str, object]:
+        captured["run_pack_kwargs"] = kwargs
+        return {
+            "pack": {"pack_id": "openhive-agent-scenarios"},
+            "run": {"run_id": "offline-run"},
+            "summary": {"total": 6, "passed": 6, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+        }
+
+    monkeypatch.setattr(eval_benchmark_suite, "run_pack", _fake_run_pack)
+    monkeypatch.setattr(
+        eval_benchmark_suite,
+        "materialize_sample_workspaces",
+        lambda **_: pytest.fail("live workspaces should not be materialized in offline-only mode"),
+    )
+    monkeypatch.setattr(
+        eval_benchmark_suite,
+        "run_live_benchmark",
+        lambda **_: pytest.fail("live benchmark runner should not be called in offline-only mode"),
+    )
+    monkeypatch.setattr(
+        eval_benchmark_suite,
+        "build_sample_benchmark_report",
+        lambda **_: "# sample report\n",
+    )
+    monkeypatch.setattr(
+        eval_benchmark_suite,
+        "build_benchmark_trend_report",
+        lambda **_: "# trend report\n",
+    )
+
+    result = eval_benchmark_suite.run_benchmark_suite(
+        project_id="",
+        api_base_url="http://127.0.0.1:8080",
+        sandbox_base_url="http://127.0.0.1:8091",
+        username="admin",
+        password="admin123",
+        label="suite",
+        metadata={"keeper_model": "demo"},
+        include_probes=False,
+        skip_live=True,
+        skip_offline=False,
+        record_root=tmp_path / ".artifacts" / "evals",
+        generated_output_root=tmp_path / ".artifacts" / "evals" / "generated",
+        sample_workspace_root=tmp_path / ".artifacts" / "evals" / "sample-workspaces",
+        sample_workspace_seed_root=tmp_path / "seeds",
+        sample_report_path=tmp_path / ".artifacts" / "evals" / "sample-benchmark-report.md",
+        trend_report_path=tmp_path / ".artifacts" / "evals" / "benchmark-trend-report.md",
+        report_limit=5,
+        live_timeout_sec=30.0,
+        ensure_local_services=True,
+        keep_started_services=False,
+        room_id=None,
+        room_name=None,
+        root=tmp_path,
+    )
+
+    assert Path(result["sample_report_path"]).name == "sample-benchmark-report.md"
+    assert Path(result["trend_report_path"]).name == "benchmark-trend-report.md"
+    assert (
+        tmp_path / ".artifacts" / "evals" / "sample-benchmark-report.md"
+    ).read_text(encoding="utf-8") == "# sample report\n"
+    assert (
+        tmp_path / ".artifacts" / "evals" / "benchmark-trend-report.md"
+    ).read_text(encoding="utf-8") == "# trend report\n"
+    assert result["workspace_result"] is None
+    assert result["offline_runs"][0]["pack_id"] == "openhive-agent-scenarios"
+    assert result["live_runs"] == []
+    assert Path(tmp_path / result["suite_summary_path"]).exists()
+    pack_path = captured["run_pack_kwargs"]["pack_path"]
+    assert Path(pack_path).name == "openhive-agent-scenarios.json"
+
+
+def test_run_benchmark_suite_live_path_ensures_services_and_sets_timeout_env(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    observed: dict[str, object] = {"timeouts": []}
+
+    monkeypatch.setattr(
+        eval_benchmark_suite,
+        "run_pack",
+        lambda **_: {
+            "pack": {"pack_id": "openhive-agent-scenarios"},
+            "run": {"run_id": "offline-run"},
+            "summary": {"total": 6, "passed": 6, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+        },
+    )
+    monkeypatch.setattr(
+        eval_benchmark_suite,
+        "ensure_services_ready",
+        lambda **kwargs: observed.setdefault("service_specs", kwargs["specs"]) or [],
+    )
+    monkeypatch.setattr(
+        eval_benchmark_suite,
+        "stop_managed_services",
+        lambda managed: observed.setdefault("stopped", managed),
+    )
+    monkeypatch.setattr(
+        eval_benchmark_suite,
+        "materialize_sample_workspaces",
+        lambda **_: {
+            "workspace_root": tmp_path / ".artifacts" / "evals" / "sample-workspaces",
+            "manifest_path": tmp_path / ".artifacts" / "evals" / "sample-workspaces" / "manifest.json",
+            "workspace_map_path": tmp_path / ".artifacts" / "evals" / "sample-workspaces" / "workspace-map.json",
+            "workspace_count": 1,
+        },
+    )
+
+    def _fake_run_live_benchmark(**kwargs: object) -> dict[str, object]:
+        observed["timeouts"].append(os.environ.get("HIVE_EVAL_TIMEOUT_SEC"))
+        return {
+            "pack_id": kwargs["pack_id"],
+            "run_id": f"{kwargs['pack_id']}-run",
+            "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+            "history_report_path": str(tmp_path / f"{kwargs['pack_id']}.md"),
+        }
+
+    monkeypatch.setattr(eval_benchmark_suite, "run_live_benchmark", _fake_run_live_benchmark)
+    monkeypatch.setattr(eval_benchmark_suite, "build_sample_benchmark_report", lambda **_: "# sample report\n")
+    monkeypatch.setattr(eval_benchmark_suite, "build_benchmark_trend_report", lambda **_: "# trend report\n")
+
+    result = eval_benchmark_suite.run_benchmark_suite(
+        project_id="proj-demo",
+        api_base_url="http://127.0.0.1:8080",
+        sandbox_base_url="http://127.0.0.1:8091",
+        username="admin",
+        password="admin123",
+        label="suite",
+        metadata={},
+        include_probes=True,
+        skip_live=False,
+        skip_offline=False,
+        record_root=tmp_path / ".artifacts" / "evals",
+        generated_output_root=tmp_path / ".artifacts" / "evals" / "generated",
+        sample_workspace_root=tmp_path / ".artifacts" / "evals" / "sample-workspaces",
+        sample_workspace_seed_root=tmp_path / "seeds",
+        sample_report_path=tmp_path / ".artifacts" / "evals" / "sample-benchmark-report.md",
+        trend_report_path=tmp_path / ".artifacts" / "evals" / "benchmark-trend-report.md",
+        report_limit=5,
+        live_timeout_sec=45.0,
+        ensure_local_services=True,
+        keep_started_services=False,
+        room_id=None,
+        room_name=None,
+        root=tmp_path,
+    )
+
+    service_specs = observed["service_specs"]
+    assert [spec.name for spec in service_specs] == ["backend", "sandbox"]
+    assert observed["timeouts"] == ["45.0"] * 4
+    assert os.environ.get("HIVE_EVAL_TIMEOUT_SEC") != "45.0"
+    assert len(result["live_runs"]) == 4
 
 
 def test_reference_text_judge_uses_latest_reply(tmp_path: Path) -> None:

@@ -44,7 +44,10 @@ class _ProtocolBackend:
     ) -> SandboxTask:
         assert project_id == "proj_1"
         assert profile.backend == "codex"
-        assert command.command[:2] == ["codex", "exec"]
+        assert command.command[:3] == [sys.executable, "-m", "hive.sandbox.codex_exec_wrapper"]
+        assert "--" in command.command
+        command_start = command.command.index("--") + 1
+        assert command.command[command_start : command_start + 2] == ["codex", "exec"]
         assert "--cd" in command.command
         assert "--cwd" not in command.command
         assert "--task-file" not in command.command
@@ -294,6 +297,14 @@ def test_command_for_spec_uses_configured_codex_model_for_direct_cli(tmp_path: P
     command = service._command_for_spec(task_spec)
 
     assert command.command == [
+        sys.executable,
+        "-m",
+        "hive.sandbox.codex_exec_wrapper",
+        "--max-attempts",
+        "3",
+        "--retry-delay-sec",
+        "2.0",
+        "--",
         "codex",
         "exec",
         "--model",
@@ -331,6 +342,14 @@ def test_command_for_spec_grants_workspace_write_for_direct_cli(tmp_path: Path) 
     command = service._command_for_spec(task_spec)
 
     assert command.command == [
+        sys.executable,
+        "-m",
+        "hive.sandbox.codex_exec_wrapper",
+        "--max-attempts",
+        "3",
+        "--retry-delay-sec",
+        "2.0",
+        "--",
         "codex",
         "exec",
         "--model",
@@ -371,6 +390,14 @@ def test_command_for_spec_uses_configured_codex_sandbox_mode_for_direct_cli(tmp_
     command = service._command_for_spec(task_spec)
 
     assert command.command == [
+        sys.executable,
+        "-m",
+        "hive.sandbox.codex_exec_wrapper",
+        "--max-attempts",
+        "3",
+        "--retry-delay-sec",
+        "2.0",
+        "--",
         "codex",
         "exec",
         "--model",

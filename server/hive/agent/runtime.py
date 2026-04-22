@@ -612,6 +612,7 @@ class HiveAgent:
 
             # Phase 3: Post-Processing
             if resp is not None:
+                await self._save_checkpoint(messages)
                 await self.memory.maybe_save(input_msg, resp, messages)
                 # Accumulate messages for save_on_release() at pool eviction time
                 self._session_messages.extend(
@@ -773,6 +774,8 @@ class HiveAgent:
 
         Best-effort: never raises; failures are logged as warnings.
         """
+        latest_messages = [dict(message) for message in messages[-20:]]
+        self._checkpoint_messages = latest_messages
         if self.db._session_factory is None:
             return
         try:
@@ -781,7 +784,7 @@ class HiveAgent:
                 "agent_checkpoints",
                 pk_col="agent_id",
                 agent_id=self.config.agent_id,
-                conversation_jsonb=messages[-20:],
+                conversation_jsonb=latest_messages,
                 memory_md_snapshot=memory_snapshot[:50_000],  # cap at 50 KB
                 session_scratch_summary=self.memory.load_session_scratch()[:10_000],
             )

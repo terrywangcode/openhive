@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ class LiveResponse:
     status: int
     body: Any
     cookie: str | None = None
+    retry_after_sec: float | None = None
 
 
 class LiveApiClient:
@@ -76,6 +78,7 @@ class LiveApiClient:
                     status=response.status,
                     body=json.loads(text) if text else {},
                     cookie=_cookie_from_headers(response.headers),
+                    retry_after_sec=_retry_after_from_headers(response.headers),
                 )
         except urllib.error.HTTPError as exc:
             text = exc.read().decode("utf-8")
@@ -87,6 +90,7 @@ class LiveApiClient:
                 status=exc.code,
                 body=body,
                 cookie=_cookie_from_headers(exc.headers),
+                retry_after_sec=_retry_after_from_headers(exc.headers),
             )
 
 
@@ -107,6 +111,33 @@ def expect_list(response: LiveResponse, *, context: str) -> list[dict[str, Any]]
     return response.body
 
 
+def request_json_with_retry(
+    client: LiveApiClient,
+    method: str,
+    path: str,
+    *,
+    payload: dict[str, Any] | None = None,
+    include_cookie: bool = True,
+    context: str,
+    retry_statuses: tuple[int, ...] = (429,),
+    max_attempts: int = 5,
+    min_delay_sec: float = 1.0,
+) -> LiveResponse:
+    """Retry rate-limited eval API requests with bounded backoff."""
+    attempts = max(max_attempts, 1)
+    for attempt in range(1, attempts + 1):
+        response = client.request_json(
+            method,
+            path,
+            payload=payload,
+            include_cookie=include_cookie,
+        )
+        if response.status not in retry_statuses or attempt >= attempts:
+            return response
+        time.sleep(_retry_delay_seconds(response, min_delay_sec=min_delay_sec, attempt=attempt))
+    raise RuntimeError(f"{context} exhausted request retries unexpectedly.")
+
+
 def _expect_dict(value: Any, field_name: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise RuntimeError(f"Expected object for {field_name}, got {value!r}")
@@ -124,3 +155,23 @@ def _cookie_from_headers(headers) -> str | None:
     cookies = [value.split(";", 1)[0] for value in values if value]
     return "; ".join(cookies) if cookies else None
 
+
+def _retry_after_from_headers(headers) -> float | None:
+    if headers is None:
+        return None
+    raw_value = headers.get("Retry-After")
+    if raw_value is None:
+        return None
+    try:
+        parsed = float(raw_value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed >= 0 else None
+
+
+def _retry_delay_seconds(response: LiveResponse, *, min_delay_sec: float, attempt: int) -> float:
+    retry_after = response.retry_after_sec
+    if retry_after is not None and retry_after > 0:
+        return retry_after
+    exponential_delay = min_delay_sec * (2 ** max(attempt - 1, 0))
+    return max(min_delay_sec, exponential_delay)

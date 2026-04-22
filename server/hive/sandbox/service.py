@@ -43,6 +43,8 @@ _SUPPORTED_CODEX_PROVIDER_ENV_KEYS = frozenset(
         "QWEN_API_KEY",
     }
 )
+_CODEX_RETRY_ATTEMPTS = 3
+_CODEX_RETRY_DELAY_SEC = 2.0
 
 
 @dataclass(frozen=True)
@@ -382,28 +384,39 @@ class SandboxCommandService:
                 ),
             )
         auth_env, secret_env_keys = self._codex_auth.resolve_env()
-        command = [
+        direct_command = [
             "codex",
             "exec",
             "--model",
             self._codex_model,
         ]
         if self._codex_sandbox_mode == "workspace-write":
-            command.append("--full-auto")
+            direct_command.append("--full-auto")
         else:
-            command.extend(
+            direct_command.extend(
                 [
                     "--sandbox",
                     self._codex_sandbox_mode,
                 ]
             )
-        command.extend(
+        direct_command.extend(
             [
                 "--cd",
                 task_spec.workspace_path,
                 direct_cli_prompt,
             ]
         )
+        command = [
+            sys.executable,
+            "-m",
+            "hive.sandbox.codex_exec_wrapper",
+            "--max-attempts",
+            str(_CODEX_RETRY_ATTEMPTS),
+            "--retry-delay-sec",
+            str(_CODEX_RETRY_DELAY_SEC),
+            "--",
+            *direct_command,
+        ]
         return CommandSpec(
             task_id=task_spec.task_id,
             command=command,

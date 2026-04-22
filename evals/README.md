@@ -10,10 +10,11 @@ Git, while run outputs belong under `.artifacts/evals/`.
   default record root and timeout.
 - `profiles/` — external benchmark execution-profile templates consumed by
   `scripts/evals/run_external_case.py`
-- `generated/` — optional generated benchmark packs; keep generated outputs out
-  of Git unless you intentionally want to version a curated subset
 - `workspaces/` — local workspace-mapping conventions and examples for
   benchmark repos used by the live sandbox runner
+
+Generated benchmark packs now default to `.artifacts/evals/generated/` so
+sampled benchmark data stays out of Git while remaining easy to inspect.
 
 ## Dataset Schema
 
@@ -39,6 +40,7 @@ Run one pack and persist a record:
 ```bash
 python3 scripts/evals/run.py --pack evals/packs/openhive-core-offline.json
 python3 scripts/evals/run.py --pack evals/packs/openhive-core-smoke.json
+python3 scripts/evals/run.py --pack evals/packs/openhive-agent-scenarios.json
 python3 scripts/evals/run.py --pack evals/packs/openhive-live-operator.json --label local-live
 ```
 
@@ -57,6 +59,13 @@ Render the longitudinal markdown report for one pack:
 ```bash
 python3 scripts/evals/report.py --pack-id openhive-core-offline
 ```
+
+The dedicated OpenHive agent-scenario pack covers deterministic checks for:
+
+- memory persistence after max-turns failures
+- Scout memory isolation between groups
+- Scout skill subprocess invocation and end-to-end issue triage
+- Keeper approval and rejection branches for sandbox dev tasks
 
 Generate a benchmark-backed pack from a local export:
 
@@ -102,6 +111,13 @@ After running one or more sample packs, generate a consolidated markdown report:
 python3 scripts/evals/report_sample_benchmarks.py
 ```
 
+Generate a cross-pack trend report that includes the OpenHive scenario pack and
+the sampled external benchmark packs:
+
+```bash
+python3 scripts/evals/report_benchmark_trends.py
+```
+
 The sample GAIA pack also supports repo-native multi-turn Local Chat cases via a
 `conversation` array on the source row, which lets you exercise Keeper memory
 and follow-up recall behavior in the eval harness.
@@ -126,6 +142,24 @@ That command will:
 2. generate the benchmark dataset and pack
 3. run the generated pack against the live OpenHive APIs
 4. write a per-run `history-report.md` next to the run artifacts
+
+Run the repo-native scenario pack plus the sampled live benchmark suite in one
+command:
+
+```bash
+python3 scripts/evals/run_benchmark_suite.py \
+  --project-id proj_demo \
+  --include-probes
+```
+
+That suite command will:
+
+1. run `evals/packs/openhive-agent-scenarios.json`
+2. materialize local sample workspaces under `.artifacts/evals/sample-workspaces/`
+3. run the GAIA, Terminal-Bench, and SWE-Bench smoke samples against the live OpenHive APIs
+4. optionally run probe packs such as `gaia-memory-probes`
+5. refresh both `.artifacts/evals/sample-benchmark-report.md` and `.artifacts/evals/benchmark-trend-report.md`
+6. write a suite summary record under `.artifacts/evals/suites/`
 
 Profile templates now point at repo-native live runners:
 

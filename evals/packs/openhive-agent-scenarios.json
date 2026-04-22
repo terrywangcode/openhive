@@ -1,0 +1,8 @@
+{
+  "pack_id": "openhive-agent-scenarios",
+  "display_name": "OpenHive Agent Scenario Eval",
+  "description": "Deterministic OpenHive-specific scenario coverage for memory persistence, skill routing, and approval-branch behavior.",
+  "dataset_path": "evals/datasets/openhive_agent_scenarios_v1.jsonl",
+  "default_timeout_sec": 300,
+  "record_root": ".artifacts/evals"
+}

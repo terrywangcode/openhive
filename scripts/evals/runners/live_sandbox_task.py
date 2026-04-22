@@ -18,7 +18,7 @@ SCRIPT_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from live_api import LiveApiClient, expect_list, expect_success  # noqa: E402,I001
+from live_api import LiveApiClient, expect_list, expect_success, request_json_with_retry  # noqa: E402,I001
 from workspace_map import resolve_workspace_spec  # noqa: E402
 
 
@@ -77,10 +77,12 @@ def run_case(
             create_payload["workspace_archive_b64"] = _workspace_archive_b64(Path(workspace_path))
 
     created = expect_success(
-        client.request_json(
+        request_json_with_retry(
+            client,
             "POST",
             f"/api/projects/{project_id}/dev-tasks",
             payload=create_payload,
+            context="create dev task",
         ),
         context="create dev task",
     )
@@ -92,9 +94,11 @@ def run_case(
             raise RuntimeError(f"Task {task_id} timed out before reaching a terminal status.")
         time.sleep(poll_interval_sec)
         current = expect_success(
-            client.request_json(
+            request_json_with_retry(
+                client,
                 "GET",
                 f"/api/projects/{project_id}/dev-tasks/{task_id}",
+                context="fetch dev task",
             ),
             context="fetch dev task",
         )
@@ -103,7 +107,8 @@ def run_case(
     approval_decision = _approval_decision(case=case, auto_approve=auto_approve)
     if current.get("status") == "awaiting_approval" and approval_decision is not None:
         approval_result = expect_success(
-            client.request_json(
+            request_json_with_retry(
+                client,
                 "POST",
                 f"/api/projects/{project_id}/dev-tasks/{task_id}/approval",
                 payload={
@@ -111,17 +116,28 @@ def run_case(
                     "approved_by": requested_by,
                     "comment": "benchmark auto-approval" if approval_decision else "benchmark auto-rejection",
                 },
+                context="approve dev task" if approval_decision else "reject dev task",
             ),
             context="approve dev task" if approval_decision else "reject dev task",
         )
         current = approval_result
 
     artifacts = expect_list(
-        client.request_json("GET", f"/api/projects/{project_id}/dev-tasks/{task_id}/artifacts"),
+        request_json_with_retry(
+            client,
+            "GET",
+            f"/api/projects/{project_id}/dev-tasks/{task_id}/artifacts",
+            context="list dev task artifacts",
+        ),
         context="list dev task artifacts",
     )
     runtime_events = expect_success(
-        client.request_json("GET", f"/api/projects/{project_id}/dev-tasks/{task_id}/runtime-events"),
+        request_json_with_retry(
+            client,
+            "GET",
+            f"/api/projects/{project_id}/dev-tasks/{task_id}/runtime-events",
+            context="list dev task runtime events",
+        ),
         context="list dev task runtime events",
     )
     payload = {

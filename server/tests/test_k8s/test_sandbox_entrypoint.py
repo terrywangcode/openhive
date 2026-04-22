@@ -7,6 +7,7 @@ Tests the sandbox API (create_app from sandbox_api.py) via FastAPI TestClient:
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -248,7 +249,17 @@ def test_sandbox_entrypoint_copies_operator_codex_config_for_source_local_runs(t
         ),
         encoding="utf-8",
     )
-    (operator_codex_dir / "auth.json").write_text('{"provider":"club"}\n', encoding="utf-8")
+    (operator_codex_dir / "auth.json").write_text(
+        json.dumps(
+            {
+                "OPENAI_API_KEY": "azure-secret",
+                "ANTHROPIC_API_KEY": "anthropic-secret",
+            },
+            ensure_ascii=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     repo_root = tmp_path / "repo"
     tasks_root = repo_root / ".runtime" / "sandbox" / "tasks"
     monkeypatch.setenv("HOME", str(operator_home))
@@ -269,9 +280,11 @@ def test_sandbox_entrypoint_copies_operator_codex_config_for_source_local_runs(t
     copied_config = resolved / ".codex" / "config.toml"
     copied_auth = resolved / ".codex" / "auth.json"
     copied_text = copied_config.read_text(encoding="utf-8")
+    copied_auth_payload = json.loads(copied_auth.read_text(encoding="utf-8"))
     assert 'preferred_auth_method = "apikey"' in copied_text
     assert "requires_openai_auth = false" in copied_text
-    assert copied_auth.read_text(encoding="utf-8") == '{"provider":"club"}\n'
+    assert copied_auth_payload["OPENAI_API_KEY"] == "club-secret"
+    assert copied_auth_payload["ANTHROPIC_API_KEY"] == "anthropic-secret"
     assert os.environ["HOME"] == str(resolved)
     assert os.environ["HIVE_SANDBOX_CODEX_MODEL"] == "gpt-5.4"
     assert os.environ["HIVE_SANDBOX_CODEX_PROVIDER_ID"] == "club"
