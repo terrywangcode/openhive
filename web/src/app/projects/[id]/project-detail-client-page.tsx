@@ -208,6 +208,16 @@ export default function ProjectDetailPage() {
     },
   ];
 
+  if (sampleWorkspace) {
+    return (
+      <SampleProjectOverview
+        projectId={projectId}
+        sampleWorkspace={sampleWorkspace}
+        language={language}
+      />
+    );
+  }
+
   if (projectPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
@@ -224,16 +234,6 @@ export default function ProjectDetailPage() {
           <ActionLink href="/projects">{t("projectOverview.page.backToProjects")}</ActionLink>
         </div>
       </div>
-    );
-  }
-
-  if (sampleWorkspace) {
-    return (
-      <SampleProjectOverview
-        projectId={projectId}
-        sampleWorkspace={sampleWorkspace}
-        language={language}
-      />
     );
   }
 
