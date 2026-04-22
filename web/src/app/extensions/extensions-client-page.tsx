@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -41,6 +42,7 @@ import { TableToolbar } from "@/components/ui/table-toolbar";
 import type { ExtensionCatalogRecord } from "@/types/api";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { formatDashboardNumber } from "@/lib/dashboard-format";
+import { hasActiveExtensionFilters } from "./state";
 
 export default function ExtensionsClientPage() {
   const router = useRouter();
@@ -148,6 +150,43 @@ export default function ExtensionsClientPage() {
   const loadError = catalogQuery.error ?? installedQuery.error ?? sourcesQuery.error;
   const installedCount = entries.filter((entry) => entry.installed).length;
   const enabledCount = entries.filter((entry) => entry.installed?.enabled).length;
+  const retryingLoad = catalogQuery.isFetching || installedQuery.isFetching || sourcesQuery.isFetching;
+  const hasActiveFilters = hasActiveExtensionFilters({
+    typeFilter,
+    sourceFilter,
+    trustFilter,
+    searchQuery,
+  });
+
+  const resetFilters = () => {
+    setTypeFilter("");
+    setSourceFilter("");
+    setTrustFilter("");
+    setSearchQuery("");
+  };
+
+  const retryLoad = async () => {
+    await Promise.all([
+      catalogQuery.refetch(),
+      installedQuery.refetch(),
+      sourcesQuery.refetch(),
+    ]);
+  };
+
+  let stateActions: ReactNode | undefined;
+  if (loadError) {
+    stateActions = (
+      <Button variant="secondary" onClick={() => void retryLoad()} disabled={retryingLoad}>
+        {retryingLoad ? t("extensions.page.retrying") : t("extensions.page.retry")}
+      </Button>
+    );
+  } else if (hasActiveFilters) {
+    stateActions = (
+      <Button variant="secondary" onClick={resetFilters}>
+        {t("extensions.page.clearFilters")}
+      </Button>
+    );
+  }
 
   return (
     <div data-testid="extensions-page-container" className="space-y-6">
@@ -155,6 +194,7 @@ export default function ExtensionsClientPage() {
         kicker={t("extensions.page.kicker")}
         title={t("extensions.page.title")}
         subtitle={t("extensions.page.subtitle")}
+        actionsClassName="w-full justify-between sm:w-auto sm:justify-end"
         actions={<ActionLink href="/audit" variant="subtle" className="px-3">{t("extensions.page.openAuditLog")}</ActionLink>}
       />
 
@@ -196,12 +236,8 @@ export default function ExtensionsClientPage() {
               type="button"
               variant="secondary"
               size="sm"
-              onClick={() => {
-                setTypeFilter("");
-                setSourceFilter("");
-                setTrustFilter("");
-                setSearchQuery("");
-              }}
+              onClick={resetFilters}
+              disabled={!hasActiveFilters}
             >
               {t("extensions.page.clearFilters")}
             </Button>
@@ -269,11 +305,13 @@ export default function ExtensionsClientPage() {
           title={t("extensions.page.errorTitle")}
           description={loadError instanceof ApiError ? loadError.message : t("extensions.page.errorDescription")}
           tone="danger"
+          actions={stateActions}
         />
       ) : entries.length === 0 ? (
         <EmptyState
           title={t("extensions.page.emptyTitle")}
           description={t("extensions.page.emptyDescription")}
+          actions={stateActions}
         />
       ) : (
         <section className="space-y-4">

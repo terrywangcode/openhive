@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { AccessibleProjectLinks } from "./page";
+import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 import {
   isLanguagePreferenceDirty,
   isPasswordFormDirty,
@@ -27,5 +30,30 @@ describe("settings action state helpers", () => {
     expect(shouldShowPasswordForm(true, false, false)).toBe(true);
     expect(shouldShowPasswordForm(false, true, false)).toBe(true);
     expect(shouldShowPasswordForm(false, false, true)).toBe(true);
+  });
+});
+
+describe("AccessibleProjectLinks", () => {
+  it("renders direct links into each accessible project console", () => {
+    render(
+      <DashboardLanguageProvider>
+        <AccessibleProjectLinks projectIds={["proj-alpha", "proj-beta"]} />
+      </DashboardLanguageProvider>,
+    );
+
+    expect(screen.getByRole("link", { name: "proj-alpha" })).toHaveAttribute("href", "/projects/proj-alpha");
+    expect(screen.getByRole("link", { name: "proj-alpha" })).toHaveClass("break-all");
+    expect(screen.getByRole("link", { name: "proj-beta" })).toHaveAttribute("href", "/projects/proj-beta");
+  });
+
+  it("renders an inline empty state when no project workspaces are available", () => {
+    render(
+      <DashboardLanguageProvider>
+        <AccessibleProjectLinks projectIds={[]} />
+      </DashboardLanguageProvider>,
+    );
+
+    expect(screen.getByText("No project workspaces")).toBeInTheDocument();
+    expect(screen.getByText("Project consoles appear here after access is granted.")).toBeInTheDocument();
   });
 });

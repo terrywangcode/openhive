@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApiError, authApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -17,7 +18,9 @@ import {
   writeDashboardLanguagePreference,
   writeDashboardLanguagePreferenceCookie,
 } from "@/lib/dashboard-language";
+import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
@@ -307,14 +310,19 @@ export default function SettingsPage() {
           </Surface>
 
           <Surface className="mt-6 space-y-5">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                {t("settings.preferences")}
-              </p>
-              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("settings.currentScopeTitle")}</h2>
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                {t("settings.currentScopeDescription")}
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                  {t("settings.access")}
+                </p>
+                <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("settings.currentScopeTitle")}</h2>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  {t("settings.currentScopeDescription")}
+                </p>
+              </div>
+              <ActionLink href="/projects" variant="subtle" className="px-3">
+                {t("settings.openProjects")}
+              </ActionLink>
             </div>
 
             <div className="space-y-3 text-sm text-[var(--text-secondary)]">
@@ -334,22 +342,42 @@ export default function SettingsPage() {
                     count: user.projects.length,
                   })}
                 </p>
-                <ul className="mt-3 flex flex-wrap gap-2">
-                  {user.projects.map((projectId) => (
-                    <li
-                      key={projectId}
-                      className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 py-1 text-xs font-medium text-[var(--text-primary)]"
-                    >
-                      {projectId}
-                    </li>
-                  ))}
-                </ul>
+                <AccessibleProjectLinks projectIds={user.projects} />
               </div>
             </div>
           </Surface>
         </div>
       </div>
     </div>
+  );
+}
+
+export function AccessibleProjectLinks({ projectIds }: { projectIds: string[] }) {
+  const { t } = useDashboardLanguage();
+
+  if (projectIds.length === 0) {
+    return (
+      <EmptyState
+        title={t("settings.noWorkspacesTitle")}
+        description={t("settings.noWorkspacesDescription")}
+        className="mt-3 px-4 py-8"
+      />
+    );
+  }
+
+  return (
+    <ul className="mt-3 flex flex-wrap gap-2">
+      {projectIds.map((projectId) => (
+        <li key={projectId}>
+          <Link
+            href={`/projects/${encodeURIComponent(projectId)}`}
+            className="inline-flex break-all rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 py-1 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)]"
+          >
+            {projectId}
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 
