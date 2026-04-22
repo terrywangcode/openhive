@@ -226,6 +226,15 @@ describe("ProjectDevTasksPage", () => {
   it("renders the selected awaiting-approval task with evidence previews", async () => {
     renderWithClient(<ProjectDevTasksPage />);
 
+    expect(await screen.findByRole("heading", { name: "Dev tasks" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open prompt review" })).toHaveAttribute(
+      "href",
+      "/projects/proj-123/prompts",
+    );
+    expect(screen.getByRole("link", { name: "Open runs" })).toHaveAttribute(
+      "href",
+      "/projects/proj-123/runs",
+    );
     expect(await screen.findByText("Dev task review")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve patch" })).toBeInTheDocument();
     expect(screen.getByText("Patch is waiting for PM review.")).toBeInTheDocument();

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { PromptReviewPanel } from "@/components/prompt-review-panel";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
+import { ActionLink } from "@/components/ui/action-link";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
@@ -72,6 +73,19 @@ export default function PromptTestsPage() {
       projectId={projectId}
       title={project.project_name}
       subtitle={t("promptReview.page.subtitle")}
+      actions={(
+        <>
+          <ActionLink href={`/projects/${projectId}/runs`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+            {t("promptReview.page.openRuns")}
+          </ActionLink>
+          <ActionLink href={`/projects/${projectId}/dev-tasks`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+            {t("promptReview.page.openDevTasks")}
+          </ActionLink>
+          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+            {t("promptReview.page.openConfiguration")}
+          </ActionLink>
+        </>
+      )}
     >
       <Surface className="space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -92,6 +106,16 @@ export default function PromptTestsPage() {
           <EmptyState
             title={t("promptReview.page.emptyTitle")}
             description={t("promptReview.page.emptyDescription")}
+            actions={(
+              <>
+                <ActionLink href={`/projects/${projectId}/runs`} variant="accent">
+                  {t("promptReview.page.openRuns")}
+                </ActionLink>
+                <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">
+                  {t("promptReview.page.openConfiguration")}
+                </ActionLink>
+              </>
+            )}
           />
         ) : (
           <PromptReviewPanel
