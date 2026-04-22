@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { DashboardNavItem, DashboardNavSection } from "@/components/navbar";
+import type { DashboardNavItem, DashboardNavSection, DashboardRouteContext } from "@/components/navbar";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import type { CurrentUser } from "@/types/api";
 
@@ -90,14 +90,14 @@ export function SidebarNav({
   sections,
   pathname,
   user,
-  routeLabel,
+  routeContext,
   isCollapsed,
   onToggleCollapsed,
 }: {
   sections: DashboardNavSection[];
   pathname: string;
   user: CurrentUser | null;
-  routeLabel: string;
+  routeContext: DashboardRouteContext;
   isCollapsed: boolean;
   onToggleCollapsed: () => void;
 }) {
@@ -125,9 +125,35 @@ export function SidebarNav({
           </Link>
           <div className="text-right">
             <p className="text-xs font-medium text-[var(--text-primary)]">{t("app.platform")}</p>
-            <p className="text-[0.74rem] text-[var(--text-secondary)]">{routeLabel}</p>
+            <p className="text-[0.74rem] text-[var(--text-secondary)]">{routeContext.label}</p>
           </div>
         </div>
+        {routeContext.projectId ? (
+          <div className="px-4 pb-4">
+            <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3">
+              <p className="text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-[var(--text-tertiary)]">
+                {t("app.currentProject")}
+              </p>
+              <p className="mt-1 font-mono text-[0.84rem] font-semibold text-[var(--text-primary)]">
+                {routeContext.projectId}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Link
+                  href={routeContext.projectHref ?? "/projects"}
+                  className="inline-flex items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2 text-sm font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[#ebede8]"
+                >
+                  {t("workspace.tabs.overview")}
+                </Link>
+                <Link
+                  href={`${routeContext.projectHref}/usage`}
+                  className="inline-flex items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2 text-sm font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[#ebede8]"
+                >
+                  {t("workspace.tabs.monitoring")}
+                </Link>
+              </div>
+            </div>
+          </div>
+        ) : null}
         <nav
           aria-label="Mobile dashboard navigation"
           data-testid="mobile-dashboard-nav"
@@ -196,6 +222,41 @@ export function SidebarNav({
         </div>
 
         <nav aria-label="Dashboard navigation" className="mt-5 flex-1 space-y-4 overflow-y-auto pb-4">
+          {showDesktopLabels && routeContext.projectId ? (
+            <div className="space-y-2 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3">
+              <p className="text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-[var(--text-tertiary)]">
+                {t("app.currentProject")}
+              </p>
+              <div className="space-y-1">
+                <p className="font-mono text-[0.82rem] font-semibold text-[var(--text-primary)]">
+                  {routeContext.projectId}
+                </p>
+                <p className="text-[0.78rem] text-[var(--text-secondary)]">
+                  {routeContext.label}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  href={routeContext.projectHref ?? "/projects"}
+                  className="inline-flex h-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-[11px] text-[0.78rem] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[#ebede8]"
+                >
+                  {t("workspace.tabs.overview")}
+                </Link>
+                <Link
+                  href={`${routeContext.projectHref}/usage`}
+                  className="inline-flex h-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-[11px] text-[0.78rem] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[#ebede8]"
+                >
+                  {t("workspace.tabs.monitoring")}
+                </Link>
+                <Link
+                  href={`${routeContext.projectHref}/settings`}
+                  className="inline-flex h-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-[11px] text-[0.78rem] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[#ebede8]"
+                >
+                  {t("workspace.tabs.settings")}
+                </Link>
+              </div>
+            </div>
+          ) : null}
           {sections.map((section) => (
             <div key={section.id} className="space-y-2">
               <p className={sectionLabelClass}>{section.label}</p>

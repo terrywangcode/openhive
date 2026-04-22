@@ -19,8 +19,20 @@ export function PageCanvas({
         data-testid="page-canvas"
         className="rounded-[var(--dashboard-radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-4 shadow-[var(--dashboard-shadow-soft)] sm:px-5 sm:py-[18px] lg:px-[22px]"
       >
-        <div className="flex items-center gap-2 pb-3 text-[0.8rem] text-[var(--text-tertiary)]">
+        <div className="flex flex-wrap items-center gap-2 pb-3 text-[0.8rem] text-[var(--text-tertiary)]">
           <span className="truncate">{t("app.platform")}</span>
+          {routeContext.parentLabel ? (
+            <>
+              <span>/</span>
+              <span className="truncate">{routeContext.parentLabel}</span>
+            </>
+          ) : null}
+          {routeContext.projectId ? (
+            <>
+              <span>/</span>
+              <span className="truncate font-mono">{routeContext.projectId}</span>
+            </>
+          ) : null}
           <span>/</span>
           <span className="truncate">{routeContext.label}</span>
         </div>

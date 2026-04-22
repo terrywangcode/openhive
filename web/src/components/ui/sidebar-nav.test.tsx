@@ -17,7 +17,10 @@ describe("SidebarNav", () => {
         sections={getDashboardNavSections(pmUser)}
         pathname="/projects"
         user={pmUser}
-        routeLabel="Projects"
+        routeContext={{
+          label: "Projects",
+          subtitle: "Create project workspaces, monitor setup status, and open project-specific modules.",
+        }}
         isCollapsed={false}
         onToggleCollapsed={vi.fn()}
       />,
@@ -41,7 +44,10 @@ describe("SidebarNav", () => {
         sections={getDashboardNavSections(pmUser)}
         pathname="/projects"
         user={pmUser}
-        routeLabel="Projects"
+        routeContext={{
+          label: "Projects",
+          subtitle: "Create project workspaces, monitor setup status, and open project-specific modules.",
+        }}
         isCollapsed={false}
         onToggleCollapsed={vi.fn()}
       />,
@@ -61,7 +67,10 @@ describe("SidebarNav", () => {
         sections={getDashboardNavSections(pmUser)}
         pathname="/projects"
         user={pmUser}
-        routeLabel="Projects"
+        routeContext={{
+          label: "Projects",
+          subtitle: "Create project workspaces, monitor setup status, and open project-specific modules.",
+        }}
         isCollapsed={false}
         onToggleCollapsed={vi.fn()}
       />,
@@ -70,5 +79,32 @@ describe("SidebarNav", () => {
     const mobileNav = screen.getByTestId("mobile-dashboard-nav");
     expect(mobileNav).not.toHaveClass("overflow-x-auto");
     expect(mobileNav.firstElementChild).toHaveClass("flex-wrap");
+  });
+
+  it("shows a current-project shortcut card when the user is inside a project workspace", () => {
+    render(
+      <SidebarNav
+        sections={getDashboardNavSections(pmUser)}
+        pathname="/projects/proj-001/runs"
+        user={pmUser}
+        routeContext={{
+          label: "Runs",
+          subtitle: "Inspect project runs, token totals, and linked trace details from one console view.",
+          parentLabel: "Projects",
+          parentHref: "/projects",
+          projectId: "proj-001",
+          projectHref: "/projects/proj-001",
+        }}
+        isCollapsed={false}
+        onToggleCollapsed={vi.fn()}
+      />,
+    );
+
+    const sidebar = screen.getByTestId("sidebar-nav");
+    expect(within(sidebar).getByText("Current project")).toBeInTheDocument();
+    expect(within(sidebar).getByText("proj-001")).toBeInTheDocument();
+    expect(within(sidebar).getAllByRole("link", { name: "Overview" }).some((link) => link.getAttribute("href") === "/projects/proj-001")).toBe(true);
+    expect(within(sidebar).getAllByRole("link", { name: "Monitoring" }).some((link) => link.getAttribute("href") === "/projects/proj-001/usage")).toBe(true);
+    expect(within(sidebar).getAllByRole("link", { name: "Configuration" }).some((link) => link.getAttribute("href") === "/projects/proj-001/settings")).toBe(true);
   });
 });

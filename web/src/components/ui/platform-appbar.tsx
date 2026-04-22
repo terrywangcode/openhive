@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import type { DashboardRouteContext } from "@/components/navbar";
 import type { CurrentUser } from "@/types/api";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
@@ -70,6 +71,28 @@ export function PlatformAppbar({
           <p className="mt-1 hidden max-w-2xl text-sm text-[var(--text-secondary)] md:block">
             {routeContext.subtitle}
           </p>
+          {routeContext.projectId ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-[var(--text-tertiary)]">
+                {t("app.currentProject")}
+              </span>
+              <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[11px] py-[5px] font-mono text-[0.76rem] text-[var(--text-primary)]">
+                {routeContext.projectId}
+              </span>
+              <Link
+                href={routeContext.projectHref ?? "/projects"}
+                className="inline-flex h-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[11px] text-[0.78rem] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)]"
+              >
+                {t("workspace.tabs.overview")}
+              </Link>
+              <Link
+                href={`${routeContext.projectHref}/settings`}
+                className="inline-flex h-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[11px] text-[0.78rem] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)]"
+              >
+                {t("workspace.tabs.settings")}
+              </Link>
+            </div>
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-4">
           {user ? (

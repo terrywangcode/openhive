@@ -47,6 +47,21 @@ describe("dashboard navigation helpers", () => {
     expect(getRouteContext("/projects/proj-001/local-chat")).toEqual({
       label: "Local Chat",
       subtitle: "Run Keeper and Scout conversations inside the dashboard before enabling connected channels.",
+      parentLabel: "Projects",
+      parentHref: "/projects",
+      projectId: "proj-001",
+      projectHref: "/projects/proj-001",
+    });
+  });
+
+  it("treats the project landing page as the overview module", () => {
+    expect(getRouteContext("/projects/proj-001")).toEqual({
+      label: "Overview",
+      subtitle: "Operate, monitor, govern, and configure this project from one console overview.",
+      parentLabel: "Projects",
+      parentHref: "/projects",
+      projectId: "proj-001",
+      projectHref: "/projects/proj-001",
     });
   });
 
@@ -54,6 +69,10 @@ describe("dashboard navigation helpers", () => {
     expect(getRouteContext("/projects/proj-001/runs/run-001")).toEqual({
       label: "Runs",
       subtitle: "Inspect project runs, token totals, and linked trace details from one console view.",
+      parentLabel: "Projects",
+      parentHref: "/projects",
+      projectId: "proj-001",
+      projectHref: "/projects/proj-001",
     });
   });
 

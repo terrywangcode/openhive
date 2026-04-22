@@ -61,7 +61,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           sections={navSections}
           pathname={pathname}
           user={user}
-          routeLabel={routeContext.label}
+          routeContext={routeContext}
           isCollapsed={isCollapsed}
           onToggleCollapsed={() => setIsCollapsed((currentValue) => !currentValue)}
         />

@@ -16,6 +16,8 @@ describe("PlatformAppbar", () => {
         routeContext={{
           label: "Projects",
           subtitle: "Create project workspaces, monitor setup status, and open project-specific modules.",
+          projectId: "proj-001",
+          projectHref: "/projects/proj-001",
         }}
         user={pmUser}
         isLoading={false}
@@ -28,5 +30,7 @@ describe("PlatformAppbar", () => {
     expect(screen.queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "API Docs" })).not.toBeInTheDocument();
     expect(screen.getByText("TW")).toBeInTheDocument();
+    expect(screen.getByText("Current project")).toBeInTheDocument();
+    expect(screen.getByText("proj-001")).toBeInTheDocument();
   });
 });
