@@ -22,5 +22,21 @@
     "problem_statement": "Update app.py so build_message(name) returns the exact string Hello, <name>! instead of the current lowercase variant. Keep the function name unchanged.",
     "target_paths": ["app.py"],
     "acceptance_criteria": ["build_message(\"Ada\") returns Hello, Ada!"]
+  },
+  {
+    "instance_id": "sample-terminal-plugin-manifest",
+    "repo": "openhive/sample-terminal-plugin-manifest",
+    "difficulty": "smoke",
+    "problem_statement": "Update plugin.json so the plugin version becomes 1.1.0, add the capability id governance.audit, and keep the capabilities list sorted alphabetically.",
+    "target_paths": ["plugin.json"],
+    "acceptance_criteria": ["plugin.json has version 1.1.0 and capabilities [\"governance.audit\", \"governance.plan\"]."]
+  },
+  {
+    "instance_id": "sample-terminal-skill-brief",
+    "repo": "openhive/sample-terminal-skill-brief",
+    "difficulty": "smoke",
+    "problem_statement": "Edit SKILL.md so the title is # Incident Triage, the Trigger line becomes Trigger: Pager alert or Sev-1 escalation, and append a final bullet `- Escalate unresolved blockers within 15 minutes.`",
+    "target_paths": ["SKILL.md"],
+    "acceptance_criteria": ["SKILL.md reflects the new title, trigger, and escalation bullet."]
   }
 ]

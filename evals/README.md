@@ -102,6 +102,10 @@ After running one or more sample packs, generate a consolidated markdown report:
 python3 scripts/evals/report_sample_benchmarks.py
 ```
 
+The sample GAIA pack also supports repo-native multi-turn Local Chat cases via a
+`conversation` array on the source row, which lets you exercise Keeper memory
+and follow-up recall behavior in the eval harness.
+
 Run the whole live benchmark flow in one command:
 
 ```bash

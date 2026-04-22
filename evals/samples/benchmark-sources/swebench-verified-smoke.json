@@ -16,5 +16,14 @@
     "problem_statement": "build_title currently preserves caller casing. Update src/template.py so the name is uppercased, the environment is lowercased, and the separator becomes ` - `. For example, build_title(\"Release\", \"PROD\") should return RELEASE - prod.",
     "target_paths": ["src/template.py"],
     "acceptance_criteria": ["build_title(\"Release\", \"PROD\") returns RELEASE - prod."]
+  },
+  {
+    "instance_id": "sample-swebench-channel-slug",
+    "repo": "openhive/sample-swebench-channel",
+    "base_commit": "sample-seed",
+    "difficulty": "smoke",
+    "problem_statement": "channel_slug currently leaves spaces in place. Update src/channel.py so it trims leading and trailing whitespace, lowercases text, and replaces internal whitespace runs with a single dash. For example, channel_slug(\"  Release Bridge  \") should return release-bridge.",
+    "target_paths": ["src/channel.py"],
+    "acceptance_criteria": ["channel_slug(\"  Release Bridge  \") returns release-bridge."]
   }
 ]

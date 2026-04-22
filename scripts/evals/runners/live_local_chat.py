@@ -52,18 +52,31 @@ def run_case(
         )
         effective_room_id = _require_string(created_room.get("room_id"), "room_id")
 
-    room_detail = expect_success(
-        client.request_json(
-            "POST",
-            f"/api/projects/{project_id}/local-chat/rooms/{effective_room_id}/messages",
-            payload={
-                "sender_id": sender_id,
-                "sender_name": sender_name,
-                "content_text": _require_string(case.get("prompt"), "prompt"),
-            },
-        ),
-        context="post local chat room message",
-    )
+    turn_results: list[dict[str, Any]] = []
+    room_detail: dict[str, Any] | None = None
+    for turn in _conversation_turns(
+        case=case,
+        default_sender_id=sender_id,
+        default_sender_name=sender_name,
+    ):
+        room_detail = expect_success(
+            client.request_json(
+                "POST",
+                f"/api/projects/{project_id}/local-chat/rooms/{effective_room_id}/messages",
+                payload=turn,
+            ),
+            context="post local chat room message",
+        )
+        turn_results.append(
+            {
+                "request": turn,
+                "message_count": room_detail.get("message_count"),
+                "latest_reply": _latest_reply(room_detail.get("messages", [])),
+            }
+        )
+
+    if room_detail is None:
+        raise RuntimeError("Local chat runner expected at least one conversation turn.")
     messages = room_detail.get("messages", [])
     latest_reply = _latest_reply(messages)
     payload = {
@@ -72,6 +85,7 @@ def run_case(
         "project_id": project_id,
         "room_id": effective_room_id,
         "created_room": created_room,
+        "conversation_turns": turn_results,
         "transcript_session_id": room_detail.get("transcript_session_id"),
         "latest_reply": latest_reply,
         "message_count": room_detail.get("message_count"),
@@ -80,6 +94,52 @@ def run_case(
     output_file.parent.mkdir(parents=True, exist_ok=True)
     output_file.write_text(json.dumps(payload, indent=2, ensure_ascii=True), encoding="utf-8")
     return payload
+
+
+def _conversation_turns(
+    *,
+    case: dict[str, Any],
+    default_sender_id: str,
+    default_sender_name: str,
+) -> list[dict[str, str]]:
+    raw_turns = case.get("conversation")
+    if not isinstance(raw_turns, list):
+        source_record = case.get("source_record")
+        if isinstance(source_record, dict):
+            raw_turns = source_record.get("conversation")
+    if not isinstance(raw_turns, list) or not raw_turns:
+        return [
+            {
+                "sender_id": default_sender_id,
+                "sender_name": default_sender_name,
+                "content_text": _require_string(case.get("prompt"), "prompt"),
+            }
+        ]
+
+    turns: list[dict[str, str]] = []
+    for index, raw_turn in enumerate(raw_turns, start=1):
+        if isinstance(raw_turn, str):
+            turns.append(
+                {
+                    "sender_id": default_sender_id,
+                    "sender_name": default_sender_name,
+                    "content_text": _require_string(raw_turn, f"conversation[{index}]"),
+                }
+            )
+            continue
+        if not isinstance(raw_turn, dict):
+            raise RuntimeError(f"Expected string or object for conversation[{index}]")
+        turns.append(
+            {
+                "sender_id": _require_string(raw_turn.get("sender_id", default_sender_id), f"conversation[{index}].sender_id"),
+                "sender_name": _require_string(
+                    raw_turn.get("sender_name", default_sender_name),
+                    f"conversation[{index}].sender_name",
+                ),
+                "content_text": _require_string(raw_turn.get("content_text"), f"conversation[{index}].content_text"),
+            }
+        )
+    return turns
 
 
 def _latest_reply(messages: Any) -> dict[str, Any] | None:

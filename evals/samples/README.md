@@ -23,5 +23,14 @@ directly visible from the sandbox process.
 
 The sample GAIA rows are synthetic GAIA-format prompts so the repo can keep a
 stable smoke fixture without redistributing gated benchmark questions. The
-Terminal-Bench and SWE-bench fixtures are tiny local repos that exercise
-different edit shapes such as plain text, JSON config, and Python source fixes.
+default smoke pack includes a multi-turn Local Chat flow through the
+`conversation` field consumed by `scripts/evals/runners/live_local_chat.py`.
+
+Optional memory probes live in `benchmark-sources/gaia-memory-probes.jsonl`.
+Those cases are useful for checking follow-up recall behavior, but they are not
+part of the default green smoke suite because they may expose current product
+limitations instead of stable regressions.
+
+The Terminal-Bench and SWE-bench fixtures are tiny local repos that exercise
+different OpenHive-relevant edit shapes such as plain text, JSON config,
+plugin manifests, skill briefs, and Python source fixes.

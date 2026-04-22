@@ -639,20 +639,20 @@ def test_generate_benchmark_pack_from_gaia_source(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("benchmark", "source_rel", "profile_rel", "expected_count"),
+        ("benchmark", "source_rel", "profile_rel", "expected_count"),
     [
-        ("gaia", "evals/samples/benchmark-sources/gaia-smoke.jsonl", "evals/profiles/gaia.local-chat.template.json", 3),
+        ("gaia", "evals/samples/benchmark-sources/gaia-smoke.jsonl", "evals/profiles/gaia.local-chat.template.json", 4),
         (
             "terminal-bench",
             "evals/samples/benchmark-sources/terminal-bench-smoke.json",
             "evals/profiles/terminal-bench.sandbox.template.json",
-            3,
+            5,
         ),
         (
             "swe-bench-verified",
             "evals/samples/benchmark-sources/swebench-verified-smoke.json",
             "evals/profiles/swebench-verified.sandbox.template.json",
-            2,
+            3,
         ),
     ],
 )
@@ -863,6 +863,84 @@ def test_live_local_chat_runner_uses_room_create_and_message_post(
     assert payload["room_id"] == "room-1"
     assert payload["latest_reply"]["content_text"] == "The update is green."
     assert output_path.exists()
+
+
+def test_live_local_chat_runner_supports_multi_turn_conversation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "gaia",
+                "benchmark_case_id": "gaia-memory-1",
+                "prompt": "fallback prompt",
+                "source_record": {
+                    "conversation": [
+                        "Please remember the codename BLUE-COMET.",
+                        "What is the codename? Reply with only the codename.",
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            self.calls: list[tuple[str, str, dict[str, object] | None]] = []
+            self.turn = 0
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del include_cookie
+            self.calls.append((method, path, payload))
+            if path.endswith("/local-chat/rooms"):
+                return eval_live_api.LiveResponse(status=201, body={"room_id": "room-1"})
+            self.turn += 1
+            messages = [{"role": "user", "content_text": str(payload["content_text"])}]
+            if self.turn == 1:
+                messages.append({"role": "assistant", "content_text": "Stored."})
+            else:
+                messages.append({"role": "assistant", "content_text": "BLUE-COMET"})
+            return eval_live_api.LiveResponse(
+                status=200,
+                body={
+                    "room_id": "room-1",
+                    "transcript_session_id": "sess-1",
+                    "message_count": len(messages),
+                    "messages": messages,
+                },
+            )
+
+    monkeypatch.setattr(eval_live_local_chat, "LiveApiClient", FakeClient)
+    payload = eval_live_local_chat.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        room_id=None,
+        room_name="Bench Room",
+        sender_id="runner",
+        sender_name="Runner",
+        timeout_sec=5.0,
+    )
+
+    assert payload["latest_reply"]["content_text"] == "BLUE-COMET"
+    assert len(payload["conversation_turns"]) == 2
+    assert payload["conversation_turns"][-1]["request"]["content_text"] == "What is the codename? Reply with only the codename."
 
 
 def test_live_sandbox_runner_polls_and_auto_approves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
