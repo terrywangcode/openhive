@@ -20,11 +20,15 @@ DEFAULT_PACK_IDS = (
     "terminal-bench-smoke-samples",
     "swebench-verified-smoke-samples",
 )
+DEFAULT_PROBE_PACK_IDS = (
+    "gaia-memory-probes",
+)
 
 
 def build_sample_benchmark_report(
     *,
     pack_ids: list[str],
+    probe_pack_ids: list[str],
     record_root: Path,
 ) -> str:
     latest_rows: list[dict[str, Any]] = []
@@ -33,6 +37,12 @@ def build_sample_benchmark_report(
         rows = read_history(history_path)
         if rows:
             latest_rows.append(rows[-1])
+    probe_rows: list[dict[str, Any]] = []
+    for pack_id in probe_pack_ids:
+        history_path = record_root / "history" / f"{pack_id}.jsonl"
+        rows = read_history(history_path)
+        if rows:
+            probe_rows.append(rows[-1])
 
     lines = [
         "# Benchmark Sample Report",
@@ -113,6 +123,29 @@ def build_sample_benchmark_report(
                 f"- Slowest latest case: `{case['case_id']}` at {case['duration_sec']}s ({case['status']})"
             )
         lines.append("")
+    if probe_rows:
+        lines.extend(
+            [
+                "## Probe Packs",
+                "",
+                "Probe packs are tracked separately from the green smoke aggregate because they capture current capability gaps or stretch behavior.",
+                "",
+                "| Pack | Latest run | Label | Pass rate | Passed | Failed | Skipped | Commit |",
+                "| --- | --- | --- | ---: | ---: | ---: | ---: | --- |",
+            ]
+        )
+        for row in probe_rows:
+            counts = row["counts"]
+            git = row.get("git", {})
+            commit = git.get("commit")
+            commit_short = commit[:12] if isinstance(commit, str) and commit else "n/a"
+            lines.append(
+                "| "
+                f"`{row['pack_id']}` | `{row['run_id']}` | {row.get('label') or 'default'} | "
+                f"{counts['pass_rate']}% | {counts['passed']} | {counts['failed']} | {counts['skipped']} | "
+                f"`{commit_short}` |"
+            )
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -121,11 +154,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--record-root", default=".artifacts/evals")
     parser.add_argument("--write", default=".artifacts/evals/sample-benchmark-report.md")
     parser.add_argument("--pack-id", action="append", default=[], help="Optional pack id override; repeatable.")
+    parser.add_argument(
+        "--probe-pack-id",
+        action="append",
+        default=[],
+        help="Optional probe pack id override; repeatable.",
+    )
     args = parser.parse_args(argv)
 
     pack_ids = args.pack_id or list(DEFAULT_PACK_IDS)
+    probe_pack_ids = args.probe_pack_id or list(DEFAULT_PROBE_PACK_IDS)
     report = build_sample_benchmark_report(
         pack_ids=pack_ids,
+        probe_pack_ids=probe_pack_ids,
         record_root=resolve_repo_path(args.record_root),
     )
     output_path = resolve_repo_path(args.write)

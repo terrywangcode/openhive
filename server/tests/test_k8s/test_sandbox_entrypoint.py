@@ -242,6 +242,7 @@ def test_sandbox_entrypoint_copies_operator_codex_config_for_source_local_runs(t
                 'wire_api = "responses"',
                 "requires_openai_auth = true",
                 'api_key = "club-secret"',
+                'env_key = "OPENAI_API_KEY"',
                 "",
             ]
         ),
@@ -252,6 +253,7 @@ def test_sandbox_entrypoint_copies_operator_codex_config_for_source_local_runs(t
     tasks_root = repo_root / ".runtime" / "sandbox" / "tasks"
     monkeypatch.setenv("HOME", str(operator_home))
     for key in (
+        "OPENAI_API_KEY",
         "HIVE_SANDBOX_CODEX_PROVIDER_ID",
         "HIVE_SANDBOX_CODEX_PROVIDER_NAME",
         "HIVE_SANDBOX_CODEX_BASE_URL",
@@ -272,7 +274,12 @@ def test_sandbox_entrypoint_copies_operator_codex_config_for_source_local_runs(t
     assert copied_auth.read_text(encoding="utf-8") == '{"provider":"club"}\n'
     assert os.environ["HOME"] == str(resolved)
     assert os.environ["HIVE_SANDBOX_CODEX_MODEL"] == "gpt-5.4"
-    assert "HIVE_SANDBOX_CODEX_PROVIDER_ID" not in os.environ
+    assert os.environ["HIVE_SANDBOX_CODEX_PROVIDER_ID"] == "club"
+    assert os.environ["HIVE_SANDBOX_CODEX_PROVIDER_NAME"] == "ai code club"
+    assert os.environ["HIVE_SANDBOX_CODEX_BASE_URL"] == "https://claude-code.club/openai"
+    assert os.environ["HIVE_SANDBOX_CODEX_ENV_KEY"] == "OPENAI_API_KEY"
+    assert os.environ["HIVE_SANDBOX_CODEX_REQUIRES_OPENAI_AUTH"] == "false"
+    assert os.environ["OPENAI_API_KEY"] == "club-secret"
 
 
 def test_sandbox_entrypoint_preserves_existing_codex_config(tmp_path: Path):

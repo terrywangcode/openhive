@@ -128,9 +128,21 @@ def _normalize_case(*, benchmark: str, raw: dict[str, Any]) -> dict[str, Any]:
     metadata = {
         "source_id": benchmark_case_id,
     }
-    for key in ("level", "Level", "difficulty", "repo", "repository", "base_commit", "split"):
+    for key in (
+        "level",
+        "Level",
+        "difficulty",
+        "repo",
+        "repository",
+        "base_commit",
+        "split",
+        "expected_status",
+        "approval_decision",
+        "auto_approve",
+    ):
         if key in raw and isinstance(raw[key], (str, int, float, bool)):
             metadata[key.lower()] = raw[key]
+    metadata.setdefault("expected_status", "applied" if benchmark in {"terminal-bench", "swe-bench-verified"} else "")
     return {
         "benchmark": benchmark,
         "benchmark_case_id": benchmark_case_id,

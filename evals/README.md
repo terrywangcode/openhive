@@ -106,6 +106,10 @@ The sample GAIA pack also supports repo-native multi-turn Local Chat cases via a
 `conversation` array on the source row, which lets you exercise Keeper memory
 and follow-up recall behavior in the eval harness.
 
+`scripts/evals/report_sample_benchmarks.py` keeps probe packs such as
+`gaia-memory-probes` in a separate section so capability gaps do not dilute the
+green smoke aggregate.
+
 Run the whole live benchmark flow in one command:
 
 ```bash

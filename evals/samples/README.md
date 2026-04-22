@@ -33,4 +33,4 @@ limitations instead of stable regressions.
 
 The Terminal-Bench and SWE-bench fixtures are tiny local repos that exercise
 different OpenHive-relevant edit shapes such as plain text, JSON config,
-plugin manifests, skill briefs, and Python source fixes.
+plugin manifests, skill briefs, review rejection, and Python source fixes.

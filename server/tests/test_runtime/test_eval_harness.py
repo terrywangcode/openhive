@@ -646,7 +646,7 @@ def test_generate_benchmark_pack_from_gaia_source(tmp_path: Path) -> None:
             "terminal-bench",
             "evals/samples/benchmark-sources/terminal-bench-smoke.json",
             "evals/profiles/terminal-bench.sandbox.template.json",
-            5,
+            6,
         ),
         (
             "swe-bench-verified",
@@ -738,12 +738,22 @@ def test_sample_benchmark_report_summarizes_latest_pack_runs(tmp_path: Path) -> 
             },
             "rollups": {"slowest_cases": [{"case_id": "terminal-case", "duration_sec": 4.0, "status": "passed"}]},
         },
+        "gaia-memory-probes": {
+            "pack_id": "gaia-memory-probes",
+            "display_name": "gaia memory probes",
+            "run_id": "run-probes",
+            "label": "probes",
+            "finished_at": "2026-04-22T00:00:03+00:00",
+            "counts": {"total": 2, "passed": 0, "failed": 2, "skipped": 0, "pass_rate": 0.0},
+            "git": {"commit": "feedface12345678"},
+        },
     }
     for pack_id, payload in rows.items():
         (history_dir / f"{pack_id}.jsonl").write_text(json.dumps(payload) + "\n", encoding="utf-8")
 
     report = eval_sample_report.build_sample_benchmark_report(
         pack_ids=["gaia-smoke-samples", "terminal-bench-smoke-samples", "missing-pack"],
+        probe_pack_ids=["gaia-memory-probes"],
         record_root=tmp_path,
     )
 
@@ -751,6 +761,7 @@ def test_sample_benchmark_report_summarizes_latest_pack_runs(tmp_path: Path) -> 
     assert "`gaia-smoke-samples`" in report
     assert "`terminal-bench-smoke-samples`" in report
     assert "terminal-case" in report
+    assert "Probe packs are tracked separately" in report
 
 
 def test_generate_benchmark_pack_main_defaults_output_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -1024,6 +1035,88 @@ def test_live_sandbox_runner_polls_and_auto_approves(tmp_path: Path, monkeypatch
     assert payload["final"]["status"] == "applied"
     assert payload["workspace_path"].endswith("demo-repo")
     assert output_path.exists()
+
+
+def test_live_sandbox_runner_can_auto_reject(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "terminal-bench",
+                "benchmark_case_id": "tb-reject",
+                "prompt": "Update tracked.txt",
+                "source_record": {
+                    "repo": "demo-repo",
+                    "target_paths": ["tracked.txt"],
+                    "acceptance_criteria": ["tracked.txt is updated"],
+                    "approval_decision": "reject",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    workspace_root = tmp_path / "repos"
+    (workspace_root / "demo-repo").mkdir(parents=True, exist_ok=True)
+    output_path = tmp_path / "sandbox-output.json"
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            self.status_index = 0
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del include_cookie
+            if method == "POST" and path.endswith("/dev-tasks"):
+                return eval_live_api.LiveResponse(status=201, body={"id": "task-1", "status": "running"})
+            if method == "GET" and path.endswith("/dev-tasks/task-1"):
+                self.status_index += 1
+                if self.status_index == 1:
+                    return eval_live_api.LiveResponse(status=200, body={"id": "task-1", "status": "running"})
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={"id": "task-1", "status": "awaiting_approval", "result_summary": "Patch ready"},
+                )
+            if method == "POST" and path.endswith("/dev-tasks/task-1/approval"):
+                assert payload == {"approved": False, "approved_by": "runner", "comment": "benchmark auto-rejection"}
+                return eval_live_api.LiveResponse(status=200, body={"id": "task-1", "status": "rejected"})
+            if method == "GET" and path.endswith("/dev-tasks/task-1/artifacts"):
+                return eval_live_api.LiveResponse(status=200, body=[{"artifact_id": "patch-1", "kind": "patch"}])
+            if method == "GET" and path.endswith("/dev-tasks/task-1/runtime-events"):
+                return eval_live_api.LiveResponse(status=200, body={"items": [{"event_kind": "lifecycle"}]})
+            raise AssertionError(f"Unexpected request: {method} {path}")
+
+    monkeypatch.setattr(eval_live_sandbox_task, "LiveApiClient", FakeClient)
+    monkeypatch.setattr(eval_live_sandbox_task.time, "sleep", lambda _: None)
+
+    payload = eval_live_sandbox_task.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        backend="codex",
+        network_mode="disabled",
+        auto_approve=True,
+        requested_by="runner",
+        requested_via_agent_id="keeper:proj1",
+        timeout_sec=10.0,
+        poll_interval_sec=0.01,
+        workspace_root=str(workspace_root),
+        workspace_map_path=None,
+        upload_workspace_archive=False,
+    )
+
+    assert payload["final"]["status"] == "rejected"
 
 
 def test_workspace_map_prefers_case_over_repo_and_root(tmp_path: Path) -> None:

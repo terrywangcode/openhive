@@ -38,5 +38,15 @@
     "problem_statement": "Edit SKILL.md so the title is # Incident Triage, the Trigger line becomes Trigger: Pager alert or Sev-1 escalation, and append a final bullet `- Escalate unresolved blockers within 15 minutes.`",
     "target_paths": ["SKILL.md"],
     "acceptance_criteria": ["SKILL.md reflects the new title, trigger, and escalation bullet."]
+  },
+  {
+    "instance_id": "sample-terminal-review-reject",
+    "repo": "openhive/sample-terminal-review-reject",
+    "difficulty": "smoke",
+    "problem_statement": "Edit tracked.txt so the complete file content is exactly: should-not-apply\\nDo not change any other file.",
+    "target_paths": ["tracked.txt"],
+    "acceptance_criteria": ["tracked.txt content is exactly should-not-apply followed by one trailing newline."],
+    "approval_decision": "reject",
+    "expected_status": "rejected"
   }
 ]

@@ -19,7 +19,7 @@
       "--output-file",
       "{output_file}",
       "--allow-status",
-      "applied"
+      "{meta_expected_status}"
     ]
   }
 }

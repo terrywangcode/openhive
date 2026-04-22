@@ -152,9 +152,7 @@ def _configure_source_local_codex_defaults(*, tasks_root: Path, repo_root: Path)
         sandbox_home=codex_home,
     )
     if copied_config is not None:
-        copied_model = _read_codex_default_model(copied_config)
-        if copied_model:
-            os.environ.setdefault("HIVE_SANDBOX_CODEX_MODEL", copied_model)
+        _seed_source_local_codex_env_from_config(copied_config)
         return codex_home
 
     has_explicit_provider_bootstrap = any(
@@ -213,6 +211,80 @@ def _read_codex_default_model(config_path: Path) -> str | None:
         return None
     model = payload.get("model")
     return model if isinstance(model, str) and model.strip() else None
+
+
+def _read_selected_codex_provider(config_path: Path) -> dict[str, str | bool] | None:
+    """Read the selected provider metadata from config.toml when present."""
+    try:
+        payload = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+
+    provider_id = payload.get("model_provider")
+    providers = payload.get("model_providers")
+    if not isinstance(provider_id, str) or not provider_id.strip():
+        return None
+    if not isinstance(providers, dict):
+        return None
+    provider_payload = providers.get(provider_id)
+    if not isinstance(provider_payload, dict):
+        return None
+
+    result: dict[str, str | bool] = {"provider_id": provider_id.strip()}
+    model = payload.get("model")
+    if isinstance(model, str) and model.strip():
+        result["model"] = model.strip()
+    name = provider_payload.get("name")
+    if isinstance(name, str) and name.strip():
+        result["provider_name"] = name.strip()
+    base_url = provider_payload.get("base_url")
+    if isinstance(base_url, str) and base_url.strip():
+        result["base_url"] = base_url.strip()
+    env_key = provider_payload.get("env_key")
+    if isinstance(env_key, str) and env_key.strip():
+        result["env_key"] = env_key.strip().upper()
+    api_key = provider_payload.get("api_key")
+    if isinstance(api_key, str) and api_key.strip():
+        result["api_key"] = api_key.strip()
+    requires_openai_auth = provider_payload.get("requires_openai_auth")
+    if isinstance(requires_openai_auth, bool):
+        result["requires_openai_auth"] = requires_openai_auth
+    return result
+
+
+def _seed_source_local_codex_env_from_config(config_path: Path) -> None:
+    """Expose selected provider details from the copied Codex config to sandbox settings."""
+    selected = _read_selected_codex_provider(config_path)
+    if not selected:
+        copied_model = _read_codex_default_model(config_path)
+        if copied_model:
+            os.environ.setdefault("HIVE_SANDBOX_CODEX_MODEL", copied_model)
+        return
+
+    copied_model = selected.get("model")
+    if isinstance(copied_model, str) and copied_model:
+        os.environ.setdefault("HIVE_SANDBOX_CODEX_MODEL", copied_model)
+    provider_id = selected.get("provider_id")
+    if isinstance(provider_id, str) and provider_id:
+        os.environ.setdefault("HIVE_SANDBOX_CODEX_PROVIDER_ID", provider_id)
+    provider_name = selected.get("provider_name")
+    if isinstance(provider_name, str) and provider_name:
+        os.environ.setdefault("HIVE_SANDBOX_CODEX_PROVIDER_NAME", provider_name)
+    base_url = selected.get("base_url")
+    if isinstance(base_url, str) and base_url:
+        os.environ.setdefault("HIVE_SANDBOX_CODEX_BASE_URL", base_url)
+    env_key = selected.get("env_key")
+    if isinstance(env_key, str) and env_key:
+        os.environ.setdefault("HIVE_SANDBOX_CODEX_ENV_KEY", env_key)
+        api_key = selected.get("api_key")
+        if isinstance(api_key, str) and api_key:
+            os.environ.setdefault(env_key, api_key)
+    requires_openai_auth = selected.get("requires_openai_auth")
+    if isinstance(requires_openai_auth, bool):
+        os.environ.setdefault(
+            "HIVE_SANDBOX_CODEX_REQUIRES_OPENAI_AUTH",
+            "true" if requires_openai_auth else "false",
+        )
 
 
 def _prefer_api_key_auth_in_sandbox_copy(config_path: Path) -> None:

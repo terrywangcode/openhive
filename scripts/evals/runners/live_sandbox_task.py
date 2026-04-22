@@ -100,14 +100,19 @@ def run_case(
         )
 
     approval_result = None
-    if current.get("status") == "awaiting_approval" and auto_approve:
+    approval_decision = _approval_decision(case=case, auto_approve=auto_approve)
+    if current.get("status") == "awaiting_approval" and approval_decision is not None:
         approval_result = expect_success(
             client.request_json(
                 "POST",
                 f"/api/projects/{project_id}/dev-tasks/{task_id}/approval",
-                payload={"approved": True, "approved_by": requested_by, "comment": "benchmark auto-approval"},
+                payload={
+                    "approved": approval_decision,
+                    "approved_by": requested_by,
+                    "comment": "benchmark auto-approval" if approval_decision else "benchmark auto-rejection",
+                },
             ),
-            context="approve dev task",
+            context="approve dev task" if approval_decision else "reject dev task",
         )
         current = approval_result
 
@@ -136,6 +141,42 @@ def run_case(
     output_file.parent.mkdir(parents=True, exist_ok=True)
     output_file.write_text(json.dumps(payload, indent=2, ensure_ascii=True), encoding="utf-8")
     return payload
+
+
+def _approval_decision(*, case: dict[str, Any], auto_approve: bool) -> bool | None:
+    explicit = _optional_bool(_case_setting(case, "auto_approve"))
+    if explicit is not None:
+        return explicit
+    decision = _case_setting(case, "approval_decision")
+    if isinstance(decision, str):
+        normalized = decision.strip().lower()
+        if normalized in {"approve", "approved", "apply"}:
+            return True
+        if normalized in {"reject", "rejected"}:
+            return False
+        if normalized in {"manual", "none"}:
+            return None
+    return True if auto_approve else None
+
+
+def _case_setting(case: dict[str, Any], key: str) -> Any:
+    for container_name in ("metadata", "source_record"):
+        container = case.get(container_name)
+        if isinstance(container, dict) and key in container:
+            return container.get(key)
+    return case.get(key)
+
+
+def _optional_bool(value: Any) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"true", "1", "yes"}:
+            return True
+        if normalized in {"false", "0", "no"}:
+            return False
+    return None
 
 
 def _target_paths(case: dict[str, Any]) -> list[str]:
