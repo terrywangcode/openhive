@@ -120,6 +120,8 @@ describe("LocalChatClientPage", () => {
 
     expect(transcriptLabel.compareDocumentPosition(composerDescription) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(latestReply.closest("article")).toHaveClass("mr-auto");
+    expect(latestReply.closest("div.overflow-y-auto")).not.toBeNull();
+    expect(composerDescription.closest("div.sticky")).toHaveClass("bottom-0");
     expect(screen.queryByText("Plan the work first")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open session detail" })).toHaveAttribute(
       "href",

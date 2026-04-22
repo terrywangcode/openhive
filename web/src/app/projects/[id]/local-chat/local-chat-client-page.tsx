@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConversationTranscript } from "@/components/conversation-transcript";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
@@ -27,12 +27,12 @@ import {
 const TEXTAREA_CLASS =
   "w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3.5 py-3 text-sm text-[var(--text-primary)] transition outline-none hover:border-[var(--border-strong)] focus:border-[var(--border-strong)] focus:bg-[#fbfbf9] focus:shadow-[0_0_0_3px_rgba(17,23,20,0.04)]";
 const CHAT_PANEL_CLASS =
-  "mt-1 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[1.25rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)]";
+  "mt-1 flex min-h-[24rem] flex-1 flex-col overflow-hidden rounded-[1.25rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] xl:min-h-0 xl:max-h-[calc(100vh-24rem)]";
 const CHAT_PANEL_HEADER_CLASS =
   "flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3";
-const CHAT_PANEL_BODY_CLASS = "min-h-0 flex-1 overflow-y-auto px-4 py-4";
+const CHAT_PANEL_BODY_CLASS = "min-h-0 flex-1 overflow-y-auto px-4 py-4 scroll-pb-40";
 const CHAT_PANEL_FOOTER_CLASS =
-  "border-t border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-4";
+  "sticky bottom-0 z-10 border-t border-[var(--border-subtle)] bg-[color:rgba(250,250,248,0.94)] px-4 py-4 backdrop-blur";
 
 function SessionPill({
   active,
@@ -59,10 +59,20 @@ function SessionPill({
   );
 }
 
+function scrollPanelToBottom(panel: HTMLDivElement | null) {
+  if (!panel) {
+    return;
+  }
+
+  panel.scrollTop = panel.scrollHeight;
+}
+
 export default function LocalChatClientPage() {
   const params = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const projectId = params.id as string;
+  const keeperTranscriptRef = useRef<HTMLDivElement | null>(null);
+  const roomTranscriptRef = useRef<HTMLDivElement | null>(null);
   const [keeperDraft, setKeeperDraft] = useState("");
   const [selectedKeeperSessionId, setSelectedKeeperSessionId] = useState<string | null>(null);
   const [newRoomName, setNewRoomName] = useState("");
@@ -180,6 +190,25 @@ export default function LocalChatClientPage() {
     },
   });
 
+  const activeRoomCount = rooms.length;
+  const keeperMessageCount = keeperSession?.messages.length ?? 0;
+  const localActors = getLocalChatActors(language);
+  const senderOptions = [
+    ...localActors.map((actor) => ({
+      value: actor.key,
+      label: actor.label,
+    })),
+    { value: "custom", label: t("localChat.actor.custom") },
+  ];
+
+  useEffect(() => {
+    scrollPanelToBottom(keeperTranscriptRef.current);
+  }, [activeKeeperSessionId, keeperMessageCount]);
+
+  useEffect(() => {
+    scrollPanelToBottom(roomTranscriptRef.current);
+  }, [activeRoomId, activeRoom?.messages?.length]);
+
   if (projectPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
@@ -195,17 +224,6 @@ export default function LocalChatClientPage() {
       </div>
     );
   }
-
-  const activeRoomCount = rooms.length;
-  const keeperMessageCount = keeperSession?.messages.length ?? 0;
-  const localActors = getLocalChatActors(language);
-  const senderOptions = [
-    ...localActors.map((actor) => ({
-      value: actor.key,
-      label: actor.label,
-    })),
-    { value: "custom", label: t("localChat.actor.custom") },
-  ];
 
   return (
     <ProjectWorkspaceShell
@@ -289,7 +307,7 @@ export default function LocalChatClientPage() {
                 {keeperMessageCount} {t(keeperMessageCount === 1 ? "localChat.page.messageCountSingular" : "localChat.page.messageCountPlural")}
               </Chip>
             </div>
-            <div className={CHAT_PANEL_BODY_CLASS}>
+            <div ref={keeperTranscriptRef} className={CHAT_PANEL_BODY_CLASS}>
               <ConversationTranscript
                 messages={keeperSession?.messages ?? []}
                 projectId={projectId}
@@ -459,7 +477,7 @@ export default function LocalChatClientPage() {
                     </div>
                   </div>
 
-                  <div className={CHAT_PANEL_BODY_CLASS}>
+                  <div ref={roomTranscriptRef} className={CHAT_PANEL_BODY_CLASS}>
                     <ConversationTranscript
                       messages={activeRoom.messages ?? []}
                       projectId={projectId}
