@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ApiError, platformApi, projectsApi, templatesApi } from "@/lib/api";
@@ -48,6 +48,7 @@ const PROJECT_COMPACT_BUTTON_STYLE: CSSProperties = {
   fontWeight: 400,
   paddingInline: "10px",
 };
+const PROJECTS_SETUP_GUIDE_STORAGE_KEY = "openhive.projects.setupGuide.dismissedAt";
 
 type ProjectStatusFilter = "all" | ProjectSummary["status"];
 type KeeperFilter = "all" | "active" | "needs_setup";
@@ -68,6 +69,9 @@ export default function ProjectsPage() {
   const [keywordsRaw, setKeywordsRaw] = useState("");
   const [templateName, setTemplateName] = useState<string | null>(null);
   const [formError, setFormError] = useState("");
+  const [setupGuideReady, setSetupGuideReady] = useState(false);
+  const [setupGuideExpanded, setSetupGuideExpanded] = useState(false);
+  const [dismissedSetupGuideAt, setDismissedSetupGuideAt] = useState<string | null>(null);
 
   const projectsQuery = useQuery({
     queryKey: ["projects"],
@@ -151,6 +155,8 @@ export default function ProjectsPage() {
   const attentionCount = projects.filter(
     (project) => (project.pending_signal_count ?? 0) > 0 || (project.today_signal_count ?? 0) > 0,
   ).length;
+  const projectsNeedingSetupCount = projects.filter((project) => projectNeedsSetup(project)).length;
+  const latestProjectCreatedAt = projects[0]?.created_at ?? null;
   const showPlatformStatusSummary = health != null;
   const availableTemplates = useMemo<TemplateInfo[]>(() => {
     if (!sampleCreateDraft) {
@@ -174,6 +180,17 @@ export default function ProjectsPage() {
     statusFilter,
     keeperFilter,
   });
+  const showSetupGuide = setupGuideReady
+    && shouldShowProjectsSetupGuide(projects, dismissedSetupGuideAt);
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+
+    setDismissedSetupGuideAt(readProjectsSetupGuideDismissedAt(window.localStorage));
+    setSetupGuideReady(true);
+  }, []);
 
   const resetCreationDraft = () => {
     setFormError("");
@@ -207,6 +224,18 @@ export default function ProjectsPage() {
     setStatusFilter("all");
     setKeeperFilter("all");
     setPage(1);
+  };
+
+  const dismissSetupGuide = () => {
+    setSetupGuideExpanded(false);
+
+    if (typeof window === "undefined" || latestProjectCreatedAt == null) {
+      setDismissedSetupGuideAt(latestProjectCreatedAt);
+      return;
+    }
+
+    writeProjectsSetupGuideDismissedAt(window.localStorage, latestProjectCreatedAt);
+    setDismissedSetupGuideAt(latestProjectCreatedAt);
   };
 
   const createProject = useMutation({
@@ -317,7 +346,16 @@ export default function ProjectsPage() {
             onCreateProject={openManualProjectModal}
           />
         ) : (
-          <section className="grid gap-4 xl:grid-cols-[minmax(0,1.72fr)_21rem]">
+          <section className="space-y-4">
+            {showSetupGuide ? (
+              <ProjectsSetupGuide
+                projectsNeedingSetupCount={projectsNeedingSetupCount}
+                isExpanded={setupGuideExpanded}
+                onToggleExpanded={() => setSetupGuideExpanded((current) => !current)}
+                onDismiss={dismissSetupGuide}
+              />
+            ) : null}
+
             <Surface padding="compact" className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -438,10 +476,6 @@ export default function ProjectsPage() {
                 </>
               )}
             </Surface>
-
-            <div className="space-y-4">
-              <ProjectsNextStepsPanel />
-            </div>
           </section>
         )}
 
@@ -631,38 +665,74 @@ function ProjectsStatusPill({
   );
 }
 
-function ProjectsNextStepsPanel() {
+export function ProjectsSetupGuide({
+  projectsNeedingSetupCount,
+  isExpanded,
+  onToggleExpanded,
+  onDismiss,
+}: {
+  projectsNeedingSetupCount: number;
+  isExpanded: boolean;
+  onToggleExpanded: () => void;
+  onDismiss: () => void;
+}) {
   const { t } = useDashboardLanguage();
 
   return (
-    <Surface padding="compact" className="space-y-4">
-      <div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-          {t("projects.setupChecklist")}
-        </p>
-        <h3 className="mt-1 text-[1rem] font-semibold text-[var(--text-primary)]">{t("projects.afterProjectCreation")}</h3>
-        <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
-          {t("projects.setupChecklistDescription")}
-        </p>
+    <Surface tone="muted" padding="compact" className="space-y-3">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+        <div className="max-w-3xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              {t("projects.setupChecklist")}
+            </p>
+            <span className="inline-flex h-7 items-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 text-[0.78rem] font-medium text-[var(--text-primary)] shadow-[var(--dashboard-shadow-soft)]">
+              {formatSetupGuideProjectCountLabel(t, projectsNeedingSetupCount)}
+            </span>
+          </div>
+          <h2 className="mt-2 text-[1rem] font-semibold text-[var(--text-primary)]">{t("projects.afterProjectCreation")}</h2>
+          <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
+            {t("projects.setupGuideDescription")}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2 xl:justify-end">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onToggleExpanded}
+          >
+            {isExpanded ? t("projects.hideSetupChecklist") : t("projects.showSetupChecklist")}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onDismiss}
+          >
+            {t("projects.dismissSetupChecklist")}
+          </Button>
+        </div>
       </div>
 
-      <div className="space-y-3">
-        <ProjectStepCard
-          step="1"
-          title={t("projects.stepOneTitle")}
-          description={t("projects.stepOneDescription")}
-        />
-        <ProjectStepCard
-          step="2"
-          title={t("projects.stepTwoTitle")}
-          description={t("projects.stepTwoDescription")}
-        />
-        <ProjectStepCard
-          step="3"
-          title={t("projects.stepThreeTitle")}
-          description={t("projects.stepThreeDescription")}
-        />
-      </div>
+      {isExpanded ? (
+        <div className="grid gap-3 md:grid-cols-3">
+          <ProjectStepCard
+            step="1"
+            title={t("projects.stepOneTitle")}
+            description={t("projects.stepOneDescription")}
+          />
+          <ProjectStepCard
+            step="2"
+            title={t("projects.stepTwoTitle")}
+            description={t("projects.stepTwoDescription")}
+          />
+          <ProjectStepCard
+            step="3"
+            title={t("projects.stepThreeTitle")}
+            description={t("projects.stepThreeDescription")}
+          />
+        </div>
+      ) : null}
     </Surface>
   );
 }
@@ -890,6 +960,48 @@ function countEstimatedActiveAgents(project: ProjectSummary) {
   return count;
 }
 
+function projectNeedsSetup(project: ProjectSummary) {
+  return project.keeper_status !== "active";
+}
+
+export function shouldShowProjectsSetupGuide(
+  projects: ProjectSummary[],
+  dismissedAt: string | null,
+) {
+  if (projects.length === 0 || !projects.some((project) => projectNeedsSetup(project))) {
+    return false;
+  }
+
+  const latestProjectCreatedAt = projects[0]?.created_at ?? null;
+  return !isProjectsSetupGuideDismissed(dismissedAt, latestProjectCreatedAt);
+}
+
+export function isProjectsSetupGuideDismissed(
+  dismissedAt: string | null,
+  latestProjectCreatedAt: string | null,
+) {
+  if (dismissedAt == null || latestProjectCreatedAt == null) {
+    return false;
+  }
+
+  const dismissedTime = Date.parse(dismissedAt);
+  const latestProjectTime = Date.parse(latestProjectCreatedAt);
+  if (Number.isNaN(dismissedTime) || Number.isNaN(latestProjectTime)) {
+    return false;
+  }
+
+  return latestProjectTime <= dismissedTime;
+}
+
+function readProjectsSetupGuideDismissedAt(storage: Storage) {
+  const value = storage.getItem(PROJECTS_SETUP_GUIDE_STORAGE_KEY);
+  return value && value.length > 0 ? value : null;
+}
+
+function writeProjectsSetupGuideDismissedAt(storage: Storage, value: string) {
+  storage.setItem(PROJECTS_SETUP_GUIDE_STORAGE_KEY, value);
+}
+
 function formatProjectCountLabel(t: ReturnType<typeof useDashboardLanguage>["t"], count: number) {
   if (count === 1) {
     return t("projects.projectCountSingular", { count });
@@ -915,4 +1027,15 @@ function formatActiveProjectSummary(t: ReturnType<typeof useDashboardLanguage>["
 
 function formatAttentionSummary(t: ReturnType<typeof useDashboardLanguage>["t"], count: number) {
   return t("projects.attentionSummary", { count });
+}
+
+function formatSetupGuideProjectCountLabel(
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+  count: number,
+) {
+  if (count === 1) {
+    return t("projects.setupGuideNeedsSetupSingular", { count });
+  }
+
+  return t("projects.setupGuideNeedsSetupPlural", { count });
 }

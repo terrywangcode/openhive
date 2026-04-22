@@ -1,14 +1,35 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { PlatformHealth } from "@/types/api";
-import { ProjectsFirstRunWelcome, ProjectsPlatformSummary } from "./projects-client-page";
+import type { PlatformHealth, ProjectSummary } from "@/types/api";
+import {
+  ProjectsFirstRunWelcome,
+  ProjectsPlatformSummary,
+  ProjectsSetupGuide,
+  shouldShowProjectsSetupGuide,
+} from "./projects-client-page";
 
 const HEALTHY_PLATFORM: PlatformHealth = {
   status: "ok",
   db: "healthy",
   agents: { active: 6 },
 };
+
+function makeProjectSummary(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
+  return {
+    project_id: "project-1",
+    project_name: "Release Sentinel",
+    status: "active",
+    pm_user_id: "pm-1",
+    keeper_status: "idle",
+    scout_count: 0,
+    pipeline_status: "stopped",
+    today_signal_count: 0,
+    pending_signal_count: 0,
+    created_at: "2026-04-20T10:00:00.000Z",
+    ...overrides,
+  };
+}
 
 describe("ProjectsFirstRunWelcome", () => {
   it("explains the sample path through templates, operations, and governance", () => {
@@ -94,5 +115,82 @@ describe("ProjectsPlatformSummary", () => {
 
     expect(screen.getAllByText("Needs review")).toHaveLength(2);
     expect(screen.getByText("degraded")).toBeInTheDocument();
+  });
+});
+
+describe("ProjectsSetupGuide", () => {
+  it("stays compact until the operator expands the steps", async () => {
+    const onToggleExpanded = vi.fn();
+    const onDismiss = vi.fn();
+
+    render(
+      <ProjectsSetupGuide
+        projectsNeedingSetupCount={2}
+        isExpanded={false}
+        onToggleExpanded={onToggleExpanded}
+        onDismiss={onDismiss}
+      />,
+    );
+
+    expect(screen.getByText("Setup checklist")).toBeInTheDocument();
+    expect(screen.getByText("2 projects still need setup")).toBeInTheDocument();
+    expect(screen.queryByText("Confirm project basics")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Show steps" }));
+    await userEvent.click(screen.getByRole("button", { name: "Hide guide" }));
+
+    expect(onToggleExpanded).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders the checklist steps when expanded", () => {
+    render(
+      <ProjectsSetupGuide
+        projectsNeedingSetupCount={1}
+        isExpanded
+        onToggleExpanded={vi.fn()}
+        onDismiss={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("1 project still needs setup")).toBeInTheDocument();
+    expect(screen.getByText("Confirm project basics")).toBeInTheDocument();
+    expect(screen.getByText("Configure channels")).toBeInTheDocument();
+    expect(screen.getByText("Pair Keeper")).toBeInTheDocument();
+  });
+});
+
+describe("shouldShowProjectsSetupGuide", () => {
+  it("shows the guide when at least one project still needs setup", () => {
+    expect(shouldShowProjectsSetupGuide([makeProjectSummary()], null)).toBe(true);
+  });
+
+  it("hides the guide when every project is already operational", () => {
+    expect(
+      shouldShowProjectsSetupGuide(
+        [
+          makeProjectSummary({
+            project_id: "project-ready",
+            keeper_status: "active",
+          }),
+        ],
+        null,
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps the guide hidden only until a newer project appears", () => {
+    const olderProject = makeProjectSummary({ created_at: "2026-04-20T10:00:00.000Z" });
+    const newerProject = makeProjectSummary({
+      project_id: "project-2",
+      created_at: "2026-04-21T10:00:00.000Z",
+    });
+
+    expect(
+      shouldShowProjectsSetupGuide([olderProject], "2026-04-20T10:00:00.000Z"),
+    ).toBe(false);
+    expect(
+      shouldShowProjectsSetupGuide([newerProject, olderProject], "2026-04-20T10:00:00.000Z"),
+    ).toBe(true);
   });
 });
