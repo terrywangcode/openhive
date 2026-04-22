@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ConsoleSectionDirectory } from "@/components/console-section-directory";
 import { RunDetailPanel } from "@/components/run-detail";
 import { DashboardConsoleMap } from "@/components/dashboard-console-map";
 import { ActionLink } from "@/components/ui/action-link";
@@ -97,6 +98,14 @@ export default function AdminPage() {
   const overviewInviteCodes = e2eMocks ? e2eMocks.mockInviteCodes : (inviteCodesQuery.data ?? []);
   const pendingActivationCount = overviewUsers.filter((account) => account.status === "pending_activation").length;
   const activeInviteCodeCount = overviewInviteCodes.filter((code) => code.status === "active").length;
+  const directoryItems = [
+    { id: "queen-monitor", title: t("admin.queen.title"), description: t("admin.queen.description") },
+    { id: "runtime-maintenance", title: t("admin.maintenance.title"), description: t("admin.maintenance.description") },
+    { id: "invite-codes", title: t("admin.invites.title"), description: t("admin.invites.description") },
+    { id: "authorized-users", title: t("admin.users.title"), description: t("admin.users.description") },
+    { id: "platform-ai-settings", title: t("admin.ai.title"), description: t("admin.ai.description") },
+    { id: "provider-management", title: t("admin.providers.title"), description: t("admin.providers.description") },
+  ];
 
   return (
     <div data-testid="admin-page-container" className="space-y-6">
@@ -153,6 +162,12 @@ export default function AdminPage() {
           />
         </div>
       </Surface>
+
+      <ConsoleSectionDirectory
+        title={t("admin.directory.title")}
+        description={t("admin.directory.description")}
+        items={directoryItems}
+      />
 
       <QueenMonitorSection />
       <OrphanedProjectsSection />
@@ -240,7 +255,7 @@ function OrphanedProjectsSection() {
   ];
 
   return (
-    <section className="space-y-6">
+    <section id="runtime-maintenance" className="space-y-6">
       <Surface tone="tint" padding="compact" className="space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -470,7 +485,7 @@ function QueenMonitorSection() {
   ], [language, t]);
 
   return (
-    <section className="space-y-6">
+    <section id="queen-monitor" className="space-y-6">
       <Surface tone="tint" padding="compact" className="space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -721,7 +736,7 @@ function PlatformAiSettingsSection() {
   };
 
   return (
-    <section className="space-y-6">
+    <section id="platform-ai-settings" className="space-y-6">
       <Surface padding="compact" className="space-y-5">
         <TableToolbar
           leading={(
@@ -1075,7 +1090,7 @@ function ProviderCatalogSection() {
   };
 
   return (
-    <section className="space-y-6">
+    <section id="provider-management" className="space-y-6">
       <Surface padding="compact" className="space-y-5">
         <TableToolbar
           leading={(
@@ -1680,7 +1695,7 @@ function UsersSection() {
   };
 
   return (
-    <section className="space-y-6">
+    <section id="authorized-users" className="space-y-6">
       <Surface className="space-y-5">
         <TableToolbar
           leading={(
@@ -1934,7 +1949,7 @@ function InviteCodesSection() {
   ], [copiedCommandCode, copyErrorCode, language, t]);
 
   return (
-    <section>
+    <section id="invite-codes">
       <Surface className="space-y-5">
         <TableToolbar
           leading={(

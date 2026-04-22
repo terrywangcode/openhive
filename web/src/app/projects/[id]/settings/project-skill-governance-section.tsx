@@ -376,7 +376,7 @@ export function ProjectSkillGovernanceSection({
   const visibleActorRoles = isAdmin ? ACTOR_ROLES : ([effectiveCatalogActorRole] as const);
 
   return (
-    <Surface className="space-y-6">
+    <Surface id="project-skill-governance" className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.skills.title")}</h2>

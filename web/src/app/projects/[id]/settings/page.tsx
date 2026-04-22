@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
+import { ConsoleSectionDirectory } from "@/components/console-section-directory";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
@@ -62,6 +63,33 @@ export default function ProjectSettingsPage() {
   }
 
   const scouts = project.scouts ?? [];
+  const directoryItems = [
+    {
+      id: "configuration-status",
+      title: t("projectSettings.setup.title"),
+      description: t("projectSettings.setup.description"),
+    },
+    {
+      id: "project-ai-settings",
+      title: t("projectSettings.ai.title"),
+      description: t("projectSettings.ai.description"),
+    },
+    {
+      id: "project-skill-governance",
+      title: t("projectSettings.skills.title"),
+      description: t("projectSettings.skills.description"),
+    },
+    {
+      id: "project-channels",
+      title: t("projectSettings.channels.title"),
+      description: t("projectSettings.channels.description"),
+    },
+    {
+      id: "project-scouts",
+      title: t("projectSettings.scouts.title"),
+      description: t("projectSettings.scouts.description"),
+    },
+  ];
 
   return (
     <ProjectWorkspaceShell
@@ -76,6 +104,12 @@ export default function ProjectSettingsPage() {
           {t("projectSettings.page.description")}
         </p>
       </div>
+
+      <ConsoleSectionDirectory
+        title={t("projectSettings.directory.title")}
+        description={t("projectSettings.directory.description")}
+        items={directoryItems}
+      />
 
       <ProjectSetupStatus
         projectId={projectId}
@@ -112,7 +146,7 @@ function ProjectSetupStatus({
     : `/projects/${projectId}`;
 
   return (
-    <Surface tone="tint" className="space-y-5">
+    <Surface id="configuration-status" tone="tint" className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.setup.title")}</h2>
@@ -306,7 +340,7 @@ function ProjectAiSettingsSection({
   };
 
   return (
-    <Surface className="space-y-6">
+    <Surface id="project-ai-settings" className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.title")}</h2>
@@ -468,7 +502,7 @@ function ChannelsSection({
   }
 
   return (
-    <Surface className="space-y-4">
+    <Surface id="project-channels" className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.channels.title")}</h2>
         <span className="text-xs text-[var(--text-tertiary)]">{t("projectSettings.channels.configuredCount", { count: channels.length })}</span>
@@ -800,7 +834,7 @@ function ScoutsSection({
   const { t } = useDashboardLanguage();
 
   return (
-    <Surface className="space-y-4">
+    <Surface id="project-scouts" className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.scouts.title")}</h2>
         <span className="text-xs text-[var(--text-tertiary)]">{t("projectSettings.scouts.boundCount", { count: scouts.length })}</span>
