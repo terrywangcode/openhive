@@ -22,6 +22,7 @@ const { projectsApi } = vi.hoisted(() => ({
     get: vi.fn(),
     listSessions: vi.fn(),
     getSession: vi.fn(),
+    listSessionMessages: vi.fn(),
     listLocalChatRooms: vi.fn(),
     getLocalChatRoom: vi.fn(),
     postSessionMessage: vi.fn(),
@@ -137,6 +138,7 @@ describe("LocalChatClientPage", () => {
     projectsApi.get.mockReset();
     projectsApi.listSessions.mockReset();
     projectsApi.getSession.mockReset();
+    projectsApi.listSessionMessages.mockReset();
     projectsApi.listLocalChatRooms.mockReset();
     projectsApi.getLocalChatRoom.mockReset();
     projectsApi.postSessionMessage.mockReset();
@@ -147,6 +149,12 @@ describe("LocalChatClientPage", () => {
     projectsApi.get.mockResolvedValue(project);
     projectsApi.listSessions.mockResolvedValue([keeperSessionSummary]);
     projectsApi.getSession.mockResolvedValue(keeperSessionDetail);
+    projectsApi.listSessionMessages.mockResolvedValue({
+      session_id: "sess-1",
+      project_id: "proj-123",
+      messages: keeperSessionDetail.messages,
+      has_more_before: false,
+    });
     projectsApi.listLocalChatRooms.mockResolvedValue(rooms);
     projectsApi.getLocalChatRoom.mockResolvedValue(null);
   });
@@ -171,13 +179,43 @@ describe("LocalChatClientPage", () => {
     );
   });
 
+  it("loads older Keeper messages automatically when the transcript scroll reaches the top", async () => {
+    projectsApi.listSessionMessages.mockResolvedValueOnce({
+      session_id: "sess-1",
+      project_id: "proj-123",
+      messages: [keeperSessionDetail.messages[1]],
+      has_more_before: true,
+    });
+    projectsApi.listSessionMessages.mockResolvedValueOnce({
+      session_id: "sess-1",
+      project_id: "proj-123",
+      messages: [keeperSessionDetail.messages[0]],
+      has_more_before: false,
+    });
+
+    renderWithClient(<LocalChatClientPage />);
+
+    expect(await screen.findByText("Project status update.")).toBeInTheDocument();
+    expect(screen.queryByText("How is it going?")).not.toBeInTheDocument();
+
+    fireEvent.scroll(screen.getByTestId("keeper-transcript-scroll-region"));
+
+    expect(await screen.findByText("How is it going?")).toBeInTheDocument();
+    expect(projectsApi.listSessionMessages).toHaveBeenNthCalledWith(
+      2,
+      "proj-123",
+      "sess-1",
+      { beforeMessageId: "msg-2", limit: 40 },
+    );
+  });
+
   it("collapses the room setup guide once Scout rooms already exist and expands it on demand", async () => {
     projectsApi.listLocalChatRooms.mockResolvedValue([activeRoomSummary]);
     projectsApi.getLocalChatRoom.mockResolvedValue(activeRoomDetail);
 
     renderWithClient(<LocalChatClientPage />);
 
-    expect(await screen.findByText("Operations review")).toBeInTheDocument();
+    expect((await screen.findAllByText("Operations review")).length).toBeGreaterThan(0);
     expect(screen.queryByText("Start with Keeper DM, open Scout rooms, and validate the local workflow before turning on connected channels.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New Scout room" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Room name")).not.toBeInTheDocument();

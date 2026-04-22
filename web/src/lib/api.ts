@@ -45,6 +45,7 @@ import type {
   ChangePasswordRequest,
   ChangeRecord,
   ChannelInfo,
+  ConversationMessagePage,
   ConversationSessionDetail,
   ConversationSessionListItem,
   CreateLocalChatRoomRequest,
@@ -1380,6 +1381,39 @@ async function resolveE2eMock<T>(
     return cloneMock(session) as T;
   }
 
+  if (path.match(/^\/api\/projects\/[^/]+\/sessions\/[^/]+\/messages$/) && method === "GET") {
+    const [, , , projectId, , sessionId] = path.split("/");
+    const session = mocks.mockProjectSessions.find(
+      (candidate) => candidate.project_id === projectId && candidate.session_id === sessionId,
+    );
+    if (!session) {
+      return reject(404, "Session not found");
+    }
+
+    const limit = Number(url.searchParams.get("limit") ?? "40");
+    const beforeMessageId = url.searchParams.get("before_message_id");
+    const orderedMessages = [...session.messages].sort(
+      (left, right) =>
+        Date.parse(left.created_at) - Date.parse(right.created_at) ||
+        left.message_id.localeCompare(right.message_id),
+    );
+    let endIndex = orderedMessages.length;
+    if (beforeMessageId) {
+      const anchorIndex = orderedMessages.findIndex((message) => message.message_id === beforeMessageId);
+      if (anchorIndex === -1) {
+        return reject(404, "Message not found");
+      }
+      endIndex = anchorIndex;
+    }
+    const startIndex = Math.max(0, endIndex - limit);
+    return cloneMock({
+      session_id: session.session_id,
+      project_id: session.project_id,
+      messages: orderedMessages.slice(startIndex, endIndex),
+      has_more_before: startIndex > 0,
+    }) as T;
+  }
+
   if (path.match(/^\/api\/projects\/[^/]+\/keeper-sessions$/) && method === "POST") {
     const projectId = path.split("/")[3] ?? "";
     const body = options?.body && typeof options.body === "string"
@@ -2245,6 +2279,21 @@ export const projectsApi = {
   getSession: (id: string, sessionId: string): Promise<ConversationSessionDetail> =>
     apiClient.GET("/api/projects/{project_id}/sessions/{session_id}", {
       params: { path: { project_id: id, session_id: sessionId } },
+    }),
+
+  listSessionMessages: (
+    id: string,
+    sessionId: string,
+    params?: { beforeMessageId?: string; limit?: number },
+  ): Promise<ConversationMessagePage> =>
+    apiClient.GET("/api/projects/{project_id}/sessions/{session_id}/messages", {
+      params: {
+        path: { project_id: id, session_id: sessionId },
+        query: {
+          before_message_id: params?.beforeMessageId,
+          limit: params?.limit,
+        },
+      },
     }),
 
   listRuns: (

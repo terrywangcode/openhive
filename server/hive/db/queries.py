@@ -62,6 +62,14 @@ class ExternalIdentityConflictError(RuntimeError):
     """Raised when one external identity is already bound to another account."""
 
 
+@dataclass(slots=True)
+class ConversationMessagePageRows:
+    """One bounded transcript slice plus whether older history still exists."""
+
+    messages: list[ConversationMessage]
+    has_more_before: bool
+
+
 def _naive_utc_now() -> datetime:
     """Return the current UTC time without tzinfo for naive DB timestamp columns."""
     return datetime.now(UTC).replace(tzinfo=None)
@@ -1211,6 +1219,70 @@ async def list_conversation_messages(
     )
     result = await session.execute(stmt)
     return list(result.scalars().all())
+
+
+async def get_conversation_message(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    session_id: str,
+    message_id: str,
+) -> ConversationMessage | None:
+    """Return one conversation message by id within a session."""
+    stmt = select(ConversationMessage).where(
+        ConversationMessage.project_id == project_id,
+        ConversationMessage.session_id == session_id,
+        ConversationMessage.id == message_id,
+    )
+    result = await session.execute(stmt)
+    return result.scalars().first()
+
+
+async def list_conversation_message_page(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    session_id: str,
+    limit: int = 50,
+    before_message_id: str | None = None,
+) -> ConversationMessagePageRows:
+    """Return a latest-first transcript slice while preserving ascending message order."""
+    effective_limit = max(1, limit)
+    anchor: ConversationMessage | None = None
+    if before_message_id is not None:
+        anchor = await get_conversation_message(
+            session,
+            project_id=project_id,
+            session_id=session_id,
+            message_id=before_message_id,
+        )
+
+    stmt = select(ConversationMessage).where(
+        ConversationMessage.project_id == project_id,
+        ConversationMessage.session_id == session_id,
+    )
+    if anchor is not None:
+        stmt = stmt.where(
+            or_(
+                ConversationMessage.created_at < anchor.created_at,
+                and_(
+                    ConversationMessage.created_at == anchor.created_at,
+                    ConversationMessage.id < anchor.id,
+                ),
+            )
+        )
+
+    stmt = stmt.order_by(
+        ConversationMessage.created_at.desc(),
+        ConversationMessage.id.desc(),
+    ).limit(effective_limit + 1)
+    result = await session.execute(stmt)
+    rows = list(result.scalars().all())
+    has_more_before = len(rows) > effective_limit
+    if has_more_before:
+        rows = rows[:effective_limit]
+    rows.reverse()
+    return ConversationMessagePageRows(messages=rows, has_more_before=has_more_before)
 
 
 async def get_agent_session_summary(

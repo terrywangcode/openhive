@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, cast
 import httpx
 import structlog
 import yaml
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from packages.shared.api_types import (
     AgentRunDetail,
     AgentRunEventItem,
@@ -27,6 +27,7 @@ from packages.shared.api_types import (
     ChangeRecord,
     ChannelInfo,
     ConversationMessageItem,
+    ConversationMessagePage,
     ConversationSessionDetail,
     ConversationSessionListItem,
     CreateChannelRequest,
@@ -114,6 +115,7 @@ from hive.db.queries import (
     get_account_token_usage,
     get_agent_run,
     get_agent_token_usage_summary,
+    get_conversation_message,
     get_conversation_session,
     get_project_token_usage_summary,
     get_run_spans,
@@ -123,6 +125,7 @@ from hive.db.queries import (
     get_trace_spans,
     list_agent_run_events,
     list_agent_runs,
+    list_conversation_message_page,
     list_conversation_messages,
     list_conversation_sessions,
     list_tool_artifacts,
@@ -2626,6 +2629,46 @@ async def get_project_session_detail(
     return await _build_conversation_session_detail(session, conversation)
 
 
+@router.get("/{project_id}/sessions/{session_id}/messages", response_model=ConversationMessagePage)
+async def get_project_session_messages(
+    project_id: str,
+    session_id: str,
+    before_message_id: str | None = None,
+    limit: int = Query(default=40, ge=1, le=100),
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return a bounded transcript slice for incremental Local Chat history loading."""
+    await _get_project_for_user(project_id, current_user, session)
+    conversation = await get_conversation_session(session, project_id=project_id, session_id=session_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    if before_message_id is not None:
+        anchor = await get_conversation_message(
+            session,
+            project_id=project_id,
+            session_id=session_id,
+            message_id=before_message_id,
+        )
+        if anchor is None:
+            raise HTTPException(status_code=404, detail="Message not found")
+
+    page = await list_conversation_message_page(
+        session,
+        project_id=project_id,
+        session_id=session_id,
+        limit=limit,
+        before_message_id=before_message_id,
+    )
+    return ConversationMessagePage(
+        session_id=session_id,
+        project_id=project_id,
+        messages=await _build_conversation_message_items(session, project_id=project_id, messages=page.messages),
+        has_more_before=page.has_more_before,
+    )
+
+
 @router.get("/{project_id}/runs", response_model=list[AgentRunListItem])
 async def list_project_runs(
     project_id: str,
@@ -3244,15 +3287,6 @@ async def _build_conversation_session_detail(
         project_id=conversation_row.project_id,
         session_id=conversation_row.id,
     )
-    trace_to_run_id = await map_run_ids_for_trace_ids(
-        session,
-        project_id=conversation_row.project_id,
-        trace_ids=[
-            message.trace_id
-            for message in (_as_conversation_message_row(msg) for msg in messages)
-            if message.trace_id
-        ],
-    )
     return ConversationSessionDetail(
         session_id=conversation_row.id,
         project_id=conversation_row.project_id,
@@ -3267,25 +3301,48 @@ async def _build_conversation_session_detail(
         started_at=conversation_row.started_at,
         last_message_at=conversation_row.last_message_at,
         last_trace_id=conversation_row.last_trace_id or None,
-        messages=[
-            ConversationMessageItem(
-                message_id=message.id,
-                session_id=message.session_id,
-                project_id=message.project_id,
-                agent_id=message.agent_id,
-                run_id=trace_to_run_id.get(message.trace_id or ""),
-                trace_id=message.trace_id or None,
-                role=message.role,
-                sender_id=message.sender_id,
-                sender_name=message.sender_name,
-                content_text=message.content_text,
-                content_json=_flat_map(message.content_json),
-                message_source_id=message.message_source_id,
-                created_at=message.created_at,
-            )
+        messages=await _build_conversation_message_items(
+            session,
+            project_id=conversation_row.project_id,
+            messages=messages,
+        ),
+    )
+
+
+async def _build_conversation_message_items(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    messages: list[object],
+) -> list[ConversationMessageItem]:
+    """Map persisted transcript rows into API items with correlated run ids."""
+    trace_to_run_id = await map_run_ids_for_trace_ids(
+        session,
+        project_id=project_id,
+        trace_ids=[
+            message.trace_id
             for message in (_as_conversation_message_row(msg) for msg in messages)
+            if message.trace_id
         ],
     )
+    return [
+        ConversationMessageItem(
+            message_id=message.id,
+            session_id=message.session_id,
+            project_id=message.project_id,
+            agent_id=message.agent_id,
+            run_id=trace_to_run_id.get(message.trace_id or ""),
+            trace_id=message.trace_id or None,
+            role=message.role,
+            sender_id=message.sender_id,
+            sender_name=message.sender_name,
+            content_text=message.content_text,
+            content_json=_flat_map(message.content_json),
+            message_source_id=message.message_source_id,
+            created_at=message.created_at,
+        )
+        for message in (_as_conversation_message_row(msg) for msg in messages)
+    ]
 
 
 async def _run_scout_local_room_turn(
