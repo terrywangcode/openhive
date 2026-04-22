@@ -113,11 +113,14 @@ describe("LocalChatClientPage", () => {
     renderWithClient(<LocalChatClientPage />);
 
     const transcriptLabel = await screen.findByText("Transcript");
+    const latestReply = await screen.findByText("Project status update.");
     const composerDescription = screen.getByText(
       "Reply from the latest Keeper context without scrolling away from the conversation.",
     );
 
     expect(transcriptLabel.compareDocumentPosition(composerDescription) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(latestReply.closest("article")).toHaveClass("mr-auto");
+    expect(screen.queryByText("Plan the work first")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open session detail" })).toHaveAttribute(
       "href",
       "/projects/proj-123/sessions/sess-1",

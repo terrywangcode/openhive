@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Chip } from "@/components/ui/chip";
+import { cx } from "@/components/ui/cx";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Surface } from "@/components/ui/surface";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
@@ -11,9 +12,13 @@ import type { ConversationMessageItem } from "@/types/api";
 export function ConversationTranscript({
   messages,
   projectId,
+  variant = "timeline",
+  className,
 }: {
   messages: ConversationMessageItem[];
   projectId?: string;
+  variant?: "timeline" | "chat";
+  className?: string;
 }) {
   const { language, t } = useDashboardLanguage();
 
@@ -27,16 +32,24 @@ export function ConversationTranscript({
   }
 
   return (
-    <div className="space-y-4">
+    <div className={cx(variant === "chat" ? "flex flex-col gap-3" : "space-y-4", className)}>
       {messages.map((message) => (
         <Surface
           key={message.message_id}
           as="article"
           tone={getMessageTone(message.role)}
           padding="compact"
-          className="space-y-3 shadow-none"
+          className={cx(
+            "space-y-3 shadow-none",
+            getMessageLayoutClass(message.role, variant),
+          )}
         >
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div
+            className={cx(
+              "flex flex-wrap items-center gap-2 text-xs",
+              variant === "chat" ? "text-[0.78rem]" : null,
+            )}
+          >
             <RoleBadge role={message.role} />
             <span className="font-medium text-[var(--text-primary)]">
               {message.sender_name ?? fallbackSender(message.role, t)}
@@ -112,4 +125,23 @@ function getMessageTone(role: string): "default" | "muted" | "tint" {
     return "muted";
   }
   return "default";
+}
+
+function getMessageLayoutClass(
+  role: string,
+  variant: "timeline" | "chat",
+): string {
+  if (variant !== "chat") {
+    return "";
+  }
+
+  if (role === "user") {
+    return "ml-auto max-w-[88%] rounded-[1.25rem_1.25rem_0.5rem_1.25rem]";
+  }
+
+  if (role === "assistant") {
+    return "mr-auto max-w-[88%] rounded-[1.25rem_1.25rem_1.25rem_0.5rem]";
+  }
+
+  return "max-w-full rounded-[1rem]";
 }
