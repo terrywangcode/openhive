@@ -1,0 +1,7 @@
+{
+  "feature_enabled": false,
+  "owners": [
+    "ops"
+  ],
+  "rollout": "manual"
+}

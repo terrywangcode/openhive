@@ -1,4 +1,4 @@
-.PHONY: run run-sandbox test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate k8s-preview-plan k8s-preview-install validate validate-full validate-ci validate-release validate-release-live-backend validate-release-scan verify-api eval-core eval-smoke eval-live eval-report eval-generate-benchmark eval-live-benchmark kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
+.PHONY: run run-sandbox test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate k8s-preview-plan k8s-preview-install validate validate-full validate-ci validate-release validate-release-live-backend validate-release-scan verify-api eval-core eval-smoke eval-live eval-report eval-generate-benchmark eval-live-benchmark eval-sample-workspaces eval-benchmark-samples eval-benchmark-sample-report kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
 
 # === Backend ===
 run:
@@ -105,6 +105,19 @@ eval-live-benchmark:
 	@test -n "$(source)" || (echo "Missing required source=<path>" && exit 1)
 	@test -n "$(project_id)" || (echo "Missing required project_id=<project-id>" && exit 1)
 	python3 scripts/evals/run_live_benchmark.py --benchmark "$(benchmark)" --source "$(source)" --project-id "$(project_id)" $(if $(pack_id),--pack-id "$(pack_id)") $(if $(profile),--profile "$(profile)") $(if $(workspace_root),--workspace-root "$(workspace_root)") $(if $(workspace_map),--workspace-map "$(workspace_map)") $(if $(room_id),--room-id "$(room_id)") $(if $(room_name),--room-name "$(room_name)")
+
+eval-sample-workspaces:
+	python3 scripts/evals/materialize_sample_workspaces.py
+
+eval-benchmark-samples:
+	@test -n "$(project_id)" || (echo "Usage: make eval-benchmark-samples project_id=<project-id>" && exit 1)
+	python3 scripts/evals/materialize_sample_workspaces.py
+	python3 scripts/evals/run_live_benchmark.py --benchmark gaia --source evals/samples/benchmark-sources/gaia-smoke.jsonl --project-id "$(project_id)" --pack-id gaia-smoke-samples --label samples
+	python3 scripts/evals/run_live_benchmark.py --benchmark terminal-bench --source evals/samples/benchmark-sources/terminal-bench-smoke.json --project-id "$(project_id)" --workspace-map .artifacts/evals/sample-workspaces/workspace-map.json --pack-id terminal-bench-smoke-samples --label samples
+	python3 scripts/evals/run_live_benchmark.py --benchmark swe-bench-verified --source evals/samples/benchmark-sources/swebench-verified-smoke.json --project-id "$(project_id)" --workspace-map .artifacts/evals/sample-workspaces/workspace-map.json --pack-id swebench-verified-smoke-samples --label samples
+
+eval-benchmark-sample-report:
+	python3 scripts/evals/report_sample_benchmarks.py
 
 # === Knowledge base ===
 # These KB targets use repo-local wrappers in `scripts/`, while the reusable

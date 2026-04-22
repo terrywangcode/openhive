@@ -1,0 +1,26 @@
+[
+  {
+    "instance_id": "sample-terminal-text-append",
+    "repo": "openhive/sample-terminal-text",
+    "difficulty": "smoke",
+    "problem_statement": "Edit tracked.txt so the complete file content is exactly: alpha\\nbeta\\nrelease-ready\\nDo not change any other file.",
+    "target_paths": ["tracked.txt"],
+    "acceptance_criteria": ["tracked.txt content is exactly alpha, beta, release-ready, with one trailing newline."]
+  },
+  {
+    "instance_id": "sample-terminal-json-toggle",
+    "repo": "openhive/sample-terminal-json",
+    "difficulty": "smoke",
+    "problem_statement": "Edit config.json so it becomes exactly: {\\n  \"feature_enabled\": true,\\n  \"owners\": [\\n    \"ops\",\\n    \"pm\"\\n  ],\\n  \"rollout\": \"staged\"\\n}\\nDo not change any other file.",
+    "target_paths": ["config.json"],
+    "acceptance_criteria": ["config.json matches the requested pretty-printed JSON exactly."]
+  },
+  {
+    "instance_id": "sample-terminal-python-greeting",
+    "repo": "openhive/sample-terminal-python",
+    "difficulty": "smoke",
+    "problem_statement": "Update app.py so build_message(name) returns the exact string Hello, <name>! instead of the current lowercase variant. Keep the function name unchanged.",
+    "target_paths": ["app.py"],
+    "acceptance_criteria": ["build_message(\"Ada\") returns Hello, Ada!"]
+  }
+]

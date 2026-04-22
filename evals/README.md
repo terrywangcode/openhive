@@ -78,6 +78,30 @@ Those generated dataset rows invoke `scripts/evals/run_external_case.py`, which
 uses the referenced execution profile to dispatch the case into your real
 OpenHive runner or judge.
 
+Versioned smoke fixtures live under `evals/samples/`. For sandbox-backed
+samples, materialize the local git workspaces first:
+
+```bash
+python3 scripts/evals/materialize_sample_workspaces.py
+```
+
+Then run the sample set for one benchmark, for example:
+
+```bash
+python3 scripts/evals/run_live_benchmark.py \
+  --benchmark terminal-bench \
+  --source evals/samples/benchmark-sources/terminal-bench-smoke.json \
+  --project-id <project-id> \
+  --workspace-map .artifacts/evals/sample-workspaces/workspace-map.json \
+  --pack-id terminal-bench-smoke-samples
+```
+
+After running one or more sample packs, generate a consolidated markdown report:
+
+```bash
+python3 scripts/evals/report_sample_benchmarks.py
+```
+
 Run the whole live benchmark flow in one command:
 
 ```bash

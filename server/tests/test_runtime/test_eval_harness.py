@@ -36,6 +36,8 @@ eval_task_status = _load_module("scripts", "evals", "judges", "task_status.py")
 eval_workspace_map = _load_module("scripts", "evals", "workspace_map.py")
 eval_run_live_benchmark = _load_module("scripts", "evals", "run_live_benchmark.py")
 eval_run_live_pack = _load_module("scripts", "evals", "run_live_pack.py")
+eval_sample_workspaces = _load_module("scripts", "evals", "materialize_sample_workspaces.py")
+eval_sample_report = _load_module("scripts", "evals", "report_sample_benchmarks.py")
 
 
 def test_run_pack_writes_results_and_history(tmp_path: Path) -> None:
@@ -634,6 +636,121 @@ def test_generate_benchmark_pack_from_gaia_source(tmp_path: Path) -> None:
     dataset_row = json.loads(dataset_path.read_text(encoding="utf-8").splitlines()[0])
     assert dataset_row["command"][:2] == ["python3", "scripts/evals/run_external_case.py"]
     assert dataset_row["role"] == "scout"
+
+
+@pytest.mark.parametrize(
+    ("benchmark", "source_rel", "profile_rel", "expected_count"),
+    [
+        ("gaia", "evals/samples/benchmark-sources/gaia-smoke.jsonl", "evals/profiles/gaia.local-chat.template.json", 3),
+        (
+            "terminal-bench",
+            "evals/samples/benchmark-sources/terminal-bench-smoke.json",
+            "evals/profiles/terminal-bench.sandbox.template.json",
+            3,
+        ),
+        (
+            "swe-bench-verified",
+            "evals/samples/benchmark-sources/swebench-verified-smoke.json",
+            "evals/profiles/swebench-verified.sandbox.template.json",
+            2,
+        ),
+    ],
+)
+def test_committed_sample_benchmark_sources_generate_packs(
+    tmp_path: Path,
+    benchmark: str,
+    source_rel: str,
+    profile_rel: str,
+    expected_count: int,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    result = eval_benchmark_pack.generate_pack(
+        benchmark=benchmark,
+        source_path=repo_root / source_rel,
+        output_root=tmp_path / "generated",
+        profile_path=repo_root / profile_rel,
+        pack_id=f"{benchmark}-sample",
+        root=repo_root,
+    )
+
+    dataset_rows = [json.loads(line) for line in result["dataset_path"].read_text(encoding="utf-8").splitlines()]
+    assert len(dataset_rows) == expected_count
+    assert len(list(result["case_dir"].glob("*.json"))) == expected_count
+
+
+def test_materialize_sample_workspaces_recreates_clean_git_repos(tmp_path: Path) -> None:
+    seed_root = tmp_path / "seeds"
+    (seed_root / "sample-one").mkdir(parents=True, exist_ok=True)
+    (seed_root / "sample-one" / "tracked.txt").write_text("before\n", encoding="utf-8")
+    output_root = tmp_path / "out"
+
+    first = eval_sample_workspaces.materialize_sample_workspaces(
+        seed_root=seed_root,
+        output_root=output_root,
+    )
+
+    workspace_dir = Path(first["workspace_root"]) / "sample-one"
+    assert (workspace_dir / ".git").exists()
+    assert (workspace_dir / "tracked.txt").read_text(encoding="utf-8") == "before\n"
+
+    (workspace_dir / "tracked.txt").write_text("mutated\n", encoding="utf-8")
+    second = eval_sample_workspaces.materialize_sample_workspaces(
+        seed_root=seed_root,
+        output_root=output_root,
+    )
+
+    assert second["workspace_count"] == 1
+    assert (workspace_dir / "tracked.txt").read_text(encoding="utf-8") == "before\n"
+    manifest = json.loads((output_root / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["workspace_count"] == 1
+    workspace_map = json.loads((output_root / "workspace-map.json").read_text(encoding="utf-8"))
+    assert workspace_map["repos"]["openhive/sample-one"]["upload_workspace_archive"] is True
+
+
+def test_sample_benchmark_report_summarizes_latest_pack_runs(tmp_path: Path) -> None:
+    history_dir = tmp_path / "history"
+    history_dir.mkdir(parents=True, exist_ok=True)
+    rows = {
+        "gaia-smoke-samples": {
+            "pack_id": "gaia-smoke-samples",
+            "display_name": "gaia benchmark pack",
+            "run_id": "run-gaia",
+            "label": "samples",
+            "finished_at": "2026-04-22T00:00:01+00:00",
+            "counts": {"total": 3, "passed": 3, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+            "git": {"commit": "abcdef1234567890"},
+            "rollups": {"slowest_cases": [{"case_id": "gaia-case", "duration_sec": 1.5, "status": "passed"}]},
+        },
+        "terminal-bench-smoke-samples": {
+            "pack_id": "terminal-bench-smoke-samples",
+            "display_name": "terminal-bench benchmark pack",
+            "run_id": "run-terminal",
+            "label": "samples",
+            "finished_at": "2026-04-22T00:00:02+00:00",
+            "counts": {"total": 3, "passed": 2, "failed": 1, "skipped": 0, "pass_rate": 66.67},
+            "git": {"commit": "1234567890abcdef"},
+            "delta": {
+                "previous_run_id": "prev-terminal",
+                "pass_rate_delta": 66.67,
+                "passed_delta": 2,
+                "failed_delta": -1,
+                "skipped_delta": 0,
+            },
+            "rollups": {"slowest_cases": [{"case_id": "terminal-case", "duration_sec": 4.0, "status": "passed"}]},
+        },
+    }
+    for pack_id, payload in rows.items():
+        (history_dir / f"{pack_id}.jsonl").write_text(json.dumps(payload) + "\n", encoding="utf-8")
+
+    report = eval_sample_report.build_sample_benchmark_report(
+        pack_ids=["gaia-smoke-samples", "terminal-bench-smoke-samples", "missing-pack"],
+        record_root=tmp_path,
+    )
+
+    assert "Aggregate pass rate: 83.33%" in report
+    assert "`gaia-smoke-samples`" in report
+    assert "`terminal-bench-smoke-samples`" in report
+    assert "terminal-case" in report
 
 
 def test_generate_benchmark_pack_main_defaults_output_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

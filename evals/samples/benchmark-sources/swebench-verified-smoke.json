@@ -1,0 +1,20 @@
+[
+  {
+    "instance_id": "sample-swebench-status-alias",
+    "repo": "openhive/sample-swebench-status",
+    "base_commit": "sample-seed",
+    "difficulty": "smoke",
+    "problem_statement": "normalize_status still returns done for the done alias. Update src/status.py so normalize_status(\"done\") returns completed while normalize_status(\" running \") still returns running. Keep the public function signature unchanged.",
+    "target_paths": ["src/status.py"],
+    "acceptance_criteria": ["normalize_status(\"done\") returns completed.", "normalize_status(\" running \") returns running."]
+  },
+  {
+    "instance_id": "sample-swebench-template-format",
+    "repo": "openhive/sample-swebench-template",
+    "base_commit": "sample-seed",
+    "difficulty": "smoke",
+    "problem_statement": "build_title currently preserves caller casing. Update src/template.py so the name is uppercased, the environment is lowercased, and the separator becomes ` - `. For example, build_title(\"Release\", \"PROD\") should return RELEASE - prod.",
+    "target_paths": ["src/template.py"],
+    "acceptance_criteria": ["build_title(\"Release\", \"PROD\") returns RELEASE - prod."]
+  }
+]

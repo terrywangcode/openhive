@@ -1,0 +1,3 @@
+{"task_id":"gaia-smoke-codename","Question":"Read this note and reply with the codename only: the rollout codename is ORANGE-PANDA.","Final answer":"ORANGE-PANDA","Level":"1","difficulty":"smoke"}
+{"task_id":"gaia-smoke-earliest-time","Question":"Three jobs finish at 09:00, 08:30, and 09:15 UTC. Reply with the earliest time in HH:MM format only.","Final answer":"08:30","Level":"1","difficulty":"smoke"}
+{"task_id":"gaia-smoke-rollout-gate","Question":"A release checklist says database migrated=yes, smoke tests=pass, rollback ready=yes. Reply with the exact phrase ready for rollout if all conditions are positive.","Final answer":"ready for rollout","Level":"2","difficulty":"smoke"}
