@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConsoleSectionDirectory } from "@/components/console-section-directory";
 import { RunDetailPanel } from "@/components/run-detail";
-import { DashboardConsoleMap } from "@/components/dashboard-console-map";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -126,8 +125,6 @@ export default function AdminPage() {
           </>
         )}
       />
-
-      <DashboardConsoleMap currentPath="/admin" isAdmin />
 
       <Surface tone="tint" className="space-y-5">
         <div>

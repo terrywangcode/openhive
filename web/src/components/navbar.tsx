@@ -24,11 +24,6 @@ export type DashboardNavSection = {
   items: DashboardNavItem[];
 };
 
-type BuildDashboardNavSectionsOptions = {
-  isAdmin?: boolean;
-  projectCount?: number;
-};
-
 export type DashboardRouteContext = {
   label: string;
   subtitle: string;
@@ -169,32 +164,24 @@ const NAV_SECTIONS: DashboardNavSectionDefinition[] = [
   },
 ];
 
-export function buildDashboardNavSections(
-  language: DashboardLanguageCode = "en",
-  options: BuildDashboardNavSectionsOptions = {},
-): DashboardNavSection[] {
-  return NAV_SECTIONS.map((section) => ({
-    ...section,
-    label: translateDashboardText(language, section.labelKey),
-    items: section.items
-      .filter((item) => !item.adminOnly || options.isAdmin)
-      .map((item) => ({
-        ...item,
-        label: translateDashboardText(language, item.labelKey),
-        description: translateDashboardText(language, item.descriptionKey),
-        count: item.href === "/projects" && options.projectCount != null ? String(options.projectCount) : item.count,
-      })),
-  })).filter((section) => section.items.length > 0);
-}
-
 export function getDashboardNavSections(
   user: CurrentUser | null,
   language: DashboardLanguageCode = "en",
 ): DashboardNavSection[] {
-  return buildDashboardNavSections(language, {
-    isAdmin: user?.role === "admin",
-    projectCount: user?.projects.length,
-  });
+  const isAdmin = user?.role === "admin";
+
+  return NAV_SECTIONS.map((section) => ({
+    ...section,
+    label: translateDashboardText(language, section.labelKey),
+    items: section.items
+      .filter((item) => !item.adminOnly || isAdmin)
+      .map((item) => ({
+        ...item,
+        label: translateDashboardText(language, item.labelKey),
+        description: translateDashboardText(language, item.descriptionKey),
+        count: item.href === "/projects" && user ? String(user.projects.length) : item.count,
+      })),
+  })).filter((section) => section.items.length > 0);
 }
 
 export function isAuthenticationRoute(pathname: string): boolean {

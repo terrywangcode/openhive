@@ -28,7 +28,6 @@ import {
   summarizeExtensionGovernance,
   summarizeMarketplaceSources,
 } from "@/lib/extensions-hub";
-import { DashboardConsoleMap } from "@/components/dashboard-console-map";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -199,8 +198,6 @@ export default function ExtensionsClientPage() {
         actionsClassName="w-full justify-between sm:w-auto sm:justify-end"
         actions={<ActionLink href="/audit" variant="subtle" className="w-full justify-center px-3 sm:w-auto">{t("extensions.page.openAuditLog")}</ActionLink>}
       />
-
-      <DashboardConsoleMap currentPath="/extensions" isAdmin={effectiveUser.role === "admin"} />
 
       <DashboardErrorBoundary
         title={t("extensions.page.boundaryTitle")}
