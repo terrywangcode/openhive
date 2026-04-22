@@ -15,6 +15,17 @@ import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { formatDashboardDateTime } from "@/lib/dashboard-format";
 import { getSampleRunDetailById, getSampleSessionById } from "@/lib/sample-workspace";
 import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
+import { useConversationTranscriptHistory } from "@/lib/transcript-history";
+
+const CHAT_PANEL_CLASS =
+  "mt-1 flex min-h-[26rem] flex-1 flex-col overflow-hidden rounded-[1.25rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] xl:min-h-0 xl:max-h-[calc(100vh-22rem)]";
+const CHAT_PANEL_HEADER_CLASS =
+  "flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3";
+const CHAT_PANEL_BODY_CLASS = "relative min-h-0 flex-1 overflow-y-auto px-4 py-4 scroll-pb-40";
+const CHAT_PANEL_FOOTER_CLASS =
+  "sticky bottom-0 z-10 border-t border-[var(--border-subtle)] bg-[color:rgba(250,250,248,0.94)] px-4 py-4 backdrop-blur";
+const TEXTAREA_CLASS =
+  "w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3.5 py-3 text-sm text-[var(--text-primary)] transition outline-none hover:border-[var(--border-strong)] focus:border-[var(--border-strong)] focus:bg-[#fbfbf9] focus:shadow-[0_0_0_3px_rgba(17,23,20,0.04)]";
 
 export default function SessionDetailPage() {
   const params = useParams();
@@ -40,6 +51,14 @@ export default function SessionDetailPage() {
 
   const effectiveProject = sampleWorkspace?.project ?? project;
   const effectiveSession = sampleWorkspace ? getSampleSessionById(sessionId, sampleWorkspace) : session;
+  const sessionHistory = useConversationTranscriptHistory({
+    projectId,
+    queryKey: ["project-session-messages", projectId, sampleWorkspace ? null : sessionId],
+    sessionId: sampleWorkspace ? null : sessionId,
+  });
+  const transcriptMessages = sampleWorkspace
+    ? effectiveSession?.messages ?? []
+    : sessionHistory.messages;
 
   const runIds = effectiveSession
     ? Array.from(
@@ -80,6 +99,9 @@ export default function SessionDetailPage() {
     onSuccess: async (updatedSession) => {
       setDraft("");
       await queryClient.invalidateQueries({ queryKey: ["project-sessions", projectId] });
+      await queryClient.invalidateQueries({
+        queryKey: ["project-session-messages", projectId, updatedSession.session_id],
+      });
       if (updatedSession.session_id === sessionId) {
         queryClient.setQueryData(["project-session", projectId, sessionId], updatedSession);
         return;
@@ -153,58 +175,114 @@ export default function SessionDetailPage() {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-6">
-          <ConversationTranscript messages={effectiveSession.messages} projectId={projectId} />
+          <Surface className="flex min-h-[42rem] flex-col gap-5">
+            <div>
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSessions.detail.title")}</h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                {sampleWorkspace
+                  ? t("projectSessions.detail.sampleBanner")
+                  : t("projectSessions.detail.defaultBanner")}
+              </p>
+            </div>
 
-          {effectiveSession.agent_role === "keeper" && !sampleWorkspace ? (
-            <Surface className="space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className={CHAT_PANEL_CLASS}>
+              <div className={CHAT_PANEL_HEADER_CLASS}>
                 <div>
-                  <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-                    {isWebDirectSession ? t("projectSessions.detail.continueTitle") : t("projectSessions.detail.startLocalTitle")}
-                  </h2>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                    {t("localChat.page.transcript")}
+                  </p>
                   <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
-                    {isWebDirectSession
-                      ? t("projectSessions.detail.continueDescription")
-                      : t("projectSessions.detail.startLocalDescription")}
+                    {t("localChat.page.transcriptDescription")}
                   </p>
                 </div>
                 <Chip tone="neutral">{t("projectSessions.detail.messageCount", { count: effectiveSession.message_count })}</Chip>
               </div>
-
-              <form
-                className="space-y-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const contentText = draft.trim();
-                  if (!contentText || sendMessage.isPending) return;
-                  sendMessage.mutate(contentText);
-                }}
+              <div
+                ref={sampleWorkspace ? undefined : sessionHistory.scrollRegionRef}
+                data-testid="session-transcript-scroll-region"
+                className={CHAT_PANEL_BODY_CLASS}
+                onScroll={sampleWorkspace ? undefined : sessionHistory.handleScroll}
               >
-                <label className="block">
-                  <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{t("projectSessions.detail.message")}</span>
-                  <textarea
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    rows={4}
-                    placeholder={t("projectSessions.detail.messagePlaceholder")}
-                    className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)] focus:outline-none"
-                  />
-                </label>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-sm text-[var(--danger-primary)]">
-                    {sendMessage.error instanceof Error ? sendMessage.error.message : ""}
+                {!sampleWorkspace && sessionHistory.isLoadingOlder ? (
+                  <div className="mb-3 flex justify-center">
+                    <Chip tone="neutral">{t("localChat.page.loadingHistory")}</Chip>
                   </div>
-                  <Button type="submit" className="w-full justify-center sm:w-auto" disabled={sendMessage.isPending || draft.trim().length === 0}>
-                    {sendMessage.isPending
-                      ? t("projectSessions.detail.sending")
-                      : isWebDirectSession
-                        ? t("projectSessions.detail.send")
-                        : t("projectSessions.detail.startLocalSession")}
-                  </Button>
+                ) : null}
+                {!sampleWorkspace && sessionHistory.error ? (
+                  <div className="mb-3 text-sm text-[var(--danger-primary)]">{sessionHistory.error.message}</div>
+                ) : null}
+                {!sampleWorkspace && !sessionHistory.isLoading && sessionHistory.showJumpToLatest ? (
+                  <div className="sticky bottom-3 z-10 mb-3 flex justify-center">
+                    <Button type="button" size="sm" variant="secondary" onClick={sessionHistory.scrollToLatest}>
+                      {t("localChat.page.jumpToLatest")}
+                    </Button>
+                  </div>
+                ) : null}
+                {!sampleWorkspace && sessionHistory.isLoading && transcriptMessages.length === 0 ? (
+                  <div className="flex min-h-40 items-center justify-center text-sm text-[var(--text-secondary)]">
+                    {t("localChat.page.loadingHistory")}
+                  </div>
+                ) : (
+                  <ConversationTranscript
+                    messages={transcriptMessages}
+                    projectId={projectId}
+                    variant="chat"
+                  />
+                )}
+              </div>
+
+              {effectiveSession.agent_role === "keeper" && !sampleWorkspace ? (
+                <div className={CHAT_PANEL_FOOTER_CLASS}>
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                      {t("projectSessions.detail.message")}
+                    </p>
+                    <h3 className="mt-1 text-base font-semibold text-[var(--text-primary)]">
+                      {isWebDirectSession ? t("projectSessions.detail.continueTitle") : t("projectSessions.detail.startLocalTitle")}
+                    </h3>
+                    <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
+                      {isWebDirectSession
+                        ? t("projectSessions.detail.continueDescription")
+                        : t("projectSessions.detail.startLocalDescription")}
+                    </p>
+                  </div>
+
+                  <form
+                    className="mt-4 space-y-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const contentText = draft.trim();
+                      if (!contentText || sendMessage.isPending) return;
+                      sendMessage.mutate(contentText);
+                    }}
+                  >
+                    <label className="block">
+                      <span className="sr-only">{t("projectSessions.detail.message")}</span>
+                      <textarea
+                        value={draft}
+                        onChange={(event) => setDraft(event.target.value)}
+                        rows={4}
+                        placeholder={t("projectSessions.detail.messagePlaceholder")}
+                        className={TEXTAREA_CLASS}
+                      />
+                    </label>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="text-sm text-[var(--danger-primary)]">
+                        {sendMessage.error instanceof Error ? sendMessage.error.message : ""}
+                      </div>
+                      <Button type="submit" className="w-full justify-center sm:w-auto" disabled={sendMessage.isPending || draft.trim().length === 0}>
+                        {sendMessage.isPending
+                          ? t("projectSessions.detail.sending")
+                          : isWebDirectSession
+                            ? t("projectSessions.detail.send")
+                            : t("projectSessions.detail.startLocalSession")}
+                      </Button>
+                    </div>
+                  </form>
                 </div>
-              </form>
-            </Surface>
-          ) : null}
+              ) : null}
+            </div>
+          </Surface>
         </div>
 
         <aside className="space-y-4">

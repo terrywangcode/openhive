@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SessionDetailPage from "./page";
@@ -18,6 +18,7 @@ const { projectsApi } = vi.hoisted(() => ({
   projectsApi: {
     get: vi.fn(),
     getSession: vi.fn(),
+    listSessionMessages: vi.fn(),
     getRun: vi.fn(),
     postSessionMessage: vi.fn(),
     createKeeperSession: vi.fn(),
@@ -113,12 +114,19 @@ describe("SessionDetailPage", () => {
     pushMock.mockReset();
     projectsApi.get.mockReset();
     projectsApi.getSession.mockReset();
+    projectsApi.listSessionMessages.mockReset();
     projectsApi.getRun.mockReset();
     projectsApi.postSessionMessage.mockReset();
     projectsApi.createKeeperSession.mockReset();
 
     projectsApi.get.mockResolvedValue(project);
     projectsApi.getSession.mockResolvedValue(session);
+    projectsApi.listSessionMessages.mockResolvedValue({
+      session_id: "session-1",
+      project_id: "proj-123",
+      messages: session.messages,
+      has_more_before: false,
+    });
     projectsApi.getRun.mockResolvedValue(run);
     projectsApi.postSessionMessage.mockResolvedValue(session);
     projectsApi.createKeeperSession.mockResolvedValue(session);
@@ -138,6 +146,36 @@ describe("SessionDetailPage", () => {
     expect(screen.getByRole("link", { name: "Audit" })).toHaveAttribute(
       "href",
       "/audit?scope=project&projectId=proj-123",
+    );
+  });
+
+  it("loads older session messages on upward scroll instead of rendering the full transcript at once", async () => {
+    projectsApi.listSessionMessages.mockResolvedValueOnce({
+      session_id: "session-1",
+      project_id: "proj-123",
+      messages: [session.messages[1]],
+      has_more_before: true,
+    });
+    projectsApi.listSessionMessages.mockResolvedValueOnce({
+      session_id: "session-1",
+      project_id: "proj-123",
+      messages: [session.messages[0]],
+      has_more_before: false,
+    });
+
+    renderWithClient(<SessionDetailPage />);
+
+    expect(await screen.findByText("Here is the run summary.")).toBeInTheDocument();
+    expect(screen.queryByText("Review this sandbox change.")).not.toBeInTheDocument();
+
+    fireEvent.scroll(screen.getByTestId("session-transcript-scroll-region"));
+
+    expect(await screen.findByText("Review this sandbox change.")).toBeInTheDocument();
+    expect(projectsApi.listSessionMessages).toHaveBeenNthCalledWith(
+      2,
+      "proj-123",
+      "session-1",
+      { beforeMessageId: "msg-2", limit: 40 },
     );
   });
 });
