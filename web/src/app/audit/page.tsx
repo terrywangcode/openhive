@@ -336,10 +336,37 @@ function AuditPageStateful({
     setPage(1);
   };
 
-  const hasActiveFilters = Boolean(effectiveProjectId || changeType || agentId || triggeredBy || dateFrom || dateTo);
+  const hasActiveFilters = Boolean(
+    effectiveProjectId ||
+    changeType ||
+    triggeredBy ||
+    dateFrom ||
+    dateTo ||
+    (platformMode ? agentId && agentId !== QUEEN_AGENT_ID : agentId),
+  );
   const resultSummary = platformMode
     ? t("audit.page.resultSummaryPlatform")
     : t("audit.page.resultSummaryProject");
+  const emptyStateActions = !canQuery ? (
+    <>
+      <ActionLink href="/projects" variant="accent">
+        {t("audit.page.openProjects")}
+      </ActionLink>
+      {isAdmin ? (
+        <Button variant="secondary" onClick={() => handleScopeChange("platform")}>
+          {t("audit.page.switchToPlatformScope")}
+        </Button>
+      ) : null}
+    </>
+  ) : changesQuery.error ? (
+    <Button variant="secondary" onClick={() => void changesQuery.refetch()} disabled={changesQuery.isFetching}>
+      {t("audit.page.retry")}
+    </Button>
+  ) : hasActiveFilters ? (
+    <Button variant="secondary" onClick={clearFilters}>
+      {t("audit.page.clearFilters")}
+    </Button>
+  ) : undefined;
 
   return (
     <div data-testid="audit-page-container" className="space-y-6">
@@ -482,6 +509,7 @@ function AuditPageStateful({
           <EmptyState
             title={platformMode ? t("audit.page.choosePlatformFiltersTitle") : t("audit.page.startWithProjectTitle")}
             description={emptyDescription}
+            actions={emptyStateActions}
           />
         ) : changesQuery.isPending ? (
           <PageLoader
@@ -495,11 +523,13 @@ function AuditPageStateful({
               ? t("audit.page.failedForbiddenDescription")
               : t("audit.page.failedDescription")}
             tone="danger"
+            actions={emptyStateActions}
           />
         ) : changes.length === 0 ? (
           <EmptyState
             title={t("audit.page.noMatchingTitle")}
             description={t("audit.page.noMatchingDescription")}
+            actions={emptyStateActions}
           />
         ) : (
           <section className="space-y-4">

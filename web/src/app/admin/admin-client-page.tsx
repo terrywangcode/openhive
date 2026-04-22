@@ -103,6 +103,7 @@ export default function AdminPage() {
         kicker={t("admin.page.kicker")}
         title={t("admin.page.title")}
         subtitle={t("admin.page.subtitle")}
+        actionsClassName="w-full justify-between sm:w-auto sm:justify-end"
         actions={(
           <>
             <ActionLink href="/audit?scope=platform" variant="subtle" className="px-3">

@@ -27,14 +27,15 @@ const DAY_TABS: readonly TabOption<(typeof DAY_OPTIONS)[number]>[] = DAY_OPTIONS
 export default function UsageOverviewPage() {
   const [days, setDays] = useState<(typeof DAY_OPTIONS)[number]>(30);
   const [mobileTrendExpanded, setMobileTrendExpanded] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
   const { language, t } = useDashboardLanguage();
 
-  const { data: dailyUsage, isPending, error: dailyUsageError } = useQuery({
+  const { data: dailyUsage, isPending, error: dailyUsageError, refetch: refetchDailyUsage } = useQuery({
     queryKey: ["account-token-usage", days],
     queryFn: () => projectsApi.getAccountTokenUsage(days),
   });
 
-  const { data: projectUsage, error: projectUsageError } = useQuery({
+  const { data: projectUsage, error: projectUsageError, refetch: refetchProjectUsage } = useQuery({
     queryKey: ["account-project-token-usage", days],
     queryFn: () => projectsApi.getAccountProjectTokenUsage(days),
   });
@@ -136,11 +137,25 @@ export default function UsageOverviewPage() {
   }
 
   if (dailyUsageError || projectUsageError) {
+    const handleRetry = async () => {
+      setIsRetrying(true);
+      try {
+        await Promise.all([refetchDailyUsage(), refetchProjectUsage()]);
+      } finally {
+        setIsRetrying(false);
+      }
+    };
+
     return (
       <EmptyState
         title={t("usage.account.errorTitle")}
         description={t("usage.account.errorDescription")}
         tone="danger"
+        actions={(
+          <Button variant="secondary" onClick={() => void handleRetry()} disabled={isRetrying}>
+            {isRetrying ? t("usage.account.retrying") : t("usage.account.retry")}
+          </Button>
+        )}
       />
     );
   }
@@ -186,7 +201,7 @@ export default function UsageOverviewPage() {
   return (
     <div data-testid="usage-page-container" className="space-y-6">
       <PageHeader
-        kicker={t("usage.account.title")}
+        kicker={t("usage.account.kicker")}
         title={t("usage.account.title")}
         subtitle={t("usage.account.subtitle")}
         actions={<Tabs value={days} options={DAY_TABS} onChange={setDays} ariaLabel={t("usage.account.windowAriaLabel")} />}
