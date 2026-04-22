@@ -81,7 +81,7 @@ describe("SidebarNav", () => {
     expect(mobileNav.firstElementChild).toHaveClass("flex-wrap");
   });
 
-  it("shows a current-project shortcut card when the user is inside a project workspace", () => {
+  it("does not render a duplicate current-project card inside the sidebar", () => {
     render(
       <SidebarNav
         sections={getDashboardNavSections(pmUser)}
@@ -101,10 +101,7 @@ describe("SidebarNav", () => {
     );
 
     const sidebar = screen.getByTestId("sidebar-nav");
-    expect(within(sidebar).getByText("Current project")).toBeInTheDocument();
-    expect(within(sidebar).getByText("proj-001")).toBeInTheDocument();
-    expect(within(sidebar).getAllByRole("link", { name: "Overview" }).some((link) => link.getAttribute("href") === "/projects/proj-001")).toBe(true);
-    expect(within(sidebar).getAllByRole("link", { name: "Monitoring" }).some((link) => link.getAttribute("href") === "/projects/proj-001/usage")).toBe(true);
-    expect(within(sidebar).getAllByRole("link", { name: "Configuration" }).some((link) => link.getAttribute("href") === "/projects/proj-001/settings")).toBe(true);
+    expect(within(sidebar).queryByText("Current project")).not.toBeInTheDocument();
+    expect(within(sidebar).queryByText("proj-001")).not.toBeInTheDocument();
   });
 });
