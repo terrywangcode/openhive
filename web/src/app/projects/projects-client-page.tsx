@@ -28,6 +28,7 @@ import {
 } from "@/lib/sample-workspace";
 import type { SampleProjectCreateDraft } from "@/lib/sample-workspace-types";
 import type { PlatformHealth, ProjectSummary, TemplateInfo } from "@/types/api";
+import { hasActiveProjectFilters } from "./state";
 
 const E2E_PLATFORM_HEALTH: PlatformHealth = {
   status: "ok",
@@ -168,6 +169,11 @@ export default function ProjectsPage() {
       label: `${template.name}${template.description ? ` - ${template.description}` : ""}`,
     })),
   ];
+  const hasActiveFilters = hasActiveProjectFilters({
+    query,
+    statusFilter,
+    keeperFilter,
+  });
 
   const resetCreationDraft = () => {
     setFormError("");
@@ -194,6 +200,13 @@ export default function ProjectsPage() {
       void router.replace("/projects");
     }
     resetCreationDraft();
+  };
+
+  const resetProjectFilters = () => {
+    setQuery("");
+    setStatusFilter("all");
+    setKeeperFilter("all");
+    setPage(1);
   };
 
   const createProject = useMutation({
@@ -244,6 +257,11 @@ export default function ProjectsPage() {
         title={t("projects.loadErrorTitle")}
         description={t("projects.loadErrorDescription")}
         tone="danger"
+        actions={(
+          <Button variant="secondary" onClick={() => void projectsQuery.refetch()} disabled={projectsQuery.isFetching}>
+            {projectsQuery.isFetching ? t("projects.retrying") : t("projects.retry")}
+          </Button>
+        )}
       />
     );
   }
@@ -254,6 +272,7 @@ export default function ProjectsPage() {
         kicker={t("projects.kicker")}
         title={t("projects.title")}
         subtitle={t("projects.subtitle")}
+        actionsClassName="w-full justify-between sm:w-auto sm:justify-end"
         actions={(
           <>
             <Button
@@ -374,7 +393,17 @@ export default function ProjectsPage() {
                 >
                 </SelectField>
               </div>
-              <p className="text-sm text-[var(--text-tertiary)]">{t("projects.sortedByRecentActivity")}</p>
+              <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+                <p className="text-sm text-[var(--text-tertiary)]">{t("projects.sortedByRecentActivity")}</p>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={resetProjectFilters}
+                  disabled={!hasActiveFilters}
+                >
+                  {t("projects.resetFilters")}
+                </Button>
+              </div>
             </div>
 
             {filteredProjects.length === 0 ? (
@@ -382,15 +411,7 @@ export default function ProjectsPage() {
                 title={t("projects.noMatchingTitle")}
                 description={t("projects.noMatchingDescription")}
                 actions={(
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      setQuery("");
-                      setStatusFilter("all");
-                      setKeeperFilter("all");
-                      setPage(1);
-                    }}
-                  >
+                  <Button variant="secondary" onClick={resetProjectFilters}>
                     {t("projects.resetFilters")}
                   </Button>
                 )}

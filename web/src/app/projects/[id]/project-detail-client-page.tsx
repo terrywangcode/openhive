@@ -299,7 +299,11 @@ export default function ProjectDetailPage() {
             {changes && changes.length > 0 ? <Chip tone="neutral">{t("projectOverview.recentChanges.count", { count: changes.length })}</Chip> : null}
           </div>
           {!changes || changes.length === 0 ? (
-            <EmptyState title={t("projectOverview.recentChanges.emptyTitle")} description={t("projectOverview.recentChanges.emptyDescription")} />
+            <EmptyState
+              title={t("projectOverview.recentChanges.emptyTitle")}
+              description={t("projectOverview.recentChanges.emptyDescription")}
+              actions={<ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectOverview.reviewQueue.detail.openAudit")}</ActionLink>}
+            />
           ) : (
             <div className="space-y-2">
               {changes.map((change) => (
@@ -318,7 +322,16 @@ export default function ProjectDetailPage() {
             {feedback && feedback.length > 0 ? <Chip tone="warning">{t("projectOverview.reviewQueue.count", { count: feedback.length })}</Chip> : null}
           </div>
           {!feedback || feedback.length === 0 ? (
-            <EmptyState title={t("projectOverview.reviewQueue.emptyTitle")} description={t("projectOverview.reviewQueue.emptyDescription")} />
+            <EmptyState
+              title={t("projectOverview.reviewQueue.emptyTitle")}
+              description={t("projectOverview.reviewQueue.emptyDescription")}
+              actions={(
+                <>
+                  <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>
+                  <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectOverview.reviewQueue.detail.openAudit")}</ActionLink>
+                </>
+              )}
+            />
           ) : (
             <div className="space-y-4">
               <div className="md:hidden">
@@ -349,7 +362,11 @@ export default function ProjectDetailPage() {
       <Surface className="space-y-4">
         <SectionHeading title={t("projectOverview.agents.title")} description={t("projectOverview.agents.description")} />
         {project.agents.length === 0 ? (
-          <EmptyState title={t("projectOverview.agents.emptyTitle")} description={t("projectOverview.agents.emptyDescription")} />
+          <EmptyState
+            title={t("projectOverview.agents.emptyTitle")}
+            description={t("projectOverview.agents.emptyDescription")}
+            actions={<ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>}
+          />
         ) : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {project.agents.map((agent) => (
@@ -366,7 +383,11 @@ export default function ProjectDetailPage() {
       <Surface className="space-y-4">
         <SectionHeading title={t("projectOverview.scouts.title")} description={t("projectOverview.scouts.description")} />
         {project.scouts.length === 0 ? (
-          <EmptyState title={t("projectOverview.scouts.emptyTitle")} description={t("projectOverview.scouts.emptyDescription")} />
+          <EmptyState
+            title={t("projectOverview.scouts.emptyTitle")}
+            description={t("projectOverview.scouts.emptyDescription")}
+            actions={<ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>}
+          />
         ) : (
           <>
             <div className="md:hidden">
