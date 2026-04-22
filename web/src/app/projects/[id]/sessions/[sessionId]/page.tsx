@@ -4,10 +4,11 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConversationTranscript } from "@/components/conversation-transcript";
+import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { RunDetailPanel } from "@/components/run-detail";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
-import { PageHeader } from "@/components/ui/page-header";
+import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
 import { projectsApi } from "@/lib/api";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
@@ -25,6 +26,11 @@ export default function SessionDetailPage() {
   const { sampleWorkspace } = useSampleWorkspaceState(projectId, language);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const { data: project, isPending: projectPending, error: projectError } = useQuery({
+    queryKey: ["project", projectId],
+    queryFn: () => projectsApi.get(projectId),
+    enabled: !sampleWorkspace,
+  });
 
   const { data: session, isPending, error } = useQuery({
     queryKey: ["project-session", projectId, sessionId],
@@ -32,6 +38,7 @@ export default function SessionDetailPage() {
     enabled: !sampleWorkspace,
   });
 
+  const effectiveProject = sampleWorkspace?.project ?? project;
   const effectiveSession = sampleWorkspace ? getSampleSessionById(sessionId, sampleWorkspace) : session;
 
   const runIds = effectiveSession
@@ -81,7 +88,7 @@ export default function SessionDetailPage() {
     },
   });
 
-  if (!sampleWorkspace && isPending) {
+  if (!sampleWorkspace && (isPending || projectPending)) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--text-secondary)]">{t("projectSessions.detail.loading")}</div>
@@ -89,7 +96,7 @@ export default function SessionDetailPage() {
     );
   }
 
-  if (error || !effectiveSession) {
+  if (error || projectError || !effectiveSession || !effectiveProject) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--danger-primary)]">{t("projectSessions.detail.failed")}</div>
@@ -98,105 +105,140 @@ export default function SessionDetailPage() {
   }
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="space-y-6">
-        <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle">
-          {t("projectSessions.detail.backToSessions")}
-        </ActionLink>
+    <ProjectWorkspaceShell
+      project={effectiveProject}
+      projectId={projectId}
+      title={effectiveProject.project_name}
+      subtitle={t("projectSessions.detail.consoleSubtitle")}
+      actions={(
+        <>
+          <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+            {t("projectSessions.detail.backToSessions")}
+          </ActionLink>
+          <ActionLink href={`/projects/${projectId}/runs`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+            {t("workspace.tabs.runs")}
+          </ActionLink>
+          <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+            {t("workspace.tabs.localChat")}
+          </ActionLink>
+        </>
+      )}
+    >
+      <Surface tone="tint" className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-3xl">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              {t("projectSessions.detail.kicker")}
+            </p>
+            <h2 className="mt-1 break-all font-mono text-base font-semibold text-[var(--text-primary)]">{sessionId}</h2>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              {t("projectSessions.detail.subtitle", {
+                role: formatRole(effectiveSession.agent_role),
+                agentId: effectiveSession.agent_id,
+              })}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Chip tone="neutral">{formatSource(effectiveSession.source, t)}</Chip>
+            <Chip tone="neutral">{formatRole(effectiveSession.agent_role)}</Chip>
+            <Chip tone={effectiveSession.status === "active" ? "success" : effectiveSession.status === "archived" ? "warning" : "neutral"}>
+              {formatStatus(effectiveSession.status, t)}
+            </Chip>
+          </div>
+        </div>
+        <p className="text-sm text-[var(--text-secondary)]">
+          {sampleWorkspace ? t("projectSessions.detail.sampleBanner") : t("projectSessions.detail.defaultBanner")}
+        </p>
+      </Surface>
 
-        <PageHeader
-          kicker={t("projectSessions.detail.kicker")}
-          title={t("projectSessions.detail.title")}
-          subtitle={t("projectSessions.detail.subtitle", {
-            role: formatRole(effectiveSession.agent_role),
-            agentId: effectiveSession.agent_id,
-          })}
-        />
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="space-y-6">
+          <ConversationTranscript messages={effectiveSession.messages} projectId={projectId} />
 
-        <Surface tone="tint" padding="compact" className="shadow-none">
-          <p className="text-sm text-[var(--text-secondary)]">
-            {sampleWorkspace ? t("projectSessions.detail.sampleBanner") : t("projectSessions.detail.defaultBanner")}
-          </p>
-        </Surface>
+          {effectiveSession.agent_role === "keeper" && !sampleWorkspace ? (
+            <Surface className="space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                    {isWebDirectSession ? t("projectSessions.detail.continueTitle") : t("projectSessions.detail.startLocalTitle")}
+                  </h2>
+                  <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
+                    {isWebDirectSession
+                      ? t("projectSessions.detail.continueDescription")
+                      : t("projectSessions.detail.startLocalDescription")}
+                  </p>
+                </div>
+                <Chip tone="neutral">{t("projectSessions.detail.messageCount", { count: effectiveSession.message_count })}</Chip>
+              </div>
 
-        <ConversationTranscript messages={effectiveSession.messages} projectId={projectId} />
+              <form
+                className="space-y-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const contentText = draft.trim();
+                  if (!contentText || sendMessage.isPending) return;
+                  sendMessage.mutate(contentText);
+                }}
+              >
+                <label className="block">
+                  <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{t("projectSessions.detail.message")}</span>
+                  <textarea
+                    value={draft}
+                    onChange={(event) => setDraft(event.target.value)}
+                    rows={4}
+                    placeholder={t("projectSessions.detail.messagePlaceholder")}
+                    className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)] focus:outline-none"
+                  />
+                </label>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-sm text-[var(--danger-primary)]">
+                    {sendMessage.error instanceof Error ? sendMessage.error.message : ""}
+                  </div>
+                  <Button type="submit" className="w-full justify-center sm:w-auto" disabled={sendMessage.isPending || draft.trim().length === 0}>
+                    {sendMessage.isPending
+                      ? t("projectSessions.detail.sending")
+                      : isWebDirectSession
+                        ? t("projectSessions.detail.send")
+                        : t("projectSessions.detail.startLocalSession")}
+                  </Button>
+                </div>
+              </form>
+            </Surface>
+          ) : null}
+        </div>
 
-        {effectiveSession.agent_role === "keeper" && !sampleWorkspace ? (
+        <aside className="space-y-4">
           <Surface className="space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-                  {isWebDirectSession ? t("projectSessions.detail.continueTitle") : t("projectSessions.detail.startLocalTitle")}
-                </h2>
-                <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
-                  {isWebDirectSession
-                    ? t("projectSessions.detail.continueDescription")
-                    : t("projectSessions.detail.startLocalDescription")}
-                </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("projectSessions.detail.session")}</div>
+              <div className="flex flex-wrap gap-2">
+                <ActionLink href={`/projects/${projectId}/runs`} variant="subtle">{t("workspace.tabs.runs")}</ActionLink>
+                <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("route.audit")}</ActionLink>
               </div>
             </div>
-
-            <form
-              className="space-y-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const contentText = draft.trim();
-                if (!contentText || sendMessage.isPending) return;
-                sendMessage.mutate(contentText);
-              }}
-            >
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{t("projectSessions.detail.message")}</span>
-                <textarea
-                  value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
-                  rows={4}
-                  placeholder={t("projectSessions.detail.messagePlaceholder")}
-                  className="w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)] focus:outline-none"
-                />
-              </label>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-sm text-[var(--danger-primary)]">
-                  {sendMessage.error instanceof Error ? sendMessage.error.message : ""}
-                </div>
-                <Button type="submit" disabled={sendMessage.isPending || draft.trim().length === 0}>
-                  {sendMessage.isPending
-                    ? t("projectSessions.detail.sending")
-                    : isWebDirectSession
-                      ? t("projectSessions.detail.send")
-                      : t("projectSessions.detail.startLocalSession")}
-                </Button>
-              </div>
-            </form>
+            <dl className="grid gap-3 text-sm">
+              <InfoRow label={t("projectSessions.detail.agent")} value={effectiveSession.agent_id} mono />
+              <InfoRow label={t("projectSessions.detail.role")} value={formatRole(effectiveSession.agent_role)} />
+              <InfoRow label={t("projectSessions.detail.source")} value={formatSource(effectiveSession.source, t)} />
+              <InfoRow label={t("projectSessions.detail.status")} value={formatStatus(effectiveSession.status, t)} />
+              <InfoRow label={t("projectSessions.detail.counterparty")} value={effectiveSession.counterparty_name ?? effectiveSession.counterparty_id ?? t("projectSessions.detail.none")} />
+              <InfoRow label={t("projectSessions.detail.messages")} value={String(effectiveSession.message_count)} />
+              <InfoRow label={t("projectSessions.detail.started")} value={formatDashboardDateTime(language, effectiveSession.started_at)} />
+              <InfoRow label={t("projectSessions.detail.lastActive")} value={formatDashboardDateTime(language, effectiveSession.last_message_at)} />
+              <InfoRow label={t("projectSessions.detail.lastTrace")} value={effectiveSession.last_trace_id ?? t("projectSessions.detail.none")} mono />
+              <InfoRow label={t("projectSessions.detail.runs")} value={String(runIds.length)} />
+            </dl>
           </Surface>
-        ) : null}
+
+          <RunDetailPanel
+            run={effectiveRun ?? null}
+            selectedRunId={effectiveRunId}
+            onSelectRun={setSelectedRunId}
+            runIds={runIds}
+          />
+        </aside>
       </div>
-
-      <aside className="space-y-4">
-        <Surface className="space-y-4">
-          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("projectSessions.detail.session")}</div>
-          <dl className="grid gap-3 text-sm">
-            <InfoRow label={t("projectSessions.detail.agent")} value={effectiveSession.agent_id} mono />
-            <InfoRow label={t("projectSessions.detail.role")} value={formatRole(effectiveSession.agent_role)} />
-            <InfoRow label={t("projectSessions.detail.source")} value={formatSource(effectiveSession.source, t)} />
-            <InfoRow label={t("projectSessions.detail.status")} value={formatStatus(effectiveSession.status, t)} />
-            <InfoRow label={t("projectSessions.detail.counterparty")} value={effectiveSession.counterparty_name ?? effectiveSession.counterparty_id ?? t("projectSessions.detail.none")} />
-            <InfoRow label={t("projectSessions.detail.messages")} value={String(effectiveSession.message_count)} />
-            <InfoRow label={t("projectSessions.detail.started")} value={formatDashboardDateTime(language, effectiveSession.started_at)} />
-            <InfoRow label={t("projectSessions.detail.lastActive")} value={formatDashboardDateTime(language, effectiveSession.last_message_at)} />
-            <InfoRow label={t("projectSessions.detail.lastTrace")} value={effectiveSession.last_trace_id ?? t("projectSessions.detail.none")} mono />
-            <InfoRow label={t("projectSessions.detail.runs")} value={String(runIds.length)} />
-          </dl>
-        </Surface>
-
-        <RunDetailPanel
-          run={effectiveRun ?? null}
-          selectedRunId={effectiveRunId}
-          onSelectRun={setSelectedRunId}
-          runIds={runIds}
-        />
-      </aside>
-    </div>
+    </ProjectWorkspaceShell>
   );
 }
 
