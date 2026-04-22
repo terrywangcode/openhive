@@ -78,6 +78,7 @@ export default function LocalChatClientPage() {
   const [newRoomName, setNewRoomName] = useState("");
   const [newRoomDescription, setNewRoomDescription] = useState("");
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
+  const [showRoomSetup, setShowRoomSetup] = useState(false);
   const [roomDraft, setRoomDraft] = useState("");
   const [actorKey, setActorKey] = useState<LocalChatActorKey>("operator");
   const [customActorName, setCustomActorName] = useState("");
@@ -162,6 +163,7 @@ export default function LocalChatClientPage() {
       setNewRoomName("");
       setNewRoomDescription("");
       setSelectedRoomId(room.room_id);
+      setShowRoomSetup(false);
       queryClient.setQueryData(["local-chat-room", projectId, room.room_id], room);
       await queryClient.invalidateQueries({ queryKey: ["local-chat-rooms", projectId] });
     },
@@ -200,6 +202,8 @@ export default function LocalChatClientPage() {
     })),
     { value: "custom", label: t("localChat.actor.custom") },
   ];
+  const showIntroStrip = keeperSessions.length === 0 && activeRoomCount === 0;
+  const isRoomSetupExpanded = activeRoomCount === 0 || showRoomSetup;
 
   useEffect(() => {
     scrollPanelToBottom(keeperTranscriptRef.current);
@@ -230,7 +234,7 @@ export default function LocalChatClientPage() {
       project={project}
       projectId={projectId}
       title={project.project_name}
-      subtitle={t("localChat.page.subtitle")}
+      subtitle={t("localChat.page.subtitleCompact")}
       actions={(
         <>
           <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("localChat.page.sessionArchive")}</ActionLink>
@@ -239,19 +243,21 @@ export default function LocalChatClientPage() {
         </>
       )}
     >
-      <Surface tone="tint" padding="compact" className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-3xl text-sm leading-6 text-[var(--text-secondary)]">
-          {t("localChat.page.description")}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Chip tone="neutral">
-            {keeperSessions.length} {t(keeperSessions.length === 1 ? "localChat.page.keeperSessionSingular" : "localChat.page.keeperSessionPlural")}
-          </Chip>
-          <Chip tone="neutral">
-            {activeRoomCount} {t(activeRoomCount === 1 ? "localChat.page.scoutRoomSingular" : "localChat.page.scoutRoomPlural")}
-          </Chip>
-        </div>
-      </Surface>
+      {showIntroStrip ? (
+        <Surface tone="tint" padding="compact" className="flex flex-wrap items-start justify-between gap-3">
+          <p className="max-w-3xl text-sm leading-6 text-[var(--text-secondary)]">
+            {t("localChat.page.description")}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone="neutral">
+              {keeperSessions.length} {t(keeperSessions.length === 1 ? "localChat.page.keeperSessionSingular" : "localChat.page.keeperSessionPlural")}
+            </Chip>
+            <Chip tone="neutral">
+              {activeRoomCount} {t("localChat.page.scoutRoomPlural")}
+            </Chip>
+          </div>
+        </Surface>
+      ) : null}
 
       <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Surface className="flex min-h-[42rem] flex-col gap-5">
@@ -392,52 +398,71 @@ export default function LocalChatClientPage() {
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("localChat.page.newRoom")}</p>
                 <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                  {t("localChat.page.newRoomDescription")}
+                  {isRoomSetupExpanded
+                    ? t("localChat.page.newRoomDescription")
+                    : t("localChat.page.newRoomCollapsedDescription")}
                 </p>
               </div>
-              <Chip tone="neutral">{t("localChat.page.localOnly")}</Chip>
+              <div className="flex flex-wrap items-center gap-2">
+                <Chip tone="neutral">{t("localChat.page.localOnly")}</Chip>
+                {activeRoomCount > 0 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={isRoomSetupExpanded ? "secondary" : "primary"}
+                    onClick={() => setShowRoomSetup((current) => !current)}
+                    className="w-full justify-center sm:w-auto"
+                  >
+                    {isRoomSetupExpanded
+                      ? t("localChat.page.hideRoomSetup")
+                      : t("localChat.page.showRoomSetup")}
+                  </Button>
+                ) : null}
+              </div>
             </div>
 
-            <form
-              className="space-y-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (createRoom.isPending) {
-                  return;
-                }
-                createRoom.mutate();
-              }}
-            >
-              <TextField
-                label={t("localChat.page.roomName")}
-                value={newRoomName}
-                onChange={(event) => setNewRoomName(event.target.value)}
-                placeholder={t("localChat.page.roomNamePlaceholder")}
-              />
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{t("localChat.page.scoutRoleOptional")}</span>
-                <textarea
-                  value={newRoomDescription}
-                  onChange={(event) => setNewRoomDescription(event.target.value)}
-                  rows={2}
-                  placeholder={t("localChat.page.scoutRolePlaceholder")}
-                  className={TEXTAREA_CLASS}
+            {isRoomSetupExpanded ? (
+              <form
+                className="space-y-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (createRoom.isPending) {
+                    return;
+                  }
+                  createRoom.mutate();
+                }}
+              >
+                <TextField
+                  label={t("localChat.page.roomName")}
+                  value={newRoomName}
+                  onChange={(event) => setNewRoomName(event.target.value)}
+                  placeholder={t("localChat.page.roomNamePlaceholder")}
                 />
-              </label>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-sm text-[var(--danger-primary)]">
-                  {createRoom.error instanceof Error ? createRoom.error.message : ""}
+                <label className="block">
+                  <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{t("localChat.page.scoutRoleOptional")}</span>
+                  <textarea
+                    value={newRoomDescription}
+                    onChange={(event) => setNewRoomDescription(event.target.value)}
+                    rows={2}
+                    placeholder={t("localChat.page.scoutRolePlaceholder")}
+                    className={TEXTAREA_CLASS}
+                  />
+                </label>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-sm text-[var(--danger-primary)]">
+                    {createRoom.error instanceof Error ? createRoom.error.message : ""}
+                  </div>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    className="w-full justify-center sm:w-auto"
+                    disabled={createRoom.isPending || newRoomName.trim().length === 0}
+                  >
+                    {createRoom.isPending ? t("localChat.page.creating") : t("localChat.page.createScoutRoom")}
+                  </Button>
                 </div>
-                <Button
-                  type="submit"
-                  size="sm"
-                  className="w-full justify-center sm:w-auto"
-                  disabled={createRoom.isPending || newRoomName.trim().length === 0}
-                >
-                  {createRoom.isPending ? t("localChat.page.creating") : t("localChat.page.createScoutRoom")}
-                </Button>
-              </div>
-            </form>
+              </form>
+            ) : null}
           </Surface>
 
           {rooms.length === 0 ? (

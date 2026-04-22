@@ -1,10 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import LocalChatClientPage from "./local-chat-client-page";
 import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
-import type { ConversationSessionDetail, ConversationSessionListItem, LocalChatRoomSummary, ProjectDetail } from "@/types/api";
+import type {
+  ConversationSessionDetail,
+  ConversationSessionListItem,
+  LocalChatRoomDetail,
+  LocalChatRoomSummary,
+  ProjectDetail,
+} from "@/types/api";
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "proj-123" }),
@@ -89,6 +95,42 @@ const keeperSessionDetail: ConversationSessionDetail = {
 };
 
 const rooms: LocalChatRoomSummary[] = [];
+const activeRoomSummary: LocalChatRoomSummary = {
+  room_id: "room-1",
+  project_id: "proj-123",
+  room_name: "Operations review",
+  scout_agent_id: "scout:proj-123:ops",
+  transcript_session_id: "sess-room-1",
+  message_count: 2,
+  last_trace_id: "trace-room-1",
+  last_message_at: "2026-04-22T10:06:00Z",
+  created_at: "2026-04-22T10:04:00Z",
+};
+
+const activeRoomDetail: LocalChatRoomDetail = {
+  ...activeRoomSummary,
+  created_at: "2026-04-22T10:04:00Z",
+  messages: [
+    {
+      message_id: "room-msg-1",
+      role: "user",
+      sender_name: "Operator",
+      content_text: "Room kickoff",
+      created_at: "2026-04-22T10:04:00Z",
+      trace_id: "trace-room-1",
+      run_id: "run-room-1",
+    },
+    {
+      message_id: "room-msg-2",
+      role: "assistant",
+      sender_name: "Scout",
+      content_text: "Ready to coordinate.",
+      created_at: "2026-04-22T10:06:00Z",
+      trace_id: "trace-room-1",
+      run_id: "run-room-1",
+    },
+  ],
+};
 
 describe("LocalChatClientPage", () => {
   beforeEach(() => {
@@ -127,6 +169,23 @@ describe("LocalChatClientPage", () => {
       "href",
       "/projects/proj-123/sessions/sess-1",
     );
+  });
+
+  it("collapses the room setup guide once Scout rooms already exist and expands it on demand", async () => {
+    projectsApi.listLocalChatRooms.mockResolvedValue([activeRoomSummary]);
+    projectsApi.getLocalChatRoom.mockResolvedValue(activeRoomDetail);
+
+    renderWithClient(<LocalChatClientPage />);
+
+    expect(await screen.findByText("Operations review")).toBeInTheDocument();
+    expect(screen.queryByText("Start with Keeper DM, open Scout rooms, and validate the local workflow before turning on connected channels.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New Scout room" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Room name")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "New Scout room" }));
+
+    expect(await screen.findByLabelText("Room name")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hide setup" })).toBeInTheDocument();
   });
 });
 
