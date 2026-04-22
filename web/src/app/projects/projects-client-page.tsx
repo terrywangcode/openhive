@@ -151,7 +151,7 @@ export default function ProjectsPage() {
   const attentionCount = projects.filter(
     (project) => (project.pending_signal_count ?? 0) > 0 || (project.today_signal_count ?? 0) > 0,
   ).length;
-  const showPlatformStatusWidget = health != null && health.status !== "ok";
+  const showPlatformStatusSummary = health != null;
   const availableTemplates = useMemo<TemplateInfo[]>(() => {
     if (!sampleCreateDraft) {
       return templates;
@@ -301,151 +301,149 @@ export default function ProjectsPage() {
         title={t("projects.surfaceUnavailableTitle")}
         description={t("projects.surfaceUnavailableDescription")}
       >
-        {showPlatformStatusWidget ? <PlatformStatusWidget health={health} projectCount={projects.length} /> : null}
+        {showPlatformStatusSummary ? (
+          <ProjectsPlatformSummary
+            health={health}
+            projectCount={projects.length}
+            activeProjectCount={activeProjectCount}
+            activeAgentCount={activeAgentCount}
+            attentionCount={attentionCount}
+          />
+        ) : null}
 
-      {projects.length === 0 ? (
-        <ProjectsFirstRunWelcome
-          onOpenSample={openSampleWorkspace}
-          onCreateProject={openManualProjectModal}
-        />
-      ) : (
-        <section className="grid gap-4 xl:grid-cols-[minmax(0,1.72fr)_21rem]">
-          <Surface padding="compact" className="space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                  {t("projects.sectionKicker")}
-                </p>
-                <h2 className="mt-1 text-[1.05rem] font-semibold tracking-[-0.03em] text-[var(--text-primary)]">
-                  {t("projects.sectionTitle")}
-                </h2>
-                <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
-                  {t("projects.sectionDescription")}
-                </p>
+        {projects.length === 0 ? (
+          <ProjectsFirstRunWelcome
+            onOpenSample={openSampleWorkspace}
+            onCreateProject={openManualProjectModal}
+          />
+        ) : (
+          <section className="grid gap-4 xl:grid-cols-[minmax(0,1.72fr)_21rem]">
+            <Surface padding="compact" className="space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                    {t("projects.sectionKicker")}
+                  </p>
+                  <h2 className="mt-1 text-[1.05rem] font-semibold tracking-[-0.03em] text-[var(--text-primary)]">
+                    {t("projects.sectionTitle")}
+                  </h2>
+                  <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
+                    {t("projects.sectionDescription")}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex h-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[11px] text-[0.84rem] font-medium leading-[1.2] text-[var(--text-primary)] shadow-[var(--dashboard-shadow-soft)]">
+                    {formatProjectCountLabel(t, filteredProjects.length)}
+                  </span>
+                  <Button
+                    size="sm"
+                    className={`min-w-[6.9rem] px-[10px] ${PROJECT_PAGE_ACTION_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}
+                    style={PROJECT_COMPACT_BUTTON_STYLE}
+                    onClick={openManualProjectModal}
+                  >
+                    {t("projects.newProject")}
+                  </Button>
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex h-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[11px] text-[0.84rem] font-medium leading-[1.2] text-[var(--text-primary)] shadow-[var(--dashboard-shadow-soft)]">
-                  {formatProjectCountLabel(t, filteredProjects.length)}
-                </span>
-                <Button
-                  size="sm"
-                  className={`min-w-[6.9rem] px-[10px] ${PROJECT_PAGE_ACTION_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}
-                  style={PROJECT_COMPACT_BUTTON_STYLE}
-                  onClick={openManualProjectModal}
-                >
-                  {t("projects.newProject")}
-                </Button>
-              </div>
-            </div>
 
-            <div className="grid gap-3 md:grid-cols-3">
-              <ProjectsMiniKpi label={t("projects.readyForPairing")} value={String(readyForPairingCount)} />
-              <ProjectsMiniKpi label={t("projects.activeAgents")} value={String(activeAgentCount)} />
-              <ProjectsMiniKpi label={t("projects.negativeToday")} value={String(totalNegatives)} />
-            </div>
-
-            <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-              <div className="flex flex-1 flex-wrap gap-2">
-                <SearchField
-                  label={t("projects.searchProjects")}
-                  value={query}
-                  onChange={(event) => {
-                    setQuery(event.target.value);
-                    setPage(1);
-                  }}
-                  placeholder={t("projects.searchPlaceholder")}
-                  controlSize="sm"
-                  hideLabel
-                  containerClassName="min-w-[14rem] flex-1"
-                />
-                <SelectField
-                  label={t("projects.filters.projectStatus")}
-                  value={statusFilter}
-                  onChange={(event) => {
-                    setStatusFilter(event.target.value as ProjectStatusFilter);
-                    setPage(1);
-                  }}
-                  options={[
-                    { value: "all", label: t("projects.filterStatusAll") },
-                    { value: "active", label: t("projects.filterStatusActive") },
-                    { value: "paused", label: t("projects.filterStatusPaused") },
-                    { value: "archived", label: t("projects.filterStatusArchived") },
-                  ]}
-                  controlSize="sm"
-                  hideLabel
-                  containerClassName="min-w-[11rem]"
-                >
-                </SelectField>
-                <SelectField
-                  label={t("projects.filters.keeperStatus")}
-                  value={keeperFilter}
-                  onChange={(event) => {
-                    setKeeperFilter(event.target.value as KeeperFilter);
-                    setPage(1);
-                  }}
-                  options={[
-                    { value: "all", label: t("projects.filterKeeperAll") },
-                    { value: "active", label: t("projects.filterKeeperActive") },
-                    { value: "needs_setup", label: t("projects.filterKeeperNeedsSetup") },
-                  ]}
-                  controlSize="sm"
-                  hideLabel
-                  containerClassName="min-w-[12rem]"
-                >
-                </SelectField>
+              <div className="grid gap-3 md:grid-cols-3">
+                <ProjectsMiniKpi label={t("projects.readyForPairing")} value={String(readyForPairingCount)} />
+                <ProjectsMiniKpi label={t("projects.activeAgents")} value={String(activeAgentCount)} />
+                <ProjectsMiniKpi label={t("projects.negativeToday")} value={String(totalNegatives)} />
               </div>
-              <div className="flex flex-wrap items-center gap-2 xl:justify-end">
-                <p className="text-sm text-[var(--text-tertiary)]">{t("projects.sortedByRecentActivity")}</p>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={resetProjectFilters}
-                  disabled={!hasActiveFilters}
-                >
-                  {t("projects.resetFilters")}
-                </Button>
-              </div>
-            </div>
 
-            {filteredProjects.length === 0 ? (
-              <EmptyState
-                title={t("projects.noMatchingTitle")}
-                description={t("projects.noMatchingDescription")}
-                actions={(
-                  <Button variant="secondary" onClick={resetProjectFilters}>
+              <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+                <div className="flex flex-1 flex-wrap gap-2">
+                  <SearchField
+                    label={t("projects.searchProjects")}
+                    value={query}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      setPage(1);
+                    }}
+                    placeholder={t("projects.searchPlaceholder")}
+                    controlSize="sm"
+                    hideLabel
+                    containerClassName="min-w-[14rem] flex-1"
+                  />
+                  <SelectField
+                    label={t("projects.filters.projectStatus")}
+                    value={statusFilter}
+                    onChange={(event) => {
+                      setStatusFilter(event.target.value as ProjectStatusFilter);
+                      setPage(1);
+                    }}
+                    options={[
+                      { value: "all", label: t("projects.filterStatusAll") },
+                      { value: "active", label: t("projects.filterStatusActive") },
+                      { value: "paused", label: t("projects.filterStatusPaused") },
+                      { value: "archived", label: t("projects.filterStatusArchived") },
+                    ]}
+                    controlSize="sm"
+                    hideLabel
+                    containerClassName="min-w-[11rem]"
+                  >
+                  </SelectField>
+                  <SelectField
+                    label={t("projects.filters.keeperStatus")}
+                    value={keeperFilter}
+                    onChange={(event) => {
+                      setKeeperFilter(event.target.value as KeeperFilter);
+                      setPage(1);
+                    }}
+                    options={[
+                      { value: "all", label: t("projects.filterKeeperAll") },
+                      { value: "active", label: t("projects.filterKeeperActive") },
+                      { value: "needs_setup", label: t("projects.filterKeeperNeedsSetup") },
+                    ]}
+                    controlSize="sm"
+                    hideLabel
+                    containerClassName="min-w-[12rem]"
+                  >
+                  </SelectField>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+                  <p className="text-sm text-[var(--text-tertiary)]">{t("projects.sortedByRecentActivity")}</p>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={resetProjectFilters}
+                    disabled={!hasActiveFilters}
+                  >
                     {t("projects.resetFilters")}
                   </Button>
-                )}
-              />
-            ) : (
-              <>
-                <ProjectOperationsTable projects={pagedProjects} />
-                <TablePagination
-                  page={page}
-                  pageSize={PAGE_SIZE}
-                  total={filteredProjects.length}
-                  itemLabel={t("projects.paginationItemLabel")}
-                  onPageChange={setPage}
+                </div>
+              </div>
+
+              {filteredProjects.length === 0 ? (
+                <EmptyState
+                  title={t("projects.noMatchingTitle")}
+                  description={t("projects.noMatchingDescription")}
+                  actions={(
+                    <Button variant="secondary" onClick={resetProjectFilters}>
+                      {t("projects.resetFilters")}
+                    </Button>
+                  )}
                 />
-              </>
-            )}
-          </Surface>
+              ) : (
+                <>
+                  <ProjectOperationsTable projects={pagedProjects} />
+                  <TablePagination
+                    page={page}
+                    pageSize={PAGE_SIZE}
+                    total={filteredProjects.length}
+                    itemLabel={t("projects.paginationItemLabel")}
+                    onPageChange={setPage}
+                  />
+                </>
+              )}
+            </Surface>
 
-          <div className="space-y-4">
-            {health ? (
-              <ProjectsHealthPanel
-                health={health}
-                projectCount={projects.length}
-                activeProjectCount={activeProjectCount}
-                activeAgentCount={activeAgentCount}
-                attentionCount={attentionCount}
-              />
-            ) : null}
-
-            <ProjectsNextStepsPanel />
-          </div>
-        </section>
-      )}
+            <div className="space-y-4">
+              <ProjectsNextStepsPanel />
+            </div>
+          </section>
+        )}
 
       <NewProjectModal
         open={showModal}
@@ -565,37 +563,7 @@ function WelcomePillar({
   );
 }
 
-function PlatformStatusWidget({
-  health,
-  projectCount,
-}: {
-  health: PlatformHealth;
-  projectCount: number;
-}) {
-  const { t } = useDashboardLanguage();
-  const isOk = health.status === "ok";
-
-  return (
-    <Surface tone="tint" padding="compact" className="space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="max-w-3xl">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-            {t("projects.platformStatus")}
-          </p>
-          <h2 className="mt-1 text-base font-semibold text-[var(--text-primary)]">
-            {isOk ? t("projects.healthyPlatform") : t("projects.platformRequiresReview")}
-          </h2>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            {formatPlatformStatusDescription(t, projectCount, health.db)}
-          </p>
-        </div>
-        <StatusBadge label={isOk ? t("projects.healthy") : t("projects.needsReview")} tone={isOk ? "success" : "warning"} />
-      </div>
-    </Surface>
-  );
-}
-
-function ProjectsHealthPanel({
+export function ProjectsPlatformSummary({
   health,
   projectCount,
   activeProjectCount,
@@ -612,29 +580,54 @@ function ProjectsHealthPanel({
   const isOk = health.status === "ok";
 
   return (
-    <Surface padding="compact" className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-            {t("projects.platformStatus")}
+    <Surface tone={isOk ? "muted" : "tint"} padding="compact" className="space-y-3">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+        <div className="max-w-3xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              {t("projects.platformStatus")}
+            </p>
+            <StatusBadge
+              label={isOk ? t("projects.healthy") : t("projects.needsReview")}
+              tone={isOk ? "success" : "warning"}
+            />
+          </div>
+          <h2 className="mt-2 text-[1rem] font-semibold text-[var(--text-primary)]">{t("projects.currentHealth")}</h2>
+          <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
+            {formatPlatformStatusDescription(t, projectCount, health.db)}
           </p>
-          <h3 className="mt-1 text-[1rem] font-semibold text-[var(--text-primary)]">{t("projects.currentHealth")}</h3>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+            <span>{formatActiveProjectSummary(t, activeProjectCount)}</span>
+            <span className="text-[var(--border-strong)]">/</span>
+            <span>{formatAttentionSummary(t, attentionCount)}</span>
+          </div>
         </div>
-        <StatusBadge label={isOk ? t("projects.healthy") : t("projects.needsReview")} tone={isOk ? "success" : "warning"} />
-      </div>
 
-      <div className="grid grid-cols-3 gap-3">
-        <ProjectsMiniKpi label="DB" value={health.db} compact />
-        <ProjectsMiniKpi label={t("projects.activeAgents")} value={String(activeAgentCount)} compact />
-        <ProjectsMiniKpi label={t("route.projects")} value={String(projectCount)} compact />
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
-        <span>{formatActiveProjectSummary(t, activeProjectCount)}</span>
-        <span className="text-[var(--border-strong)]">/</span>
-        <span>{formatAttentionSummary(t, attentionCount)}</span>
+        <div className="flex flex-wrap gap-2 xl:max-w-[28rem] xl:justify-end">
+          <ProjectsStatusPill label="DB" value={health.db} />
+          <ProjectsStatusPill label={t("projects.activeAgents")} value={String(activeAgentCount)} />
+          <ProjectsStatusPill label={t("route.projects")} value={String(projectCount)} />
+          <ProjectsStatusPill label={t("projects.needsReview")} value={String(attentionCount)} />
+        </div>
       </div>
     </Surface>
+  );
+}
+
+function ProjectsStatusPill({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="inline-flex min-h-[2.75rem] items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2 shadow-[var(--dashboard-shadow-soft)]">
+      <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+        {label}
+      </span>
+      <span className="text-sm font-semibold text-[var(--text-primary)]">{value}</span>
+    </div>
   );
 }
 
