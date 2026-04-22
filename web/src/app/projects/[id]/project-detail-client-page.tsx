@@ -288,8 +288,6 @@ export default function ProjectDetailPage() {
         onCopyPairing={() => void copyPairingCommand()}
       />
 
-      <ProjectConsoleMap projectId={projectId} />
-
       <section className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <Surface className="min-w-0 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -643,81 +641,6 @@ function ProjectSetupPanel({
           ))}
         </div>
       ) : null}
-    </Surface>
-  );
-}
-
-export function ProjectConsoleMap({ projectId }: { projectId: string }) {
-  const { t } = useDashboardLanguage();
-
-  const sections = [
-    {
-      title: t("workspace.group.workflows"),
-      description: t("projectOverview.consoleMap.workflowsDescription"),
-      primaryLink: { href: `/projects/${projectId}/local-chat`, label: t("workspace.tabs.localChat") },
-      secondaryLinks: [
-        { href: `/projects/${projectId}/sessions`, label: t("workspace.tabs.sessions") },
-      ],
-    },
-    {
-      title: t("workspace.group.observe"),
-      description: t("projectOverview.consoleMap.observeDescription"),
-      primaryLink: { href: `/projects/${projectId}/usage`, label: t("workspace.tabs.monitoring") },
-      secondaryLinks: [
-        { href: `/projects/${projectId}/runs`, label: t("workspace.tabs.runs") },
-        { href: `/audit?scope=project&projectId=${encodeURIComponent(projectId)}`, label: t("route.audit") },
-      ],
-    },
-    {
-      title: t("workspace.group.govern"),
-      description: t("projectOverview.consoleMap.governDescription"),
-      primaryLink: { href: `/projects/${projectId}/prompts`, label: t("workspace.tabs.prompts") },
-      secondaryLinks: [
-        { href: `/projects/${projectId}/dev-tasks`, label: t("workspace.tabs.devTasks") },
-      ],
-    },
-    {
-      title: t("workspace.group.configure"),
-      description: t("projectOverview.consoleMap.configureDescription"),
-      primaryLink: { href: `/projects/${projectId}/settings`, label: t("workspace.tabs.settings") },
-      secondaryLinks: [
-        { href: "#keeper-pairing", label: t("projectOverview.page.pairKeeper") },
-      ],
-    },
-  ];
-
-  return (
-    <Surface tone="tint" className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectOverview.consoleMap.title")}</h2>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">
-          {t("projectOverview.consoleMap.description")}
-        </p>
-      </div>
-      <div className="grid gap-4 xl:grid-cols-4">
-        {sections.map((section) => (
-          <Surface key={section.title} tone="muted" padding="compact" className="space-y-3 shadow-none">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-              {section.title}
-            </p>
-            <div className="space-y-3">
-              <p className="text-sm leading-6 text-[var(--text-secondary)]">
-                {section.description}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <ActionLink href={section.primaryLink.href} variant="accent">
-                  {section.primaryLink.label}
-                </ActionLink>
-                {section.secondaryLinks.map((link) => (
-                  <ActionLink key={link.href} href={link.href} variant="subtle">
-                    {link.label}
-                  </ActionLink>
-                ))}
-              </div>
-            </div>
-          </Surface>
-        ))}
-      </div>
     </Surface>
   );
 }

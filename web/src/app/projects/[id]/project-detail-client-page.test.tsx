@@ -5,7 +5,6 @@ import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 import {
   MobileReviewQueueList,
   MobileScoutsList,
-  ProjectConsoleMap,
   ProjectAgentCard,
   ReviewQueueActionCell,
   ReviewQueueDetailPanel,
@@ -198,25 +197,6 @@ describe("ReviewQueueDetailPanel", () => {
     expect(screen.getByRole("link", { name: "Open audit" })).toHaveAttribute(
       "href",
       "/audit?scope=project&projectId=proj-001",
-    );
-  });
-});
-
-describe("ProjectConsoleMap", () => {
-  it("surfaces monitoring and configuration as first-class overview launch points", () => {
-    renderWithDashboardLanguage(<ProjectConsoleMap projectId="proj-001" />);
-
-    expect(screen.getByRole("link", { name: "Monitoring" })).toHaveAttribute(
-      "href",
-      "/projects/proj-001/usage",
-    );
-    expect(screen.getByRole("link", { name: "Configuration" })).toHaveAttribute(
-      "href",
-      "/projects/proj-001/settings",
-    );
-    expect(screen.getByRole("link", { name: "Pair Keeper" })).toHaveAttribute(
-      "href",
-      "#keeper-pairing",
     );
   });
 });
