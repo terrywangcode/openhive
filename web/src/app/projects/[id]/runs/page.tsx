@@ -20,6 +20,7 @@ import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { formatDashboardNumber } from "@/lib/dashboard-format";
 import { getSampleRuns } from "@/lib/sample-workspace";
 import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
+import { hasRunFilters } from "@/lib/project-console-toolbar-state";
 import { SampleRunsIntro } from "../sample-workspace-sections";
 import type { AgentRunListItem } from "@/types/api";
 
@@ -174,6 +175,7 @@ export default function ProjectRunsPage() {
   const completedRuns = effectiveRuns?.filter((run) => run.status === "completed").length ?? 0;
   const runningRuns = effectiveRuns?.filter((run) => run.status === "running").length ?? 0;
   const totalTokens = effectiveRuns?.reduce((sum, run) => sum + run.total_input_tokens + run.total_output_tokens, 0) ?? 0;
+  const hasActiveFilters = hasRunFilters({ agentId, status });
 
   return (
     <ProjectWorkspaceShell
@@ -181,7 +183,9 @@ export default function ProjectRunsPage() {
       projectId={projectId}
       title={effectiveProject.project_name}
       subtitle={sampleWorkspace ? t("projectRuns.page.sampleSubtitle") : t("projectRuns.page.defaultSubtitle")}
-      actions={sampleWorkspace ? <ActionLink href="/audit?scope=project&projectId=sample-customer-signal-monitor">{t("projectRuns.page.openAudit")}</ActionLink> : undefined}
+      actions={sampleWorkspace
+        ? <ActionLink href="/audit?scope=project&projectId=sample-customer-signal-monitor" className="w-full justify-center sm:w-auto">{t("projectRuns.page.openAudit")}</ActionLink>
+        : undefined}
     >
       <DashboardErrorBoundary
         title={t("projectRuns.page.boundaryTitle")}
@@ -243,11 +247,12 @@ export default function ProjectRunsPage() {
               options={statusOptions}
               controlSize="sm"
             />
-            <div className="flex items-end">
+            <div className="flex w-full items-end sm:w-auto">
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={agentId.length === 0 && status.length === 0}
+                className="w-full justify-center sm:w-auto"
+                disabled={!hasActiveFilters}
                 onClick={() => {
                   setAgentId("");
                   setStatus("");
@@ -260,7 +265,26 @@ export default function ProjectRunsPage() {
           </TableToolbar>
 
           {!effectiveRuns || effectiveRuns.length === 0 ? (
-            <EmptyState title={t("projectRuns.page.noRunsTitle")} description={t("projectRuns.page.noRunsDescription")} />
+            <EmptyState
+              title={t("projectRuns.page.noRunsTitle")}
+              description={t("projectRuns.page.noRunsDescription")}
+              actions={hasActiveFilters ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setAgentId("");
+                    setStatus("");
+                    setPage(1);
+                  }}
+                >
+                  {t("projectRuns.page.clearFilters")}
+                </Button>
+              ) : (
+                <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">
+                  {t("projectSessions.page.openLocalChat")}
+                </ActionLink>
+              )}
+            />
           ) : (
             <DataTable
               ariaLabel={t("projectRuns.page.ariaLabel")}

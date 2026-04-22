@@ -20,6 +20,7 @@ import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { formatDashboardDateTime, formatDashboardNumber } from "@/lib/dashboard-format";
 import { getSampleSessionListItems, SAMPLE_AUDIT_PATH } from "@/lib/sample-workspace";
 import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
+import { hasSessionFilters } from "@/lib/project-console-toolbar-state";
 import { SampleSessionsIntro } from "../sample-workspace-sections";
 import { SessionConversationCell } from "./session-conversation-cell";
 import type { ConversationSessionListItem } from "@/types/api";
@@ -175,6 +176,7 @@ export default function ProjectSessionsPage() {
   ];
   const totalSessions = effectiveSessions?.length ?? 0;
   const localSessions = effectiveSessions?.filter((session) => session.source.startsWith("web_")).length ?? 0;
+  const hasActiveFilters = hasSessionFilters({ source, agentId });
 
   return (
     <ProjectWorkspaceShell
@@ -182,7 +184,9 @@ export default function ProjectSessionsPage() {
       projectId={projectId}
       title={effectiveProject.project_name}
       subtitle={sampleWorkspace ? t("projectSessions.page.sampleSubtitle") : t("projectSessions.page.defaultSubtitle")}
-      actions={sampleWorkspace ? <ActionLink href={SAMPLE_AUDIT_PATH}>{t("projectSessions.page.openAudit")}</ActionLink> : <ActionLink href={`/projects/${projectId}/local-chat`}>{t("projectSessions.page.openLocalChat")}</ActionLink>}
+      actions={sampleWorkspace
+        ? <ActionLink href={SAMPLE_AUDIT_PATH} className="w-full justify-center sm:w-auto">{t("projectSessions.page.openAudit")}</ActionLink>
+        : <ActionLink href={`/projects/${projectId}/local-chat`} className="w-full justify-center sm:w-auto">{t("projectSessions.page.openLocalChat")}</ActionLink>}
     >
       <DashboardErrorBoundary
         title={t("projectSessions.page.boundaryTitle")}
@@ -227,7 +231,7 @@ export default function ProjectSessionsPage() {
                 <div className="text-sm text-[var(--danger-primary)]">
                   {startKeeperChat.error instanceof Error ? startKeeperChat.error.message : ""}
                 </div>
-                <Button type="submit" disabled={startKeeperChat.isPending || draft.trim().length === 0}>
+                <Button type="submit" className="w-full justify-center sm:w-auto" disabled={startKeeperChat.isPending || draft.trim().length === 0}>
                   {startKeeperChat.isPending ? t("projectSessions.page.starting") : t("projectSessions.page.startChat")}
                 </Button>
               </div>
@@ -277,11 +281,12 @@ export default function ProjectSessionsPage() {
               options={agentOptions}
               controlSize="sm"
             />
-            <div className="flex items-end">
+            <div className="flex w-full items-end sm:w-auto">
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={source.length === 0 && agentId.length === 0}
+                className="w-full justify-center sm:w-auto"
+                disabled={!hasActiveFilters}
                 onClick={() => {
                   setSource("");
                   setAgentId("");
@@ -294,7 +299,26 @@ export default function ProjectSessionsPage() {
           </TableToolbar>
 
           {!effectiveSessions || effectiveSessions.length === 0 ? (
-            <EmptyState title={t("projectSessions.page.noSessionsTitle")} description={t("projectSessions.page.noSessionsDescription")} />
+            <EmptyState
+              title={t("projectSessions.page.noSessionsTitle")}
+              description={t("projectSessions.page.noSessionsDescription")}
+              actions={hasActiveFilters ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setSource("");
+                    setAgentId("");
+                    setPage(1);
+                  }}
+                >
+                  {t("projectSessions.page.clearFilters")}
+                </Button>
+              ) : (
+                <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent">
+                  {t("projectSessions.page.openLocalChat")}
+                </ActionLink>
+              )}
+            />
           ) : (
             <DataTable
               ariaLabel={t("projectSessions.page.ariaLabel")}

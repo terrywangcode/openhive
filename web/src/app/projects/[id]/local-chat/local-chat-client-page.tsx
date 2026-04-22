@@ -208,8 +208,8 @@ export default function LocalChatClientPage() {
       subtitle={t("localChat.page.subtitle")}
       actions={(
         <>
-          <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle">{t("localChat.page.sessionArchive")}</ActionLink>
-          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("localChat.page.projectSettings")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("localChat.page.sessionArchive")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("localChat.page.projectSettings")}</ActionLink>
         </>
       )}
     >
@@ -262,7 +262,7 @@ export default function LocalChatClientPage() {
               </p>
             </div>
             {activeKeeperSessionId ? (
-              <ActionLink href={`/projects/${projectId}/sessions/${activeKeeperSessionId}`} variant="subtle">
+              <ActionLink href={`/projects/${projectId}/sessions/${activeKeeperSessionId}`} variant="subtle" className="w-full justify-center sm:w-auto">
                 {t("localChat.page.openSessionDetail")}
               </ActionLink>
             ) : null}
@@ -316,6 +316,7 @@ export default function LocalChatClientPage() {
               <Button
                 type="submit"
                 size="sm"
+                className="w-full justify-center sm:w-auto"
                 disabled={sendKeeperMessage.isPending || keeperDraft.trim().length === 0}
               >
                 {sendKeeperMessage.isPending
@@ -352,7 +353,7 @@ export default function LocalChatClientPage() {
               </p>
             </div>
             {activeRoom?.transcript_session_id ? (
-              <ActionLink href={`/projects/${projectId}/sessions/${activeRoom.transcript_session_id}`} variant="subtle">
+              <ActionLink href={`/projects/${projectId}/sessions/${activeRoom.transcript_session_id}`} variant="subtle" className="w-full justify-center sm:w-auto">
                 {t("localChat.page.openSessionDetail")}
               </ActionLink>
             ) : null}
@@ -402,6 +403,7 @@ export default function LocalChatClientPage() {
                 <Button
                   type="submit"
                   size="sm"
+                  className="w-full justify-center sm:w-auto"
                   disabled={createRoom.isPending || newRoomName.trim().length === 0}
                 >
                   {createRoom.isPending ? t("localChat.page.creating") : t("localChat.page.createScoutRoom")}
@@ -507,6 +509,7 @@ export default function LocalChatClientPage() {
                         <Button
                           type="submit"
                           size="sm"
+                          className="w-full justify-center sm:w-auto"
                           disabled={sendRoomMessage.isPending || roomDraft.trim().length === 0}
                         >
                           {sendRoomMessage.isPending ? t("localChat.page.sending") : t("localChat.page.sendRoomMessage")}
