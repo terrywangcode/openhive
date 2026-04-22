@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { TrendChart } from "@/components/trend-chart";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { MetricCard } from "@/components/ui/metric-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageLoader } from "@/components/ui/page-loader";
 import { Surface } from "@/components/ui/surface";
+import { TablePagination } from "@/components/ui/table-pagination";
 import { Tabs, type TabOption } from "@/components/ui/tabs";
 import { projectsApi } from "@/lib/api";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
@@ -23,9 +24,12 @@ const DAY_TABS: readonly TabOption<(typeof DAY_OPTIONS)[number]>[] = DAY_OPTIONS
   value: day,
   label: `${day}d`,
 }));
+const USAGE_TABLE_PAGE_SIZE = 10;
 
 export default function UsageOverviewPage() {
   const [days, setDays] = useState<(typeof DAY_OPTIONS)[number]>(30);
+  const [dailyPage, setDailyPage] = useState(1);
+  const [projectPage, setProjectPage] = useState(1);
   const [mobileTrendExpanded, setMobileTrendExpanded] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
   const { language, t } = useDashboardLanguage();
@@ -127,6 +131,12 @@ export default function UsageOverviewPage() {
     [language, t],
   );
 
+  useEffect(() => {
+    setDailyPage(1);
+    setProjectPage(1);
+    setMobileTrendExpanded(false);
+  }, [days]);
+
   if (isPending) {
     return (
       <PageLoader
@@ -169,6 +179,8 @@ export default function UsageOverviewPage() {
   const canExportCsv = (projectUsage?.length ?? 0) > 0;
   const dailyRowCount = dailyUsage?.length ?? 0;
   const projectRowCount = projectUsage?.length ?? 0;
+  const pagedDailyUsage = paginateRows(dailyUsage ?? [], dailyPage, USAGE_TABLE_PAGE_SIZE);
+  const pagedProjectUsage = paginateRows(projectUsage ?? [], projectPage, USAGE_TABLE_PAGE_SIZE);
 
   const handleExportCsv = () => {
     if (!projectUsage || projectUsage.length === 0) {
@@ -299,16 +311,30 @@ export default function UsageOverviewPage() {
                       <TrendChart data={chartData} title="" color="#202320" height={200} language={language} />
                     </div>
                   ) : null}
-                  <UsageDailyMobileList rows={dailyUsage ?? []} />
+                  <UsageDailyMobileList rows={pagedDailyUsage} />
+                  <TablePagination
+                    page={dailyPage}
+                    pageSize={USAGE_TABLE_PAGE_SIZE}
+                    total={dailyRowCount}
+                    itemLabel={t(dailyRowCount === 1 ? "usage.account.rowSingular" : "usage.account.rowPlural")}
+                    onPageChange={setDailyPage}
+                  />
                 </div>
                 <div className="hidden md:block">
                   <TrendChart data={chartData} title="" color="#202320" height={220} language={language} />
                   <DataTable
                     ariaLabel={t("usage.account.dailyAria")}
                     columns={dailyColumns}
-                    rows={dailyUsage ?? []}
+                    rows={pagedDailyUsage}
                     getRowKey={(row) => getUsageRowKey(row)}
                     density="compact"
+                  />
+                  <TablePagination
+                    page={dailyPage}
+                    pageSize={USAGE_TABLE_PAGE_SIZE}
+                    total={dailyRowCount}
+                    itemLabel={t(dailyRowCount === 1 ? "usage.account.rowSingular" : "usage.account.rowPlural")}
+                    onPageChange={setDailyPage}
                   />
                 </div>
               </>
@@ -339,15 +365,29 @@ export default function UsageOverviewPage() {
             ) : (
               <>
                 <div className="md:hidden">
-                  <UsageProjectMobileList rows={projectUsage ?? []} />
+                  <UsageProjectMobileList rows={pagedProjectUsage} />
+                  <TablePagination
+                    page={projectPage}
+                    pageSize={USAGE_TABLE_PAGE_SIZE}
+                    total={projectRowCount}
+                    itemLabel={t(projectRowCount === 1 ? "usage.account.projectSingular" : "usage.account.projectPlural")}
+                    onPageChange={setProjectPage}
+                  />
                 </div>
                 <div className="hidden md:block">
                   <DataTable
                     ariaLabel={t("usage.account.breakdownAria")}
                     columns={projectColumns}
-                    rows={projectUsage ?? []}
+                    rows={pagedProjectUsage}
                     getRowKey={(row) => getUsageRowKey(row)}
                     density="compact"
+                  />
+                  <TablePagination
+                    page={projectPage}
+                    pageSize={USAGE_TABLE_PAGE_SIZE}
+                    total={projectRowCount}
+                    itemLabel={t(projectRowCount === 1 ? "usage.account.projectSingular" : "usage.account.projectPlural")}
+                    onPageChange={setProjectPage}
                   />
                 </div>
               </>
@@ -369,6 +409,11 @@ function buildUsageTrend(rows: TokenUsageDayRow[]): MetricsDataPoint[] {
   return [...totals.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([date, value]) => ({ date, value }));
+}
+
+function paginateRows<T>(rows: T[], page: number, pageSize: number) {
+  const start = (page - 1) * pageSize;
+  return rows.slice(start, start + pageSize);
 }
 
 function getUsageRowKey(row: TokenUsageDayRow | TokenUsageScopeRow) {
