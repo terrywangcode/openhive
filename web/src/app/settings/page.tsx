@@ -20,6 +20,7 @@ import {
 } from "@/lib/dashboard-language";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
+import { DashboardConsoleMap } from "@/components/dashboard-console-map";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { SelectField } from "@/components/ui/select-field";
@@ -156,6 +157,8 @@ export default function SettingsPage() {
         title={t("settings.title")}
         subtitle={t("settings.subtitle")}
       />
+
+      <DashboardConsoleMap currentPath="/settings" isAdmin={user.role === "admin"} />
 
       <div className="grid gap-6 xl:grid-cols-[1.08fr_0.72fr]">
         <Surface className="space-y-5">

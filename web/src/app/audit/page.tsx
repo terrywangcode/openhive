@@ -9,6 +9,7 @@ import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { useE2eMocks } from "@/lib/e2e-mocks";
 import { getSampleWorkspaceCatalog } from "@/lib/i18n/sample-workspace-catalogs";
 import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
+import { DashboardConsoleMap } from "@/components/dashboard-console-map";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -376,6 +377,8 @@ function AuditPageStateful({
         subtitle={t("audit.page.subtitle")}
         actions={isAdmin ? <Tabs value={scope} options={scopeTabs} onChange={handleScopeChange} ariaLabel={t("audit.page.scopeAriaLabel")} /> : undefined}
       />
+
+      <DashboardConsoleMap currentPath="/audit" isAdmin={isAdmin} />
 
       {sampleWorkspace ? (
         <Surface tone="tint" padding="compact" className="space-y-3">

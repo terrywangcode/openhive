@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { TrendChart } from "@/components/trend-chart";
+import { DashboardConsoleMap } from "@/components/dashboard-console-map";
 import { Button } from "@/components/ui/button";
 import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -206,6 +207,8 @@ export default function UsageOverviewPage() {
         subtitle={t("usage.account.subtitle")}
         actions={<Tabs value={days} options={DAY_TABS} onChange={setDays} ariaLabel={t("usage.account.windowAriaLabel")} />}
       />
+
+      <DashboardConsoleMap currentPath="/usage" />
 
       <DashboardErrorBoundary
         title={t("usage.account.boundaryTitle")}
