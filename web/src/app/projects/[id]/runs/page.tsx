@@ -185,7 +185,7 @@ export default function ProjectRunsPage() {
       subtitle={sampleWorkspace ? t("projectRuns.page.sampleSubtitle") : t("projectRuns.page.defaultSubtitle")}
       actions={sampleWorkspace
         ? <ActionLink href="/audit?scope=project&projectId=sample-customer-signal-monitor" className="w-full justify-center sm:w-auto">{t("projectRuns.page.openAudit")}</ActionLink>
-        : undefined}
+        : <ActionLink href={`/projects/${projectId}/local-chat`} className="w-full justify-center sm:w-auto">{t("projectRuns.page.openLocalChat")}</ActionLink>}
     >
       <DashboardErrorBoundary
         title={t("projectRuns.page.boundaryTitle")}
@@ -221,6 +221,7 @@ export default function ProjectRunsPage() {
                     count: formatDashboardNumber(language, totalRuns),
                   })}
                 </Chip>
+                {hasActiveFilters ? <Chip tone="warning">{t("projectRuns.page.filteredView")}</Chip> : null}
                 <Chip tone={runningRuns > 0 ? "warning" : "success"}>
                   {formatDashboardNumber(language, runningRuns)} {t("projectRuns.page.running").toLowerCase()}
                 </Chip>
@@ -269,19 +270,24 @@ export default function ProjectRunsPage() {
               title={t("projectRuns.page.noRunsTitle")}
               description={t("projectRuns.page.noRunsDescription")}
               actions={hasActiveFilters ? (
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setAgentId("");
-                    setStatus("");
-                    setPage(1);
-                  }}
-                >
-                  {t("projectRuns.page.clearFilters")}
-                </Button>
+                <>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setAgentId("");
+                      setStatus("");
+                      setPage(1);
+                    }}
+                  >
+                    {t("projectRuns.page.clearFilters")}
+                  </Button>
+                  <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">
+                    {t("projectRuns.page.openLocalChat")}
+                  </ActionLink>
+                </>
               ) : (
-                <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">
-                  {t("projectSessions.page.openLocalChat")}
+                <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent">
+                  {t("projectRuns.page.openLocalChat")}
                 </ActionLink>
               )}
             />

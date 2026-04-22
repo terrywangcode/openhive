@@ -258,6 +258,7 @@ export default function ProjectSessionsPage() {
                   )}
                 </Chip>
                 <Chip tone="neutral">{formatDashboardNumber(language, localSessions)} {t("projectSessions.page.local")}</Chip>
+                {hasActiveFilters ? <Chip tone="warning">{t("projectSessions.page.filteredView")}</Chip> : null}
               </>
             )}
           >
@@ -303,16 +304,21 @@ export default function ProjectSessionsPage() {
               title={t("projectSessions.page.noSessionsTitle")}
               description={t("projectSessions.page.noSessionsDescription")}
               actions={hasActiveFilters ? (
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setSource("");
-                    setAgentId("");
-                    setPage(1);
-                  }}
-                >
-                  {t("projectSessions.page.clearFilters")}
-                </Button>
+                <>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setSource("");
+                      setAgentId("");
+                      setPage(1);
+                    }}
+                  >
+                    {t("projectSessions.page.clearFilters")}
+                  </Button>
+                  <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">
+                    {t("projectSessions.page.openLocalChat")}
+                  </ActionLink>
+                </>
               ) : (
                 <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent">
                   {t("projectSessions.page.openLocalChat")}

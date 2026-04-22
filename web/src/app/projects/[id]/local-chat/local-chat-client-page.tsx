@@ -209,6 +209,7 @@ export default function LocalChatClientPage() {
       actions={(
         <>
           <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("localChat.page.sessionArchive")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/usage`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("localChat.page.monitoring")}</ActionLink>
           <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("localChat.page.projectSettings")}</ActionLink>
         </>
       )}
@@ -261,11 +262,16 @@ export default function LocalChatClientPage() {
                 {t("localChat.page.keeper.description")}
               </p>
             </div>
-            {activeKeeperSessionId ? (
-              <ActionLink href={`/projects/${projectId}/sessions/${activeKeeperSessionId}`} variant="subtle" className="w-full justify-center sm:w-auto">
-                {t("localChat.page.openSessionDetail")}
-              </ActionLink>
-            ) : null}
+            <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+              <Chip tone="neutral">
+                {keeperSessions.length} {t(keeperSessions.length === 1 ? "localChat.page.keeperSessionSingular" : "localChat.page.keeperSessionPlural")}
+              </Chip>
+              {activeKeeperSessionId ? (
+                <ActionLink href={`/projects/${projectId}/sessions/${activeKeeperSessionId}`} variant="subtle" className="w-full justify-center sm:w-auto">
+                  {t("localChat.page.openSessionDetail")}
+                </ActionLink>
+              ) : null}
+            </div>
           </div>
 
           {keeperSessions.length > 0 ? (
@@ -352,11 +358,16 @@ export default function LocalChatClientPage() {
                 {t("localChat.page.room.description")}
               </p>
             </div>
-            {activeRoom?.transcript_session_id ? (
-              <ActionLink href={`/projects/${projectId}/sessions/${activeRoom.transcript_session_id}`} variant="subtle" className="w-full justify-center sm:w-auto">
-                {t("localChat.page.openSessionDetail")}
-              </ActionLink>
-            ) : null}
+            <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+              <Chip tone="neutral">
+                {activeRoomCount} {t(activeRoomCount === 1 ? "localChat.page.scoutRoomSingular" : "localChat.page.scoutRoomPlural")}
+              </Chip>
+              {activeRoom?.transcript_session_id ? (
+                <ActionLink href={`/projects/${projectId}/sessions/${activeRoom.transcript_session_id}`} variant="subtle" className="w-full justify-center sm:w-auto">
+                  {t("localChat.page.openSessionDetail")}
+                </ActionLink>
+              ) : null}
+            </div>
           </div>
 
           <Surface tone="muted" padding="compact" className="space-y-4 shadow-none">

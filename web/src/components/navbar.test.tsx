@@ -53,7 +53,7 @@ describe("dashboard navigation helpers", () => {
   it("falls back to the shared project workspace context for other nested project routes", () => {
     expect(getRouteContext("/projects/proj-001/runs/run-001")).toEqual({
       label: "Runs",
-      subtitle: "Inspect project run history, token totals, and linked trace details from one view.",
+      subtitle: "Inspect project runs, token totals, and linked trace details from one console view.",
     });
   });
 
