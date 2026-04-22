@@ -265,8 +265,9 @@ export default function ProjectDetailPage() {
       subtitle={t("projectOverview.page.subtitle")}
       actions={(
         <>
-          <ActionLink href="#keeper-pairing" variant="subtle" className="flex-1 justify-center sm:flex-none">{t("projectOverview.page.pairKeeper")}</ActionLink>
-          <ActionLink href={`/projects/${projectId}/prompts`} variant="accent" className="flex-1 justify-center sm:flex-none">{t("projectOverview.page.promptReview")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent" className="flex-1 justify-center sm:flex-none">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/usage`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("workspace.tabs.monitoring")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>
         </>
       )}
     >
@@ -296,7 +297,12 @@ export default function ProjectDetailPage() {
               title={t("projectOverview.recentChanges.title")}
               description={t("projectOverview.recentChanges.description")}
             />
-            {changes && changes.length > 0 ? <Chip tone="neutral">{t("projectOverview.recentChanges.count", { count: changes.length })}</Chip> : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {changes && changes.length > 0 ? <Chip tone="neutral">{t("projectOverview.recentChanges.count", { count: changes.length })}</Chip> : null}
+              <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">
+                {t("projectOverview.reviewQueue.detail.openAudit")}
+              </ActionLink>
+            </div>
           </div>
           {!changes || changes.length === 0 ? (
             <EmptyState
@@ -319,7 +325,12 @@ export default function ProjectDetailPage() {
               title={t("projectOverview.reviewQueue.title")}
               description={t("projectOverview.reviewQueue.description")}
             />
-            {feedback && feedback.length > 0 ? <Chip tone="warning">{t("projectOverview.reviewQueue.count", { count: feedback.length })}</Chip> : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {feedback && feedback.length > 0 ? <Chip tone="warning">{t("projectOverview.reviewQueue.count", { count: feedback.length })}</Chip> : null}
+              <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">
+                {t("projectOverview.reviewQueue.detail.openAudit")}
+              </ActionLink>
+            </div>
           </div>
           {!feedback || feedback.length === 0 ? (
             <EmptyState
@@ -360,7 +371,13 @@ export default function ProjectDetailPage() {
       </section>
 
       <Surface className="space-y-4">
-        <SectionHeading title={t("projectOverview.agents.title")} description={t("projectOverview.agents.description")} />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <SectionHeading title={t("projectOverview.agents.title")} description={t("projectOverview.agents.description")} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone="neutral">{t("projectOverview.agents.count", { count: project.agents.length })}</Chip>
+            <ActionLink href={`/projects/${projectId}/runs`} variant="subtle">{t("workspace.tabs.runs")}</ActionLink>
+          </div>
+        </div>
         {project.agents.length === 0 ? (
           <EmptyState
             title={t("projectOverview.agents.emptyTitle")}
@@ -381,7 +398,13 @@ export default function ProjectDetailPage() {
       </Surface>
 
       <Surface className="space-y-4">
-        <SectionHeading title={t("projectOverview.scouts.title")} description={t("projectOverview.scouts.description")} />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <SectionHeading title={t("projectOverview.scouts.title")} description={t("projectOverview.scouts.description")} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone="neutral">{t("projectOverview.scouts.count", { count: project.scouts.length })}</Chip>
+            <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>
+          </div>
+        </div>
         {project.scouts.length === 0 ? (
           <EmptyState
             title={t("projectOverview.scouts.emptyTitle")}
@@ -491,16 +514,17 @@ function ProjectSetupPanel({
         </div>
         <div className="flex flex-wrap gap-2">
           <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/usage`} variant="subtle">{t("workspace.tabs.monitoring")}</ActionLink>
           <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>
           <Button
             type="button"
-            variant="secondary"
+            variant={canGeneratePairing ? "primary" : "secondary"}
             onClick={onGeneratePairing}
             disabled={generatingPairing || !canGeneratePairing}
           >
             {generatingPairing ? t("projectOverview.shared.generating") : t("projectOverview.pairing.generate")}
           </Button>
-          <Button type="button" variant="secondary" onClick={onToggleDetails}>
+          <Button type="button" variant="ghost" onClick={onToggleDetails}>
             {showDetails ? t("projectOverview.setupChecklist.hideDetails") : t("projectOverview.setupChecklist.showDetails")}
           </Button>
         </div>
@@ -623,36 +647,41 @@ function ProjectSetupPanel({
   );
 }
 
-function ProjectConsoleMap({ projectId }: { projectId: string }) {
+export function ProjectConsoleMap({ projectId }: { projectId: string }) {
   const { t } = useDashboardLanguage();
 
   const sections = [
     {
       title: t("workspace.group.workflows"),
-      links: [
-        { href: `/projects/${projectId}/local-chat`, label: t("workspace.tabs.localChat") },
+      description: t("projectOverview.consoleMap.workflowsDescription"),
+      primaryLink: { href: `/projects/${projectId}/local-chat`, label: t("workspace.tabs.localChat") },
+      secondaryLinks: [
         { href: `/projects/${projectId}/sessions`, label: t("workspace.tabs.sessions") },
       ],
     },
     {
       title: t("workspace.group.observe"),
-      links: [
+      description: t("projectOverview.consoleMap.observeDescription"),
+      primaryLink: { href: `/projects/${projectId}/usage`, label: t("workspace.tabs.monitoring") },
+      secondaryLinks: [
         { href: `/projects/${projectId}/runs`, label: t("workspace.tabs.runs") },
-        { href: `/projects/${projectId}/usage`, label: t("workspace.tabs.monitoring") },
-        { href: `/audit?projectId=${encodeURIComponent(projectId)}`, label: t("route.audit") },
+        { href: `/audit?scope=project&projectId=${encodeURIComponent(projectId)}`, label: t("route.audit") },
       ],
     },
     {
       title: t("workspace.group.govern"),
-      links: [
-        { href: `/projects/${projectId}/prompts`, label: t("workspace.tabs.prompts") },
+      description: t("projectOverview.consoleMap.governDescription"),
+      primaryLink: { href: `/projects/${projectId}/prompts`, label: t("workspace.tabs.prompts") },
+      secondaryLinks: [
         { href: `/projects/${projectId}/dev-tasks`, label: t("workspace.tabs.devTasks") },
       ],
     },
     {
       title: t("workspace.group.configure"),
-      links: [
-        { href: `/projects/${projectId}/settings`, label: t("workspace.tabs.settings") },
+      description: t("projectOverview.consoleMap.configureDescription"),
+      primaryLink: { href: `/projects/${projectId}/settings`, label: t("workspace.tabs.settings") },
+      secondaryLinks: [
+        { href: "#keeper-pairing", label: t("projectOverview.page.pairKeeper") },
       ],
     },
   ];
@@ -671,12 +700,20 @@ function ProjectConsoleMap({ projectId }: { projectId: string }) {
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
               {section.title}
             </p>
-            <div className="flex flex-wrap gap-2">
-              {section.links.map((link) => (
-                <ActionLink key={link.href} href={link.href} variant="subtle">
-                  {link.label}
+            <div className="space-y-3">
+              <p className="text-sm leading-6 text-[var(--text-secondary)]">
+                {section.description}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <ActionLink href={section.primaryLink.href} variant="accent">
+                  {section.primaryLink.label}
                 </ActionLink>
-              ))}
+                {section.secondaryLinks.map((link) => (
+                  <ActionLink key={link.href} href={link.href} variant="subtle">
+                    {link.label}
+                  </ActionLink>
+                ))}
+              </div>
             </div>
           </Surface>
         ))}
