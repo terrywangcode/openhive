@@ -8,6 +8,7 @@ export function PageHeader({
   actions,
   actionsClassName,
   className,
+  shellContextVisible = false,
 }: {
   kicker?: string;
   title: string;
@@ -15,10 +16,11 @@ export function PageHeader({
   actions?: ReactNode;
   actionsClassName?: string;
   className?: string;
+  shellContextVisible?: boolean;
 }) {
   return (
     <header className={cx("flex flex-col gap-4 md:flex-row md:items-end md:justify-between", className)}>
-      <div className="min-w-0">
+      <div className={cx("min-w-0", shellContextVisible ? "sr-only" : null)}>
         {kicker ? (
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
             {kicker}

@@ -272,6 +272,7 @@ export default function ProjectsPage() {
         kicker={t("projects.kicker")}
         title={t("projects.title")}
         subtitle={t("projects.subtitle")}
+        shellContextVisible
         actionsClassName="w-full justify-between sm:w-auto sm:justify-end"
         actions={(
           <>

@@ -156,6 +156,7 @@ export default function SettingsPage() {
         kicker={t("settings.kicker")}
         title={t("settings.title")}
         subtitle={t("settings.subtitle")}
+        shellContextVisible
       />
 
       <DashboardConsoleMap currentPath="/settings" isAdmin={user.role === "admin"} />

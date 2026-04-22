@@ -205,6 +205,7 @@ export default function UsageOverviewPage() {
         kicker={t("usage.account.kicker")}
         title={t("usage.account.title")}
         subtitle={t("usage.account.subtitle")}
+        shellContextVisible
         actions={<Tabs value={days} options={DAY_TABS} onChange={setDays} ariaLabel={t("usage.account.windowAriaLabel")} />}
       />
 

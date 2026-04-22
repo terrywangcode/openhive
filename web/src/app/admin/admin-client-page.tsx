@@ -113,6 +113,7 @@ export default function AdminPage() {
         kicker={t("admin.page.kicker")}
         title={t("admin.page.title")}
         subtitle={t("admin.page.subtitle")}
+        shellContextVisible
         actionsClassName="w-full justify-between sm:w-auto sm:justify-end"
         actions={(
           <>

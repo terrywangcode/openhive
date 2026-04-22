@@ -259,6 +259,7 @@ export default function ExtensionDetailClientPage() {
         kicker={t("extensions.page.kicker")}
         title={entry.catalog.display_name}
         subtitle={entry.catalog.description}
+        shellContextVisible
         actions={(
           <>
             <ActionLink href="/extensions" variant="subtle" className="px-3">

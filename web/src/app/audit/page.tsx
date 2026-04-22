@@ -375,6 +375,7 @@ function AuditPageStateful({
         kicker={t("audit.page.kicker")}
         title={t("audit.page.title")}
         subtitle={t("audit.page.subtitle")}
+        shellContextVisible
         actions={isAdmin ? <Tabs value={scope} options={scopeTabs} onChange={handleScopeChange} ariaLabel={t("audit.page.scopeAriaLabel")} /> : undefined}
       />
 

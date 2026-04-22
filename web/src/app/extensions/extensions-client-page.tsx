@@ -195,6 +195,7 @@ export default function ExtensionsClientPage() {
         kicker={t("extensions.page.kicker")}
         title={t("extensions.page.title")}
         subtitle={t("extensions.page.subtitle")}
+        shellContextVisible
         actionsClassName="w-full justify-between sm:w-auto sm:justify-end"
         actions={<ActionLink href="/audit" variant="subtle" className="w-full justify-center px-3 sm:w-auto">{t("extensions.page.openAuditLog")}</ActionLink>}
       />
