@@ -195,7 +195,7 @@ export default function ExtensionsClientPage() {
         title={t("extensions.page.title")}
         subtitle={t("extensions.page.subtitle")}
         actionsClassName="w-full justify-between sm:w-auto sm:justify-end"
-        actions={<ActionLink href="/audit" variant="subtle" className="px-3">{t("extensions.page.openAuditLog")}</ActionLink>}
+        actions={<ActionLink href="/audit" variant="subtle" className="w-full justify-center px-3 sm:w-auto">{t("extensions.page.openAuditLog")}</ActionLink>}
       />
 
       <DashboardErrorBoundary
@@ -396,7 +396,7 @@ export default function ExtensionsClientPage() {
             {t("extensions.page.governanceFooter")}
           </p>
           <div>
-            <ActionLink href="/audit" variant="subtle" className="px-3">
+            <ActionLink href="/audit" variant="subtle" className="w-full justify-center px-3 sm:w-auto">
               {t("extensions.page.openAuditLog")}
             </ActionLink>
           </div>

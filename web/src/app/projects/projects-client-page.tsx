@@ -278,7 +278,7 @@ export default function ProjectsPage() {
             <Button
               size="sm"
               variant="secondary"
-              className={`min-w-[6rem] px-[10px] shadow-none ${PROJECT_PAGE_ACTION_TEXT_CLASS} ${PROJECT_GHOST_HOVER_CLASS}`}
+              className={`min-w-[6rem] flex-1 justify-center px-[10px] shadow-none sm:flex-none ${PROJECT_PAGE_ACTION_TEXT_CLASS} ${PROJECT_GHOST_HOVER_CLASS}`}
               style={PROJECT_COMPACT_BUTTON_STYLE}
               onClick={openSampleWorkspace}
             >
@@ -286,7 +286,7 @@ export default function ProjectsPage() {
             </Button>
             <Button
               size="sm"
-              className={`min-w-[6.8rem] px-[10px] shadow-none ${PROJECT_PAGE_ACTION_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}
+              className={`min-w-[6.8rem] flex-1 justify-center px-[10px] shadow-none sm:flex-none ${PROJECT_PAGE_ACTION_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}
               style={PROJECT_COMPACT_BUTTON_STYLE}
               onClick={openManualProjectModal}
             >
@@ -505,17 +505,17 @@ export function ProjectsFirstRunWelcome({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
             <Button
               onClick={onOpenSample}
-              className={`${PROJECT_DEFAULT_BUTTON_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}
+              className={`w-full justify-center sm:w-auto ${PROJECT_DEFAULT_BUTTON_TEXT_CLASS} ${PROJECT_PRIMARY_HOVER_CLASS}`}
             >
               {t("projects.firstRunPrimaryAction")}
             </Button>
             <Button
               variant="secondary"
               onClick={onCreateProject}
-              className={`${PROJECT_DEFAULT_BUTTON_TEXT_CLASS} ${PROJECT_GHOST_HOVER_CLASS}`}
+              className={`w-full justify-center sm:w-auto ${PROJECT_DEFAULT_BUTTON_TEXT_CLASS} ${PROJECT_GHOST_HOVER_CLASS}`}
             >
               {t("projects.firstRunSecondaryAction")}
             </Button>

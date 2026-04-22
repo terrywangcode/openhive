@@ -36,4 +36,18 @@ describe("ProjectsFirstRunWelcome", () => {
     expect(onOpenSample).toHaveBeenCalledTimes(1);
     expect(onCreateProject).toHaveBeenCalledTimes(1);
   });
+
+  it("promotes first-run actions to full-width buttons on smaller screens", () => {
+    render(
+      <ProjectsFirstRunWelcome
+        onOpenSample={vi.fn()}
+        onCreateProject={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Open guided sample" })).toHaveClass("w-full");
+    expect(screen.getByRole("button", { name: "Open guided sample" })).toHaveClass("justify-center");
+    expect(screen.getByRole("button", { name: "Create a real project" })).toHaveClass("w-full");
+    expect(screen.getByRole("button", { name: "Create a real project" })).toHaveClass("sm:w-auto");
+  });
 });

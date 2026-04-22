@@ -175,6 +175,7 @@ export default function SettingsPage() {
               <Button
                 type="button"
                 variant="secondary"
+                className="w-full justify-center sm:w-auto"
                 onClick={() => setPasswordFormExpanded(true)}
               >
                 {t("settings.showPasswordForm")}
@@ -232,10 +233,11 @@ export default function SettingsPage() {
                 <p className="text-xs text-[var(--text-tertiary)]">
                   {t("settings.passwordFootnote")}
                 </p>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                   <Button
                     type="button"
                     variant="secondary"
+                    className="flex-1 justify-center sm:flex-none"
                     onClick={() => {
                       setPasswordFormExpanded(false);
                       setPasswordError("");
@@ -248,6 +250,7 @@ export default function SettingsPage() {
                   <Button
                     type="submit"
                     variant={passwordFormDirty ? "primary" : "secondary"}
+                    className="flex-1 justify-center sm:flex-none"
                     disabled={submittingPassword || !passwordFormDirty}
                   >
                     {submittingPassword ? t("settings.changingPassword") : t("settings.changePassword")}
@@ -300,6 +303,7 @@ export default function SettingsPage() {
               <Button
                 type="button"
                 data-testid="settings-save-language"
+                className="w-full justify-center sm:w-auto"
                 variant={languagePreferenceDirty ? "primary" : "secondary"}
                 disabled={!languagePreferenceDirty}
                 onClick={handleLanguageSave}
@@ -320,7 +324,7 @@ export default function SettingsPage() {
                   {t("settings.currentScopeDescription")}
                 </p>
               </div>
-              <ActionLink href="/projects" variant="subtle" className="px-3">
+              <ActionLink href="/projects" variant="subtle" className="w-full justify-center px-3 sm:w-auto">
                 {t("settings.openProjects")}
               </ActionLink>
             </div>

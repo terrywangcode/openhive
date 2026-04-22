@@ -265,8 +265,8 @@ export default function ProjectDetailPage() {
       subtitle={t("projectOverview.page.subtitle")}
       actions={(
         <>
-          <ActionLink href="#keeper-pairing" variant="subtle">{t("projectOverview.page.pairKeeper")}</ActionLink>
-          <ActionLink href={`/projects/${projectId}/prompts`} variant="accent">{t("projectOverview.page.promptReview")}</ActionLink>
+          <ActionLink href="#keeper-pairing" variant="subtle" className="flex-1 justify-center sm:flex-none">{t("projectOverview.page.pairKeeper")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/prompts`} variant="accent" className="flex-1 justify-center sm:flex-none">{t("projectOverview.page.promptReview")}</ActionLink>
         </>
       )}
     >
