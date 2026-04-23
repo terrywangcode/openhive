@@ -154,12 +154,12 @@ export function AuditInspectorPanel({ change }: { change: ChangeRecord | null })
           <StatusBadge label={getAuditStatusLabel(language, change.status)} tone={STATUS_TONES[change.status]} className="shrink-0" />
         </div>
         <div className="min-w-0 w-full">
-          <div className="w-full max-w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2.5">
-            <h2 className="max-w-full text-[0.82rem] font-medium leading-[1.42] tracking-[-0.01em] text-[var(--text-primary)] [overflow-wrap:anywhere] sm:text-[0.9rem] xl:text-[0.95rem]">
+          <div className="w-full max-w-full space-y-2.5 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-3">
+            <h2 className="max-w-full whitespace-pre-wrap break-words text-[0.82rem] font-medium leading-6 tracking-[-0.01em] text-[var(--text-primary)] [overflow-wrap:anywhere] sm:text-[0.9rem] xl:text-[0.95rem]">
               {descriptionCopy.headline}
             </h2>
             {descriptionCopy.details ? (
-              <p className="mt-2 text-[0.74rem] leading-5 text-[var(--text-secondary)] whitespace-pre-wrap [overflow-wrap:anywhere] sm:text-xs">
+              <p className="text-[0.74rem] leading-5 text-[var(--text-secondary)] whitespace-pre-wrap break-words [overflow-wrap:anywhere] sm:text-xs">
                 {descriptionCopy.details}
               </p>
             ) : null}

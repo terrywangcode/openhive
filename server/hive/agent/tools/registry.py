@@ -1044,8 +1044,9 @@ class ToolRegistry:
             return
 
         status = "failed" if result.get("is_error", False) else "applied"
-        content = str(result.get("content", ""))[:200]
-        if _NOTIFY_PM_DUPLICATE_TEXT in content:
+        full_content = str(result.get("content", "")).strip()
+        content_preview = full_content[:200]
+        if _NOTIFY_PM_DUPLICATE_TEXT in full_content:
             status = "suppressed"
         issue_key = self._notify_pm_issue_key(message)
 
@@ -1055,7 +1056,11 @@ class ToolRegistry:
                 "agent_changes",
                 agent_id=self.scope.agent_id,
                 change_type="manual",
-                description=f"notify_pm: {content or message[:160]}",
+                description=self._notify_pm_audit_description(
+                    message=message,
+                    full_content=full_content,
+                    status=status,
+                ),
                 triggered_by="keeper",
                 status=status,
                 diff_content=json.dumps(
@@ -1064,7 +1069,7 @@ class ToolRegistry:
                         "message": message,
                         "message_fingerprint": self._notify_pm_fingerprint(message),
                         "issue_key": issue_key,
-                        "result_preview": content,
+                        "result_preview": content_preview,
                     },
                     ensure_ascii=False,
                     sort_keys=True,
@@ -1091,6 +1096,14 @@ class ToolRegistry:
         normalized = " ".join(message.lower().split())
         normalized = re.sub(r"\d+(?:st|nd|rd|th|\+)?", "<num>", normalized)
         return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _notify_pm_audit_description(message: str, full_content: str, status: str) -> str:
+        if full_content.startswith("[PM notification logged — no plugin configured]:"):
+            return f"notify_pm: [PM notification logged — no plugin configured]: {message}"
+        if status == "suppressed":
+            return f"notify_pm: {_NOTIFY_PM_DUPLICATE_TEXT}: {message}"
+        return f"notify_pm: {message}"
 
     @staticmethod
     def _parse_notify_pm_audit(diff_content: object) -> dict[str, str] | None:

@@ -208,6 +208,40 @@ async def test_execute_notify_pm_uses_notification_plugin_and_writes_audit():
 
 
 @pytest.mark.asyncio
+async def test_execute_notify_pm_audit_keeps_full_message_in_description():
+    """notify_pm audit rows should preserve the full PM message for dashboard review."""
+    scope = _scope()
+    factory = _fake_session_factory()
+    registry = ToolRegistry(
+        tool_names=["notify_pm"],
+        scope=scope,
+        session_factory=factory,
+    )
+    message = (
+        'Request: Create and install a web search skill using the Tavily API for the '
+        '"Xiaomi Auto Sentiment Monitor" project. This would enable real-time fetching '
+        "for sentiment lookups and daily monitoring digests."
+    )
+    call = _make_tool_call("notify_pm", {"message": message})
+
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
+        mock_db_instance = AsyncMock()
+        mock_db_instance.query = AsyncMock(return_value=[])
+        mock_scoped_db_cls.return_value = mock_db_instance
+
+        await registry.execute_envelopes([call])
+
+    changes_call = next(
+        c for c in mock_db_instance.insert.call_args_list if c.args[0] == "agent_changes"
+    )
+    assert changes_call.kwargs["description"] == (
+        "notify_pm: [PM notification logged — no plugin configured]: "
+        f"{message}"
+    )
+    assert len(changes_call.kwargs["description"]) > 200
+
+
+@pytest.mark.asyncio
 async def test_execute_notify_pm_suppresses_duplicate_alert_from_prior_run():
     """Matching prior notify_pm audit rows suppress unchanged alerts across runs."""
     scope = _scope()
