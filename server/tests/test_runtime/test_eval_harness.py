@@ -33,7 +33,9 @@ eval_live_keeper_session = _load_module("scripts", "evals", "runners", "live_kee
 eval_live_local_chat = _load_module("scripts", "evals", "runners", "live_local_chat.py")
 eval_live_sandbox_task = _load_module("scripts", "evals", "runners", "live_sandbox_task.py")
 eval_reference_text = _load_module("scripts", "evals", "judges", "reference_text.py")
+eval_tool_contract = _load_module("scripts", "evals", "judges", "tool_contract.py")
 eval_task_status = _load_module("scripts", "evals", "judges", "task_status.py")
+eval_document_fixtures = _load_module("scripts", "evals", "materialize_document_skill_fixtures.py")
 eval_workspace_map = _load_module("scripts", "evals", "workspace_map.py")
 eval_run_live_benchmark = _load_module("scripts", "evals", "run_live_benchmark.py")
 eval_run_live_pack = _load_module("scripts", "evals", "run_live_pack.py")
@@ -820,6 +822,61 @@ def test_gaia_memory_probe_samples_cover_overrides(tmp_path: Path) -> None:
     assert window_override_case["reference_answer"] == "19:15 UTC confirmed"
 
 
+def test_tool_use_samples_preserve_tool_contracts(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    gaia_result = eval_benchmark_pack.generate_pack(
+        benchmark="gaia",
+        source_path=repo_root / "evals/samples/benchmark-sources/gaia-tool-use.jsonl",
+        output_root=tmp_path / "generated",
+        profile_path=repo_root / "evals/profiles/gaia.local-chat.tool-contract.template.json",
+        pack_id="gaia-tool-use-sample",
+        root=repo_root,
+    )
+    keeper_result = eval_benchmark_pack.generate_pack(
+        benchmark="keeper-web",
+        source_path=repo_root / "evals/samples/benchmark-sources/keeper-web-tool-use.jsonl",
+        output_root=tmp_path / "generated",
+        profile_path=repo_root / "evals/profiles/keeper-web.tool-contract.template.json",
+        pack_id="keeper-tool-use-sample",
+        root=repo_root,
+    )
+
+    scout_case = json.loads(
+        (gaia_result["case_dir"] / "gaia-tooluse-inventory-scan.json").read_text(encoding="utf-8")
+    )
+    keeper_case = json.loads(
+        (keeper_result["case_dir"] / "keeper-tooluse-query-double-audit.json").read_text(encoding="utf-8")
+    )
+    keeper_chain_case = json.loads(
+        (keeper_result["case_dir"] / "keeper-tooluse-inventory-memory-chain.json").read_text(encoding="utf-8")
+    )
+
+    assert scout_case["tool_contract"]["expected_tools"] == ["list_assigned_skills"]
+    assert keeper_case["tool_contract"]["required_tool_invocations"]["query_data"] == 2
+    assert (
+        keeper_chain_case["tool_contract"]["expected_tools"]
+        == ["list_assigned_skills", "recall_memory"]
+    )
+
+
+def test_materialize_document_skill_fixtures_writes_docx_xlsx_and_pdf(tmp_path: Path) -> None:
+    result = eval_document_fixtures.materialize_document_skill_fixtures(
+        output_root=tmp_path / "skill-fixtures",
+    )
+
+    files = result["files"]
+    assert isinstance(files, dict)
+    docx_path = Path(str(files["docx"]))
+    xlsx_path = Path(str(files["xlsx"]))
+    pdf_path = Path(str(files["pdf"]))
+    assert docx_path.exists()
+    assert xlsx_path.exists()
+    assert pdf_path.exists()
+    assert docx_path.suffix == ".docx"
+    assert xlsx_path.suffix == ".xlsx"
+    assert pdf_path.read_bytes().startswith(b"%PDF-1.4")
+
+
 def test_materialize_sample_workspaces_recreates_clean_git_repos(tmp_path: Path) -> None:
     seed_root = tmp_path / "seeds"
     (seed_root / "sample-one").mkdir(parents=True, exist_ok=True)
@@ -1309,6 +1366,189 @@ def test_live_local_chat_runner_uses_case_timeout_override(
     assert payload["latest_reply"]["content_text"] == "ok"
 
 
+def test_live_local_chat_runner_renders_template_paths_and_fetches_run_detail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "gaia",
+                "benchmark_case_id": "gaia-tool-1",
+                "prompt": "Read {repo_root}/.artifacts/evals/skill-fixtures/launch-brief.txt and reply ready.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    observed: dict[str, object] = {}
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del include_cookie
+            if path.endswith("/local-chat/rooms"):
+                return eval_live_api.LiveResponse(status=201, body={"room_id": "room-1"})
+            if "/runs/" in path:
+                return eval_live_api.LiveResponse(status=200, body={"tool_calls": 2})
+            if "/traces/" in path:
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={
+                        "spans": [
+                            {"operation": "tool.execute", "attributes": {"tool_name": "discover_capabilities"}},
+                            {"operation": "tool.execute", "attributes": {"tool_name": "run_keeper_skill"}},
+                        ]
+                    },
+                )
+            observed["content_text"] = payload["content_text"] if payload is not None else None
+            return eval_live_api.LiveResponse(
+                status=200,
+                body={
+                    "room_id": "room-1",
+                    "transcript_session_id": "sess-1",
+                    "message_count": 2,
+                    "messages": [
+                        {"role": "user", "content_text": str(payload["content_text"])},
+                        {
+                            "role": "assistant",
+                            "content_text": "ready",
+                            "run_id": "run-1",
+                            "trace_id": "trace-1",
+                        },
+                    ],
+                },
+            )
+
+    monkeypatch.setattr(eval_live_local_chat, "LiveApiClient", FakeClient)
+    payload = eval_live_local_chat.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        room_id=None,
+        room_name="Bench Room",
+        sender_id="runner",
+        sender_name="Runner",
+        timeout_sec=5.0,
+    )
+
+    assert str(Path(__file__).resolve().parents[3]) in str(observed["content_text"])
+    assert payload["run_detail"]["tool_calls"] == 2
+    assert payload["trace_detail"]["spans"][0]["attributes"]["tool_name"] == "discover_capabilities"
+    assert payload["conversation_turns"][0]["run_detail"]["tool_calls"] == 2
+    assert payload["conversation_turns"][0]["trace_detail"]["spans"][1]["attributes"]["tool_name"] == "run_keeper_skill"
+
+
+def test_live_local_chat_runner_seeds_room_skills_before_first_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "gaia",
+                "benchmark_case_id": "gaia-scout-skill-1",
+                "prompt": "Use your installed skill.",
+                "source_record": {
+                    "scout_installed_skills": [
+                        {
+                            "name": "benchmark-brief-reader-scout",
+                            "version": "1.0.0",
+                            "source": "project-local",
+                        }
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    repo_root = Path(__file__).resolve().parents[3]
+    room_id = "room-seeded"
+    config_path = repo_root / ".runtime" / "projects" / "proj1" / "groups" / f"webgrp:{room_id}" / "config.yaml"
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(
+        "group:\n"
+        "  id: room-seeded\n"
+        "scout:\n"
+        "  role: test\n"
+        "installed_skills: []\n",
+        encoding="utf-8",
+    )
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del method, include_cookie
+            if path.endswith("/local-chat/rooms"):
+                return eval_live_api.LiveResponse(status=201, body={"room_id": room_id})
+            if "/runs/" in path:
+                return eval_live_api.LiveResponse(status=200, body={"tool_calls": 1})
+            if "/traces/" in path:
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={"spans": [{"operation": "tool.execute", "attributes": {"tool_name": "run_skill"}}]},
+                )
+            return eval_live_api.LiveResponse(
+                status=200,
+                body={
+                    "room_id": room_id,
+                    "transcript_session_id": "sess-1",
+                    "message_count": 2,
+                    "messages": [
+                        {"role": "user", "content_text": str(payload["content_text"])},
+                        {"role": "assistant", "content_text": "ready", "run_id": "run-1", "trace_id": "trace-1"},
+                    ],
+                },
+            )
+
+    monkeypatch.setattr(eval_live_local_chat, "LiveApiClient", FakeClient)
+    eval_live_local_chat.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        room_id=None,
+        room_name="Bench Room",
+        sender_id="runner",
+        sender_name="Runner",
+        timeout_sec=5.0,
+    )
+
+    config_text = config_path.read_text(encoding="utf-8")
+    assert "benchmark-brief-reader-scout" in config_text
+    assert "source: project-local" in config_text
+
+
 def test_live_keeper_session_runner_creates_session_and_posts_follow_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1450,6 +1690,82 @@ def test_live_keeper_session_runner_uses_case_timeout_override(
 
     assert observed["timeout_sec"] == 45.0
     assert payload["latest_reply"]["content_text"] == "ready"
+
+
+def test_live_keeper_session_runner_renders_template_paths_and_fetches_run_detail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "keeper-web",
+                "benchmark_case_id": "keeper-tool-1",
+                "prompt": "Read {repo_root}/.artifacts/evals/skill-fixtures/ops-matrix.json and reply ready.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    observed: dict[str, object] = {}
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del method, include_cookie
+            if "/runs/" in path:
+                return eval_live_api.LiveResponse(status=200, body={"tool_calls": 3})
+            if "/traces/" in path:
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={"spans": [{"operation": "tool.execute", "attributes": {"tool_name": "run_keeper_skill"}}]},
+                )
+            observed["content_text"] = payload["content_text"] if payload is not None else None
+            return eval_live_api.LiveResponse(
+                status=201,
+                body={
+                    "session_id": "sess-1",
+                    "message_count": 2,
+                    "messages": [
+                        {"role": "user", "content_text": str(payload["content_text"])},
+                        {
+                            "role": "assistant",
+                            "content_text": "ready",
+                            "run_id": "run-1",
+                            "trace_id": "trace-1",
+                        },
+                    ],
+                },
+            )
+
+    monkeypatch.setattr(eval_live_keeper_session, "LiveApiClient", FakeClient)
+    payload = eval_live_keeper_session.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        timeout_sec=5.0,
+    )
+
+    assert str(Path(__file__).resolve().parents[3]) in str(observed["content_text"])
+    assert payload["run_detail"]["tool_calls"] == 3
+    assert payload["trace_detail"]["spans"][0]["attributes"]["tool_name"] == "run_keeper_skill"
+    assert payload["conversation_turns"][0]["run_detail"]["tool_calls"] == 3
+    assert payload["conversation_turns"][0]["trace_detail"]["spans"][0]["attributes"]["tool_name"] == "run_keeper_skill"
 
 
 def test_live_sandbox_runner_polls_and_auto_approves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1780,6 +2096,16 @@ def test_run_live_benchmark_orchestrates_generate_run_and_report(
     )
     monkeypatch.setattr(
         eval_run_live_benchmark,
+        "materialize_document_skill_fixtures",
+        lambda **_: {"output_root": tmp_path / "skill-fixtures"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_benchmark_project_skills",
+        lambda **_: {"project_root": tmp_path / ".runtime" / "projects" / "proj1"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
         "generate_pack",
         lambda **_: {
             "pack_path": generated_pack_path,
@@ -1883,6 +2209,16 @@ def test_run_live_benchmark_requires_workspace_mapping_for_sandbox(
     )
 
     monkeypatch.setattr(eval_run_live_benchmark, "_preflight_login", lambda **_: None)
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_document_skill_fixtures",
+        lambda **_: {"output_root": tmp_path / "skill-fixtures"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_benchmark_project_skills",
+        lambda **_: {"project_root": tmp_path / ".runtime" / "projects" / "proj1"},
+    )
     monkeypatch.setattr(
         eval_run_live_benchmark,
         "generate_pack",
@@ -2104,9 +2440,9 @@ def test_run_benchmark_suite_live_path_ensures_services_and_sets_timeout_env(
 
     service_specs = observed["service_specs"]
     assert [spec.name for spec in service_specs] == ["backend", "sandbox"]
-    assert observed["timeouts"] == ["45.0"] * 5
+    assert observed["timeouts"] == ["45.0"] * 7
     assert os.environ.get("HIVE_EVAL_TIMEOUT_SEC") != "45.0"
-    assert len(result["live_runs"]) == 5
+    assert len(result["live_runs"]) == 7
 
 
 def test_run_benchmark_suite_agent_only_skips_workspace_materialization(
@@ -2174,7 +2510,9 @@ def test_run_benchmark_suite_agent_only_skips_workspace_materialization(
     assert result["workspace_result"] is None
     assert observed["pack_ids"] == [
         "gaia-smoke-samples",
+        "gaia-tool-use-samples",
         "keeper-web-smoke-samples",
+        "keeper-web-tool-use-samples",
         "gaia-memory-probes",
     ]
 
@@ -2189,6 +2527,88 @@ def test_reference_text_judge_uses_latest_reply(tmp_path: Path) -> None:
     )
 
     result = eval_reference_text.judge(case_file=case_path, output_file=output_path, mode="contains")
+    assert result["status"] == "passed"
+
+
+def test_tool_contract_judge_requires_expected_tools_and_invocation_counts(tmp_path: Path) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "reference_answer": "command-audit-complete",
+                "tool_contract": {
+                    "min_tool_calls": 3,
+                    "expected_tools": ["discover_capabilities", "run_project_command"],
+                    "required_tool_invocations": {"run_project_command": 2},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    output_path.write_text(
+        json.dumps(
+            {
+                "latest_reply": {"content_text": "command-audit-complete"},
+                "run_detail": {"tool_calls": 3},
+                "trace_detail": {
+                    "spans": [
+                        {"operation": "tool.execute", "attributes": {"tool_name": "discover_capabilities"}},
+                        {"operation": "tool.execute", "attributes": {"tool_name": "run_project_command"}},
+                        {"operation": "tool.execute", "attributes": {"tool_name": "run_project_command"}},
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = eval_tool_contract.judge(case_file=case_path, output_file=output_path, mode="contains")
+    assert result["status"] == "passed"
+
+
+def test_tool_contract_judge_aggregates_multi_turn_tool_usage(tmp_path: Path) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "reference_answer": "cedar-ops",
+                "tool_contract": {
+                    "min_tool_calls": 2,
+                    "expected_tools": ["list_assigned_skills", "recall_memory"],
+                    "required_tool_invocations": {"list_assigned_skills": 1, "recall_memory": 1},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    output_path.write_text(
+        json.dumps(
+            {
+                "latest_reply": {"content_text": "cedar-ops"},
+                "conversation_turns": [
+                    {
+                        "run_detail": {"tool_calls": 1},
+                        "trace_detail": {
+                            "spans": [
+                                {"operation": "tool.execute", "attributes": {"tool_name": "list_assigned_skills"}}
+                            ]
+                        },
+                    },
+                    {
+                        "run_detail": {"tool_calls": 1},
+                        "trace_detail": {
+                            "spans": [{"operation": "tool.execute", "attributes": {"tool_name": "recall_memory"}}]
+                        },
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = eval_tool_contract.judge(case_file=case_path, output_file=output_path, mode="contains")
     assert result["status"] == "passed"
 
 

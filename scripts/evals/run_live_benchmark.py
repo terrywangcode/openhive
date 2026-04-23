@@ -16,8 +16,10 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from common import ensure_directory, parse_metadata, repo_root, resolve_repo_path  # noqa: E402,I001
+from materialize_benchmark_project_skills import materialize_benchmark_project_skills  # noqa: E402
 from generate_benchmark_pack import ADAPTER_DEFAULTS, generate_pack  # noqa: E402
 from live_api import LiveApiClient  # noqa: E402
+from materialize_document_skill_fixtures import materialize_document_skill_fixtures  # noqa: E402
 from report import build_history_report  # noqa: E402
 from run import run_pack  # noqa: E402
 
@@ -59,6 +61,13 @@ def run_live_benchmark(
     if not project_id:
         raise ValueError("project_id is required for live benchmark runs.")
 
+    materialize_document_skill_fixtures(
+        output_root=resolve_repo_path(".artifacts/evals/skill-fixtures", root=base),
+    )
+    materialize_benchmark_project_skills(
+        project_root=resolve_repo_path(f".runtime/projects/{project_id}", root=base),
+        fixture_root=resolve_repo_path(".artifacts/evals/skill-fixtures", root=base),
+    )
     _preflight_login(
         api_base_url=api_base_url,
         username=username,

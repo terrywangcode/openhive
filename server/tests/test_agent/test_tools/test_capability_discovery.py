@@ -83,8 +83,8 @@ def test_schemas_hide_discoverable_keeper_tools_until_discovered():
 
     assert "query_data" in names
     assert "discover_capabilities" in names
+    assert "run_project_command" in names
     assert "install_skill" not in names
-    assert "run_project_command" not in names
     assert query_schema["capability_ids"] == ["core.data.query"]
     assert query_schema["capabilities"][0]["title"] == "Query scoped data"
 

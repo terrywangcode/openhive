@@ -2,6 +2,7 @@ version: 1
 
 role_whitelist:
   keeper:
+    - discover_capabilities
     - list_assigned_skills
     - start_dev_task
     - get_dev_task_status
@@ -20,6 +21,7 @@ role_whitelist:
     - upgrade_keeper_skill
     - recall_memory
   scout:
+    - discover_capabilities
     - list_assigned_skills
     - run_skill
     - send_message

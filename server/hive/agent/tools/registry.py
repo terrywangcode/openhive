@@ -134,7 +134,16 @@ class ToolRegistry:
     )
     _CORE_TOOLS_BY_ROLE: dict[str, frozenset[str]] = {
         "keeper": frozenset(
-            {"list_assigned_skills", "query_data", "notify_pm", "propose_signal_changes", "recall_memory"}
+            {
+                "list_assigned_skills",
+                "query_data",
+                "notify_pm",
+                "propose_signal_changes",
+                "recall_memory",
+                "run_project_command",
+                "install_keeper_skill",
+                "run_keeper_skill",
+            }
         ),
         "scout": frozenset({"list_assigned_skills", "run_skill", "send_message", "record_signal", "recall_memory"}),
         "queen": frozenset({"check_platform_health", "aggregate_metrics", "restart_keeper"}),

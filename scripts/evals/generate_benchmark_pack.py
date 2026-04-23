@@ -156,6 +156,7 @@ def _normalize_case(*, benchmark: str, raw: dict[str, Any]) -> dict[str, Any]:
             metadata[key.lower()] = raw[key]
     metadata.setdefault("expected_status", "applied" if benchmark in {"terminal-bench", "swe-bench-verified"} else "")
     capabilities = _extract_capabilities(raw)
+    tool_contract = _extract_tool_contract(raw)
     return {
         "benchmark": benchmark,
         "benchmark_case_id": benchmark_case_id,
@@ -167,6 +168,7 @@ def _normalize_case(*, benchmark: str, raw: dict[str, Any]) -> dict[str, Any]:
         "timeout_sec": int(raw.get("timeout_sec", defaults["timeout_sec"])),
         "metadata": metadata,
         "capabilities": capabilities,
+        "tool_contract": tool_contract,
         "reference_answer": _first_optional_string(
             raw,
             ("reference_answer", "answer", "Final answer", "gold", "expected_output", "patch"),
@@ -230,6 +232,15 @@ def _extract_capabilities(raw: dict[str, Any]) -> list[str]:
             capabilities.append(slugify(item))
         return capabilities
     raise ValueError("Expected string or list for capabilities")
+
+
+def _extract_tool_contract(raw: dict[str, Any]) -> dict[str, Any] | None:
+    raw_value = raw.get("tool_contract")
+    if raw_value is None:
+        return None
+    if not isinstance(raw_value, dict):
+        raise ValueError("Expected object for tool_contract")
+    return raw_value
 
 
 def _display(path: Path, root: Path) -> str:

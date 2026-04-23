@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,7 @@ def run_case(
     timeout_sec: float,
 ) -> dict[str, Any]:
     case = json.loads(case_file.read_text(encoding="utf-8"))
+    template_context = _template_context()
     effective_timeout_sec = _effective_timeout_sec(case=case, default_timeout_sec=timeout_sec)
     client = LiveApiClient(
         base_url=api_base_url,
@@ -54,6 +56,11 @@ def run_case(
             context="create local chat room",
         )
         effective_room_id = _require_string(created_room.get("room_id"), "room_id")
+        _maybe_seed_room_skills(
+            case=case,
+            project_id=project_id,
+            room_id=effective_room_id,
+        )
 
     turn_results: list[dict[str, Any]] = []
     room_detail: dict[str, Any] | None = None
@@ -61,6 +68,7 @@ def run_case(
         case=case,
         default_sender_id=sender_id,
         default_sender_name=sender_name,
+        template_context=template_context,
     ):
         room_detail = expect_success(
             request_json_with_retry(
@@ -72,11 +80,22 @@ def run_case(
             ),
             context="post local chat room message",
         )
+        latest_reply = _latest_reply(room_detail.get("messages", []))
         turn_results.append(
             {
                 "request": turn,
                 "message_count": room_detail.get("message_count"),
-                "latest_reply": _latest_reply(room_detail.get("messages", [])),
+                "latest_reply": latest_reply,
+                "run_detail": _maybe_fetch_run_detail(
+                    client=client,
+                    project_id=project_id,
+                    latest_reply=latest_reply,
+                ),
+                "trace_detail": _maybe_fetch_trace_detail(
+                    client=client,
+                    project_id=project_id,
+                    latest_reply=latest_reply,
+                ),
             }
         )
 
@@ -84,6 +103,16 @@ def run_case(
         raise RuntimeError("Local chat runner expected at least one conversation turn.")
     messages = room_detail.get("messages", [])
     latest_reply = _latest_reply(messages)
+    run_detail = _maybe_fetch_run_detail(
+        client=client,
+        project_id=project_id,
+        latest_reply=latest_reply,
+    )
+    trace_detail = _maybe_fetch_trace_detail(
+        client=client,
+        project_id=project_id,
+        latest_reply=latest_reply,
+    )
     payload = {
         "benchmark": case.get("benchmark"),
         "benchmark_case_id": case.get("benchmark_case_id"),
@@ -95,6 +124,8 @@ def run_case(
         "latest_reply": latest_reply,
         "message_count": room_detail.get("message_count"),
         "messages": messages,
+        "run_detail": run_detail,
+        "trace_detail": trace_detail,
     }
     output_file.parent.mkdir(parents=True, exist_ok=True)
     output_file.write_text(json.dumps(payload, indent=2, ensure_ascii=True), encoding="utf-8")
@@ -106,6 +137,7 @@ def _conversation_turns(
     case: dict[str, Any],
     default_sender_id: str,
     default_sender_name: str,
+    template_context: dict[str, str],
 ) -> list[dict[str, str]]:
     raw_turns = case.get("conversation")
     if not isinstance(raw_turns, list):
@@ -117,7 +149,7 @@ def _conversation_turns(
             {
                 "sender_id": default_sender_id,
                 "sender_name": default_sender_name,
-                "content_text": _require_string(case.get("prompt"), "prompt"),
+                "content_text": _render_case_string(_require_string(case.get("prompt"), "prompt"), template_context),
             }
         ]
 
@@ -128,7 +160,10 @@ def _conversation_turns(
                 {
                     "sender_id": default_sender_id,
                     "sender_name": default_sender_name,
-                    "content_text": _require_string(raw_turn, f"conversation[{index}]"),
+                    "content_text": _render_case_string(
+                        _require_string(raw_turn, f"conversation[{index}]"),
+                        template_context,
+                    ),
                 }
             )
             continue
@@ -144,7 +179,10 @@ def _conversation_turns(
                     raw_turn.get("sender_name", default_sender_name),
                     f"conversation[{index}].sender_name",
                 ),
-                "content_text": _require_string(raw_turn.get("content_text"), f"conversation[{index}].content_text"),
+                "content_text": _render_case_string(
+                    _require_string(raw_turn.get("content_text"), f"conversation[{index}].content_text"),
+                    template_context,
+                ),
             }
         )
     return turns
@@ -170,6 +208,118 @@ def _effective_timeout_sec(*, case: dict[str, Any], default_timeout_sec: float) 
     if isinstance(raw_timeout, (int, float)) and raw_timeout > 0:
         return max(default_timeout_sec, float(raw_timeout))
     return default_timeout_sec
+
+
+def _maybe_seed_room_skills(*, case: dict[str, Any], project_id: str, room_id: str) -> None:
+    raw_skills = case.get("scout_installed_skills")
+    if not isinstance(raw_skills, list):
+        source_record = case.get("source_record")
+        if isinstance(source_record, dict):
+            raw_skills = source_record.get("scout_installed_skills")
+    if not isinstance(raw_skills, list) or not raw_skills:
+        return
+
+    skill_entries = [entry for entry in raw_skills if isinstance(entry, dict) and entry.get("name")]
+    if not skill_entries:
+        return
+
+    repo_root = Path(__file__).resolve().parents[3]
+    config_path = repo_root / ".runtime" / "projects" / project_id / "groups" / f"webgrp:{room_id}" / "config.yaml"
+    if not config_path.exists():
+        return
+
+    config_text = config_path.read_text(encoding="utf-8")
+    rendered_skills = _render_installed_skills(skill_entries)
+    updated_text, replaced = re.subn(
+        r"(?m)^installed_skills:\s*\[\]\s*$",
+        rendered_skills,
+        config_text,
+        count=1,
+    )
+    if not replaced:
+        updated_text = config_text.rstrip() + "\n" + rendered_skills + "\n"
+    config_path.write_text(updated_text, encoding="utf-8")
+
+
+def _render_installed_skills(skill_entries: list[dict[str, Any]]) -> str:
+    lines = ["installed_skills:"]
+    for entry in skill_entries:
+        lines.append(f"  - name: {entry['name']}")
+        version = entry.get("version")
+        if isinstance(version, str) and version:
+            lines.append(f"    version: {version}")
+        source = entry.get("source")
+        if isinstance(source, str) and source:
+            lines.append(f"    source: {source}")
+        template_name = entry.get("template_name")
+        if isinstance(template_name, str) and template_name:
+            lines.append(f"    template_name: {template_name}")
+    return "\n".join(lines)
+
+
+def _template_context() -> dict[str, str]:
+    root = Path(__file__).resolve().parents[3]
+    return {
+        "repo_root": str(root),
+        "artifacts_root": str(root / ".artifacts"),
+    }
+
+
+def _render_case_string(value: str, context: dict[str, str]) -> str:
+    rendered = value
+    for key, replacement in context.items():
+        rendered = rendered.replace(f"{{{key}}}", replacement)
+    return rendered
+
+
+def _maybe_fetch_run_detail(
+    *,
+    client: LiveApiClient,
+    project_id: str,
+    latest_reply: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not isinstance(latest_reply, dict):
+        return None
+    run_id = latest_reply.get("run_id")
+    if not isinstance(run_id, str) or not run_id:
+        return None
+    response = request_json_with_retry(
+        client,
+        "GET",
+        f"/api/projects/{project_id}/runs/{run_id}",
+        context="fetch run detail",
+    )
+    if response.status < 200 or response.status >= 300 or not isinstance(response.body, dict):
+        return {
+            "error": f"fetch run detail failed: {response.status}",
+            "body": response.body,
+        }
+    return response.body
+
+
+def _maybe_fetch_trace_detail(
+    *,
+    client: LiveApiClient,
+    project_id: str,
+    latest_reply: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not isinstance(latest_reply, dict):
+        return None
+    trace_id = latest_reply.get("trace_id")
+    if not isinstance(trace_id, str) or not trace_id:
+        return None
+    response = request_json_with_retry(
+        client,
+        "GET",
+        f"/api/projects/{project_id}/traces/{trace_id}",
+        context="fetch trace detail",
+    )
+    if response.status < 200 or response.status >= 300 or not isinstance(response.body, dict):
+        return {
+            "error": f"fetch trace detail failed: {response.status}",
+            "body": response.body,
+        }
+    return response.body
 
 
 def main(argv: list[str] | None = None) -> int:

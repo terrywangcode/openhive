@@ -109,6 +109,9 @@ def _build_keeper_prompt(project_id: str, project_config: dict, identity: dict) 
         "- When asked which skills are installed or assigned for Keeper or Scouts, "
         "call list_assigned_skills before answering\n"
         "- When you are unsure whether a skill is available in this project, call list_assigned_skills first\n"
+        "- For Keeper command execution or Keeper skill lifecycle tasks, use "
+        "run_project_command, install_keeper_skill, or run_keeper_skill directly when they fit the request\n"
+        "- When you need a tool that is not currently visible, call discover_capabilities before concluding it is unavailable\n"
     )
 
 
@@ -123,6 +126,7 @@ def _build_scout_prompt(scout_cfg: dict) -> str:
         "- Use tools to take actions inside your assigned group scope\n"
         "- When asked which skills or capabilities are installed for you, call list_assigned_skills before answering\n"
         "- When you are unsure which installed skill is available, call list_assigned_skills first\n"
+        "- When you need a non-visible optional tool, call discover_capabilities before saying the capability is unavailable\n"
     )
 
 

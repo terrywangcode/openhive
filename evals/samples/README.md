@@ -9,11 +9,21 @@ OpenHive eval smoke runs.
 - `workspace-seeds/` contains plain files that can be materialized into local
   git repos under `.artifacts/evals/sample-workspaces/` for sandbox-backed
   benchmark runs.
+- `.artifacts/evals/skill-fixtures/` is populated on demand by
+  `scripts/evals/materialize_document_skill_fixtures.py` with tiny DOCX, XLSX,
+  and PDF files used by Keeper document-reader skill benchmarks.
 
 Use the materializer before running sandbox benchmark samples:
 
 ```bash
 python3 scripts/evals/materialize_sample_workspaces.py
+```
+
+Use the document fixture materializer before running the Keeper skill-use
+samples directly:
+
+```bash
+python3 scripts/evals/materialize_document_skill_fixtures.py
 ```
 
 That command also writes `.artifacts/evals/sample-workspaces/workspace-map.json`
@@ -36,6 +46,19 @@ The Keeper-web rows are synthetic PM-facing prompts that exercise Keeper
 through `/keeper-sessions` and `/sessions/{id}/messages`, so the benchmark suite
 tracks Keeper single-turn governance decisions, follow-up memory, and memory
 overrides separately from sandbox Codex dev-task performance.
+
+Additional GAIA and Keeper-web tool-use sample packs now exercise real OpenHive
+tool chains instead of sandbox Codex behavior. The Scout pack focuses on
+assigned-skill inventory, explicit memory recall, signal logging, and one
+project-local `run_skill` flow seeded directly into the Local Chat room config.
+The Keeper pack now covers the default operator surface exposed to live web
+sessions: `list_assigned_skills`, `recall_memory`, repeated `query_data`
+calls, `run_project_command`, and the Keeper skill lifecycle path through
+`install_keeper_skill` plus `run_keeper_skill`. Those live benchmark skills are
+seeded as deterministic project-local templates under
+`.runtime/projects/<project_id>/skills/promoted/` during the live benchmark
+setup step, so the benchmark measures OpenHive skill governance and execution
+without depending on external catalogs.
 
 Optional memory probes live in `benchmark-sources/gaia-memory-probes.jsonl`.
 Those cases are useful for checking follow-up recall behavior, but they are not

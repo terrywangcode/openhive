@@ -55,12 +55,30 @@ SAMPLE_BENCHMARK_RUNS = (
         "needs_workspace_map": False,
     },
     {
+        "benchmark": "gaia",
+        "source": "evals/samples/benchmark-sources/gaia-tool-use.jsonl",
+        "pack_id": "gaia-tool-use-samples",
+        "display_name": "GAIA Tool-Use Samples",
+        "category": "agent",
+        "needs_workspace_map": False,
+        "profile": "evals/profiles/gaia.local-chat.tool-contract.template.json",
+    },
+    {
         "benchmark": "keeper-web",
         "source": "evals/samples/benchmark-sources/keeper-web-smoke.jsonl",
         "pack_id": "keeper-web-smoke-samples",
         "display_name": "Keeper Web Smoke Samples",
         "category": "agent",
         "needs_workspace_map": False,
+    },
+    {
+        "benchmark": "keeper-web",
+        "source": "evals/samples/benchmark-sources/keeper-web-tool-use.jsonl",
+        "pack_id": "keeper-web-tool-use-samples",
+        "display_name": "Keeper Web Tool-Use Samples",
+        "category": "agent",
+        "needs_workspace_map": False,
+        "profile": "evals/profiles/keeper-web.tool-contract.template.json",
     },
     {
         "benchmark": "terminal-bench",
@@ -175,7 +193,7 @@ def run_benchmark_suite(
                         run_live_benchmark(
                             benchmark=str(config["benchmark"]),
                             source_path=resolve_repo_path(str(config["source"]), root=base),
-                            profile_path=_default_profile_path(str(config["benchmark"]), root=base),
+                            profile_path=_profile_path_for_config(config=config, root=base),
                             output_root=generated_output_root,
                             pack_id=str(config["pack_id"]),
                             display_name=str(config["display_name"]),
@@ -200,7 +218,7 @@ def run_benchmark_suite(
                             run_live_benchmark(
                                 benchmark=str(config["benchmark"]),
                                 source_path=resolve_repo_path(str(config["source"]), root=base),
-                                profile_path=_default_profile_path(str(config["benchmark"]), root=base),
+                                profile_path=_profile_path_for_config(config=config, root=base),
                                 output_root=generated_output_root,
                                 pack_id=str(config["pack_id"]),
                                 display_name=str(config["display_name"]),
@@ -299,6 +317,13 @@ def _default_profile_path(benchmark: str, *, root: Path) -> Path:
         "swe-bench-verified": "evals/profiles/swebench-verified.sandbox.template.json",
     }
     return resolve_repo_path(profile_map[benchmark], root=root)
+
+
+def _profile_path_for_config(*, config: dict[str, object], root: Path) -> Path:
+    profile = config.get("profile")
+    if isinstance(profile, str) and profile:
+        return resolve_repo_path(profile, root=root)
+    return _default_profile_path(str(config["benchmark"]), root=root)
 
 
 def _summarize_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
