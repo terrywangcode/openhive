@@ -36,6 +36,7 @@ from hive.capabilities import (
     serialize_capability_specs,
 )
 from hive.capabilities.bundles import BUILTIN_CAPABILITY_BUNDLE_REGISTRY
+from hive.config import load_group_config, load_project_config
 from hive.db.scoped import ScopedDB
 from hive.extensions.activation import build_catalog_manifest_index, resolve_extension_skill_names
 from hive.extensions.hub import build_local_extension_marketplace_service
@@ -87,6 +88,16 @@ _TOOL_TO_CHANGE_TYPE: dict[str, str] = {
 _NOTIFY_PM_TOOL = "notify_pm"
 _NOTIFY_PM_AUDIT_TAG = "notify_pm"
 _NOTIFY_PM_DUPLICATE_TEXT = "PM notification already sent for this issue. Duplicate alert suppressed."
+_SKILL_ASSIGNMENT_MUTATION_TOOLS = frozenset(
+    {
+        "install_skill",
+        "remove_skill",
+        "upgrade_skill",
+        "install_keeper_skill",
+        "remove_keeper_skill",
+        "upgrade_keeper_skill",
+    }
+)
 
 
 class _AfterToolCallWithDuration(Protocol):
@@ -175,10 +186,10 @@ class ToolRegistry:
         self._runtime_event_sink = runtime_event_sink
         self._hook_manager = hook_manager
         self._hook_context_provider = hook_context_provider
-        self._installed_skills = normalize_skill_assignments(skills)
-        self._installed_skill_names = [assignment.name for assignment in self._installed_skills]
-        project_root = default_projects_root() / scope.project_id
-        self._skill_registry = SkillRegistry.for_project(project_root) if self._installed_skills else None
+        self._project_root = default_projects_root() / scope.project_id
+        self._installed_skills: list[SkillAssignment] = []
+        self._installed_skill_names: list[str] = []
+        self._skill_registry: SkillRegistry | None = None
         self._tools: dict[str, Tool] = {}
         self._tool_order: list[str] = []
         self._exposed_tool_names: set[str] = set()
@@ -205,6 +216,7 @@ class ToolRegistry:
             else:
                 logger.warning("tool.not_found_in_registry", tool=name)
 
+        self._set_installed_skills(skills)
         self._configure_discoverability()
 
     def schemas(self) -> list[dict]:
@@ -458,6 +470,78 @@ class ToolRegistry:
             metadata["execution_context"] = "tool"
             metadata["execution_name"] = call.name
         return metadata
+
+    def _set_installed_skills(self, entries: list[object] | list[SkillAssignment] | None) -> None:
+        assignments = normalize_skill_assignments(entries)
+        self._installed_skills = assignments
+        self._installed_skill_names = [assignment.name for assignment in assignments]
+        if self.scope.agent_id.split(":", 1)[0] in {"keeper", "scout"}:
+            self._skill_registry = SkillRegistry.for_project(self._project_root)
+        else:
+            self._skill_registry = None
+        for tool in self._tools.values():
+            if hasattr(tool, "_installed_skills"):
+                setattr(tool, "_installed_skills", list(assignments))
+
+    def _refresh_installed_skills_from_runtime_state(self) -> None:
+        if self.scope.group_id:
+            entries = self._load_group_installed_skill_entries()
+        else:
+            entries = self._load_keeper_installed_skill_entries()
+        if entries is None:
+            return
+        self._set_installed_skills(entries)
+        if (
+            not self._discoverability_enabled
+            and (self._discoverable_tool_names or self._installed_skill_names or self._starter_extensions_available())
+        ):
+            discover_tool = TOOL_REGISTRY["discover_capabilities"](
+                scope=self.scope,
+                capability_provider=self,
+            )
+            self._tools["discover_capabilities"] = discover_tool
+            self._tool_order.append("discover_capabilities")
+            self._exposed_tool_names.add("discover_capabilities")
+            self._discoverability_enabled = True
+        logger.info(
+            "tool.installed_skill_state_refreshed",
+            agent_id=self.scope.agent_id,
+            skill_count=len(self._installed_skills),
+        )
+
+    def _load_keeper_installed_skill_entries(self) -> list[object] | None:
+        role = self.scope.agent_id.split(":", 1)[0]
+        if role != "keeper":
+            return None
+        try:
+            project_config = load_project_config(self.scope.project_id)
+        except Exception as exc:
+            logger.warning(
+                "tool.installed_skill_state_refresh_failed",
+                agent_id=self.scope.agent_id,
+                error=str(exc),
+            )
+            return None
+        keeper_block = project_config.get("keeper")
+        keeper_config = keeper_block if isinstance(keeper_block, dict) else {}
+        installed_entries = keeper_config.get("installed_skills", [])
+        return list(installed_entries) if isinstance(installed_entries, list) else []
+
+    def _load_group_installed_skill_entries(self) -> list[object] | None:
+        role = self.scope.agent_id.split(":", 1)[0]
+        if role != "scout" or not self.scope.group_id:
+            return None
+        try:
+            group_config = load_group_config(self.scope.project_id, self.scope.group_id)
+        except Exception as exc:
+            logger.warning(
+                "tool.installed_skill_state_refresh_failed",
+                agent_id=self.scope.agent_id,
+                error=str(exc),
+            )
+            return None
+        installed_entries = group_config.get("installed_skills", [])
+        return list(installed_entries) if isinstance(installed_entries, list) else []
 
     def _configure_discoverability(self) -> None:
         role = self.scope.agent_id.split(":", 1)[0]
@@ -763,6 +847,8 @@ class ToolRegistry:
                 is_error=bool(is_error),
             ),
         )
+        if call.name in _SKILL_ASSIGNMENT_MUTATION_TOOLS:
+            self._refresh_installed_skills_from_runtime_state()
 
         # Always write per-tool latency metric
         if self._session_factory is not None:

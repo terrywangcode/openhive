@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import yaml
 
+from hive.agent.providers.base import ToolCall
 from hive.agent.scope import AgentScope
 from hive.agent.tools.keeper_tools import (
     InstallKeeperSkillTool,
@@ -16,6 +17,7 @@ from hive.agent.tools.keeper_tools import (
     RunKeeperSkillTool,
     UpgradeKeeperSkillTool,
 )
+from hive.agent.tools.registry import ToolRegistry
 
 
 def _scope(project_id: str = "test_proj") -> AgentScope:
@@ -279,3 +281,68 @@ async def test_run_keeper_skill_rejects_uninstalled_skill() -> None:
     pipeline_mock.run_skill.assert_not_called()
     assert "Policy denied" in result
     assert "not installed" in result
+
+
+@pytest.mark.asyncio
+async def test_tool_registry_refreshes_keeper_skill_assignments_after_install(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HIVE_WORKSPACE", str(tmp_path))
+    scope = _scope()
+    project_root = tmp_path / "projects" / "test_proj"
+    project_root.mkdir(parents=True)
+    _write_project_config(project_root)
+    _write_skill(
+        project_root / "skills" / "promoted",
+        skill_name="project-planner",
+        version="2.1.0",
+        compatible_roles=["keeper"],
+    )
+
+    registry = ToolRegistry(
+        tool_names=["install_keeper_skill", "run_keeper_skill"],
+        scope=scope,
+    )
+    pipeline_mock = MagicMock()
+    pipeline_mock.run_skill = AsyncMock(return_value={"reply": "planned", "error": None})
+    registry._tools["run_keeper_skill"]._pipeline = pipeline_mock
+
+    with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
+        install_results = await registry.execute_envelopes(
+            [
+                ToolCall(
+                    id="install_keeper_skill_1",
+                    name="install_keeper_skill",
+                    arguments={
+                        "skill_name": "project-planner",
+                        "source": "project-local",
+                        "actor_role": "admin",
+                    },
+                )
+            ]
+        )
+        run_results = await registry.execute_envelopes(
+            [
+                ToolCall(
+                    id="run_keeper_skill_1",
+                    name="run_keeper_skill",
+                    arguments={
+                        "skill_name": "project-planner",
+                        "input_data": {"task": "plan release"},
+                    },
+                )
+            ]
+        )
+
+    assert "installed" in install_results[0].content.lower()
+    parsed = json.loads(run_results[0].content)
+    assert parsed["reply"] == "planned"
+
+    pipeline_mock.run_skill.assert_called_once()
+    call_kwargs = pipeline_mock.run_skill.await_args.kwargs
+    assert call_kwargs["skill_name"] == "project-planner"
+    assert call_kwargs["input_data"] == {"task": "plan release"}
+    assert call_kwargs["version"] == "2.1.0"
+    assert call_kwargs["provenance"] == "project-local"
+    assert str(call_kwargs["skill_path"]).endswith("agents/keeper__test_proj/skills/project-planner")
