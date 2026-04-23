@@ -133,4 +133,6 @@ The supported contract is:
   prompt-injected Markdown surface
 - candidate creation may reference durable-memory or installed-skill targets,
   but it must not mutate those targets silently
+- durable-fact promotion into `MEMORY.md` or a dated memory log must route
+  through an explicit governed review/apply action with previewable diffs
 - governed promotion and application remain separate follow-up actions
