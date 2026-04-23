@@ -2739,6 +2739,43 @@ def test_tool_contract_judge_aggregates_multi_turn_tool_usage(tmp_path: Path) ->
     assert result["status"] == "passed"
 
 
+def test_tool_contract_judge_uses_trace_count_when_run_detail_undercounts(tmp_path: Path) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "reference_answer": "query-double-audit-complete",
+                "tool_contract": {
+                    "min_tool_calls": 2,
+                    "expected_tools": ["query_data"],
+                    "required_tool_invocations": {"query_data": 2},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    output_path.write_text(
+        json.dumps(
+            {
+                "latest_reply": {"content_text": "query-double-audit-complete"},
+                "run_detail": {"tool_calls": 1},
+                "trace_detail": {
+                    "spans": [
+                        {"operation": "tool.execute", "attributes": {"tool_name": "query_data"}},
+                        {"operation": "tool.execute", "attributes": {"tool_name": "query_data"}},
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = eval_tool_contract.judge(case_file=case_path, output_file=output_path, mode="contains")
+    assert result["status"] == "passed"
+    assert result["tool_summary"]["total_tool_calls"] == 2
+
+
 def test_task_status_judge_requires_allowed_status(tmp_path: Path) -> None:
     output_path = tmp_path / "output.json"
     output_path.write_text(json.dumps({"final": {"status": "applied"}}), encoding="utf-8")

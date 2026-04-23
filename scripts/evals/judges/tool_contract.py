@@ -104,13 +104,13 @@ def _tool_summary(output: dict[str, Any]) -> dict[str, Any]:
                 continue
             tool_counts[tool_name] = tool_counts.get(tool_name, 0) + 1
 
+    trace_total_tool_calls = sum(tool_counts.values())
     total_tool_calls = 0
     for run_detail in run_details:
         raw_total = run_detail.get("tool_calls")
         if isinstance(raw_total, int) and raw_total >= 0:
             total_tool_calls += raw_total
-    if total_tool_calls == 0:
-        total_tool_calls = sum(tool_counts.values())
+    total_tool_calls = max(total_tool_calls, trace_total_tool_calls)
 
     return {
         "total_tool_calls": total_tool_calls,

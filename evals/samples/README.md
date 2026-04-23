@@ -57,8 +57,12 @@ calls, `run_project_command`, and the Keeper skill lifecycle path through
 `install_keeper_skill` plus `run_keeper_skill`. Those live benchmark skills are
 seeded as deterministic project-local templates under
 `.runtime/projects/<project_id>/skills/promoted/` during the live benchmark
-setup step, so the benchmark measures OpenHive skill governance and execution
-without depending on external catalogs.
+setup step, and the live harness resets any previously installed benchmark
+Keeper skills before each run so the install-flow cases stay deterministic even
+when the benchmark project is reused across sessions. The install-flow prompts
+also explicitly forbid answering from stale memory, so the benchmark measures
+current OpenHive skill governance and execution instead of residual prior-run
+state.
 
 Optional memory probes live in `benchmark-sources/gaia-memory-probes.jsonl`.
 Those cases are useful for checking follow-up recall behavior, but they are not
