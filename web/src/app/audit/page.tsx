@@ -41,6 +41,7 @@ const PAGE_SIZE = 20;
 
 const CHANGE_TYPES: ChangeRecord["change_type"][] = [
   "config_update",
+  "memory_promotion",
   "skill_install",
   "pipeline_deploy",
   "manual",

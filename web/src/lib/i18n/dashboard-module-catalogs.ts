@@ -1129,6 +1129,7 @@ export const auditModuleMessages = defineDashboardModuleMessages({
   en: {
     "audit.enum.changeType.config_update": "Config update",
     "audit.enum.changeType.prompt_update": "Prompt update",
+    "audit.enum.changeType.memory_promotion": "Memory promotion",
     "audit.enum.changeType.skill_update": "Skill update",
     "audit.enum.changeType.skill_install": "Skill install",
     "audit.enum.changeType.pipeline_deploy": "Pipeline deployment",
@@ -1253,6 +1254,7 @@ export const auditModuleMessages = defineDashboardModuleMessages({
   "zh-CN": {
     "audit.enum.changeType.config_update": "配置更新",
     "audit.enum.changeType.prompt_update": "提示词更新",
+    "audit.enum.changeType.memory_promotion": "记忆提升",
     "audit.enum.changeType.skill_update": "技能更新",
     "audit.enum.changeType.skill_install": "技能安装",
     "audit.enum.changeType.pipeline_deploy": "Pipeline 部署",

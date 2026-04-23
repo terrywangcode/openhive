@@ -1412,6 +1412,7 @@
               "capability_usage",
               "config_update",
               "manual",
+              "memory_promotion",
               "pipeline_deploy",
               "prompt_update",
               "skill_install",

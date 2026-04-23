@@ -80,6 +80,14 @@ class ChangeApplicationEngine:
                 change_id=change_id,
                 description=description,
                 instruction=instruction,
+                result_change_type="prompt_update",
+            )
+        if change_type == "memory_promotion":
+            return self._apply_prompt_update(
+                change_id=change_id,
+                description=description,
+                instruction=instruction,
+                result_change_type="memory_promotion",
             )
         if change_type == "skill_update":
             return self._apply_skill_update(
@@ -169,6 +177,7 @@ class ChangeApplicationEngine:
         change_id: int,
         description: str,
         instruction: dict[str, Any],
+        result_change_type: str,
     ) -> ChangeApplicationResult:
         relative_path = instruction.get("path")
         content = instruction.get("content")
@@ -203,7 +212,7 @@ class ChangeApplicationEngine:
             affected_paths=(relative_path,),
             commit_hash=commit_hash,
             details={
-                "change_type": "prompt_update",
+                "change_type": result_change_type,
                 "path": relative_path,
                 "mode": mode,
             },

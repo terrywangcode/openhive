@@ -1254,6 +1254,34 @@ async def test_get_project_changes_returns_change_records():
 
 
 @pytest.mark.asyncio
+async def test_get_project_changes_accepts_memory_promotion_change_type():
+    project = _make_project()
+    change = _make_change(
+        change_type="memory_promotion",
+        description="Promote a durable fact into MEMORY.md",
+    )
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1/changes")
+
+    assert resp.status_code == 200
+    assert resp.json()[0]["change_type"] == "memory_promotion"
+
+
+@pytest.mark.asyncio
 async def test_get_project_changes_serializes_structured_proposal_fields():
     """Changes endpoint exposes structured proposal metadata when present."""
     project = _make_project()

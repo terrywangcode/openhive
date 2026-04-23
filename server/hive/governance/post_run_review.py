@@ -116,7 +116,7 @@ class DurableFactCandidateGovernanceService:
         change_row = await self.db.insert(
             "agent_changes",
             agent_id=candidate.agent_id,
-            change_type="prompt_update",
+            change_type="memory_promotion",
             description=f"Promote durable fact candidate {candidate.candidate_id} into {destination}",
             diff_content=_build_diff_preview(
                 candidate_id=candidate.candidate_id,
@@ -131,13 +131,19 @@ class DurableFactCandidateGovernanceService:
             proposal_metadata={
                 "candidate_id": candidate.candidate_id,
                 "candidate_type": candidate.candidate_type,
+                "governance_lane": "memory_promotion",
                 "target_surface": candidate.target_surface,
+                "memory_promotion": {
+                    "destination": destination,
+                    "fact_category": candidate.detail_payload.fact_category,
+                    "target_surface": candidate.target_surface,
+                },
                 "preview": {
                     "path": destination,
                     "content": memory_entry,
                 },
                 "application": {
-                    "type": "prompt_update",
+                    "type": "memory_promotion",
                     "path": destination,
                     "mode": "append",
                     "content": memory_entry,
@@ -281,6 +287,8 @@ class InstalledSkillPatchCandidateGovernanceService:
             },
             "application": {
                 "type": "skill_update",
+                "target_lane": "installed_local_copy",
+                "template_mutation": False,
                 "action": "edit_local_copy",
                 "target_agent_id": evaluation.target.target_agent_id,
                 "skill_name": evaluation.target.skill_name,

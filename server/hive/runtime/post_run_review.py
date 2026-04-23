@@ -19,6 +19,7 @@ ReviewOutcome = Literal["emitted", "skipped"]
 RUNTIME_CONTINUITY_STATE: StateClassification = "runtime_continuity"
 DEFAULT_CANDIDATE_TTL = timedelta(days=14)
 DEFAULT_STALE_AFTER = timedelta(days=7)
+DEFERRED_RUNTIME_CANDIDATE_TYPES: tuple[CandidateType, ...] = ("installed_skill_patch",)
 _DURABLE_FACT_PATTERNS = (
     re.compile(r"\bremember\b", re.IGNORECASE),
     re.compile(r"\bprefer(?:s|red)?\b", re.IGNORECASE),

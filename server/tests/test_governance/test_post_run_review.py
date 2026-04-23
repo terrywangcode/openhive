@@ -140,8 +140,11 @@ async def test_review_candidate_approves_and_promotes_into_memory(tmp_path) -> N
     change_row = await db.get_by_id("agent_changes", result.change_id)
     assert change_row is not None
     assert change_row["status"] == "applied"
+    assert change_row["change_type"] == "memory_promotion"
     assert change_row["proposal_metadata"]["review"]["decision"] == "approved"
+    assert change_row["proposal_metadata"]["governance_lane"] == "memory_promotion"
     assert change_row["proposal_metadata"]["application"]["status"] == "applied"
+    assert change_row["proposal_metadata"]["memory_promotion"]["destination"] == "MEMORY.md"
     assert change_row["proposal_metadata"]["preview"]["path"] == "MEMORY.md"
     assert "run_id=run_100" in change_row["diff_content"]
     assert "trace_id=trace_100" in change_row["diff_content"]
@@ -199,7 +202,9 @@ async def test_review_candidate_rejects_without_mutating_memory(tmp_path) -> Non
     change_row = await db.get_by_id("agent_changes", result.change_id)
     assert change_row is not None
     assert change_row["status"] == "rejected"
+    assert change_row["change_type"] == "memory_promotion"
     assert change_row["proposal_metadata"]["review"]["decision"] == "rejected"
+    assert change_row["proposal_metadata"]["application"]["type"] == "memory_promotion"
 
 
 @pytest.mark.asyncio
@@ -301,6 +306,8 @@ async def test_review_installed_skill_patch_candidate_creates_pending_local_copy
     assert change_row["status"] == "pending"
     assert change_row["change_type"] == "skill_update"
     assert change_row["proposal_metadata"]["source_candidate_id"] == candidate.candidate_id
+    assert change_row["proposal_metadata"]["application"]["target_lane"] == "installed_local_copy"
+    assert change_row["proposal_metadata"]["application"]["template_mutation"] is False
     assert change_row["proposal_metadata"]["application"]["action"] == "edit_local_copy"
     assert "version: 1.0.1" in change_row["proposal_metadata"]["application"]["skill_markdown"]
     assert 'print("approved evolution")' in change_row["proposal_metadata"]["application"]["script_content"]
@@ -401,7 +408,11 @@ async def test_reject_installed_skill_patch_candidate_rejects_proposal_without_m
     change_row = await db.get_by_id("agent_changes", result.change_id)
     assert change_row is not None
     assert change_row["status"] == "rejected"
+    assert change_row["change_type"] == "skill_update"
     assert change_row["proposal_metadata"]["review"]["decision"] == "rejected"
+    assert change_row["proposal_metadata"]["application"]["type"] == "skill_update"
+    assert change_row["proposal_metadata"]["application"]["target_lane"] == "installed_local_copy"
+    assert change_row["proposal_metadata"]["application"]["template_mutation"] is False
     assert (
         project_root / local_path / "scripts" / "run.py"
     ).read_text(encoding="utf-8") == 'print("baseline")\n'

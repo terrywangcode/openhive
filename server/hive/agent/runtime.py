@@ -44,7 +44,12 @@ from hive.db.queries import get_agent_session_summary, upsert_agent_session_summ
 from hive.db.scoped import ScopedDB
 from hive.errors import HiveError
 from hive.pool.base import DelegationContext
-from hive.runtime.post_run_review import PostRunReviewCandidateStore, PostRunReviewEmitter, PostRunReviewInput
+from hive.runtime.post_run_review import (
+    DEFERRED_RUNTIME_CANDIDATE_TYPES,
+    PostRunReviewCandidateStore,
+    PostRunReviewEmitter,
+    PostRunReviewInput,
+)
 from hive.tracing import (
     clear_run_id,
     drain_span_collector,
@@ -985,6 +990,7 @@ class HiveAgent:
                 "emitted_count": execution.emitted_count,
                 "candidate_ids": list(execution.candidate_ids),
                 "candidate_types": list(execution.candidate_types),
+                "deferred_candidate_types": list(DEFERRED_RUNTIME_CANDIDATE_TYPES),
             },
         )
 

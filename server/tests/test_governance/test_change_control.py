@@ -204,6 +204,36 @@ def test_change_application_engine_updates_prompt_file_from_structured_metadata(
     assert result.affected_paths == ("HEARTBEAT.md",)
 
 
+def test_change_application_engine_applies_memory_promotion_with_explicit_semantics(tmp_path: Path) -> None:
+    project_root = tmp_path / "proj1"
+    project_root.mkdir(parents=True)
+    memory_file = project_root / "MEMORY.md"
+    memory_file.write_text("# Memory\n", encoding="utf-8")
+    _init_git_repo(project_root)
+    _commit_all(project_root, "init")
+
+    engine = ChangeApplicationEngine(project_id="proj1", workspace=tmp_path)
+    result = engine.apply(
+        change_id=13,
+        change_type="memory_promotion",
+        description="Promote a durable fact into MEMORY.md.",
+        proposal_metadata={
+            "application": {
+                "type": "memory_promotion",
+                "path": "MEMORY.md",
+                "mode": "append",
+                "content": "- PM prefers the Friday digest.\n",
+            }
+        },
+    )
+
+    content = memory_file.read_text(encoding="utf-8")
+    assert "PM prefers the Friday digest." in content
+    assert result.status == "applied"
+    assert result.details["change_type"] == "memory_promotion"
+    assert result.affected_paths == ("MEMORY.md",)
+
+
 def test_change_application_engine_rejects_missing_application_metadata(tmp_path: Path) -> None:
     project_root = tmp_path / "proj1"
     project_root.mkdir(parents=True)

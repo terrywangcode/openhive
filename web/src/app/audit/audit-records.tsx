@@ -21,6 +21,7 @@ export const QUEEN_AGENT_ID = "queen:__platform__";
 const AUDIT_CHANGE_TYPE_KEYS: Record<ChangeRecord["change_type"], DashboardTranslationKey> = {
   config_update: "audit.enum.changeType.config_update",
   prompt_update: "audit.enum.changeType.prompt_update",
+  memory_promotion: "audit.enum.changeType.memory_promotion",
   skill_update: "audit.enum.changeType.skill_update",
   skill_install: "audit.enum.changeType.skill_install",
   pipeline_deploy: "audit.enum.changeType.pipeline_deploy",

@@ -527,6 +527,7 @@ async def test_run_emits_post_run_review_candidates_after_run_finished(tmp_path)
     assert run_finished["sequence_no"] < review_event["sequence_no"]
     assert review_event["payload"]["emitted_count"] == 2
     assert review_event["payload"]["candidate_types"] == ["durable_fact", "continuity_note"]
+    assert review_event["payload"]["deferred_candidate_types"] == ["installed_skill_patch"]
 
 
 @pytest.mark.asyncio

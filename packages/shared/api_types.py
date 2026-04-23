@@ -176,6 +176,7 @@ class ChangeRecord(BaseModel):
     change_type: Literal[
         "config_update",
         "prompt_update",
+        "memory_promotion",
         "skill_update",
         "skill_install",
         "pipeline_deploy",

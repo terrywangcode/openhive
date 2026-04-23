@@ -12,6 +12,7 @@ import type { ChangeRecord } from "@/types/api";
 const CHANGE_TYPE_TONES: Record<ChangeRecord["change_type"], "info" | "accent" | "warning" | "neutral"> = {
   config_update: "info",
   prompt_update: "accent",
+  memory_promotion: "accent",
   skill_update: "info",
   skill_install: "accent",
   pipeline_deploy: "warning",
@@ -129,6 +130,7 @@ function formatChangeTypeLabel(
   const labels: Record<ChangeRecord["change_type"], string> = {
     config_update: t("projectCommon.change.type.configUpdate"),
     prompt_update: t("projectCommon.change.type.promptUpdate"),
+    memory_promotion: t("projectCommon.change.type.memoryPromotion"),
     skill_update: t("projectCommon.change.type.skillUpdate"),
     skill_install: t("projectCommon.change.type.skillInstall"),
     pipeline_deploy: t("projectCommon.change.type.pipelineDeploy"),

@@ -199,6 +199,7 @@ type _ChangeRiskLevel = Literal["low", "medium", "high"]
 type _ChangeType = Literal[
     "config_update",
     "prompt_update",
+    "memory_promotion",
     "skill_update",
     "skill_install",
     "pipeline_deploy",
@@ -600,6 +601,7 @@ def _serialize_change_type(value: object) -> _ChangeType:
     if value in {
         "config_update",
         "prompt_update",
+        "memory_promotion",
         "skill_update",
         "skill_install",
         "pipeline_deploy",
