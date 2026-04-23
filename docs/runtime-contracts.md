@@ -137,4 +137,6 @@ The supported contract is:
   through an explicit governed review/apply action with previewable diffs
 - installed-skill patch candidates must translate into the existing local-copy
   proposal lane rather than mutating a promoted template directly
+- candidate queues must track review timestamps, counts, and expiration so
+  stale continuity state can decay without hidden accumulation
 - governed promotion and application remain separate follow-up actions

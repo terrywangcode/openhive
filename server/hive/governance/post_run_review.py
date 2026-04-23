@@ -154,11 +154,8 @@ class DurableFactCandidateGovernanceService:
             comment=comment,
         )
         candidate_status = _candidate_status_from_review(change_result.status)
-        await self.db.update_one(
-            "post_run_review_candidates",
-            candidate_id,
-            status=candidate_status,
-        )
+        if candidate_status != "noop":
+            await self._candidate_store.record_review(candidate_id, status=candidate_status)
         return DurableFactCandidateReviewResult(
             candidate_id=candidate.candidate_id,
             candidate_status=candidate_status,
@@ -239,7 +236,7 @@ class InstalledSkillPatchCandidateGovernanceService:
             PostRunReviewGovernanceError,
             ValueError,
         ) as exc:
-            await self.db.update_one("post_run_review_candidates", candidate_id, status="failed")
+            await self._candidate_store.record_review(candidate_id, status="failed")
             return InstalledSkillPatchCandidateReviewResult(
                 candidate_id=candidate_id,
                 candidate_status="failed",
@@ -329,7 +326,7 @@ class InstalledSkillPatchCandidateGovernanceService:
         change_id = int(change_row["id"])
 
         if approved:
-            await self.db.update_one("post_run_review_candidates", candidate_id, status="approved")
+            await self._candidate_store.record_review(candidate_id, status="approved")
             return InstalledSkillPatchCandidateReviewResult(
                 candidate_id=candidate.candidate_id,
                 candidate_status="approved",
@@ -347,7 +344,7 @@ class InstalledSkillPatchCandidateGovernanceService:
             approved_by=approved_by,
             comment=comment,
         )
-        await self.db.update_one("post_run_review_candidates", candidate_id, status="rejected")
+        await self._candidate_store.record_review(candidate_id, status="rejected")
         return InstalledSkillPatchCandidateReviewResult(
             candidate_id=candidate.candidate_id,
             candidate_status="rejected",

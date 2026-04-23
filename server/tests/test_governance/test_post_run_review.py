@@ -134,6 +134,8 @@ async def test_review_candidate_approves_and_promotes_into_memory(tmp_path) -> N
     updated_candidate = await candidate_store.get_candidate(candidate.candidate_id)
     assert updated_candidate is not None
     assert updated_candidate.status == "applied"
+    assert updated_candidate.review_count == 1
+    assert updated_candidate.last_reviewed_at is not None
 
     change_row = await db.get_by_id("agent_changes", result.change_id)
     assert change_row is not None
@@ -191,6 +193,8 @@ async def test_review_candidate_rejects_without_mutating_memory(tmp_path) -> Non
     updated_candidate = await candidate_store.get_candidate(candidate.candidate_id)
     assert updated_candidate is not None
     assert updated_candidate.status == "rejected"
+    assert updated_candidate.review_count == 1
+    assert updated_candidate.last_reviewed_at is not None
 
     change_row = await db.get_by_id("agent_changes", result.change_id)
     assert change_row is not None
@@ -289,6 +293,8 @@ async def test_review_installed_skill_patch_candidate_creates_pending_local_copy
     updated_candidate = await candidate_store.get_candidate(candidate.candidate_id)
     assert updated_candidate is not None
     assert updated_candidate.status == "approved"
+    assert updated_candidate.review_count == 1
+    assert updated_candidate.last_reviewed_at is not None
 
     change_row = await db.get_by_id("agent_changes", result.change_id)
     assert change_row is not None
@@ -389,6 +395,8 @@ async def test_reject_installed_skill_patch_candidate_rejects_proposal_without_m
     updated_candidate = await candidate_store.get_candidate(candidate.candidate_id)
     assert updated_candidate is not None
     assert updated_candidate.status == "rejected"
+    assert updated_candidate.review_count == 1
+    assert updated_candidate.last_reviewed_at is not None
 
     change_row = await db.get_by_id("agent_changes", result.change_id)
     assert change_row is not None

@@ -16,6 +16,7 @@ from hive.runtime.post_run_review import (
     PostRunReviewCandidateValidationError,
     PostRunReviewEmitter,
     PostRunReviewInput,
+    PostRunReviewLifecycleService,
     ReviewEvidenceRef,
 )
 
@@ -42,6 +43,13 @@ class _FakeScopedDB:
             if row.get("id") == row_id:
                 return row
         return None
+
+    async def update_one(self, table: str, row_id: object, **data: object) -> dict | None:
+        row = await self.get_by_id(table, row_id)
+        if row is None:
+            return None
+        row.update(data)
+        return row
 
 
 @pytest.mark.asyncio
@@ -214,3 +222,118 @@ async def test_emitter_skips_when_completed_run_has_no_candidate_signals() -> No
     assert execution.outcome == "skipped"
     assert execution.reason == "no_candidate_signals"
     assert execution.emitted_count == 0
+
+
+@pytest.mark.asyncio
+async def test_record_review_updates_last_reviewed_at_and_review_count() -> None:
+    db = _FakeScopedDB(project_id="proj_alpha")
+    store = PostRunReviewCandidateStore(db)
+    candidate = await store.create_candidate(
+        PostRunReviewCandidateCreate(
+            agent_id="keeper:proj_alpha",
+            run_id="run_004",
+            trace_id="trace_004",
+            candidate_type="continuity_note",
+            summary="Track a follow-up action.",
+            target_surface="session_continuity",
+        )
+    )
+
+    reviewed = await store.record_review(
+        candidate.candidate_id,
+        status="approved",
+        reviewed_at=datetime(2026, 4, 23, 9, 0, 0),
+    )
+
+    assert reviewed is not None
+    assert reviewed.status == "approved"
+    assert reviewed.review_count == 1
+    assert reviewed.last_reviewed_at == datetime(2026, 4, 23, 9, 0, 0)
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_service_summarizes_queue_and_promotion_rate() -> None:
+    db = _FakeScopedDB(project_id="proj_alpha")
+    store = PostRunReviewCandidateStore(db)
+    lifecycle = PostRunReviewLifecycleService(store)
+
+    pending = await store.create_candidate(
+        PostRunReviewCandidateCreate(
+            agent_id="keeper:proj_alpha",
+            run_id="run_a",
+            trace_id="trace_a",
+            candidate_type="durable_fact",
+            summary="Pending durable fact.",
+            target_surface="project_memory",
+        )
+    )
+    approved = await store.create_candidate(
+        PostRunReviewCandidateCreate(
+            agent_id="keeper:proj_alpha",
+            run_id="run_b",
+            trace_id="trace_b",
+            candidate_type="durable_fact",
+            summary="Approved durable fact.",
+            target_surface="project_memory",
+        )
+    )
+    rejected = await store.create_candidate(
+        PostRunReviewCandidateCreate(
+            agent_id="keeper:proj_alpha",
+            run_id="run_c",
+            trace_id="trace_c",
+            candidate_type="installed_skill_patch",
+            summary="Rejected patch proposal.",
+            target_surface="installed_local_copy",
+        )
+    )
+
+    db._tables["post_run_review_candidates"][0]["created_at"] = datetime(2026, 4, 1, 9, 0, 0)
+    db._tables["post_run_review_candidates"][0]["expires_at"] = datetime(2026, 4, 10, 9, 0, 0)
+    await store.record_review(approved.candidate_id, status="applied", reviewed_at=datetime(2026, 4, 20, 9, 0, 0))
+    await store.record_review(rejected.candidate_id, status="rejected", reviewed_at=datetime(2026, 4, 21, 9, 0, 0))
+
+    summary = await lifecycle.summarize_queue(now=datetime(2026, 4, 23, 9, 0, 0))
+
+    durable_stats = next(item for item in summary.type_stats if item.candidate_type == "durable_fact")
+    patch_stats = next(item for item in summary.type_stats if item.candidate_type == "installed_skill_patch")
+
+    assert summary.total_pending == 1
+    assert summary.total_stale == 1
+    assert durable_stats.pending_count == 1
+    assert durable_stats.promoted_count == 1
+    assert durable_stats.promotion_rate == 1.0
+    assert patch_stats.rejected_count == 1
+    assert patch_stats.promotion_rate == 0.0
+    assert pending.candidate_id in {
+        row["id"]
+        for row in db._tables["post_run_review_candidates"]
+        if row.get("status") == "pending"
+    }
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_service_expires_pending_candidates_cleanly() -> None:
+    db = _FakeScopedDB(project_id="proj_alpha")
+    store = PostRunReviewCandidateStore(db)
+    lifecycle = PostRunReviewLifecycleService(store)
+
+    candidate = await store.create_candidate(
+        PostRunReviewCandidateCreate(
+            agent_id="keeper:proj_alpha",
+            run_id="run_d",
+            trace_id="trace_d",
+            candidate_type="continuity_note",
+            summary="Expire this candidate.",
+            target_surface="session_continuity",
+        )
+    )
+    db._tables["post_run_review_candidates"][0]["expires_at"] = datetime(2026, 4, 20, 9, 0, 0)
+
+    expired_ids = await lifecycle.expire_stale_candidates(now=datetime(2026, 4, 23, 9, 0, 0))
+    expired = await store.get_candidate(candidate.candidate_id)
+
+    assert expired_ids == (candidate.candidate_id,)
+    assert expired is not None
+    assert expired.status == "expired"
+    assert expired.expired_at == datetime(2026, 4, 23, 9, 0, 0)

@@ -954,6 +954,10 @@ class PostRunReviewCandidate(Base):
     confidence = Column(Numeric(4, 3), nullable=True)
     source_message_count = Column(BigInteger, nullable=False, default=0)
     source_tool_result_count = Column(BigInteger, nullable=False, default=0)
+    review_count = Column(BigInteger, nullable=False, default=0)
+    last_reviewed_at = Column(DateTime, nullable=True)
+    expires_at = Column(DateTime, nullable=True)
+    expired_at = Column(DateTime, nullable=True)
     detail_payload = Column(JSONB, nullable=True)
     detail_payload_ref = Column(Text, nullable=True)
     created_at = Column(DateTime, server_default=func.now())
@@ -967,4 +971,5 @@ class PostRunReviewCandidate(Base):
         ),
         Index("idx_post_run_review_candidates_run_created", "run_id", "created_at"),
         Index("idx_post_run_review_candidates_trace", "trace_id"),
+        Index("idx_post_run_review_candidates_status_expires", "status", "expires_at"),
     )
