@@ -290,7 +290,7 @@ export interface ConversationMessagePage {
   session_id: string;
   project_id: string;
   messages: ConversationMessageItem[];
-  has_more_before: boolean;
+  has_more_before?: boolean;
 }
 
 export interface ConversationSessionDetail {
@@ -1431,6 +1431,7 @@ export interface components {
     ChangeRecord: ChangeRecord;
     ChannelInfo: ChannelInfo;
     ConversationMessageItem: ConversationMessageItem;
+    ConversationMessagePage: ConversationMessagePage;
     ConversationSessionDetail: ConversationSessionDetail;
     ConversationSessionListItem: ConversationSessionListItem;
     CreateChannelRequest: CreateChannelRequest;

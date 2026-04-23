@@ -8,8 +8,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from hive.gateway.api.projects import get_current_user, get_db_session, get_pool, get_workspace, router
 from hive.db.queries import ConversationMessagePageRows
+from hive.gateway.api.projects import (
+    get_current_user,
+    get_db_session,
+    get_pool,
+    get_workspace,
+    router,
+)
 
 
 def _async_gen(session):

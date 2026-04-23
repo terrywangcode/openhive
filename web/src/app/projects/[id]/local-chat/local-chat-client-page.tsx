@@ -111,12 +111,30 @@ export default function LocalChatClientPage() {
     () => rooms.find((room) => room.room_id === activeRoomId) ?? null,
     [activeRoomId, rooms],
   );
-  const keeperHistory = useConversationTranscriptHistory({
+  const {
+    messages: keeperMessages,
+    isLoading: isKeeperHistoryLoading,
+    isLoadingOlder: isKeeperHistoryLoadingOlder,
+    error: keeperHistoryError,
+    scrollRegionRef: keeperScrollRegionRef,
+    handleScroll: handleKeeperHistoryScroll,
+    showJumpToLatest: showKeeperJumpToLatest,
+    scrollToLatest: scrollKeeperHistoryToLatest,
+  } = useConversationTranscriptHistory({
     projectId,
     queryKey: ["local-chat-session-messages", projectId, activeKeeperSessionId],
     sessionId: activeKeeperSessionId,
   });
-  const roomHistory = useConversationTranscriptHistory({
+  const {
+    messages: roomMessages,
+    isLoading: isRoomHistoryLoading,
+    isLoadingOlder: isRoomHistoryLoadingOlder,
+    error: roomHistoryError,
+    scrollRegionRef: roomScrollRegionRef,
+    handleScroll: handleRoomHistoryScroll,
+    showJumpToLatest: showRoomJumpToLatest,
+    scrollToLatest: scrollRoomHistoryToLatest,
+  } = useConversationTranscriptHistory({
     projectId,
     queryKey: ["local-chat-session-messages", projectId, activeRoom?.transcript_session_id ?? null],
     sessionId: activeRoom?.transcript_session_id ?? null,
@@ -199,7 +217,7 @@ export default function LocalChatClientPage() {
   });
 
   const activeRoomCount = rooms.length;
-  const keeperMessageCount = activeKeeperSession?.message_count ?? keeperHistory.messages.length;
+  const keeperMessageCount = activeKeeperSession?.message_count ?? keeperMessages.length;
   const localActors = getLocalChatActors(language);
   const senderOptions = [
     ...localActors.map((actor) => ({
@@ -312,33 +330,33 @@ export default function LocalChatClientPage() {
               </Chip>
             </div>
             <div
-              ref={keeperHistory.scrollRegionRef}
+              ref={keeperScrollRegionRef}
               data-testid="keeper-transcript-scroll-region"
               className={CHAT_PANEL_BODY_CLASS}
-              onScroll={keeperHistory.handleScroll}
+              onScroll={handleKeeperHistoryScroll}
             >
-              {keeperHistory.isLoadingOlder ? (
+              {isKeeperHistoryLoadingOlder ? (
                 <div className="mb-3 flex justify-center">
                   <Chip tone="neutral">{t("localChat.page.loadingHistory")}</Chip>
                 </div>
               ) : null}
-              {keeperHistory.error ? (
-                <div className="mb-3 text-sm text-[var(--danger-primary)]">{keeperHistory.error.message}</div>
+              {keeperHistoryError ? (
+                <div className="mb-3 text-sm text-[var(--danger-primary)]">{keeperHistoryError.message}</div>
               ) : null}
-              {!keeperHistory.isLoading && keeperHistory.showJumpToLatest ? (
+              {!isKeeperHistoryLoading && showKeeperJumpToLatest ? (
                 <div className="sticky bottom-3 z-10 mb-3 flex justify-center">
-                  <Button type="button" size="sm" variant="secondary" onClick={keeperHistory.scrollToLatest}>
+                  <Button type="button" size="sm" variant="secondary" onClick={scrollKeeperHistoryToLatest}>
                     {t("localChat.page.jumpToLatest")}
                   </Button>
                 </div>
               ) : null}
-              {keeperHistory.isLoading && keeperHistory.messages.length === 0 ? (
+              {isKeeperHistoryLoading && keeperMessages.length === 0 ? (
                 <div className="flex min-h-40 items-center justify-center text-sm text-[var(--text-secondary)]">
                   {t("localChat.page.loadingHistory")}
                 </div>
               ) : (
                 <ConversationTranscript
-                  messages={keeperHistory.messages}
+                  messages={keeperMessages}
                   projectId={projectId}
                   variant="chat"
                 />
@@ -520,40 +538,40 @@ export default function LocalChatClientPage() {
                         {t("localChat.page.scoutAgentHandles", { agentId: activeRoom.scout_agent_id })}
                       </p>
                     </div>
-                  <div className="text-right text-xs text-[var(--text-secondary)]">
-                      <div>{activeRoom.message_count ?? roomHistory.messages.length} {t((activeRoom.message_count ?? roomHistory.messages.length) === 1 ? "localChat.page.messageCountSingular" : "localChat.page.messageCountPlural")}</div>
+                    <div className="text-right text-xs text-[var(--text-secondary)]">
+                      <div>{activeRoom.message_count ?? roomMessages.length} {t((activeRoom.message_count ?? roomMessages.length) === 1 ? "localChat.page.messageCountSingular" : "localChat.page.messageCountPlural")}</div>
                       <div>{t("localChat.page.latestTrace", { traceId: activeRoom.last_trace_id ?? t("localChat.page.pending") })}</div>
                     </div>
                   </div>
 
                   <div
-                    ref={roomHistory.scrollRegionRef}
+                    ref={roomScrollRegionRef}
                     data-testid="room-transcript-scroll-region"
                     className={CHAT_PANEL_BODY_CLASS}
-                    onScroll={roomHistory.handleScroll}
+                    onScroll={handleRoomHistoryScroll}
                   >
-                    {roomHistory.isLoadingOlder ? (
+                    {isRoomHistoryLoadingOlder ? (
                       <div className="mb-3 flex justify-center">
                         <Chip tone="neutral">{t("localChat.page.loadingHistory")}</Chip>
                       </div>
                     ) : null}
-                    {roomHistory.error ? (
-                      <div className="mb-3 text-sm text-[var(--danger-primary)]">{roomHistory.error.message}</div>
+                    {roomHistoryError ? (
+                      <div className="mb-3 text-sm text-[var(--danger-primary)]">{roomHistoryError.message}</div>
                     ) : null}
-                    {!roomHistory.isLoading && roomHistory.showJumpToLatest ? (
+                    {!isRoomHistoryLoading && showRoomJumpToLatest ? (
                       <div className="sticky bottom-3 z-10 mb-3 flex justify-center">
-                        <Button type="button" size="sm" variant="secondary" onClick={roomHistory.scrollToLatest}>
+                        <Button type="button" size="sm" variant="secondary" onClick={scrollRoomHistoryToLatest}>
                           {t("localChat.page.jumpToLatest")}
                         </Button>
                       </div>
                     ) : null}
-                    {roomHistory.isLoading && roomHistory.messages.length === 0 ? (
+                    {isRoomHistoryLoading && roomMessages.length === 0 ? (
                       <div className="flex min-h-40 items-center justify-center text-sm text-[var(--text-secondary)]">
                         {t("localChat.page.loadingHistory")}
                       </div>
                     ) : (
                       <ConversationTranscript
-                        messages={roomHistory.messages}
+                        messages={roomMessages}
                         projectId={projectId}
                         variant="chat"
                       />

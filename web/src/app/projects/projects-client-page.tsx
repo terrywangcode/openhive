@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ApiError, platformApi, projectsApi, templatesApi } from "@/lib/api";
@@ -69,9 +69,14 @@ export default function ProjectsPage() {
   const [keywordsRaw, setKeywordsRaw] = useState("");
   const [templateName, setTemplateName] = useState<string | null>(null);
   const [formError, setFormError] = useState("");
-  const [setupGuideReady, setSetupGuideReady] = useState(false);
   const [setupGuideExpanded, setSetupGuideExpanded] = useState(false);
-  const [dismissedSetupGuideAt, setDismissedSetupGuideAt] = useState<string | null>(null);
+  const [dismissedSetupGuideAt, setDismissedSetupGuideAt] = useState<string | null>(() => {
+    if (typeof window === "undefined") {
+      return null;
+    }
+
+    return readProjectsSetupGuideDismissedAt(window.localStorage);
+  });
 
   const projectsQuery = useQuery({
     queryKey: ["projects"],
@@ -180,17 +185,8 @@ export default function ProjectsPage() {
     statusFilter,
     keeperFilter,
   });
-  const showSetupGuide = setupGuideReady
+  const showSetupGuide = typeof window !== "undefined"
     && shouldShowProjectsSetupGuide(projects, dismissedSetupGuideAt);
-
-  useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-
-    setDismissedSetupGuideAt(readProjectsSetupGuideDismissedAt(window.localStorage));
-    setSetupGuideReady(true);
-  }, []);
 
   const resetCreationDraft = () => {
     setFormError("");
