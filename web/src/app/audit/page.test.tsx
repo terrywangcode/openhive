@@ -37,11 +37,15 @@ describe("AuditInspectorPanel", () => {
     expect(title).toHaveClass("font-medium");
     expect(title.parentElement).toHaveClass("w-full");
     expect(title.parentElement).toHaveClass("rounded-[1rem]");
+    expect(title.parentElement).toHaveClass("space-y-2.5");
+    expect(title).toHaveClass("whitespace-pre-wrap");
+    expect(title).toHaveClass("break-words");
     const details = screen.getByText(/Role whitelist: tool 'discover_capabilities' is not permitted/i);
     expect(details.parentElement).toHaveClass("rounded-[1rem]");
     expect(details).toHaveClass(
       "whitespace-pre-wrap",
     );
+    expect(details).toHaveClass("break-words");
 
     const agentId = screen.getByText(baseChange.agent_id);
     expect(agentId).toHaveClass("break-all");
