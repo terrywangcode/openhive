@@ -135,4 +135,6 @@ The supported contract is:
   but it must not mutate those targets silently
 - durable-fact promotion into `MEMORY.md` or a dated memory log must route
   through an explicit governed review/apply action with previewable diffs
+- installed-skill patch candidates must translate into the existing local-copy
+  proposal lane rather than mutating a promoted template directly
 - governed promotion and application remain separate follow-up actions

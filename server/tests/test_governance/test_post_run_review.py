@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
+from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
-from hive.governance.post_run_review import DurableFactCandidateGovernanceService
+from hive.governance.post_run_review import (
+    DurableFactCandidateGovernanceService,
+    InstalledSkillPatchCandidateGovernanceService,
+)
 from hive.runtime.post_run_review import (
     DurableFactCandidatePayload,
+    InstalledSkillPatchCandidatePayload,
     PostRunReviewCandidateCreate,
     PostRunReviewCandidateStore,
     ReviewEvidenceRef,
 )
+from hive.skills.materialization import fingerprint_skill_tree
 
 
 class _FakeScopedDB:
@@ -49,6 +57,32 @@ class _FakeScopedDB:
             return None
         row.update(data)
         return row
+
+
+def _write_installed_local_skill(
+    project_root: Path,
+    *,
+    target_agent_id: str,
+    runtime_name: str,
+    target_role: str,
+) -> str:
+    skill_dir = project_root / "agents" / target_agent_id.replace(":", "__") / "skills" / runtime_name
+    (skill_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    (skill_dir / "SKILL.md").write_text(
+        (
+            "---\n"
+            f"name: {runtime_name}\n"
+            "version: 1.0.0\n"
+            "description: Installed local skill\n"
+            "skill_type: handler\n"
+            "compatible_agent_roles:\n"
+            f"  - {target_role}\n"
+            "---\n"
+        ),
+        encoding="utf-8",
+    )
+    (skill_dir / "scripts" / "run.py").write_text('print("baseline")\n', encoding="utf-8")
+    return skill_dir.relative_to(project_root).as_posix()
 
 
 @pytest.mark.asyncio
@@ -162,3 +196,204 @@ async def test_review_candidate_rejects_without_mutating_memory(tmp_path) -> Non
     assert change_row is not None
     assert change_row["status"] == "rejected"
     assert change_row["proposal_metadata"]["review"]["decision"] == "rejected"
+
+
+@pytest.mark.asyncio
+async def test_review_installed_skill_patch_candidate_creates_pending_local_copy_proposal(tmp_path) -> None:
+    project_root = tmp_path / "proj_alpha"
+    project_root.mkdir(parents=True)
+
+    local_path = _write_installed_local_skill(
+        project_root,
+        target_agent_id="keeper:proj_alpha",
+        runtime_name="intent-classifier",
+        target_role="keeper",
+    )
+    baseline_fingerprint = fingerprint_skill_tree(project_root / local_path)
+    (project_root / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "keeper": {
+                    "installed_skills": [
+                        {
+                            "name": "intent-classifier",
+                            "template_name": "intent-classifier",
+                            "version": "1.0.0",
+                            "source": "builtin",
+                            "local_path": local_path,
+                            "materialized_fingerprint": baseline_fingerprint,
+                        }
+                    ]
+                }
+            },
+            allow_unicode=True,
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    patch_preview = json.dumps(
+        {
+            "files": [
+                {
+                    "path": "SKILL.md",
+                    "replacements": [
+                        {"old": "version: 1.0.0", "new": "version: 1.0.1"},
+                        {"old": "description: Installed local skill", "new": "description: Updated local copy"},
+                    ],
+                },
+                {
+                    "path": "scripts/run.py",
+                    "replacements": [
+                        {"old": 'print("baseline")\n', "new": 'print("approved evolution")\n'},
+                    ],
+                },
+            ]
+        },
+        sort_keys=True,
+    )
+
+    db = _FakeScopedDB(project_id="proj_alpha")
+    candidate_store = PostRunReviewCandidateStore(db)
+    candidate = await candidate_store.create_candidate(
+        PostRunReviewCandidateCreate(
+            agent_id="keeper:proj_alpha",
+            run_id="run_200",
+            trace_id="trace_200",
+            candidate_type="installed_skill_patch",
+            summary="Patch the installed intent-classifier local copy after post-run review.",
+            target_surface="installed_local_copy",
+            detail_payload=InstalledSkillPatchCandidatePayload(
+                target_agent_id="keeper:proj_alpha",
+                skill_name="intent-classifier",
+                local_path=str(project_root / local_path),
+                patch_preview=patch_preview,
+            ),
+        )
+    )
+
+    service = InstalledSkillPatchCandidateGovernanceService(
+        project_id="proj_alpha",
+        workspace=tmp_path,
+        db=db,
+    )
+
+    result = await service.review_candidate(
+        candidate_id=candidate.candidate_id,
+        approved=True,
+        approved_by="pm:test",
+    )
+
+    assert result.candidate_status == "approved"
+    assert result.change_status == "pending"
+    updated_candidate = await candidate_store.get_candidate(candidate.candidate_id)
+    assert updated_candidate is not None
+    assert updated_candidate.status == "approved"
+
+    change_row = await db.get_by_id("agent_changes", result.change_id)
+    assert change_row is not None
+    assert change_row["status"] == "pending"
+    assert change_row["change_type"] == "skill_update"
+    assert change_row["proposal_metadata"]["source_candidate_id"] == candidate.candidate_id
+    assert change_row["proposal_metadata"]["application"]["action"] == "edit_local_copy"
+    assert "version: 1.0.1" in change_row["proposal_metadata"]["application"]["skill_markdown"]
+    assert 'print("approved evolution")' in change_row["proposal_metadata"]["application"]["script_content"]
+    assert "trace_id=trace_200" in change_row["diff_content"]
+    assert (
+        project_root / local_path / "scripts" / "run.py"
+    ).read_text(encoding="utf-8") == 'print("baseline")\n'
+
+
+@pytest.mark.asyncio
+async def test_reject_installed_skill_patch_candidate_rejects_proposal_without_mutating_local_copy(tmp_path) -> None:
+    project_root = tmp_path / "proj_alpha"
+    project_root.mkdir(parents=True)
+
+    local_path = _write_installed_local_skill(
+        project_root,
+        target_agent_id="keeper:proj_alpha",
+        runtime_name="intent-classifier",
+        target_role="keeper",
+    )
+    baseline_fingerprint = fingerprint_skill_tree(project_root / local_path)
+    (project_root / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "keeper": {
+                    "installed_skills": [
+                        {
+                            "name": "intent-classifier",
+                            "template_name": "intent-classifier",
+                            "version": "1.0.0",
+                            "source": "builtin",
+                            "local_path": local_path,
+                            "materialized_fingerprint": baseline_fingerprint,
+                        }
+                    ]
+                }
+            },
+            allow_unicode=True,
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    patch_preview = json.dumps(
+        {
+            "files": [
+                {
+                    "path": "scripts/run.py",
+                    "replacements": [
+                        {"old": 'print("baseline")\n', "new": 'print("approved evolution")\n'},
+                    ],
+                }
+            ]
+        },
+        sort_keys=True,
+    )
+
+    db = _FakeScopedDB(project_id="proj_alpha")
+    candidate_store = PostRunReviewCandidateStore(db)
+    candidate = await candidate_store.create_candidate(
+        PostRunReviewCandidateCreate(
+            agent_id="keeper:proj_alpha",
+            run_id="run_201",
+            trace_id="trace_201",
+            candidate_type="installed_skill_patch",
+            summary="Patch the installed intent-classifier local copy after post-run review.",
+            target_surface="installed_local_copy",
+            detail_payload=InstalledSkillPatchCandidatePayload(
+                target_agent_id="keeper:proj_alpha",
+                skill_name="intent-classifier",
+                local_path=str(project_root / local_path),
+                patch_preview=patch_preview,
+            ),
+        )
+    )
+
+    service = InstalledSkillPatchCandidateGovernanceService(
+        project_id="proj_alpha",
+        workspace=tmp_path,
+        db=db,
+    )
+
+    result = await service.review_candidate(
+        candidate_id=candidate.candidate_id,
+        approved=False,
+        approved_by="pm:test",
+        comment="Need a better patch.",
+    )
+
+    assert result.candidate_status == "rejected"
+    assert result.change_status == "rejected"
+    updated_candidate = await candidate_store.get_candidate(candidate.candidate_id)
+    assert updated_candidate is not None
+    assert updated_candidate.status == "rejected"
+
+    change_row = await db.get_by_id("agent_changes", result.change_id)
+    assert change_row is not None
+    assert change_row["status"] == "rejected"
+    assert change_row["proposal_metadata"]["review"]["decision"] == "rejected"
+    assert (
+        project_root / local_path / "scripts" / "run.py"
+    ).read_text(encoding="utf-8") == 'print("baseline")\n'
