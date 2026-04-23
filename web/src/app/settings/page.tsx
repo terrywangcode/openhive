@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApiError, authApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -17,7 +18,9 @@ import {
   writeDashboardLanguagePreference,
   writeDashboardLanguagePreferenceCookie,
 } from "@/lib/dashboard-language";
+import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
@@ -152,6 +155,7 @@ export default function SettingsPage() {
         kicker={t("settings.kicker")}
         title={t("settings.title")}
         subtitle={t("settings.subtitle")}
+        shellContextVisible
       />
 
       <div className="grid gap-6 xl:grid-cols-[1.08fr_0.72fr]">
@@ -172,6 +176,7 @@ export default function SettingsPage() {
               <Button
                 type="button"
                 variant="secondary"
+                className="w-full justify-center sm:w-auto"
                 onClick={() => setPasswordFormExpanded(true)}
               >
                 {t("settings.showPasswordForm")}
@@ -229,10 +234,11 @@ export default function SettingsPage() {
                 <p className="text-xs text-[var(--text-tertiary)]">
                   {t("settings.passwordFootnote")}
                 </p>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                   <Button
                     type="button"
                     variant="secondary"
+                    className="flex-1 justify-center sm:flex-none"
                     onClick={() => {
                       setPasswordFormExpanded(false);
                       setPasswordError("");
@@ -245,6 +251,7 @@ export default function SettingsPage() {
                   <Button
                     type="submit"
                     variant={passwordFormDirty ? "primary" : "secondary"}
+                    className="flex-1 justify-center sm:flex-none"
                     disabled={submittingPassword || !passwordFormDirty}
                   >
                     {submittingPassword ? t("settings.changingPassword") : t("settings.changePassword")}
@@ -297,6 +304,7 @@ export default function SettingsPage() {
               <Button
                 type="button"
                 data-testid="settings-save-language"
+                className="w-full justify-center sm:w-auto"
                 variant={languagePreferenceDirty ? "primary" : "secondary"}
                 disabled={!languagePreferenceDirty}
                 onClick={handleLanguageSave}
@@ -307,14 +315,19 @@ export default function SettingsPage() {
           </Surface>
 
           <Surface className="mt-6 space-y-5">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                {t("settings.preferences")}
-              </p>
-              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("settings.currentScopeTitle")}</h2>
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                {t("settings.currentScopeDescription")}
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                  {t("settings.access")}
+                </p>
+                <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("settings.currentScopeTitle")}</h2>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  {t("settings.currentScopeDescription")}
+                </p>
+              </div>
+              <ActionLink href="/projects" variant="subtle" className="w-full justify-center px-3 sm:w-auto">
+                {t("settings.openProjects")}
+              </ActionLink>
             </div>
 
             <div className="space-y-3 text-sm text-[var(--text-secondary)]">
@@ -334,22 +347,42 @@ export default function SettingsPage() {
                     count: user.projects.length,
                   })}
                 </p>
-                <ul className="mt-3 flex flex-wrap gap-2">
-                  {user.projects.map((projectId) => (
-                    <li
-                      key={projectId}
-                      className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 py-1 text-xs font-medium text-[var(--text-primary)]"
-                    >
-                      {projectId}
-                    </li>
-                  ))}
-                </ul>
+                <AccessibleProjectLinks projectIds={user.projects} />
               </div>
             </div>
           </Surface>
         </div>
       </div>
     </div>
+  );
+}
+
+export function AccessibleProjectLinks({ projectIds }: { projectIds: string[] }) {
+  const { t } = useDashboardLanguage();
+
+  if (projectIds.length === 0) {
+    return (
+      <EmptyState
+        title={t("settings.noWorkspacesTitle")}
+        description={t("settings.noWorkspacesDescription")}
+        className="mt-3 px-4 py-8"
+      />
+    );
+  }
+
+  return (
+    <ul className="mt-3 flex flex-wrap gap-2">
+      {projectIds.map((projectId) => (
+        <li key={projectId}>
+          <Link
+            href={`/projects/${encodeURIComponent(projectId)}`}
+            className="inline-flex break-all rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 py-1 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)]"
+          >
+            {projectId}
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 

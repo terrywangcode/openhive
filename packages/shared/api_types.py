@@ -779,6 +779,15 @@ class ConversationMessageItem(BaseModel):
     created_at: datetime
 
 
+class ConversationMessagePage(BaseModel):
+    """One paginated slice of a conversation transcript."""
+
+    session_id: str
+    project_id: str
+    messages: list[ConversationMessageItem]
+    has_more_before: bool = False
+
+
 class ConversationSessionDetail(ConversationSessionListItem):
     """Full transcript view for one conversation session."""
 

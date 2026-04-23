@@ -6,17 +6,21 @@ export function PageHeader({
   title,
   subtitle,
   actions,
+  actionsClassName,
   className,
+  shellContextVisible = false,
 }: {
   kicker?: string;
   title: string;
   subtitle?: string;
   actions?: ReactNode;
+  actionsClassName?: string;
   className?: string;
+  shellContextVisible?: boolean;
 }) {
   return (
     <header className={cx("flex flex-col gap-4 md:flex-row md:items-end md:justify-between", className)}>
-      <div className="min-w-0">
+      <div className={cx("min-w-0", shellContextVisible ? "sr-only" : null)}>
         {kicker ? (
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
             {kicker}
@@ -29,7 +33,11 @@ export function PageHeader({
           <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--text-secondary)]">{subtitle}</p>
         ) : null}
       </div>
-      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? (
+        <div className={cx("flex shrink-0 flex-wrap items-center gap-2", actionsClassName)}>
+          {actions}
+        </div>
+      ) : null}
     </header>
   );
 }

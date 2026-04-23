@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ConsoleSectionDirectory } from "@/components/console-section-directory";
 import { RunDetailPanel } from "@/components/run-detail";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
@@ -96,6 +97,14 @@ export default function AdminPage() {
   const overviewInviteCodes = e2eMocks ? e2eMocks.mockInviteCodes : (inviteCodesQuery.data ?? []);
   const pendingActivationCount = overviewUsers.filter((account) => account.status === "pending_activation").length;
   const activeInviteCodeCount = overviewInviteCodes.filter((code) => code.status === "active").length;
+  const directoryItems = [
+    { id: "queen-monitor", title: t("admin.queen.title"), description: t("admin.queen.description") },
+    { id: "runtime-maintenance", title: t("admin.maintenance.title"), description: t("admin.maintenance.description") },
+    { id: "invite-codes", title: t("admin.invites.title"), description: t("admin.invites.description") },
+    { id: "authorized-users", title: t("admin.users.title"), description: t("admin.users.description") },
+    { id: "platform-ai-settings", title: t("admin.ai.title"), description: t("admin.ai.description") },
+    { id: "provider-management", title: t("admin.providers.title"), description: t("admin.providers.description") },
+  ];
 
   return (
     <div data-testid="admin-page-container" className="space-y-6">
@@ -103,6 +112,8 @@ export default function AdminPage() {
         kicker={t("admin.page.kicker")}
         title={t("admin.page.title")}
         subtitle={t("admin.page.subtitle")}
+        shellContextVisible
+        actionsClassName="w-full justify-between sm:w-auto sm:justify-end"
         actions={(
           <>
             <ActionLink href="/audit?scope=platform" variant="subtle" className="px-3">
@@ -149,6 +160,12 @@ export default function AdminPage() {
           />
         </div>
       </Surface>
+
+      <ConsoleSectionDirectory
+        title={t("admin.directory.title")}
+        description={t("admin.directory.description")}
+        items={directoryItems}
+      />
 
       <QueenMonitorSection />
       <OrphanedProjectsSection />
@@ -236,7 +253,7 @@ function OrphanedProjectsSection() {
   ];
 
   return (
-    <section className="space-y-6">
+    <section id="runtime-maintenance" className="space-y-6">
       <Surface tone="tint" padding="compact" className="space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -315,12 +332,17 @@ function OrphanedProjectsSection() {
         ) : (
           <>
             <Notice tone="warning">{t("admin.maintenance.warning")}</Notice>
-            <DataTable
-              ariaLabel={t("admin.maintenance.ariaLabel")}
-              rows={orphanedProjects}
-              columns={columns}
-              getRowKey={(project) => project.project_id}
-            />
+            <div className="md:hidden">
+              <OrphanedProjectsMobileList projects={orphanedProjects} />
+            </div>
+            <div className="hidden md:block">
+              <DataTable
+                ariaLabel={t("admin.maintenance.ariaLabel")}
+                rows={orphanedProjects}
+                columns={columns}
+                getRowKey={(project) => project.project_id}
+              />
+            </div>
           </>
         )}
       </Surface>
@@ -461,7 +483,7 @@ function QueenMonitorSection() {
   ], [language, t]);
 
   return (
-    <section className="space-y-6">
+    <section id="queen-monitor" className="space-y-6">
       <Surface tone="tint" padding="compact" className="space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -646,12 +668,14 @@ function PlatformAiSettingsSection() {
   const models = e2eMocks ? e2eMocks.mockAiModels : (modelsQuery.data ?? []);
   const approvedModelCount = models.filter((model) => (model.enabled ?? true) && (model.provider_enabled ?? true)).length;
   const form = draft ?? settings ?? null;
+  const isDirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(settings ?? null);
 
   const saveMutation = useMutation({
     mutationFn: (data: PlatformAISettings_Output) => adminApi.updateAiSettings(data),
     onSuccess: async (data) => {
       setDraft(data);
       setSaveNotice(t("admin.ai.saveNotice"));
+      queryClient.setQueryData(["admin", "ai-settings"], data);
       await queryClient.invalidateQueries({ queryKey: ["admin", "ai-settings"] });
     },
   });
@@ -710,7 +734,7 @@ function PlatformAiSettingsSection() {
   };
 
   return (
-    <section className="space-y-6">
+    <section id="platform-ai-settings" className="space-y-6">
       <Surface padding="compact" className="space-y-5">
         <TableToolbar
           leading={(
@@ -856,10 +880,10 @@ function PlatformAiSettingsSection() {
                   </p>
                 </div>
                 <Button
-                  variant="secondary"
+                  variant={isDirty ? "primary" : "secondary"}
                   size="sm"
                   onClick={handleSave}
-                  disabled={!form || saveMutation.isPending}
+                  disabled={!form || !isDirty || saveMutation.isPending}
                 >
                   {saveMutation.isPending ? t("admin.shared.saving") : t("admin.ai.save")}
                 </Button>
@@ -1064,7 +1088,7 @@ function ProviderCatalogSection() {
   };
 
   return (
-    <section className="space-y-6">
+    <section id="provider-management" className="space-y-6">
       <Surface padding="compact" className="space-y-5">
         <TableToolbar
           leading={(
@@ -1669,7 +1693,7 @@ function UsersSection() {
   };
 
   return (
-    <section className="space-y-6">
+    <section id="authorized-users" className="space-y-6">
       <Surface className="space-y-5">
         <TableToolbar
           leading={(
@@ -1923,7 +1947,7 @@ function InviteCodesSection() {
   ], [copiedCommandCode, copyErrorCode, language, t]);
 
   return (
-    <section>
+    <section id="invite-codes">
       <Surface className="space-y-5">
         <TableToolbar
           leading={(
@@ -2218,6 +2242,50 @@ export function InviteCodesMobileList({
               ) : null}
             </div>
           ) : null}
+        </article>
+      ))}
+    </div>
+  );
+}
+
+export function OrphanedProjectsMobileList({
+  projects,
+}: {
+  projects: OrphanedProjectInfo[];
+}) {
+  const { t, language } = useDashboardLanguage();
+
+  return (
+    <div className="space-y-3">
+      {projects.map((project) => (
+        <article
+          key={project.project_id}
+          className="overflow-hidden rounded-[1.1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                {t("admin.maintenance.table.project")}
+              </p>
+              <h3 className="mt-1 text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                {project.project_name}
+              </h3>
+              <p className="mt-1 break-all font-mono text-xs text-[var(--text-secondary)]">
+                {project.project_id}
+              </p>
+            </div>
+            <Chip tone="warning">{t("admin.maintenance.stats.actionNeeded")}</Chip>
+          </div>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            <MobileMetaCard label={t("admin.maintenance.table.owner")} value={project.pm_user_id ?? "--"} />
+            <MobileMetaCard label={t("admin.maintenance.table.created")} value={formatTimestamp(language, project.created_at)} />
+            <MobileMetaCard
+              label={t("admin.maintenance.table.config")}
+              value={project.config_path}
+              mono
+              className="sm:col-span-2"
+            />
+          </div>
         </article>
       ))}
     </div>

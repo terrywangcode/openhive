@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { DashboardNavItem, DashboardNavSection } from "@/components/navbar";
+import type { DashboardNavItem, DashboardNavSection, DashboardRouteContext } from "@/components/navbar";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import type { CurrentUser } from "@/types/api";
 
@@ -90,14 +90,14 @@ export function SidebarNav({
   sections,
   pathname,
   user,
-  routeLabel,
+  routeContext,
   isCollapsed,
   onToggleCollapsed,
 }: {
   sections: DashboardNavSection[];
   pathname: string;
   user: CurrentUser | null;
-  routeLabel: string;
+  routeContext: DashboardRouteContext;
   isCollapsed: boolean;
   onToggleCollapsed: () => void;
 }) {
@@ -125,7 +125,7 @@ export function SidebarNav({
           </Link>
           <div className="text-right">
             <p className="text-xs font-medium text-[var(--text-primary)]">{t("app.platform")}</p>
-            <p className="text-[0.74rem] text-[var(--text-secondary)]">{routeLabel}</p>
+            <p className="text-[0.74rem] text-[var(--text-secondary)]">{routeContext.label}</p>
           </div>
         </div>
         <nav

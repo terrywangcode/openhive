@@ -16,6 +16,7 @@ import { TextField } from "@/components/ui/text-field";
 import { projectsApi } from "@/lib/api";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { formatDashboardDate } from "@/lib/dashboard-format";
+import { useConversationTranscriptHistory } from "@/lib/transcript-history";
 import {
   getLocalChatActors,
   type LocalChatActorKey,
@@ -26,6 +27,13 @@ import {
 
 const TEXTAREA_CLASS =
   "w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3.5 py-3 text-sm text-[var(--text-primary)] transition outline-none hover:border-[var(--border-strong)] focus:border-[var(--border-strong)] focus:bg-[#fbfbf9] focus:shadow-[0_0_0_3px_rgba(17,23,20,0.04)]";
+const CHAT_PANEL_CLASS =
+  "mt-1 flex min-h-[24rem] flex-1 flex-col overflow-hidden rounded-[1.25rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] xl:min-h-0 xl:max-h-[calc(100vh-24rem)]";
+const CHAT_PANEL_HEADER_CLASS =
+  "flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3";
+const CHAT_PANEL_BODY_CLASS = "relative min-h-0 flex-1 overflow-y-auto px-4 py-4 scroll-pb-40";
+const CHAT_PANEL_FOOTER_CLASS =
+  "sticky bottom-0 z-10 border-t border-[var(--border-subtle)] bg-[color:rgba(250,250,248,0.94)] px-4 py-4 backdrop-blur";
 
 function SessionPill({
   active,
@@ -61,6 +69,7 @@ export default function LocalChatClientPage() {
   const [newRoomName, setNewRoomName] = useState("");
   const [newRoomDescription, setNewRoomDescription] = useState("");
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
+  const [showRoomSetup, setShowRoomSetup] = useState(false);
   const [roomDraft, setRoomDraft] = useState("");
   const [actorKey, setActorKey] = useState<LocalChatActorKey>("operator");
   const [customActorName, setCustomActorName] = useState("");
@@ -85,12 +94,6 @@ export default function LocalChatClientPage() {
     [keeperSessions, selectedKeeperSessionId],
   );
 
-  const { data: keeperSession } = useQuery({
-    queryKey: ["local-chat-keeper-session", projectId, activeKeeperSessionId],
-    queryFn: () => projectsApi.getSession(projectId, activeKeeperSessionId as string),
-    enabled: Boolean(activeKeeperSessionId),
-  });
-
   const { data: rooms = [] } = useQuery({
     queryKey: ["local-chat-rooms", projectId],
     queryFn: () => projectsApi.listLocalChatRooms(projectId),
@@ -100,11 +103,23 @@ export default function LocalChatClientPage() {
     () => pickLatestRoomId(rooms, selectedRoomId),
     [rooms, selectedRoomId],
   );
-
-  const { data: activeRoom } = useQuery({
-    queryKey: ["local-chat-room", projectId, activeRoomId],
-    queryFn: () => projectsApi.getLocalChatRoom(projectId, activeRoomId as string),
-    enabled: Boolean(activeRoomId),
+  const activeKeeperSession = useMemo(
+    () => keeperSessions.find((session) => session.session_id === activeKeeperSessionId) ?? null,
+    [activeKeeperSessionId, keeperSessions],
+  );
+  const activeRoom = useMemo(
+    () => rooms.find((room) => room.room_id === activeRoomId) ?? null,
+    [activeRoomId, rooms],
+  );
+  const keeperHistory = useConversationTranscriptHistory({
+    projectId,
+    queryKey: ["local-chat-session-messages", projectId, activeKeeperSessionId],
+    sessionId: activeKeeperSessionId,
+  });
+  const roomHistory = useConversationTranscriptHistory({
+    projectId,
+    queryKey: ["local-chat-session-messages", projectId, activeRoom?.transcript_session_id ?? null],
+    sessionId: activeRoom?.transcript_session_id ?? null,
   });
 
   const sendKeeperMessage = useMutation({
@@ -125,8 +140,12 @@ export default function LocalChatClientPage() {
     onSuccess: async (session) => {
       setKeeperDraft("");
       setSelectedKeeperSessionId(session.session_id);
-      queryClient.setQueryData(["local-chat-keeper-session", projectId, session.session_id], session);
-      await queryClient.invalidateQueries({ queryKey: ["local-chat-keeper-sessions", projectId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["local-chat-keeper-sessions", projectId] }),
+        queryClient.invalidateQueries({
+          queryKey: ["local-chat-session-messages", projectId, session.session_id],
+        }),
+      ]);
     },
   });
 
@@ -145,7 +164,7 @@ export default function LocalChatClientPage() {
       setNewRoomName("");
       setNewRoomDescription("");
       setSelectedRoomId(room.room_id);
-      queryClient.setQueryData(["local-chat-room", projectId, room.room_id], room);
+      setShowRoomSetup(false);
       await queryClient.invalidateQueries({ queryKey: ["local-chat-rooms", projectId] });
     },
   });
@@ -168,10 +187,29 @@ export default function LocalChatClientPage() {
     },
     onSuccess: async (room) => {
       setRoomDraft("");
-      queryClient.setQueryData(["local-chat-room", projectId, room.room_id], room);
-      await queryClient.invalidateQueries({ queryKey: ["local-chat-rooms", projectId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["local-chat-rooms", projectId] }),
+        room.transcript_session_id
+          ? queryClient.invalidateQueries({
+              queryKey: ["local-chat-session-messages", projectId, room.transcript_session_id],
+            })
+          : Promise.resolve(),
+      ]);
     },
   });
+
+  const activeRoomCount = rooms.length;
+  const keeperMessageCount = activeKeeperSession?.message_count ?? keeperHistory.messages.length;
+  const localActors = getLocalChatActors(language);
+  const senderOptions = [
+    ...localActors.map((actor) => ({
+      value: actor.key,
+      label: actor.label,
+    })),
+    { value: "custom", label: t("localChat.actor.custom") },
+  ];
+  const showIntroStrip = keeperSessions.length === 0 && activeRoomCount === 0;
+  const isRoomSetupExpanded = activeRoomCount === 0 || showRoomSetup;
 
   if (projectPending) {
     return (
@@ -189,71 +227,38 @@ export default function LocalChatClientPage() {
     );
   }
 
-  const activeRoomCount = rooms.length;
-  const keeperMessageCount = keeperSession?.messages.length ?? 0;
-  const localActors = getLocalChatActors(language);
-  const senderOptions = [
-    ...localActors.map((actor) => ({
-      value: actor.key,
-      label: actor.label,
-    })),
-    { value: "custom", label: t("localChat.actor.custom") },
-  ];
-
   return (
     <ProjectWorkspaceShell
       project={project}
       projectId={projectId}
       title={project.project_name}
-      subtitle={t("localChat.page.subtitle")}
+      subtitle={t("localChat.page.subtitleCompact")}
       actions={(
         <>
-          <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle">{t("localChat.page.sessionArchive")}</ActionLink>
-          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("localChat.page.projectSettings")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("localChat.page.sessionArchive")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/usage`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("localChat.page.monitoring")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("localChat.page.projectSettings")}</ActionLink>
         </>
       )}
     >
-      <Surface tone="tint" className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-              {t("localChat.page.workflowEyebrow")}
-            </p>
-            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("localChat.page.title")}</h2>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--text-secondary)]">
-              {t("localChat.page.description")}
-            </p>
-          </div>
+      {showIntroStrip ? (
+        <Surface tone="tint" padding="compact" className="flex flex-wrap items-start justify-between gap-3">
+          <p className="max-w-3xl text-sm leading-6 text-[var(--text-secondary)]">
+            {t("localChat.page.description")}
+          </p>
           <div className="flex flex-wrap items-center gap-2">
             <Chip tone="neutral">
               {keeperSessions.length} {t(keeperSessions.length === 1 ? "localChat.page.keeperSessionSingular" : "localChat.page.keeperSessionPlural")}
             </Chip>
             <Chip tone="neutral">
-              {activeRoomCount} {t(activeRoomCount === 1 ? "localChat.page.scoutRoomSingular" : "localChat.page.scoutRoomPlural")}
+              {activeRoomCount} {t("localChat.page.scoutRoomPlural")}
             </Chip>
           </div>
-        </div>
-        <div className="grid gap-3 md:grid-cols-3">
-          <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("localChat.page.stats.keeper.kicker")}</p>
-            <p className="text-sm font-semibold text-[var(--text-primary)]">{t("localChat.page.stats.keeper.title")}</p>
-            <p className="text-xs leading-5 text-[var(--text-secondary)]">{t("localChat.page.stats.keeper.description")}</p>
-          </Surface>
-          <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("localChat.page.stats.rooms.kicker")}</p>
-            <p className="text-sm font-semibold text-[var(--text-primary)]">{t("localChat.page.stats.rooms.title")}</p>
-            <p className="text-xs leading-5 text-[var(--text-secondary)]">{t("localChat.page.stats.rooms.description")}</p>
-          </Surface>
-          <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("localChat.page.stats.next.kicker")}</p>
-            <p className="text-sm font-semibold text-[var(--text-primary)]">{t("localChat.page.stats.next.title")}</p>
-            <p className="text-xs leading-5 text-[var(--text-secondary)]">{t("localChat.page.stats.next.description")}</p>
-          </Surface>
-        </div>
-      </Surface>
+        </Surface>
+      ) : null}
 
       <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <Surface className="space-y-5">
+        <Surface className="flex min-h-[42rem] flex-col gap-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("localChat.page.keeper.title")}</h2>
@@ -261,11 +266,16 @@ export default function LocalChatClientPage() {
                 {t("localChat.page.keeper.description")}
               </p>
             </div>
-            {activeKeeperSessionId ? (
-              <ActionLink href={`/projects/${projectId}/sessions/${activeKeeperSessionId}`} variant="subtle">
-                {t("localChat.page.openSessionDetail")}
-              </ActionLink>
-            ) : null}
+            <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+              <Chip tone="neutral">
+                {keeperSessions.length} {t(keeperSessions.length === 1 ? "localChat.page.keeperSessionSingular" : "localChat.page.keeperSessionPlural")}
+              </Chip>
+              {activeKeeperSessionId ? (
+                <ActionLink href={`/projects/${projectId}/sessions/${activeKeeperSessionId}`} variant="subtle" className="w-full justify-center sm:w-auto">
+                  {t("localChat.page.openSessionDetail")}
+                </ActionLink>
+              ) : null}
+            </div>
           </div>
 
           {keeperSessions.length > 0 ? (
@@ -289,46 +299,8 @@ export default function LocalChatClientPage() {
             </div>
           ) : null}
 
-          <form
-            className="space-y-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (sendKeeperMessage.isPending) {
-                return;
-              }
-              sendKeeperMessage.mutate(keeperDraft);
-            }}
-          >
-            <label className="block">
-              <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{t("localChat.page.messageToKeeper")}</span>
-              <textarea
-                value={keeperDraft}
-                onChange={(event) => setKeeperDraft(event.target.value)}
-                rows={4}
-                placeholder={t("localChat.page.messageToKeeperPlaceholder")}
-                className={TEXTAREA_CLASS}
-              />
-            </label>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-sm text-[var(--danger-primary)]">
-                {sendKeeperMessage.error instanceof Error ? sendKeeperMessage.error.message : ""}
-              </div>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={sendKeeperMessage.isPending || keeperDraft.trim().length === 0}
-              >
-                {sendKeeperMessage.isPending
-                  ? t("localChat.page.sending")
-                  : activeKeeperSessionId
-                    ? t("localChat.page.sendToKeeper")
-                    : t("localChat.page.startKeeperChat")}
-              </Button>
-            </div>
-          </form>
-
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className={CHAT_PANEL_CLASS}>
+            <div className={CHAT_PANEL_HEADER_CLASS}>
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("localChat.page.transcript")}</p>
                 <p className="mt-1 text-sm text-[var(--text-secondary)]">
@@ -339,11 +311,93 @@ export default function LocalChatClientPage() {
                 {keeperMessageCount} {t(keeperMessageCount === 1 ? "localChat.page.messageCountSingular" : "localChat.page.messageCountPlural")}
               </Chip>
             </div>
-            <ConversationTranscript messages={keeperSession?.messages ?? []} projectId={projectId} />
+            <div
+              ref={keeperHistory.scrollRegionRef}
+              data-testid="keeper-transcript-scroll-region"
+              className={CHAT_PANEL_BODY_CLASS}
+              onScroll={keeperHistory.handleScroll}
+            >
+              {keeperHistory.isLoadingOlder ? (
+                <div className="mb-3 flex justify-center">
+                  <Chip tone="neutral">{t("localChat.page.loadingHistory")}</Chip>
+                </div>
+              ) : null}
+              {keeperHistory.error ? (
+                <div className="mb-3 text-sm text-[var(--danger-primary)]">{keeperHistory.error.message}</div>
+              ) : null}
+              {!keeperHistory.isLoading && keeperHistory.showJumpToLatest ? (
+                <div className="sticky bottom-3 z-10 mb-3 flex justify-center">
+                  <Button type="button" size="sm" variant="secondary" onClick={keeperHistory.scrollToLatest}>
+                    {t("localChat.page.jumpToLatest")}
+                  </Button>
+                </div>
+              ) : null}
+              {keeperHistory.isLoading && keeperHistory.messages.length === 0 ? (
+                <div className="flex min-h-40 items-center justify-center text-sm text-[var(--text-secondary)]">
+                  {t("localChat.page.loadingHistory")}
+                </div>
+              ) : (
+                <ConversationTranscript
+                  messages={keeperHistory.messages}
+                  projectId={projectId}
+                  variant="chat"
+                />
+              )}
+            </div>
+
+            <div className={CHAT_PANEL_FOOTER_CLASS}>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                  {t("localChat.page.messageToKeeper")}
+                </p>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  {t("localChat.page.replyToKeeperDescription")}
+                </p>
+              </div>
+
+              <form
+                className="mt-4 space-y-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (sendKeeperMessage.isPending) {
+                    return;
+                  }
+                  sendKeeperMessage.mutate(keeperDraft);
+                }}
+              >
+                <label className="block">
+                  <span className="sr-only">{t("localChat.page.messageToKeeper")}</span>
+                  <textarea
+                    value={keeperDraft}
+                    onChange={(event) => setKeeperDraft(event.target.value)}
+                    rows={4}
+                    placeholder={t("localChat.page.messageToKeeperPlaceholder")}
+                    className={TEXTAREA_CLASS}
+                  />
+                </label>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-sm text-[var(--danger-primary)]">
+                    {sendKeeperMessage.error instanceof Error ? sendKeeperMessage.error.message : ""}
+                  </div>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    className="w-full justify-center sm:w-auto"
+                    disabled={sendKeeperMessage.isPending || keeperDraft.trim().length === 0}
+                  >
+                    {sendKeeperMessage.isPending
+                      ? t("localChat.page.sending")
+                      : activeKeeperSessionId
+                        ? t("localChat.page.sendToKeeper")
+                        : t("localChat.page.startKeeperChat")}
+                  </Button>
+                </div>
+              </form>
+            </div>
           </div>
         </Surface>
 
-        <Surface className="space-y-5">
+        <Surface className="flex min-h-[42rem] flex-col gap-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("localChat.page.room.title")}</h2>
@@ -351,11 +405,16 @@ export default function LocalChatClientPage() {
                 {t("localChat.page.room.description")}
               </p>
             </div>
-            {activeRoom?.transcript_session_id ? (
-              <ActionLink href={`/projects/${projectId}/sessions/${activeRoom.transcript_session_id}`} variant="subtle">
-                {t("localChat.page.openSessionDetail")}
-              </ActionLink>
-            ) : null}
+            <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+              <Chip tone="neutral">
+                {activeRoomCount} {t(activeRoomCount === 1 ? "localChat.page.scoutRoomSingular" : "localChat.page.scoutRoomPlural")}
+              </Chip>
+              {activeRoom?.transcript_session_id ? (
+                <ActionLink href={`/projects/${projectId}/sessions/${activeRoom.transcript_session_id}`} variant="subtle" className="w-full justify-center sm:w-auto">
+                  {t("localChat.page.openSessionDetail")}
+                </ActionLink>
+              ) : null}
+            </div>
           </div>
 
           <Surface tone="muted" padding="compact" className="space-y-4 shadow-none">
@@ -363,51 +422,71 @@ export default function LocalChatClientPage() {
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("localChat.page.newRoom")}</p>
                 <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                  {t("localChat.page.newRoomDescription")}
+                  {isRoomSetupExpanded
+                    ? t("localChat.page.newRoomDescription")
+                    : t("localChat.page.newRoomCollapsedDescription")}
                 </p>
               </div>
-              <Chip tone="neutral">{t("localChat.page.localOnly")}</Chip>
+              <div className="flex flex-wrap items-center gap-2">
+                <Chip tone="neutral">{t("localChat.page.localOnly")}</Chip>
+                {activeRoomCount > 0 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={isRoomSetupExpanded ? "secondary" : "primary"}
+                    onClick={() => setShowRoomSetup((current) => !current)}
+                    className="w-full justify-center sm:w-auto"
+                  >
+                    {isRoomSetupExpanded
+                      ? t("localChat.page.hideRoomSetup")
+                      : t("localChat.page.showRoomSetup")}
+                  </Button>
+                ) : null}
+              </div>
             </div>
 
-            <form
-              className="space-y-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (createRoom.isPending) {
-                  return;
-                }
-                createRoom.mutate();
-              }}
-            >
-              <TextField
-                label={t("localChat.page.roomName")}
-                value={newRoomName}
-                onChange={(event) => setNewRoomName(event.target.value)}
-                placeholder={t("localChat.page.roomNamePlaceholder")}
-              />
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{t("localChat.page.scoutRoleOptional")}</span>
-                <textarea
-                  value={newRoomDescription}
-                  onChange={(event) => setNewRoomDescription(event.target.value)}
-                  rows={2}
-                  placeholder={t("localChat.page.scoutRolePlaceholder")}
-                  className={TEXTAREA_CLASS}
+            {isRoomSetupExpanded ? (
+              <form
+                className="space-y-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (createRoom.isPending) {
+                    return;
+                  }
+                  createRoom.mutate();
+                }}
+              >
+                <TextField
+                  label={t("localChat.page.roomName")}
+                  value={newRoomName}
+                  onChange={(event) => setNewRoomName(event.target.value)}
+                  placeholder={t("localChat.page.roomNamePlaceholder")}
                 />
-              </label>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-sm text-[var(--danger-primary)]">
-                  {createRoom.error instanceof Error ? createRoom.error.message : ""}
+                <label className="block">
+                  <span className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">{t("localChat.page.scoutRoleOptional")}</span>
+                  <textarea
+                    value={newRoomDescription}
+                    onChange={(event) => setNewRoomDescription(event.target.value)}
+                    rows={2}
+                    placeholder={t("localChat.page.scoutRolePlaceholder")}
+                    className={TEXTAREA_CLASS}
+                  />
+                </label>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-sm text-[var(--danger-primary)]">
+                    {createRoom.error instanceof Error ? createRoom.error.message : ""}
+                  </div>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    className="w-full justify-center sm:w-auto"
+                    disabled={createRoom.isPending || newRoomName.trim().length === 0}
+                  >
+                    {createRoom.isPending ? t("localChat.page.creating") : t("localChat.page.createScoutRoom")}
+                  </Button>
                 </div>
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={createRoom.isPending || newRoomName.trim().length === 0}
-                >
-                  {createRoom.isPending ? t("localChat.page.creating") : t("localChat.page.createScoutRoom")}
-                </Button>
-              </div>
-            </form>
+              </form>
+            ) : null}
           </Surface>
 
           {rooms.length === 0 ? (
@@ -416,7 +495,7 @@ export default function LocalChatClientPage() {
               description={t("localChat.page.noScoutRoomsDescription")}
             />
           ) : (
-            <div className="space-y-4">
+            <div className="flex min-h-0 flex-1 flex-col space-y-4">
               <div className="flex flex-wrap gap-2">
                 {rooms.map((room) => (
                   <SessionPill
@@ -430,28 +509,58 @@ export default function LocalChatClientPage() {
               </div>
 
               {activeRoom ? (
-                <>
-                  <Surface tone="muted" padding="compact" className="shadow-none">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                          {t("localChat.page.activeRoom")}
-                        </p>
-                        <h3 className="mt-1 text-base font-semibold text-[var(--text-primary)]">{activeRoom.room_name}</h3>
-                        <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                          {t("localChat.page.scoutAgentHandles", { agentId: activeRoom.scout_agent_id })}
-                        </p>
-                      </div>
-                      <div className="text-right text-xs text-[var(--text-secondary)]">
-                        <div>{activeRoom.message_count ?? 0} {t((activeRoom.message_count ?? 0) === 1 ? "localChat.page.messageCountSingular" : "localChat.page.messageCountPlural")}</div>
-                        <div>{t("localChat.page.latestTrace", { traceId: activeRoom.last_trace_id ?? t("localChat.page.pending") })}</div>
-                      </div>
+                <div className={CHAT_PANEL_CLASS}>
+                  <div className={CHAT_PANEL_HEADER_CLASS}>
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                        {t("localChat.page.activeRoom")}
+                      </p>
+                      <h3 className="mt-1 text-base font-semibold text-[var(--text-primary)]">{activeRoom.room_name}</h3>
+                      <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                        {t("localChat.page.scoutAgentHandles", { agentId: activeRoom.scout_agent_id })}
+                      </p>
                     </div>
-                  </Surface>
+                  <div className="text-right text-xs text-[var(--text-secondary)]">
+                      <div>{activeRoom.message_count ?? roomHistory.messages.length} {t((activeRoom.message_count ?? roomHistory.messages.length) === 1 ? "localChat.page.messageCountSingular" : "localChat.page.messageCountPlural")}</div>
+                      <div>{t("localChat.page.latestTrace", { traceId: activeRoom.last_trace_id ?? t("localChat.page.pending") })}</div>
+                    </div>
+                  </div>
 
-                  <ConversationTranscript messages={activeRoom.messages ?? []} projectId={projectId} />
+                  <div
+                    ref={roomHistory.scrollRegionRef}
+                    data-testid="room-transcript-scroll-region"
+                    className={CHAT_PANEL_BODY_CLASS}
+                    onScroll={roomHistory.handleScroll}
+                  >
+                    {roomHistory.isLoadingOlder ? (
+                      <div className="mb-3 flex justify-center">
+                        <Chip tone="neutral">{t("localChat.page.loadingHistory")}</Chip>
+                      </div>
+                    ) : null}
+                    {roomHistory.error ? (
+                      <div className="mb-3 text-sm text-[var(--danger-primary)]">{roomHistory.error.message}</div>
+                    ) : null}
+                    {!roomHistory.isLoading && roomHistory.showJumpToLatest ? (
+                      <div className="sticky bottom-3 z-10 mb-3 flex justify-center">
+                        <Button type="button" size="sm" variant="secondary" onClick={roomHistory.scrollToLatest}>
+                          {t("localChat.page.jumpToLatest")}
+                        </Button>
+                      </div>
+                    ) : null}
+                    {roomHistory.isLoading && roomHistory.messages.length === 0 ? (
+                      <div className="flex min-h-40 items-center justify-center text-sm text-[var(--text-secondary)]">
+                        {t("localChat.page.loadingHistory")}
+                      </div>
+                    ) : (
+                      <ConversationTranscript
+                        messages={roomHistory.messages}
+                        projectId={projectId}
+                        variant="chat"
+                      />
+                    )}
+                  </div>
 
-                  <Surface tone="muted" padding="compact" className="space-y-4 shadow-none">
+                  <div className={CHAT_PANEL_FOOTER_CLASS}>
                     <div>
                       <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
                         {t("localChat.page.postRoomMessage")}
@@ -461,7 +570,7 @@ export default function LocalChatClientPage() {
                       </p>
                     </div>
 
-                    <div className="grid gap-3 md:grid-cols-[220px_minmax(0,1fr)]">
+                    <div className="mt-4 grid gap-3 md:grid-cols-[220px_minmax(0,1fr)]">
                       <SelectField
                         label={t("localChat.page.sender")}
                         value={actorKey}
@@ -481,7 +590,7 @@ export default function LocalChatClientPage() {
                     </div>
 
                     <form
-                      className="space-y-3"
+                      className="mt-4 space-y-3"
                       onSubmit={(event) => {
                         event.preventDefault();
                         if (sendRoomMessage.isPending) {
@@ -507,14 +616,15 @@ export default function LocalChatClientPage() {
                         <Button
                           type="submit"
                           size="sm"
+                          className="w-full justify-center sm:w-auto"
                           disabled={sendRoomMessage.isPending || roomDraft.trim().length === 0}
                         >
                           {sendRoomMessage.isPending ? t("localChat.page.sending") : t("localChat.page.sendRoomMessage")}
                         </Button>
                       </div>
                     </form>
-                  </Surface>
-                </>
+                  </div>
+                </div>
               ) : null}
             </div>
           )}

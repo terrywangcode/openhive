@@ -17,6 +17,7 @@ import { channelsApi, projectsApi } from "@/lib/api";
 import { formatDashboardDateTime } from "@/lib/dashboard-format";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { useE2eMocks } from "@/lib/e2e-mocks";
+import { getProjectSetupProgress, type ProjectSetupProgress, type ProjectSetupStepStatus } from "@/lib/project-setup-progress";
 import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { SampleProjectOverview } from "./sample-workspace-sections";
 import type { AgentStatus, SignalRecord, InstalledSkillAssignmentInfo, KeeperPairingCodeInfo, ScoutInfo } from "@/types/api";
@@ -65,15 +66,45 @@ export default function ProjectDetailPage() {
     enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data,
   });
 
+  const keeperSessionsQuery = useQuery({
+    queryKey: ["project-sessions", projectId, "web_direct"],
+    queryFn: () => projectsApi.listSessions(projectId, { source: "web_direct", limit: 20 }),
+    enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data,
+  });
+
+  const localChatRoomsQuery = useQuery({
+    queryKey: ["project-local-chat-rooms", projectId],
+    queryFn: () => projectsApi.listLocalChatRooms(projectId),
+    enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data,
+  });
+
   const project = sampleWorkspace?.project ?? (e2eMocks ? e2eMocks.mockProjectDetail : projectQuery.data);
   const projectPending = e2eMocks ? false : projectQuery.isPending;
   const projectError = e2eMocks ? null : projectQuery.error;
   const changes = sampleWorkspace?.auditEntries ?? (e2eMocks ? e2eMocks.mockChanges : changesQuery.data);
   const feedback = sampleWorkspace ? [] : (e2eMocks ? e2eMocks.mockSignals : feedbackQuery.data);
-  const channels = sampleWorkspace ? [] : (e2eMocks ? [] : channelsQuery.data);
+  const channels = sampleWorkspace ? [] : (e2eMocks ? e2eMocks.mockChannels : channelsQuery.data ?? []);
+  const keeperSessions = sampleWorkspace
+    ? []
+    : e2eMocks
+      ? e2eMocks.mockProjectSessions.filter(
+          (session) => session.project_id === projectId && session.agent_role === "keeper" && session.source === "web_direct",
+        )
+      : (keeperSessionsQuery.data ?? []).filter((session) => session.agent_role === "keeper");
+  const localChatRooms = sampleWorkspace
+    ? []
+    : e2eMocks
+      ? e2eMocks.mockLocalChatRooms.filter((room) => room.project_id === projectId)
+      : localChatRoomsQuery.data ?? [];
   const isNewlyCreated = searchParams.get("setup") === "created";
   const createdFromSample = searchParams.get("source") === "sample";
-  const hasChannels = Boolean(channels && channels.length > 0);
+  const setupProgress = getProjectSetupProgress({
+    keeperSessionCount: keeperSessions.length,
+    localRoomCount: localChatRooms.length,
+    channelCount: channels.length,
+    hasKeeperChannel: channels.some((channel) => channel.is_keeper),
+  });
+  const setupSteps = getProjectSetupStepViewModels(projectId, setupProgress, t);
   const [setupDetailsExpanded, setSetupDetailsExpanded] = useState(false);
 
   const createPairingCode = useMutation({
@@ -177,6 +208,16 @@ export default function ProjectDetailPage() {
     },
   ];
 
+  if (sampleWorkspace) {
+    return (
+      <SampleProjectOverview
+        projectId={projectId}
+        sampleWorkspace={sampleWorkspace}
+        language={language}
+      />
+    );
+  }
+
   if (projectPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
@@ -193,16 +234,6 @@ export default function ProjectDetailPage() {
           <ActionLink href="/projects">{t("projectOverview.page.backToProjects")}</ActionLink>
         </div>
       </div>
-    );
-  }
-
-  if (sampleWorkspace) {
-    return (
-      <SampleProjectOverview
-        projectId={projectId}
-        sampleWorkspace={sampleWorkspace}
-        language={language}
-      />
     );
   }
 
@@ -234,8 +265,9 @@ export default function ProjectDetailPage() {
       subtitle={t("projectOverview.page.subtitle")}
       actions={(
         <>
-          <ActionLink href="#keeper-pairing" variant="subtle">{t("projectOverview.page.pairKeeper")}</ActionLink>
-          <ActionLink href={`/projects/${projectId}/prompts`} variant="accent">{t("projectOverview.page.promptReview")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent" className="flex-1 justify-center sm:flex-none">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/usage`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("workspace.tabs.monitoring")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>
         </>
       )}
     >
@@ -243,7 +275,8 @@ export default function ProjectDetailPage() {
 
       <ProjectSetupPanel
         projectId={projectId}
-        hasChannels={hasChannels}
+        setupProgress={setupProgress}
+        setupSteps={setupSteps}
         showDetails={showSetupDetails}
         onToggleDetails={() => setSetupDetailsExpanded((current) => !current)}
         pairingCode={pairingCode}
@@ -255,17 +288,26 @@ export default function ProjectDetailPage() {
         onCopyPairing={() => void copyPairingCommand()}
       />
 
-      <section className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-        <Surface className="space-y-4">
-          <div className="flex items-start justify-between gap-3">
+      <section className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+        <Surface className="min-w-0 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <SectionHeading
               title={t("projectOverview.recentChanges.title")}
               description={t("projectOverview.recentChanges.description")}
             />
-            {changes && changes.length > 0 ? <Chip tone="neutral">{t("projectOverview.recentChanges.count", { count: changes.length })}</Chip> : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {changes && changes.length > 0 ? <Chip tone="neutral">{t("projectOverview.recentChanges.count", { count: changes.length })}</Chip> : null}
+              <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">
+                {t("projectOverview.reviewQueue.detail.openAudit")}
+              </ActionLink>
+            </div>
           </div>
           {!changes || changes.length === 0 ? (
-            <EmptyState title={t("projectOverview.recentChanges.emptyTitle")} description={t("projectOverview.recentChanges.emptyDescription")} />
+            <EmptyState
+              title={t("projectOverview.recentChanges.emptyTitle")}
+              description={t("projectOverview.recentChanges.emptyDescription")}
+              actions={<ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectOverview.reviewQueue.detail.openAudit")}</ActionLink>}
+            />
           ) : (
             <div className="space-y-2">
               {changes.map((change) => (
@@ -275,23 +317,45 @@ export default function ProjectDetailPage() {
           )}
         </Surface>
 
-        <Surface className="space-y-4">
-          <div className="flex items-start justify-between gap-3">
+        <Surface className="min-w-0 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <SectionHeading
               title={t("projectOverview.reviewQueue.title")}
               description={t("projectOverview.reviewQueue.description")}
             />
-            {feedback && feedback.length > 0 ? <Chip tone="warning">{t("projectOverview.reviewQueue.count", { count: feedback.length })}</Chip> : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {feedback && feedback.length > 0 ? <Chip tone="warning">{t("projectOverview.reviewQueue.count", { count: feedback.length })}</Chip> : null}
+              <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">
+                {t("projectOverview.reviewQueue.detail.openAudit")}
+              </ActionLink>
+            </div>
           </div>
           {!feedback || feedback.length === 0 ? (
-            <EmptyState title={t("projectOverview.reviewQueue.emptyTitle")} description={t("projectOverview.reviewQueue.emptyDescription")} />
+            <EmptyState
+              title={t("projectOverview.reviewQueue.emptyTitle")}
+              description={t("projectOverview.reviewQueue.emptyDescription")}
+              actions={(
+                <>
+                  <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>
+                  <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectOverview.reviewQueue.detail.openAudit")}</ActionLink>
+                </>
+              )}
+            />
           ) : (
             <div className="space-y-4">
+              <div className="md:hidden">
+                <MobileReviewQueueList
+                  items={feedback}
+                  activeFeedbackId={activeFeedback?.signal_id ?? null}
+                  onReview={(item) => setSelectedFeedbackId(item.signal_id)}
+                />
+              </div>
               <DataTable
                 ariaLabel={t("projectOverview.reviewQueue.ariaLabel")}
                 columns={feedbackColumns}
                 rows={feedback}
                 getRowKey={(item) => item.signal_id}
+                className="hidden md:block"
               />
               {activeFeedback ? (
                 <ReviewQueueDetailPanel
@@ -305,9 +369,19 @@ export default function ProjectDetailPage() {
       </section>
 
       <Surface className="space-y-4">
-        <SectionHeading title={t("projectOverview.agents.title")} description={t("projectOverview.agents.description")} />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <SectionHeading title={t("projectOverview.agents.title")} description={t("projectOverview.agents.description")} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone="neutral">{t("projectOverview.agents.count", { count: project.agents.length })}</Chip>
+            <ActionLink href={`/projects/${projectId}/runs`} variant="subtle">{t("workspace.tabs.runs")}</ActionLink>
+          </div>
+        </div>
         {project.agents.length === 0 ? (
-          <EmptyState title={t("projectOverview.agents.emptyTitle")} description={t("projectOverview.agents.emptyDescription")} />
+          <EmptyState
+            title={t("projectOverview.agents.emptyTitle")}
+            description={t("projectOverview.agents.emptyDescription")}
+            actions={<ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>}
+          />
         ) : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {project.agents.map((agent) => (
@@ -322,16 +396,32 @@ export default function ProjectDetailPage() {
       </Surface>
 
       <Surface className="space-y-4">
-        <SectionHeading title={t("projectOverview.scouts.title")} description={t("projectOverview.scouts.description")} />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <SectionHeading title={t("projectOverview.scouts.title")} description={t("projectOverview.scouts.description")} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone="neutral">{t("projectOverview.scouts.count", { count: project.scouts.length })}</Chip>
+            <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>
+          </div>
+        </div>
         {project.scouts.length === 0 ? (
-          <EmptyState title={t("projectOverview.scouts.emptyTitle")} description={t("projectOverview.scouts.emptyDescription")} />
-        ) : (
-          <DataTable
-            ariaLabel={t("projectOverview.scouts.ariaLabel")}
-            columns={scoutColumns}
-            rows={project.scouts}
-            getRowKey={(scout) => scout.agent_id}
+          <EmptyState
+            title={t("projectOverview.scouts.emptyTitle")}
+            description={t("projectOverview.scouts.emptyDescription")}
+            actions={<ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>}
           />
+        ) : (
+          <>
+            <div className="md:hidden">
+              <MobileScoutsList scouts={project.scouts} />
+            </div>
+            <DataTable
+              ariaLabel={t("projectOverview.scouts.ariaLabel")}
+              columns={scoutColumns}
+              rows={project.scouts}
+              getRowKey={(scout) => scout.agent_id}
+              className="hidden md:block"
+            />
+          </>
         )}
       </Surface>
     </ProjectWorkspaceShell>
@@ -384,7 +474,8 @@ function ProjectCreatedNotice({
 
 function ProjectSetupPanel({
   projectId,
-  hasChannels,
+  setupProgress,
+  setupSteps,
   showDetails,
   onToggleDetails,
   pairingCode,
@@ -396,7 +487,8 @@ function ProjectSetupPanel({
   onCopyPairing,
 }: {
   projectId: string;
-  hasChannels: boolean;
+  setupProgress: ProjectSetupProgress;
+  setupSteps: ProjectSetupStepViewModel[];
   showDetails: boolean;
   onToggleDetails: () => void;
   pairingCode: KeeperPairingCodeInfo | null;
@@ -408,6 +500,8 @@ function ProjectSetupPanel({
   onCopyPairing: () => void;
 }) {
   const { language, t } = useDashboardLanguage();
+  const hasChannels = setupProgress.metrics.channelCount > 0;
+  const canGeneratePairing = setupProgress.metrics.hasKeeperChannel;
 
   return (
     <Surface id="keeper-pairing" className="space-y-5">
@@ -418,16 +512,17 @@ function ProjectSetupPanel({
         </div>
         <div className="flex flex-wrap gap-2">
           <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/usage`} variant="subtle">{t("workspace.tabs.monitoring")}</ActionLink>
           <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>
           <Button
             type="button"
-            variant="secondary"
+            variant={canGeneratePairing ? "primary" : "secondary"}
             onClick={onGeneratePairing}
-            disabled={generatingPairing}
+            disabled={generatingPairing || !canGeneratePairing}
           >
             {generatingPairing ? t("projectOverview.shared.generating") : t("projectOverview.pairing.generate")}
           </Button>
-          <Button type="button" variant="secondary" onClick={onToggleDetails}>
+          <Button type="button" variant="ghost" onClick={onToggleDetails}>
             {showDetails ? t("projectOverview.setupChecklist.hideDetails") : t("projectOverview.setupChecklist.showDetails")}
           </Button>
         </div>
@@ -441,11 +536,31 @@ function ProjectSetupPanel({
 
       <div className="grid gap-3 md:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <Surface tone="muted" padding="compact" className="space-y-3 shadow-none">
-          <div className="flex flex-wrap items-center gap-2">
-            <Chip tone="neutral">{t("projectOverview.setupChecklist.step1Status")}</Chip>
-            <Chip tone="neutral">{t("projectOverview.setupChecklist.step2Status")}</Chip>
-            <Chip tone={hasChannels ? "success" : "warning"}>
-              {hasChannels ? t("projectOverview.setupChecklist.step3StatusComplete") : t("projectOverview.setupChecklist.step3StatusOptional")}
+          <div className="space-y-2">
+            {setupSteps.map((step) => (
+              <div
+                key={step.id}
+                className="flex items-start justify-between gap-3 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{step.step}</p>
+                  <p className="mt-1 text-sm font-semibold text-[var(--text-primary)]">{step.title}</p>
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">{step.summary}</p>
+                </div>
+                <Chip tone={getSetupChipTone(step.status)}>{t(`projectOverview.setupChecklist.status.${step.status}` as const)}</Chip>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Chip tone="neutral">{t("projectOverview.setupChecklist.metricsSessions", { count: setupProgress.metrics.keeperSessionCount })}</Chip>
+            <Chip tone="neutral">{t("projectOverview.setupChecklist.metricsRooms", { count: setupProgress.metrics.localRoomCount })}</Chip>
+            <Chip tone={hasChannels ? "info" : "neutral"}>
+              {t("projectOverview.setupChecklist.metricsChannels", { count: setupProgress.metrics.channelCount })}
+            </Chip>
+            <Chip tone={canGeneratePairing ? "success" : "warning"}>
+              {canGeneratePairing
+                ? t("projectOverview.setupChecklist.keeperChannelReady")
+                : t("projectOverview.setupChecklist.keeperChannelNeeded")}
             </Chip>
           </div>
           <div>
@@ -486,10 +601,21 @@ function ProjectSetupPanel({
           </Surface>
         ) : (
           <Surface tone="muted" padding="compact" className="space-y-3 shadow-none">
-            <p className="text-sm text-[var(--text-secondary)]">
-              {t("projectOverview.pairing.sendFullCommandPrefix")} <span className="font-mono">pair ...</span> {t("projectOverview.pairing.sendFullCommandSuffix")}
-            </p>
-            <p className="text-xs text-[var(--text-tertiary)]">{t("projectOverview.pairing.rawCode")}</p>
+            {canGeneratePairing ? (
+              <>
+                <p className="text-sm text-[var(--text-secondary)]">
+                  {t("projectOverview.pairing.sendFullCommandPrefix")} <span className="font-mono">pair ...</span> {t("projectOverview.pairing.sendFullCommandSuffix")}
+                </p>
+                <p className="text-xs text-[var(--text-tertiary)]">{t("projectOverview.pairing.rawCode")}</p>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-[var(--text-secondary)]">{t("projectOverview.pairing.requiresKeeperChannel")}</p>
+                <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">
+                  {t("projectOverview.setupChecklist.openSettings")}
+                </ActionLink>
+              </>
+            )}
           </Surface>
         )}
       </div>
@@ -502,27 +628,17 @@ function ProjectSetupPanel({
 
       {showDetails ? (
         <div className="grid gap-4 md:grid-cols-3">
-          <SetupStepCard
-            step={t("projectOverview.setupChecklist.step1")}
-            title={t("projectOverview.setupChecklist.step1Title")}
-            description={t("projectOverview.setupChecklist.step1Description")}
-            tone="active"
-            statusText={t("projectOverview.setupChecklist.step1Status")}
-          />
-          <SetupStepCard
-            step={t("projectOverview.setupChecklist.step2")}
-            title={t("projectOverview.setupChecklist.step2Title")}
-            description={t("projectOverview.setupChecklist.step2Description")}
-            tone="active"
-            statusText={t("projectOverview.setupChecklist.step2Status")}
-          />
-          <SetupStepCard
-            step={t("projectOverview.setupChecklist.step3")}
-            title={t("projectOverview.setupChecklist.step3Title")}
-            description={t("projectOverview.setupChecklist.step3Description")}
-            tone={hasChannels ? "complete" : "upcoming"}
-            statusText={hasChannels ? t("projectOverview.setupChecklist.step3StatusComplete") : t("projectOverview.setupChecklist.step3StatusOptional")}
-          />
+          {setupSteps.map((step) => (
+            <SetupStepCard
+              key={step.id}
+              step={step.step}
+              title={step.title}
+              description={step.description}
+              status={step.status}
+              actionHref={step.actionHref}
+              actionLabel={step.actionLabel}
+            />
+          ))}
         </div>
       ) : null}
     </Surface>
@@ -533,34 +649,139 @@ function SetupStepCard({
   step,
   title,
   description,
-  tone,
-  statusText,
+  status,
+  actionHref,
+  actionLabel,
 }: {
   step: string;
   title: string;
   description: string;
-  tone: "active" | "complete" | "upcoming";
-  statusText?: string;
+  status: ProjectSetupStepStatus;
+  actionHref: string;
+  actionLabel: string;
 }) {
+  const { t } = useDashboardLanguage();
   const cardClassName = {
-    active: "border-[#d6e1ef] bg-[#f5f8fc]",
-    complete: "border-[#d7e8dd] bg-[#f5faf7]",
-    upcoming: "border-[#eadfcf] bg-[#fdf8f0]",
+    complete: "border-emerald-200 bg-emerald-50",
+    ready: "border-sky-200 bg-sky-50",
+    action: "border-amber-200 bg-amber-50",
+    upcoming: "border-slate-200 bg-white",
   };
   const labelClassName = {
-    active: "text-[#3a6f95]",
-    complete: "text-[#337153]",
-    upcoming: "text-[#8b6a32]",
+    complete: "text-emerald-800",
+    ready: "text-sky-800",
+    action: "text-amber-800",
+    upcoming: "text-slate-700",
   };
 
   return (
-    <Surface padding="compact" className={`${cardClassName[tone]} space-y-2 shadow-none`}>
-      <p className={`text-[11px] font-semibold uppercase tracking-[0.18em] ${labelClassName[tone]}`}>{step}</p>
+    <Surface padding="compact" className={`${cardClassName[status]} space-y-3 shadow-none`}>
+      <div className="flex items-start justify-between gap-3">
+        <p className={`text-[11px] font-semibold uppercase tracking-[0.18em] ${labelClassName[status]}`}>{step}</p>
+        <Chip tone={getSetupChipTone(status)}>{t(`projectOverview.setupChecklist.status.${status}` as const)}</Chip>
+      </div>
       <h3 className="text-[0.94rem] font-semibold text-[var(--text-primary)]">{title}</h3>
       <p className="text-[0.82rem] leading-5 text-[var(--text-secondary)]">{description}</p>
-      {statusText ? <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{statusText}</p> : null}
+      <ActionLink href={actionHref} variant="subtle">
+        {actionLabel}
+      </ActionLink>
     </Surface>
   );
+}
+
+type ProjectSetupStepViewModel = {
+  id: "localValidation" | "scoutCoverage" | "connectedMessaging";
+  step: string;
+  title: string;
+  summary: string;
+  description: string;
+  status: ProjectSetupStepStatus;
+  actionHref: string;
+  actionLabel: string;
+};
+
+function getProjectSetupStepViewModels(
+  projectId: string,
+  setupProgress: ProjectSetupProgress,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): ProjectSetupStepViewModel[] {
+  const { metrics, steps } = setupProgress;
+
+  return [
+    {
+      id: "localValidation",
+      step: t("projectOverview.setupChecklist.step1"),
+      title: t("projectOverview.setupChecklist.step1Title"),
+      summary:
+        metrics.keeperSessionCount > 0
+          ? t("projectOverview.setupChecklist.step1SummaryComplete", { count: metrics.keeperSessionCount })
+          : t("projectOverview.setupChecklist.step1SummaryAction"),
+      description:
+        metrics.keeperSessionCount > 0
+          ? t("projectOverview.setupChecklist.step1DescriptionComplete", { count: metrics.keeperSessionCount })
+          : t("projectOverview.setupChecklist.step1DescriptionAction"),
+      status: steps.localValidation.status,
+      actionHref: `/projects/${projectId}/local-chat`,
+      actionLabel: t("projectOverview.setupChecklist.step1Action"),
+    },
+    {
+      id: "scoutCoverage",
+      step: t("projectOverview.setupChecklist.step2"),
+      title: t("projectOverview.setupChecklist.step2Title"),
+      summary:
+        metrics.localRoomCount > 0
+          ? t("projectOverview.setupChecklist.step2SummaryComplete", { count: metrics.localRoomCount })
+          : metrics.keeperSessionCount > 0
+            ? t("projectOverview.setupChecklist.step2SummaryReady")
+            : t("projectOverview.setupChecklist.step2SummaryUpcoming"),
+      description:
+        metrics.localRoomCount > 0
+          ? t("projectOverview.setupChecklist.step2DescriptionComplete", { count: metrics.localRoomCount })
+          : metrics.keeperSessionCount > 0
+            ? t("projectOverview.setupChecklist.step2DescriptionReady")
+            : t("projectOverview.setupChecklist.step2DescriptionUpcoming"),
+      status: steps.scoutCoverage.status,
+      actionHref: `/projects/${projectId}/local-chat`,
+      actionLabel: t("projectOverview.setupChecklist.step2Action"),
+    },
+    {
+      id: "connectedMessaging",
+      step: t("projectOverview.setupChecklist.step3"),
+      title: t("projectOverview.setupChecklist.step3Title"),
+      summary:
+        metrics.hasKeeperChannel
+          ? t("projectOverview.setupChecklist.step3SummaryReady")
+          : metrics.channelCount > 0
+            ? t("projectOverview.setupChecklist.step3SummaryAction")
+            : t("projectOverview.setupChecklist.step3SummaryUpcoming"),
+      description:
+        metrics.hasKeeperChannel
+          ? t("projectOverview.setupChecklist.step3DescriptionReady", { count: metrics.channelCount })
+          : metrics.channelCount > 0
+            ? t("projectOverview.setupChecklist.step3DescriptionAction", { count: metrics.channelCount })
+            : metrics.keeperSessionCount > 0 || metrics.localRoomCount > 0
+              ? t("projectOverview.setupChecklist.step3DescriptionOptional")
+              : t("projectOverview.setupChecklist.step3DescriptionUpcoming"),
+      status: steps.connectedMessaging.status,
+      actionHref: metrics.hasKeeperChannel ? "#keeper-pairing" : `/projects/${projectId}/settings`,
+      actionLabel: metrics.hasKeeperChannel
+        ? t("projectOverview.setupChecklist.step3ActionReady")
+        : t("projectOverview.setupChecklist.step3Action"),
+    },
+  ];
+}
+
+function getSetupChipTone(status: ProjectSetupStepStatus): "success" | "info" | "warning" | "neutral" {
+  switch (status) {
+    case "complete":
+      return "success";
+    case "ready":
+      return "info";
+    case "action":
+      return "warning";
+    case "upcoming":
+      return "neutral";
+  }
 }
 
 export function ScoutGroupCell({ scout }: { scout: ScoutInfo }) {
@@ -792,6 +1013,63 @@ export function ReviewQueueActionCell({
   );
 }
 
+export function MobileReviewQueueList({
+  items,
+  activeFeedbackId,
+  onReview,
+}: {
+  items: SignalRecord[];
+  activeFeedbackId: string | null;
+  onReview: (item: SignalRecord) => void;
+}) {
+  const { language, t } = useDashboardLanguage();
+
+  return (
+    <div className="space-y-3">
+      {items.map((item) => {
+        const active = activeFeedbackId === item.signal_id;
+
+        return (
+          <Surface
+            key={item.signal_id}
+            tone={active ? "tint" : "muted"}
+            padding="compact"
+            className="space-y-3 shadow-none"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                  {item.raw_content}
+                </p>
+                <p className="mt-1 break-all font-mono text-xs text-[var(--text-secondary)]">
+                  {item.group_id}
+                </p>
+              </div>
+              <Chip tone={FEEDBACK_SEVERITY_TONE[item.severity]}>
+                {formatFeedbackSeverityLabel(item.severity, t)}
+              </Chip>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Chip tone="neutral">{item.signal_type.replace(/_/g, " ")}</Chip>
+              <Chip tone="neutral">{formatFeedbackStatusLabel(item.status, t)}</Chip>
+              <Chip tone="neutral">{formatDashboardDateTime(language, item.created_at)}</Chip>
+            </div>
+
+            <Button
+              variant={active ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => onReview(item)}
+            >
+              {t("projectOverview.reviewQueue.actions.review")}
+            </Button>
+          </Surface>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ReviewQueueDetailPanel({
   item,
   projectId,
@@ -856,6 +1134,54 @@ export function ReviewQueueDetailPanel({
         </div>
       </div>
     </Surface>
+  );
+}
+
+export function MobileScoutsList({ scouts }: { scouts: ScoutInfo[] }) {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <div className="space-y-3">
+      {scouts.map((scout) => {
+        const assignments = getScoutSkillAssignments(scout);
+
+        return (
+          <Surface key={scout.agent_id} tone="muted" padding="compact" className="space-y-3 shadow-none">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                  {scout.group_name}
+                </p>
+                <p className="mt-1 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+                  {scout.role_description ?? scout.agent_id}
+                </p>
+              </div>
+              <AgentStatusBadge status={scout.status} />
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Chip tone="neutral">{formatScoutGroupTypeLabel(scout.group_type, t)}</Chip>
+              <Chip tone="neutral">{scout.channel_id ?? t("projectOverview.scouts.noChannel")}</Chip>
+            </div>
+
+            {assignments.length > 0 ? (
+              <InstalledSkillAssignmentsList assignments={assignments} />
+            ) : (
+              <p className="text-sm text-[var(--text-secondary)]">{t("projectOverview.scouts.noSkills")}</p>
+            )}
+
+            <div className="rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                {t("projectOverview.scouts.table.group")}
+              </p>
+              <p className="mt-1 break-all font-mono text-xs text-[var(--text-secondary)]">
+                {scout.group_id}
+              </p>
+            </div>
+          </Surface>
+        );
+      })}
+    </div>
   );
 }
 

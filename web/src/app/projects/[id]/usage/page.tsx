@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
+import { ActionLink } from "@/components/ui/action-link";
 import { Chip } from "@/components/ui/chip";
 import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -165,6 +166,12 @@ export default function ProjectUsagePage() {
       projectId={projectId}
       title={project.project_name}
       subtitle={t("projectUsage.subtitle")}
+      actions={(
+        <>
+          <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("projectUsage.openLocalChat")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("projectUsage.openConfiguration")}</ActionLink>
+        </>
+      )}
     >
       <Surface className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -193,30 +200,45 @@ export default function ProjectUsagePage() {
         columns={dailyColumns}
         emptyTitle={t("projectUsage.noWindowTitle")}
         emptyDescription={t("projectUsage.noWindowDescription")}
-        trailing={<Chip tone="neutral">{t("projectUsage.dayWindow", { days })}</Chip>}
+        emptyActions={(
+          <>
+            <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent">{t("projectUsage.openLocalChat")}</ActionLink>
+            <ActionLink href={`/projects/${projectId}/runs`} variant="subtle">{t("projectUsage.openRuns")}</ActionLink>
+          </>
+        )}
+        trailing={(
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Chip tone="neutral">{t("projectUsage.dayWindow", { days })}</Chip>
+            <ActionLink href={`/projects/${projectId}/runs`} variant="subtle">{t("projectUsage.openRuns")}</ActionLink>
+          </div>
+        )}
       />
 
       <ProjectUsageBreakdownGrid>
         <UsageSurface
           title={t("projectUsage.agentTitle")}
           description={t("projectUsage.agentDescription")}
-        rows={agentUsage ?? []}
-        ariaLabel={t("projectUsage.agentAria")}
-        columns={scopeColumns}
-        mobileContent={<ProjectUsageScopeMobileList rows={agentUsage ?? []} />}
-        emptyTitle={t("projectUsage.noAgentTitle")}
-        emptyDescription={t("projectUsage.noAgentDescription")}
-      />
+          rows={agentUsage ?? []}
+          ariaLabel={t("projectUsage.agentAria")}
+          columns={scopeColumns}
+          mobileContent={<ProjectUsageScopeMobileList rows={agentUsage ?? []} />}
+          emptyTitle={t("projectUsage.noAgentTitle")}
+          emptyDescription={t("projectUsage.noAgentDescription")}
+          emptyActions={<ActionLink href={`/projects/${projectId}/runs`} variant="subtle">{t("projectUsage.openRuns")}</ActionLink>}
+          trailing={<ActionLink href={`/projects/${projectId}/runs`} variant="subtle">{t("projectUsage.openRuns")}</ActionLink>}
+        />
         <UsageSurface
           title={t("projectUsage.sessionTitle")}
           description={t("projectUsage.sessionDescription")}
-        rows={sessionUsage ?? []}
-        ariaLabel={t("projectUsage.sessionAria")}
-        columns={scopeColumns}
-        mobileContent={<ProjectUsageScopeMobileList rows={sessionUsage ?? []} />}
-        emptyTitle={t("projectUsage.noSessionTitle")}
-        emptyDescription={t("projectUsage.noSessionDescription")}
-      />
+          rows={sessionUsage ?? []}
+          ariaLabel={t("projectUsage.sessionAria")}
+          columns={scopeColumns}
+          mobileContent={<ProjectUsageScopeMobileList rows={sessionUsage ?? []} />}
+          emptyTitle={t("projectUsage.noSessionTitle")}
+          emptyDescription={t("projectUsage.noSessionDescription")}
+          emptyActions={<ActionLink href={`/projects/${projectId}/sessions`} variant="subtle">{t("projectUsage.openSessions")}</ActionLink>}
+          trailing={<ActionLink href={`/projects/${projectId}/sessions`} variant="subtle">{t("projectUsage.openSessions")}</ActionLink>}
+        />
       </ProjectUsageBreakdownGrid>
     </ProjectWorkspaceShell>
   );
@@ -231,6 +253,7 @@ function UsageSurface<Row extends TokenUsageDayRow | TokenUsageScopeRow>({
   mobileContent,
   emptyTitle,
   emptyDescription,
+  emptyActions,
   trailing,
 }: {
   title: string;
@@ -241,6 +264,7 @@ function UsageSurface<Row extends TokenUsageDayRow | TokenUsageScopeRow>({
   mobileContent?: ReactNode;
   emptyTitle: string;
   emptyDescription: string;
+  emptyActions?: ReactNode;
   trailing?: ReactNode;
 }) {
   return (
@@ -253,7 +277,7 @@ function UsageSurface<Row extends TokenUsageDayRow | TokenUsageScopeRow>({
         {trailing ?? null}
       </div>
       {rows.length === 0 ? (
-        <EmptyState title={emptyTitle} description={emptyDescription} />
+        <EmptyState title={emptyTitle} description={emptyDescription} actions={emptyActions} />
       ) : (
         <>
           {mobileContent ? <div className="lg:hidden">{mobileContent}</div> : null}

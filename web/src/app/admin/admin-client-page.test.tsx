@@ -6,6 +6,7 @@ import {
   buildProviderCatalogUpdateRequest,
   buildProviderUsageWarnings,
   InviteCodesMobileList,
+  OrphanedProjectsMobileList,
   QueenRunsMobileList,
   UsersMobileList,
 } from "./admin-client-page";
@@ -15,6 +16,7 @@ import type {
   AgentRunListItem,
   AuthorizedUser,
   InviteCodeInfo,
+  OrphanedProjectInfo,
   PlatformAISettings_Output,
 } from "@/types/api";
 
@@ -53,6 +55,14 @@ const baseCode: InviteCodeInfo = {
   used_at: null,
   expires_at: "2026-04-12T09:00:00Z",
   status: "active",
+};
+
+const baseOrphanedProject: OrphanedProjectInfo = {
+  project_id: "proj_orphaned_001",
+  project_name: "BG08 Local Proof",
+  pm_user_id: "admin",
+  config_path: "projects/bg08_local_proof_177676801/config.yaml",
+  created_at: "2026-04-18T08:10:00Z",
 };
 
 const baseProviderCatalog: AIProviderEntry[] = [
@@ -190,6 +200,19 @@ describe("InviteCodesMobileList", () => {
     const copyButton = screen.getByRole("button", { name: "Copy Command" });
     expect(copyButton).toHaveClass("w-full");
     expect(copyButton).toHaveClass("justify-center");
+  });
+});
+
+describe("OrphanedProjectsMobileList", () => {
+  it("renders orphaned runtime projects as stacked mobile cards", () => {
+    renderWithDashboardLanguage(
+      <OrphanedProjectsMobileList projects={[baseOrphanedProject]} />,
+    );
+
+    expect(screen.getByText(baseOrphanedProject.project_name)).toBeInTheDocument();
+    expect(screen.getByText(baseOrphanedProject.project_id)).toHaveClass("break-all");
+    expect(screen.getByText("Config path")).toBeInTheDocument();
+    expect(screen.getByText(baseOrphanedProject.config_path)).toBeInTheDocument();
   });
 });
 

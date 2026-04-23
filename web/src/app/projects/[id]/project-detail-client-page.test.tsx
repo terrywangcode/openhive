@@ -3,6 +3,8 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 import {
+  MobileReviewQueueList,
+  MobileScoutsList,
   ProjectAgentCard,
   ReviewQueueActionCell,
   ReviewQueueDetailPanel,
@@ -106,6 +108,22 @@ describe("ReviewQueueActionCell", () => {
   });
 });
 
+describe("MobileReviewQueueList", () => {
+  it("renders a stacked mobile card with explicit review action", () => {
+    renderWithDashboardLanguage(
+      <MobileReviewQueueList
+        items={[feedbackItem]}
+        activeFeedbackId={null}
+        onReview={() => {}}
+      />,
+    );
+
+    expect(screen.getByText(feedbackItem.raw_content)).toBeInTheDocument();
+    expect(screen.getByText(feedbackItem.group_id)).toHaveClass("break-all");
+    expect(screen.getByRole("button", { name: "Review item" })).toBeInTheDocument();
+  });
+});
+
 describe("ProjectAgentCard", () => {
   it("shows keeper skill badges with versions and sources on the project detail page", () => {
     renderWithDashboardLanguage(
@@ -147,6 +165,16 @@ describe("ProjectAgentCard", () => {
     expect(screen.getByText("Showing 1 of 120")).toBeInTheDocument();
     expect(screen.getByText("skill-120 v1.0.120")).toBeInTheDocument();
     expect(screen.queryByText("skill-119 v1.0.119")).not.toBeInTheDocument();
+  });
+});
+
+describe("MobileScoutsList", () => {
+  it("renders Scout cards without table-only layout on narrow screens", () => {
+    renderWithDashboardLanguage(<MobileScoutsList scouts={[scout]} />);
+
+    expect(screen.getByText(scout.group_name)).toBeInTheDocument();
+    expect(screen.getByText(scout.group_id)).toHaveClass("break-all");
+    expect(screen.getByText("intent-classifier v1.0.0")).toBeInTheDocument();
   });
 });
 

@@ -17,7 +17,10 @@ describe("SidebarNav", () => {
         sections={getDashboardNavSections(pmUser)}
         pathname="/projects"
         user={pmUser}
-        routeLabel="Projects"
+        routeContext={{
+          label: "Projects",
+          subtitle: "Create project workspaces, monitor setup status, and open project-specific modules.",
+        }}
         isCollapsed={false}
         onToggleCollapsed={vi.fn()}
       />,
@@ -30,6 +33,8 @@ describe("SidebarNav", () => {
     expect(within(sidebar).getByText("Manage")).toBeInTheDocument();
     expect(within(sidebar).getByText("1")).toBeInTheDocument();
     expect(within(sidebar).getByText("Extensions")).toBeInTheDocument();
+    expect(within(sidebar).getByText("Monitoring")).toBeInTheDocument();
+    expect(within(sidebar).getByText("Account")).toBeInTheDocument();
     expect(within(sidebar).queryByText("Aligned modules")).not.toBeInTheDocument();
   });
 
@@ -39,7 +44,10 @@ describe("SidebarNav", () => {
         sections={getDashboardNavSections(pmUser)}
         pathname="/projects"
         user={pmUser}
-        routeLabel="Projects"
+        routeContext={{
+          label: "Projects",
+          subtitle: "Create project workspaces, monitor setup status, and open project-specific modules.",
+        }}
         isCollapsed={false}
         onToggleCollapsed={vi.fn()}
       />,
@@ -59,7 +67,10 @@ describe("SidebarNav", () => {
         sections={getDashboardNavSections(pmUser)}
         pathname="/projects"
         user={pmUser}
-        routeLabel="Projects"
+        routeContext={{
+          label: "Projects",
+          subtitle: "Create project workspaces, monitor setup status, and open project-specific modules.",
+        }}
         isCollapsed={false}
         onToggleCollapsed={vi.fn()}
       />,
@@ -68,5 +79,29 @@ describe("SidebarNav", () => {
     const mobileNav = screen.getByTestId("mobile-dashboard-nav");
     expect(mobileNav).not.toHaveClass("overflow-x-auto");
     expect(mobileNav.firstElementChild).toHaveClass("flex-wrap");
+  });
+
+  it("does not render a duplicate current-project card inside the sidebar", () => {
+    render(
+      <SidebarNav
+        sections={getDashboardNavSections(pmUser)}
+        pathname="/projects/proj-001/runs"
+        user={pmUser}
+        routeContext={{
+          label: "Runs",
+          subtitle: "Inspect project runs, token totals, and linked trace details from one console view.",
+          parentLabel: "Projects",
+          parentHref: "/projects",
+          projectId: "proj-001",
+          projectHref: "/projects/proj-001",
+        }}
+        isCollapsed={false}
+        onToggleCollapsed={vi.fn()}
+      />,
+    );
+
+    const sidebar = screen.getByTestId("sidebar-nav");
+    expect(within(sidebar).queryByText("Current project")).not.toBeInTheDocument();
+    expect(within(sidebar).queryByText("proj-001")).not.toBeInTheDocument();
   });
 });

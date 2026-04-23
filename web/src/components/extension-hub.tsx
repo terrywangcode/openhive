@@ -208,16 +208,18 @@ export function SourceSyncBadge({ source }: { source: MarketplaceSourceRecord })
 }
 
 export function ExtensionSection({
+  id,
   title,
   description,
   children,
 }: {
+  id?: string;
   title: string;
   description?: string;
   children: ReactNode;
 }) {
   return (
-    <Surface className="space-y-4">
+    <Surface id={id} className="space-y-4">
       <div>
         <h2 className="text-lg font-semibold text-[var(--text-primary)]">{title}</h2>
         {description ? <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">{description}</p> : null}

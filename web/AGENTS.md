@@ -56,7 +56,7 @@ page-specific visual dialects.
 - Keep shell behavior consistent: the sidebar stays fixed while the right-side
   app bar and page body scroll together.
 - Keep color mostly neutral; use semantic warning and danger states sparingly.
-- Put language preference in `Settings`; do not add a persistent app-bar
+- Put language preference in `Account`; do not add a persistent app-bar
   language toggle for authenticated dashboard pages.
 - Preserve the approved browser-language-first behavior: first visit can follow
   browser locale, but an explicit user choice must persist.

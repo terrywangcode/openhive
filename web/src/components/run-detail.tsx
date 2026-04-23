@@ -14,26 +14,33 @@ export function RunDetailPanel({
   selectedRunId,
   onSelectRun,
   runIds,
+  context = "session",
 }: {
   run: AgentRunDetail | null;
   selectedRunId: string | null;
   onSelectRun: (runId: string) => void;
   runIds: string[];
+  context?: "session" | "project";
 }) {
   const { language, t } = useDashboardLanguage();
+  const isProjectContext = context === "project";
 
   return (
     <div className="space-y-4">
       <Surface className="space-y-4">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("runDetail.sessionRuns")}</div>
+          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            {isProjectContext ? t("runDetail.projectRun") : t("runDetail.sessionRuns")}
+          </div>
           <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
-            {t("runDetail.sessionRunsDescription")}
+            {isProjectContext ? t("runDetail.projectRunDescription") : t("runDetail.sessionRunsDescription")}
           </p>
         </div>
 
         {runIds.length === 0 ? (
-          <p className="text-sm text-[var(--text-secondary)]">{t("runDetail.noRunIds")}</p>
+          <p className="text-sm text-[var(--text-secondary)]">
+            {isProjectContext ? t("runDetail.noProjectRun") : t("runDetail.noRunIds")}
+          </p>
         ) : (
           <div className="flex flex-wrap gap-2">
             {runIds.map((runId) => (

@@ -2,9 +2,10 @@
 
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { RunDetailPanel } from "@/components/run-detail";
 import { ActionLink } from "@/components/ui/action-link";
-import { PageHeader } from "@/components/ui/page-header";
+import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
 import { projectsApi } from "@/lib/api";
 import { formatDashboardDateTime } from "@/lib/dashboard-format";
@@ -18,6 +19,11 @@ export default function ProjectRunDetailPage() {
   const runId = params.runId as string;
   const { language, t } = useDashboardLanguage();
   const { sampleWorkspace } = useSampleWorkspaceState(projectId, language);
+  const { data: project, isPending: projectPending, error: projectError } = useQuery({
+    queryKey: ["project", projectId],
+    queryFn: () => projectsApi.get(projectId),
+    enabled: !sampleWorkspace,
+  });
 
   const { data: run, isPending, error } = useQuery({
     queryKey: ["project-run", projectId, runId],
@@ -25,9 +31,10 @@ export default function ProjectRunDetailPage() {
     enabled: !sampleWorkspace,
   });
 
+  const effectiveProject = sampleWorkspace?.project ?? project;
   const effectiveRun = sampleWorkspace ? getSampleRunDetailById(runId, sampleWorkspace) : run;
 
-  if (!sampleWorkspace && isPending) {
+  if (!sampleWorkspace && (isPending || projectPending)) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--text-secondary)]">{t("projectRuns.detail.loading")}</div>
@@ -35,7 +42,7 @@ export default function ProjectRunDetailPage() {
     );
   }
 
-  if (error || !effectiveRun) {
+  if (error || projectError || !effectiveRun || !effectiveProject) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--danger-primary)]">{t("projectRuns.detail.loadFailed")}</div>
@@ -44,23 +51,55 @@ export default function ProjectRunDetailPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <ActionLink href={`/projects/${projectId}/runs`} variant="subtle">
-        {t("projectRuns.detail.backToRuns")}
-      </ActionLink>
-
-      <PageHeader
-        kicker={t("projectRuns.detail.pageKicker")}
-        title={t("projectRuns.detail.pageTitle")}
-        subtitle={`${effectiveRun.agent_id} · ${effectiveRun.started_at ? formatDashboardDateTime(language, effectiveRun.started_at) : effectiveRun.run_id}`}
-      />
-
-      <Surface tone="tint" padding="compact" className="shadow-none">
-        <p className="text-sm text-[var(--text-secondary)]">
-          {sampleWorkspace
-            ? t("projectRuns.detail.sampleDescription")
-            : t("projectRuns.detail.standardDescription")}
-        </p>
+    <ProjectWorkspaceShell
+      project={effectiveProject}
+      projectId={projectId}
+      title={effectiveProject.project_name}
+      subtitle={t("projectRuns.detail.consoleSubtitle")}
+      actions={(
+        <>
+          <ActionLink href={`/projects/${projectId}/runs`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+            {t("projectRuns.detail.backToRuns")}
+          </ActionLink>
+          <ActionLink href={`/projects/${projectId}/usage`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+            {t("workspace.tabs.monitoring")}
+          </ActionLink>
+          <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+            {t("route.audit")}
+          </ActionLink>
+        </>
+      )}
+    >
+      <Surface tone="tint" className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-3xl">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              {t("projectRuns.detail.pageKicker")}
+            </p>
+            <h2 className="mt-1 break-all font-mono text-base font-semibold text-[var(--text-primary)]">{effectiveRun.run_id}</h2>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              {sampleWorkspace
+                ? t("projectRuns.detail.sampleDescription")
+                : t("projectRuns.detail.standardDescription")}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Chip tone="neutral">{effectiveRun.agent_id}</Chip>
+            <Chip tone="neutral">{effectiveRun.trace_id ?? t("runDetail.none")}</Chip>
+            <Chip tone={effectiveRun.status === "completed" ? "success" : effectiveRun.status === "failed" ? "danger" : "warning"}>
+              {formatRunStatus(effectiveRun.status, t)}
+            </Chip>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Chip tone="neutral">
+            {effectiveRun.started_at
+              ? formatDashboardDateTime(language, effectiveRun.started_at)
+              : t("runDetail.none")}
+          </Chip>
+          <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle">{t("workspace.tabs.sessions")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">{t("workspace.tabs.localChat")}</ActionLink>
+        </div>
       </Surface>
 
       <RunDetailPanel
@@ -68,7 +107,18 @@ export default function ProjectRunDetailPage() {
         selectedRunId={effectiveRun.run_id}
         onSelectRun={() => {}}
         runIds={[effectiveRun.run_id]}
+        context="project"
       />
-    </div>
+    </ProjectWorkspaceShell>
   );
+}
+
+function formatRunStatus(status: string, t: ReturnType<typeof useDashboardLanguage>["t"]) {
+  const statusKeyMap: Record<string, "runDetail.status.completed" | "runDetail.status.failed" | "runDetail.status.running"> = {
+    completed: "runDetail.status.completed",
+    failed: "runDetail.status.failed",
+    running: "runDetail.status.running",
+  };
+
+  return statusKeyMap[status] ? t(statusKeyMap[status]) : status;
 }

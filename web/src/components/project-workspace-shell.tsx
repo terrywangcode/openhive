@@ -30,6 +30,7 @@ export function ProjectWorkspaceShell({
         kicker={t("workspace.kicker")}
         title={title}
         subtitle={subtitle}
+        actionsClassName="w-full justify-between sm:w-auto sm:justify-end"
         actions={actions}
       />
       <ProjectSummaryStrip project={project} />

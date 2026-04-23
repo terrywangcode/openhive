@@ -18,4 +18,32 @@ describe("PageHeader", () => {
     expect(screen.getByText("Cross-project token usage for projects you can access.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
   });
+
+  it("applies custom action wrapper classes for page-specific mobile layouts", () => {
+    render(
+      <PageHeader
+        title="Admin"
+        actionsClassName="w-full justify-between sm:w-auto"
+        actions={<button type="button">Refresh</button>}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Refresh" }).parentElement).toHaveClass("w-full");
+    expect(screen.getByRole("button", { name: "Refresh" }).parentElement).toHaveClass("justify-between");
+    expect(screen.getByRole("button", { name: "Refresh" }).parentElement).toHaveClass("sm:w-auto");
+  });
+
+  it("can keep the semantic heading while hiding duplicated shell identity", () => {
+    render(
+      <PageHeader
+        title="Projects"
+        subtitle="Create and inspect projects."
+        shellContextVisible
+        actions={<button type="button">New Project</button>}
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "Projects" }).parentElement).toHaveClass("sr-only");
+    expect(screen.getByRole("button", { name: "New Project" })).toBeInTheDocument();
+  });
 });

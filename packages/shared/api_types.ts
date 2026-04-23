@@ -286,6 +286,13 @@ export interface ConversationMessageItem {
   created_at: string;
 }
 
+export interface ConversationMessagePage {
+  session_id: string;
+  project_id: string;
+  messages: ConversationMessageItem[];
+  has_more_before: boolean;
+}
+
 export interface ConversationSessionDetail {
   session_id: string;
   project_id: string;
@@ -1785,6 +1792,7 @@ export interface paths {
     get: { parameters: { path: { project_id: string; session_id: string } }; responses: { 200: { content: { "application/json": ConversationSessionDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/sessions/{session_id}/messages": {
+    get: { parameters: { path: { project_id: string; session_id: string }; query?: { before_message_id?: string | null; limit?: number } }; responses: { 200: { content: { "application/json": ConversationMessagePage } }; 422: { content: { "application/json": HTTPValidationError } } } };
     post: { parameters: { path: { project_id: string; session_id: string } }; requestBody: { content: { "application/json": PostSessionMessageRequest } }; responses: { 200: { content: { "application/json": ConversationSessionDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/signals": {

@@ -56,17 +56,17 @@ function SummaryPill({
   return (
     <div
       className={[
-        "inline-flex min-h-[34px] items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[#fbfbf9] px-[11px] py-[6px]",
+        "inline-flex min-h-[34px] max-w-full flex-wrap items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[#fbfbf9] px-[11px] py-[6px]",
         className,
       ]
         .filter(Boolean)
         .join(" ")}
     >
       <span className="text-[0.68rem] uppercase tracking-[0.06em] text-[var(--text-tertiary)]">{label}</span>
-      <span className={mono ? "font-mono text-[0.82rem] font-semibold text-[var(--text-primary)]" : "text-[0.84rem] font-semibold text-[var(--text-primary)]"}>
+      <span className={mono ? "max-w-full [overflow-wrap:anywhere] font-mono text-[0.82rem] font-semibold text-[var(--text-primary)]" : "max-w-full [overflow-wrap:anywhere] text-[0.84rem] font-semibold text-[var(--text-primary)]"}>
         {value}
       </span>
-      {helper ? <span className="text-[0.78rem] text-[var(--text-secondary)]">{helper}</span> : null}
+      {helper ? <span className="max-w-full [overflow-wrap:anywhere] text-[0.78rem] text-[var(--text-secondary)]">{helper}</span> : null}
     </div>
   );
 }

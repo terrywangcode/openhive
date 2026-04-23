@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from hive.gateway.api.projects import get_current_user, get_db_session, get_pool, get_workspace, router
+from hive.db.queries import ConversationMessagePageRows
 
 
 def _async_gen(session):
@@ -185,6 +186,51 @@ def test_get_project_session_detail_returns_messages():
     assert body["messages"][0]["message_id"] == "msg_1"
     assert body["messages"][0]["content_text"] == "hello"
     assert body["messages"][0]["run_id"] == "run_1"
+
+
+def test_get_project_session_messages_returns_paginated_slice():
+    db = AsyncMock()
+    db.execute.return_value = _scalar_result([_project()])
+    web_session = _session_row(source="web")
+
+    with (
+        patch("hive.gateway.api.projects.get_conversation_session", AsyncMock(return_value=web_session)),
+        patch(
+            "hive.gateway.api.projects.list_conversation_message_page",
+            AsyncMock(
+                return_value=ConversationMessagePageRows(
+                    messages=[_message_row()],
+                    has_more_before=True,
+                )
+            ),
+        ),
+        patch("hive.gateway.api.projects.map_run_ids_for_trace_ids", AsyncMock(return_value={"trace_1": "run_1"})),
+    ):
+        client = _client(db, {"user_id": "pm_user", "role": "pm"})
+        resp = client.get("/api/projects/proj1/sessions/sess_1/messages?limit=25")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["session_id"] == "sess_1"
+    assert body["has_more_before"] is True
+    assert len(body["messages"]) == 1
+    assert body["messages"][0]["run_id"] == "run_1"
+
+
+def test_get_project_session_messages_404_when_before_cursor_is_missing():
+    db = AsyncMock()
+    db.execute.return_value = _scalar_result([_project()])
+    web_session = _session_row(source="web")
+
+    with (
+        patch("hive.gateway.api.projects.get_conversation_session", AsyncMock(return_value=web_session)),
+        patch("hive.gateway.api.projects.get_conversation_message", AsyncMock(return_value=None)),
+    ):
+        client = _client(db, {"user_id": "pm_user", "role": "pm"})
+        resp = client.get("/api/projects/proj1/sessions/sess_1/messages?before_message_id=missing")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Message not found"
 
 
 def test_get_project_session_detail_404_when_missing():

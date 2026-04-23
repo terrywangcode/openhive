@@ -59,10 +59,12 @@ export function ChangeDiff({ change }: ChangeDiffProps) {
         onClick={() => hasDiff && setExpanded((v) => !v)}
         aria-expanded={expanded}
       >
-        <div className="flex items-start gap-3">
-          <Chip tone={CHANGE_TYPE_TONES[change.change_type]}>
-            {formatChangeTypeLabel(change.change_type, t)}
-          </Chip>
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="shrink-0">
+            <Chip tone={CHANGE_TYPE_TONES[change.change_type]}>
+              {formatChangeTypeLabel(change.change_type, t)}
+            </Chip>
+          </div>
 
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -73,7 +75,7 @@ export function ChangeDiff({ change }: ChangeDiffProps) {
                 {formatChangeStatusLabel(change.status, t)}
               </span>
             </div>
-            <div className="mt-0.5 text-xs text-[var(--text-tertiary)]">
+            <div className="mt-0.5 text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">
               {triggeredByLabel} ·{" "}
               {formatDashboardDateTime(language, change.created_at)}
               {change.project_id
@@ -87,7 +89,7 @@ export function ChangeDiff({ change }: ChangeDiffProps) {
           </div>
 
           {hasDiff && (
-            <span className="mt-1 shrink-0 text-xs text-[var(--text-tertiary)]">
+            <span className="mt-1 shrink-0 text-xs text-[var(--text-tertiary)] max-sm:w-full sm:ml-auto">
               {expanded ? `▲ ${t("projectCommon.change.hideDiff")}` : `▼ ${t("projectCommon.change.showDiff")}`}
             </span>
           )}

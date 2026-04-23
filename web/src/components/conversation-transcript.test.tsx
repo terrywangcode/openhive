@@ -56,6 +56,17 @@ describe("ConversationTranscript", () => {
     );
   });
 
+  it("can render a chat-style transcript with familiar left-right message grouping", () => {
+    render(<ConversationTranscript messages={messages} projectId="proj-1" variant="chat" />);
+
+    expect(screen.getByText("Create a scout for the customer group.").closest("article")).toHaveClass(
+      "ml-auto",
+    );
+    expect(screen.getByText("I can do that. Which channel should serve it?").closest("article")).toHaveClass(
+      "mr-auto",
+    );
+  });
+
   it("renders an empty state", () => {
     render(<ConversationTranscript messages={[]} projectId="proj-1" />);
 

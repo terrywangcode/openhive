@@ -27,6 +27,10 @@ export type DashboardNavSection = {
 export type DashboardRouteContext = {
   label: string;
   subtitle: string;
+  parentLabel?: string;
+  parentHref?: string;
+  projectId?: string;
+  projectHref?: string;
 };
 
 type DashboardNavItemDefinition = Omit<DashboardNavItem, "label" | "description"> & {
@@ -188,16 +192,79 @@ export function getRouteContext(
   pathname: string,
   language: DashboardLanguageCode = "en",
 ): DashboardRouteContext {
+  const projectMatch = pathname.match(/^\/projects\/([^/]+)(?:\/|$)/);
+  const projectId = projectMatch?.[1];
+  const projectHref = projectId ? `/projects/${projectId}` : undefined;
+  const parentContext = projectId
+    ? {
+        parentLabel: translateDashboardText(language, "route.projects"),
+        parentHref: "/projects",
+        projectId,
+        projectHref,
+      }
+    : {};
+
+  if (projectId && pathname === projectHref) {
+    return {
+      label: translateDashboardText(language, "workspace.tabs.overview"),
+      subtitle: translateDashboardText(language, "projectOverview.page.subtitle"),
+      ...parentContext,
+    };
+  }
   if (pathname.startsWith("/projects/") && pathname.includes("/local-chat")) {
     return {
-      label: translateDashboardText(language, "route.localChat"),
-      subtitle: translateDashboardText(language, "route.localChatSubtitle"),
+      label: translateDashboardText(language, "workspace.tabs.localChat"),
+      subtitle: translateDashboardText(language, "localChat.page.subtitle"),
+      ...parentContext,
+    };
+  }
+  if (pathname.startsWith("/projects/") && pathname.includes("/sessions")) {
+    return {
+      label: translateDashboardText(language, "workspace.tabs.sessions"),
+      subtitle: translateDashboardText(language, "projectSessions.page.defaultSubtitle"),
+      ...parentContext,
+    };
+  }
+  if (pathname.startsWith("/projects/") && pathname.includes("/runs")) {
+    return {
+      label: translateDashboardText(language, "workspace.tabs.runs"),
+      subtitle: translateDashboardText(language, "projectRuns.page.defaultSubtitle"),
+      ...parentContext,
+    };
+  }
+  if (pathname.startsWith("/projects/") && pathname.includes("/prompts")) {
+    return {
+      label: translateDashboardText(language, "workspace.tabs.prompts"),
+      subtitle: translateDashboardText(language, "promptReview.page.subtitle"),
+      ...parentContext,
+    };
+  }
+  if (pathname.startsWith("/projects/") && pathname.includes("/dev-tasks")) {
+    return {
+      label: translateDashboardText(language, "workspace.tabs.devTasks"),
+      subtitle: translateDashboardText(language, "devTasks.page.subtitle"),
+      ...parentContext,
+    };
+  }
+  if (pathname.startsWith("/projects/") && pathname.includes("/settings")) {
+    return {
+      label: translateDashboardText(language, "workspace.tabs.settings"),
+      subtitle: translateDashboardText(language, "projectSettings.page.subtitle"),
+      ...parentContext,
+    };
+  }
+  if (pathname.startsWith("/projects/") && pathname.includes("/usage")) {
+    return {
+      label: translateDashboardText(language, "workspace.tabs.monitoring"),
+      subtitle: translateDashboardText(language, "projectUsage.subtitle"),
+      ...parentContext,
     };
   }
   if (pathname.startsWith("/projects/")) {
     return {
       label: translateDashboardText(language, "route.projectWorkspace"),
       subtitle: translateDashboardText(language, "route.projectWorkspaceSubtitle"),
+      ...parentContext,
     };
   }
   if (pathname.startsWith("/projects")) {

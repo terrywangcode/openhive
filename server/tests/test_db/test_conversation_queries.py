@@ -10,17 +10,20 @@ import pytest
 from hive.db.queries import (
     AgentRunWithUsage,
     CapabilityBundleAssignmentRecord,
+    ConversationMessagePageRows,
     ExtensionAssignmentRecord,
     SessionPolicy,
     append_conversation_message,
     choose_conversation_session,
     get_agent_run,
     get_agent_session_summary,
+    get_conversation_message,
     get_session_policy,
     get_tool_artifact,
     list_agent_memory_entries,
     list_agent_run_events,
     list_agent_runs,
+    list_conversation_message_page,
     list_conversation_messages,
     list_conversation_sessions,
     list_effective_capability_bundle_assignments,
@@ -290,6 +293,70 @@ async def test_list_conversation_messages_returns_rows():
 
     assert len(rows) == 1
     assert rows[0].id == "msg_1"
+
+
+@pytest.mark.asyncio
+async def test_get_conversation_message_returns_row():
+    db = _make_session()
+    row = _message_row()
+    db.execute.return_value = _scalar_result([row])
+
+    result = await get_conversation_message(
+        db,
+        project_id="proj_1",
+        session_id="sess_1",
+        message_id="msg_1",
+    )
+
+    assert result is row
+
+
+@pytest.mark.asyncio
+async def test_list_conversation_message_page_returns_latest_slice_in_ascending_order():
+    db = _make_session()
+    newest = _message_row(id="msg_3", created_at=datetime(2026, 4, 1, 8, 3, 0))
+    middle = _message_row(id="msg_2", created_at=datetime(2026, 4, 1, 8, 2, 0))
+    oldest = _message_row(id="msg_1", created_at=datetime(2026, 4, 1, 8, 1, 0))
+    db.execute.return_value = _scalar_result([newest, middle, oldest])
+
+    page = await list_conversation_message_page(
+        db,
+        project_id="proj_1",
+        session_id="sess_1",
+        limit=2,
+    )
+
+    assert isinstance(page, ConversationMessagePageRows)
+    assert page.has_more_before is True
+    assert [row.id for row in page.messages] == ["msg_2", "msg_3"]
+
+
+@pytest.mark.asyncio
+async def test_list_conversation_message_page_applies_before_cursor():
+    db = _make_session()
+    anchor = _message_row(id="msg_3", created_at=datetime(2026, 4, 1, 8, 3, 0))
+    older_two = _message_row(id="msg_2", created_at=datetime(2026, 4, 1, 8, 2, 0))
+    older_one = _message_row(id="msg_1", created_at=datetime(2026, 4, 1, 8, 1, 0))
+    db.execute.side_effect = [
+        _scalar_result([anchor]),
+        _scalar_result([older_two, older_one]),
+    ]
+
+    page = await list_conversation_message_page(
+        db,
+        project_id="proj_1",
+        session_id="sess_1",
+        limit=2,
+        before_message_id="msg_3",
+    )
+
+    assert page.has_more_before is False
+    assert [row.id for row in page.messages] == ["msg_1", "msg_2"]
+
+    statement = db.execute.await_args_list[1].args[0]
+    compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
+    assert "conversation_messages.created_at < '2026-04-01 08:03:00'" in compiled
+    assert "conversation_messages.id < 'msg_3'" in compiled
 
 
 @pytest.mark.asyncio
