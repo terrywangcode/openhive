@@ -110,6 +110,33 @@ def test_agent_session_summary_model_has_persisted_continuity_fields():
         assert _col(AgentSessionSummary, name) is not None, f"AgentSessionSummary is missing required field {name!r}."
 
 
+def test_post_run_review_candidate_model_has_runtime_continuity_fields():
+    """post_run_review_candidates must stay runtime-managed and typed."""
+    from hive.db.models import PostRunReviewCandidate
+
+    for name in [
+        "project_id",
+        "agent_id",
+        "run_id",
+        "trace_id",
+        "candidate_type",
+        "status",
+        "state_classification",
+        "summary",
+        "evidence_refs",
+        "target_surface",
+        "confidence",
+        "source_message_count",
+        "source_tool_result_count",
+        "detail_payload",
+        "detail_payload_ref",
+        "created_at",
+    ]:
+        assert _col(PostRunReviewCandidate, name) is not None, (
+            f"PostRunReviewCandidate is missing required field {name!r}."
+        )
+
+
 def test_keeper_pairing_code_model_has_provider_aware_usage_fields():
     """keeper_pairing_codes must support one-time secure bot pairing per provider."""
     from hive.db.models import KeeperPairingCode

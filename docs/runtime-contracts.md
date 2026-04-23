@@ -119,3 +119,16 @@ Before a new file surface is added, the design must answer:
 
 If those answers are unclear, the surface is not ready to become part of the
 supported OpenHive contract.
+
+### Post-run review candidates
+
+Post-run review candidates are a runtime-managed continuity lane, not an
+implicit durable-memory write path.
+
+The supported contract is:
+
+- candidate rows persist in bounded database storage rather than a new
+  prompt-injected Markdown surface
+- candidate creation may reference durable-memory or installed-skill targets,
+  but it must not mutate those targets silently
+- governed promotion and application remain separate follow-up actions

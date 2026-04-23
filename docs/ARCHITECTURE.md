@@ -156,6 +156,7 @@ These surfaces are real parts of the current runtime, but they are not normal
 project docs:
 
 - persisted session summaries for cross-run continuity of the same agent
+- post-run review candidates persisted as reviewable runtime continuity records
 - session scratch memory for short-lived working context inside an active
   session
 - checkpoints and run metadata for crash recovery, provenance, and
