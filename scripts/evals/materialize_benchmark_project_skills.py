@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seed deterministic project-local benchmark skills for live Keeper evals."""
+"""Seed deterministic project-local benchmark skills for live Keeper and Scout evals."""
 
 from __future__ import annotations
 
@@ -155,6 +155,33 @@ Reads a plain-text benchmark brief and extracts the launch codename from a line
 formatted as `Launch codename: VALUE`.
 """
 
+_SCOUT_MATRIX_SKILL_MD = """---
+name: benchmark-matrix-reader-scout
+version: 1.0.0
+description: Deterministic Scout benchmark skill that reads a local JSON matrix
+  and extracts owner plus launch window.
+skill_type: handler
+compatible_group_types:
+  - internal
+  - client
+compatible_agent_roles:
+  - scout
+network_access: false
+capabilities:
+  - benchmark
+  - local-file
+  - extraction
+config_schema:
+  file_path:
+    type: string
+    description: Absolute path to the local matrix JSON file.
+---
+
+# benchmark-matrix-reader-scout
+
+Reads a local JSON fixture with `owner` and `launch_window` fields.
+"""
+
 _MATRIX_SKILL_MD = """---
 name: benchmark-matrix-reader
 version: 1.0.0
@@ -297,6 +324,7 @@ def materialize_benchmark_project_skills(*, project_root: Path, fixture_root: Pa
         "benchmark-brief-reader": promoted_root / "benchmark-brief-reader",
         "benchmark-matrix-reader": promoted_root / "benchmark-matrix-reader",
         "benchmark-brief-reader-scout": promoted_root / "benchmark-brief-reader-scout",
+        "benchmark-matrix-reader-scout": promoted_root / "benchmark-matrix-reader-scout",
     }
     for skill_name, skill_dir in skill_dirs.items():
         scripts_dir = ensure_directory(skill_dir / "scripts")
@@ -308,6 +336,10 @@ def materialize_benchmark_project_skills(*, project_root: Path, fixture_root: Pa
             (skill_dir / "SKILL.md").write_text(_SCOUT_BRIEF_SKILL_MD, encoding="utf-8")
             run_path = scripts_dir / "run.py"
             run_path.write_text(_BRIEF_RUN_PY, encoding="utf-8")
+        elif skill_name == "benchmark-matrix-reader-scout":
+            (skill_dir / "SKILL.md").write_text(_SCOUT_MATRIX_SKILL_MD, encoding="utf-8")
+            run_path = scripts_dir / "run.py"
+            run_path.write_text(_MATRIX_RUN_PY, encoding="utf-8")
         else:
             (skill_dir / "SKILL.md").write_text(_MATRIX_SKILL_MD, encoding="utf-8")
             run_path = scripts_dir / "run.py"
@@ -325,6 +357,7 @@ def materialize_benchmark_project_skills(*, project_root: Path, fixture_root: Pa
         ],
         "scout_skills": [
             "benchmark-brief-reader-scout",
+            "benchmark-matrix-reader-scout",
         ],
         "fixtures": {
             "launch_brief": str(launch_brief_path),

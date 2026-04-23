@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -56,11 +55,11 @@ def run_case(
             context="create local chat room",
         )
         effective_room_id = _require_string(created_room.get("room_id"), "room_id")
-        _maybe_seed_room_skills(
-            case=case,
-            project_id=project_id,
-            room_id=effective_room_id,
-        )
+    _sync_room_skill_state(
+        case=case,
+        project_id=project_id,
+        room_id=effective_room_id,
+    )
 
     turn_results: list[dict[str, Any]] = []
     room_detail: dict[str, Any] | None = None
@@ -210,51 +209,49 @@ def _effective_timeout_sec(*, case: dict[str, Any], default_timeout_sec: float) 
     return default_timeout_sec
 
 
-def _maybe_seed_room_skills(*, case: dict[str, Any], project_id: str, room_id: str) -> None:
-    raw_skills = case.get("scout_installed_skills")
-    if not isinstance(raw_skills, list):
-        source_record = case.get("source_record")
-        if isinstance(source_record, dict):
-            raw_skills = source_record.get("scout_installed_skills")
-    if not isinstance(raw_skills, list) or not raw_skills:
-        return
-
-    skill_entries = [entry for entry in raw_skills if isinstance(entry, dict) and entry.get("name")]
-    if not skill_entries:
-        return
-
+def _sync_room_skill_state(*, case: dict[str, Any], project_id: str, room_id: str) -> None:
     repo_root = Path(__file__).resolve().parents[3]
     config_path = repo_root / ".runtime" / "projects" / project_id / "groups" / f"webgrp:{room_id}" / "config.yaml"
     if not config_path.exists():
         return
 
-    config_text = config_path.read_text(encoding="utf-8")
-    rendered_skills = _render_installed_skills(skill_entries)
-    updated_text, replaced = re.subn(
-        r"(?m)^installed_skills:\s*\[\]\s*$",
-        rendered_skills,
-        config_text,
-        count=1,
-    )
-    if not replaced:
-        updated_text = config_text.rstrip() + "\n" + rendered_skills + "\n"
-    config_path.write_text(updated_text, encoding="utf-8")
+    try:
+        import yaml
+    except Exception as exc:  # pragma: no cover - yaml is a project dependency
+        raise RuntimeError("PyYAML is required to normalize Local Chat room skill state.") from exc
+
+    raw_skills = case.get("scout_installed_skills")
+    if not isinstance(raw_skills, list):
+        source_record = case.get("source_record")
+        if isinstance(source_record, dict):
+            raw_skills = source_record.get("scout_installed_skills")
+    skill_entries = _normalized_room_skill_entries(raw_skills)
+
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    if not isinstance(config, dict):
+        raise RuntimeError(f"Expected mapping in Local Chat room config: {config_path}")
+    config["installed_skills"] = skill_entries
+    config_path.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
 
-def _render_installed_skills(skill_entries: list[dict[str, Any]]) -> str:
-    lines = ["installed_skills:"]
-    for entry in skill_entries:
-        lines.append(f"  - name: {entry['name']}")
-        version = entry.get("version")
-        if isinstance(version, str) and version:
-            lines.append(f"    version: {version}")
-        source = entry.get("source")
-        if isinstance(source, str) and source:
-            lines.append(f"    source: {source}")
-        template_name = entry.get("template_name")
-        if isinstance(template_name, str) and template_name:
-            lines.append(f"    template_name: {template_name}")
-    return "\n".join(lines)
+def _normalized_room_skill_entries(raw_skills: object) -> list[dict[str, str]]:
+    if not isinstance(raw_skills, list):
+        return []
+
+    normalized: list[dict[str, str]] = []
+    for entry in raw_skills:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name")
+        if not isinstance(name, str) or not name:
+            continue
+        normalized_entry: dict[str, str] = {"name": name}
+        for key in ("version", "source", "template_name"):
+            value = entry.get(key)
+            if isinstance(value, str) and value:
+                normalized_entry[key] = value
+        normalized.append(normalized_entry)
+    return normalized
 
 
 def _template_context() -> dict[str, str]:

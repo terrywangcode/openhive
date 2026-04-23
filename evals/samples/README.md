@@ -51,11 +51,16 @@ Additional GAIA and Keeper-web tool-use sample packs now exercise real OpenHive
 tool chains instead of sandbox Codex behavior. The Scout pack focuses on
 assigned-skill inventory, explicit memory recall, signal logging, and one
 project-local `run_skill` flow seeded directly into the Local Chat room config.
-The Keeper pack now covers the default operator surface exposed to live web
-sessions: `list_assigned_skills`, `recall_memory`, repeated `query_data`
-calls, `run_project_command`, and the Keeper skill lifecycle path through
-`install_keeper_skill` plus `run_keeper_skill`. Those live benchmark skills are
-seeded as deterministic project-local templates under
+The expanded Scout samples now also cover multi-turn skill comparisons,
+inventory-plus-double-`run_skill` orchestration, and skill-plus-signal chains
+while normalizing room skill assignments per case so stale room config does not
+leak between runs. The Keeper pack now covers the default operator surface
+exposed to live web sessions: `list_assigned_skills`, `recall_memory`,
+repeated `query_data` calls, `run_project_command`, and the Keeper skill
+lifecycle path through `install_keeper_skill` plus `run_keeper_skill`,
+including both a longer command-and-skill chain and a deterministic
+query-command-skill chain. Those live benchmark skills are seeded as
+deterministic project-local templates under
 `.runtime/projects/<project_id>/skills/promoted/` during the live benchmark
 setup step, and the live harness resets any previously installed benchmark
 Keeper skills before each run so the install-flow cases stay deterministic even
@@ -72,3 +77,8 @@ limitations instead of stable regressions.
 The Terminal-Bench and SWE-bench fixtures are tiny local repos that exercise
 different OpenHive-relevant edit shapes such as plain text, JSON config,
 plugin manifests, skill briefs, review rejection, and Python source fixes.
+Artifact-workflow benchmark slices should stay grounded in the current
+sandbox-backed execution path. This repo does not yet ship a real end-to-end
+Scout/Keeper browser, web search, or PPTX-generation path for live benchmarks,
+so those artifact types are intentionally deferred until the product surface
+exists for them.

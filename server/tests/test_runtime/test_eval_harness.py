@@ -846,15 +846,34 @@ def test_tool_use_samples_preserve_tool_contracts(tmp_path: Path) -> None:
     scout_case = json.loads(
         (gaia_result["case_dir"] / "gaia-tooluse-inventory-scan.json").read_text(encoding="utf-8")
     )
+    scout_chain_case = json.loads(
+        (gaia_result["case_dir"] / "gaia-tooluse-skill-compare-chain.json").read_text(encoding="utf-8")
+    )
+    scout_signal_chain_case = json.loads(
+        (gaia_result["case_dir"] / "gaia-tooluse-inventory-skill-signal-chain.json").read_text(encoding="utf-8")
+    )
     keeper_case = json.loads(
         (keeper_result["case_dir"] / "keeper-tooluse-query-double-audit.json").read_text(encoding="utf-8")
+    )
+    keeper_command_skill_case = json.loads(
+        (keeper_result["case_dir"] / "keeper-tooluse-command-skill-chain.json").read_text(encoding="utf-8")
+    )
+    keeper_query_command_skill_case = json.loads(
+        (keeper_result["case_dir"] / "keeper-tooluse-query-command-skill-chain.json").read_text(encoding="utf-8")
     )
     keeper_chain_case = json.loads(
         (keeper_result["case_dir"] / "keeper-tooluse-inventory-memory-chain.json").read_text(encoding="utf-8")
     )
 
     assert scout_case["tool_contract"]["expected_tools"] == ["list_assigned_skills"]
+    assert scout_chain_case["tool_contract"]["required_tool_invocations"]["run_skill"] == 2
+    assert scout_chain_case["source_record"]["scout_installed_skills"][1]["name"] == "benchmark-matrix-reader-scout"
+    assert scout_signal_chain_case["tool_contract"]["required_tool_invocations"]["record_signal"] == 1
+    assert scout_signal_chain_case["tool_contract"]["required_tool_invocations"]["run_skill"] == 2
     assert keeper_case["tool_contract"]["required_tool_invocations"]["query_data"] == 2
+    assert keeper_command_skill_case["tool_contract"]["required_tool_invocations"]["run_project_command"] == 2
+    assert keeper_query_command_skill_case["tool_contract"]["required_tool_invocations"]["query_data"] == 1
+    assert keeper_query_command_skill_case["tool_contract"]["required_tool_invocations"]["run_keeper_skill"] == 1
     assert (
         keeper_chain_case["tool_contract"]["expected_tools"]
         == ["list_assigned_skills", "recall_memory"]
@@ -1551,6 +1570,85 @@ def test_live_local_chat_runner_seeds_room_skills_before_first_turn(
     assert "source: project-local" in config_text
 
 
+def test_live_local_chat_runner_resets_existing_room_skills_when_case_requests_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "gaia",
+                "benchmark_case_id": "gaia-room-reset-1",
+                "prompt": "Reply with only ready.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    repo_root = Path(__file__).resolve().parents[3]
+    room_id = "room-reset"
+    config_path = repo_root / ".runtime" / "projects" / "proj1" / "groups" / f"webgrp:{room_id}" / "config.yaml"
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(
+        "group:\n"
+        "  id: room-reset\n"
+        "scout:\n"
+        "  role: test\n"
+        "installed_skills:\n"
+        "  - name: stale-skill\n"
+        "    version: 0.1.0\n",
+        encoding="utf-8",
+    )
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del method, path, payload, include_cookie
+            return eval_live_api.LiveResponse(
+                status=200,
+                body={
+                    "room_id": room_id,
+                    "transcript_session_id": "sess-1",
+                    "message_count": 2,
+                    "messages": [
+                        {"role": "user", "content_text": "Reply with only ready."},
+                        {"role": "assistant", "content_text": "ready"},
+                    ],
+                },
+            )
+
+    monkeypatch.setattr(eval_live_local_chat, "LiveApiClient", FakeClient)
+    eval_live_local_chat.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        room_id=room_id,
+        room_name="Bench Room",
+        sender_id="runner",
+        sender_name="Runner",
+        timeout_sec=5.0,
+    )
+
+    config_text = config_path.read_text(encoding="utf-8")
+    assert "stale-skill" not in config_text
+    assert "installed_skills: []" in config_text
+
+
 def test_live_keeper_session_runner_creates_session_and_posts_follow_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1645,10 +1743,26 @@ def test_live_keeper_session_runner_creates_session_and_posts_follow_up(
             "MAPLE-DELTA",
         ),
         (
+            "benchmark-brief-reader-scout",
+            "launch_brief",
+            lambda fixture_path: {
+                "context": {"file_path": str(fixture_path)}
+            },
+            "MAPLE-DELTA",
+        ),
+        (
             "benchmark-matrix-reader",
             "ops_matrix",
             lambda fixture_path: {
                 "request": {"path": str(fixture_path)}
+            },
+            "Tariq 13:45 UTC",
+        ),
+        (
+            "benchmark-matrix-reader-scout",
+            "ops_matrix",
+            lambda fixture_path: {
+                "message": f"Read {fixture_path} and extract the owner plus launch window."
             },
             "Tariq 13:45 UTC",
         ),
