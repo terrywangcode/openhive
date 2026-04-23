@@ -20,6 +20,7 @@ DEFAULT_PACK_IDS = (
     "gaia-tool-use-samples",
     "keeper-web-smoke-samples",
     "keeper-web-tool-use-samples",
+    "terminal-bench-artifact-workflow-samples",
     "terminal-bench-smoke-samples",
     "swebench-verified-smoke-samples",
 )

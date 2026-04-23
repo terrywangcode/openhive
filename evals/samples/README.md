@@ -77,6 +77,12 @@ limitations instead of stable regressions.
 The Terminal-Bench and SWE-bench fixtures are tiny local repos that exercise
 different OpenHive-relevant edit shapes such as plain text, JSON config,
 plugin manifests, skill briefs, review rejection, and Python source fixes.
+The artifact-workflow slice extends the sandbox-backed Terminal-Bench path with
+deterministic workspace checks for markdown reports, YAML or JSON deliverables,
+multi-file artifact bundles, and validator-driven correction loops. Its source
+pack lives at `benchmark-sources/terminal-bench-artifact-workflows.json`, and
+the companion judge verifies both the final dev-task status and the resulting
+workspace contents.
 Artifact-workflow benchmark slices should stay grounded in the current
 sandbox-backed execution path. This repo does not yet ship a real end-to-end
 Scout/Keeper browser, web search, or PPTX-generation path for live benchmarks,

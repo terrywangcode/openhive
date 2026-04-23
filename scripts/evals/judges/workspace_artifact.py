@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Judge sandbox artifact-workflow cases by task status and workspace contents."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+
+def judge(*, case_file: Path, output_file: Path) -> dict[str, Any]:
+    case = json.loads(case_file.read_text(encoding="utf-8"))
+    output = json.loads(output_file.read_text(encoding="utf-8"))
+
+    failures: list[str] = []
+    allowed_statuses = _allowed_statuses(case)
+    actual_status = _string_or_empty(_extract_final_status(output))
+    if actual_status not in allowed_statuses:
+        failures.append("unexpected_final_status")
+
+    workspace_path = _workspace_path(output)
+    if workspace_path is None or not workspace_path.exists():
+        failures.append("missing_workspace_path")
+    else:
+        failures.extend(_validate_workspace(case=case, workspace_path=workspace_path))
+
+    result = {
+        "status": "passed" if not failures else "failed",
+        "allowed_statuses": sorted(allowed_statuses),
+        "actual_status": actual_status,
+        "workspace_path": str(workspace_path) if workspace_path is not None else "",
+        "artifact_expectations": _artifact_expectations(case),
+        "failures": failures,
+    }
+    print(json.dumps(result, indent=2, ensure_ascii=True))
+    return result
+
+
+def _validate_workspace(*, case: dict[str, Any], workspace_path: Path) -> list[str]:
+    expectations = _artifact_expectations(case)
+    failures: list[str] = []
+
+    for relative_path in _string_list(expectations.get("required_files")):
+        if not (workspace_path / relative_path).exists():
+            failures.append(f"missing_required_file:{relative_path}")
+
+    for relative_path, expected_text in _string_dict(expectations.get("exact_files")).items():
+        file_path = workspace_path / relative_path
+        if not file_path.exists():
+            failures.append(f"missing_exact_file:{relative_path}")
+            continue
+        actual_text = file_path.read_text(encoding="utf-8")
+        if actual_text != expected_text:
+            failures.append(f"exact_file_mismatch:{relative_path}")
+
+    for relative_path, expected_payload in _dict_dict(expectations.get("json_files")).items():
+        file_path = workspace_path / relative_path
+        if not file_path.exists():
+            failures.append(f"missing_json_file:{relative_path}")
+            continue
+        actual_payload = json.loads(file_path.read_text(encoding="utf-8"))
+        if actual_payload != expected_payload:
+            failures.append(f"json_file_mismatch:{relative_path}")
+
+    for relative_path, expected_payload in _dict_dict(expectations.get("yaml_files")).items():
+        file_path = workspace_path / relative_path
+        if not file_path.exists():
+            failures.append(f"missing_yaml_file:{relative_path}")
+            continue
+        actual_payload = yaml.safe_load(file_path.read_text(encoding="utf-8"))
+        if actual_payload != expected_payload:
+            failures.append(f"yaml_file_mismatch:{relative_path}")
+
+    for index, check in enumerate(_command_checks(expectations.get("command_checks")), start=1):
+        completed = subprocess.run(
+            check["command"],
+            cwd=workspace_path / check["cwd"] if check["cwd"] else workspace_path,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        expected_returncode = check["expected_returncode"]
+        if completed.returncode != expected_returncode:
+            failures.append(f"command_returncode_mismatch:{index}")
+        stdout_exact = check["stdout_exact"]
+        if stdout_exact and completed.stdout != stdout_exact:
+            failures.append(f"command_stdout_exact_mismatch:{index}")
+        stdout_contains = check["stdout_contains"]
+        if stdout_contains and stdout_contains not in completed.stdout:
+            failures.append(f"command_stdout_missing:{index}")
+        stderr_contains = check["stderr_contains"]
+        if stderr_contains and stderr_contains not in completed.stderr:
+            failures.append(f"command_stderr_missing:{index}")
+
+    return failures
+
+
+def _allowed_statuses(case: dict[str, Any]) -> set[str]:
+    expected_status = _case_setting(case, "expected_status")
+    if isinstance(expected_status, str) and expected_status:
+        return {expected_status}
+    return {"applied"}
+
+
+def _artifact_expectations(case: dict[str, Any]) -> dict[str, Any]:
+    direct = case.get("artifact_expectations")
+    if isinstance(direct, dict):
+        return direct
+    source_record = case.get("source_record")
+    if isinstance(source_record, dict):
+        nested = source_record.get("artifact_expectations")
+        if isinstance(nested, dict):
+            return nested
+    return {}
+
+
+def _case_setting(case: dict[str, Any], key: str) -> Any:
+    metadata = case.get("metadata")
+    if isinstance(metadata, dict) and key in metadata:
+        return metadata.get(key)
+    source_record = case.get("source_record")
+    if isinstance(source_record, dict) and key in source_record:
+        return source_record.get(key)
+    return case.get(key)
+
+
+def _extract_final_status(output: dict[str, Any]) -> str | None:
+    final = output.get("final")
+    if isinstance(final, dict):
+        value = final.get("status")
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def _workspace_path(output: dict[str, Any]) -> Path | None:
+    value = output.get("workspace_path")
+    if not isinstance(value, str) or not value:
+        return None
+    return Path(value)
+
+
+def _string_list(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str) and item]
+
+
+def _string_dict(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        key: item
+        for key, item in value.items()
+        if isinstance(key, str) and key and isinstance(item, str)
+    }
+
+
+def _dict_dict(value: Any) -> dict[str, dict[str, Any]]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        key: item
+        for key, item in value.items()
+        if isinstance(key, str) and key and isinstance(item, dict)
+    }
+
+
+def _command_checks(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    normalized: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        command = item.get("command")
+        if not isinstance(command, list) or not command or not all(isinstance(arg, str) and arg for arg in command):
+            continue
+        expected_returncode = item.get("expected_returncode", 0)
+        normalized.append(
+            {
+                "command": command,
+                "cwd": item.get("cwd") if isinstance(item.get("cwd"), str) else "",
+                "expected_returncode": expected_returncode if isinstance(expected_returncode, int) else 0,
+                "stdout_exact": item.get("stdout_exact") if isinstance(item.get("stdout_exact"), str) else "",
+                "stdout_contains": (
+                    item.get("stdout_contains") if isinstance(item.get("stdout_contains"), str) else ""
+                ),
+                "stderr_contains": (
+                    item.get("stderr_contains") if isinstance(item.get("stderr_contains"), str) else ""
+                ),
+            }
+        )
+    return normalized
+
+
+def _string_or_empty(value: str | None) -> str:
+    return value or ""
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--case-file", required=True)
+    parser.add_argument("--output-file", required=True)
+    args = parser.parse_args(argv)
+
+    result = judge(case_file=Path(args.case_file), output_file=Path(args.output_file))
+    return 0 if result["status"] == "passed" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

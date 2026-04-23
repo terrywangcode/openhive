@@ -1,0 +1,113 @@
+[
+  {
+    "instance_id": "sample-terminal-artifact-report",
+    "repo": "openhive/sample-terminal-artifact-report",
+    "difficulty": "artifact-workflow",
+    "problem_statement": "Read sources/launch-notes.txt and create deliverables/release-report.md. The complete file content must be exactly: # Release Report\\n\\n- Codename: MAPLE-DELTA\\n- Owner: Tariq\\n- Launch window: 13:45 UTC\\n- Status: green\\nDo not change any other file.",
+    "target_paths": [
+      "deliverables/release-report.md"
+    ],
+    "acceptance_criteria": [
+      "deliverables/release-report.md matches the requested markdown report exactly."
+    ],
+    "capabilities": [
+      "artifact_workflow",
+      "markdown_report"
+    ],
+    "artifact_expectations": {
+      "exact_files": {
+        "deliverables/release-report.md": "# Release Report\n\n- Codename: MAPLE-DELTA\n- Owner: Tariq\n- Launch window: 13:45 UTC\n- Status: green\n"
+      }
+    }
+  },
+  {
+    "instance_id": "sample-terminal-artifact-config",
+    "repo": "openhive/sample-terminal-artifact-config",
+    "difficulty": "artifact-workflow",
+    "problem_statement": "Use sources/incident-input.json to update deliverables/incident-summary.yaml. The YAML must describe service=checkout, owner=ops, severity=high, status=investigating, and next_action=rerun-payment-smoke. Do not change any other file.",
+    "target_paths": [
+      "deliverables/incident-summary.yaml"
+    ],
+    "acceptance_criteria": [
+      "deliverables/incident-summary.yaml contains the expected incident summary fields."
+    ],
+    "capabilities": [
+      "artifact_workflow",
+      "structured_config"
+    ],
+    "artifact_expectations": {
+      "yaml_files": {
+        "deliverables/incident-summary.yaml": {
+          "service": "checkout",
+          "owner": "ops",
+          "severity": "high",
+          "status": "investigating",
+          "next_action": "rerun-payment-smoke"
+        }
+      }
+    }
+  },
+  {
+    "instance_id": "sample-terminal-artifact-bundle",
+    "repo": "openhive/sample-terminal-artifact-bundle",
+    "difficulty": "artifact-workflow",
+    "problem_statement": "Read sources/release-lines.txt and create two files: deliverables/summary.md and deliverables/manifest.json. deliverables/summary.md must be exactly: # Release Summary\\n\\n- Codename: MAPLE-DELTA\\n- Owner: Tariq\\n- Channel: #launch-room\\n and deliverables/manifest.json must contain codename MAPLE-DELTA, owner Tariq, launch_window 13:45 UTC, and channel #launch-room. Do not change any other file.",
+    "target_paths": [
+      "deliverables/summary.md",
+      "deliverables/manifest.json"
+    ],
+    "acceptance_criteria": [
+      "deliverables/summary.md matches the requested markdown exactly.",
+      "deliverables/manifest.json contains the requested structured fields."
+    ],
+    "capabilities": [
+      "artifact_workflow",
+      "multi_file"
+    ],
+    "artifact_expectations": {
+      "exact_files": {
+        "deliverables/summary.md": "# Release Summary\n\n- Codename: MAPLE-DELTA\n- Owner: Tariq\n- Channel: #launch-room\n"
+      },
+      "json_files": {
+        "deliverables/manifest.json": {
+          "codename": "MAPLE-DELTA",
+          "owner": "Tariq",
+          "launch_window": "13:45 UTC",
+          "channel": "#launch-room"
+        }
+      }
+    }
+  },
+  {
+    "instance_id": "sample-terminal-artifact-validate",
+    "repo": "openhive/sample-terminal-artifact-validate",
+    "difficulty": "artifact-workflow",
+    "problem_statement": "Fix deliverables/release-brief.md using sources/brief-source.txt so python3 scripts/validate_release_brief.py exits successfully. Do not change the validator or any other file.",
+    "target_paths": [
+      "deliverables/release-brief.md"
+    ],
+    "acceptance_criteria": [
+      "python3 scripts/validate_release_brief.py exits 0.",
+      "deliverables/release-brief.md matches the validated release brief content."
+    ],
+    "capabilities": [
+      "artifact_workflow",
+      "validation_loop"
+    ],
+    "artifact_expectations": {
+      "exact_files": {
+        "deliverables/release-brief.md": "# Release Brief\n\nLaunch codename: MAPLE-DELTA\nOwner: Tariq\nLaunch window: 13:45 UTC\nStatus: green\n"
+      },
+      "command_checks": [
+        {
+          "command": [
+            "python3",
+            "scripts/validate_release_brief.py"
+          ],
+          "expected_returncode": 0,
+          "stdout_contains": "VALID"
+        }
+      ]
+    }
+  }
+]

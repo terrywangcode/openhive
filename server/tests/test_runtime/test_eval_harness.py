@@ -36,6 +36,7 @@ eval_live_sandbox_task = _load_module("scripts", "evals", "runners", "live_sandb
 eval_reference_text = _load_module("scripts", "evals", "judges", "reference_text.py")
 eval_tool_contract = _load_module("scripts", "evals", "judges", "tool_contract.py")
 eval_task_status = _load_module("scripts", "evals", "judges", "task_status.py")
+eval_workspace_artifact = _load_module("scripts", "evals", "judges", "workspace_artifact.py")
 eval_document_fixtures = _load_module("scripts", "evals", "materialize_document_skill_fixtures.py")
 eval_benchmark_skills = _load_module("scripts", "evals", "materialize_benchmark_project_skills.py")
 eval_workspace_map = _load_module("scripts", "evals", "workspace_map.py")
@@ -680,6 +681,12 @@ def test_generate_benchmark_pack_from_gaia_source(tmp_path: Path) -> None:
         ),
         (
             "terminal-bench",
+            "evals/samples/benchmark-sources/terminal-bench-artifact-workflows.json",
+            "evals/profiles/terminal-bench.artifact-workflow.template.json",
+            4,
+        ),
+        (
+            "terminal-bench",
             "evals/samples/benchmark-sources/terminal-bench-smoke.json",
             "evals/profiles/terminal-bench.sandbox.template.json",
             6,
@@ -1008,6 +1015,10 @@ def test_sample_benchmark_report_summarizes_latest_pack_runs(tmp_path: Path) -> 
     assert "Capability Snapshot" in report
     assert "decision" in report
     assert "Probe packs are tracked separately" in report
+
+
+def test_sample_benchmark_report_defaults_include_artifact_workflow_slice() -> None:
+    assert "terminal-bench-artifact-workflow-samples" in eval_sample_report.DEFAULT_PACK_IDS
 
 
 def test_benchmark_trend_report_summarizes_recent_history(tmp_path: Path) -> None:
@@ -2681,9 +2692,9 @@ def test_run_benchmark_suite_live_path_ensures_services_and_sets_timeout_env(
 
     service_specs = observed["service_specs"]
     assert [spec.name for spec in service_specs] == ["backend", "sandbox"]
-    assert observed["timeouts"] == ["45.0"] * 7
+    assert observed["timeouts"] == ["45.0"] * 8
     assert os.environ.get("HIVE_EVAL_TIMEOUT_SEC") != "45.0"
-    assert len(result["live_runs"]) == 7
+    assert len(result["live_runs"]) == 8
 
 
 def test_run_benchmark_suite_agent_only_skips_workspace_materialization(
@@ -2888,6 +2899,70 @@ def test_tool_contract_judge_uses_trace_count_when_run_detail_undercounts(tmp_pa
     result = eval_tool_contract.judge(case_file=case_path, output_file=output_path, mode="contains")
     assert result["status"] == "passed"
     assert result["tool_summary"]["total_tool_calls"] == 2
+
+
+def test_workspace_artifact_judge_validates_exact_json_yaml_and_command_checks(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    (workspace / "deliverables").mkdir(parents=True, exist_ok=True)
+    (workspace / "scripts").mkdir(parents=True, exist_ok=True)
+    (workspace / "deliverables" / "release-report.md").write_text(
+        "# Release Report\n\n- Codename: MAPLE-DELTA\n",
+        encoding="utf-8",
+    )
+    (workspace / "deliverables" / "manifest.json").write_text(
+        json.dumps({"codename": "MAPLE-DELTA", "owner": "Tariq"}, indent=2, ensure_ascii=True) + "\n",
+        encoding="utf-8",
+    )
+    (workspace / "deliverables" / "incident-summary.yaml").write_text(
+        "service: checkout\nowner: ops\n",
+        encoding="utf-8",
+    )
+    (workspace / "scripts" / "check.py").write_text(
+        "print('VALID')\n",
+        encoding="utf-8",
+    )
+
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "metadata": {"expected_status": "applied"},
+                "artifact_expectations": {
+                    "required_files": ["deliverables/release-report.md"],
+                    "exact_files": {
+                        "deliverables/release-report.md": "# Release Report\n\n- Codename: MAPLE-DELTA\n"
+                    },
+                    "json_files": {
+                        "deliverables/manifest.json": {"codename": "MAPLE-DELTA", "owner": "Tariq"}
+                    },
+                    "yaml_files": {
+                        "deliverables/incident-summary.yaml": {"service": "checkout", "owner": "ops"}
+                    },
+                    "command_checks": [
+                        {
+                            "command": [sys.executable, "scripts/check.py"],
+                            "expected_returncode": 0,
+                            "stdout_contains": "VALID",
+                        }
+                    ],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    output_path.write_text(
+        json.dumps(
+            {
+                "workspace_path": str(workspace),
+                "final": {"status": "applied"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = eval_workspace_artifact.judge(case_file=case_path, output_file=output_path)
+    assert result["status"] == "passed"
 
 
 def test_task_status_judge_requires_allowed_status(tmp_path: Path) -> None:

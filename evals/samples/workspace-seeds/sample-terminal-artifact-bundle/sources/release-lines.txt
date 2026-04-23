@@ -1,0 +1,4 @@
+codename=MAPLE-DELTA
+owner=Tariq
+window=13:45 UTC
+channel=#launch-room

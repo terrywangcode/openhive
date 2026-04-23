@@ -82,6 +82,15 @@ SAMPLE_BENCHMARK_RUNS = (
     },
     {
         "benchmark": "terminal-bench",
+        "source": "evals/samples/benchmark-sources/terminal-bench-artifact-workflows.json",
+        "pack_id": "terminal-bench-artifact-workflow-samples",
+        "display_name": "Terminal-Bench Artifact Workflow Samples",
+        "category": "sandbox",
+        "needs_workspace_map": True,
+        "profile": "evals/profiles/terminal-bench.artifact-workflow.template.json",
+    },
+    {
+        "benchmark": "terminal-bench",
         "source": "evals/samples/benchmark-sources/terminal-bench-smoke.json",
         "pack_id": "terminal-bench-smoke-samples",
         "display_name": "Terminal-Bench Smoke Samples",
