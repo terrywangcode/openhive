@@ -74,6 +74,8 @@ import type {
   OrphanedProjectInfo,
   PlatformHealth,
   PostLocalChatRoomMessageRequest,
+  PostRunReviewCandidate,
+  PostRunReviewQueueSummary,
   PostSessionMessageRequest,
   ProjectExtensionAssignment,
   ProjectDetail,
@@ -2174,6 +2176,37 @@ export const projectsApi = {
       },
     });
   },
+
+  listPostRunReviewCandidates: (
+    id: string,
+    params?: {
+      status?: PostRunReviewCandidate["status"];
+      candidateType?: PostRunReviewCandidate["candidate_type"];
+      runId?: string;
+      limit?: number;
+    },
+  ): Promise<PostRunReviewCandidate[]> =>
+    apiClient.GET("/api/projects/{project_id}/post-run-review/candidates", {
+      params: {
+        path: { project_id: id },
+        query: {
+          status: params?.status,
+          candidate_type: params?.candidateType,
+          run_id: params?.runId,
+          limit: params?.limit,
+        },
+      },
+    }),
+
+  getPostRunReviewCandidate: (id: string, candidateId: string): Promise<PostRunReviewCandidate> =>
+    apiClient.GET("/api/projects/{project_id}/post-run-review/candidates/{candidate_id}", {
+      params: { path: { project_id: id, candidate_id: candidateId } },
+    }),
+
+  getPostRunReviewSummary: (id: string): Promise<PostRunReviewQueueSummary> =>
+    apiClient.GET("/api/projects/{project_id}/post-run-review/summary", {
+      params: { path: { project_id: id } },
+    }),
 
   getSignals: (id: string, status?: string, limit = 50): Promise<SignalRecord[]> => {
     return apiClient.GET("/api/projects/{project_id}/signals", {

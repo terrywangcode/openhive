@@ -197,6 +197,99 @@ class ChangeRecord(BaseModel):
     applied_at: datetime | None = None
 
 
+class PostRunReviewEvidenceRef(BaseModel):
+    """One bounded evidence pointer attached to a post-run review candidate."""
+
+    ref_type: Literal["message", "conversation_message", "run_event", "tool_artifact", "memory_entry"]
+    ref_id: str
+    label: str | None = None
+    excerpt: str | None = None
+
+
+class DurableFactCandidateDetail(BaseModel):
+    """Typed detail payload for one durable-fact post-run review candidate."""
+
+    payload_type: Literal["durable_fact"]
+    suggested_destination: str
+    fact_category: str
+    promotion_risk: Literal["low", "medium", "high"]
+
+
+class InstalledSkillPatchCandidateDetail(BaseModel):
+    """Typed detail payload for one installed local-copy patch candidate."""
+
+    payload_type: Literal["installed_skill_patch"]
+    target_agent_id: str
+    skill_name: str
+    local_path: str
+    patch_preview: str
+
+
+class ContinuityNoteCandidateDetail(BaseModel):
+    """Typed detail payload for one runtime continuity-note candidate."""
+
+    payload_type: Literal["continuity_note"]
+    note_class: str | None = None
+
+
+type PostRunReviewCandidateDetailPayload = Annotated[
+    DurableFactCandidateDetail | InstalledSkillPatchCandidateDetail | ContinuityNoteCandidateDetail,
+    Field(discriminator="payload_type"),
+]
+
+
+class PostRunReviewCandidate(BaseModel):
+    """Typed project-scoped record for one governed post-run review candidate."""
+
+    candidate_id: str
+    project_id: str
+    agent_id: str
+    run_id: str | None = None
+    trace_id: str
+    candidate_type: Literal["durable_fact", "installed_skill_patch", "continuity_note"]
+    status: Literal["pending", "approved", "rejected", "applied", "failed", "expired"]
+    state_classification: Literal["runtime_continuity"]
+    summary: str
+    rationale: str | None = None
+    evidence_refs: list[PostRunReviewEvidenceRef] = Field(default_factory=list)
+    target_surface: str
+    confidence: float | None = None
+    source_message_count: int = 0
+    source_tool_result_count: int = 0
+    review_count: int = 0
+    last_reviewed_at: datetime | None = None
+    expires_at: datetime | None = None
+    expired_at: datetime | None = None
+    detail_payload: PostRunReviewCandidateDetailPayload | None = None
+    detail_payload_ref: str | None = None
+    created_at: datetime
+
+
+class PostRunReviewQueueTypeStats(BaseModel):
+    """Aggregated lifecycle stats for one post-run review candidate type."""
+
+    candidate_type: Literal["durable_fact", "installed_skill_patch", "continuity_note"]
+    total_count: int = 0
+    pending_count: int = 0
+    reviewed_count: int = 0
+    promoted_count: int = 0
+    rejected_count: int = 0
+    failed_count: int = 0
+    expired_count: int = 0
+    stale_count: int = 0
+    promotion_rate: float = 0.0
+
+
+class PostRunReviewQueueSummary(BaseModel):
+    """Project-scoped lifecycle summary for the post-run review queue."""
+
+    generated_at: datetime
+    total_pending: int = 0
+    total_stale: int = 0
+    total_expired: int = 0
+    type_stats: list[PostRunReviewQueueTypeStats] = Field(default_factory=list)
+
+
 # ============================================================================
 # Signal Types
 # ============================================================================

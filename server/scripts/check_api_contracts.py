@@ -5,15 +5,15 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from generate_dashboard_api_types import (
+from generate_dashboard_api_types import (  # noqa: E402
     OPENAPI_PATH,
     TS_OUTPUT_PATH,
     build_openapi_schema,
@@ -30,7 +30,7 @@ class ContractMismatch:
 
 def build_expected_contract_artifacts() -> dict[Path, str]:
     schema = build_openapi_schema()
-    expected_openapi = json.dumps(schema, ensure_ascii=True, indent=2)
+    expected_openapi = json.dumps(schema, ensure_ascii=True, indent=2, sort_keys=True)
     expected_types = schema_to_ts(schema)
     return {
         OPENAPI_PATH: expected_openapi,

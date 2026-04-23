@@ -10,6 +10,7 @@ import json
 import os
 import uuid
 from collections.abc import Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -52,6 +53,9 @@ from packages.shared.api_types import (
     MetricsData,
     MetricsDataPoint,
     PostLocalChatRoomMessageRequest,
+    PostRunReviewCandidate,
+    PostRunReviewEvidenceRef,
+    PostRunReviewQueueSummary,
     PostSessionMessageRequest,
     ProjectAISettings,
     ProjectAISettingsResponse,
@@ -92,6 +96,7 @@ from hive.agent.ai_settings import (
     validate_project_ai_settings,
 )
 from hive.agent.config import build_keeper_config, build_scout_config
+from hive.agent.scope import AgentScope
 from hive.agent.tools.scout_tools import send_message_fired
 from hive.channels.models import ConversationKind, InboundMessage
 from hive.config import load_group_config, load_project_config
@@ -132,7 +137,30 @@ from hive.db.queries import (
     list_traces,
     map_run_ids_for_trace_ids,
 )
+from hive.db.scoped import ScopedDB
 from hive.errors import ConfigError, NotFoundError
+from hive.runtime.post_run_review import (
+    ContinuityNoteCandidatePayload as RuntimeContinuityNoteCandidatePayload,
+)
+from hive.runtime.post_run_review import (
+    DurableFactCandidatePayload as RuntimeDurableFactCandidatePayload,
+)
+from hive.runtime.post_run_review import (
+    InstalledSkillPatchCandidatePayload as RuntimeInstalledSkillPatchCandidatePayload,
+)
+from hive.runtime.post_run_review import (
+    PostRunReviewCandidateRecord as RuntimePostRunReviewCandidateRecord,
+)
+from hive.runtime.post_run_review import (
+    PostRunReviewCandidateStore,
+    PostRunReviewLifecycleService,
+)
+from hive.runtime.post_run_review import (
+    PostRunReviewQueueSummary as RuntimePostRunReviewQueueSummary,
+)
+from hive.runtime.post_run_review import (
+    ReviewEvidenceRef as RuntimeReviewEvidenceRef,
+)
 from hive.skills.assignments import SkillAssignment
 from hive.skills.backfill import InstalledSkillBackfillService
 from hive.skills.evolution import (
@@ -186,6 +214,8 @@ type _ExtensionAssignmentType = Literal["project", "agent", "blueprint_default"]
 type _SignalSeverity = Literal["low", "medium", "high"]
 type _SignalStatus = Literal["pending", "processed", "ignored"]
 type _PromptTestStatus = Literal["pending", "approved", "rejected"]
+type _PostRunReviewCandidateType = Literal["durable_fact", "installed_skill_patch", "continuity_note"]
+type _PostRunReviewCandidateStatus = Literal["pending", "approved", "rejected", "applied", "failed", "expired"]
 type _ConversationSource = Literal["feishu_private", "feishu_group", "web_direct", "web_group"]
 type _KeeperPairingStatus = Literal["active", "used", "expired"]
 type _ToolExecutionContext = Literal["tool", "skill"]
@@ -1685,6 +1715,57 @@ async def get_project_change_detail(
     return _serialize_change(change)
 
 
+@router.get("/{project_id}/post-run-review/candidates", response_model=list[PostRunReviewCandidate])
+async def list_project_post_run_review_candidates(
+    project_id: str,
+    status: _PostRunReviewCandidateStatus | None = Query(default=None),
+    candidate_type: _PostRunReviewCandidateType | None = Query(default=None),
+    run_id: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """List governed post-run review candidates for one project."""
+    await _get_project_for_user(project_id, current_user, session)
+    services = _build_project_post_run_review_services(project_id=project_id, session=session)
+    candidates = await services.store.list_candidates(
+        run_id=run_id,
+        status=status,
+        candidate_type=candidate_type,
+        limit=limit,
+    )
+    return [_serialize_post_run_review_candidate(candidate) for candidate in candidates]
+
+
+@router.get("/{project_id}/post-run-review/candidates/{candidate_id}", response_model=PostRunReviewCandidate)
+async def get_project_post_run_review_candidate(
+    project_id: str,
+    candidate_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return one governed post-run review candidate for operator review."""
+    await _get_project_for_user(project_id, current_user, session)
+    services = _build_project_post_run_review_services(project_id=project_id, session=session)
+    candidate = await services.store.get_candidate(candidate_id)
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Post-run review candidate not found")
+    return _serialize_post_run_review_candidate(candidate)
+
+
+@router.get("/{project_id}/post-run-review/summary", response_model=PostRunReviewQueueSummary)
+async def get_project_post_run_review_summary(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return lifecycle summary for the governed post-run review queue."""
+    await _get_project_for_user(project_id, current_user, session)
+    services = _build_project_post_run_review_services(project_id=project_id, session=session)
+    summary = await services.lifecycle.summarize_queue()
+    return _serialize_post_run_review_queue_summary(summary)
+
+
 @router.get("/{project_id}/signals", response_model=list[SignalRecord])
 async def get_project_signals(
     project_id: str,
@@ -2268,6 +2349,119 @@ async def _get_project_for_user(project_id: str, current_user: dict, session: As
     if current_user["role"] != "admin" and project_row.pm_user_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="Access denied")
     return project
+
+
+@dataclass(frozen=True)
+class _ProjectPostRunReviewServices:
+    """Scoped post-run review services bound to one project request."""
+
+    store: PostRunReviewCandidateStore
+    lifecycle: PostRunReviewLifecycleService
+
+
+def _build_project_post_run_review_services(
+    *,
+    project_id: str,
+    session: AsyncSession,
+) -> _ProjectPostRunReviewServices:
+    scope = AgentScope(project_id=project_id, agent_id=f"gateway:post-run-review:{project_id}")
+
+    @asynccontextmanager
+    async def _session_factory():
+        yield session
+
+    db = ScopedDB(scope, _session_factory)
+    store = PostRunReviewCandidateStore(db)
+    return _ProjectPostRunReviewServices(
+        store=store,
+        lifecycle=PostRunReviewLifecycleService(store),
+    )
+
+
+def _serialize_post_run_review_evidence_ref(ref: RuntimeReviewEvidenceRef) -> PostRunReviewEvidenceRef:
+    return PostRunReviewEvidenceRef(
+        ref_type=ref.ref_type,
+        ref_id=ref.ref_id,
+        label=ref.label,
+        excerpt=ref.excerpt,
+    )
+
+
+def _serialize_post_run_review_candidate(
+    candidate: RuntimePostRunReviewCandidateRecord,
+) -> PostRunReviewCandidate:
+    detail_payload = None
+    if isinstance(candidate.detail_payload, RuntimeDurableFactCandidatePayload):
+        detail_payload = {
+            "payload_type": "durable_fact",
+            "suggested_destination": candidate.detail_payload.suggested_destination,
+            "fact_category": candidate.detail_payload.fact_category,
+            "promotion_risk": candidate.detail_payload.promotion_risk,
+        }
+    elif isinstance(candidate.detail_payload, RuntimeInstalledSkillPatchCandidatePayload):
+        detail_payload = {
+            "payload_type": "installed_skill_patch",
+            "target_agent_id": candidate.detail_payload.target_agent_id,
+            "skill_name": candidate.detail_payload.skill_name,
+            "local_path": candidate.detail_payload.local_path,
+            "patch_preview": candidate.detail_payload.patch_preview,
+        }
+    elif isinstance(candidate.detail_payload, RuntimeContinuityNoteCandidatePayload):
+        detail_payload = {
+            "payload_type": "continuity_note",
+            "note_class": candidate.detail_payload.note_class,
+        }
+
+    return PostRunReviewCandidate(
+        candidate_id=candidate.candidate_id,
+        project_id=candidate.project_id,
+        agent_id=candidate.agent_id,
+        run_id=candidate.run_id,
+        trace_id=candidate.trace_id,
+        candidate_type=candidate.candidate_type,
+        status=candidate.status,
+        state_classification=candidate.state_classification,
+        summary=candidate.summary,
+        rationale=candidate.rationale,
+        evidence_refs=[_serialize_post_run_review_evidence_ref(item) for item in candidate.evidence_refs],
+        target_surface=candidate.target_surface,
+        confidence=candidate.confidence,
+        source_message_count=candidate.source_message_count,
+        source_tool_result_count=candidate.source_tool_result_count,
+        review_count=candidate.review_count,
+        last_reviewed_at=candidate.last_reviewed_at,
+        expires_at=candidate.expires_at,
+        expired_at=candidate.expired_at,
+        detail_payload=detail_payload,
+        detail_payload_ref=candidate.detail_payload_ref,
+        created_at=candidate.created_at,
+    )
+
+
+def _serialize_post_run_review_queue_summary(
+    summary: RuntimePostRunReviewQueueSummary,
+) -> PostRunReviewQueueSummary:
+    return PostRunReviewQueueSummary(
+        generated_at=summary.generated_at,
+        total_pending=summary.total_pending,
+        total_stale=summary.total_stale,
+        total_expired=summary.total_expired,
+        type_stats=[
+            {
+                "candidate_type": item.candidate_type,
+                "total_count": item.total_count,
+                "pending_count": item.pending_count,
+                "reviewed_count": item.reviewed_count,
+                "promoted_count": item.promoted_count,
+                "rejected_count": item.rejected_count,
+                "failed_count": item.failed_count,
+                "expired_count": item.expired_count,
+                "stale_count": item.stale_count,
+                "promotion_rate": item.promotion_rate,
+            }
+            for item in summary.type_stats
+        ],
+    )
 
 
 async def _get_channel_for_project(channel_id: str, project_id: str, session: AsyncSession) -> ProjectChannel:

@@ -20,6 +20,13 @@ from hive.gateway.api.projects import (
     get_workspace,
     router,
 )
+from hive.runtime.post_run_review import (
+    DurableFactCandidatePayload,
+    PostRunReviewCandidateRecord,
+    PostRunReviewQueueSummary,
+    PostRunReviewQueueTypeStats,
+    ReviewEvidenceRef,
+)
 from tests.sandbox_harness import real_sandbox_harness
 
 _FAKE_WORKSPACE = Path("/tmp/test_workspace")
@@ -27,6 +34,104 @@ _FAKE_WORKSPACE = Path("/tmp/test_workspace")
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _make_post_run_review_candidate(
+    *,
+    candidate_id: str = "candidate-1",
+    project_id: str = "proj1",
+    agent_id: str = "keeper:proj1",
+    run_id: str | None = "run-1",
+    trace_id: str = "trace-1",
+    candidate_type: str = "durable_fact",
+    status: str = "pending",
+    summary: str = "Remember the PM preference.",
+    target_surface: str = "project_memory",
+    detail_payload: DurableFactCandidatePayload | None = None,
+):
+    return PostRunReviewCandidateRecord(
+        candidate_id=candidate_id,
+        project_id=project_id,
+        agent_id=agent_id,
+        run_id=run_id,
+        trace_id=trace_id,
+        candidate_type=candidate_type,
+        status=status,
+        state_classification="runtime_continuity",
+        summary=summary,
+        rationale="The run used explicit durable language.",
+        evidence_refs=(
+            ReviewEvidenceRef(
+                ref_type="run_event",
+                ref_id=f"{run_id or 'run'}:input",
+                label="input",
+                excerpt="Please remember the Friday deadline.",
+            ),
+        ),
+        target_surface=target_surface,
+        confidence=0.72,
+        source_message_count=2,
+        source_tool_result_count=1,
+        review_count=0,
+        last_reviewed_at=None,
+        expires_at=datetime(2026, 4, 25, 9, 0, 0),
+        expired_at=None,
+        detail_payload=detail_payload
+        or DurableFactCandidatePayload(
+            suggested_destination="MEMORY.md",
+            fact_category="operator_preference",
+            promotion_risk="low",
+        ),
+        detail_payload_ref=None,
+        created_at=datetime(2026, 4, 23, 9, 0, 0),
+    )
+
+
+def _make_post_run_review_summary() -> PostRunReviewQueueSummary:
+    return PostRunReviewQueueSummary(
+        generated_at=datetime(2026, 4, 23, 10, 0, 0),
+        total_pending=2,
+        total_stale=1,
+        total_expired=0,
+        type_stats=(
+            PostRunReviewQueueTypeStats(
+                candidate_type="durable_fact",
+                total_count=2,
+                pending_count=1,
+                reviewed_count=1,
+                promoted_count=1,
+                rejected_count=0,
+                failed_count=0,
+                expired_count=0,
+                stale_count=1,
+                promotion_rate=1.0,
+            ),
+            PostRunReviewQueueTypeStats(
+                candidate_type="installed_skill_patch",
+                total_count=1,
+                pending_count=1,
+                reviewed_count=0,
+                promoted_count=0,
+                rejected_count=0,
+                failed_count=0,
+                expired_count=0,
+                stale_count=0,
+                promotion_rate=0.0,
+            ),
+            PostRunReviewQueueTypeStats(
+                candidate_type="continuity_note",
+                total_count=0,
+                pending_count=0,
+                reviewed_count=0,
+                promoted_count=0,
+                rejected_count=0,
+                failed_count=0,
+                expired_count=0,
+                stale_count=0,
+                promotion_rate=0.0,
+            ),
+        ),
+    )
 
 
 def _make_project(
@@ -1189,6 +1294,101 @@ async def test_get_project_changes_serializes_structured_proposal_fields():
     assert data[0]["proposal_metadata"]["trigger"] == "miss_reports"
     assert data[0]["shadow_test_result"]["passed"] is True
     assert data[0]["applied_at"] == "2026-04-13T10:00:00Z"
+
+
+# ---------------------------------------------------------------------------
+# post-run review candidates
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_list_project_post_run_review_candidates_returns_typed_records():
+    project = _make_project()
+    session = AsyncMock()
+    store = MagicMock()
+    store.list_candidates = AsyncMock(return_value=[_make_post_run_review_candidate()])
+    services = MagicMock(store=store, lifecycle=MagicMock())
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    with (
+        patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=project)),
+        patch.object(projects_api, "_build_project_post_run_review_services", return_value=services),
+    ):
+        client = TestClient(app)
+        resp = client.get(
+            "/api/projects/proj1/post-run-review/candidates"
+            "?status=pending&candidate_type=durable_fact&run_id=run-1&limit=5"
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body) == 1
+    assert body[0]["candidate_id"] == "candidate-1"
+    assert body[0]["candidate_type"] == "durable_fact"
+    assert body[0]["detail_payload"]["payload_type"] == "durable_fact"
+    assert body[0]["detail_payload"]["suggested_destination"] == "MEMORY.md"
+    store.list_candidates.assert_awaited_once_with(
+        run_id="run-1",
+        status="pending",
+        candidate_type="durable_fact",
+        limit=5,
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_project_post_run_review_candidate_404_when_missing():
+    project = _make_project()
+    session = AsyncMock()
+    store = MagicMock()
+    store.get_candidate = AsyncMock(return_value=None)
+    services = MagicMock(store=store, lifecycle=MagicMock())
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    with (
+        patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=project)),
+        patch.object(projects_api, "_build_project_post_run_review_services", return_value=services),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/post-run-review/candidates/missing")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Post-run review candidate not found"
+
+
+@pytest.mark.asyncio
+async def test_get_project_post_run_review_summary_returns_lifecycle_stats():
+    project = _make_project()
+    session = AsyncMock()
+    lifecycle = MagicMock()
+    lifecycle.summarize_queue = AsyncMock(return_value=_make_post_run_review_summary())
+    services = MagicMock(store=MagicMock(), lifecycle=lifecycle)
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    with (
+        patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=project)),
+        patch.object(projects_api, "_build_project_post_run_review_services", return_value=services),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/post-run-review/summary")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total_pending"] == 2
+    assert body["total_stale"] == 1
+    assert body["type_stats"][0]["candidate_type"] == "durable_fact"
+    assert body["type_stats"][0]["promotion_rate"] == 1.0
 
 
 # ---------------------------------------------------------------------------

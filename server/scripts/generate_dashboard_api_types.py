@@ -21,6 +21,17 @@ TS_OUTPUT_PATH = REPO_ROOT / "packages" / "shared" / "api_types.ts"
 SAFE_TS_IDENTIFIER_RE = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
 
 
+def canonicalize_openapi(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: canonicalize_openapi(value[key]) for key in sorted(value)}
+    if isinstance(value, list):
+        items = [canonicalize_openapi(item) for item in value]
+        if all(isinstance(item, str) for item in items):
+            return sorted(items)
+        return items
+    return value
+
+
 def build_openapi_schema() -> dict[str, Any]:
     from packages.shared.api_types import PlatformHealth
 
@@ -46,7 +57,7 @@ def build_openapi_schema() -> dict[str, Any]:
             agents={"active": 0},
         )
 
-    return app.openapi()
+    return canonicalize_openapi(app.openapi())
 
 
 def schema_to_ts(schema: dict[str, Any]) -> str:
@@ -309,7 +320,7 @@ def to_ts_identifier(name: str) -> str:
 
 def main() -> None:
     schema = build_openapi_schema()
-    OPENAPI_PATH.write_text(json.dumps(schema, ensure_ascii=True, indent=2), encoding="utf-8")
+    OPENAPI_PATH.write_text(json.dumps(schema, ensure_ascii=True, indent=2, sort_keys=True), encoding="utf-8")
     TS_OUTPUT_PATH.write_text(schema_to_ts(schema), encoding="utf-8")
     print(f"Wrote {OPENAPI_PATH.relative_to(REPO_ROOT)}")
     print(f"Wrote {TS_OUTPUT_PATH.relative_to(REPO_ROOT)}")
