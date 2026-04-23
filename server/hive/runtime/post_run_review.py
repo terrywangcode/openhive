@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -13,8 +14,23 @@ CandidateStatus = Literal["pending", "approved", "rejected", "applied", "failed"
 EvidenceRefType = Literal["message", "conversation_message", "run_event", "tool_artifact", "memory_entry"]
 PromotionRisk = Literal["low", "medium", "high"]
 StateClassification = Literal["runtime_continuity"]
+ReviewOutcome = Literal["emitted", "skipped"]
 
 RUNTIME_CONTINUITY_STATE: StateClassification = "runtime_continuity"
+_DURABLE_FACT_PATTERNS = (
+    re.compile(r"\bremember\b", re.IGNORECASE),
+    re.compile(r"\bprefer(?:s|red)?\b", re.IGNORECASE),
+    re.compile(r"\bmust\b", re.IGNORECASE),
+    re.compile(r"\bnever\b", re.IGNORECASE),
+    re.compile(r"\balways\b", re.IGNORECASE),
+)
+_FOLLOW_UP_PATTERNS = (
+    re.compile(r"\bfollow[- ]up\b", re.IGNORECASE),
+    re.compile(r"\bnext step(?:s)?\b", re.IGNORECASE),
+    re.compile(r"\bpending\b", re.IGNORECASE),
+    re.compile(r"\btodo\b", re.IGNORECASE),
+    re.compile(r"\bremaining\b", re.IGNORECASE),
+)
 
 
 class PostRunReviewCandidateValidationError(ValueError):
@@ -104,6 +120,32 @@ class PostRunReviewCandidateRecord:
     detail_payload: CandidateDetailPayload
     detail_payload_ref: str | None
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class PostRunReviewInput:
+    """Bounded completed-run context used for safe post-run review generation."""
+
+    project_id: str
+    agent_id: str
+    run_id: str
+    trace_id: str
+    input_text: str
+    response_text: str
+    source_message_count: int
+    source_tool_result_count: int
+    tool_artifact_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class PostRunReviewExecution:
+    """Outcome of one bounded post-run review attempt."""
+
+    outcome: ReviewOutcome
+    reason: str
+    emitted_count: int
+    candidate_ids: tuple[str, ...] = ()
+    candidate_types: tuple[CandidateType, ...] = ()
 
 
 class _CandidateDB(Protocol):
@@ -382,6 +424,151 @@ class PostRunReviewCandidateStore:
         if not isinstance(value, datetime):
             raise PostRunReviewCandidateValidationError("created_at must be a datetime.")
         return value
+
+
+class PostRunReviewEmitter:
+    """Build bounded runtime-native candidates after a completed run."""
+
+    def __init__(self, store: PostRunReviewCandidateStore) -> None:
+        self._store = store
+
+    async def emit_for_completed_run(self, review_input: PostRunReviewInput) -> PostRunReviewExecution:
+        requests = self._build_requests(review_input)
+        if not requests:
+            return PostRunReviewExecution(
+                outcome="skipped",
+                reason="no_candidate_signals",
+                emitted_count=0,
+            )
+
+        records = [await self._store.create_candidate(request) for request in requests]
+        return PostRunReviewExecution(
+            outcome="emitted",
+            reason="candidate_signals_detected",
+            emitted_count=len(records),
+            candidate_ids=tuple(record.candidate_id for record in records),
+            candidate_types=tuple(record.candidate_type for record in records),
+        )
+
+    def _build_requests(self, review_input: PostRunReviewInput) -> list[PostRunReviewCandidateCreate]:
+        requests: list[PostRunReviewCandidateCreate] = []
+        durable_request = self._build_durable_fact_request(review_input)
+        if durable_request is not None:
+            requests.append(durable_request)
+        continuity_request = self._build_continuity_note_request(review_input)
+        if continuity_request is not None:
+            requests.append(continuity_request)
+        return requests
+
+    def _build_durable_fact_request(
+        self,
+        review_input: PostRunReviewInput,
+    ) -> PostRunReviewCandidateCreate | None:
+        signal_text = self._extract_first_signal(review_input.input_text, _DURABLE_FACT_PATTERNS)
+        if signal_text is None:
+            signal_text = self._extract_first_signal(review_input.response_text, _DURABLE_FACT_PATTERNS)
+        if signal_text is None:
+            return None
+
+        fact_category = self._classify_fact_category(signal_text)
+        return PostRunReviewCandidateCreate(
+            agent_id=review_input.agent_id,
+            run_id=review_input.run_id,
+            trace_id=review_input.trace_id,
+            candidate_type="durable_fact",
+            summary=self._summarize("Review possible durable fact", signal_text),
+            rationale="The completed run included explicit preference or constraint language worth governed review.",
+            evidence_refs=self._build_evidence_refs(review_input),
+            target_surface="project_memory",
+            confidence=0.7,
+            source_message_count=review_input.source_message_count,
+            source_tool_result_count=review_input.source_tool_result_count,
+            detail_payload=DurableFactCandidatePayload(
+                suggested_destination="MEMORY.md",
+                fact_category=fact_category,
+                promotion_risk="low" if fact_category == "operator_preference" else "medium",
+            ),
+        )
+
+    def _build_continuity_note_request(
+        self,
+        review_input: PostRunReviewInput,
+    ) -> PostRunReviewCandidateCreate | None:
+        signal_text = self._extract_first_signal(review_input.response_text, _FOLLOW_UP_PATTERNS)
+        if signal_text is None:
+            signal_text = self._extract_first_signal(review_input.input_text, _FOLLOW_UP_PATTERNS)
+        if signal_text is None:
+            return None
+
+        return PostRunReviewCandidateCreate(
+            agent_id=review_input.agent_id,
+            run_id=review_input.run_id,
+            trace_id=review_input.trace_id,
+            candidate_type="continuity_note",
+            summary=self._summarize("Keep follow-up continuity note", signal_text),
+            rationale=(
+                "The completed run left explicit follow-up work that should stay "
+                "in runtime-managed continuity state."
+            ),
+            evidence_refs=self._build_evidence_refs(review_input),
+            target_surface="session_continuity",
+            confidence=0.64,
+            source_message_count=review_input.source_message_count,
+            source_tool_result_count=review_input.source_tool_result_count,
+            detail_payload=ContinuityNoteCandidatePayload(note_class="follow_up"),
+        )
+
+    def _build_evidence_refs(self, review_input: PostRunReviewInput) -> tuple[ReviewEvidenceRef, ...]:
+        refs = [
+            ReviewEvidenceRef(
+                ref_type="run_event",
+                ref_id=f"{review_input.run_id}:input",
+                label="input",
+                excerpt=review_input.input_text[:160],
+            ),
+            ReviewEvidenceRef(
+                ref_type="run_event",
+                ref_id=f"{review_input.run_id}:response",
+                label="response",
+                excerpt=review_input.response_text[:160],
+            ),
+        ]
+        refs.extend(
+            ReviewEvidenceRef(
+                ref_type="tool_artifact",
+                ref_id=artifact_id,
+                label="tool_artifact",
+            )
+            for artifact_id in review_input.tool_artifact_ids[:5]
+        )
+        return tuple(refs)
+
+    @staticmethod
+    def _extract_first_signal(source_text: str, patterns: tuple[re.Pattern[str], ...]) -> str | None:
+        for line in _split_signal_lines(source_text):
+            if any(pattern.search(line) for pattern in patterns):
+                return line
+        return None
+
+    @staticmethod
+    def _summarize(prefix: str, signal_text: str) -> str:
+        normalized = signal_text.strip().replace("\n", " ")
+        if len(normalized) > 180:
+            normalized = f"{normalized[:177].rstrip()}..."
+        return f"{prefix}: {normalized}"
+
+    @staticmethod
+    def _classify_fact_category(signal_text: str) -> str:
+        lowered = signal_text.lower()
+        if "prefer" in lowered:
+            return "operator_preference"
+        if "always" in lowered or "never" in lowered or "must" in lowered:
+            return "operating_constraint"
+        return "durable_fact"
+
+
+def _split_signal_lines(source_text: str) -> list[str]:
+    return [line.strip() for line in source_text.splitlines() if line.strip()]
 
 
 def _naive_utc_now() -> datetime:

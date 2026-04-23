@@ -14,6 +14,8 @@ from hive.runtime.post_run_review import (
     PostRunReviewCandidateCreate,
     PostRunReviewCandidateStore,
     PostRunReviewCandidateValidationError,
+    PostRunReviewEmitter,
+    PostRunReviewInput,
     ReviewEvidenceRef,
 )
 
@@ -160,3 +162,55 @@ async def test_create_candidate_rejects_mismatched_detail_payload() -> None:
                 detail_payload=ContinuityNoteCandidatePayload(note_class="wrong"),
             )
         )
+
+
+@pytest.mark.asyncio
+async def test_emitter_builds_bounded_candidates_for_completed_run() -> None:
+    db = _FakeScopedDB(project_id="proj_alpha")
+    emitter = PostRunReviewEmitter(PostRunReviewCandidateStore(db))
+
+    execution = await emitter.emit_for_completed_run(
+        PostRunReviewInput(
+            project_id="proj_alpha",
+            agent_id="keeper:proj_alpha",
+            run_id="run_002",
+            trace_id="trace_002",
+            input_text="Remember that the PM prefers the weekly digest before Friday noon.",
+            response_text="Next steps: follow up with the PM after the draft ships.",
+            source_message_count=5,
+            source_tool_result_count=1,
+            tool_artifact_ids=("artifact_001",),
+        )
+    )
+
+    assert execution.outcome == "emitted"
+    assert execution.emitted_count == 2
+    assert execution.candidate_types == ("durable_fact", "continuity_note")
+
+    rows = await PostRunReviewCandidateStore(db).list_candidates(run_id="run_002")
+    assert [row.candidate_type for row in rows] == ["continuity_note", "durable_fact"]
+    assert rows[0].source_tool_result_count == 1
+    assert rows[0].evidence_refs[-1].ref_id == "artifact_001"
+
+
+@pytest.mark.asyncio
+async def test_emitter_skips_when_completed_run_has_no_candidate_signals() -> None:
+    db = _FakeScopedDB(project_id="proj_alpha")
+    emitter = PostRunReviewEmitter(PostRunReviewCandidateStore(db))
+
+    execution = await emitter.emit_for_completed_run(
+        PostRunReviewInput(
+            project_id="proj_alpha",
+            agent_id="keeper:proj_alpha",
+            run_id="run_003",
+            trace_id="trace_003",
+            input_text="Thanks for the update.",
+            response_text="Done.",
+            source_message_count=2,
+            source_tool_result_count=0,
+        )
+    )
+
+    assert execution.outcome == "skipped"
+    assert execution.reason == "no_candidate_signals"
+    assert execution.emitted_count == 0

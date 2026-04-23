@@ -62,6 +62,8 @@ The runtime contract expects bounded events to expose at least:
 - how many tool results were microcompacted
 - whether durable-memory flush ran
 - whether compaction used chunking or fallback
+- whether post-run review ran or skipped
+- which post-run review candidate types were emitted
 
 ## 2. Runtime hook contract
 
@@ -75,7 +77,7 @@ stable contract beyond tool execution alone.
 | Prompt hooks | prompt metadata collection, retrieval-budget decisions, prompt policy warnings | fail open |
 | Compaction hooks | compaction tracing, fallback instrumentation, context-governance review | fail open |
 | Tool hooks | reuse and normalize existing tool lifecycle reporting | keep existing tool semantics; policy hooks may fail closed |
-| Response hooks | final response validation, duplicate-message suppression, channel-output guards | fail open unless explicitly configured as governance-critical |
+| Response hooks | final response validation, duplicate-message suppression, channel-output guards, and safe post-run review triggering after a completed response boundary | fail open unless explicitly configured as governance-critical |
 
 ### Payload rules
 
