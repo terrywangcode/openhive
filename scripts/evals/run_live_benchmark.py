@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from collections.abc import Iterator
@@ -18,7 +19,7 @@ if str(SCRIPT_DIR) not in sys.path:
 from common import ensure_directory, parse_metadata, repo_root, resolve_repo_path  # noqa: E402,I001
 from materialize_benchmark_project_skills import materialize_benchmark_project_skills  # noqa: E402
 from generate_benchmark_pack import ADAPTER_DEFAULTS, generate_pack  # noqa: E402
-from live_api import LiveApiClient  # noqa: E402
+from live_api import LiveApiClient, expect_success, request_json_with_retry  # noqa: E402
 from materialize_document_skill_fixtures import materialize_document_skill_fixtures  # noqa: E402
 from report import build_history_report  # noqa: E402
 from run import run_pack  # noqa: E402
@@ -64,7 +65,7 @@ def run_live_benchmark(
     materialize_document_skill_fixtures(
         output_root=resolve_repo_path(".artifacts/evals/skill-fixtures", root=base),
     )
-    materialize_benchmark_project_skills(
+    benchmark_skill_result = materialize_benchmark_project_skills(
         project_root=resolve_repo_path(f".runtime/projects/{project_id}", root=base),
         fixture_root=resolve_repo_path(".artifacts/evals/skill-fixtures", root=base),
     )
@@ -73,6 +74,22 @@ def run_live_benchmark(
         username=username,
         password=password,
     )
+    manifest_path = benchmark_skill_result.get("manifest_path")
+    if isinstance(manifest_path, Path):
+        resolved_manifest_path = manifest_path
+    elif isinstance(manifest_path, str) and manifest_path:
+        resolved_manifest_path = Path(manifest_path)
+    else:
+        resolved_manifest_path = None
+    if resolved_manifest_path is not None:
+        _reset_keeper_benchmark_skill_state(
+            benchmark=benchmark,
+            project_id=project_id,
+            api_base_url=api_base_url,
+            username=username,
+            password=password,
+            manifest_path=resolved_manifest_path,
+        )
 
     generated = generate_pack(
         benchmark=benchmark,
@@ -146,6 +163,55 @@ def _preflight_login(*, api_base_url: str, username: str, password: str) -> None
     client.login()
 
 
+def _reset_keeper_benchmark_skill_state(
+    *,
+    benchmark: str,
+    project_id: str,
+    api_base_url: str,
+    username: str,
+    password: str,
+    manifest_path: Path,
+) -> None:
+    if benchmark != "keeper-web":
+        return
+    if not manifest_path.exists():
+        raise FileNotFoundError(f"Benchmark skill manifest not found: {manifest_path}")
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    keeper_skill_names = _string_list(manifest.get("keeper_skills"))
+    if not keeper_skill_names:
+        return
+
+    client = LiveApiClient(
+        base_url=api_base_url,
+        username=username,
+        password=password,
+    )
+    client.login()
+
+    for skill_name in keeper_skill_names:
+        response = expect_success(
+            request_json_with_retry(
+                client,
+                "POST",
+                f"/api/projects/{project_id}/skills/remove",
+                payload={
+                    "target_agent_role": "keeper",
+                    "skill_name": skill_name,
+                    "install_mode": "override",
+                    "override_reason": "Reset benchmark project state before live Keeper eval run.",
+                },
+                context=f"reset Keeper benchmark skill {skill_name}",
+            ),
+            context=f"reset Keeper benchmark skill {skill_name}",
+        )
+        status = response.get("status")
+        if status not in {"removed", "not_installed"}:
+            raise RuntimeError(
+                f"Unexpected Keeper benchmark skill reset status for {skill_name}: {status!r}"
+            )
+
+
 def _ensure_workspace_mapping_available(
     *,
     case_dir: Path,
@@ -177,6 +243,12 @@ def _temporary_env(updates: dict[str, str]) -> Iterator[None]:
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+
+
+def _string_list(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str) and item]
 
 
 def main(argv: list[str] | None = None) -> int:

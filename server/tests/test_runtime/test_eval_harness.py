@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -36,6 +37,7 @@ eval_reference_text = _load_module("scripts", "evals", "judges", "reference_text
 eval_tool_contract = _load_module("scripts", "evals", "judges", "tool_contract.py")
 eval_task_status = _load_module("scripts", "evals", "judges", "task_status.py")
 eval_document_fixtures = _load_module("scripts", "evals", "materialize_document_skill_fixtures.py")
+eval_benchmark_skills = _load_module("scripts", "evals", "materialize_benchmark_project_skills.py")
 eval_workspace_map = _load_module("scripts", "evals", "workspace_map.py")
 eval_run_live_benchmark = _load_module("scripts", "evals", "run_live_benchmark.py")
 eval_run_live_pack = _load_module("scripts", "evals", "run_live_pack.py")
@@ -1631,6 +1633,57 @@ def test_live_keeper_session_runner_creates_session_and_posts_follow_up(
     assert output_path.exists()
 
 
+@pytest.mark.parametrize(
+    ("skill_name", "fixture_name", "payload_factory", "expected_text"),
+    [
+        (
+            "benchmark-brief-reader",
+            "launch_brief",
+            lambda fixture_path: {
+                "task": f"Read the benchmark file at {fixture_path} and extract the codename."
+            },
+            "MAPLE-DELTA",
+        ),
+        (
+            "benchmark-matrix-reader",
+            "ops_matrix",
+            lambda fixture_path: {
+                "request": {"path": str(fixture_path)}
+            },
+            "Tariq 13:45 UTC",
+        ),
+    ],
+)
+def test_materialized_benchmark_skills_accept_path_from_prompt_or_generic_keys(
+    tmp_path: Path,
+    skill_name: str,
+    fixture_name: str,
+    payload_factory,
+    expected_text: str,
+) -> None:
+    project_root = tmp_path / ".runtime" / "projects" / "proj1"
+    fixture_root = tmp_path / ".artifacts" / "evals" / "skill-fixtures"
+    manifest = eval_benchmark_skills.materialize_benchmark_project_skills(
+        project_root=project_root,
+        fixture_root=fixture_root,
+    )
+
+    manifest_payload = json.loads(Path(manifest["manifest_path"]).read_text(encoding="utf-8"))
+    fixture_path = Path(manifest_payload["fixtures"][fixture_name]).resolve()
+    run_path = project_root / "skills" / "promoted" / skill_name / "scripts" / "run.py"
+    completed = subprocess.run(
+        [sys.executable, str(run_path)],
+        input=json.dumps(payload_factory(fixture_path)).encode("utf-8"),
+        capture_output=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr.decode("utf-8")
+    response = json.loads(completed.stdout.decode("utf-8"))
+    assert response["error"] is None
+    assert response["text"] == expected_text
+
+
 def test_live_keeper_session_runner_uses_case_timeout_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2088,6 +2141,10 @@ def test_run_live_benchmark_orchestrates_generate_run_and_report(
     generated_dataset_path.parent.mkdir(parents=True, exist_ok=True)
     generated_pack_path.write_text("{}", encoding="utf-8")
     generated_dataset_path.write_text("", encoding="utf-8")
+    manifest_path = tmp_path / ".runtime" / "projects" / "proj1" / "skills" / "benchmark-skill-manifest.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps({"keeper_skills": ["benchmark-brief-reader"]}), encoding="utf-8")
+    captured_reset: dict[str, object] = {}
 
     monkeypatch.setattr(
         eval_run_live_benchmark,
@@ -2102,7 +2159,10 @@ def test_run_live_benchmark_orchestrates_generate_run_and_report(
     monkeypatch.setattr(
         eval_run_live_benchmark,
         "materialize_benchmark_project_skills",
-        lambda **_: {"project_root": tmp_path / ".runtime" / "projects" / "proj1"},
+        lambda **_: {
+            "project_root": tmp_path / ".runtime" / "projects" / "proj1",
+            "manifest_path": manifest_path,
+        },
     )
     monkeypatch.setattr(
         eval_run_live_benchmark,
@@ -2133,6 +2193,11 @@ def test_run_live_benchmark_orchestrates_generate_run_and_report(
         "build_history_report",
         lambda **_: "# report\n",
     )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_reset_keeper_benchmark_skill_state",
+        lambda **kwargs: captured_reset.update(kwargs),
+    )
 
     result = eval_run_live_benchmark.run_live_benchmark(
         benchmark="gaia",
@@ -2159,7 +2224,69 @@ def test_run_live_benchmark_orchestrates_generate_run_and_report(
     assert result["pack_id"] == "gaia-live"
     assert captured_env["project_id"] == "proj1"
     assert captured_env["api_base_url"] == "http://127.0.0.1:8080"
+    assert captured_reset["benchmark"] == "gaia"
+    assert captured_reset["manifest_path"] == manifest_path
     assert Path(result["history_report_path"]).exists()
+
+
+def test_reset_keeper_benchmark_skill_state_removes_only_keeper_skills(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest_path = tmp_path / "benchmark-skill-manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "keeper_skills": ["benchmark-brief-reader", "benchmark-matrix-reader"],
+                "scout_skills": ["benchmark-brief-reader-scout"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    requested_payloads: list[dict[str, object]] = []
+
+    class FakeClient:
+        def __init__(self, **kwargs: object) -> None:
+            self.kwargs = kwargs
+
+        def login(self) -> None:
+            return None
+
+    def _fake_request_json_with_retry(client, method, path, **kwargs):
+        assert isinstance(client, FakeClient)
+        assert method == "POST"
+        assert path == "/api/projects/proj1/skills/remove"
+        requested_payloads.append(kwargs["payload"])
+        return eval_live_api.LiveResponse(
+            status=200,
+            body={"status": "not_installed"},
+        )
+
+    monkeypatch.setattr(eval_run_live_benchmark, "LiveApiClient", FakeClient)
+    monkeypatch.setattr(eval_run_live_benchmark, "request_json_with_retry", _fake_request_json_with_retry)
+
+    eval_run_live_benchmark._reset_keeper_benchmark_skill_state(
+        benchmark="keeper-web",
+        project_id="proj1",
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        manifest_path=manifest_path,
+    )
+
+    assert requested_payloads == [
+        {
+            "target_agent_role": "keeper",
+            "skill_name": "benchmark-brief-reader",
+            "install_mode": "override",
+            "override_reason": "Reset benchmark project state before live Keeper eval run.",
+        },
+        {
+            "target_agent_role": "keeper",
+            "skill_name": "benchmark-matrix-reader",
+            "install_mode": "override",
+            "override_reason": "Reset benchmark project state before live Keeper eval run.",
+        },
+    ]
 
 
 def test_run_live_benchmark_main_defaults_output_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

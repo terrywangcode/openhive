@@ -39,6 +39,10 @@ config_schema:
 
 Reads a plain-text benchmark brief and extracts the launch codename from a line
 formatted as `Launch codename: VALUE`.
+
+Preferred runtime input is `context.file_path`, but the skill also accepts
+`file_path`, `path`, or any prompt/context string that contains the absolute
+path to the target file.
 """
 
 _BRIEF_RUN_PY = """#!/usr/bin/env python3
@@ -50,17 +54,47 @@ import sys
 from pathlib import Path
 
 
+_PATH_RE = re.compile(r\"(?:^|[\\s'\\\"`])(/[^\\s'\\\"`]+)\")
+
+
+def _coerce_path(value: object) -> Path | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    candidate = Path(value).expanduser().resolve()
+    if candidate.exists() and candidate.is_file():
+        return candidate
+    return None
+
+
+def _iter_strings(value: object):
+    if isinstance(value, str):
+        yield value
+        return
+    if isinstance(value, dict):
+        for nested in value.values():
+            yield from _iter_strings(nested)
+        return
+    if isinstance(value, list):
+        for nested in value:
+            yield from _iter_strings(nested)
+
+
 def _resolve_file_path(payload: dict[str, object]) -> Path:
-    for container_name in (\"context\", \"config\"):
-        container = payload.get(container_name)
-        if isinstance(container, dict):
-            value = container.get(\"file_path\")
-            if isinstance(value, str) and value.strip():
-                path = Path(value).expanduser().resolve()
-                if not path.exists() or not path.is_file():
-                    raise ValueError(f\"Benchmark file does not exist: {path}\")
+    candidate_keys = (\"file_path\", \"path\", \"file\", \"source_path\")
+    for container_name in (None, \"context\", \"config\"):
+        container = payload if container_name is None else payload.get(container_name)
+        if not isinstance(container, dict):
+            continue
+        for key in candidate_keys:
+            path = _coerce_path(container.get(key))
+            if path is not None:
                 return path
-    raise ValueError(\"Provide context.file_path or config.file_path\")
+    for text in _iter_strings(payload):
+        for match in _PATH_RE.finditer(text):
+            path = _coerce_path(match.group(1))
+            if path is not None:
+                return path
+    raise ValueError(\"Provide file_path/path or include the absolute file path in the input payload\")
 
 
 def main() -> int:
@@ -145,27 +179,62 @@ config_schema:
 # benchmark-matrix-reader
 
 Reads a local JSON fixture with `owner` and `launch_window` fields.
+
+Preferred runtime input is `context.file_path`, but the skill also accepts
+`file_path`, `path`, or any prompt/context string that contains the absolute
+path to the target file.
 """
 
 _MATRIX_RUN_PY = """#!/usr/bin/env python3
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
 
+_PATH_RE = re.compile(r\"(?:^|[\\s'\\\"`])(/[^\\s'\\\"`]+)\")
+
+
+def _coerce_path(value: object) -> Path | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    candidate = Path(value).expanduser().resolve()
+    if candidate.exists() and candidate.is_file():
+        return candidate
+    return None
+
+
+def _iter_strings(value: object):
+    if isinstance(value, str):
+        yield value
+        return
+    if isinstance(value, dict):
+        for nested in value.values():
+            yield from _iter_strings(nested)
+        return
+    if isinstance(value, list):
+        for nested in value:
+            yield from _iter_strings(nested)
+
+
 def _resolve_file_path(payload: dict[str, object]) -> Path:
-    for container_name in (\"context\", \"config\"):
-        container = payload.get(container_name)
-        if isinstance(container, dict):
-            value = container.get(\"file_path\")
-            if isinstance(value, str) and value.strip():
-                path = Path(value).expanduser().resolve()
-                if not path.exists() or not path.is_file():
-                    raise ValueError(f\"Benchmark file does not exist: {path}\")
+    candidate_keys = (\"file_path\", \"path\", \"file\", \"source_path\")
+    for container_name in (None, \"context\", \"config\"):
+        container = payload if container_name is None else payload.get(container_name)
+        if not isinstance(container, dict):
+            continue
+        for key in candidate_keys:
+            path = _coerce_path(container.get(key))
+            if path is not None:
                 return path
-    raise ValueError(\"Provide context.file_path or config.file_path\")
+    for text in _iter_strings(payload):
+        for match in _PATH_RE.finditer(text):
+            path = _coerce_path(match.group(1))
+            if path is not None:
+                return path
+    raise ValueError(\"Provide file_path/path or include the absolute file path in the input payload\")
 
 
 def main() -> int:
@@ -250,6 +319,13 @@ def materialize_benchmark_project_skills(*, project_root: Path, fixture_root: Pa
         "promoted_root": str(promoted_root),
         "fixture_root": str(fixture_root),
         "skills": {name: str(path) for name, path in skill_dirs.items()},
+        "keeper_skills": [
+            "benchmark-brief-reader",
+            "benchmark-matrix-reader",
+        ],
+        "scout_skills": [
+            "benchmark-brief-reader-scout",
+        ],
         "fixtures": {
             "launch_brief": str(launch_brief_path),
             "ops_matrix": str(ops_matrix_path),
