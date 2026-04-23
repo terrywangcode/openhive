@@ -16,6 +16,7 @@ import structlog
 
 from hive.agent.memory_search import HybridMemorySearch
 from hive.agent.tools.base import Tool, register_tool
+from hive.config import load_group_config
 from hive.db.scoped import ScopedDB
 from hive.runtime_workspace import default_projects_root
 from hive.skills.assignments import (
@@ -80,6 +81,9 @@ class RunSkillTool(Tool):
         }
 
     async def execute(self, skill_name: str, input_data: dict, tool_use_id: str | None = None, **_: Any) -> str:
+        # Local Chat rooms can update installed_skills after the room is created, so
+        # refresh Scout skill assignments from runtime state before each execution.
+        self._refresh_installed_skills_from_runtime_state()
         assignment = find_skill_assignment(self._installed_skills, skill_name)
         if assignment is None:
             return (
@@ -116,6 +120,22 @@ class RunSkillTool(Tool):
             **run_kwargs,
         )
         return json.dumps(result, ensure_ascii=False)
+
+    def _refresh_installed_skills_from_runtime_state(self) -> None:
+        group_id = self.scope.group_id
+        if not isinstance(group_id, str) or not group_id:
+            return
+        try:
+            group_config = load_group_config(
+                self.scope.project_id,
+                group_id,
+                workspace=self._workspace,
+            )
+        except Exception:
+            return
+        installed_entries = group_config.get("installed_skills", [])
+        if isinstance(installed_entries, list):
+            self._installed_skills = normalize_skill_assignments(installed_entries)
 
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Materialize small local document fixtures for Keeper document-reader benchmarks."""
+"""Materialize deterministic local fixtures for built-in document and research skill benchmarks."""
 
 from __future__ import annotations
 
@@ -33,16 +33,41 @@ _PDF_LINES = [
     "Confidence: high",
 ]
 
+_HTML_PAGE = """<!doctype html>
+<html>
+  <head>
+    <title>Launch Console</title>
+  </head>
+  <body>
+    <h1>MAPLE-DELTA</h1>
+    <h2>Tariq 13:45 UTC</h2>
+    <p>Status remains green for the launch review.</p>
+    <a href="/approve">Approve window</a>
+  </body>
+</html>
+"""
+
+_SEARCH_CORPUS_FILES = {
+    "alerts/primary.txt": "Primary fallback code: ORBIT-LANTERN\nOwner handoff: Tariq\n",
+    "ops/summary.md": "Launch codename: MAPLE-DELTA\nLaunch window: 13:45 UTC\n",
+}
+
 
 def materialize_document_skill_fixtures(*, output_root: Path) -> dict[str, object]:
     ensure_directory(output_root)
     docx_path = output_root / "launch-brief.docx"
     xlsx_path = output_root / "ops-matrix.xlsx"
     pdf_path = output_root / "research-brief.pdf"
+    html_path = output_root / "launch-console.html"
+    pptx_path = output_root / "launch-review.pptx"
+    search_corpus_root = output_root / "search-corpus"
 
     _write_docx(docx_path, _DOCX_TEXT)
     _write_xlsx(xlsx_path, _XLSX_ROWS)
     _write_pdf(pdf_path, _PDF_LINES)
+    html_path.write_text(_HTML_PAGE, encoding="utf-8")
+    _write_pptx(pptx_path)
+    _write_search_corpus(search_corpus_root)
 
     manifest = {
         "generated_at": utc_now_iso(),
@@ -51,6 +76,9 @@ def materialize_document_skill_fixtures(*, output_root: Path) -> dict[str, objec
             "docx": str(docx_path),
             "xlsx": str(xlsx_path),
             "pdf": str(pdf_path),
+            "html": str(html_path),
+            "pptx": str(pptx_path),
+            "search_corpus": str(search_corpus_root),
         },
     }
     manifest_path = output_root / "manifest.json"
@@ -206,6 +234,85 @@ def _write_pdf(path: Path, lines: list[str]) -> None:
         ).encode("ascii")
     )
     path.write_bytes(bytes(pdf))
+
+
+def _write_pptx(path: Path) -> None:
+    content_types = (
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+        "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n"
+        "  <Default Extension=\"rels\" "
+        "ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\n"
+        "  <Default Extension=\"xml\" ContentType=\"application/xml\"/>\n"
+        "  <Override PartName=\"/ppt/presentation.xml\" "
+        "ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml\"/>\n"
+        "  <Override PartName=\"/ppt/slides/slide1.xml\" "
+        "ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slide+xml\"/>\n"
+        "  <Override PartName=\"/ppt/slides/slide2.xml\" "
+        "ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slide+xml\"/>\n"
+        "</Types>\n"
+    )
+    package_rels = (
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+        "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n"
+        "  <Relationship Id=\"rId1\" "
+        "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" "
+        "Target=\"ppt/presentation.xml\"/>\n"
+        "</Relationships>\n"
+    )
+    presentation_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <p:sldIdLst>
+    <p:sldId id="256" r:id="rId1"/>
+    <p:sldId id="257" r:id="rId2"/>
+  </p:sldIdLst>
+</p:presentation>
+"""
+    presentation_rels = (
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+        "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n"
+        "  <Relationship Id=\"rId1\" "
+        "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide\" "
+        "Target=\"slides/slide1.xml\"/>\n"
+        "  <Relationship Id=\"rId2\" "
+        "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide\" "
+        "Target=\"slides/slide2.xml\"/>\n"
+        "</Relationships>\n"
+    )
+    slide_one = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld>
+    <p:spTree>
+      <p:sp><p:txBody><a:p><a:r><a:t>Launch Review</a:t></a:r></a:p></p:txBody></p:sp>
+      <p:sp><p:txBody><a:p><a:r><a:t>Owner: Tariq</a:t></a:r></a:p></p:txBody></p:sp>
+    </p:spTree>
+  </p:cSld>
+</p:sld>
+"""
+    slide_two = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld>
+    <p:spTree>
+      <p:sp><p:txBody><a:p><a:r><a:t>Launch window: 13:45 UTC</a:t></a:r></a:p></p:txBody></p:sp>
+      <p:sp><p:txBody><a:p><a:r><a:t>Status: green</a:t></a:r></a:p></p:txBody></p:sp>
+    </p:spTree>
+  </p:cSld>
+</p:sld>
+"""
+    with ZipFile(path, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", content_types)
+        archive.writestr("_rels/.rels", package_rels)
+        archive.writestr("ppt/presentation.xml", presentation_xml)
+        archive.writestr("ppt/_rels/presentation.xml.rels", presentation_rels)
+        archive.writestr("ppt/slides/slide1.xml", slide_one)
+        archive.writestr("ppt/slides/slide2.xml", slide_two)
+
+
+def _write_search_corpus(root: Path) -> None:
+    ensure_directory(root)
+    for relative_path, content in _SEARCH_CORPUS_FILES.items():
+        path = root / relative_path
+        ensure_directory(path.parent)
+        path.write_text(content, encoding="utf-8")
 
 
 def _xml_escape(value: str) -> str:

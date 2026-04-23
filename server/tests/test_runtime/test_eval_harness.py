@@ -39,6 +39,7 @@ eval_task_status = _load_module("scripts", "evals", "judges", "task_status.py")
 eval_workspace_artifact = _load_module("scripts", "evals", "judges", "workspace_artifact.py")
 eval_document_fixtures = _load_module("scripts", "evals", "materialize_document_skill_fixtures.py")
 eval_benchmark_skills = _load_module("scripts", "evals", "materialize_benchmark_project_skills.py")
+eval_runtime_builtin_skills = _load_module("scripts", "evals", "materialize_runtime_builtin_skills.py")
 eval_workspace_map = _load_module("scripts", "evals", "workspace_map.py")
 eval_run_live_benchmark = _load_module("scripts", "evals", "run_live_benchmark.py")
 eval_run_live_pack = _load_module("scripts", "evals", "run_live_pack.py")
@@ -859,6 +860,12 @@ def test_tool_use_samples_preserve_tool_contracts(tmp_path: Path) -> None:
     scout_signal_chain_case = json.loads(
         (gaia_result["case_dir"] / "gaia-tooluse-inventory-skill-signal-chain.json").read_text(encoding="utf-8")
     )
+    scout_html_pptx_case = json.loads(
+        (gaia_result["case_dir"] / "gaia-tooluse-builtin-html-pptx-chain.json").read_text(encoding="utf-8")
+    )
+    scout_search_signal_case = json.loads(
+        (gaia_result["case_dir"] / "gaia-tooluse-builtin-search-signal-chain.json").read_text(encoding="utf-8")
+    )
     keeper_case = json.loads(
         (keeper_result["case_dir"] / "keeper-tooluse-query-double-audit.json").read_text(encoding="utf-8")
     )
@@ -867,6 +874,12 @@ def test_tool_use_samples_preserve_tool_contracts(tmp_path: Path) -> None:
     )
     keeper_query_command_skill_case = json.loads(
         (keeper_result["case_dir"] / "keeper-tooluse-query-command-skill-chain.json").read_text(encoding="utf-8")
+    )
+    keeper_builtin_html_case = json.loads(
+        (keeper_result["case_dir"] / "keeper-tooluse-builtin-html-reader-chain.json").read_text(encoding="utf-8")
+    )
+    keeper_builtin_search_pptx_case = json.loads(
+        (keeper_result["case_dir"] / "keeper-tooluse-builtin-search-pptx-chain.json").read_text(encoding="utf-8")
     )
     keeper_chain_case = json.loads(
         (keeper_result["case_dir"] / "keeper-tooluse-inventory-memory-chain.json").read_text(encoding="utf-8")
@@ -877,17 +890,25 @@ def test_tool_use_samples_preserve_tool_contracts(tmp_path: Path) -> None:
     assert scout_chain_case["source_record"]["scout_installed_skills"][1]["name"] == "benchmark-matrix-reader-scout"
     assert scout_signal_chain_case["tool_contract"]["required_tool_invocations"]["record_signal"] == 1
     assert scout_signal_chain_case["tool_contract"]["required_tool_invocations"]["run_skill"] == 2
+    assert scout_html_pptx_case["tool_contract"]["required_tool_invocations"]["run_skill"] == 3
+    assert scout_html_pptx_case["source_record"]["scout_installed_skills"][0]["source"] == "builtin"
+    assert scout_search_signal_case["tool_contract"]["required_tool_invocations"]["record_signal"] == 1
+    assert scout_search_signal_case["source_record"]["scout_installed_skills"][0]["name"] == "workspace-search-basic"
     assert keeper_case["tool_contract"]["required_tool_invocations"]["query_data"] == 2
     assert keeper_command_skill_case["tool_contract"]["required_tool_invocations"]["run_project_command"] == 2
     assert keeper_query_command_skill_case["tool_contract"]["required_tool_invocations"]["query_data"] == 1
     assert keeper_query_command_skill_case["tool_contract"]["required_tool_invocations"]["run_keeper_skill"] == 1
+    assert keeper_builtin_html_case["tool_contract"]["required_tool_invocations"]["install_keeper_skill"] == 1
+    assert keeper_builtin_html_case["tool_contract"]["required_tool_invocations"]["run_keeper_skill"] == 1
+    assert keeper_builtin_search_pptx_case["tool_contract"]["required_tool_invocations"]["install_keeper_skill"] == 2
+    assert keeper_builtin_search_pptx_case["tool_contract"]["required_tool_invocations"]["run_keeper_skill"] == 2
     assert (
         keeper_chain_case["tool_contract"]["expected_tools"]
         == ["list_assigned_skills", "recall_memory"]
     )
 
 
-def test_materialize_document_skill_fixtures_writes_docx_xlsx_and_pdf(tmp_path: Path) -> None:
+def test_materialize_document_skill_fixtures_writes_document_html_pptx_and_search_files(tmp_path: Path) -> None:
     result = eval_document_fixtures.materialize_document_skill_fixtures(
         output_root=tmp_path / "skill-fixtures",
     )
@@ -897,12 +918,51 @@ def test_materialize_document_skill_fixtures_writes_docx_xlsx_and_pdf(tmp_path: 
     docx_path = Path(str(files["docx"]))
     xlsx_path = Path(str(files["xlsx"]))
     pdf_path = Path(str(files["pdf"]))
+    html_path = Path(str(files["html"]))
+    pptx_path = Path(str(files["pptx"]))
+    search_corpus_root = Path(str(files["search_corpus"]))
     assert docx_path.exists()
     assert xlsx_path.exists()
     assert pdf_path.exists()
+    assert html_path.exists()
+    assert pptx_path.exists()
+    assert search_corpus_root.is_dir()
     assert docx_path.suffix == ".docx"
     assert xlsx_path.suffix == ".xlsx"
     assert pdf_path.read_bytes().startswith(b"%PDF-1.4")
+    assert "Launch Console" in html_path.read_text(encoding="utf-8")
+    assert pptx_path.suffix == ".pptx"
+    assert (search_corpus_root / "alerts" / "primary.txt").exists()
+
+
+def test_materialize_runtime_builtin_skills_copies_benchmark_handlers(tmp_path: Path) -> None:
+    source_root = tmp_path / "server-skills"
+    (source_root / "_shared").mkdir(parents=True, exist_ok=True)
+    (source_root / "_shared" / "document_readers.py").write_text("# shared\n", encoding="utf-8")
+    for skill_name in (
+        "document-reader-docx",
+        "document-reader-html",
+        "document-reader-pdf",
+        "document-reader-pptx",
+        "document-reader-xlsx",
+        "workspace-search-basic",
+    ):
+        skill_root = source_root / "handlers" / skill_name
+        (skill_root / "scripts").mkdir(parents=True, exist_ok=True)
+        (skill_root / "SKILL.md").write_text(f"---\nname: {skill_name}\nversion: 1.0.0\n---\n", encoding="utf-8")
+        (skill_root / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
+
+    result = eval_runtime_builtin_skills.materialize_runtime_builtin_skills(
+        source_root=source_root,
+        output_root=tmp_path / ".runtime" / "skills",
+    )
+
+    copied_root = Path(str(result["output_root"]))
+    assert (copied_root / "_shared" / "document_readers.py").exists()
+    assert (copied_root / "handlers" / "document-reader-html" / "SKILL.md").exists()
+    assert (copied_root / "handlers" / "document-reader-pptx" / "scripts" / "run.py").exists()
+    assert (copied_root / "handlers" / "workspace-search-basic" / "SKILL.md").exists()
+    assert Path(str(result["manifest_path"])).exists()
 
 
 def test_materialize_sample_workspaces_recreates_clean_git_repos(tmp_path: Path) -> None:
@@ -1997,6 +2057,18 @@ def test_live_sandbox_runner_polls_and_auto_approves(tmp_path: Path, monkeypatch
                 return eval_live_api.LiveResponse(status=200, body={"id": "task-1", "status": "applied"})
             if method == "GET" and path.endswith("/dev-tasks/task-1/artifacts"):
                 return eval_live_api.LiveResponse(status=200, body=[{"artifact_id": "patch-1", "kind": "patch"}])
+            if method == "GET" and "/dev-tasks/task-1/artifacts/content" in path:
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={
+                        "artifact_id": "patch-1",
+                        "kind": "patch",
+                        "encoding": "utf-8",
+                        "content": "diff --git a/tracked.txt b/tracked.txt\n",
+                        "size_bytes": 35,
+                        "metadata": {},
+                    },
+                )
             if method == "GET" and path.endswith("/dev-tasks/task-1/runtime-events"):
                 return eval_live_api.LiveResponse(status=200, body={"items": [{"event_kind": "lifecycle"}]})
             raise AssertionError(f"Unexpected request: {method} {path}")
@@ -2084,6 +2156,18 @@ def test_live_sandbox_runner_retries_rate_limited_create(tmp_path: Path, monkeyp
                 return eval_live_api.LiveResponse(status=200, body={"id": "task-1", "status": "applied"})
             if method == "GET" and path.endswith("/dev-tasks/task-1/artifacts"):
                 return eval_live_api.LiveResponse(status=200, body=[{"artifact_id": "patch-1", "kind": "patch"}])
+            if method == "GET" and "/dev-tasks/task-1/artifacts/content" in path:
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={
+                        "artifact_id": "patch-1",
+                        "kind": "patch",
+                        "encoding": "utf-8",
+                        "content": "diff --git a/tracked.txt b/tracked.txt\n",
+                        "size_bytes": 35,
+                        "metadata": {},
+                    },
+                )
             if method == "GET" and path.endswith("/dev-tasks/task-1/runtime-events"):
                 return eval_live_api.LiveResponse(status=200, body={"items": [{"event_kind": "lifecycle"}]})
             raise AssertionError(f"Unexpected request: {method} {path}")
@@ -2167,6 +2251,18 @@ def test_live_sandbox_runner_can_auto_reject(tmp_path: Path, monkeypatch: pytest
                 return eval_live_api.LiveResponse(status=200, body={"id": "task-1", "status": "rejected"})
             if method == "GET" and path.endswith("/dev-tasks/task-1/artifacts"):
                 return eval_live_api.LiveResponse(status=200, body=[{"artifact_id": "patch-1", "kind": "patch"}])
+            if method == "GET" and "/dev-tasks/task-1/artifacts/content" in path:
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={
+                        "artifact_id": "patch-1",
+                        "kind": "patch",
+                        "encoding": "utf-8",
+                        "content": "diff --git a/tracked.txt b/tracked.txt\n",
+                        "size_bytes": 35,
+                        "metadata": {},
+                    },
+                )
             if method == "GET" and path.endswith("/dev-tasks/task-1/runtime-events"):
                 return eval_live_api.LiveResponse(status=200, body={"items": [{"event_kind": "lifecycle"}]})
             raise AssertionError(f"Unexpected request: {method} {path}")
@@ -2194,6 +2290,191 @@ def test_live_sandbox_runner_can_auto_reject(tmp_path: Path, monkeypatch: pytest
     )
 
     assert payload["final"]["status"] == "rejected"
+
+
+def test_live_sandbox_runner_keeps_awaiting_approval_and_fetches_artifact_contents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "terminal-bench",
+                "benchmark_case_id": "tb-manual",
+                "prompt": "Update tracked.txt",
+                "source_record": {
+                    "repo": "demo-repo",
+                    "target_paths": ["tracked.txt"],
+                    "acceptance_criteria": ["tracked.txt is updated"],
+                    "approval_decision": "manual",
+                    "expected_status": "awaiting_approval",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    workspace_root = tmp_path / "repos"
+    (workspace_root / "demo-repo").mkdir(parents=True, exist_ok=True)
+    output_path = tmp_path / "sandbox-output.json"
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            self.status_index = 0
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del payload, include_cookie
+            if method == "POST" and path.endswith("/dev-tasks"):
+                return eval_live_api.LiveResponse(status=201, body={"id": "task-1", "status": "running"})
+            if method == "GET" and path.endswith("/dev-tasks/task-1"):
+                self.status_index += 1
+                if self.status_index == 1:
+                    return eval_live_api.LiveResponse(status=200, body={"id": "task-1", "status": "running"})
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={"id": "task-1", "status": "awaiting_approval", "result_summary": "Patch ready"},
+                )
+            if method == "GET" and path.endswith("/dev-tasks/task-1/artifacts"):
+                return eval_live_api.LiveResponse(status=200, body=[{"artifact_id": "patch-1", "kind": "patch"}])
+            if method == "GET" and "/dev-tasks/task-1/artifacts/content" in path:
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={
+                        "artifact_id": "patch-1",
+                        "kind": "patch",
+                        "encoding": "utf-8",
+                        "content": "diff --git a/tracked.txt b/tracked.txt\n",
+                        "size_bytes": 35,
+                        "metadata": {},
+                    },
+                )
+            if method == "GET" and path.endswith("/dev-tasks/task-1/runtime-events"):
+                return eval_live_api.LiveResponse(status=200, body={"items": [{"event_kind": "lifecycle"}]})
+            raise AssertionError(f"Unexpected request: {method} {path}")
+
+    monkeypatch.setattr(eval_live_sandbox_task, "LiveApiClient", FakeClient)
+    monkeypatch.setattr(eval_live_sandbox_task.time, "sleep", lambda _: None)
+
+    payload = eval_live_sandbox_task.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        backend="codex",
+        network_mode="disabled",
+        auto_approve=True,
+        requested_by="runner",
+        requested_via_agent_id="keeper:proj1",
+        timeout_sec=10.0,
+        poll_interval_sec=0.01,
+        workspace_root=str(workspace_root),
+        workspace_map_path=None,
+        upload_workspace_archive=False,
+    )
+
+    assert payload["final"]["status"] == "awaiting_approval"
+    assert payload["approval_result"] is None
+    assert payload["artifact_contents"][0]["artifact_id"] == "patch-1"
+
+
+def test_live_sandbox_runner_stages_workspace_copy_and_preserves_pristine_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "terminal-bench",
+                "benchmark_case_id": "tb-stage-copy",
+                "prompt": "Update tracked.txt",
+                "source_record": {
+                    "repo": "demo-repo",
+                    "target_paths": ["tracked.txt"],
+                    "acceptance_criteria": ["tracked.txt is updated"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    workspace_root = tmp_path / "repos"
+    workspace_dir = workspace_root / "demo-repo"
+    workspace_dir.mkdir(parents=True, exist_ok=True)
+    (workspace_dir / "tracked.txt").write_text("before\n", encoding="utf-8")
+    output_path = tmp_path / "sandbox-output.json"
+    captured_create_payload: dict[str, object] = {}
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            self.status_index = 0
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del include_cookie
+            if method == "POST" and path.endswith("/dev-tasks"):
+                assert payload is not None
+                captured_create_payload.update(payload)
+                staged_workspace = Path(str(payload["workspace_path"]))
+                assert staged_workspace != workspace_dir
+                assert (staged_workspace / "tracked.txt").read_text(encoding="utf-8") == "before\n"
+                (staged_workspace / "tracked.txt").write_text("after\n", encoding="utf-8")
+                return eval_live_api.LiveResponse(status=201, body={"id": "task-1", "status": "running"})
+            if method == "GET" and path.endswith("/dev-tasks/task-1"):
+                self.status_index += 1
+                if self.status_index == 1:
+                    return eval_live_api.LiveResponse(status=200, body={"id": "task-1", "status": "running"})
+                return eval_live_api.LiveResponse(status=200, body={"id": "task-1", "status": "applied"})
+            if method == "GET" and path.endswith("/dev-tasks/task-1/artifacts"):
+                return eval_live_api.LiveResponse(status=200, body=[])
+            if method == "GET" and path.endswith("/dev-tasks/task-1/runtime-events"):
+                return eval_live_api.LiveResponse(status=200, body={"items": []})
+            raise AssertionError(f"Unexpected request: {method} {path}")
+
+    monkeypatch.setattr(eval_live_sandbox_task, "LiveApiClient", FakeClient)
+    monkeypatch.setattr(eval_live_sandbox_task.time, "sleep", lambda _: None)
+
+    payload = eval_live_sandbox_task.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        backend="codex",
+        network_mode="disabled",
+        auto_approve=False,
+        requested_by="runner",
+        requested_via_agent_id="keeper:proj1",
+        timeout_sec=10.0,
+        poll_interval_sec=0.01,
+        workspace_root=str(workspace_root),
+        workspace_map_path=None,
+        upload_workspace_archive=False,
+    )
+
+    assert payload["workspace_path"] == str(workspace_dir)
+    assert payload["requested_workspace_path"] == str(output_path.parent / "workspace")
+    assert captured_create_payload["workspace_path"] == str(output_path.parent / "workspace")
+    assert (workspace_dir / "tracked.txt").read_text(encoding="utf-8") == "before\n"
 
 
 def test_workspace_map_prefers_case_over_repo_and_root(tmp_path: Path) -> None:
@@ -2280,6 +2561,11 @@ def test_run_live_benchmark_orchestrates_generate_run_and_report(
         eval_run_live_benchmark,
         "materialize_document_skill_fixtures",
         lambda **_: {"output_root": tmp_path / "skill-fixtures"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_runtime_builtin_skills",
+        lambda **_: {"output_root": tmp_path / ".runtime" / "skills"},
     )
     monkeypatch.setattr(
         eval_run_live_benchmark,
@@ -2468,6 +2754,11 @@ def test_run_live_benchmark_requires_workspace_mapping_for_sandbox(
     )
     monkeypatch.setattr(
         eval_run_live_benchmark,
+        "materialize_runtime_builtin_skills",
+        lambda **_: {"output_root": tmp_path / ".runtime" / "skills"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
         "materialize_benchmark_project_skills",
         lambda **_: {"project_root": tmp_path / ".runtime" / "projects" / "proj1"},
     )
@@ -2503,6 +2794,107 @@ def test_run_live_benchmark_requires_workspace_mapping_for_sandbox(
             report_limit=5,
             root=tmp_path,
         )
+
+
+def test_run_live_benchmark_rematerializes_repo_sample_workspaces_for_sandbox(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generated_pack_path = tmp_path / "generated" / "packs" / "tb-live.json"
+    generated_case_dir = tmp_path / "generated" / "cases" / "tb-live"
+    generated_dataset_path = tmp_path / "generated" / "datasets" / "tb-live.jsonl"
+    sample_workspace_root = tmp_path / ".artifacts" / "evals" / "sample-workspaces"
+    workspace_map_path = sample_workspace_root / "workspace-map.json"
+    generated_pack_path.parent.mkdir(parents=True, exist_ok=True)
+    generated_case_dir.mkdir(parents=True, exist_ok=True)
+    generated_dataset_path.parent.mkdir(parents=True, exist_ok=True)
+    sample_workspace_root.mkdir(parents=True, exist_ok=True)
+    generated_pack_path.write_text("{}", encoding="utf-8")
+    generated_dataset_path.write_text("", encoding="utf-8")
+    (generated_case_dir / "case.json").write_text(
+        json.dumps({"benchmark_case_id": "tb-1", "source_record": {"repo": "org/demo-repo"}}),
+        encoding="utf-8",
+    )
+
+    captured_run_pack: dict[str, object] = {}
+    materialize_calls: list[tuple[Path, Path]] = []
+
+    monkeypatch.setattr(eval_run_live_benchmark, "_preflight_login", lambda **_: None)
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_document_skill_fixtures",
+        lambda **_: {"output_root": tmp_path / "skill-fixtures"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_runtime_builtin_skills",
+        lambda **_: {"output_root": tmp_path / ".runtime" / "skills"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_benchmark_project_skills",
+        lambda **_: {"project_root": tmp_path / ".runtime" / "projects" / "proj1"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "generate_pack",
+        lambda **_: {
+            "pack_path": generated_pack_path,
+            "dataset_path": generated_dataset_path,
+            "case_dir": generated_case_dir,
+        },
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_sample_workspaces",
+        lambda **kwargs: (
+            materialize_calls.append((kwargs["seed_root"], kwargs["output_root"])) or {
+                "workspace_root": kwargs["output_root"],
+                "workspace_map_path": kwargs["output_root"] / "workspace-map.json",
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "run_pack",
+        lambda **kwargs: (
+            captured_run_pack.update(kwargs) or {
+                "pack": {"pack_id": "tb-live"},
+                "run": {"run_id": "tb-run", "record_root": ".artifacts/evals"},
+                "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+            }
+        ),
+    )
+    monkeypatch.setattr(eval_run_live_benchmark, "build_history_report", lambda **_: "# report\n")
+
+    eval_run_live_benchmark.run_live_benchmark(
+        benchmark="terminal-bench",
+        source_path=tmp_path / "terminal.json",
+        profile_path=tmp_path / "terminal-profile.json",
+        output_root=tmp_path / "generated",
+        pack_id="tb-live",
+        display_name=None,
+        label="live",
+        metadata={},
+        record_root=".artifacts/evals",
+        project_id="proj1",
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        workspace_root=None,
+        workspace_map_path=str(workspace_map_path),
+        room_id=None,
+        room_name=None,
+        report_limit=5,
+        root=tmp_path,
+    )
+
+    assert materialize_calls == [
+        (
+            tmp_path / "evals" / "samples" / "workspace-seeds",
+            sample_workspace_root,
+        )
+    ]
+    assert captured_run_pack["root"] == tmp_path
 
 
 def test_run_benchmark_suite_requires_project_id_when_live_enabled(tmp_path: Path) -> None:
@@ -2956,6 +3348,110 @@ def test_workspace_artifact_judge_validates_exact_json_yaml_and_command_checks(t
             {
                 "workspace_path": str(workspace),
                 "final": {"status": "applied"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = eval_workspace_artifact.judge(case_file=case_path, output_file=output_path)
+    assert result["status"] == "passed"
+
+
+def test_workspace_artifact_judge_applies_patch_when_status_is_awaiting_approval(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    (workspace / "deliverables").mkdir(parents=True, exist_ok=True)
+    (workspace / "deliverables" / "report.md").write_text("old\n", encoding="utf-8")
+
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "metadata": {"expected_status": "awaiting_approval"},
+                "artifact_expectations": {
+                    "exact_files": {"deliverables/report.md": "new\n"}
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    output_path.write_text(
+        json.dumps(
+            {
+                "workspace_path": str(workspace),
+                "final": {"status": "awaiting_approval"},
+                "artifact_contents": [
+                    {
+                        "artifact_id": "patch-1",
+                        "kind": "patch",
+                        "encoding": "utf-8",
+                        "content": (
+                            "diff --git a/deliverables/report.md b/deliverables/report.md\n"
+                            "index 3367afd..3e75765 100644\n"
+                            "--- a/deliverables/report.md\n"
+                            "+++ b/deliverables/report.md\n"
+                            "@@ -1 +1 @@\n"
+                            "-old\n"
+                            "+new\n"
+                        ),
+                        "size_bytes": 0,
+                        "metadata": {},
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = eval_workspace_artifact.judge(case_file=case_path, output_file=output_path)
+    assert result["status"] == "passed"
+
+
+def test_workspace_artifact_judge_applies_new_file_patch_when_git_apply_rejects_dev_null(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    (workspace / "sources").mkdir(parents=True, exist_ok=True)
+    (workspace / "sources" / "launch-notes.txt").write_text("launch\n", encoding="utf-8")
+
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "metadata": {"expected_status": "awaiting_approval"},
+                "artifact_expectations": {
+                    "exact_files": {
+                        "deliverables/release-report.md": "# Release Report\n\n- Codename: MAPLE-DELTA\n"
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    output_path.write_text(
+        json.dumps(
+            {
+                "workspace_path": str(workspace),
+                "final": {"status": "awaiting_approval"},
+                "artifact_contents": [
+                    {
+                        "artifact_id": "patch-1",
+                        "kind": "patch",
+                        "encoding": "utf-8",
+                        "content": (
+                            "diff --git a/deliverables/release-report.md b/deliverables/release-report.md\n"
+                            "--- /dev/null\n"
+                            "+++ b/deliverables/release-report.md\n"
+                            "@@ -0,0 +1,3 @@\n"
+                            "+# Release Report\n"
+                            "+\n"
+                            "+- Codename: MAPLE-DELTA\n"
+                        ),
+                        "size_bytes": 0,
+                        "metadata": {},
+                    }
+                ],
             }
         ),
         encoding="utf-8",

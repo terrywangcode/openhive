@@ -18,6 +18,8 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from common import ensure_directory, parse_metadata, repo_root, resolve_repo_path  # noqa: E402,I001
 from materialize_benchmark_project_skills import materialize_benchmark_project_skills  # noqa: E402
+from materialize_sample_workspaces import materialize_sample_workspaces  # noqa: E402
+from materialize_runtime_builtin_skills import materialize_runtime_builtin_skills  # noqa: E402
 from generate_benchmark_pack import ADAPTER_DEFAULTS, generate_pack  # noqa: E402
 from live_api import LiveApiClient, expect_success, request_json_with_retry  # noqa: E402
 from materialize_document_skill_fixtures import materialize_document_skill_fixtures  # noqa: E402
@@ -64,6 +66,16 @@ def run_live_benchmark(
 
     materialize_document_skill_fixtures(
         output_root=resolve_repo_path(".artifacts/evals/skill-fixtures", root=base),
+    )
+    materialize_runtime_builtin_skills(
+        source_root=resolve_repo_path("server/skills", root=base),
+        output_root=resolve_repo_path(".runtime/skills", root=base),
+    )
+    workspace_root, workspace_map_path = _normalize_sample_workspace_state(
+        benchmark=benchmark,
+        workspace_root=workspace_root,
+        workspace_map_path=workspace_map_path,
+        root=base,
     )
     benchmark_skill_result = materialize_benchmark_project_skills(
         project_root=resolve_repo_path(f".runtime/projects/{project_id}", root=base),
@@ -227,6 +239,39 @@ def _ensure_workspace_mapping_available(
     raise ValueError(
         "Sandbox benchmarks require either HIVE_BENCH_WORKSPACE_ROOT, "
         "HIVE_BENCH_WORKSPACE_MAP, or inline workspace paths in the source export."
+    )
+
+
+def _normalize_sample_workspace_state(
+    *,
+    benchmark: str,
+    workspace_root: str | None,
+    workspace_map_path: str | None,
+    root: Path,
+) -> tuple[str | None, str | None]:
+    if benchmark not in SANDBOX_BENCHMARKS:
+        return workspace_root, workspace_map_path
+
+    sample_workspace_root = resolve_repo_path(".artifacts/evals/sample-workspaces", root=root)
+    sample_workspace_map_path = sample_workspace_root / "workspace-map.json"
+    requested_workspace_root = Path(workspace_root).resolve() if workspace_root else None
+    requested_workspace_map_path = Path(workspace_map_path).resolve() if workspace_map_path else None
+
+    should_reset = requested_workspace_root == sample_workspace_root.resolve()
+    if requested_workspace_map_path == sample_workspace_map_path.resolve():
+        should_reset = True
+    if not should_reset:
+        return workspace_root, workspace_map_path
+
+    materialized = materialize_sample_workspaces(
+        seed_root=resolve_repo_path("evals/samples/workspace-seeds", root=root),
+        output_root=sample_workspace_root,
+    )
+    resolved_workspace_root = materialized.get("workspace_root")
+    resolved_workspace_map_path = materialized.get("workspace_map_path")
+    return (
+        str(resolved_workspace_root) if isinstance(resolved_workspace_root, Path) else workspace_root,
+        str(resolved_workspace_map_path) if isinstance(resolved_workspace_map_path, Path) else workspace_map_path,
     )
 
 

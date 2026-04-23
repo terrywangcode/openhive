@@ -69,6 +69,7 @@ def materialize_skill_copy(
     source_dir: Path,
 ) -> MaterializedSkillSnapshot:
     """Copy one template skill into the agent-local runtime workspace."""
+    skills_root = agent_skills_root(project_root=project_root, agent_id=agent_id)
     target_dir = materialized_skill_dir(
         project_root=project_root,
         agent_id=agent_id,
@@ -77,10 +78,27 @@ def materialize_skill_copy(
     if target_dir.exists():
         shutil.rmtree(target_dir)
     shutil.copytree(source_dir, target_dir)
+    _materialize_shared_skill_support(source_dir=source_dir, target_skills_root=skills_root)
     return MaterializedSkillSnapshot(
         local_path=target_dir.relative_to(project_root).as_posix(),
         fingerprint=fingerprint_skill_tree(target_dir),
     )
+
+
+def _materialize_shared_skill_support(*, source_dir: Path, target_skills_root: Path) -> None:
+    """Mirror shared helper modules needed by materialized runtime skills.
+
+    Skill scripts commonly import helper modules from a sibling ``_shared``
+    package at the skills-root level. When an individual skill is copied into an
+    agent-local runtime workspace, mirror that helper tree as well so the
+    subprocess keeps the same import surface as the source template.
+    """
+    shared_source = source_dir.parent.parent / "_shared"
+    if not shared_source.exists() or not shared_source.is_dir():
+        return
+
+    shared_target = target_skills_root / "_shared"
+    shutil.copytree(shared_source, shared_target, dirs_exist_ok=True)
 
 
 def remove_materialized_skill_copy(

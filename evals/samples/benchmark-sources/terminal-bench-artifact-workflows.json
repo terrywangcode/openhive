@@ -18,7 +18,9 @@
       "exact_files": {
         "deliverables/release-report.md": "# Release Report\n\n- Codename: MAPLE-DELTA\n- Owner: Tariq\n- Launch window: 13:45 UTC\n- Status: green\n"
       }
-    }
+    },
+    "approval_decision": "manual",
+    "expected_status": "awaiting_approval"
   },
   {
     "instance_id": "sample-terminal-artifact-config",
@@ -45,7 +47,9 @@
           "next_action": "rerun-payment-smoke"
         }
       }
-    }
+    },
+    "approval_decision": "manual",
+    "expected_status": "awaiting_approval"
   },
   {
     "instance_id": "sample-terminal-artifact-bundle",
@@ -76,7 +80,9 @@
           "channel": "#launch-room"
         }
       }
-    }
+    },
+    "approval_decision": "manual",
+    "expected_status": "awaiting_approval"
   },
   {
     "instance_id": "sample-terminal-artifact-validate",
@@ -108,6 +114,8 @@
           "stdout_contains": "VALID"
         }
       ]
-    }
+    },
+    "approval_decision": "manual",
+    "expected_status": "awaiting_approval"
   }
 ]

@@ -4,19 +4,23 @@ from __future__ import annotations
 
 import re
 import zlib
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 _ALLOWED_SUFFIXES = {
-    "pdf": ".pdf",
-    "docx": ".docx",
-    "xlsx": ".xlsx",
+    "pdf": (".pdf",),
+    "docx": (".docx",),
+    "xlsx": (".xlsx",),
+    "html": (".html", ".htm"),
+    "pptx": (".pptx",),
 }
 _PDF_LITERAL_RE = re.compile(r"\((?:\\.|[^\\()])*\)")
 _PDF_TJ_RE = re.compile(r"\[(.*?)\]\s*TJ", re.DOTALL)
 _PDF_TJ_SINGLE_RE = re.compile(r"\((?:\\.|[^\\()])*\)\s*Tj", re.DOTALL)
+_ABSOLUTE_PATH_RE = re.compile(r"(?:^|[\s'\"`=])(/[^\s'\"`]+)")
 
 
 def resolve_document_path(payload: dict[str, Any], *, kind: str) -> Path:
@@ -29,22 +33,24 @@ def resolve_document_path(payload: dict[str, Any], *, kind: str) -> Path:
             if isinstance(candidate, str) and candidate.strip():
                 raw_path = candidate.strip()
                 break
-    if raw_path is None:
-        raise ValueError("Provide context.file_path or config.file_path for the document reader skill.")
-
-    path = Path(raw_path).expanduser()
-    if not path.is_absolute():
-        path = path.resolve()
-    if not path.exists() or not path.is_file():
-        raise ValueError(f"Document path does not exist: {path}")
-
-    expected_suffix = _ALLOWED_SUFFIXES[kind]
-    if path.suffix.lower() != expected_suffix:
-        raise ValueError(f"Expected a {expected_suffix} file, got {path.suffix or '(no suffix)'}")
+    expected_suffixes = _ALLOWED_SUFFIXES[kind]
+    path = _resolve_candidate_path(raw_path, expected_suffixes=expected_suffixes)
+    if path is None:
+        path = _extract_path_from_payload(payload, expected_suffixes=expected_suffixes)
+    if path is None:
+        raise ValueError(
+            "Provide context.file_path or config.file_path for the document reader skill."
+        )
     return path
 
 
-def build_document_response(*, path: Path, kind: str, text: str, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+def build_document_response(
+    *,
+    path: Path,
+    kind: str,
+    text: str,
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Return a bounded, human-readable result payload for one document."""
     normalized = _normalize_text(text)
     excerpt = normalized[:4000]
@@ -153,6 +159,65 @@ def extract_pdf_text(path: Path) -> tuple[str, dict[str, Any]]:
     return cleaned, {"fragment_count": len([fragment for fragment in fragments if fragment.strip()])}
 
 
+def extract_html_text(path: Path) -> tuple[str, dict[str, Any]]:
+    """Extract visible text, headings, and links from a local HTML page."""
+    parser = _HTMLTextCollector()
+    parser.feed(path.read_text(encoding="utf-8", errors="ignore"))
+    parser.close()
+
+    rendered_sections: list[str] = []
+    if parser.title:
+        rendered_sections.append(f"Title: {parser.title}")
+    if parser.headings:
+        rendered_sections.append("Headings:\n" + "\n".join(parser.headings[:10]))
+    if parser.links:
+        rendered_sections.append(
+            "Links:\n"
+            + "\n".join(f"{item['text']} -> {item['href']}" for item in parser.links[:10] if item["text"])
+        )
+    if parser.visible_text:
+        rendered_sections.append("Visible text:\n" + "\n".join(parser.visible_text[:40]))
+
+    rendered = _normalize_text("\n\n".join(rendered_sections))
+    metadata = {
+        "title": parser.title,
+        "heading_count": len(parser.headings),
+        "link_count": len(parser.links),
+        "visible_text_count": len(parser.visible_text),
+    }
+    return rendered, metadata
+
+
+def extract_pptx_text(path: Path) -> tuple[str, dict[str, Any]]:
+    """Extract visible text from PPTX slides in stable slide order."""
+    with ZipFile(path) as archive:
+        slide_names = sorted(
+            (
+                name
+                for name in archive.namelist()
+                if name.startswith("ppt/slides/slide") and name.endswith(".xml")
+            ),
+            key=_slide_sort_key,
+        )
+        if not slide_names:
+            raise ValueError("PPTX archive does not contain any slide XML parts.")
+
+        slide_blocks: list[str] = []
+        text_run_count = 0
+        namespaces = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+        for slide_index, slide_name in enumerate(slide_names, start=1):
+            root = ET.fromstring(archive.read(slide_name))
+            texts = [_normalize_text(node.text or "") for node in root.findall(".//a:t", namespaces)]
+            lines = [item for item in texts if item]
+            text_run_count += len(lines)
+            block = f"[Slide {slide_index}]"
+            if lines:
+                block = block + "\n" + "\n".join(lines)
+            slide_blocks.append(block)
+
+    return "\n\n".join(slide_blocks), {"slide_count": len(slide_names), "text_run_count": text_run_count}
+
+
 def _iter_pdf_streams(raw_bytes: bytes) -> list[bytes]:
     streams: list[bytes] = []
     marker = b"stream"
@@ -192,6 +257,41 @@ def _extract_pdf_fragments_from_bytes(raw_bytes: bytes) -> list[str]:
         for match in _PDF_TJ_RE.finditer(text):
             fragments.extend(_decode_pdf_literal(item.group(0)) for item in _PDF_LITERAL_RE.finditer(match.group(1)))
     return fragments
+
+
+def _resolve_candidate_path(raw_path: str | None, *, expected_suffixes: tuple[str, ...]) -> Path | None:
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        return None
+    path = Path(raw_path.strip()).expanduser()
+    if not path.is_absolute():
+        path = path.resolve()
+    if not path.exists() or not path.is_file():
+        return None
+    if path.suffix.lower() not in expected_suffixes:
+        return None
+    return path
+
+
+def _extract_path_from_payload(payload: dict[str, Any], *, expected_suffixes: tuple[str, ...]) -> Path | None:
+    for text in _iter_strings(payload):
+        for match in _ABSOLUTE_PATH_RE.finditer(text):
+            path = _resolve_candidate_path(match.group(1), expected_suffixes=expected_suffixes)
+            if path is not None:
+                return path
+    return None
+
+
+def _iter_strings(value: object):
+    if isinstance(value, str):
+        yield value
+        return
+    if isinstance(value, dict):
+        for nested in value.values():
+            yield from _iter_strings(nested)
+        return
+    if isinstance(value, list):
+        for nested in value:
+            yield from _iter_strings(nested)
 
 
 def _decode_pdf_literal(token: str) -> str:
@@ -275,3 +375,62 @@ def _normalize_text(text: str) -> str:
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
     normalized = re.sub(r"\n{3,}", "\n\n", normalized)
     return normalized.strip()
+
+
+def _slide_sort_key(name: str) -> tuple[int, str]:
+    match = re.search(r"slide(\d+)\.xml$", name)
+    if match is None:
+        return (0, name)
+    return (int(match.group(1)), name)
+
+
+class _HTMLTextCollector(HTMLParser):
+    """Collect a bounded, human-readable representation of a local HTML page."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.title = ""
+        self.headings: list[str] = []
+        self.visible_text: list[str] = []
+        self.links: list[dict[str, str]] = []
+        self._skip_depth = 0
+        self._tag_stack: list[str] = []
+        self._current_link_href = ""
+        self._current_link_text: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._tag_stack.append(tag)
+        if tag in {"script", "style"}:
+            self._skip_depth += 1
+        if tag == "a":
+            for key, value in attrs:
+                if key == "href" and value:
+                    self._current_link_href = value
+                    break
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "a" and self._current_link_href:
+            text = _normalize_text(" ".join(self._current_link_text))
+            self.links.append({"text": text, "href": self._current_link_href})
+            self._current_link_href = ""
+            self._current_link_text = []
+        if tag in {"script", "style"} and self._skip_depth > 0:
+            self._skip_depth -= 1
+        if self._tag_stack:
+            self._tag_stack.pop()
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth:
+            return
+        text = _normalize_text(data)
+        if not text:
+            return
+
+        active_tag = self._tag_stack[-1] if self._tag_stack else ""
+        if active_tag == "title" and not self.title:
+            self.title = text
+        if active_tag in {"h1", "h2", "h3"}:
+            self.headings.append(text)
+        self.visible_text.append(text)
+        if self._current_link_href:
+            self._current_link_text.append(text)

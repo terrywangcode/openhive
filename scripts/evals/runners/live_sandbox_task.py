@@ -8,11 +8,13 @@ import base64
 import io
 import json
 import os
+import shutil
 import sys
 import tarfile
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 SCRIPT_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPT_DIR) not in sys.path:
@@ -59,6 +61,11 @@ def run_case(
         workspace_map_path=workspace_map_path,
     )
     workspace_path = _string_or_none(workspace_spec.get("workspace_path"))
+    staged_workspace_path = _stage_workspace_copy(
+        source_workspace_path=workspace_path,
+        output_file=output_file,
+    )
+    task_workspace_path = staged_workspace_path or workspace_path
     create_payload: dict[str, Any] = {
         "project_id": project_id,
         "requested_by": requested_by,
@@ -70,11 +77,11 @@ def run_case(
         "prompt": _require_string(case.get("prompt"), "prompt"),
         "acceptance_criteria": workspace_spec.get("acceptance_criteria") or _acceptance_criteria(case),
     }
-    if workspace_path:
-        create_payload["workspace_path"] = workspace_path
+    if task_workspace_path:
+        create_payload["workspace_path"] = task_workspace_path
         should_upload_workspace = upload_workspace_archive or bool(workspace_spec.get("upload_workspace_archive"))
         if should_upload_workspace:
-            create_payload["workspace_archive_b64"] = _workspace_archive_b64(Path(workspace_path))
+            create_payload["workspace_archive_b64"] = _workspace_archive_b64(Path(task_workspace_path))
 
     created = expect_success(
         request_json_with_retry(
@@ -131,6 +138,12 @@ def run_case(
         ),
         context="list dev task artifacts",
     )
+    artifact_contents = _artifact_contents(
+        client=client,
+        project_id=project_id,
+        task_id=task_id,
+        artifacts=artifacts,
+    )
     runtime_events = expect_success(
         request_json_with_retry(
             client,
@@ -146,12 +159,14 @@ def run_case(
         "project_id": project_id,
         "task_id": task_id,
         "workspace_path": workspace_path,
+        "requested_workspace_path": task_workspace_path,
         "workspace_source": workspace_spec.get("source"),
         "workspace_checkout_ref": workspace_spec.get("checkout_ref"),
         "created": created,
         "final": current,
         "approval_result": approval_result,
         "artifacts": artifacts,
+        "artifact_contents": artifact_contents,
         "runtime_events": runtime_events,
     }
     output_file.parent.mkdir(parents=True, exist_ok=True)
@@ -223,6 +238,53 @@ def _workspace_archive_b64(workspace_path: Path) -> str:
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
         archive.add(workspace_path, arcname=".")
     return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def _stage_workspace_copy(*, source_workspace_path: str | None, output_file: Path) -> str | None:
+    if not source_workspace_path:
+        return None
+    source = Path(source_workspace_path)
+    if not source.exists():
+        return source_workspace_path
+    staged_root = output_file.parent / "workspace"
+    if staged_root.exists():
+        shutil.rmtree(staged_root)
+    shutil.copytree(source, staged_root)
+    return str(staged_root)
+
+
+def _artifact_contents(
+    *,
+    client: LiveApiClient,
+    project_id: str,
+    task_id: str,
+    artifacts: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    payloads: list[dict[str, Any]] = []
+    for artifact in artifacts:
+        artifact_id = artifact.get("artifact_id")
+        if not isinstance(artifact_id, str) or not artifact_id:
+            continue
+        response = request_json_with_retry(
+            client,
+            "GET",
+            (
+                f"/api/projects/{project_id}/dev-tasks/{task_id}/artifacts/content"
+                f"?artifact_id={quote(artifact_id, safe='')}"
+            ),
+            context=f"read dev task artifact {artifact_id}",
+        )
+        if response.status < 200 or response.status >= 300 or not isinstance(response.body, dict):
+            payloads.append(
+                {
+                    "artifact_id": artifact_id,
+                    "error": f"artifact content fetch failed: {response.status}",
+                    "body": response.body,
+                }
+            )
+            continue
+        payloads.append(response.body)
+    return payloads
 
 
 def _require_string(value: Any, field_name: str) -> str:

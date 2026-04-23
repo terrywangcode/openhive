@@ -4,8 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +29,14 @@ def judge(*, case_file: Path, output_file: Path) -> dict[str, Any]:
     if workspace_path is None or not workspace_path.exists():
         failures.append("missing_workspace_path")
     else:
-        failures.extend(_validate_workspace(case=case, workspace_path=workspace_path))
+        patched_workspace, patch_failures = _workspace_for_validation(
+            case=case,
+            output=output,
+            workspace_path=workspace_path,
+        )
+        failures.extend(patch_failures)
+        if patched_workspace is not None:
+            failures.extend(_validate_workspace(case=case, workspace_path=patched_workspace))
 
     result = {
         "status": "passed" if not failures else "failed",
@@ -99,6 +109,53 @@ def _validate_workspace(*, case: dict[str, Any], workspace_path: Path) -> list[s
     return failures
 
 
+def _workspace_for_validation(
+    *,
+    case: dict[str, Any],
+    output: dict[str, Any],
+    workspace_path: Path,
+) -> tuple[Path | None, list[str]]:
+    expected_status = next(iter(_allowed_statuses(case)), "")
+    if expected_status != "awaiting_approval":
+        return workspace_path, []
+
+    patch_text = _patch_text(output)
+    if not patch_text:
+        return None, ["missing_patch_artifact"]
+
+    temp_root = Path(tempfile.mkdtemp(prefix="openhive-artifact-judge-"))
+    candidate = temp_root / "workspace"
+    shutil.copytree(workspace_path, candidate)
+    if not _apply_patch(candidate=candidate, patch_text=patch_text):
+        return None, ["patch_apply_failed"]
+    return candidate, []
+
+
+def _apply_patch(*, candidate: Path, patch_text: str) -> bool:
+    git_apply = subprocess.run(
+        ["git", "apply", "--whitespace=nowarn", "-"],
+        input=patch_text,
+        cwd=candidate,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if git_apply.returncode == 0:
+        return True
+
+    if shutil.which("patch") is None:
+        return False
+    patch_apply = subprocess.run(
+        ["patch", "-p1"],
+        input=patch_text,
+        cwd=candidate,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    return patch_apply.returncode == 0
+
+
 def _allowed_statuses(case: dict[str, Any]) -> set[str]:
     expected_status = _case_setting(case, "expected_status")
     if isinstance(expected_status, str) and expected_status:
@@ -142,6 +199,25 @@ def _workspace_path(output: dict[str, Any]) -> Path | None:
     if not isinstance(value, str) or not value:
         return None
     return Path(value)
+
+
+def _patch_text(output: dict[str, Any]) -> str:
+    artifact_contents = output.get("artifact_contents")
+    if not isinstance(artifact_contents, list):
+        return ""
+    for item in artifact_contents:
+        if not isinstance(item, dict):
+            continue
+        if item.get("kind") != "patch":
+            continue
+        content = item.get("content")
+        encoding = item.get("encoding")
+        if not isinstance(content, str) or not content:
+            continue
+        if encoding == "base64":
+            return base64.b64decode(content).decode("utf-8")
+        return content
+    return ""
 
 
 def _string_list(value: Any) -> list[str]:

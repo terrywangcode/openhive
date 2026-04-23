@@ -160,6 +160,46 @@ async def test_run_skill_executes_project_local_promoted_skill(tmp_path: Path):
     assert payload["config"]["threshold"] == 0.9
 
 
+@pytest.mark.asyncio
+async def test_run_skill_refreshes_room_skill_assignments_from_group_config(tmp_path: Path):
+    project_root = tmp_path / "test_proj"
+    group_dir = project_root / "groups" / "oc_group_001"
+    group_dir.mkdir(parents=True)
+    (group_dir / "config.yaml").write_text(
+        "installed_skills:\n"
+        "  - name: data-query-basic\n"
+        "    version: 1.0.0\n"
+        "    source: builtin\n",
+        encoding="utf-8",
+    )
+
+    scope = _scope()
+    pipeline_mock = MagicMock()
+    pipeline_mock.run_skill = AsyncMock(return_value={"reply": "fresh config", "error": None})
+    tool = RunSkillTool(
+        scope=scope,
+        pipeline=pipeline_mock,
+        installed_skills=[],
+        workspace=tmp_path,
+    )
+
+    result = await tool.execute(
+        skill_name="data-query-basic",
+        input_data={"message": "today"},
+    )
+
+    pipeline_mock.run_skill.assert_called_once_with(
+        skill_name="data-query-basic",
+        input_data={"message": "today"},
+        scope=scope,
+        version="1.0.0",
+        provenance="builtin",
+        tool_use_id=None,
+    )
+    parsed = json.loads(result)
+    assert parsed["reply"] == "fresh config"
+
+
 # ---------------------------------------------------------------------------
 # SendMessageTool
 # ---------------------------------------------------------------------------

@@ -5,9 +5,19 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from _shared.document_readers import build_document_response, extract_docx_text, resolve_document_path
+def _bootstrap_skills_root() -> None:
+    script_path = Path(__file__).resolve()
+    for parent in script_path.parents:
+        if (parent / "_shared").is_dir():
+            sys.path.insert(0, str(parent))
+            return
+    raise RuntimeError(f"Unable to locate _shared skill helpers for {script_path}")
+
+
+_bootstrap_skills_root()
+
+from _shared.document_readers import build_document_response, extract_docx_text, resolve_document_path  # noqa: E402
 
 
 def main() -> int:

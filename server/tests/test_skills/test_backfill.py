@@ -5,7 +5,7 @@ from pathlib import Path
 import yaml
 
 from hive.skills.backfill import InstalledSkillBackfillService
-from hive.skills.materialization import materialized_skill_dir
+from hive.skills.materialization import materialize_skill_copy, materialized_skill_dir
 
 
 def _write_promoted_skill(project_root: Path, *, skill_name: str, role: str) -> None:
@@ -120,3 +120,30 @@ def test_backfill_adopts_existing_deterministic_local_copy_and_is_idempotent(tmp
     assert first.records[0].adopted_existing_copy is True
     assert second.changed is False
     assert second.records[0].changed is False
+
+
+def test_materialize_skill_copy_mirrors_shared_helper_package(tmp_path: Path) -> None:
+    project_root = tmp_path / "proj1"
+    source_root = tmp_path / "builtin-skills"
+    source_dir = source_root / "handlers" / "document-reader-html"
+    (source_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    (source_dir / "SKILL.md").write_text(
+        "---\nname: document-reader-html\nversion: 1.0.0\n---\n",
+        encoding="utf-8",
+    )
+    (source_dir / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
+    shared_dir = source_root / "_shared"
+    shared_dir.mkdir(parents=True, exist_ok=True)
+    (shared_dir / "document_readers.py").write_text("VALUE = 'shared'\n", encoding="utf-8")
+
+    snapshot = materialize_skill_copy(
+        project_root=project_root,
+        agent_id="keeper:proj1",
+        runtime_name="document-reader-html",
+        source_dir=source_dir,
+    )
+
+    assert snapshot.local_path == "agents/keeper__proj1/skills/document-reader-html"
+    assert (
+        project_root / "agents" / "keeper__proj1" / "skills" / "_shared" / "document_readers.py"
+    ).read_text(encoding="utf-8") == "VALUE = 'shared'\n"

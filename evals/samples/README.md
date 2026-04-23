@@ -11,7 +11,8 @@ OpenHive eval smoke runs.
   benchmark runs.
 - `.artifacts/evals/skill-fixtures/` is populated on demand by
   `scripts/evals/materialize_document_skill_fixtures.py` with tiny DOCX, XLSX,
-  and PDF files used by Keeper document-reader skill benchmarks.
+  PDF, HTML, PPTX, and local search-corpus fixtures used by Keeper and Scout
+  built-in skill benchmarks.
 
 Use the materializer before running sandbox benchmark samples:
 
@@ -67,7 +68,10 @@ Keeper skills before each run so the install-flow cases stay deterministic even
 when the benchmark project is reused across sessions. The install-flow prompts
 also explicitly forbid answering from stale memory, so the benchmark measures
 current OpenHive skill governance and execution instead of residual prior-run
-state.
+state. The expanded tool-use suites now also cover builtin local HTML page
+inspection, builtin workspace search against a seeded local corpus, and builtin
+PPTX reading through the same real `install_keeper_skill`, `run_keeper_skill`,
+and Scout `run_skill` paths used by the product today.
 
 Optional memory probes live in `benchmark-sources/gaia-memory-probes.jsonl`.
 Those cases are useful for checking follow-up recall behavior, but they are not
@@ -82,9 +86,14 @@ deterministic workspace checks for markdown reports, YAML or JSON deliverables,
 multi-file artifact bundles, and validator-driven correction loops. Its source
 pack lives at `benchmark-sources/terminal-bench-artifact-workflows.json`, and
 the companion judge verifies both the final dev-task status and the resulting
-workspace contents.
+workspace contents. These cases intentionally stop at `awaiting_approval` and
+validate the patch artifact against a fresh materialized workspace copy, so the
+benchmark measures real sandbox output even when archive-seeded apply-back is a
+separate control-plane concern.
 Artifact-workflow benchmark slices should stay grounded in the current
-sandbox-backed execution path. This repo does not yet ship a real end-to-end
-Scout/Keeper browser, web search, or PPTX-generation path for live benchmarks,
-so those artifact types are intentionally deferred until the product surface
-exists for them.
+sandbox-backed execution path. This repo now ships real local HTML inspection,
+local workspace search, and local PPTX-reading benchmark paths through
+Scout/Keeper builtin skills. It still does not ship a real end-to-end remote
+browser-automation or live web-search path for Scout/Keeper, so those broader
+internet-facing benchmark ideas remain intentionally deferred until the product
+surface exists.
