@@ -2609,6 +2609,21 @@ def test_run_live_benchmark_orchestrates_generate_run_and_report(
         "_reset_keeper_benchmark_skill_state",
         lambda **kwargs: captured_reset.update(kwargs),
     )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_fetch_platform_health",
+        lambda **_: {"status": "ok", "db": "healthy", "agents": {"active": 0}},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_await_platform_idle_state",
+        lambda **_: {
+            "baseline_active_agents": 0,
+            "idle_recovered": True,
+            "duration_sec": 0.0,
+            "observations": [{"elapsed_sec": 0.0, "active_agents": 0, "status": "ok", "db": "healthy"}],
+        },
+    )
 
     result = eval_run_live_benchmark.run_live_benchmark(
         benchmark="gaia",
@@ -2638,6 +2653,7 @@ def test_run_live_benchmark_orchestrates_generate_run_and_report(
     assert captured_reset["benchmark"] == "gaia"
     assert captured_reset["manifest_path"] == manifest_path
     assert Path(result["history_report_path"]).exists()
+    assert Path(result["health_report_path"]).exists()
 
 
 def test_reset_keeper_benchmark_skill_state_removes_only_keeper_skills(
@@ -2771,6 +2787,26 @@ def test_run_live_benchmark_requires_workspace_mapping_for_sandbox(
             "case_dir": generated_case_dir,
         },
     )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_sample_workspaces",
+        lambda **_: {},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_fetch_platform_health",
+        lambda **_: {"status": "ok", "db": "healthy", "agents": {"active": 0}},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_await_platform_idle_state",
+        lambda **_: {
+            "baseline_active_agents": 0,
+            "idle_recovered": True,
+            "duration_sec": 0.0,
+            "observations": [],
+        },
+    )
 
     with pytest.raises(ValueError, match="Sandbox benchmarks require either"):
         eval_run_live_benchmark.run_live_benchmark(
@@ -2865,6 +2901,21 @@ def test_run_live_benchmark_rematerializes_repo_sample_workspaces_for_sandbox(
         ),
     )
     monkeypatch.setattr(eval_run_live_benchmark, "build_history_report", lambda **_: "# report\n")
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_fetch_platform_health",
+        lambda **_: {"status": "ok", "db": "healthy", "agents": {"active": 0}},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_await_platform_idle_state",
+        lambda **_: {
+            "baseline_active_agents": 0,
+            "idle_recovered": True,
+            "duration_sec": 0.0,
+            "observations": [],
+        },
+    )
 
     eval_run_live_benchmark.run_live_benchmark(
         benchmark="terminal-bench",
@@ -2895,6 +2946,172 @@ def test_run_live_benchmark_rematerializes_repo_sample_workspaces_for_sandbox(
         )
     ]
     assert captured_run_pack["root"] == tmp_path
+
+
+def test_run_live_benchmark_materializes_repo_sample_workspaces_when_unspecified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generated_pack_path = tmp_path / "generated" / "packs" / "tb-live.json"
+    generated_case_dir = tmp_path / "generated" / "cases" / "tb-live"
+    generated_dataset_path = tmp_path / "generated" / "datasets" / "tb-live.jsonl"
+    generated_pack_path.parent.mkdir(parents=True, exist_ok=True)
+    generated_case_dir.mkdir(parents=True, exist_ok=True)
+    generated_dataset_path.parent.mkdir(parents=True, exist_ok=True)
+    generated_pack_path.write_text("{}", encoding="utf-8")
+    generated_dataset_path.write_text("", encoding="utf-8")
+    (generated_case_dir / "case.json").write_text(
+        json.dumps({"benchmark_case_id": "tb-1", "source_record": {"repo": "org/demo-repo"}}),
+        encoding="utf-8",
+    )
+
+    captured_run_pack: dict[str, object] = {}
+    materialize_calls: list[tuple[Path, Path]] = []
+
+    monkeypatch.setattr(eval_run_live_benchmark, "_preflight_login", lambda **_: None)
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_document_skill_fixtures",
+        lambda **_: {"output_root": tmp_path / "skill-fixtures"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_runtime_builtin_skills",
+        lambda **_: {"output_root": tmp_path / ".runtime" / "skills"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_benchmark_project_skills",
+        lambda **_: {"project_root": tmp_path / ".runtime" / "projects" / "proj1"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "generate_pack",
+        lambda **_: {
+            "pack_path": generated_pack_path,
+            "dataset_path": generated_dataset_path,
+            "case_dir": generated_case_dir,
+        },
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_sample_workspaces",
+        lambda **kwargs: (
+            materialize_calls.append((kwargs["seed_root"], kwargs["output_root"])) or {
+                "workspace_root": kwargs["output_root"],
+                "workspace_map_path": kwargs["output_root"] / "workspace-map.json",
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "run_pack",
+        lambda **kwargs: (
+            captured_run_pack.update(kwargs) or {
+                "pack": {"pack_id": "tb-live"},
+                "run": {"run_id": "tb-run", "record_root": ".artifacts/evals"},
+                "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+            }
+        ),
+    )
+    monkeypatch.setattr(eval_run_live_benchmark, "build_history_report", lambda **_: "# report\n")
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_fetch_platform_health",
+        lambda **_: {"status": "ok", "db": "healthy", "agents": {"active": 0}},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_await_platform_idle_state",
+        lambda **_: {
+            "baseline_active_agents": 0,
+            "idle_recovered": True,
+            "duration_sec": 0.0,
+            "observations": [],
+        },
+    )
+
+    eval_run_live_benchmark.run_live_benchmark(
+        benchmark="terminal-bench",
+        source_path=tmp_path / "terminal.json",
+        profile_path=tmp_path / "terminal-profile.json",
+        output_root=tmp_path / "generated",
+        pack_id="tb-live",
+        display_name=None,
+        label="live",
+        metadata={},
+        record_root=".artifacts/evals",
+        project_id="proj1",
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        workspace_root=None,
+        workspace_map_path=None,
+        room_id=None,
+        room_name=None,
+        report_limit=5,
+        root=tmp_path,
+    )
+
+    sample_workspace_root = tmp_path / ".artifacts" / "evals" / "sample-workspaces"
+    assert materialize_calls == [
+        (
+            tmp_path / "evals" / "samples" / "workspace-seeds",
+            sample_workspace_root,
+        )
+    ]
+    assert captured_run_pack["root"] == tmp_path
+
+
+def test_await_platform_idle_state_recovers_once_active_count_returns_to_baseline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    observed_counts = iter((2, 1, 0))
+
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_fetch_platform_health",
+        lambda **_: {
+            "status": "ok",
+            "db": "healthy",
+            "agents": {"active": next(observed_counts)},
+        },
+    )
+    monkeypatch.setattr(eval_run_live_benchmark.time, "sleep", lambda _: None)
+
+    result = eval_run_live_benchmark._await_platform_idle_state(
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        baseline_active_agents=0,
+        timeout_sec=5.0,
+        poll_interval_sec=0.0,
+    )
+
+    assert result["idle_recovered"] is True
+    assert [item["active_agents"] for item in result["observations"]] == [2, 1, 0]
+
+
+def test_await_platform_idle_state_reports_timeout_when_active_count_stays_above_baseline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_fetch_platform_health",
+        lambda **_: {"status": "ok", "db": "healthy", "agents": {"active": 1}},
+    )
+    monkeypatch.setattr(eval_run_live_benchmark.time, "sleep", lambda _: None)
+
+    result = eval_run_live_benchmark._await_platform_idle_state(
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        baseline_active_agents=0,
+        timeout_sec=0.0,
+        poll_interval_sec=0.0,
+    )
+
+    assert result["idle_recovered"] is False
+    assert result["observations"][-1]["active_agents"] == 1
 
 
 def test_run_benchmark_suite_requires_project_id_when_live_enabled(tmp_path: Path) -> None:

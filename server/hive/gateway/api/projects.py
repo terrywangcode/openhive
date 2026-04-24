@@ -2949,15 +2949,23 @@ async def create_keeper_web_session(
         message_source_id=None,
     )
     await session.commit()
-    reply = await _run_keeper_dashboard_turn(
-        session=session,
-        keeper=keeper,
-        conversation=conversation,
-        project_id=project_id,
-        agent_id=config.agent_id,
-        content_text=inbound.text,
-        sender_name=inbound.sender_display_name or inbound.sender_id,
-    )
+    try:
+        reply = await _run_keeper_dashboard_turn(
+            session=session,
+            keeper=keeper,
+            conversation=conversation,
+            project_id=project_id,
+            agent_id=config.agent_id,
+            content_text=inbound.text,
+            sender_name=inbound.sender_display_name or inbound.sender_id,
+        )
+    finally:
+        await _release_web_local_agent(
+            pool,
+            agent_id=config.agent_id,
+            project_id=project_id,
+            context="keeper_web_session_create",
+        )
     logger.info(
         "projects.create_keeper_web_session",
         project_id=project_id,
@@ -3025,15 +3033,23 @@ async def post_project_session_message(
         sender_name=current_user["user_id"],
         message_source_id=None,
     )
-    reply = await _run_keeper_dashboard_turn(
-        session=session,
-        keeper=keeper,
-        conversation=conversation,
-        project_id=project_id,
-        agent_id=config.agent_id,
-        content_text=content_text,
-        sender_name=current_user["user_id"],
-    )
+    try:
+        reply = await _run_keeper_dashboard_turn(
+            session=session,
+            keeper=keeper,
+            conversation=conversation,
+            project_id=project_id,
+            agent_id=config.agent_id,
+            content_text=content_text,
+            sender_name=current_user["user_id"],
+        )
+    finally:
+        await _release_web_local_agent(
+            pool,
+            agent_id=config.agent_id,
+            project_id=project_id,
+            context="keeper_web_session_message",
+        )
     logger.info(
         "projects.post_project_session_message",
         project_id=project_id,

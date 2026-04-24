@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -34,6 +35,8 @@ DEFAULT_PROFILES = {
     "swe-bench-verified": "evals/profiles/swebench-verified.sandbox.template.json",
 }
 SANDBOX_BENCHMARKS = {"terminal-bench", "swe-bench-verified"}
+IDLE_RECOVERY_TIMEOUT_SEC = 30.0
+IDLE_RECOVERY_POLL_SEC = 1.0
 
 
 def run_live_benchmark(
@@ -82,6 +85,11 @@ def run_live_benchmark(
         fixture_root=resolve_repo_path(".artifacts/evals/skill-fixtures", root=base),
     )
     _preflight_login(
+        api_base_url=api_base_url,
+        username=username,
+        password=password,
+    )
+    pre_run_health = _fetch_platform_health(
         api_base_url=api_base_url,
         username=username,
         password=password,
@@ -156,12 +164,40 @@ def run_live_benchmark(
     ensure_directory(run_dir)
     history_report_path = run_dir / "history-report.md"
     history_report_path.write_text(history_report, encoding="utf-8")
+    idle_recovery = _await_platform_idle_state(
+        api_base_url=api_base_url,
+        username=username,
+        password=password,
+        baseline_active_agents=_active_agent_count(pre_run_health),
+        timeout_sec=IDLE_RECOVERY_TIMEOUT_SEC,
+        poll_interval_sec=IDLE_RECOVERY_POLL_SEC,
+    )
+    health_report_path = run_dir / "platform-health.json"
+    health_report_path.write_text(
+        json.dumps(
+            {
+                "pre_run_health": pre_run_health,
+                "idle_recovery": idle_recovery,
+            },
+            indent=2,
+            ensure_ascii=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    if not bool(idle_recovery.get("idle_recovered")):
+        raise RuntimeError(
+            "Live benchmark run completed but the runtime did not return to its baseline "
+            f"idle agent count within {IDLE_RECOVERY_TIMEOUT_SEC:.0f}s. "
+            f"See {health_report_path}."
+        )
     return {
         "generated": {key: str(value) for key, value in generated.items()},
         "run_id": payload["run"]["run_id"],
         "pack_id": payload["pack"]["pack_id"],
         "pack_path": str(generated["pack_path"]),
         "history_report_path": str(history_report_path),
+        "health_report_path": str(health_report_path),
         "summary": payload["summary"],
     }
 
@@ -257,7 +293,9 @@ def _normalize_sample_workspace_state(
     requested_workspace_root = Path(workspace_root).resolve() if workspace_root else None
     requested_workspace_map_path = Path(workspace_map_path).resolve() if workspace_map_path else None
 
-    should_reset = requested_workspace_root == sample_workspace_root.resolve()
+    should_reset = requested_workspace_root is None and requested_workspace_map_path is None
+    if requested_workspace_root == sample_workspace_root.resolve():
+        should_reset = True
     if requested_workspace_map_path == sample_workspace_map_path.resolve():
         should_reset = True
     if not should_reset:
@@ -294,6 +332,79 @@ def _string_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
     return [item for item in value if isinstance(item, str) and item]
+
+
+def _fetch_platform_health(
+    *,
+    api_base_url: str,
+    username: str,
+    password: str,
+) -> dict[str, Any]:
+    client = LiveApiClient(
+        base_url=api_base_url,
+        username=username,
+        password=password,
+    )
+    return expect_success(
+        client.request_json("GET", "/healthz", include_cookie=False),
+        context="fetch platform health",
+    )
+
+
+def _active_agent_count(health: dict[str, Any]) -> int:
+    agents = health.get("agents")
+    if not isinstance(agents, dict):
+        raise RuntimeError(f"Platform health response is missing an agents object: {health!r}")
+    active = agents.get("active")
+    if not isinstance(active, int):
+        raise RuntimeError(f"Platform health response is missing agents.active: {health!r}")
+    return active
+
+
+def _await_platform_idle_state(
+    *,
+    api_base_url: str,
+    username: str,
+    password: str,
+    baseline_active_agents: int,
+    timeout_sec: float,
+    poll_interval_sec: float,
+) -> dict[str, Any]:
+    started = time.monotonic()
+    deadline = started + max(timeout_sec, 0.0)
+    observations: list[dict[str, Any]] = []
+
+    while True:
+        health = _fetch_platform_health(
+            api_base_url=api_base_url,
+            username=username,
+            password=password,
+        )
+        active_agents = _active_agent_count(health)
+        elapsed_sec = max(time.monotonic() - started, 0.0)
+        observations.append(
+            {
+                "elapsed_sec": round(elapsed_sec, 3),
+                "active_agents": active_agents,
+                "status": health.get("status"),
+                "db": health.get("db"),
+            }
+        )
+        if active_agents <= baseline_active_agents:
+            return {
+                "baseline_active_agents": baseline_active_agents,
+                "idle_recovered": True,
+                "duration_sec": round(elapsed_sec, 3),
+                "observations": observations,
+            }
+        if time.monotonic() >= deadline:
+            return {
+                "baseline_active_agents": baseline_active_agents,
+                "idle_recovered": False,
+                "duration_sec": round(elapsed_sec, 3),
+                "observations": observations,
+            }
+        time.sleep(max(poll_interval_sec, 0.0))
 
 
 def main(argv: list[str] | None = None) -> int:
