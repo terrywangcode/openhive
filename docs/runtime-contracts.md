@@ -131,6 +131,8 @@ The supported contract is:
 
 - candidate rows persist in bounded database storage rather than a new
   prompt-injected Markdown surface
+- project-scoped dashboard API routes expose candidate list, detail, queue
+  summary, and typed review actions without local schema redefinition in web
 - candidate creation may reference durable-memory or installed-skill targets,
   but it must not mutate those targets silently
 - durable-fact promotion into `MEMORY.md` or a dated memory log must route
@@ -139,4 +141,14 @@ The supported contract is:
   proposal lane rather than mutating a promoted template directly
 - candidate queues must track review timestamps, counts, and expiration so
   stale continuity state can decay without hidden accumulation
-- governed promotion and application remain separate follow-up actions
+- project review actions stay honest about their effect:
+  - approving `durable_fact` applies a governed `memory_promotion`
+  - approving `installed_skill_patch` creates a pending installed-local-copy
+    change proposal instead of mutating the local copy immediately
+  - `continuity_note` remains runtime-managed continuity state and may be
+    dismissed from the queue, but it is not promoted into durable memory
+- the real project API caller path refreshes stale candidate expiry on list,
+  detail, summary, and review requests, and emits bounded lifecycle logs when
+  candidates age out
+- governed promotion and application remain separate follow-up actions except
+  for the explicit durable-fact memory-promotion approval path

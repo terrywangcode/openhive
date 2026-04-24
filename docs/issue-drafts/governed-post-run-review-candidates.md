@@ -2,9 +2,14 @@
 
 Status note:
 
-- This document is a forward-looking issue-shaping and design draft.
+- The initial governed post-run review foundation and closure work described by
+  `OH-PRR-01` through `OH-PRR-05` and
+  `docs/issue-drafts/governed-post-run-review-closure-spec.md` is now present
+  in the public repo.
+- This document remains useful as historical issue-shaping context and as a
+  baseline for future expansion beyond the shipped first operator loop.
 - It reflects the current public-repo runtime and governance model as of April
-  23, 2026.
+  24, 2026.
 - It should be read together with `docs/ARCHITECTURE.md`,
   `docs/runtime-contracts.md`, `docs/current-status.md`, and
   `docs/agent-local-skill-materialization-spec.md`.

@@ -19,7 +19,7 @@ Related docs:
 
 ## Status Date
 
-- Snapshot date: April 16, 2026
+- Snapshot date: April 24, 2026
 
 ## Completed Preview Sprint Work
 
@@ -137,6 +137,25 @@ the current repository state and should no longer be treated as active blockers.
 - the remaining governance gap is now narrower:
   longer-lived local-copy lifecycle proof and broader release evidence still
   need more hardening
+
+### 7. Governed post-run review closure
+
+- project-scoped post-run review candidates now ship through typed dashboard
+  API routes for queue listing, detail inspection, lifecycle summary, and
+  review actions
+- durable-fact approvals now use explicit governed `memory_promotion`
+  semantics instead of vague prompt-update wording
+- installed-skill patch approvals now translate into pending installed
+  local-copy change proposals and remain explicit that no template mutation or
+  immediate local-copy mutation happens at review time
+- the project dashboard now exposes a real post-run review queue with candidate
+  detail, evidence, lifecycle fields, honest empty/expired/unavailable states,
+  and operator review actions
+- the project API caller path now refreshes candidate expiration before queue
+  list/detail/summary/review responses, so stale runtime continuity state can
+  age out without ad hoc manual scripts
+- `docs/runtime-contracts.md` now documents the shipped post-run review
+  exposure, governance semantics, and lifecycle behavior
 
 ### 5. Release-oriented trust-boundary gate is executable
 
