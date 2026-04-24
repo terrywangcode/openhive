@@ -7,14 +7,19 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 SCRIPT_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from live_api import LiveApiClient, expect_success, request_json_with_retry  # noqa: E402
+from live_api import expect_list, expect_success, request_json_with_retry, LiveApiClient  # noqa: E402,I001
+
+
+_DEV_TASK_TERMINAL_STATUSES = {"applied", "rejected", "failed", "completed", "cancelled", "awaiting_approval"}
 
 
 def run_case(
@@ -41,6 +46,9 @@ def run_case(
     turns = _conversation_turns(case=case, template_context=template_context)
     if not turns:
         raise RuntimeError("Keeper session runner expected at least one conversation turn.")
+    known_dev_task_ids = _maybe_list_dev_task_ids(client=client, project_id=project_id)
+    captured_dev_task_ids: set[str] = set()
+    dev_tasks: list[dict[str, Any]] = []
 
     created_session = expect_success(
         request_json_with_retry(
@@ -54,14 +62,22 @@ def run_case(
     )
     effective_session_id = _require_string(created_session.get("session_id"), "session_id")
 
-    turn_results: list[dict[str, Any]] = [
-        _build_turn_result(
-            request_text=turns[0],
-            session_detail=created_session,
-            client=client,
-            project_id=project_id,
-        )
-    ]
+    first_turn_result = _build_turn_result(
+        request_text=turns[0],
+        session_detail=created_session,
+        client=client,
+        project_id=project_id,
+    )
+    turn_results: list[dict[str, Any]] = [first_turn_result]
+    captured_tasks, known_dev_task_ids = _capture_turn_dev_tasks(
+        client=client,
+        project_id=project_id,
+        turn_result=first_turn_result,
+        known_dev_task_ids=known_dev_task_ids,
+        captured_dev_task_ids=captured_dev_task_ids,
+        timeout_sec=effective_timeout_sec,
+    )
+    dev_tasks.extend(captured_tasks)
     session_detail = created_session
     for turn in turns[1:]:
         session_detail = expect_success(
@@ -74,14 +90,22 @@ def run_case(
             ),
             context="post keeper session message",
         )
-        turn_results.append(
-            _build_turn_result(
-                request_text=turn,
-                session_detail=session_detail,
-                client=client,
-                project_id=project_id,
-            )
+        turn_result = _build_turn_result(
+            request_text=turn,
+            session_detail=session_detail,
+            client=client,
+            project_id=project_id,
         )
+        turn_results.append(turn_result)
+        captured_tasks, known_dev_task_ids = _capture_turn_dev_tasks(
+            client=client,
+            project_id=project_id,
+            turn_result=turn_result,
+            known_dev_task_ids=known_dev_task_ids,
+            captured_dev_task_ids=captured_dev_task_ids,
+            timeout_sec=effective_timeout_sec,
+        )
+        dev_tasks.extend(captured_tasks)
 
     messages = session_detail.get("messages", [])
     latest_reply = _latest_reply(messages)
@@ -107,6 +131,7 @@ def run_case(
         "messages": messages,
         "run_detail": run_detail,
         "trace_detail": trace_detail,
+        "dev_tasks": dev_tasks,
     }
     output_file.parent.mkdir(parents=True, exist_ok=True)
     output_file.write_text(json.dumps(payload, indent=2, ensure_ascii=True), encoding="utf-8")
@@ -172,10 +197,71 @@ def _build_turn_result(
     }
 
 
+def _capture_turn_dev_tasks(
+    *,
+    client: LiveApiClient,
+    project_id: str,
+    turn_result: dict[str, Any],
+    known_dev_task_ids: set[str] | None,
+    captured_dev_task_ids: set[str],
+    timeout_sec: float,
+) -> tuple[list[dict[str, Any]], set[str] | None]:
+    trace_detail = turn_result.get("trace_detail")
+    if not _trace_has_tool(trace_detail, "start_dev_task"):
+        return [], known_dev_task_ids
+
+    current_tasks = _list_dev_tasks(client=client, project_id=project_id)
+    current_ids = {
+        task_id
+        for task_id in (_string_or_none(item.get("id")) for item in current_tasks)
+        if task_id
+    }
+
+    if known_dev_task_ids is None:
+        new_tasks = [
+            item
+            for item in current_tasks
+            if (task_id := _string_or_none(item.get("id"))) is not None and task_id not in captured_dev_task_ids
+        ]
+        if len(new_tasks) != 1:
+            raise RuntimeError(
+                "Keeper trace used start_dev_task, but the runner could not recover a unique dev task without a "
+                "baseline task list."
+            )
+    else:
+        new_tasks = [
+            item
+            for item in current_tasks
+            if (task_id := _string_or_none(item.get("id"))) is not None
+            and task_id not in known_dev_task_ids
+            and task_id not in captured_dev_task_ids
+        ]
+    if not new_tasks:
+        raise RuntimeError("Keeper trace used start_dev_task, but the runner could not recover a new dev task.")
+
+    captured: list[dict[str, Any]] = []
+    for task in new_tasks:
+        task_id = _require_string(task.get("id"), "dev_task.id")
+        captured_dev_task_ids.add(task_id)
+        captured.append(
+            _capture_dev_task(
+                client=client,
+                project_id=project_id,
+                task_id=task_id,
+                timeout_sec=timeout_sec,
+            )
+        )
+    return captured, current_ids
+
+
 def _require_string(value: Any, field_name: str) -> str:
     if not isinstance(value, str) or not value:
         raise RuntimeError(f"Expected non-empty string for {field_name}")
     return value
+
+
+def _string_or_none(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
 
 
 def _effective_timeout_sec(*, case: dict[str, Any], default_timeout_sec: float) -> float:
@@ -198,6 +284,154 @@ def _render_case_string(value: str, context: dict[str, str]) -> str:
     for key, replacement in context.items():
         rendered = rendered.replace(f"{{{key}}}", replacement)
     return rendered
+
+
+def _list_dev_task_ids(*, client: LiveApiClient, project_id: str) -> set[str]:
+    tasks = _list_dev_tasks(client=client, project_id=project_id)
+    return {task_id for task_id in (_string_or_none(item.get("id")) for item in tasks) if task_id}
+
+
+def _maybe_list_dev_task_ids(*, client: LiveApiClient, project_id: str) -> set[str] | None:
+    try:
+        return _list_dev_task_ids(client=client, project_id=project_id)
+    except Exception:
+        return None
+
+
+def _list_dev_tasks(*, client: LiveApiClient, project_id: str) -> list[dict[str, Any]]:
+    return expect_list(
+        request_json_with_retry(
+            client,
+            "GET",
+            f"/api/projects/{project_id}/dev-tasks?limit=200",
+            context="list project dev tasks",
+        ),
+        context="list project dev tasks",
+    )
+
+
+def _trace_has_tool(trace_detail: Any, tool_name: str) -> bool:
+    if not isinstance(trace_detail, dict):
+        return False
+    spans = trace_detail.get("spans")
+    if not isinstance(spans, list):
+        return False
+    for span in spans:
+        if not isinstance(span, dict) or span.get("operation") != "tool.execute":
+            continue
+        attributes = span.get("attributes")
+        if isinstance(attributes, dict) and attributes.get("tool_name") == tool_name:
+            return True
+    return False
+
+
+def _capture_dev_task(
+    *,
+    client: LiveApiClient,
+    project_id: str,
+    task_id: str,
+    timeout_sec: float,
+) -> dict[str, Any]:
+    created = expect_success(
+        request_json_with_retry(
+            client,
+            "GET",
+            f"/api/projects/{project_id}/dev-tasks/{task_id}",
+            context=f"fetch dev task {task_id}",
+        ),
+        context=f"fetch dev task {task_id}",
+    )
+    current = created
+    started_at = time.monotonic()
+    while _string_or_none(current.get("status")) not in _DEV_TASK_TERMINAL_STATUSES:
+        if time.monotonic() - started_at > timeout_sec:
+            raise RuntimeError(f"Dev task {task_id} did not reach a reviewable status before the timeout.")
+        time.sleep(1.0)
+        current = expect_success(
+            request_json_with_retry(
+                client,
+                "GET",
+                f"/api/projects/{project_id}/dev-tasks/{task_id}",
+                context=f"poll dev task {task_id}",
+            ),
+            context=f"poll dev task {task_id}",
+        )
+
+    artifacts = expect_list(
+        request_json_with_retry(
+            client,
+            "GET",
+            f"/api/projects/{project_id}/dev-tasks/{task_id}/artifacts",
+            context=f"list dev task artifacts {task_id}",
+        ),
+        context=f"list dev task artifacts {task_id}",
+    )
+    runtime_events = expect_success(
+        request_json_with_retry(
+            client,
+            "GET",
+            f"/api/projects/{project_id}/dev-tasks/{task_id}/runtime-events",
+            context=f"list dev task runtime events {task_id}",
+        ),
+        context=f"list dev task runtime events {task_id}",
+    )
+    return {
+        "task_id": task_id,
+        "created": created,
+        "final": current,
+        "artifacts": artifacts,
+        "artifact_contents": _artifact_contents(
+            client=client,
+            project_id=project_id,
+            task_id=task_id,
+            artifacts=artifacts,
+        ),
+        "runtime_events": runtime_events,
+        "workspace_path": (
+            _string_or_none(current.get("workspace_path")) or _string_or_none(created.get("workspace_path"))
+        ),
+        "target_paths": _string_list(current.get("target_paths")) or _string_list(created.get("target_paths")),
+    }
+
+
+def _artifact_contents(
+    *,
+    client: LiveApiClient,
+    project_id: str,
+    task_id: str,
+    artifacts: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    payloads: list[dict[str, Any]] = []
+    for artifact in artifacts:
+        artifact_id = artifact.get("artifact_id")
+        if not isinstance(artifact_id, str) or not artifact_id:
+            continue
+        response = request_json_with_retry(
+            client,
+            "GET",
+            (
+                f"/api/projects/{project_id}/dev-tasks/{task_id}/artifacts/content"
+                f"?artifact_id={quote(artifact_id, safe='')}"
+            ),
+            context=f"read dev task artifact {artifact_id}",
+        )
+        if response.status < 200 or response.status >= 300 or not isinstance(response.body, dict):
+            payloads.append(
+                {
+                    "artifact_id": artifact_id,
+                    "error": f"artifact content fetch failed: {response.status}",
+                    "body": response.body,
+                }
+            )
+            continue
+        payloads.append(response.body)
+    return payloads
+
+
+def _string_list(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str) and item]
 
 
 def _maybe_fetch_run_detail(

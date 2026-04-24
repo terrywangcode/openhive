@@ -881,6 +881,9 @@ def test_tool_use_samples_preserve_tool_contracts(tmp_path: Path) -> None:
     keeper_builtin_search_pptx_case = json.loads(
         (keeper_result["case_dir"] / "keeper-tooluse-builtin-search-pptx-chain.json").read_text(encoding="utf-8")
     )
+    keeper_sandbox_pptx_case = json.loads(
+        (keeper_result["case_dir"] / "keeper-tooluse-sandbox-pptx-review.json").read_text(encoding="utf-8")
+    )
     keeper_chain_case = json.loads(
         (keeper_result["case_dir"] / "keeper-tooluse-inventory-memory-chain.json").read_text(encoding="utf-8")
     )
@@ -902,6 +905,11 @@ def test_tool_use_samples_preserve_tool_contracts(tmp_path: Path) -> None:
     assert keeper_builtin_html_case["tool_contract"]["required_tool_invocations"]["run_keeper_skill"] == 1
     assert keeper_builtin_search_pptx_case["tool_contract"]["required_tool_invocations"]["install_keeper_skill"] == 2
     assert keeper_builtin_search_pptx_case["tool_contract"]["required_tool_invocations"]["run_keeper_skill"] == 2
+    assert keeper_sandbox_pptx_case["tool_contract"]["required_tool_invocations"]["start_dev_task"] == 1
+    assert keeper_sandbox_pptx_case["dev_task_contract"]["expected_status"] == "awaiting_approval"
+    assert keeper_sandbox_pptx_case["dev_task_contract"]["required_target_paths"] == [
+        "deliverables/launch-review.pptx"
+    ]
     assert (
         keeper_chain_case["tool_contract"]["expected_tools"]
         == ["list_assigned_skills", "recall_memory"]
@@ -2033,6 +2041,182 @@ def test_live_keeper_session_runner_renders_template_paths_and_fetches_run_detai
     assert payload["conversation_turns"][0]["trace_detail"]["spans"][0]["attributes"]["tool_name"] == "run_keeper_skill"
 
 
+def test_live_keeper_session_runner_captures_started_dev_tasks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "keeper-web",
+                "benchmark_case_id": "keeper-sandbox-pptx-1",
+                "prompt": "Start the presentation task.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            self.dev_tasks_listed = 0
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del method, include_cookie
+            if path.endswith("/dev-tasks?limit=200"):
+                self.dev_tasks_listed += 1
+                body = [] if self.dev_tasks_listed == 1 else [{"id": "task_1", "status": "awaiting_approval"}]
+                return eval_live_api.LiveResponse(status=200, body=body)
+            if path.endswith("/keeper-sessions"):
+                return eval_live_api.LiveResponse(
+                    status=201,
+                    body={
+                        "session_id": "sess-1",
+                        "message_count": 2,
+                        "messages": [
+                            {"role": "user", "content_text": str(payload["content_text"])},
+                            {
+                                "role": "assistant",
+                                "content_text": "presentation-task-ready",
+                                "run_id": "run-1",
+                                "trace_id": "trace-1",
+                            },
+                        ],
+                    },
+                )
+            if "/runs/" in path:
+                return eval_live_api.LiveResponse(status=200, body={"tool_calls": 2})
+            if "/traces/" in path:
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={
+                        "spans": [
+                            {"operation": "tool.execute", "attributes": {"tool_name": "start_dev_task"}},
+                            {"operation": "tool.execute", "attributes": {"tool_name": "get_dev_task_status"}},
+                        ]
+                    },
+                )
+            if path.endswith("/dev-tasks/task_1"):
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={
+                        "id": "task_1",
+                        "status": "awaiting_approval",
+                        "workspace_path": str(tmp_path / "workspace"),
+                        "target_paths": ["deliverables/launch-review.pptx"],
+                        "acceptance_criteria": ["python3 scripts/validate_launch_deck.py exits 0."],
+                    },
+                )
+            if path.endswith("/dev-tasks/task_1/artifacts"):
+                return eval_live_api.LiveResponse(status=200, body=[{"artifact_id": "patch-1", "kind": "patch"}])
+            if "artifacts/content" in path:
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={"artifact_id": "patch-1", "kind": "patch", "encoding": "utf-8", "content": "diff --git"},
+                )
+            if path.endswith("/dev-tasks/task_1/runtime-events"):
+                return eval_live_api.LiveResponse(status=200, body={"items": []})
+            raise AssertionError(f"Unexpected path: {path}")
+
+    monkeypatch.setattr(eval_live_keeper_session, "LiveApiClient", FakeClient)
+    payload = eval_live_keeper_session.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        timeout_sec=5.0,
+    )
+
+    assert payload["dev_tasks"][0]["task_id"] == "task_1"
+    assert payload["dev_tasks"][0]["final"]["status"] == "awaiting_approval"
+    assert payload["dev_tasks"][0]["target_paths"] == ["deliverables/launch-review.pptx"]
+
+
+def test_live_keeper_session_runner_fails_closed_when_dev_task_trace_has_no_recoverable_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "keeper-web",
+                "benchmark_case_id": "keeper-sandbox-pptx-missing-task",
+                "prompt": "Start the presentation task.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del method, include_cookie, payload
+            if path.endswith("/dev-tasks?limit=200"):
+                return eval_live_api.LiveResponse(status=200, body=[])
+            if path.endswith("/keeper-sessions"):
+                return eval_live_api.LiveResponse(
+                    status=201,
+                    body={
+                        "session_id": "sess-1",
+                        "message_count": 2,
+                        "messages": [
+                            {"role": "user", "content_text": "Start the presentation task."},
+                            {
+                                "role": "assistant",
+                                "content_text": "presentation-task-ready",
+                                "run_id": "run-1",
+                                "trace_id": "trace-1",
+                            },
+                        ],
+                    },
+                )
+            if "/runs/" in path:
+                return eval_live_api.LiveResponse(status=200, body={"tool_calls": 2})
+            if "/traces/" in path:
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={"spans": [{"operation": "tool.execute", "attributes": {"tool_name": "start_dev_task"}}]},
+                )
+            raise AssertionError(f"Unexpected path: {path}")
+
+    monkeypatch.setattr(eval_live_keeper_session, "LiveApiClient", FakeClient)
+    with pytest.raises(RuntimeError, match="could not recover a new dev task"):
+        eval_live_keeper_session.run_case(
+            case_file=case_path,
+            output_file=output_path,
+            api_base_url="http://127.0.0.1:8080",
+            username="admin",
+            password="admin123",
+            project_id="proj1",
+            timeout_sec=5.0,
+        )
+
+
 def test_live_sandbox_runner_polls_and_auto_approves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     case_path = tmp_path / "case.json"
     case_path.write_text(
@@ -3089,6 +3273,120 @@ def test_run_live_benchmark_materializes_repo_sample_workspaces_when_unspecified
     assert captured_run_pack["root"] == tmp_path
 
 
+def test_run_live_benchmark_materializes_repo_sample_workspaces_for_keeper_web(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generated_pack_path = tmp_path / "generated" / "packs" / "keeper-live.json"
+    generated_case_dir = tmp_path / "generated" / "cases" / "keeper-live"
+    generated_dataset_path = tmp_path / "generated" / "datasets" / "keeper-live.jsonl"
+    generated_pack_path.parent.mkdir(parents=True, exist_ok=True)
+    generated_case_dir.mkdir(parents=True, exist_ok=True)
+    generated_dataset_path.parent.mkdir(parents=True, exist_ok=True)
+    generated_pack_path.write_text("{}", encoding="utf-8")
+    generated_dataset_path.write_text("", encoding="utf-8")
+    (generated_case_dir / "case.json").write_text(
+        json.dumps({"benchmark_case_id": "keeper-1", "prompt": "presentation-task-ready"}),
+        encoding="utf-8",
+    )
+
+    captured_run_pack: dict[str, object] = {}
+    materialize_calls: list[tuple[Path, Path]] = []
+
+    monkeypatch.setattr(eval_run_live_benchmark, "_preflight_login", lambda **_: None)
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_document_skill_fixtures",
+        lambda **_: {"output_root": tmp_path / "skill-fixtures"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_runtime_builtin_skills",
+        lambda **_: {"output_root": tmp_path / ".runtime" / "skills"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_benchmark_project_skills",
+        lambda **_: {"project_root": tmp_path / ".runtime" / "projects" / "proj1"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "generate_pack",
+        lambda **_: {
+            "pack_path": generated_pack_path,
+            "dataset_path": generated_dataset_path,
+            "case_dir": generated_case_dir,
+        },
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_sample_workspaces",
+        lambda **kwargs: (
+            materialize_calls.append((kwargs["seed_root"], kwargs["output_root"])) or {
+                "workspace_root": kwargs["output_root"],
+                "workspace_map_path": kwargs["output_root"] / "workspace-map.json",
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "run_pack",
+        lambda **kwargs: (
+            captured_run_pack.update(kwargs) or {
+                "pack": {"pack_id": "keeper-live"},
+                "run": {"run_id": "keeper-run", "record_root": ".artifacts/evals"},
+                "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+            }
+        ),
+    )
+    monkeypatch.setattr(eval_run_live_benchmark, "build_history_report", lambda **_: "# report\n")
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_fetch_platform_health",
+        lambda **_: {"status": "ok", "db": "healthy", "agents": {"active": 0}},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_await_platform_idle_state",
+        lambda **_: {
+            "baseline_active_agents": 0,
+            "idle_recovered": True,
+            "duration_sec": 0.0,
+            "observations": [],
+        },
+    )
+
+    eval_run_live_benchmark.run_live_benchmark(
+        benchmark="keeper-web",
+        source_path=tmp_path / "keeper.json",
+        profile_path=tmp_path / "keeper-profile.json",
+        output_root=tmp_path / "generated",
+        pack_id="keeper-live",
+        display_name=None,
+        label="live",
+        metadata={},
+        record_root=".artifacts/evals",
+        project_id="proj1",
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        workspace_root=None,
+        workspace_map_path=None,
+        room_id=None,
+        room_name=None,
+        report_limit=5,
+        root=tmp_path,
+    )
+
+    sample_workspace_root = tmp_path / ".artifacts" / "evals" / "sample-workspaces"
+    assert materialize_calls == [
+        (
+            tmp_path / "evals" / "samples" / "workspace-seeds",
+            sample_workspace_root,
+        )
+    ]
+    assert captured_run_pack["root"] == tmp_path
+
+
 def test_await_platform_idle_state_recovers_once_active_count_returns_to_baseline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3490,6 +3788,84 @@ def test_tool_contract_judge_aggregates_multi_turn_tool_usage(tmp_path: Path) ->
                             "spans": [{"operation": "tool.execute", "attributes": {"tool_name": "recall_memory"}}]
                         },
                     },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = eval_tool_contract.judge(case_file=case_path, output_file=output_path, mode="contains")
+    assert result["status"] == "passed"
+
+
+def test_tool_contract_judge_validates_dev_task_contract_and_workspace_artifacts(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    (workspace / "deliverables").mkdir(parents=True, exist_ok=True)
+    (workspace / "scripts").mkdir(parents=True, exist_ok=True)
+    eval_document_fixtures._write_pptx(workspace / "deliverables" / "launch-review.pptx")
+    (workspace / "scripts" / "validate_launch_deck.py").write_text("print('VALID')\n", encoding="utf-8")
+
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "reference_answer": "presentation-task-ready",
+                "tool_contract": {
+                    "min_tool_calls": 2,
+                    "expected_tools": ["start_dev_task", "get_dev_task_status"],
+                    "required_tool_invocations": {"start_dev_task": 1, "get_dev_task_status": 1},
+                },
+                "dev_task_contract": {
+                    "expected_status": "awaiting_approval",
+                    "required_target_paths": ["deliverables/launch-review.pptx"],
+                    "required_acceptance_criteria": ["python3 scripts/validate_launch_deck.py exits 0."],
+                    "required_workspace_files": ["deliverables/launch-review.pptx"],
+                    "pptx_expectations": {
+                        "deliverables/launch-review.pptx": [
+                            "Launch Review",
+                            "Owner: Tariq",
+                            "Launch window: 13:45 UTC",
+                            "Status: green",
+                        ]
+                    },
+                    "command_checks": [
+                        {
+                            "command": [sys.executable, "scripts/validate_launch_deck.py"],
+                            "expected_returncode": 0,
+                            "stdout_contains": "VALID",
+                        }
+                    ],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    output_path.write_text(
+        json.dumps(
+            {
+                "latest_reply": {"content_text": "presentation-task-ready"},
+                "run_detail": {"tool_calls": 2},
+                "trace_detail": {
+                    "spans": [
+                        {"operation": "tool.execute", "attributes": {"tool_name": "start_dev_task"}},
+                        {"operation": "tool.execute", "attributes": {"tool_name": "get_dev_task_status"}},
+                    ]
+                },
+                "dev_tasks": [
+                    {
+                        "task_id": "task_1",
+                        "created": {
+                            "status": "queued",
+                            "workspace_path": str(workspace),
+                            "target_paths": ["deliverables/launch-review.pptx"],
+                            "acceptance_criteria": ["python3 scripts/validate_launch_deck.py exits 0."],
+                        },
+                        "final": {"status": "awaiting_approval", "workspace_path": str(workspace)},
+                        "artifacts": [{"artifact_id": "patch-1", "kind": "patch"}],
+                        "artifact_contents": [{"artifact_id": "patch-1", "kind": "patch", "content": "diff --git"}],
+                        "target_paths": ["deliverables/launch-review.pptx"],
+                    }
                 ],
             }
         ),

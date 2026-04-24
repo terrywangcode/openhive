@@ -4,9 +4,25 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 from pathlib import Path
 from typing import Any
+
+_SCRIPT_DIR = Path(__file__).resolve().parent
+
+
+def _load_workspace_artifact_module():
+    module_name = "_workspace_artifact_judge_for_tool_contract"
+    spec = importlib.util.spec_from_file_location(module_name, _SCRIPT_DIR / "workspace_artifact.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Failed to load workspace_artifact judge module.")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_WORKSPACE_ARTIFACT = _load_workspace_artifact_module()
 
 
 def judge(
@@ -20,6 +36,7 @@ def judge(
     reference = case.get("reference_answer")
     actual = _extract_actual_text(output)
     tool_contract = _tool_contract(case)
+    dev_task_contract = _dev_task_contract(case)
     tool_summary = _tool_summary(output)
 
     failures: list[str] = []
@@ -57,13 +74,18 @@ def judge(
     elif not actual:
         failures.append("missing_tool_contract_and_actual_text")
 
+    if dev_task_contract:
+        failures.extend(_validate_dev_task_contract(output=output, contract=dev_task_contract))
+
     result = {
         "status": "passed" if not failures else "failed",
         "mode": mode,
         "reference_answer": reference,
         "actual_text": actual,
         "tool_contract": tool_contract,
+        "dev_task_contract": dev_task_contract,
         "tool_summary": tool_summary,
+        "dev_task_summary": _dev_task_summary(output),
         "failures": failures,
     }
     print(json.dumps(result, indent=2, ensure_ascii=True))
@@ -77,6 +99,18 @@ def _tool_contract(case: dict[str, Any]) -> dict[str, Any]:
     source_record = case.get("source_record")
     if isinstance(source_record, dict):
         nested = source_record.get("tool_contract")
+        if isinstance(nested, dict):
+            return nested
+    return {}
+
+
+def _dev_task_contract(case: dict[str, Any]) -> dict[str, Any]:
+    direct = case.get("dev_task_contract")
+    if isinstance(direct, dict):
+        return direct
+    source_record = case.get("source_record")
+    if isinstance(source_record, dict):
+        nested = source_record.get("dev_task_contract")
         if isinstance(nested, dict):
             return nested
     return {}
@@ -119,6 +153,24 @@ def _tool_summary(output: dict[str, Any]) -> dict[str, Any]:
         "has_trace_detail": bool(trace_details),
         "run_detail_count": len(run_details),
         "trace_detail_count": len(trace_details),
+    }
+
+
+def _dev_task_summary(output: dict[str, Any]) -> dict[str, Any]:
+    dev_tasks = output.get("dev_tasks")
+    if not isinstance(dev_tasks, list):
+        return {"count": 0, "task_ids": []}
+    task_ids = [
+        task_id
+        for task_id in (
+            _string_or_none(task.get("task_id")) if isinstance(task, dict) else None
+            for task in dev_tasks
+        )
+        if task_id
+    ]
+    return {
+        "count": len(task_ids),
+        "task_ids": task_ids,
     }
 
 
@@ -176,6 +228,88 @@ def _extract_actual_text(output: dict[str, Any]) -> str:
     return ""
 
 
+def _validate_dev_task_contract(*, output: dict[str, Any], contract: dict[str, Any]) -> list[str]:
+    dev_tasks = output.get("dev_tasks")
+    if not isinstance(dev_tasks, list) or not dev_tasks:
+        return ["missing_dev_tasks"]
+
+    required_target_paths = _string_list(contract.get("required_target_paths"))
+    task = _select_matching_dev_task(dev_tasks=dev_tasks, required_target_paths=required_target_paths)
+    if task is None:
+        return ["missing_matching_dev_task"]
+
+    failures: list[str] = []
+    final = _extract_dict(task.get("final")) or {}
+    created = _extract_dict(task.get("created")) or {}
+    actual_status = _string_or_none(final.get("status"))
+    expected_status = _string_or_none(contract.get("expected_status"))
+    if expected_status and actual_status != expected_status:
+        failures.append("dev_task_status_mismatch")
+
+    actual_target_paths = _string_list(task.get("target_paths")) or _string_list(created.get("target_paths"))
+    if required_target_paths and not set(required_target_paths).issubset(set(actual_target_paths)):
+        failures.append("dev_task_target_paths_mismatch")
+
+    required_acceptance_criteria = _string_list(contract.get("required_acceptance_criteria"))
+    actual_acceptance_criteria = _string_list(created.get("acceptance_criteria"))
+    if required_acceptance_criteria and not set(required_acceptance_criteria).issubset(set(actual_acceptance_criteria)):
+        failures.append("dev_task_acceptance_criteria_mismatch")
+
+    artifacts = task.get("artifacts")
+    if not isinstance(artifacts, list) or not artifacts:
+        failures.append("dev_task_missing_artifacts")
+
+    artifact_contents = task.get("artifact_contents")
+    if not isinstance(artifact_contents, list) or not artifact_contents:
+        failures.append("dev_task_missing_artifact_contents")
+
+    workspace_path = _workspace_path_from_dev_task(task)
+    if workspace_path is None or not workspace_path.exists():
+        failures.append("dev_task_missing_workspace_path")
+        return failures
+
+    workspace_failures = _WORKSPACE_ARTIFACT._validate_workspace(  # noqa: SLF001
+        case={
+            "artifact_expectations": {
+                "required_files": _string_list(contract.get("required_workspace_files")),
+                "pptx_expectations": _string_list_dict(contract.get("pptx_expectations")),
+                "command_checks": _command_checks(contract.get("command_checks")),
+            }
+        },
+        workspace_path=workspace_path,
+    )
+    failures.extend(f"workspace_{failure}" for failure in workspace_failures)
+    return failures
+
+
+def _select_matching_dev_task(
+    *,
+    dev_tasks: list[Any],
+    required_target_paths: list[str],
+) -> dict[str, Any] | None:
+    for task in dev_tasks:
+        if not isinstance(task, dict):
+            continue
+        target_paths = _string_list(task.get("target_paths"))
+        if required_target_paths and not set(required_target_paths).issubset(set(target_paths)):
+            continue
+        return task
+    return None
+
+
+def _workspace_path_from_dev_task(task: dict[str, Any]) -> Path | None:
+    for container_name in ("final", "created"):
+        container = task.get(container_name)
+        if isinstance(container, dict):
+            value = container.get("workspace_path")
+            if isinstance(value, str) and value:
+                return Path(value)
+    value = task.get("workspace_path")
+    if isinstance(value, str) and value:
+        return Path(value)
+    return None
+
+
 def _normalize(value: str) -> str:
     return " ".join(value.strip().lower().split())
 
@@ -205,6 +339,37 @@ def _tool_invocation_requirements(value: Any) -> dict[str, int]:
         if minimum >= 0:
             result[key] = minimum
     return result
+
+
+def _string_or_none(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _string_list_dict(value: Any) -> dict[str, list[str]]:
+    if not isinstance(value, dict):
+        return {}
+    result: dict[str, list[str]] = {}
+    for key, raw_items in value.items():
+        if not isinstance(key, str) or not key or not isinstance(raw_items, list):
+            continue
+        items = [item for item in raw_items if isinstance(item, str) and item]
+        if items:
+            result[key] = items
+    return result
+
+
+def _command_checks(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    normalized: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        command = item.get("command")
+        if not isinstance(command, list) or not command or not all(isinstance(arg, str) and arg for arg in command):
+            continue
+        normalized.append(item)
+    return normalized
 
 
 def main(argv: list[str] | None = None) -> int:

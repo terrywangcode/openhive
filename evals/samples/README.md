@@ -71,7 +71,10 @@ current OpenHive skill governance and execution instead of residual prior-run
 state. The expanded tool-use suites now also cover builtin local HTML page
 inspection, builtin workspace search against a seeded local corpus, and builtin
 PPTX reading through the same real `install_keeper_skill`, `run_keeper_skill`,
-and Scout `run_skill` paths used by the product today.
+and Scout `run_skill` paths used by the product today. The Keeper tool-use pack
+also now includes a governed sandbox PPTX-generation case that only passes when
+Keeper starts the real dev-task lane, waits for reviewable task state, and the
+captured sandbox workspace validates the generated deck semantically.
 
 Optional memory probes live in `benchmark-sources/gaia-memory-probes.jsonl`.
 Those cases are useful for checking follow-up recall behavior, but they are not

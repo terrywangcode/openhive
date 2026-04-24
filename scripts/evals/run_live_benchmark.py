@@ -35,6 +35,7 @@ DEFAULT_PROFILES = {
     "swe-bench-verified": "evals/profiles/swebench-verified.sandbox.template.json",
 }
 SANDBOX_BENCHMARKS = {"terminal-bench", "swe-bench-verified"}
+_SAMPLE_WORKSPACE_BENCHMARKS = SANDBOX_BENCHMARKS | {"keeper-web"}
 IDLE_RECOVERY_TIMEOUT_SEC = 30.0
 IDLE_RECOVERY_POLL_SEC = 1.0
 
@@ -285,7 +286,7 @@ def _normalize_sample_workspace_state(
     workspace_map_path: str | None,
     root: Path,
 ) -> tuple[str | None, str | None]:
-    if benchmark not in SANDBOX_BENCHMARKS:
+    if benchmark not in _SAMPLE_WORKSPACE_BENCHMARKS:
         return workspace_root, workspace_map_path
 
     sample_workspace_root = resolve_repo_path(".artifacts/evals/sample-workspaces", root=root)
