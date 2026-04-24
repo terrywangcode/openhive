@@ -62,6 +62,8 @@ Initial product claim:
 
 - OpenHive can generate PPTX artifacts through sandbox-backed dev-task and
   artifact-workflow execution
+- latest live proof:
+  - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair`
 
 Explicit non-claim:
 
@@ -90,8 +92,10 @@ required PPTX parts, but keep visible slide text as the main semantic proof.
 ## Workspace Boundary
 
 - generated `.pptx` files must live inside the sandbox task workspace
-- benchmark cases should keep using the existing artifact-workflow patch and
-  apply-back path
+- benchmark cases should keep using the existing artifact-workflow review path;
+  when target outputs include untracked binary files such as `.pptx`, the judge
+  should overlay the declared target paths from the final sandbox workspace onto
+  the fresh validation copy after applying the reviewable patch text
 - no direct Keeper or Scout filesystem writes are introduced in this slice
 
 ## Reachable Next Implementation
@@ -104,7 +108,8 @@ The implementation lane should:
 - add one sample workspace seed for a deterministic deck request
 - generate the deck with a minimal in-workspace script or a sandbox-available
   library
-- extend the artifact judge so it can validate expected PPTX text
+- extend the artifact judge so it can validate expected PPTX text even when the
+  generated deck is an untracked binary deliverable
 - keep the benchmark claim scoped to the sandbox artifact path
 
 ## Explicitly Deferred
@@ -116,6 +121,7 @@ The implementation lane should:
 ## Exit Decision
 
 - Approve sandbox-backed PPTX generation as the first supported runtime path.
-- Treat `OH-BGAP-07` as reachable through the existing artifact-workflow lane.
+- Treat `OH-BGAP-07` as reachable through the existing artifact-workflow lane;
+  it is now live-proven through the saved artifact-workflow run above.
 - Keep Scout and Keeper PPTX-generation claims deferred until a separate runtime
   surface exists.

@@ -83,20 +83,30 @@ different OpenHive-relevant edit shapes such as plain text, JSON config,
 plugin manifests, skill briefs, review rejection, and Python source fixes.
 The artifact-workflow slice extends the sandbox-backed Terminal-Bench path with
 deterministic workspace checks for markdown reports, YAML or JSON deliverables,
-multi-file artifact bundles, and validator-driven correction loops. Its source
-pack lives at `benchmark-sources/terminal-bench-artifact-workflows.json`, and
-the companion judge verifies both the final dev-task status and the resulting
-workspace contents. These cases intentionally stop at `awaiting_approval` and
-validate the patch artifact against a fresh materialized workspace copy, so the
-benchmark measures real sandbox output even when archive-seeded apply-back is a
-separate control-plane concern.
+multi-file artifact bundles, validator-driven correction loops, and a
+deterministic PPTX-generation case. Its source pack lives at
+`benchmark-sources/terminal-bench-artifact-workflows.json`, and the companion
+judge verifies both the final dev-task status and the resulting workspace
+contents. These cases intentionally stop at `awaiting_approval` and validate a
+fresh materialized workspace copy. The judge still applies the reviewable patch
+artifact first, then overlays declared target paths from the final sandbox
+workspace so untracked binary deliverables such as `.pptx` files remain
+reviewable without pretending the apply-back channel already committed them.
+Fresh live proof for the expanded pack now lives at:
+
+- `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair`
+- `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair/platform-health.json`
+
 Artifact-workflow benchmark slices should stay grounded in the current
 sandbox-backed execution path. This repo now ships real local HTML inspection,
 local workspace search, and local PPTX-reading benchmark paths through
-Scout/Keeper builtin skills. It still does not ship a real end-to-end remote
-browser-automation or live web-search path for Scout/Keeper, so those broader
-internet-facing benchmark ideas remain intentionally deferred until the product
-surface exists. The current gap-closure planning docs live under:
+Scout/Keeper builtin skills, plus sandbox-backed PPTX generation through the
+artifact-workflow lane. It still does not ship a real end-to-end remote
+browser-automation or live web-search path for Scout/Keeper, and Scout/Keeper
+still do not have a first-class PPTX-generation tool, so those broader
+internet-facing or agent-surface benchmark ideas remain intentionally deferred
+until the product surface exists. The current gap-closure planning docs live
+under:
 
 - `docs/issue-drafts/benchmark-surface-gap-closure.md`
 - `docs/issue-drafts/benchmark-surface-gap-closure-implementation-draft.md`

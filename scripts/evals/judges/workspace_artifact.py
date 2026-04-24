@@ -128,6 +128,7 @@ def _workspace_for_validation(
     shutil.copytree(workspace_path, candidate)
     if not _apply_patch(candidate=candidate, patch_text=patch_text):
         return None, ["patch_apply_failed"]
+    _overlay_target_paths_from_final_workspace(case=case, output=output, candidate=candidate)
     return candidate, []
 
 
@@ -154,6 +155,47 @@ def _apply_patch(*, candidate: Path, patch_text: str) -> bool:
         text=True,
     )
     return patch_apply.returncode == 0
+
+
+def _overlay_target_paths_from_final_workspace(
+    *,
+    case: dict[str, Any],
+    output: dict[str, Any],
+    candidate: Path,
+) -> None:
+    final_workspace = _final_workspace_path(output)
+    if final_workspace is None or not final_workspace.exists():
+        return
+
+    for relative_path in _target_paths(case):
+        if not relative_path or Path(relative_path).is_absolute():
+            continue
+        _sync_target_path(
+            source_root=final_workspace,
+            destination_root=candidate,
+            relative_path=Path(relative_path),
+        )
+
+
+def _sync_target_path(*, source_root: Path, destination_root: Path, relative_path: Path) -> None:
+    source_path = source_root / relative_path
+    destination_path = destination_root / relative_path
+
+    if destination_path.exists() or destination_path.is_symlink():
+        if destination_path.is_dir() and not destination_path.is_symlink():
+            shutil.rmtree(destination_path)
+        else:
+            destination_path.unlink()
+
+    if not source_path.exists():
+        return
+
+    if source_path.is_dir():
+        shutil.copytree(source_path, destination_path)
+        return
+
+    destination_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source_path, destination_path)
 
 
 def _allowed_statuses(case: dict[str, Any]) -> set[str]:
@@ -199,6 +241,28 @@ def _workspace_path(output: dict[str, Any]) -> Path | None:
     if not isinstance(value, str) or not value:
         return None
     return Path(value)
+
+
+def _final_workspace_path(output: dict[str, Any]) -> Path | None:
+    final = output.get("final")
+    if not isinstance(final, dict):
+        return None
+    value = final.get("workspace_path")
+    if not isinstance(value, str) or not value:
+        return None
+    return Path(value)
+
+
+def _target_paths(case: dict[str, Any]) -> list[str]:
+    source_record = case.get("source_record")
+    if isinstance(source_record, dict):
+        raw_target_paths = source_record.get("target_paths")
+        if isinstance(raw_target_paths, list):
+            return [item for item in raw_target_paths if isinstance(item, str) and item]
+    raw_target_paths = case.get("target_paths")
+    if isinstance(raw_target_paths, list):
+        return [item for item in raw_target_paths if isinstance(item, str) and item]
+    return []
 
 
 def _patch_text(output: dict[str, Any]) -> str:

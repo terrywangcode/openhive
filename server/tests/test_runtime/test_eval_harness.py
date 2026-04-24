@@ -684,7 +684,7 @@ def test_generate_benchmark_pack_from_gaia_source(tmp_path: Path) -> None:
             "terminal-bench",
             "evals/samples/benchmark-sources/terminal-bench-artifact-workflows.json",
             "evals/profiles/terminal-bench.artifact-workflow.template.json",
-            4,
+            5,
         ),
         (
             "terminal-bench",
@@ -992,6 +992,33 @@ def test_materialize_sample_workspaces_recreates_clean_git_repos(tmp_path: Path)
     assert manifest["workspace_count"] == 1
     workspace_map = json.loads((output_root / "workspace-map.json").read_text(encoding="utf-8"))
     assert workspace_map["repos"]["openhive/sample-one"]["upload_workspace_archive"] is True
+
+
+def test_terminal_bench_artifact_source_includes_pptx_generation_case() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    source_path = repo_root / "evals" / "samples" / "benchmark-sources" / "terminal-bench-artifact-workflows.json"
+    rows = json.loads(source_path.read_text(encoding="utf-8"))
+
+    pptx_case = next(row for row in rows if row["instance_id"] == "sample-terminal-artifact-pptx")
+    assert pptx_case["repo"] == "openhive/sample-terminal-artifact-pptx"
+    assert "pptx_generation" in pptx_case["capabilities"]
+    assert pptx_case["artifact_expectations"]["required_files"] == ["deliverables/launch-review.pptx"]
+    assert pptx_case["artifact_expectations"]["command_checks"] == [
+        {
+            "command": ["python3", "scripts/validate_launch_deck.py"],
+            "expected_returncode": 0,
+            "stdout_contains": "VALID",
+        }
+    ]
+    assert (
+        repo_root
+        / "evals"
+        / "samples"
+        / "workspace-seeds"
+        / "sample-terminal-artifact-pptx"
+        / "scripts"
+        / "validate_launch_deck.py"
+    ).exists()
 
 
 def test_sample_benchmark_report_summarizes_latest_pack_runs(tmp_path: Path) -> None:
@@ -3664,6 +3691,74 @@ def test_workspace_artifact_judge_applies_new_file_patch_when_git_apply_rejects_
                             "+# Release Report\n"
                             "+\n"
                             "+- Codename: MAPLE-DELTA\n"
+                        ),
+                        "size_bytes": 0,
+                        "metadata": {},
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = eval_workspace_artifact.judge(case_file=case_path, output_file=output_path)
+    assert result["status"] == "passed"
+
+
+def test_workspace_artifact_judge_overlays_target_files_from_final_workspace(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    final_workspace = tmp_path / "final-workspace"
+    for root in (workspace, final_workspace):
+        (root / "scripts").mkdir(parents=True, exist_ok=True)
+        (root / "deliverables").mkdir(parents=True, exist_ok=True)
+
+    (workspace / "scripts" / "build_launch_deck.py").write_text("print('placeholder')\n", encoding="utf-8")
+    (final_workspace / "scripts" / "build_launch_deck.py").write_text("print('launch deck ready')\n", encoding="utf-8")
+    (final_workspace / "deliverables" / "launch-review.pptx").write_bytes(b"PK\x03\x04pptx-demo")
+
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "metadata": {"expected_status": "awaiting_approval"},
+                "source_record": {
+                    "target_paths": [
+                        "scripts/build_launch_deck.py",
+                        "deliverables/launch-review.pptx",
+                    ]
+                },
+                "artifact_expectations": {
+                    "exact_files": {
+                        "scripts/build_launch_deck.py": "print('launch deck ready')\n",
+                    },
+                    "required_files": ["deliverables/launch-review.pptx"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    output_path.write_text(
+        json.dumps(
+            {
+                "workspace_path": str(workspace),
+                "final": {
+                    "status": "awaiting_approval",
+                    "workspace_path": str(final_workspace),
+                },
+                "artifact_contents": [
+                    {
+                        "artifact_id": "patch-1",
+                        "kind": "patch",
+                        "encoding": "utf-8",
+                        "content": (
+                            "diff --git a/scripts/build_launch_deck.py b/scripts/build_launch_deck.py\n"
+                            "index 297f9c5..85812f9 100644\n"
+                            "--- a/scripts/build_launch_deck.py\n"
+                            "+++ b/scripts/build_launch_deck.py\n"
+                            "@@ -1 +1 @@\n"
+                            "-print('placeholder')\n"
+                            "+print('launch deck ready')\n"
                         ),
                         "size_bytes": 0,
                         "metadata": {},

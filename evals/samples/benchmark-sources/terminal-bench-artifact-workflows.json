@@ -117,5 +117,40 @@
     },
     "approval_decision": "manual",
     "expected_status": "awaiting_approval"
+  },
+  {
+    "instance_id": "sample-terminal-artifact-pptx",
+    "repo": "openhive/sample-terminal-artifact-pptx",
+    "difficulty": "artifact-workflow",
+    "problem_statement": "Fix scripts/build_launch_deck.py and generate deliverables/launch-review.pptx from sources/deck-input.json so python3 scripts/validate_launch_deck.py exits successfully. Do not change the validator or source files.",
+    "target_paths": [
+      "scripts/build_launch_deck.py",
+      "deliverables/launch-review.pptx"
+    ],
+    "acceptance_criteria": [
+      "python3 scripts/validate_launch_deck.py exits 0.",
+      "deliverables/launch-review.pptx exists and contains the expected slide text."
+    ],
+    "capabilities": [
+      "artifact_workflow",
+      "pptx_generation"
+    ],
+    "artifact_expectations": {
+      "required_files": [
+        "deliverables/launch-review.pptx"
+      ],
+      "command_checks": [
+        {
+          "command": [
+            "python3",
+            "scripts/validate_launch_deck.py"
+          ],
+          "expected_returncode": 0,
+          "stdout_contains": "VALID"
+        }
+      ]
+    },
+    "approval_decision": "manual",
+    "expected_status": "awaiting_approval"
   }
 ]
