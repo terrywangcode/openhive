@@ -96,4 +96,11 @@ local workspace search, and local PPTX-reading benchmark paths through
 Scout/Keeper builtin skills. It still does not ship a real end-to-end remote
 browser-automation or live web-search path for Scout/Keeper, so those broader
 internet-facing benchmark ideas remain intentionally deferred until the product
-surface exists.
+surface exists. The current gap-closure planning docs live under:
+
+- `docs/issue-drafts/benchmark-surface-gap-closure.md`
+- `docs/issue-drafts/benchmark-surface-gap-closure-implementation-draft.md`
+- `docs/issue-drafts/benchmark-surface-gap-closure-tickets.md`
+- `docs/issue-drafts/browser-execution-model-spike.md`
+- `docs/issue-drafts/live-search-contract-spike.md`
+- `docs/issue-drafts/pptx-generation-path-decision.md`
