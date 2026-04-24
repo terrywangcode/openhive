@@ -118,6 +118,10 @@ The implementation lane should:
 - browser-to-slide automation
 - claiming general-purpose slide design support outside the artifact lane
 
+Follow-up issue-shaping doc for the next gap:
+
+- `docs/issue-drafts/keeper-sandbox-pptx-generation.md`
+
 ## Exit Decision
 
 - Approve sandbox-backed PPTX generation as the first supported runtime path.
