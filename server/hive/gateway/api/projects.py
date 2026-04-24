@@ -54,6 +54,8 @@ from packages.shared.api_types import (
     MetricsDataPoint,
     PostLocalChatRoomMessageRequest,
     PostRunReviewCandidate,
+    PostRunReviewDecisionRequest,
+    PostRunReviewDecisionResult,
     PostRunReviewEvidenceRef,
     PostRunReviewQueueSummary,
     PostSessionMessageRequest,
@@ -139,6 +141,10 @@ from hive.db.queries import (
 )
 from hive.db.scoped import ScopedDB
 from hive.errors import ConfigError, NotFoundError
+from hive.governance.post_run_review import (
+    DurableFactCandidateGovernanceService,
+    InstalledSkillPatchCandidateGovernanceService,
+)
 from hive.runtime.post_run_review import (
     ContinuityNoteCandidatePayload as RuntimeContinuityNoteCandidatePayload,
 )
@@ -1768,6 +1774,96 @@ async def get_project_post_run_review_summary(
     return _serialize_post_run_review_queue_summary(summary)
 
 
+@router.post(
+    "/{project_id}/post-run-review/candidates/{candidate_id}/review",
+    response_model=PostRunReviewDecisionResult,
+)
+async def review_project_post_run_review_candidate(
+    project_id: str,
+    candidate_id: str,
+    request: PostRunReviewDecisionRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Approve or reject one governed post-run review candidate."""
+    await _get_project_for_user(project_id, current_user, session)
+    services = _build_project_post_run_review_services(
+        project_id=project_id,
+        session=session,
+        workspace=workspace,
+    )
+    candidate = await services.store.get_candidate(candidate_id)
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Post-run review candidate not found")
+
+    decision = "approve" if request.approved else "reject"
+    reviewed_candidate = candidate
+
+    if candidate.status != "pending":
+        return _serialize_post_run_review_decision_result(
+            candidate=_serialize_post_run_review_candidate(candidate),
+            requested_decision=decision,
+            result_status="noop",
+            message=f"Candidate {candidate.candidate_id} is already {candidate.status}.",
+        )
+
+    if candidate.candidate_type == "durable_fact":
+        result = await services.durable_fact_governance.review_candidate(
+            candidate_id=candidate_id,
+            approved=request.approved,
+            approved_by=str(current_user["user_id"]),
+            comment=request.comment,
+        )
+        reviewed_candidate = await services.store.get_candidate(candidate_id) or candidate
+        return _serialize_post_run_review_decision_result(
+            candidate=_serialize_post_run_review_candidate(reviewed_candidate),
+            requested_decision=decision,
+            result_status=result.candidate_status,
+            message=result.message,
+            change_id=result.change_id,
+            change_status=result.change_status,
+            affected_paths=list(result.affected_paths),
+            commit_hash=result.commit_hash,
+        )
+
+    if candidate.candidate_type == "installed_skill_patch":
+        result = await services.installed_skill_governance.review_candidate(
+            candidate_id=candidate_id,
+            approved=request.approved,
+            approved_by=str(current_user["user_id"]),
+            comment=request.comment,
+        )
+        reviewed_candidate = await services.store.get_candidate(candidate_id) or candidate
+        return _serialize_post_run_review_decision_result(
+            candidate=_serialize_post_run_review_candidate(reviewed_candidate),
+            requested_decision=decision,
+            result_status=result.candidate_status,
+            message=result.message,
+            change_id=result.change_id,
+            change_status=result.change_status,
+        )
+
+    if request.approved:
+        return _serialize_post_run_review_decision_result(
+            candidate=_serialize_post_run_review_candidate(candidate),
+            requested_decision="approve",
+            result_status="unavailable",
+            message=(
+                "Continuity notes stay runtime-managed continuity state. "
+                "They can be dismissed from this queue, but they are not promoted into durable memory here."
+            ),
+        )
+
+    reviewed_candidate = await services.store.record_review(candidate_id, status="rejected") or candidate
+    return _serialize_post_run_review_decision_result(
+        candidate=_serialize_post_run_review_candidate(reviewed_candidate),
+        requested_decision="reject",
+        result_status="rejected",
+        message="Continuity note dismissed from the review queue without durable mutation.",
+    )
+
+
 @router.get("/{project_id}/signals", response_model=list[SignalRecord])
 async def get_project_signals(
     project_id: str,
@@ -2359,12 +2455,15 @@ class _ProjectPostRunReviewServices:
 
     store: PostRunReviewCandidateStore
     lifecycle: PostRunReviewLifecycleService
+    durable_fact_governance: DurableFactCandidateGovernanceService
+    installed_skill_governance: InstalledSkillPatchCandidateGovernanceService
 
 
 def _build_project_post_run_review_services(
     *,
     project_id: str,
     session: AsyncSession,
+    workspace: Path | None = None,
 ) -> _ProjectPostRunReviewServices:
     scope = AgentScope(project_id=project_id, agent_id=f"gateway:post-run-review:{project_id}")
 
@@ -2377,6 +2476,18 @@ def _build_project_post_run_review_services(
     return _ProjectPostRunReviewServices(
         store=store,
         lifecycle=PostRunReviewLifecycleService(store),
+        durable_fact_governance=DurableFactCandidateGovernanceService(
+            project_id=project_id,
+            session_factory=_session_factory,
+            workspace=workspace,
+            db=db,
+        ),
+        installed_skill_governance=InstalledSkillPatchCandidateGovernanceService(
+            project_id=project_id,
+            session_factory=_session_factory,
+            workspace=workspace,
+            db=db,
+        ),
     )
 
 
@@ -2463,6 +2574,31 @@ def _serialize_post_run_review_queue_summary(
             }
             for item in summary.type_stats
         ],
+    )
+
+
+def _serialize_post_run_review_decision_result(
+    *,
+    candidate: PostRunReviewCandidate,
+    requested_decision: Literal["approve", "reject"],
+    result_status: Literal["applied", "approved", "rejected", "failed", "noop", "unavailable"],
+    message: str,
+    change_id: int | None = None,
+    change_status: Literal["pending", "approved", "rejected", "applied", "failed", "noop"] | None = None,
+    affected_paths: list[str] | None = None,
+    commit_hash: str | None = None,
+) -> PostRunReviewDecisionResult:
+    return PostRunReviewDecisionResult(
+        candidate_id=candidate.candidate_id,
+        candidate_type=candidate.candidate_type,
+        requested_decision=requested_decision,
+        result_status=result_status,
+        message=message,
+        reviewed_candidate=candidate,
+        change_id=None if change_id is None else str(change_id),
+        change_status=change_status,
+        affected_paths=list(affected_paths or ()),
+        commit_hash=commit_hash,
     )
 
 

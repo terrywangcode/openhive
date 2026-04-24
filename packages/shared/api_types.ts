@@ -270,6 +270,11 @@ export interface ChannelInfo {
   label?: string | null;
 }
 
+export interface ContinuityNoteCandidateDetail {
+  note_class?: string | null;
+  payload_type: "continuity_note";
+}
+
 export interface ConversationMessageItem {
   agent_id: string;
   content_json?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
@@ -469,6 +474,13 @@ export interface DevTaskTokenIssueRequest {
   task_id: string;
 }
 
+export interface DurableFactCandidateDetail {
+  fact_category: string;
+  payload_type: "durable_fact";
+  promotion_risk: "high" | "low" | "medium";
+  suggested_destination: string;
+}
+
 export interface EffectiveAgentAISettings {
   agent_id: string;
   effective_profile: string;
@@ -546,6 +558,14 @@ export interface InstalledSkillAssignmentInfo {
   source?: "builtin" | "project-local";
   template_name?: string | null;
   version?: string;
+}
+
+export interface InstalledSkillPatchCandidateDetail {
+  local_path: string;
+  patch_preview: string;
+  payload_type: "installed_skill_patch";
+  skill_name: string;
+  target_agent_id: string;
 }
 
 export interface InviteCodeInfo {
@@ -683,6 +703,79 @@ export interface PostLocalChatRoomMessageRequest {
   content_text: string;
   sender_id: string;
   sender_name: string;
+}
+
+export interface PostRunReviewCandidate {
+  agent_id: string;
+  candidate_id: string;
+  candidate_type: "continuity_note" | "durable_fact" | "installed_skill_patch";
+  confidence?: number | null;
+  created_at: string;
+  detail_payload?: PostRunReviewCandidateDetailPayload | null;
+  detail_payload_ref?: string | null;
+  evidence_refs?: PostRunReviewEvidenceRef[];
+  expired_at?: string | null;
+  expires_at?: string | null;
+  last_reviewed_at?: string | null;
+  project_id: string;
+  rationale?: string | null;
+  review_count?: number;
+  run_id?: string | null;
+  source_message_count?: number;
+  source_tool_result_count?: number;
+  state_classification: "runtime_continuity";
+  status: "applied" | "approved" | "expired" | "failed" | "pending" | "rejected";
+  summary: string;
+  target_surface: string;
+  trace_id: string;
+}
+
+export type PostRunReviewCandidateDetailPayload = DurableFactCandidateDetail | InstalledSkillPatchCandidateDetail | ContinuityNoteCandidateDetail;
+
+export interface PostRunReviewDecisionRequest {
+  approved: boolean;
+  comment?: string | null;
+}
+
+export interface PostRunReviewDecisionResult {
+  affected_paths?: string[];
+  candidate_id: string;
+  candidate_type: "continuity_note" | "durable_fact" | "installed_skill_patch";
+  change_id?: string | null;
+  change_status?: "applied" | "approved" | "failed" | "noop" | "pending" | "rejected" | null;
+  commit_hash?: string | null;
+  message: string;
+  requested_decision: "approve" | "reject";
+  result_status: "applied" | "approved" | "failed" | "noop" | "rejected" | "unavailable";
+  reviewed_candidate: PostRunReviewCandidate;
+}
+
+export interface PostRunReviewEvidenceRef {
+  excerpt?: string | null;
+  label?: string | null;
+  ref_id: string;
+  ref_type: "conversation_message" | "memory_entry" | "message" | "run_event" | "tool_artifact";
+}
+
+export interface PostRunReviewQueueSummary {
+  generated_at: string;
+  total_expired?: number;
+  total_pending?: number;
+  total_stale?: number;
+  type_stats?: PostRunReviewQueueTypeStats[];
+}
+
+export interface PostRunReviewQueueTypeStats {
+  candidate_type: "continuity_note" | "durable_fact" | "installed_skill_patch";
+  expired_count?: number;
+  failed_count?: number;
+  pending_count?: number;
+  promoted_count?: number;
+  promotion_rate?: number;
+  rejected_count?: number;
+  reviewed_count?: number;
+  stale_count?: number;
+  total_count?: number;
 }
 
 export interface PostSessionMessageRequest {
@@ -1282,6 +1375,10 @@ export interface WorkspaceWriteResponse {
   truncated_preview?: boolean;
 }
 
+export type _PostRunReviewCandidateStatus = "applied" | "approved" | "expired" | "failed" | "pending" | "rejected";
+
+export type _PostRunReviewCandidateType = "continuity_note" | "durable_fact" | "installed_skill_patch";
+
 export interface hive__container__sandbox_api__DevTaskApprovalRequest {
   approved: boolean;
   approved_by: string;
@@ -1430,6 +1527,7 @@ export interface components {
     ChangePasswordRequest: ChangePasswordRequest;
     ChangeRecord: ChangeRecord;
     ChannelInfo: ChannelInfo;
+    ContinuityNoteCandidateDetail: ContinuityNoteCandidateDetail;
     ConversationMessageItem: ConversationMessageItem;
     ConversationMessagePage: ConversationMessagePage;
     ConversationSessionDetail: ConversationSessionDetail;
@@ -1453,6 +1551,7 @@ export interface components {
     DevTaskStdoutEventInfo: DevTaskStdoutEventInfo;
     DevTaskTokenInfo: DevTaskTokenInfo;
     DevTaskTokenIssueRequest: DevTaskTokenIssueRequest;
+    DurableFactCandidateDetail: DurableFactCandidateDetail;
     EffectiveAgentAISettings: EffectiveAgentAISettings;
     ExtensionAssignmentType: ExtensionAssignmentType;
     ExtensionCatalogRecord: ExtensionCatalogRecord;
@@ -1465,6 +1564,7 @@ export interface components {
     InstallExtensionResponse: InstallExtensionResponse;
     InstalledExtensionRecord: InstalledExtensionRecord;
     InstalledSkillAssignmentInfo: InstalledSkillAssignmentInfo;
+    InstalledSkillPatchCandidateDetail: InstalledSkillPatchCandidateDetail;
     InviteCodeInfo: InviteCodeInfo;
     JsonMap: JsonMap;
     JsonValue: JsonValue;
@@ -1486,6 +1586,13 @@ export interface components {
     "PlatformAISettings-Output": PlatformAISettings_Output;
     PlatformHealth: PlatformHealth;
     PostLocalChatRoomMessageRequest: PostLocalChatRoomMessageRequest;
+    PostRunReviewCandidate: PostRunReviewCandidate;
+    PostRunReviewCandidateDetailPayload: PostRunReviewCandidateDetailPayload;
+    PostRunReviewDecisionRequest: PostRunReviewDecisionRequest;
+    PostRunReviewDecisionResult: PostRunReviewDecisionResult;
+    PostRunReviewEvidenceRef: PostRunReviewEvidenceRef;
+    PostRunReviewQueueSummary: PostRunReviewQueueSummary;
+    PostRunReviewQueueTypeStats: PostRunReviewQueueTypeStats;
     PostSessionMessageRequest: PostSessionMessageRequest;
     "ProjectAISettings-Input": ProjectAISettings_Input;
     "ProjectAISettings-Output": ProjectAISettings_Output;
@@ -1556,6 +1663,8 @@ export interface components {
     WorkspaceSearchResponse: WorkspaceSearchResponse;
     WorkspaceWriteRequest: WorkspaceWriteRequest;
     WorkspaceWriteResponse: WorkspaceWriteResponse;
+    _PostRunReviewCandidateStatus: _PostRunReviewCandidateStatus;
+    _PostRunReviewCandidateType: _PostRunReviewCandidateType;
     hive__container__sandbox_api__DevTaskApprovalRequest: hive__container__sandbox_api__DevTaskApprovalRequest;
     hive__container__sandbox_api__DevTaskArtifactContent: hive__container__sandbox_api__DevTaskArtifactContent;
     hive__container__sandbox_api__DevTaskArtifactInfo: hive__container__sandbox_api__DevTaskArtifactInfo;
@@ -1757,6 +1866,18 @@ export interface paths {
   };
   "/api/projects/{project_id}/metrics": {
     get: { parameters: { path: { project_id: string }; query?: { metric_name?: string; days?: number } }; responses: { 200: { content: { "application/json": MetricsData } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/post-run-review/candidates": {
+    get: { parameters: { path: { project_id: string }; query?: { status?: _PostRunReviewCandidateStatus | null; candidate_type?: _PostRunReviewCandidateType | null; run_id?: string | null; limit?: number } }; responses: { 200: { content: { "application/json": PostRunReviewCandidate[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/post-run-review/candidates/{candidate_id}": {
+    get: { parameters: { path: { project_id: string; candidate_id: string } }; responses: { 200: { content: { "application/json": PostRunReviewCandidate } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/post-run-review/candidates/{candidate_id}/review": {
+    post: { parameters: { path: { project_id: string; candidate_id: string } }; requestBody: { content: { "application/json": PostRunReviewDecisionRequest } }; responses: { 200: { content: { "application/json": PostRunReviewDecisionResult } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/post-run-review/summary": {
+    get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": PostRunReviewQueueSummary } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/prompt-tests": {
     get: { parameters: { path: { project_id: string }; query?: { limit?: number } }; responses: { 200: { content: { "application/json": PromptTestRecord[] } }; 422: { content: { "application/json": HTTPValidationError } } } };

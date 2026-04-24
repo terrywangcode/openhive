@@ -11,7 +11,7 @@ import {
   ScoutGroupCell,
   ScoutSkillsCell,
 } from "./project-detail-client-page";
-import type { AgentStatus, SignalRecord, InstalledSkillAssignmentInfo, ScoutInfo } from "@/types/api";
+import type { AgentStatus, InstalledSkillAssignmentInfo, PostRunReviewCandidate, ScoutInfo } from "@/types/api";
 
 const scout: ScoutInfo = {
   agent_id: "scout:operations-review:very-long-identifier",
@@ -34,16 +34,53 @@ const scout: ScoutInfo = {
   created_at: "2026-04-15T00:00:00Z",
 };
 
-const feedbackItem: SignalRecord = {
-  signal_id: "fb-001",
+const durableFactCandidate: PostRunReviewCandidate = {
+  candidate_id: "candidate-001",
   project_id: "proj-001",
-  group_id: "oc_grp1",
-  raw_content: "App keeps crashing on startup when the operator opens the settings drawer after login.",
-  signal_type: "bug_report",
-  severity: "high",
+  agent_id: "keeper:proj-001",
+  run_id: "run-001",
+  trace_id: "trace-001",
+  candidate_type: "durable_fact",
   status: "pending",
+  state_classification: "runtime_continuity",
+  summary: "Remember that the PM wants a Friday noon digest.",
+  rationale: "The PM repeated the preference in the completed run and asked the agent to remember it.",
+  evidence_refs: [
+    {
+      ref_type: "run_event",
+      ref_id: "run-001:input",
+      label: "user prompt",
+      excerpt: "Please remember to send the weekly digest before Friday noon.",
+    },
+  ],
+  target_surface: "project_memory",
+  confidence: 0.72,
+  source_message_count: 2,
+  source_tool_result_count: 1,
+  review_count: 0,
+  last_reviewed_at: null,
+  expires_at: "2026-04-25T09:00:00Z",
+  expired_at: null,
+  detail_payload: {
+    payload_type: "durable_fact",
+    suggested_destination: "MEMORY.md",
+    fact_category: "operator_preference",
+    promotion_risk: "low",
+  },
+  detail_payload_ref: null,
   created_at: "2026-04-15T09:00:00Z",
-  processed_at: null,
+};
+
+const continuityNoteCandidate: PostRunReviewCandidate = {
+  ...durableFactCandidate,
+  candidate_id: "candidate-note",
+  candidate_type: "continuity_note",
+  summary: "Keep the short handoff note in runtime continuity state.",
+  target_surface: "runtime_continuity",
+  detail_payload: {
+    payload_type: "continuity_note",
+    note_class: "handoff",
+  },
 };
 
 const keeper: AgentStatus = {
@@ -112,14 +149,14 @@ describe("MobileReviewQueueList", () => {
   it("renders a stacked mobile card with explicit review action", () => {
     renderWithDashboardLanguage(
       <MobileReviewQueueList
-        items={[feedbackItem]}
-        activeFeedbackId={null}
+        items={[durableFactCandidate]}
+        activeCandidateId={null}
         onReview={() => {}}
       />,
     );
 
-    expect(screen.getByText(feedbackItem.raw_content)).toBeInTheDocument();
-    expect(screen.getByText(feedbackItem.group_id)).toHaveClass("break-all");
+    expect(screen.getByText(durableFactCandidate.summary)).toBeInTheDocument();
+    expect(screen.getByText(durableFactCandidate.agent_id)).toHaveClass("break-all");
     expect(screen.getByRole("button", { name: "Review item" })).toBeInTheDocument();
   });
 });
@@ -179,17 +216,25 @@ describe("MobileScoutsList", () => {
 });
 
 describe("ReviewQueueDetailPanel", () => {
-  it("shows full signal context and linked operator next steps", () => {
+  it("shows post-run review detail, evidence, and operator actions for a durable fact candidate", () => {
     renderWithDashboardLanguage(
       <ReviewQueueDetailPanel
-        item={feedbackItem}
+        item={durableFactCandidate}
         projectId="proj-001"
+        actionResult={null}
+        actionError={null}
+        acting={false}
+        onApprove={() => {}}
+        onReject={() => {}}
       />,
     );
 
-    expect(screen.getByRole("heading", { name: "Selected review item" })).toBeInTheDocument();
-    expect(screen.getByText(feedbackItem.raw_content)).toBeInTheDocument();
-    expect(screen.getByText(feedbackItem.group_id)).toHaveClass("break-all");
+    expect(screen.getByRole("heading", { name: durableFactCandidate.summary })).toBeInTheDocument();
+    expect(screen.getAllByText("MEMORY.md")).toHaveLength(2);
+    expect(screen.getByText(/operator_preference/i)).toBeInTheDocument();
+    expect(screen.getByText(/Please remember to send the weekly digest/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
     expect(screen.getByRole("link", { name: "Open sessions" })).toHaveAttribute(
       "href",
       "/projects/proj-001/sessions",
@@ -198,5 +243,23 @@ describe("ReviewQueueDetailPanel", () => {
       "href",
       "/audit?scope=project&projectId=proj-001",
     );
+  });
+
+  it("keeps approve unavailable for continuity notes and exposes the dismiss action", () => {
+    renderWithDashboardLanguage(
+      <ReviewQueueDetailPanel
+        item={continuityNoteCandidate}
+        projectId="proj-001"
+        actionResult={null}
+        actionError={null}
+        acting={false}
+        onApprove={() => {}}
+        onReject={() => {}}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Dismiss note" })).toBeEnabled();
+    expect(screen.getAllByText(/runtime-managed/i).length).toBeGreaterThan(0);
   });
 });

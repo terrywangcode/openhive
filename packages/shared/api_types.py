@@ -291,6 +291,28 @@ class PostRunReviewQueueSummary(BaseModel):
     type_stats: list[PostRunReviewQueueTypeStats] = Field(default_factory=list)
 
 
+class PostRunReviewDecisionRequest(BaseModel):
+    """Typed operator review request for one post-run review candidate."""
+
+    approved: bool
+    comment: str | None = Field(default=None, max_length=1000)
+
+
+class PostRunReviewDecisionResult(BaseModel):
+    """Typed operator review outcome for one post-run review candidate."""
+
+    candidate_id: str
+    candidate_type: Literal["durable_fact", "installed_skill_patch", "continuity_note"]
+    requested_decision: Literal["approve", "reject"]
+    result_status: Literal["applied", "approved", "rejected", "failed", "noop", "unavailable"]
+    message: str
+    reviewed_candidate: PostRunReviewCandidate
+    change_id: str | None = None
+    change_status: Literal["pending", "approved", "rejected", "applied", "failed", "noop"] | None = None
+    affected_paths: list[str] = Field(default_factory=list)
+    commit_hash: str | None = None
+
+
 # ============================================================================
 # Signal Types
 # ============================================================================

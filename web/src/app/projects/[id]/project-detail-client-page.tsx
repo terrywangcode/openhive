@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "next/navigation";
 import { AgentStatusBadge } from "@/components/agent-status";
 import { ChangeDiff } from "@/components/change-diff";
@@ -20,13 +20,15 @@ import { useE2eMocks } from "@/lib/e2e-mocks";
 import { getProjectSetupProgress, type ProjectSetupProgress, type ProjectSetupStepStatus } from "@/lib/project-setup-progress";
 import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { SampleProjectOverview } from "./sample-workspace-sections";
-import type { AgentStatus, SignalRecord, InstalledSkillAssignmentInfo, KeeperPairingCodeInfo, ScoutInfo } from "@/types/api";
+import type {
+  AgentStatus,
+  InstalledSkillAssignmentInfo,
+  KeeperPairingCodeInfo,
+  PostRunReviewCandidate,
+  PostRunReviewDecisionResult,
+  ScoutInfo,
+} from "@/types/api";
 
-const FEEDBACK_SEVERITY_TONE: Record<SignalRecord["severity"], "danger" | "warning" | "neutral"> = {
-  high: "danger",
-  medium: "warning",
-  low: "neutral",
-};
 const SKILL_PREVIEW_COUNT = 4;
 
 export default function ProjectDetailPage() {
@@ -34,12 +36,15 @@ export default function ProjectDetailPage() {
   const searchParams = useSearchParams();
   const projectId = params.id as string;
   const { language, t } = useDashboardLanguage();
+  const queryClient = useQueryClient();
   const e2eMocks = useE2eMocks();
   const { sampleWorkspace } = useSampleWorkspaceState(projectId, language);
   const [pairingCode, setPairingCode] = useState<KeeperPairingCodeInfo | null>(null);
   const [pairingError, setPairingError] = useState<string | null>(null);
   const [pairingCopyState, setPairingCopyState] = useState<"idle" | "copied" | "error">("idle");
-  const [selectedFeedbackId, setSelectedFeedbackId] = useState<string | null>(null);
+  const [selectedReviewCandidateId, setSelectedReviewCandidateId] = useState<string | null>(null);
+  const [reviewActionResult, setReviewActionResult] = useState<PostRunReviewDecisionResult | null>(null);
+  const [reviewActionError, setReviewActionError] = useState<string | null>(null);
 
   const projectQuery = useQuery({
     queryKey: ["project", projectId],
@@ -54,9 +59,15 @@ export default function ProjectDetailPage() {
     enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data,
   });
 
-  const feedbackQuery = useQuery({
-    queryKey: ["signal", projectId],
-    queryFn: () => projectsApi.getSignals(projectId, "pending", 10),
+  const reviewQueueQuery = useQuery({
+    queryKey: ["post-run-review", projectId, "candidates"],
+    queryFn: () => projectsApi.listPostRunReviewCandidates(projectId, { limit: 12 }),
+    enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data,
+  });
+
+  const reviewSummaryQuery = useQuery({
+    queryKey: ["post-run-review", projectId, "summary"],
+    queryFn: () => projectsApi.getPostRunReviewSummary(projectId),
     enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data,
   });
 
@@ -82,7 +93,8 @@ export default function ProjectDetailPage() {
   const projectPending = e2eMocks ? false : projectQuery.isPending;
   const projectError = e2eMocks ? null : projectQuery.error;
   const changes = sampleWorkspace?.auditEntries ?? (e2eMocks ? e2eMocks.mockChanges : changesQuery.data);
-  const feedback = sampleWorkspace ? [] : (e2eMocks ? e2eMocks.mockSignals : feedbackQuery.data);
+  const reviewCandidates = sampleWorkspace ? [] : (e2eMocks ? [] : reviewQueueQuery.data ?? []);
+  const reviewSummary = sampleWorkspace ? null : (e2eMocks ? null : reviewSummaryQuery.data);
   const channels = sampleWorkspace ? [] : (e2eMocks ? e2eMocks.mockChannels : channelsQuery.data ?? []);
   const keeperSessions = sampleWorkspace
     ? []
@@ -106,6 +118,10 @@ export default function ProjectDetailPage() {
   });
   const setupSteps = getProjectSetupStepViewModels(projectId, setupProgress, t);
   const [setupDetailsExpanded, setSetupDetailsExpanded] = useState(false);
+  const activeReviewCandidate = reviewCandidates.find((item) => item.candidate_id === selectedReviewCandidateId)
+    ?? (reviewActionResult?.reviewed_candidate.candidate_id === selectedReviewCandidateId
+      ? reviewActionResult.reviewed_candidate
+      : reviewCandidates[0] ?? null);
 
   const createPairingCode = useMutation({
     mutationFn: () => projectsApi.createKeeperPairingCode(projectId),
@@ -116,6 +132,24 @@ export default function ProjectDetailPage() {
     },
     onError: (error) => {
       setPairingError(error instanceof Error ? error.message : t("projectOverview.pairing.generateFailed"));
+    },
+  });
+
+  const reviewCandidate = useMutation({
+    mutationFn: ({ candidateId, approved }: { candidateId: string; approved: boolean }) =>
+      projectsApi.reviewPostRunReviewCandidate(projectId, candidateId, { approved }),
+    onSuccess: async (result) => {
+      setReviewActionResult(result);
+      setReviewActionError(null);
+      setSelectedReviewCandidateId(result.reviewed_candidate.candidate_id);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["post-run-review", projectId] }),
+        queryClient.invalidateQueries({ queryKey: ["changes", projectId] }),
+      ]);
+    },
+    onError: (error) => {
+      setReviewActionResult(null);
+      setReviewActionError(error instanceof Error ? error.message : t("projectOverview.reviewQueue.actions.failed"));
     },
   });
 
@@ -151,39 +185,41 @@ export default function ProjectDetailPage() {
     },
   ], [t]);
 
-  const activeFeedback = feedback?.find((item) => item.signal_id === selectedFeedbackId) ?? feedback?.[0] ?? null;
-
-  const feedbackColumns: DataTableColumn<SignalRecord>[] = [
+  const reviewQueueColumns: DataTableColumn<PostRunReviewCandidate>[] = [
     {
-      key: "content",
+      key: "summary",
       header: t("projectOverview.reviewQueue.table.item"),
-      width: "w-[40%] min-w-[15rem]",
+      width: "w-[34%] min-w-[15rem]",
       renderCell: (item) => (
         <DataCellText
-          primary={item.raw_content}
-          secondary={item.group_id}
+          primary={item.summary}
+          secondary={item.target_surface}
           primaryTruncate
           secondaryTruncate
-          secondaryMono
         />
-      ),
-    },
-    {
-      key: "severity",
-      header: t("projectOverview.reviewQueue.table.severity"),
-      width: "w-[14%] min-w-[8rem]",
-      renderCell: (item) => (
-        <Chip tone={FEEDBACK_SEVERITY_TONE[item.severity]}>{formatFeedbackSeverityLabel(item.severity, t)}</Chip>
       ),
     },
     {
       key: "type",
       header: t("projectOverview.reviewQueue.table.recordType"),
-      width: "w-[14%] min-w-[10rem]",
+      width: "w-[18%] min-w-[11rem]",
       renderCell: (item) => (
         <DataCellText
-          primary={item.signal_type.replace(/_/g, " ")}
-          secondary={formatFeedbackStatusLabel(item.status, t)}
+          primary={formatReviewCandidateTypeLabel(item.candidate_type, t)}
+          secondary={formatReviewCandidateStatusLabel(item.status, t)}
+        />
+      ),
+    },
+    {
+      key: "target",
+      header: t("projectOverview.reviewQueue.table.target"),
+      width: "w-[20%] min-w-[11rem]",
+      renderCell: (item) => (
+        <DataCellText
+          primary={formatReviewCandidateTargetLabel(item, t)}
+          secondary={item.agent_id}
+          secondaryMono
+          secondaryTruncate
         />
       ),
     },
@@ -192,7 +228,12 @@ export default function ProjectDetailPage() {
       header: t("projectOverview.reviewQueue.table.created"),
       width: "w-[14%] min-w-[10rem]",
       renderCell: (item) => (
-        <DataCellText primary={formatDashboardDateTime(language, item.created_at)} secondary={item.project_id} secondaryMono />
+        <DataCellText
+          primary={formatDashboardDateTime(language, item.created_at)}
+          secondary={item.run_id ?? item.trace_id}
+          secondaryMono
+          secondaryTruncate
+        />
       ),
     },
     {
@@ -201,8 +242,8 @@ export default function ProjectDetailPage() {
       width: "w-[18%] min-w-[9rem]",
       renderCell: (item) => (
         <ReviewQueueActionCell
-          active={activeFeedback?.signal_id === item.signal_id}
-          onReview={() => setSelectedFeedbackId(item.signal_id)}
+          active={activeReviewCandidate?.candidate_id === item.candidate_id}
+          onReview={() => setSelectedReviewCandidateId(item.candidate_id)}
         />
       ),
     },
@@ -324,13 +365,15 @@ export default function ProjectDetailPage() {
               description={t("projectOverview.reviewQueue.description")}
             />
             <div className="flex flex-wrap items-center gap-2">
-              {feedback && feedback.length > 0 ? <Chip tone="warning">{t("projectOverview.reviewQueue.count", { count: feedback.length })}</Chip> : null}
+              {reviewSummary ? <Chip tone="warning">{t("projectOverview.reviewQueue.count", { count: reviewSummary.total_pending ?? 0 })}</Chip> : null}
+              {reviewSummary?.total_stale ? <Chip tone="neutral">{t("projectOverview.reviewQueue.staleCount", { count: reviewSummary.total_stale ?? 0 })}</Chip> : null}
+              {reviewSummary?.total_expired ? <Chip tone="neutral">{t("projectOverview.reviewQueue.expiredCount", { count: reviewSummary.total_expired ?? 0 })}</Chip> : null}
               <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">
                 {t("projectOverview.reviewQueue.detail.openAudit")}
               </ActionLink>
             </div>
           </div>
-          {!feedback || feedback.length === 0 ? (
+          {!reviewCandidates || reviewCandidates.length === 0 ? (
             <EmptyState
               title={t("projectOverview.reviewQueue.emptyTitle")}
               description={t("projectOverview.reviewQueue.emptyDescription")}
@@ -343,24 +386,39 @@ export default function ProjectDetailPage() {
             />
           ) : (
             <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {(reviewSummary?.type_stats ?? []).map((stat) => (
+                  <Chip key={stat.candidate_type} tone={(stat.pending_count ?? 0) > 0 ? "warning" : "neutral"}>
+                    {t("projectOverview.reviewQueue.summaryByType", {
+                      type: formatReviewCandidateTypeLabel(stat.candidate_type, t),
+                      count: stat.pending_count ?? 0,
+                    })}
+                  </Chip>
+                ))}
+              </div>
               <div className="md:hidden">
                 <MobileReviewQueueList
-                  items={feedback}
-                  activeFeedbackId={activeFeedback?.signal_id ?? null}
-                  onReview={(item) => setSelectedFeedbackId(item.signal_id)}
+                  items={reviewCandidates}
+                  activeCandidateId={activeReviewCandidate?.candidate_id ?? null}
+                  onReview={(item) => setSelectedReviewCandidateId(item.candidate_id)}
                 />
               </div>
               <DataTable
                 ariaLabel={t("projectOverview.reviewQueue.ariaLabel")}
-                columns={feedbackColumns}
-                rows={feedback}
-                getRowKey={(item) => item.signal_id}
+                columns={reviewQueueColumns}
+                rows={reviewCandidates}
+                getRowKey={(item) => item.candidate_id}
                 className="hidden md:block"
               />
-              {activeFeedback ? (
+              {activeReviewCandidate ? (
                 <ReviewQueueDetailPanel
-                  item={activeFeedback}
+                  item={activeReviewCandidate}
                   projectId={projectId}
+                  actionResult={activeReviewCandidate.candidate_id === reviewActionResult?.reviewed_candidate.candidate_id ? reviewActionResult : null}
+                  actionError={activeReviewCandidate.candidate_id === selectedReviewCandidateId ? reviewActionError : null}
+                  acting={reviewCandidate.isPending}
+                  onApprove={() => reviewCandidate.mutate({ candidateId: activeReviewCandidate.candidate_id, approved: true })}
+                  onReject={() => reviewCandidate.mutate({ candidateId: activeReviewCandidate.candidate_id, approved: false })}
                 />
               ) : null}
             </div>
@@ -1015,23 +1073,23 @@ export function ReviewQueueActionCell({
 
 export function MobileReviewQueueList({
   items,
-  activeFeedbackId,
+  activeCandidateId,
   onReview,
 }: {
-  items: SignalRecord[];
-  activeFeedbackId: string | null;
-  onReview: (item: SignalRecord) => void;
+  items: PostRunReviewCandidate[];
+  activeCandidateId: string | null;
+  onReview: (item: PostRunReviewCandidate) => void;
 }) {
   const { language, t } = useDashboardLanguage();
 
   return (
     <div className="space-y-3">
       {items.map((item) => {
-        const active = activeFeedbackId === item.signal_id;
+        const active = activeCandidateId === item.candidate_id;
 
         return (
           <Surface
-            key={item.signal_id}
+            key={item.candidate_id}
             tone={active ? "tint" : "muted"}
             padding="compact"
             className="space-y-3 shadow-none"
@@ -1039,20 +1097,22 @@ export function MobileReviewQueueList({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">
-                  {item.raw_content}
+                  {item.summary}
                 </p>
                 <p className="mt-1 break-all font-mono text-xs text-[var(--text-secondary)]">
-                  {item.group_id}
+                  {item.agent_id}
                 </p>
               </div>
-              <Chip tone={FEEDBACK_SEVERITY_TONE[item.severity]}>
-                {formatFeedbackSeverityLabel(item.severity, t)}
+              <Chip tone={getReviewCandidateStatusTone(item.status)}>
+                {formatReviewCandidateStatusLabel(item.status, t)}
               </Chip>
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <Chip tone="neutral">{item.signal_type.replace(/_/g, " ")}</Chip>
-              <Chip tone="neutral">{formatFeedbackStatusLabel(item.status, t)}</Chip>
+              <Chip tone={getReviewCandidateTypeTone(item.candidate_type)}>
+                {formatReviewCandidateTypeLabel(item.candidate_type, t)}
+              </Chip>
+              <Chip tone="neutral">{formatReviewCandidateTargetLabel(item, t)}</Chip>
               <Chip tone="neutral">{formatDashboardDateTime(language, item.created_at)}</Chip>
             </div>
 
@@ -1073,21 +1133,36 @@ export function MobileReviewQueueList({
 export function ReviewQueueDetailPanel({
   item,
   projectId,
+  actionResult,
+  actionError,
+  acting,
+  onApprove,
+  onReject,
 }: {
-  item: SignalRecord;
+  item: PostRunReviewCandidate;
   projectId: string;
+  actionResult: PostRunReviewDecisionResult | null;
+  actionError: string | null;
+  acting: boolean;
+  onApprove: () => void;
+  onReject: () => void;
 }) {
   const { language, t } = useDashboardLanguage();
+  const actionAvailability = getReviewActionAvailability(item, t);
+  const evidenceRefs = item.evidence_refs ?? [];
+  const patchPreview = item.detail_payload?.payload_type === "installed_skill_patch"
+    ? summarizeInstalledSkillPatchPreview(item.detail_payload.patch_preview)
+    : null;
 
   return (
     <Surface id="review-queue-detail" tone="muted" padding="compact" className="space-y-4 shadow-none">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
           <h3 className="text-base font-semibold text-[var(--text-primary)]">
-            {t("projectOverview.reviewQueue.detail.title")}
+            {item.summary}
           </h3>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            {t("projectOverview.reviewQueue.detail.description")}
+            {getReviewCandidateDetailDescription(item, t)}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -1101,15 +1176,23 @@ export function ReviewQueueDetailPanel({
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <Chip tone={FEEDBACK_SEVERITY_TONE[item.severity]}>{formatFeedbackSeverityLabel(item.severity, t)}</Chip>
-        <Chip tone="neutral">{formatFeedbackStatusLabel(item.status, t)}</Chip>
-        <Chip tone="accent">{item.signal_type.replace(/_/g, " ")}</Chip>
+        <Chip tone={getReviewCandidateStatusTone(item.status)}>{formatReviewCandidateStatusLabel(item.status, t)}</Chip>
+        <Chip tone={getReviewCandidateTypeTone(item.candidate_type)}>{formatReviewCandidateTypeLabel(item.candidate_type, t)}</Chip>
+        <Chip tone="neutral">{t("projectOverview.reviewQueue.detail.runtimeManaged")}</Chip>
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <DetailCard
-          label={t("projectOverview.reviewQueue.detail.group")}
-          value={item.group_id}
+          label={t("projectOverview.reviewQueue.detail.target")}
+          value={formatReviewCandidateTargetLabel(item, t)}
+        />
+        <DetailCard
+          label={t("projectOverview.reviewQueue.detail.targetSurface")}
+          value={item.target_surface}
+        />
+        <DetailCard
+          label={t("projectOverview.reviewQueue.detail.agent")}
+          value={item.agent_id}
           mono
           breakAll
         />
@@ -1119,19 +1202,136 @@ export function ReviewQueueDetailPanel({
         />
         <DetailCard
           label={t("projectOverview.reviewQueue.detail.status")}
-          value={formatFeedbackStatusLabel(item.status, t)}
+          value={formatReviewCandidateStatusLabel(item.status, t)}
+        />
+        <DetailCard
+          label={t("projectOverview.reviewQueue.detail.trace")}
+          value={item.run_id ?? item.trace_id}
+          mono
+          breakAll
+        />
+        <DetailCard
+          label={t("projectOverview.reviewQueue.detail.reviewCount")}
+          value={String(item.review_count)}
+        />
+        <DetailCard
+          label={t("projectOverview.reviewQueue.detail.expires")}
+          value={formatOptionalDateTime(item.expires_at, language, t)}
         />
       </div>
 
-      <div className="space-y-2">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-          {t("projectOverview.reviewQueue.detail.fullContent")}
-        </p>
-        <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
-          <p className="whitespace-pre-wrap break-words text-sm leading-6 text-[var(--text-primary)]">
-            {item.raw_content}
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {renderCandidateDetailCards(item, language, t)}
+      </div>
+
+      {item.rationale ? (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            {t("projectOverview.reviewQueue.detail.rationale")}
+          </p>
+          <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
+            <p className="whitespace-pre-wrap break-words text-sm leading-6 text-[var(--text-primary)]">
+              {item.rationale}
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {patchPreview ? (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            {t("projectOverview.reviewQueue.detail.patchPreview")}
+          </p>
+          <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
+            <div className="flex flex-wrap gap-2">
+              {patchPreview.files.map((file) => (
+                <Chip key={file.path} tone="neutral">
+                  {t("projectOverview.reviewQueue.detail.patchFile", {
+                    path: file.path,
+                    count: file.replacementCount,
+                  })}
+                </Chip>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {evidenceRefs.length > 0 ? (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            {t("projectOverview.reviewQueue.detail.evidence")}
+          </p>
+          <div className="grid gap-3 md:grid-cols-2">
+            {evidenceRefs.map((ref) => (
+              <div
+                key={`${ref.ref_type}-${ref.ref_id}`}
+                className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3"
+              >
+                <div className="flex flex-wrap gap-2">
+                  <Chip tone="neutral">{ref.ref_type.replace(/_/g, " ")}</Chip>
+                  {ref.label ? <Chip tone="neutral">{ref.label}</Chip> : null}
+                </div>
+                <p className="mt-3 break-all font-mono text-xs text-[var(--text-secondary)]">{ref.ref_id}</p>
+                {ref.excerpt ? (
+                  <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-[var(--text-primary)]">
+                    {ref.excerpt}
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {actionResult ? (
+        <div className={`rounded-[1rem] border px-4 py-3 text-sm ${
+          actionResult.result_status === "failed"
+            ? "border-rose-200 bg-rose-50 text-rose-700"
+            : "border-emerald-200 bg-emerald-50 text-emerald-900"
+        }`}>
+          {actionResult.message}
+        </div>
+      ) : null}
+
+      {actionError ? (
+        <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {actionError}
+        </div>
+      ) : null}
+
+      <div className="space-y-3 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            {t("projectOverview.reviewQueue.detail.reviewAction")}
+          </p>
+          <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
+            {getReviewActionHelpText(item, t)}
           </p>
         </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            disabled={!actionAvailability.canApprove || acting}
+            onClick={onApprove}
+          >
+            {t("projectOverview.reviewQueue.actions.approve")}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={!actionAvailability.canReject || acting}
+            onClick={onReject}
+          >
+            {getRejectActionLabel(item, t)}
+          </Button>
+        </div>
+        {actionAvailability.unavailableMessage ? (
+          <p className="text-sm text-[var(--text-secondary)]">{actionAvailability.unavailableMessage}</p>
+        ) : null}
       </div>
     </Surface>
   );
@@ -1206,28 +1406,256 @@ function DetailCard({
   );
 }
 
-function formatFeedbackSeverityLabel(
-  severity: SignalRecord["severity"],
-  t: ReturnType<typeof useDashboardLanguage>["t"],
-) {
-  const labels = {
-    high: t("projectOverview.reviewQueue.severity.high"),
-    medium: t("projectOverview.reviewQueue.severity.medium"),
-    low: t("projectOverview.reviewQueue.severity.low"),
-  } as const;
-  return labels[severity];
+function getReviewCandidateStatusTone(
+  status: PostRunReviewCandidate["status"],
+): "success" | "warning" | "danger" | "info" | "neutral" {
+  switch (status) {
+    case "pending":
+      return "warning";
+    case "approved":
+      return "info";
+    case "applied":
+      return "success";
+    case "failed":
+      return "danger";
+    case "rejected":
+    case "expired":
+      return "neutral";
+  }
+  return "neutral";
 }
 
-function formatFeedbackStatusLabel(
-  status: SignalRecord["status"],
+function getReviewCandidateTypeTone(
+  candidateType: PostRunReviewCandidate["candidate_type"],
+): "accent" | "info" | "neutral" {
+  switch (candidateType) {
+    case "durable_fact":
+      return "accent";
+    case "installed_skill_patch":
+      return "info";
+    case "continuity_note":
+      return "neutral";
+  }
+  return "neutral";
+}
+
+function formatReviewCandidateTypeLabel(
+  candidateType: PostRunReviewCandidate["candidate_type"],
   t: ReturnType<typeof useDashboardLanguage>["t"],
 ) {
-  const labels: Record<SignalRecord["status"], string> = {
-    pending: t("projectCommon.signalStatus.pending"),
-    processed: t("projectCommon.signalStatus.processed"),
-    ignored: t("projectCommon.signalStatus.ignored"),
+  const labels: Record<PostRunReviewCandidate["candidate_type"], string> = {
+    durable_fact: t("projectOverview.reviewQueue.type.durableFact"),
+    installed_skill_patch: t("projectOverview.reviewQueue.type.installedSkillPatch"),
+    continuity_note: t("projectOverview.reviewQueue.type.continuityNote"),
+  };
+  return labels[candidateType];
+}
+
+function formatReviewCandidateStatusLabel(
+  status: PostRunReviewCandidate["status"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  const labels: Record<PostRunReviewCandidate["status"], string> = {
+    pending: t("projectOverview.reviewQueue.status.pending"),
+    approved: t("projectOverview.reviewQueue.status.approved"),
+    rejected: t("projectOverview.reviewQueue.status.rejected"),
+    applied: t("projectOverview.reviewQueue.status.applied"),
+    failed: t("projectOverview.reviewQueue.status.failed"),
+    expired: t("projectOverview.reviewQueue.status.expired"),
   };
   return labels[status];
+}
+
+function formatReviewCandidateTargetLabel(
+  item: PostRunReviewCandidate,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  if (item.detail_payload?.payload_type === "durable_fact") {
+    return item.detail_payload.suggested_destination;
+  }
+  if (item.detail_payload?.payload_type === "installed_skill_patch") {
+    return item.detail_payload.skill_name;
+  }
+  return t("projectOverview.reviewQueue.target.runtimeContinuity");
+}
+
+function formatOptionalDateTime(
+  value: string | null | undefined,
+  language: ReturnType<typeof useDashboardLanguage>["language"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  return value ? formatDashboardDateTime(language, value) : t("projectOverview.reviewQueue.detail.notAvailable");
+}
+
+function getReviewCandidateDetailDescription(
+  item: PostRunReviewCandidate,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  if (item.candidate_type === "durable_fact") {
+    return t("projectOverview.reviewQueue.detail.descriptionDurableFact");
+  }
+  if (item.candidate_type === "installed_skill_patch") {
+    return t("projectOverview.reviewQueue.detail.descriptionInstalledSkillPatch");
+  }
+  return t("projectOverview.reviewQueue.detail.descriptionContinuityNote");
+}
+
+function getReviewActionHelpText(
+  item: PostRunReviewCandidate,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  if (item.status !== "pending") {
+    return t("projectOverview.reviewQueue.detail.reviewClosed");
+  }
+  if (item.candidate_type === "durable_fact") {
+    return t("projectOverview.reviewQueue.detail.helpDurableFact");
+  }
+  if (item.candidate_type === "installed_skill_patch") {
+    return t("projectOverview.reviewQueue.detail.helpInstalledSkillPatch");
+  }
+  return t("projectOverview.reviewQueue.detail.helpContinuityNote");
+}
+
+function getRejectActionLabel(
+  item: PostRunReviewCandidate,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  return item.candidate_type === "continuity_note"
+    ? t("projectOverview.reviewQueue.actions.dismiss")
+    : t("projectOverview.reviewQueue.actions.reject");
+}
+
+function getReviewActionAvailability(
+  item: PostRunReviewCandidate,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  if (item.status !== "pending") {
+    return {
+      canApprove: false,
+      canReject: false,
+      unavailableMessage: null,
+    };
+  }
+  if (item.candidate_type === "continuity_note") {
+    return {
+      canApprove: false,
+      canReject: true,
+      unavailableMessage: t("projectOverview.reviewQueue.detail.approveUnavailable"),
+    };
+  }
+  return {
+    canApprove: true,
+    canReject: true,
+    unavailableMessage: null,
+  };
+}
+
+function renderCandidateDetailCards(
+  item: PostRunReviewCandidate,
+  language: ReturnType<typeof useDashboardLanguage>["language"],
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  if (item.detail_payload?.payload_type === "durable_fact") {
+    return [
+      (
+        <DetailCard
+          key="destination"
+          label={t("projectOverview.reviewQueue.detail.destination")}
+          value={item.detail_payload.suggested_destination}
+          mono
+          breakAll
+        />
+      ),
+      (
+        <DetailCard
+          key="fact-category"
+          label={t("projectOverview.reviewQueue.detail.factCategory")}
+          value={item.detail_payload.fact_category}
+        />
+      ),
+      (
+        <DetailCard
+          key="risk"
+          label={t("projectOverview.reviewQueue.detail.risk")}
+          value={capitalize(item.detail_payload.promotion_risk)}
+        />
+      ),
+    ];
+  }
+
+  if (item.detail_payload?.payload_type === "installed_skill_patch") {
+    return [
+      (
+        <DetailCard
+          key="target-agent"
+          label={t("projectOverview.reviewQueue.detail.targetAgent")}
+          value={item.detail_payload.target_agent_id}
+          mono
+          breakAll
+        />
+      ),
+      (
+        <DetailCard
+          key="skill-name"
+          label={t("projectOverview.reviewQueue.detail.skill")}
+          value={item.detail_payload.skill_name}
+        />
+      ),
+      (
+        <DetailCard
+          key="local-path"
+          label={t("projectOverview.reviewQueue.detail.localPath")}
+          value={item.detail_payload.local_path}
+          mono
+          breakAll
+        />
+      ),
+    ];
+  }
+
+  return [
+    (
+      <DetailCard
+        key="note-class"
+        label={t("projectOverview.reviewQueue.detail.noteClass")}
+        value={item.detail_payload?.payload_type === "continuity_note" && item.detail_payload.note_class
+          ? item.detail_payload.note_class
+          : t("projectOverview.reviewQueue.detail.notAvailable")}
+      />
+    ),
+    (
+      <DetailCard
+        key="last-reviewed"
+        label={t("projectOverview.reviewQueue.detail.lastReviewed")}
+        value={formatOptionalDateTime(item.last_reviewed_at, language, t)}
+      />
+    ),
+    (
+      <DetailCard
+        key="expired-at"
+        label={t("projectOverview.reviewQueue.detail.expired")}
+        value={formatOptionalDateTime(item.expired_at, language, t)}
+      />
+    ),
+  ];
+}
+
+function summarizeInstalledSkillPatchPreview(raw: string) {
+  try {
+    const parsed = JSON.parse(raw) as { files?: Array<{ path?: string; replacements?: unknown[] }> };
+    const files = (parsed.files ?? [])
+      .filter((entry) => typeof entry.path === "string" && entry.path.length > 0)
+      .map((entry) => ({
+        path: entry.path as string,
+        replacementCount: Array.isArray(entry.replacements) ? entry.replacements.length : 0,
+      }));
+    if (files.length === 0) {
+      return null;
+    }
+    return { files };
+  } catch {
+    return null;
+  }
 }
 
 function formatScoutGroupTypeLabel(

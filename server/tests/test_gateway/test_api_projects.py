@@ -6,6 +6,7 @@ from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from time import sleep
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -21,7 +22,9 @@ from hive.gateway.api.projects import (
     router,
 )
 from hive.runtime.post_run_review import (
+    ContinuityNoteCandidatePayload,
     DurableFactCandidatePayload,
+    InstalledSkillPatchCandidatePayload,
     PostRunReviewCandidateRecord,
     PostRunReviewQueueSummary,
     PostRunReviewQueueTypeStats,
@@ -47,7 +50,7 @@ def _make_post_run_review_candidate(
     status: str = "pending",
     summary: str = "Remember the PM preference.",
     target_surface: str = "project_memory",
-    detail_payload: DurableFactCandidatePayload | None = None,
+    detail_payload: object | None = None,
 ):
     return PostRunReviewCandidateRecord(
         candidate_id=candidate_id,
@@ -1417,6 +1420,184 @@ async def test_get_project_post_run_review_summary_returns_lifecycle_stats():
     assert body["total_stale"] == 1
     assert body["type_stats"][0]["candidate_type"] == "durable_fact"
     assert body["type_stats"][0]["promotion_rate"] == 1.0
+
+
+@pytest.mark.asyncio
+async def test_review_project_post_run_review_candidate_applies_durable_fact():
+    project = _make_project()
+    session = AsyncMock()
+    candidate = _make_post_run_review_candidate()
+    reviewed_candidate = _make_post_run_review_candidate(status="applied")
+    store = MagicMock()
+    store.get_candidate = AsyncMock(side_effect=[candidate, reviewed_candidate])
+    durable_fact_governance = MagicMock()
+    durable_fact_governance.review_candidate = AsyncMock(
+        return_value=SimpleNamespace(
+            candidate_status="applied",
+            message="Applied memory promotion.",
+            change_id=12,
+            change_status="applied",
+            affected_paths=("proj1/MEMORY.md",),
+            commit_hash="abc123",
+        )
+    )
+    services = MagicMock(
+        store=store,
+        lifecycle=MagicMock(),
+        durable_fact_governance=durable_fact_governance,
+        installed_skill_governance=MagicMock(),
+    )
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
+
+    with (
+        patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=project)),
+        patch.object(projects_api, "_build_project_post_run_review_services", return_value=services),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/post-run-review/candidates/candidate-1/review",
+            json={"approved": True, "comment": "Looks durable."},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["requested_decision"] == "approve"
+    assert body["result_status"] == "applied"
+    assert body["reviewed_candidate"]["status"] == "applied"
+    assert body["change_id"] == "12"
+    assert body["affected_paths"] == ["proj1/MEMORY.md"]
+    durable_fact_governance.review_candidate.assert_awaited_once_with(
+        candidate_id="candidate-1",
+        approved=True,
+        approved_by="ou_pm1",
+        comment="Looks durable.",
+    )
+
+
+@pytest.mark.asyncio
+async def test_review_project_post_run_review_candidate_accepts_installed_skill_patch_into_pending_change():
+    project = _make_project()
+    session = AsyncMock()
+    candidate = _make_post_run_review_candidate(
+        candidate_id="candidate-skill",
+        agent_id="keeper:proj1",
+        candidate_type="installed_skill_patch",
+        target_surface="installed_local_copy",
+        detail_payload=InstalledSkillPatchCandidatePayload(
+            target_agent_id="keeper:proj1",
+            skill_name="intent-classifier",
+            local_path="/runtime/proj1/agents/keeper__proj1/skills/intent-classifier",
+            patch_preview='{"files":[{"path":"SKILL.md","replacements":[{"old":"a","new":"b"}]}]}',
+        ),
+    )
+    reviewed_candidate = _make_post_run_review_candidate(
+        candidate_id="candidate-skill",
+        agent_id="keeper:proj1",
+        candidate_type="installed_skill_patch",
+        status="approved",
+        target_surface="installed_local_copy",
+        detail_payload=InstalledSkillPatchCandidatePayload(
+            target_agent_id="keeper:proj1",
+            skill_name="intent-classifier",
+            local_path="/runtime/proj1/agents/keeper__proj1/skills/intent-classifier",
+            patch_preview='{"files":[{"path":"SKILL.md","replacements":[{"old":"a","new":"b"}]}]}',
+        ),
+    )
+    store = MagicMock()
+    store.get_candidate = AsyncMock(side_effect=[candidate, reviewed_candidate])
+    installed_skill_governance = MagicMock()
+    installed_skill_governance.review_candidate = AsyncMock(
+        return_value=SimpleNamespace(
+            candidate_status="approved",
+            message="Candidate translated into pending change #22 for PM review.",
+            change_id=22,
+            change_status="pending",
+        )
+    )
+    services = MagicMock(
+        store=store,
+        lifecycle=MagicMock(),
+        durable_fact_governance=MagicMock(),
+        installed_skill_governance=installed_skill_governance,
+    )
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
+
+    with (
+        patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=project)),
+        patch.object(projects_api, "_build_project_post_run_review_services", return_value=services),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/post-run-review/candidates/candidate-skill/review",
+            json={"approved": True},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["requested_decision"] == "approve"
+    assert body["result_status"] == "approved"
+    assert body["change_status"] == "pending"
+    assert body["reviewed_candidate"]["candidate_type"] == "installed_skill_patch"
+    assert body["reviewed_candidate"]["status"] == "approved"
+    installed_skill_governance.review_candidate.assert_awaited_once_with(
+        candidate_id="candidate-skill",
+        approved=True,
+        approved_by="ou_pm1",
+        comment=None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_review_project_post_run_review_candidate_surfaces_unavailable_continuity_note_promotion():
+    project = _make_project()
+    session = AsyncMock()
+    candidate = _make_post_run_review_candidate(
+        candidate_id="candidate-note",
+        candidate_type="continuity_note",
+        target_surface="runtime_continuity",
+        detail_payload=ContinuityNoteCandidatePayload(note_class="handoff"),
+    )
+    store = MagicMock()
+    store.get_candidate = AsyncMock(return_value=candidate)
+    services = MagicMock(
+        store=store,
+        lifecycle=MagicMock(),
+        durable_fact_governance=MagicMock(),
+        installed_skill_governance=MagicMock(),
+    )
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
+
+    with (
+        patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=project)),
+        patch.object(projects_api, "_build_project_post_run_review_services", return_value=services),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/post-run-review/candidates/candidate-note/review",
+            json={"approved": True},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["result_status"] == "unavailable"
+    assert body["reviewed_candidate"]["candidate_type"] == "continuity_note"
+    assert body["reviewed_candidate"]["status"] == "pending"
+    assert "runtime-managed continuity state" in body["message"]
 
 
 # ---------------------------------------------------------------------------

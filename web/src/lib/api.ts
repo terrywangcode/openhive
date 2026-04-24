@@ -75,6 +75,8 @@ import type {
   PlatformHealth,
   PostLocalChatRoomMessageRequest,
   PostRunReviewCandidate,
+  PostRunReviewDecisionRequest,
+  PostRunReviewDecisionResult,
   PostRunReviewQueueSummary,
   PostSessionMessageRequest,
   ProjectExtensionAssignment,
@@ -2206,6 +2208,16 @@ export const projectsApi = {
   getPostRunReviewSummary: (id: string): Promise<PostRunReviewQueueSummary> =>
     apiClient.GET("/api/projects/{project_id}/post-run-review/summary", {
       params: { path: { project_id: id } },
+    }),
+
+  reviewPostRunReviewCandidate: (
+    id: string,
+    candidateId: string,
+    request: PostRunReviewDecisionRequest,
+  ): Promise<PostRunReviewDecisionResult> =>
+    apiClient.POST("/api/projects/{project_id}/post-run-review/candidates/{candidate_id}/review", {
+      params: { path: { project_id: id, candidate_id: candidateId } },
+      body: request,
     }),
 
   getSignals: (id: string, status?: string, limit = 50): Promise<SignalRecord[]> => {
