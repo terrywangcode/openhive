@@ -241,6 +241,53 @@ def _render_web_dashboard_preview(
     )
 
 
+def _render_presentation_authoring_preview(
+    spec: RecipeSpec,
+    *,
+    objective: str,
+    target_paths: Sequence[str],
+    acceptance_criteria: Sequence[str],
+) -> RecipePreviewArtifact:
+    content = "\n".join(
+        [
+            "# Presentation Authoring Preview",
+            "",
+            f"Recipe: {spec.display_name}",
+            f"Objective: {objective}",
+            "",
+            "Deliverable targets:",
+            _bullet_lines(target_paths, default="deliverables/launch-review.pptx"),
+            "",
+            "Deterministic validator contract:",
+            "- Produce a real `.pptx` inside the governed task workspace.",
+            "- Keep visible slide text stable enough for semantic extraction in slide order.",
+            "- Present the task for review with preview and patch evidence before approval.",
+            "",
+            "Expected validation signals:",
+            "- required output path exists",
+            "- project validator command exits successfully",
+            "- extracted slide text matches the requested launch-review facts",
+            "",
+            "Acceptance criteria:",
+            _bullet_lines(
+                acceptance_criteria,
+                default="Create the requested deck and make the deterministic PPTX validator pass.",
+            ),
+            "",
+            "Suggested first pass:",
+            "1. Inspect the structured deck input and confirm the requested output path.",
+            "2. Update or add the deck-building script inside the task workspace.",
+            "3. Run the repo-local validator before presenting the task for approval.",
+            "",
+        ]
+    )
+    return RecipePreviewArtifact(
+        relative_path=spec.preview_artifact_path,
+        content=content,
+        summary="Recipe preview scaffold for governed presentation authoring.",
+    )
+
+
 BUILTIN_RECIPES: tuple[RecipeSpec, ...] = (
     RecipeSpec(
         recipe_id="recipe.tabular_analysis",
@@ -296,16 +343,39 @@ BUILTIN_RECIPES: tuple[RecipeSpec, ...] = (
         supported_task_types=("build_site", "deploy_preview"),
         preview_artifact_path="web-dashboard-preview.html",
     ),
+    RecipeSpec(
+        recipe_id="recipe.presentation_authoring",
+        display_name="Presentation Authoring",
+        description="Generate reviewable PPTX deliverables through governed sandbox workspace tasks.",
+        runtime=RecipeRuntime.CONTAINER,
+        base_image="python:3.12",
+        allowed_commands=(
+            ("python", "scripts/build_launch_deck.py"),
+            ("python", "scripts/validate_launch_deck.py"),
+        ),
+        required_capability_ids=(
+            "workspace.task.manage",
+            "workspace.file.read",
+            "workspace.file.write",
+            "workspace.command.exec",
+        ),
+        default_profile_id="profile.presentation_deck_builder",
+        output_artifact_kinds=("summary",),
+        supported_task_types=("build_presentation",),
+        preview_artifact_path="presentation-authoring-preview.md",
+    ),
 )
 
 _DEFAULT_RECIPE_BY_TASK_TYPE: dict[str, str] = {
     "analysis": "recipe.tabular_analysis",
+    "build_presentation": "recipe.presentation_authoring",
     "prompt_eval": "recipe.prompt_eval",
     "build_site": "recipe.web_dashboard_builder",
     "deploy_preview": "recipe.web_dashboard_builder",
 }
 
 _PREVIEW_RENDERERS = {
+    "recipe.presentation_authoring": _render_presentation_authoring_preview,
     "recipe.tabular_analysis": _render_tabular_analysis_preview,
     "recipe.prompt_eval": _render_prompt_eval_preview,
     "recipe.web_dashboard_builder": _render_web_dashboard_preview,

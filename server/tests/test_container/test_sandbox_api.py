@@ -409,6 +409,65 @@ def test_post_dev_task_resolves_default_recipe_for_supported_task_type():
     assert start_spec.execution_profile_id == "profile.tabular_transform"
 
 
+def test_post_dev_task_resolves_default_recipe_for_presentation_task_type():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(
+        task_type="build_presentation",
+        recipe_id="recipe.presentation_authoring",
+        execution_profile_id="profile.presentation_deck_builder",
+    )
+    event = _event_row()
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock(
+        return_value=BackendStatus(task_id="task_1", backend="codex", state="running", summary="Codex started.")
+    )
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+
+    with (
+        patch("hive.container.sandbox_api.create_dev_task", AsyncMock(return_value=task)) as create_task,
+        patch(
+            "hive.container.sandbox_api.create_dev_task_event",
+            AsyncMock(
+                side_effect=[
+                    event,
+                    _event_row(id=2, event_type="running", payload={"status": "running"}),
+                ]
+            ),
+        ),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.post(
+            "/dev-tasks",
+            headers={"X-Project-Id": "proj_1"},
+            json={
+                "project_id": "proj_1",
+                "requested_by": "pm_user",
+                "requested_via_agent_id": "keeper:proj_1",
+                "backend": "codex",
+                "task_type": "build_presentation",
+                "network_mode": "disabled",
+                "target_paths": ["deliverables/launch-review.pptx"],
+                "prompt": "Create a launch review deck from the structured workspace inputs.",
+                "acceptance_criteria": [
+                    "deliverables/launch-review.pptx exists",
+                    "python scripts/validate_launch_deck.py exits 0",
+                ],
+            },
+        )
+
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["recipe_id"] == "recipe.presentation_authoring"
+    assert body["execution_profile_id"] == "profile.presentation_deck_builder"
+    assert create_task.await_args.kwargs["recipe_id"] == "recipe.presentation_authoring"
+    assert create_task.await_args.kwargs["execution_profile_id"] == "profile.presentation_deck_builder"
+    start_spec = task_runtime.start_task.await_args.args[0]
+    assert start_spec.recipe_id == "recipe.presentation_authoring"
+    assert start_spec.execution_profile_id == "profile.presentation_deck_builder"
+
+
 def test_post_dev_task_rejects_recipe_task_type_mismatch():
     session = AsyncMock()
     session.commit = AsyncMock()
@@ -1254,6 +1313,139 @@ def test_get_dev_task_persists_prompt_eval_preview_lineage(tmp_path: Path):
     preview_content = Path(preview_artifact["path"]).read_text(encoding="utf-8")
     assert "workspace/prompt-cases.jsonl" in preview_content
     assert "Describe the evaluation rubric" in preview_content
+
+
+def test_get_dev_task_persists_presentation_preview_lineage(tmp_path: Path):
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    (workspace / "sources").mkdir()
+    (workspace / "sources" / "deck-input.json").write_text(
+        (
+            '{"title":"Launch Review","codename":"MAPLE-DELTA","owner":"Tariq",'
+            '"launch_window":"13:45 UTC","status":"green","decision":"Ship the beta"}'
+        ),
+        encoding="utf-8",
+    )
+    task = _task_row(
+        status="running",
+        task_type="build_presentation",
+        recipe_id="recipe.presentation_authoring",
+        execution_profile_id="profile.presentation_deck_builder",
+        workspace_path=str(workspace),
+        target_paths=["deliverables/launch-review.pptx"],
+        prompt="Create a governed launch-review presentation.",
+        acceptance_criteria=[
+            "deliverables/launch-review.pptx exists",
+            "python scripts/validate_launch_deck.py exits 0",
+        ],
+    )
+    layout = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks").prepare(
+        MagicMock(
+            task_id="task_1",
+            project_id="proj_1",
+            requested_by="pm_user",
+            requested_via_agent_id="keeper:proj_1",
+            backend="codex",
+            task_type="build_presentation",
+            network_mode="disabled",
+            workspace_path=str(workspace),
+            recipe_id="recipe.presentation_authoring",
+            execution_profile_id="profile.presentation_deck_builder",
+            target_paths=["deliverables/launch-review.pptx"],
+            prompt="Create a governed launch-review presentation.",
+            acceptance_criteria=[
+                "deliverables/launch-review.pptx exists",
+                "python scripts/validate_launch_deck.py exits 0",
+            ],
+        )
+    )
+    completed_event = _event_row(id=3, event_type="awaiting_approval", payload={"status": "awaiting_approval"})
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock()
+    task_runtime.poll_task = AsyncMock(
+        return_value=BackendStatus(task_id="task_1", backend="codex", state="completed", summary="Done")
+    )
+    task_runtime.collect_artifacts = AsyncMock(
+        return_value=[
+            BackendArtifact(
+                task_id="task_1",
+                kind="summary",
+                path=str(layout.artifacts / "summary.txt"),
+                summary="Deck generated and ready for review.",
+                metadata={"backend": "codex", "state": "completed"},
+            )
+        ]
+    )
+
+    with (
+        patch("hive.container.sandbox_api._task_layout_for_task", return_value=layout),
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(return_value=completed_event)),
+        patch(
+            "hive.container.sandbox_api.list_effective_extension_assignments",
+            AsyncMock(
+                return_value=[
+                    ExtensionAssignmentRecord(
+                        project_id="proj_1",
+                        extension_id="bundle.presentation.authoring",
+                        version="0.9.0",
+                        assignment_type="project",
+                        agent_id=None,
+                        enabled=True,
+                        assigned_by="admin",
+                        assigned_at=datetime(2026, 4, 2, 9, 30, 0),
+                    )
+                ]
+            ),
+        ),
+        patch(
+            "hive.container.sandbox_api.list_effective_capability_bundle_assignments",
+            AsyncMock(
+                return_value=[
+                    CapabilityBundleAssignmentRecord(
+                        project_id="proj_1",
+                        bundle_id="bundle.presentation_authoring",
+                        assignment_type="project",
+                        agent_id=None,
+                        assigned_by="admin",
+                        assigned_at=datetime(2026, 4, 2, 9, 20, 0),
+                    )
+                ]
+            ),
+        ),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get("/dev-tasks/task_1", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    preview_artifact = next(
+        item for item in body["patch_manifest"]["artifacts"] if item["metadata"].get("preview") is True
+    )
+    assert preview_artifact["path"].endswith("presentation-authoring-preview.md")
+    assert preview_artifact["metadata"]["lineage"]["recipe"]["recipe_id"] == "recipe.presentation_authoring"
+    assert preview_artifact["metadata"]["lineage"]["extensions"] == [
+        {
+            "extension_id": "bundle.presentation.authoring",
+            "version": "0.9.0",
+            "assignment_type": "project",
+            "agent_id": None,
+            "enabled": True,
+        }
+    ]
+    assert preview_artifact["metadata"]["lineage"]["capability_bundles"] == [
+        {
+            "bundle_id": "bundle.presentation_authoring",
+            "assignment_type": "project",
+            "agent_id": None,
+        }
+    ]
+    preview_content = Path(preview_artifact["path"]).read_text(encoding="utf-8")
+    assert "deliverables/launch-review.pptx" in preview_content
+    assert "python scripts/validate_launch_deck.py exits 0" in preview_content
 
 
 def test_post_dev_task_handles_backend_start_failure_cleanly():

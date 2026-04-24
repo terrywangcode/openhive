@@ -114,6 +114,36 @@ async def test_fake_adapter_collect_generates_recipe_preview_artifact(tmp_path: 
     ]
 
 
+async def test_fake_adapter_collect_generates_presentation_recipe_preview_artifact(tmp_path: Path):
+    adapter = FakeDevTaskAdapter()
+    handle = await adapter.start(
+        DevTaskSpec(
+            task_id="task_1",
+            project_id="proj_1",
+            requested_by="pm_user",
+            requested_via_agent_id="keeper:proj_1",
+            backend="codex",
+            task_type="build_presentation",
+            network_mode="disabled",
+            workspace_path=str(tmp_path / "task_1" / "repo"),
+            target_paths=["deliverables/launch-review.pptx"],
+            prompt="Create the launch review deck.",
+            acceptance_criteria=["python scripts/validate_launch_deck.py exits 0"],
+            recipe_id="recipe.presentation_authoring",
+            execution_profile_id="profile.presentation_deck_builder",
+        )
+    )
+
+    artifacts = await adapter.collect(handle)
+
+    preview_artifact = next(item for item in artifacts if item.metadata.get("preview") is True)
+    assert preview_artifact.path.endswith("presentation-authoring-preview.md")
+    assert preview_artifact.metadata["recipe_id"] == "recipe.presentation_authoring"
+    preview_content = Path(preview_artifact.path).read_text(encoding="utf-8")
+    assert "deliverables/launch-review.pptx" in preview_content
+    assert "validate_launch_deck.py" in preview_content
+
+
 def test_status_and_artifact_models_have_expected_shape():
     status = BackendStatus(task_id="task_1", backend="codex", state="running", summary="Working")
     artifact = BackendArtifact(

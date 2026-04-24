@@ -3773,6 +3773,46 @@ def test_workspace_artifact_judge_overlays_target_files_from_final_workspace(tmp
     assert result["status"] == "passed"
 
 
+def test_workspace_artifact_judge_validates_pptx_expectations(tmp_path: Path) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "metadata": {"expected_status": "applied"},
+                "artifact_expectations": {
+                    "required_files": ["deliverables/launch-review.pptx"],
+                    "pptx_expectations": {
+                        "deliverables/launch-review.pptx": [
+                            "Launch Review",
+                            "Owner: Tariq",
+                            "Launch window: 13:45 UTC",
+                            "Status: green",
+                        ]
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    workspace = tmp_path / "workspace"
+    (workspace / "deliverables").mkdir(parents=True, exist_ok=True)
+    eval_document_fixtures._write_pptx(workspace / "deliverables" / "launch-review.pptx")
+    output_path = tmp_path / "output.json"
+    output_path.write_text(
+        json.dumps(
+            {
+                "workspace_path": str(workspace),
+                "final": {"status": "applied"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = eval_workspace_artifact.judge(case_file=case_path, output_file=output_path)
+    assert result["status"] == "passed"
+    assert result["failures"] == []
+
+
 def test_task_status_judge_requires_allowed_status(tmp_path: Path) -> None:
     output_path = tmp_path / "output.json"
     output_path.write_text(json.dumps({"final": {"status": "applied"}}), encoding="utf-8")

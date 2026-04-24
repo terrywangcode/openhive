@@ -5,14 +5,21 @@ from __future__ import annotations
 
 import argparse
 import base64
+import importlib
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SERVER_ROOT = REPO_ROOT / "server"
+if str(SERVER_ROOT) not in sys.path:
+    sys.path.insert(0, str(SERVER_ROOT))
 
 
 def judge(*, case_file: Path, output_file: Path) -> dict[str, Any]:
@@ -84,6 +91,19 @@ def _validate_workspace(*, case: dict[str, Any], workspace_path: Path) -> list[s
         actual_payload = yaml.safe_load(file_path.read_text(encoding="utf-8"))
         if actual_payload != expected_payload:
             failures.append(f"yaml_file_mismatch:{relative_path}")
+
+    for relative_path, expected_lines in _string_list_dict(expectations.get("pptx_expectations")).items():
+        file_path = workspace_path / relative_path
+        if not file_path.exists():
+            failures.append(f"missing_pptx_file:{relative_path}")
+            continue
+        try:
+            extracted_text, _metadata = _extract_pptx_text(file_path)
+        except Exception:
+            failures.append(f"pptx_extract_failed:{relative_path}")
+            continue
+        if _normalized_pptx_lines(extracted_text) != expected_lines:
+            failures.append(f"pptx_text_mismatch:{relative_path}")
 
     for index, check in enumerate(_command_checks(expectations.get("command_checks")), start=1):
         completed = subprocess.run(
@@ -308,6 +328,34 @@ def _dict_dict(value: Any) -> dict[str, dict[str, Any]]:
         for key, item in value.items()
         if isinstance(key, str) and key and isinstance(item, dict)
     }
+
+
+def _string_list_dict(value: Any) -> dict[str, list[str]]:
+    if not isinstance(value, dict):
+        return {}
+    result: dict[str, list[str]] = {}
+    for key, raw_items in value.items():
+        if not isinstance(key, str) or not key or not isinstance(raw_items, list):
+            continue
+        items = [item.strip() for item in raw_items if isinstance(item, str) and item.strip()]
+        if items:
+            result[key] = items
+    return result
+
+
+def _extract_pptx_text(path: Path) -> tuple[str, dict[str, Any]]:
+    reader_module = importlib.import_module("skills._shared.document_readers")
+    return reader_module.extract_pptx_text(path)
+
+
+def _normalized_pptx_lines(extracted_text: str) -> list[str]:
+    lines: list[str] = []
+    for raw_line in extracted_text.splitlines():
+        line = raw_line.strip()
+        if not line or (line.startswith("[Slide ") and line.endswith("]")):
+            continue
+        lines.append(line)
+    return lines
 
 
 def _command_checks(value: Any) -> list[dict[str, Any]]:
