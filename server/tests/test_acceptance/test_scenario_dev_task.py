@@ -456,6 +456,39 @@ def _dev_task_full_script(*, workspace_path: str):
     ]
 
 
+def _presentation_dev_task_script(*, workspace_path: str):
+    return [
+        tool_response(
+            (
+                "start_dev_task",
+                {
+                    "requested_by": "pm_keeper",
+                    "prompt": (
+                        "Create the governed launch review presentation in the workspace and stop at review "
+                        "with a reviewable PPTX deliverable."
+                    ),
+                    "task_type": "build_presentation",
+                    "recipe_id": "recipe.presentation_authoring",
+                    "execution_profile_id": "profile.presentation_deck_builder",
+                    "target_paths": ["deliverables/launch-review.pptx"],
+                    "acceptance_criteria": [
+                        "deliverables/launch-review.pptx exists",
+                        "python scripts/validate_launch_deck.py exits 0",
+                    ],
+                    "backend": "codex",
+                    "network_mode": "disabled",
+                    "workspace_path": workspace_path,
+                },
+            )
+        ),
+        tool_response(("get_dev_task_status", {"task_id": "task_1"})),
+        tool_response(("get_dev_task_status", {"task_id": "task_1"})),
+        tool_response(("get_dev_task_status", {"task_id": "task_1"})),
+        tool_response(("notify_pm", {"message": "Presentation task task_1 ready for PM review."})),
+        text_response("Presentation task ready for review."),
+    ]
+
+
 @pytest.mark.asyncio
 class TestDevTaskLifecycleIntegration:
     """Full dev task lifecycle via agent.run() and a real sandbox-backed app."""
@@ -505,3 +538,57 @@ class TestDevTaskLifecycleIntegration:
         event_types = [event.event_type for event in harness.store.events["task_1"]]
         assert event_types == ["created", "running", "awaiting_approval", "applied"]
         assert len(provider.call_log) == 9
+
+    async def test_presentation_request_starts_recipe_bound_dev_task(
+        self,
+        agent_factory,
+        tmp_path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        with real_sandbox_harness(
+            tmp_path,
+            tracked_file="deliverables/launch-review.pptx",
+            initial_text="placeholder\n",
+            updated_text="reviewable deck placeholder\n",
+        ) as harness:
+            transport = httpx.ASGITransport(app=harness.app)
+            real_async_client = httpx.AsyncClient
+
+            def _client_factory(*args, **kwargs):
+                timeout = kwargs.get("timeout", 10.0)
+                return real_async_client(
+                    transport=transport,
+                    base_url="http://sandbox.test",
+                    timeout=timeout,
+                )
+
+            monkeypatch.setenv("HIVE_SANDBOX_URL", "http://sandbox.test")
+            agent, provider = agent_factory(
+                role="keeper",
+                project_id="test_proj",
+                tools=["start_dev_task", "get_dev_task_status", "notify_pm"],
+                llm_script=_presentation_dev_task_script(workspace_path=str(harness.repo)),
+            )
+
+            with (
+                patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", side_effect=_client_factory),
+                patch.object(agent.tools._validator, "validate", return_value=(True, "")),
+            ):
+                result = await agent.run("Please create a launch review slide deck in PPTX format.")
+
+        assert result == "Presentation task ready for review."
+        assert harness.store.tasks is not None
+        task = harness.store.tasks["task_1"]
+        assert task.status == "awaiting_approval"
+        assert task.task_type == "build_presentation"
+        assert task.recipe_id == "recipe.presentation_authoring"
+        assert task.execution_profile_id == "profile.presentation_deck_builder"
+        assert task.target_paths == ["deliverables/launch-review.pptx"]
+        assert task.acceptance_criteria == [
+            "deliverables/launch-review.pptx exists",
+            "python scripts/validate_launch_deck.py exits 0",
+        ]
+        assert harness.store.events is not None
+        event_types = [event.event_type for event in harness.store.events["task_1"]]
+        assert event_types == ["created", "running", "awaiting_approval"]
+        assert len(provider.call_log) == 6

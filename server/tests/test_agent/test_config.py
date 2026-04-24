@@ -108,6 +108,7 @@ def test_keeper_system_prompt_contains_project_name():
     assert "list_assigned_skills" in cfg.system_prompt
     assert "run_project_command" in cfg.system_prompt
     assert "discover_capabilities" in cfg.system_prompt
+    assert "recipe.presentation_authoring" in cfg.system_prompt
 
 
 def test_scout_system_prompt_comes_from_config():

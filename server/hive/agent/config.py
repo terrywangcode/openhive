@@ -113,6 +113,11 @@ def _build_keeper_prompt(project_id: str, project_config: dict, identity: dict) 
         "run_project_command, install_keeper_skill, or run_keeper_skill directly when they fit the request\n"
         "- When you need a tool that is not currently visible, "
         "call discover_capabilities before concluding it is unavailable\n"
+        "- For requests to create slides, a presentation, a deck, PowerPoint, or a `.pptx` deliverable, "
+        "do not pretend there is a direct in-process PPTX tool. First use discover_capabilities if you need "
+        "to confirm the presentation workflow starter. When the governed presentation workflow is available, "
+        "use start_dev_task with task_type=build_presentation and recipe_id=recipe.presentation_authoring, "
+        "then track progress with get_dev_task_status\n"
     )
 
 

@@ -379,7 +379,9 @@ class StartDevTaskTool(Tool):
     name = "start_dev_task"
     description = (
         "Create a sandbox development task for scoped coding work. "
-        "Use this when Keeper should ask the sandbox to modify project assets."
+        "Use this when Keeper should ask the sandbox to modify project assets. "
+        "For governed deck requests, use task_type=build_presentation with "
+        "recipe_id=recipe.presentation_authoring instead of claiming a direct PPTX tool."
     )
 
     def __init__(self, scope, **kwargs):
@@ -401,7 +403,7 @@ class StartDevTaskTool(Tool):
                 },
                 "task_type": {
                     "type": "string",
-                    "description": "Task category such as modify_skill or add_script.",
+                    "description": "Task category such as modify_skill, analysis, build_site, or build_presentation.",
                     "default": "modify_project_asset",
                 },
                 "target_paths": {
@@ -417,7 +419,10 @@ class StartDevTaskTool(Tool):
                 "acceptance_criteria": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Acceptance checks the sandbox should satisfy.",
+                    "description": (
+                        "Acceptance checks the sandbox should satisfy, such as "
+                        "`python scripts/validate_launch_deck.py exits 0` for presentation work."
+                    ),
                     "default": [],
                 },
                 "network_mode": {
@@ -428,11 +433,17 @@ class StartDevTaskTool(Tool):
                 },
                 "recipe_id": {
                     "type": "string",
-                    "description": "Optional governed recipe id such as recipe.tabular_analysis.",
+                    "description": (
+                        "Optional governed recipe id such as recipe.tabular_analysis, "
+                        "recipe.web_dashboard_builder, or recipe.presentation_authoring."
+                    ),
                 },
                 "execution_profile_id": {
                     "type": "string",
-                    "description": "Optional execution profile id. Defaults from the selected recipe.",
+                    "description": (
+                        "Optional execution profile id. Defaults from the selected recipe, such as "
+                        "profile.presentation_deck_builder for governed deck generation."
+                    ),
                 },
                 "workspace_path": {
                     "type": "string",

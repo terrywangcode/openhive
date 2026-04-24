@@ -13,6 +13,7 @@ import json
 import re
 import time
 from collections.abc import Awaitable, Iterable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol, cast
 
 import structlog
@@ -53,10 +54,54 @@ if TYPE_CHECKING:
 logger = structlog.get_logger("hive.agent.tools")
 
 _DOCUMENT_STARTER_BUNDLE_ID = "bundle.document_reader"
-_DOCUMENT_STARTER_EXTENSION_IDS = (
-    "bundle.document.assistant",
-    "skill_pack.document.reader",
-    "blueprint.document.assistant",
+
+
+@dataclass(frozen=True)
+class _StarterExtensionSpec:
+    bundle_id: str
+    extension_ids: tuple[str, ...]
+    activation_mode: str
+    query_terms: tuple[str, ...]
+
+
+_STARTER_EXTENSION_SPECS: tuple[_StarterExtensionSpec, ...] = (
+    _StarterExtensionSpec(
+        bundle_id=_DOCUMENT_STARTER_BUNDLE_ID,
+        extension_ids=(
+            "bundle.document.assistant",
+            "skill_pack.document.reader",
+            "blueprint.document.assistant",
+        ),
+        activation_mode="installed_skills",
+        query_terms=(
+            "pdf",
+            "docx",
+            "xlsx",
+            "spreadsheet",
+            "workbook",
+            "document",
+            "file reading",
+        ),
+    ),
+    _StarterExtensionSpec(
+        bundle_id="bundle.presentation_authoring",
+        extension_ids=(
+            "bundle.presentation.authoring",
+            "plugin.presentation.authoring",
+            "blueprint.presentation.authoring",
+        ),
+        activation_mode="enabled_extensions",
+        query_terms=(
+            "presentation",
+            "pptx",
+            "powerpoint",
+            "slides",
+            "slide deck",
+            "deck",
+            "launch review",
+            "reviewable deck",
+        ),
+    ),
 )
 
 
@@ -196,7 +241,7 @@ class ToolRegistry:
         self._discoverable_tool_names: set[str] = set()
         self._discoverability_enabled = False
         self._last_notify_pm_issue_key: str | None = None
-        self._starter_extension_entries_cache: tuple[dict[str, object], ...] | None = None
+        self._starter_extension_entries_cache: dict[str, dict[str, object]] | None = None
 
         for name in tool_names:
             tool_cls = TOOL_REGISTRY.get(name)
@@ -659,29 +704,34 @@ class ToolRegistry:
             return ()
         return tuple(item for item in value if isinstance(item, str) and item)
 
-    def _starter_extension_entries(self) -> tuple[dict[str, object], ...]:
+    def _starter_extension_entries(self) -> dict[str, dict[str, object]]:
         if self._starter_extension_entries_cache is not None:
             return self._starter_extension_entries_cache
 
+        starter_extension_ids = {
+            extension_id
+            for spec in _STARTER_EXTENSION_SPECS
+            for extension_id in spec.extension_ids
+        }
         try:
             service = build_local_extension_marketplace_service(default_projects_root())
             catalog_entries = {
                 item.extension_id: item
                 for item in service.list_catalog_entries()
-                if item.extension_id in _DOCUMENT_STARTER_EXTENSION_IDS
+                if item.extension_id in starter_extension_ids
             }
             installed_lookup = {
                 item.extension_id: item
                 for item in service.list_installed_extensions()
-                if item.extension_id in _DOCUMENT_STARTER_EXTENSION_IDS
+                if item.extension_id in starter_extension_ids
             }
             manifest_index = build_catalog_manifest_index(service)
         except Exception:
-            self._starter_extension_entries_cache = ()
+            self._starter_extension_entries_cache = {}
             return self._starter_extension_entries_cache
 
-        entries: list[dict[str, object]] = []
-        for extension_id in _DOCUMENT_STARTER_EXTENSION_IDS:
+        entries: dict[str, dict[str, object]] = {}
+        for extension_id in sorted(starter_extension_ids):
             catalog = catalog_entries.get(extension_id)
             if catalog is None:
                 continue
@@ -692,22 +742,27 @@ class ToolRegistry:
                 ]
             except Exception:
                 resolved_skills = []
-            entries.append(
-                {
-                    "extension_id": catalog.extension_id,
-                    "extension_type": catalog.extension_type,
-                    "display_name": catalog.display_name,
-                    "description": catalog.description,
-                    "version": catalog.version,
-                    "resolved_skill_names": resolved_skills,
-                    "installed": installed is not None,
-                    "enabled": installed.enabled if installed is not None else False,
-                    "install_state": installed.install_state.value if installed is not None else "not_installed",
-                }
-            )
+            entries[extension_id] = {
+                "extension_id": catalog.extension_id,
+                "extension_type": catalog.extension_type,
+                "display_name": catalog.display_name,
+                "description": catalog.description,
+                "version": catalog.version,
+                "resolved_skill_names": resolved_skills,
+                "installed": installed is not None,
+                "enabled": installed.enabled if installed is not None else False,
+                "install_state": installed.install_state.value if installed is not None else "not_installed",
+            }
 
-        self._starter_extension_entries_cache = tuple(entries)
+        self._starter_extension_entries_cache = entries
         return self._starter_extension_entries_cache
+
+    def _starter_extension_entries_for_spec(
+        self,
+        spec: _StarterExtensionSpec,
+    ) -> tuple[dict[str, object], ...]:
+        entries = self._starter_extension_entries()
+        return tuple(entry for extension_id in spec.extension_ids if (entry := entries.get(extension_id)) is not None)
 
     def _starter_extension_recommendations(
         self,
@@ -724,44 +779,55 @@ class ToolRegistry:
         if kind not in {"all", "skills"}:
             return empty
 
-        bundle = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.get(_DOCUMENT_STARTER_BUNDLE_ID)
-        entries = self._starter_extension_entries()
-        if bundle is None or not entries:
+        best_match: tuple[int, _StarterExtensionSpec, tuple[dict[str, object], ...]] | None = None
+        for spec in _STARTER_EXTENSION_SPECS:
+            bundle = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.get(spec.bundle_id)
+            entries = self._starter_extension_entries_for_spec(spec)
+            if bundle is None or not entries:
+                continue
+            query_score = self._search_score(
+                query,
+                bundle.bundle_id,
+                bundle.display_name,
+                bundle.description,
+                *(
+                    value
+                    for entry in entries
+                    if (value := self._starter_entry_string(entry, "display_name")) is not None
+                ),
+                *(
+                    value
+                    for entry in entries
+                    if (value := self._starter_entry_string(entry, "description")) is not None
+                ),
+                *(
+                    skill_name
+                    for entry in entries
+                    for skill_name in self._starter_entry_string_list(entry, "resolved_skill_names")
+                ),
+                *spec.query_terms,
+            )
+            if query_score <= 0:
+                continue
+            if best_match is None or query_score > best_match[0]:
+                best_match = (query_score, spec, entries)
+
+        if best_match is None:
             return empty
 
-        query_score = self._search_score(
-            query,
-            bundle.bundle_id,
-            bundle.display_name,
-            bundle.description,
-            *(
-                value
-                for entry in entries
-                if (value := self._starter_entry_string(entry, "display_name")) is not None
-            ),
-            *(
-                value
-                for entry in entries
-                if (value := self._starter_entry_string(entry, "description")) is not None
-            ),
-            *(
-                skill_name
-                for entry in entries
-                for skill_name in self._starter_entry_string_list(entry, "resolved_skill_names")
-            ),
-            "pdf",
-            "docx",
-            "xlsx",
-            "spreadsheet",
-            "workbook",
-            "document",
-            "file reading",
-        )
-        if query_score <= 0:
-            return empty
+        _, spec, entries = best_match
 
         installed_skill_names = {str(item.get("name")) for item in skill_matches if isinstance(item.get("name"), str)}
-        if installed_skill_names:
+        if spec.activation_mode == "installed_skills" and installed_skill_names:
+            return {
+                "matched_extensions": [],
+                "recommended_assignment_type": None,
+                "activation_state": "active",
+            }
+        if spec.activation_mode == "enabled_extensions" and any(
+            bool(entry["enabled"]) and entry["install_state"] == "installed"
+            for entry in entries
+        ):
             return {
                 "matched_extensions": [],
                 "recommended_assignment_type": None,

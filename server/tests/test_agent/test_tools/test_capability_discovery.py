@@ -175,6 +175,92 @@ async def test_discover_capabilities_recommends_document_starter_before_activati
 
 
 @pytest.mark.asyncio
+async def test_discover_capabilities_recommends_presentation_starter_before_activation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _use_tmp_runtime_workspace(tmp_path, monkeypatch)
+    _link_builtin_skills(tmp_path)
+
+    registry = ToolRegistry(
+        tool_names=["start_dev_task", "get_dev_task_status"],
+        scope=_keeper_scope(),
+        skills=[],
+    )
+    registry._validator.validate = MagicMock(return_value=(True, ""))
+    registry._before_tool_call = AsyncMock(return_value=None)
+    registry._after_tool_call = AsyncMock(return_value=None)
+
+    results = await registry.execute_envelopes(
+        [
+            _call(
+                "discover_capabilities",
+                "disc_pptx_1",
+                query="Create a reviewable PowerPoint deck for the launch review.",
+                kind="skills",
+            )
+        ]
+    )
+
+    payload = json.loads(results[0].content)
+
+    assert payload["matched_skills"] == []
+    assert payload["recommended_assignment_type"] == "project"
+    assert payload["activation_state"] == "not_installed"
+    assert [item["extension_id"] for item in payload["matched_extensions"]] == [
+        "bundle.presentation.authoring",
+        "plugin.presentation.authoring",
+        "blueprint.presentation.authoring",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_discover_capabilities_marks_presentation_starter_active_after_enable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _use_tmp_runtime_workspace(tmp_path, monkeypatch)
+    _link_builtin_skills(tmp_path)
+    (tmp_path / "projects" / "proj_caps").mkdir(parents=True, exist_ok=True)
+
+    from hive.extensions.hub import build_local_extension_marketplace_service
+
+    service = build_local_extension_marketplace_service(tmp_path / "projects")
+    service.install_extension(
+        source_id="builtin",
+        extension_id="bundle.presentation.authoring",
+        version="0.9.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="bundle.presentation.authoring", enabled=True)
+
+    registry = ToolRegistry(
+        tool_names=["start_dev_task", "get_dev_task_status"],
+        scope=_keeper_scope(),
+        skills=[],
+    )
+    registry._validator.validate = MagicMock(return_value=(True, ""))
+    registry._before_tool_call = AsyncMock(return_value=None)
+    registry._after_tool_call = AsyncMock(return_value=None)
+
+    results = await registry.execute_envelopes(
+        [
+            _call(
+                "discover_capabilities",
+                "disc_pptx_2",
+                query="Create a slide deck in PPTX format for the PM review.",
+                kind="skills",
+            )
+        ]
+    )
+
+    payload = json.loads(results[0].content)
+
+    assert payload["activation_state"] == "active"
+    assert payload["matched_extensions"] == []
+
+
+@pytest.mark.asyncio
 async def test_discover_capabilities_prefers_installed_document_skills_after_activation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
