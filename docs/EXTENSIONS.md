@@ -211,6 +211,8 @@ Recommended first-party bundles:
 - Trend Monitor Bundle
 - Document Assistant Bundle (`bundle.document.assistant`) backed by
   `skill_pack.document.reader`
+- Presentation Workflow Bundle (`bundle.presentation.authoring`) backed by the
+  governed sandbox presentation recipe instead of a direct PPTX-writing skill
 
 ## What Should Not Live In Core
 

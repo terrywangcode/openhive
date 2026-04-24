@@ -67,7 +67,7 @@ def _scalar_result_many(items):
 
 
 @pytest.mark.asyncio
-async def test_starter_builtin_catalog_includes_document_entries(tmp_path: Path) -> None:
+async def test_starter_builtin_catalog_includes_document_and_presentation_entries(tmp_path: Path) -> None:
     workspace = tmp_path / "projects"
     service = build_local_extension_marketplace_service(workspace)
 
@@ -76,6 +76,9 @@ async def test_starter_builtin_catalog_includes_document_entries(tmp_path: Path)
     assert "skill_pack.document.reader" in catalog_ids
     assert "bundle.document.assistant" in catalog_ids
     assert "blueprint.document.assistant" in catalog_ids
+    assert "plugin.presentation.authoring" in catalog_ids
+    assert "bundle.presentation.authoring" in catalog_ids
+    assert "blueprint.presentation.authoring" in catalog_ids
 
 
 @pytest.mark.asyncio
@@ -256,3 +259,48 @@ async def test_disable_or_remove_revokes_managed_document_skills(tmp_path: Path)
         "document-reader-pdf",
         "document-reader-xlsx",
     )
+
+
+@pytest.mark.asyncio
+async def test_presentation_bundle_assignment_keeps_keeper_skill_inventory_unchanged(tmp_path: Path) -> None:
+    workspace = tmp_path / "projects"
+    project_id = "proj-presentations"
+    _write_project_config(workspace, project_id)
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result_many(
+            [
+                ExtensionAssignment(
+                    project_id=project_id,
+                    extension_id="bundle.presentation.authoring",
+                    version="0.9.0",
+                    assignment_type="project",
+                    agent_id="",
+                    enabled=True,
+                    assigned_by="ou_admin",
+                )
+            ]
+        ),
+        _scalar_result_many([]),
+    ]
+
+    service = build_local_extension_marketplace_service(workspace)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="bundle.presentation.authoring",
+        version="0.9.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="bundle.presentation.authoring", enabled=True)
+
+    result = await sync_extension_managed_skills_for_project(
+        session=session,
+        workspace=workspace,
+        service=service,
+        project_id=project_id,
+    )
+
+    assert _keeper_skill_names(workspace, project_id) == []
+    assert result.keeper.added_skills == ()
+    assert result.keeper.active_managed_skills == ()

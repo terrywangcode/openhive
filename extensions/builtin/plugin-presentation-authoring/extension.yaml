@@ -1,0 +1,25 @@
+extension:
+  extension_id: plugin.presentation.authoring
+  extension_type: plugin
+  version: 0.9.0
+  publisher: openhive
+  display_name: Sandbox Presentation Authoring Plugin
+  description: Keeper-facing governed presentation workflow metadata for sandbox-backed deck generation and reviewable PPTX outputs.
+  runtime: builtin
+  abi_version: 1
+  trust_tier: first_party
+  capabilities_provided: []
+  capabilities_required:
+    - workspace.task.manage
+    - workspace.file.read
+    - workspace.file.write
+    - workspace.command.exec
+  recipe_ids:
+    - recipe.presentation_authoring
+  supported_channel_providers:
+    - feishu
+    - web_local
+  default_enabled: false
+  required_secret_classes: []
+  network_mode_hint: none
+  dependencies: []

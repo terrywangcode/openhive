@@ -94,6 +94,25 @@ BUILTIN_CAPABILITY_BUNDLES: tuple[CapabilityBundleSpec, ...] = (
         suggested_extension_ids=("bundle.document.assistant", "skill_pack.document.reader"),
     ),
     CapabilityBundleSpec(
+        bundle_id="bundle.presentation_authoring",
+        display_name="Presentation Authoring",
+        description=(
+            "Create reviewable presentation deliverables through Keeper-invoked governed sandbox tasks "
+            "instead of direct in-process file writes."
+        ),
+        capability_ids=(
+            "workspace.task.manage",
+            "workspace.file.read",
+            "workspace.file.write",
+            "workspace.command.exec",
+        ),
+        suggested_extension_ids=(
+            "bundle.presentation.authoring",
+            "plugin.presentation.authoring",
+            "blueprint.presentation.authoring",
+        ),
+    ),
+    CapabilityBundleSpec(
         bundle_id="bundle.excel_analysis",
         display_name="Excel Analysis",
         description=(

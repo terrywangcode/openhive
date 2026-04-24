@@ -1,0 +1,34 @@
+extension:
+  extension_id: bundle.presentation.authoring
+  extension_type: bundle
+  version: 0.9.0
+  publisher: openhive
+  display_name: Presentation Workflow Bundle
+  description: Keeper-oriented starter bundle for governed sandbox-backed presentation authoring and reviewable PPTX artifacts.
+  runtime: builtin
+  abi_version: 1
+  trust_tier: first_party
+  capabilities_provided: []
+  capabilities_required:
+    - workspace.task.manage
+    - workspace.file.read
+    - workspace.file.write
+    - workspace.command.exec
+  recipe_ids:
+    - recipe.presentation_authoring
+  supported_channel_providers:
+    - feishu
+    - web_local
+  default_enabled: false
+  required_secret_classes: []
+  network_mode_hint: none
+  dependencies:
+    - plugin.presentation.authoring
+included_extensions:
+  - plugin.presentation.authoring
+default_capability_bundle_ids:
+  - bundle.presentation_authoring
+default_recipe_ids:
+  - recipe.presentation_authoring
+dashboard_presets:
+  - preset.presentation-authoring
