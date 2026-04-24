@@ -14,6 +14,7 @@ Use it together with:
 - `docs/curated-starter-extensions-spec.md`
 - `docs/release-acceptance-test-plan.md`
 - `docs/issue-drafts/pptx-generation-path-decision.md`
+- `docs/issue-drafts/keeper-sandbox-pptx-benchmark-contract.md`
 - `docs/issue-drafts/benchmark-surface-gap-closure.md`
 - `docs/dogfooding-test-scenario.md`
 
@@ -284,6 +285,8 @@ Acceptance criteria:
   validates deterministically
 - docs state clearly that the proven surface is Keeper-invoked sandbox
   generation, not a direct in-process PPTX tool
+- current repo-local benchmark contract:
+  - `docs/issue-drafts/keeper-sandbox-pptx-benchmark-contract.md`
 
 Depends on:
 

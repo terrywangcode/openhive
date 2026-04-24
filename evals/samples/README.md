@@ -114,3 +114,4 @@ under:
 - `docs/issue-drafts/browser-execution-model-spike.md`
 - `docs/issue-drafts/live-search-contract-spike.md`
 - `docs/issue-drafts/pptx-generation-path-decision.md`
+- `docs/issue-drafts/keeper-sandbox-pptx-benchmark-contract.md`
