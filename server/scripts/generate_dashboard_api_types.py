@@ -12,8 +12,11 @@ from typing import Any
 from fastapi import FastAPI
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+SERVER_ROOT = REPO_ROOT / "server"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+if str(SERVER_ROOT) not in sys.path:
+    sys.path.insert(1, str(SERVER_ROOT))
 
 OPENAPI_PATH = REPO_ROOT / "packages" / "shared" / "dashboard_openapi.json"
 TS_OUTPUT_PATH = REPO_ROOT / "packages" / "shared" / "api_types.ts"

@@ -25,6 +25,8 @@ from packages.shared.api_types import (
     AgentRunEventItem,
     AgentRunListItem,
     AgentStatus,
+    ChangeDecisionRequest,
+    ChangeDecisionResult,
     ChangeRecord,
     ChannelInfo,
     ConversationMessageItem,
@@ -141,6 +143,7 @@ from hive.db.queries import (
 )
 from hive.db.scoped import ScopedDB
 from hive.errors import ConfigError, NotFoundError
+from hive.governance.change_control import GovernedChangeService
 from hive.governance.post_run_review import (
     DurableFactCandidateGovernanceService,
     InstalledSkillPatchCandidateGovernanceService,
@@ -200,6 +203,7 @@ def _validated_metric_name(metric_name: str) -> str:
             detail="metric_name 'negative_count' has been retired; use 'signal_count' instead",
         )
     return metric_name
+
 
 type _ChangeRiskLevel = Literal["low", "medium", "high"]
 type _ChangeType = Literal[
@@ -981,7 +985,9 @@ def _serialize_installed_skill_assignments(
                             project_root=project_root,
                             local_path=entry.local_path,
                             expected_fingerprint=entry.materialized_fingerprint,
-                        ) if project_root is not None else None,
+                        )
+                        if project_root is not None
+                        else None,
                     ),
                     install_mode=entry.install_mode,
                 )
@@ -1014,7 +1020,9 @@ def _serialize_installed_skill_assignments(
                                 if isinstance(materialized_fingerprint, str) and materialized_fingerprint
                                 else None
                             ),
-                        ) if project_root is not None else None,
+                        )
+                        if project_root is not None
+                        else None,
                     ),
                     install_mode="override" if install_mode == "override" else "catalog",
                 )
@@ -1174,9 +1182,7 @@ async def _build_local_chat_room_detail(
         )
         agent = agent_result.scalars().first()
         agent_row = _as_agent_row(agent) if agent is not None else None
-        resolved_agent_id = (
-            agent_row.id if agent_row is not None else f"scout:{room_row.project_id}:{room_row.id}"
-        )
+        resolved_agent_id = agent_row.id if agent_row is not None else f"scout:{room_row.project_id}:{room_row.id}"
 
     created_at = room_row.created_at or _utcnow_naive()
     if conversation is None:
@@ -1721,6 +1727,61 @@ async def get_project_change_detail(
         raise HTTPException(status_code=404, detail="Change not found")
 
     return _serialize_change(change)
+
+
+@router.post("/{project_id}/changes/{change_id}/review", response_model=ChangeDecisionResult)
+async def review_project_change(
+    project_id: str,
+    change_id: int,
+    request: ChangeDecisionRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Approve or reject one governed project change from the dashboard."""
+    await _get_project_for_user(project_id, current_user, session)
+
+    change_result = await session.execute(
+        select(AgentChange).where(
+            AgentChange.id == change_id,
+            AgentChange.project_id == project_id,
+        )
+    )
+    change = change_result.scalars().first()
+    if not change:
+        raise HTTPException(status_code=404, detail="Change not found")
+
+    @asynccontextmanager
+    async def _session_factory():
+        yield session
+
+    service = GovernedChangeService(
+        project_id=project_id,
+        session_factory=_session_factory,
+        workspace=workspace,
+    )
+    result = await service.review_change(
+        change_id=change_id,
+        approved=request.approved,
+        approved_by=str(current_user["user_id"]),
+        comment=request.comment,
+    )
+
+    reviewed_result = await session.execute(
+        select(AgentChange).where(
+            AgentChange.id == change_id,
+            AgentChange.project_id == project_id,
+        )
+    )
+    reviewed_change = reviewed_result.scalars().first() or change
+    return _serialize_change_decision_result(
+        change=_serialize_change(reviewed_change),
+        requested_decision="approve" if request.approved else "reject",
+        result_status=result.status,
+        message=result.message,
+        affected_paths=list(result.affected_paths),
+        commit_hash=result.commit_hash,
+    )
 
 
 @router.get("/{project_id}/post-run-review/candidates", response_model=list[PostRunReviewCandidate])
@@ -2387,10 +2448,7 @@ def _write_project_skill_assignment_audit_event(
             project_id=project_row.id,
             agent_id=_PROJECT_SKILLS_AUDIT_AGENT_ID,
             change_type="skill_update",
-            description=(
-                f"{action_label} skill {skill_name!r} "
-                f"for {target_agent_role} in project {project_row.id!r}."
-            ),
+            description=(f"{action_label} skill {skill_name!r} for {target_agent_role} in project {project_row.id!r}."),
             diff_content=json.dumps(
                 {
                     "event_type": f"skill_assignment_{action}",
@@ -2618,6 +2676,26 @@ def _serialize_post_run_review_decision_result(
         reviewed_candidate=candidate,
         change_id=None if change_id is None else str(change_id),
         change_status=change_status,
+        affected_paths=list(affected_paths or ()),
+        commit_hash=commit_hash,
+    )
+
+
+def _serialize_change_decision_result(
+    *,
+    change: ChangeRecord,
+    requested_decision: Literal["approve", "reject"],
+    result_status: Literal["applied", "rejected", "failed", "noop"],
+    message: str,
+    affected_paths: list[str] | None = None,
+    commit_hash: str | None = None,
+) -> ChangeDecisionResult:
+    return ChangeDecisionResult(
+        change_id=change.change_id,
+        requested_decision=requested_decision,
+        result_status=result_status,
+        message=message,
+        reviewed_change=change,
         affected_paths=list(affected_paths or ()),
         commit_hash=commit_hash,
     )
@@ -3683,9 +3761,7 @@ async def _build_conversation_message_items(
         session,
         project_id=project_id,
         trace_ids=[
-            message.trace_id
-            for message in (_as_conversation_message_row(msg) for msg in messages)
-            if message.trace_id
+            message.trace_id for message in (_as_conversation_message_row(msg) for msg in messages) if message.trace_id
         ],
     )
     return [
@@ -5092,9 +5168,7 @@ async def remove_project_skill(
 
     if after is not None:
         template_name = (
-            after.template_name
-            if after is not None
-            else before.template_name if before is not None else None
+            after.template_name if after is not None else before.template_name if before is not None else None
         )
         _write_project_skill_assignment_audit_event(
             session=session,
@@ -5303,10 +5377,7 @@ async def update_installed_skill_content(
         install_mode=updated_assignment.install_mode or "catalog",
         override_reason=None,
         outcome="applied",
-        message=(
-            f"Updated the materialized local copy for skill '{skill_name}' "
-            f"on target agent {target.agent_id}."
-        ),
+        message=(f"Updated the materialized local copy for skill '{skill_name}' on target agent {target.agent_id}."),
     )
     await session.commit()
 

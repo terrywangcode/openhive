@@ -13,6 +13,8 @@ import type {
   AIProviderCatalogUpdateRequest,
   AIProviderEntry,
   AIProviderSecretWriteRequest,
+  ChangeDecisionRequest,
+  ChangeDecisionResult,
   EffectiveAgentAISettings,
   InstalledSkillAssignmentInfo,
   PlatformAISettings_Input,
@@ -2178,6 +2180,16 @@ export const projectsApi = {
       },
     });
   },
+
+  reviewChange: (
+    id: string,
+    changeId: string,
+    request: ChangeDecisionRequest,
+  ): Promise<ChangeDecisionResult> =>
+    apiClient.POST("/api/projects/{project_id}/changes/{change_id}/review", {
+      params: { path: { project_id: id, change_id: changeId } },
+      body: request,
+    }),
 
   listPostRunReviewCandidates: (
     id: string,

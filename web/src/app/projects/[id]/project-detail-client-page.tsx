@@ -22,6 +22,7 @@ import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { SampleProjectOverview } from "./sample-workspace-sections";
 import type {
   AgentStatus,
+  ChangeDecisionResult,
   InstalledSkillAssignmentInfo,
   KeeperPairingCodeInfo,
   PostRunReviewCandidate,
@@ -45,6 +46,9 @@ export default function ProjectDetailPage() {
   const [selectedReviewCandidateId, setSelectedReviewCandidateId] = useState<string | null>(null);
   const [reviewActionResult, setReviewActionResult] = useState<PostRunReviewDecisionResult | null>(null);
   const [reviewActionError, setReviewActionError] = useState<string | null>(null);
+  const [changeActionTargetId, setChangeActionTargetId] = useState<string | null>(null);
+  const [changeActionResult, setChangeActionResult] = useState<ChangeDecisionResult | null>(null);
+  const [changeActionError, setChangeActionError] = useState<string | null>(null);
 
   const projectQuery = useQuery({
     queryKey: ["project", projectId],
@@ -150,6 +154,25 @@ export default function ProjectDetailPage() {
     onError: (error) => {
       setReviewActionResult(null);
       setReviewActionError(error instanceof Error ? error.message : t("projectOverview.reviewQueue.actions.failed"));
+    },
+  });
+
+  const reviewChange = useMutation({
+    mutationFn: ({ changeId, approved }: { changeId: string; approved: boolean }) =>
+      projectsApi.reviewChange(projectId, changeId, { approved }),
+    onSuccess: async (result) => {
+      setChangeActionTargetId(result.reviewed_change.change_id);
+      setChangeActionResult(result);
+      setChangeActionError(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["changes", projectId] }),
+        queryClient.invalidateQueries({ queryKey: ["project", projectId] }),
+      ]);
+    },
+    onError: (error, variables) => {
+      setChangeActionTargetId(variables.changeId);
+      setChangeActionResult(null);
+      setChangeActionError(error instanceof Error ? error.message : t("projectCommon.change.review.failed"));
     },
   });
 
@@ -351,9 +374,29 @@ export default function ProjectDetailPage() {
             />
           ) : (
             <div className="space-y-2">
-              {changes.map((change) => (
-                <ChangeDiff key={change.change_id} change={change} />
-              ))}
+              {changes.map((change) => {
+                const displayedChange = (
+                  changeActionTargetId === change.change_id && changeActionResult
+                    ? changeActionResult.reviewed_change
+                    : change
+                );
+                return (
+                  <ChangeDiff
+                    key={change.change_id}
+                    change={displayedChange}
+                    projectId={projectId}
+                    reviewActing={reviewChange.isPending && changeActionTargetId === change.change_id}
+                    reviewActionResult={changeActionTargetId === change.change_id ? changeActionResult : null}
+                    reviewActionError={changeActionTargetId === change.change_id ? changeActionError : null}
+                    onApproveChange={displayedChange.status === "pending"
+                      ? () => reviewChange.mutate({ changeId: displayedChange.change_id, approved: true })
+                      : undefined}
+                    onRejectChange={displayedChange.status === "pending"
+                      ? () => reviewChange.mutate({ changeId: displayedChange.change_id, approved: false })
+                      : undefined}
+                  />
+                );
+              })}
             </div>
           )}
         </Surface>
@@ -1290,7 +1333,18 @@ export function ReviewQueueDetailPanel({
             ? "border-rose-200 bg-rose-50 text-rose-700"
             : "border-emerald-200 bg-emerald-50 text-emerald-900"
         }`}>
-          {actionResult.message}
+          <p>{actionResult.message}</p>
+          {actionResult.change_id ? (
+            <div className="mt-2">
+              <ActionLink
+                href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}&changeId=${encodeURIComponent(actionResult.change_id)}`}
+                variant="inline"
+                className="text-sm font-medium"
+              >
+                {t("projectOverview.reviewQueue.detail.openGovernedChange")}
+              </ActionLink>
+            </div>
+          ) : null}
         </div>
       ) : null}
 

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import userEvent from "@testing-library/user-event";
@@ -161,5 +161,29 @@ describe("ChangeDiff", () => {
     expect(screen.getByText("Edit")).toBeInTheDocument();
     expect(screen.getByText("Local copy changed")).toBeInTheDocument();
     expect(screen.getByText("Current 2.0.0")).toBeInTheDocument();
+  });
+
+  it("shows governed change review actions for pending changes and forwards callbacks", async () => {
+    const onApproveChange = vi.fn();
+    const onRejectChange = vi.fn();
+
+    renderWithLanguage(
+      <ChangeDiff
+        change={{ ...baseChange, status: "pending" }}
+        projectId="proj1"
+        onApproveChange={onApproveChange}
+        onRejectChange={onRejectChange}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Approve change" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reject change" }));
+
+    expect(onApproveChange).toHaveBeenCalledTimes(1);
+    expect(onRejectChange).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("link", { name: "Open in audit" })).toHaveAttribute(
+      "href",
+      "/audit?scope=project&projectId=proj1&changeId=1",
+    );
   });
 });

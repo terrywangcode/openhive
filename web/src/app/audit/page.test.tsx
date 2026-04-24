@@ -117,6 +117,23 @@ describe("AuditInspectorPanel", () => {
     expect(screen.getAllByText("Built-in").length).toBeGreaterThan(0);
     expect(screen.getByText("Current 1.0.0")).toBeInTheDocument();
   });
+
+  it("shows governed change review actions for pending project-scoped changes", () => {
+    render(
+      <AuditInspectorPanel
+        change={{ ...baseChange, status: "pending", project_id: "proj-001" }}
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "Approve change" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reject change" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open in audit" })).toHaveAttribute(
+      "href",
+      "/audit?scope=project&projectId=proj-001&changeId=chg-1",
+    );
+  });
 });
 
 describe("AuditMobileRecordList", () => {

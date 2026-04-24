@@ -3,6 +3,7 @@
 import { ActionLink } from "@/components/ui/action-link";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
+import { GovernedChangeReviewPanel } from "@/components/governed-change-review-panel";
 import { SkillAssignmentAuditSummary } from "@/components/skill-assignment-audit-summary";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Surface } from "@/components/ui/surface";
@@ -15,6 +16,7 @@ import {
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { formatDashboardDateTime, formatDashboardRelativeTime } from "@/lib/dashboard-format";
 import type { ChangeRecord } from "@/types/api";
+import type { ChangeDecisionResult } from "@/types/api";
 
 export const QUEEN_AGENT_ID = "queen:__platform__";
 
@@ -121,7 +123,21 @@ export function AuditMobileRecordList({
   );
 }
 
-export function AuditInspectorPanel({ change }: { change: ChangeRecord | null }) {
+export function AuditInspectorPanel({
+  change,
+  acting = false,
+  actionResult = null,
+  actionError = null,
+  onApprove,
+  onReject,
+}: {
+  change: ChangeRecord | null;
+  acting?: boolean;
+  actionResult?: ChangeDecisionResult | null;
+  actionError?: string | null;
+  onApprove?: () => void;
+  onReject?: () => void;
+}) {
   const { language, t } = useDashboardLanguage();
 
   if (!change) {
@@ -188,6 +204,16 @@ export function AuditInspectorPanel({ change }: { change: ChangeRecord | null })
       </div>
 
       <SkillAssignmentAuditSummary change={change} />
+
+      <GovernedChangeReviewPanel
+        change={change}
+        projectId={change.project_id}
+        acting={acting}
+        actionResult={actionResult}
+        actionError={actionError}
+        onApprove={onApprove}
+        onReject={onReject}
+      />
 
       <div className="space-y-3">
         <div>

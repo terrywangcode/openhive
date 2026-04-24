@@ -1364,6 +1364,93 @@
         "title": "CapabilityBundleRecord",
         "type": "object"
       },
+      "ChangeDecisionRequest": {
+        "description": "Approve or reject one governed project change from the dashboard.",
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          }
+        },
+        "required": [
+          "approved"
+        ],
+        "title": "ChangeDecisionRequest",
+        "type": "object"
+      },
+      "ChangeDecisionResult": {
+        "description": "Outcome of reviewing one governed project change.",
+        "properties": {
+          "affected_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected Paths",
+            "type": "array"
+          },
+          "change_id": {
+            "title": "Change Id",
+            "type": "string"
+          },
+          "commit_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Hash"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "requested_decision": {
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Requested Decision",
+            "type": "string"
+          },
+          "result_status": {
+            "enum": [
+              "applied",
+              "failed",
+              "noop",
+              "rejected"
+            ],
+            "title": "Result Status",
+            "type": "string"
+          },
+          "reviewed_change": {
+            "$ref": "#/components/schemas/ChangeRecord"
+          }
+        },
+        "required": [
+          "change_id",
+          "message",
+          "requested_decision",
+          "result_status",
+          "reviewed_change"
+        ],
+        "title": "ChangeDecisionResult",
+        "type": "object"
+      },
       "ChangePasswordRequest": {
         "description": "Request to change the current user's password.",
         "properties": {
@@ -1546,6 +1633,7 @@
           },
           "triggered_by": {
             "enum": [
+              "admin",
               "keeper",
               "pm",
               "system",
@@ -11221,6 +11309,68 @@
           }
         },
         "summary": "Get Project Change Detail",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/changes/{change_id}/review": {
+      "post": {
+        "description": "Approve or reject one governed project change from the dashboard.",
+        "operationId": "review_project_change_api_projects__project_id__changes__change_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "title": "Change Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeDecisionResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Project Change",
         "tags": [
           "projects"
         ]

@@ -1327,6 +1327,75 @@ async def test_get_project_changes_serializes_structured_proposal_fields():
     assert data[0]["applied_at"] == "2026-04-13T10:00:00Z"
 
 
+@pytest.mark.asyncio
+async def test_review_project_change_applies_pending_governed_change():
+    project = _make_project()
+    change = _make_change(
+        id=22,
+        change_type="skill_update",
+        description="Apply the benchmark brief reader local-copy edit.",
+        status="pending",
+    )
+    reviewed_change = _make_change(
+        id=22,
+        change_type="skill_update",
+        description="Apply the benchmark brief reader local-copy edit.",
+        status="applied",
+    )
+    reviewed_change.proposal_metadata = {
+        "application": {
+            "status": "applied",
+            "affected_paths": ["agents/keeper__proj1/skills/benchmark-brief-reader/SKILL.md"],
+        }
+    }
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([change]),
+        _scalar_result([reviewed_change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
+
+    review_service = MagicMock()
+    review_service.review_change = AsyncMock(
+        return_value=SimpleNamespace(
+            status="applied",
+            message="Change #22 approved and applied.",
+            affected_paths=("agents/keeper__proj1/skills/benchmark-brief-reader/SKILL.md",),
+            commit_hash=None,
+        )
+    )
+
+    with patch.object(projects_api, "GovernedChangeService", return_value=review_service):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/changes/22/review",
+            json={"approved": True, "comment": "Apply the local-copy patch."},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["change_id"] == "22"
+    assert body["requested_decision"] == "approve"
+    assert body["result_status"] == "applied"
+    assert body["reviewed_change"]["status"] == "applied"
+    assert body["affected_paths"] == ["agents/keeper__proj1/skills/benchmark-brief-reader/SKILL.md"]
+    review_service.review_change.assert_awaited_once_with(
+        change_id=22,
+        approved=True,
+        approved_by="ou_pm1",
+        comment="Apply the local-copy patch.",
+    )
+
+
 # ---------------------------------------------------------------------------
 # post-run review candidates
 # ---------------------------------------------------------------------------

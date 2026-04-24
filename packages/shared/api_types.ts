@@ -238,6 +238,21 @@ export interface CapabilityBundleRecord {
   suggested_extension_ids?: string[];
 }
 
+export interface ChangeDecisionRequest {
+  approved: boolean;
+  comment?: string | null;
+}
+
+export interface ChangeDecisionResult {
+  affected_paths?: string[];
+  change_id: string;
+  commit_hash?: string | null;
+  message: string;
+  requested_decision: "approve" | "reject";
+  result_status: "applied" | "failed" | "noop" | "rejected";
+  reviewed_change: ChangeRecord;
+}
+
 export interface ChangePasswordRequest {
   current_password: string;
   new_password: string;
@@ -1524,6 +1539,8 @@ export interface components {
     BindExistingAccountResponse: BindExistingAccountResponse;
     CapabilityBundleAssignmentType: CapabilityBundleAssignmentType;
     CapabilityBundleRecord: CapabilityBundleRecord;
+    ChangeDecisionRequest: ChangeDecisionRequest;
+    ChangeDecisionResult: ChangeDecisionResult;
     ChangePasswordRequest: ChangePasswordRequest;
     ChangeRecord: ChangeRecord;
     ChannelInfo: ChannelInfo;
@@ -1814,6 +1831,9 @@ export interface paths {
   };
   "/api/projects/{project_id}/changes/{change_id}": {
     get: { parameters: { path: { project_id: string; change_id: number } }; responses: { 200: { content: { "application/json": ChangeRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/changes/{change_id}/review": {
+    post: { parameters: { path: { project_id: string; change_id: number } }; requestBody: { content: { "application/json": ChangeDecisionRequest } }; responses: { 200: { content: { "application/json": ChangeDecisionResult } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/channels": {
     get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ChannelInfo[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
