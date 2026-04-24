@@ -1736,6 +1736,7 @@ async def list_project_post_run_review_candidates(
     """List governed post-run review candidates for one project."""
     await _get_project_for_user(project_id, current_user, session)
     services = _build_project_post_run_review_services(project_id=project_id, session=session)
+    await _refresh_project_post_run_review_lifecycle(project_id=project_id, services=services)
     candidates = await services.store.list_candidates(
         run_id=run_id,
         status=status,
@@ -1755,6 +1756,7 @@ async def get_project_post_run_review_candidate(
     """Return one governed post-run review candidate for operator review."""
     await _get_project_for_user(project_id, current_user, session)
     services = _build_project_post_run_review_services(project_id=project_id, session=session)
+    await _refresh_project_post_run_review_lifecycle(project_id=project_id, services=services)
     candidate = await services.store.get_candidate(candidate_id)
     if candidate is None:
         raise HTTPException(status_code=404, detail="Post-run review candidate not found")
@@ -1770,6 +1772,7 @@ async def get_project_post_run_review_summary(
     """Return lifecycle summary for the governed post-run review queue."""
     await _get_project_for_user(project_id, current_user, session)
     services = _build_project_post_run_review_services(project_id=project_id, session=session)
+    await _refresh_project_post_run_review_lifecycle(project_id=project_id, services=services)
     summary = await services.lifecycle.summarize_queue()
     return _serialize_post_run_review_queue_summary(summary)
 
@@ -1793,6 +1796,7 @@ async def review_project_post_run_review_candidate(
         session=session,
         workspace=workspace,
     )
+    await _refresh_project_post_run_review_lifecycle(project_id=project_id, services=services)
     candidate = await services.store.get_candidate(candidate_id)
     if candidate is None:
         raise HTTPException(status_code=404, detail="Post-run review candidate not found")
@@ -2457,6 +2461,23 @@ class _ProjectPostRunReviewServices:
     lifecycle: PostRunReviewLifecycleService
     durable_fact_governance: DurableFactCandidateGovernanceService
     installed_skill_governance: InstalledSkillPatchCandidateGovernanceService
+
+
+async def _refresh_project_post_run_review_lifecycle(
+    *,
+    project_id: str,
+    services: _ProjectPostRunReviewServices,
+    expiration_limit: int = 200,
+) -> tuple[str, ...]:
+    expired_ids = await services.lifecycle.expire_stale_candidates(limit=expiration_limit)
+    if expired_ids:
+        logger.info(
+            "post_run_review.lifecycle.refresh",
+            project_id=project_id,
+            expired_count=len(expired_ids),
+            expired_candidate_ids=expired_ids,
+        )
+    return expired_ids
 
 
 def _build_project_post_run_review_services(

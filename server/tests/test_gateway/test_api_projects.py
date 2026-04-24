@@ -1338,7 +1338,9 @@ async def test_list_project_post_run_review_candidates_returns_typed_records():
     session = AsyncMock()
     store = MagicMock()
     store.list_candidates = AsyncMock(return_value=[_make_post_run_review_candidate()])
-    services = MagicMock(store=store, lifecycle=MagicMock())
+    lifecycle = MagicMock()
+    lifecycle.expire_stale_candidates = AsyncMock(return_value=())
+    services = MagicMock(store=store, lifecycle=lifecycle)
 
     app = FastAPI()
     app.include_router(router)
@@ -1368,6 +1370,7 @@ async def test_list_project_post_run_review_candidates_returns_typed_records():
         candidate_type="durable_fact",
         limit=5,
     )
+    lifecycle.expire_stale_candidates.assert_awaited_once_with(limit=200)
 
 
 @pytest.mark.asyncio
@@ -1376,7 +1379,9 @@ async def test_get_project_post_run_review_candidate_404_when_missing():
     session = AsyncMock()
     store = MagicMock()
     store.get_candidate = AsyncMock(return_value=None)
-    services = MagicMock(store=store, lifecycle=MagicMock())
+    lifecycle = MagicMock()
+    lifecycle.expire_stale_candidates = AsyncMock(return_value=())
+    services = MagicMock(store=store, lifecycle=lifecycle)
 
     app = FastAPI()
     app.include_router(router)
@@ -1392,6 +1397,7 @@ async def test_get_project_post_run_review_candidate_404_when_missing():
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "Post-run review candidate not found"
+    lifecycle.expire_stale_candidates.assert_awaited_once_with(limit=200)
 
 
 @pytest.mark.asyncio
@@ -1399,6 +1405,7 @@ async def test_get_project_post_run_review_summary_returns_lifecycle_stats():
     project = _make_project()
     session = AsyncMock()
     lifecycle = MagicMock()
+    lifecycle.expire_stale_candidates = AsyncMock(return_value=("candidate-1",))
     lifecycle.summarize_queue = AsyncMock(return_value=_make_post_run_review_summary())
     services = MagicMock(store=MagicMock(), lifecycle=lifecycle)
 
@@ -1420,6 +1427,7 @@ async def test_get_project_post_run_review_summary_returns_lifecycle_stats():
     assert body["total_stale"] == 1
     assert body["type_stats"][0]["candidate_type"] == "durable_fact"
     assert body["type_stats"][0]["promotion_rate"] == 1.0
+    lifecycle.expire_stale_candidates.assert_awaited_once_with(limit=200)
 
 
 @pytest.mark.asyncio
@@ -1443,7 +1451,7 @@ async def test_review_project_post_run_review_candidate_applies_durable_fact():
     )
     services = MagicMock(
         store=store,
-        lifecycle=MagicMock(),
+        lifecycle=MagicMock(expire_stale_candidates=AsyncMock(return_value=())),
         durable_fact_governance=durable_fact_governance,
         installed_skill_governance=MagicMock(),
     )
@@ -1521,7 +1529,7 @@ async def test_review_project_post_run_review_candidate_accepts_installed_skill_
     )
     services = MagicMock(
         store=store,
-        lifecycle=MagicMock(),
+        lifecycle=MagicMock(expire_stale_candidates=AsyncMock(return_value=())),
         durable_fact_governance=MagicMock(),
         installed_skill_governance=installed_skill_governance,
     )
@@ -1571,7 +1579,7 @@ async def test_review_project_post_run_review_candidate_surfaces_unavailable_con
     store.get_candidate = AsyncMock(return_value=candidate)
     services = MagicMock(
         store=store,
-        lifecycle=MagicMock(),
+        lifecycle=MagicMock(expire_stale_candidates=AsyncMock(return_value=())),
         durable_fact_governance=MagicMock(),
         installed_skill_governance=MagicMock(),
     )
@@ -1598,6 +1606,49 @@ async def test_review_project_post_run_review_candidate_surfaces_unavailable_con
     assert body["reviewed_candidate"]["candidate_type"] == "continuity_note"
     assert body["reviewed_candidate"]["status"] == "pending"
     assert "runtime-managed continuity state" in body["message"]
+
+
+@pytest.mark.asyncio
+async def test_review_project_post_run_review_candidate_returns_noop_after_lifecycle_expiration():
+    project = _make_project()
+    session = AsyncMock()
+    expired_candidate = _make_post_run_review_candidate(status="expired")
+    store = MagicMock()
+    store.get_candidate = AsyncMock(return_value=expired_candidate)
+    lifecycle = MagicMock()
+    lifecycle.expire_stale_candidates = AsyncMock(return_value=("candidate-1",))
+    durable_fact_governance = MagicMock()
+    durable_fact_governance.review_candidate = AsyncMock()
+    services = MagicMock(
+        store=store,
+        lifecycle=lifecycle,
+        durable_fact_governance=durable_fact_governance,
+        installed_skill_governance=MagicMock(),
+    )
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
+
+    with (
+        patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=project)),
+        patch.object(projects_api, "_build_project_post_run_review_services", return_value=services),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/post-run-review/candidates/candidate-1/review",
+            json={"approved": True},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["result_status"] == "noop"
+    assert body["reviewed_candidate"]["status"] == "expired"
+    assert "already expired" in body["message"]
+    lifecycle.expire_stale_candidates.assert_awaited_once_with(limit=200)
+    durable_fact_governance.review_candidate.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
