@@ -184,7 +184,7 @@ class ChangeRecord(BaseModel):
         "capability_usage",
     ]
     description: str
-    triggered_by: Literal["keeper", "pm", "system", "validator"]
+    triggered_by: Literal["admin", "keeper", "pm", "system", "validator"]
     status: Literal["pending", "approved", "rejected", "applied", "failed", "suppressed"]
     diff_content: str | None = None
     proposal_risk_level: Literal["low", "medium", "high"] | None = None

@@ -30,6 +30,7 @@ const AUDIT_CHANGE_TYPE_KEYS: Record<ChangeRecord["change_type"], DashboardTrans
 };
 
 const AUDIT_TRIGGERED_BY_KEYS: Record<ChangeRecord["triggered_by"], DashboardTranslationKey> = {
+  admin: "audit.enum.triggeredBy.admin",
   keeper: "audit.enum.triggeredBy.keeper",
   pm: "audit.enum.triggeredBy.pm",
   system: "audit.enum.triggeredBy.system",

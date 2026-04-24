@@ -48,7 +48,7 @@ const CHANGE_TYPES: ChangeRecord["change_type"][] = [
   "capability_usage",
 ];
 
-const TRIGGERED_BY: ChangeRecord["triggered_by"][] = ["keeper", "pm", "system", "validator"];
+const TRIGGERED_BY: ChangeRecord["triggered_by"][] = ["admin", "keeper", "pm", "system", "validator"];
 
 export default function AuditPage() {
   const { t } = useDashboardLanguage();

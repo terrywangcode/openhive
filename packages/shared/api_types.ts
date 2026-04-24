@@ -260,7 +260,7 @@ export interface ChangeRecord {
   related_trace_id?: string | null;
   shadow_test_result?: JsonMap | null;
   status: "applied" | "approved" | "failed" | "pending" | "rejected" | "suppressed";
-  triggered_by: "keeper" | "pm" | "system" | "validator";
+  triggered_by: "admin" | "keeper" | "pm" | "system" | "validator";
 }
 
 export interface ChannelInfo {

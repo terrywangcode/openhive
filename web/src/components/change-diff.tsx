@@ -160,6 +160,7 @@ function formatChangeTriggeredByLabel(
   t: ReturnType<typeof useDashboardLanguage>["t"],
 ) {
   const labels: Record<ChangeRecord["triggered_by"], string> = {
+    admin: t("projectCommon.change.triggeredBy.admin"),
     keeper: t("projectCommon.change.triggeredBy.keeper"),
     pm: t("projectCommon.change.triggeredBy.pm"),
     system: t("projectCommon.change.triggeredBy.system"),

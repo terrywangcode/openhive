@@ -41,6 +41,11 @@ describe("ChangeDiff", () => {
     expect(screen.getByText(/Validator/)).toBeInTheDocument();
   });
 
+  it("renders admin-triggered changes", () => {
+    renderWithLanguage(<ChangeDiff change={{ ...baseChange, triggered_by: "admin" }} />);
+    expect(screen.getByText(/Admin/)).toBeInTheDocument();
+  });
+
   it("renders suppressed statuses", () => {
     renderWithLanguage(<ChangeDiff change={{ ...baseChange, status: "suppressed" }} />);
     expect(screen.getByText("suppressed")).toBeInTheDocument();

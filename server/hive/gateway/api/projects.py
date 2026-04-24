@@ -212,7 +212,7 @@ type _ChangeType = Literal[
     "manual",
     "capability_usage",
 ]
-type _ChangeTriggeredBy = Literal["keeper", "pm", "system", "validator"]
+type _ChangeTriggeredBy = Literal["admin", "keeper", "pm", "system", "validator"]
 type _ChangeStatus = Literal["pending", "approved", "rejected", "applied", "failed", "suppressed"]
 type _ProjectStatus = Literal["active", "paused", "archived"]
 type _AgentStatusLiteral = Literal["active", "idle", "error", "stopped"]
@@ -619,7 +619,7 @@ def _serialize_change_type(value: object) -> _ChangeType:
 
 
 def _serialize_change_triggered_by(value: object) -> _ChangeTriggeredBy:
-    if value in {"keeper", "pm", "system", "validator"}:
+    if value in {"admin", "keeper", "pm", "system", "validator"}:
         return cast(_ChangeTriggeredBy, value)
     raise ValueError(f"Unsupported triggered_by: {value!r}")
 
