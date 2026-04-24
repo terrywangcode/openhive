@@ -19,7 +19,9 @@ Status:
     - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T032220.795295+0000-terminal-bench-terminal-bench-artifact-workflows-bgap01-artifact-clean-a`
   - expanded Scout Local Chat multi-step tool-use benchmarks
   - expanded Keeper web-session multi-step tool-use benchmarks
-  - a sandbox-backed artifact-workflow benchmark slice
+  - a sandbox-backed artifact-workflow benchmark slice, now including
+    deterministic PPTX generation with fresh proof under:
+    - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair`
   - builtin local HTML inspection, local workspace search, and local PPTX
     reading through current Scout and Keeper skill paths
 - The remaining gaps are still real product/runtime gaps, not missing benchmark
@@ -28,7 +30,8 @@ Status:
   - no real Scout or Keeper live web-search surface
   - no real Scout or Keeper end-to-end PPTX-generation surface
   - repeated live eval runs can still expose runtime lifecycle pressure if
-    agent cleanup regresses
+    agent cleanup regresses, so fresh proof should keep attaching the saved
+    `platform-health.json` evidence
 
 Use it together with:
 

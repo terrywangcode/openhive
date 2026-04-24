@@ -243,6 +243,13 @@ Blocks:
 
 - OH-BGAP-08
 
+Current status:
+
+- `closed`
+- latest live proof:
+  - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows-pptx-only/20260424T065113.032315+0000-terminal-bench-terminal-bench-artifact-workflows-pptx-only-bgap07-artifact-pptx-only-isolated-pair`
+  - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair`
+
 ## OH-BGAP-06 - Decide the PPTX-generation execution path
 
 - Repo: `openhive`
@@ -332,6 +339,13 @@ Blocks:
 
 - OH-BGAP-08
 
+Current status:
+
+- `closed`
+- latest live proof:
+  - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows-pptx-only/20260424T065113.032315+0000-terminal-bench-terminal-bench-artifact-workflows-pptx-only-bgap07-artifact-pptx-only-isolated-pair`
+  - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair`
+
 ## OH-BGAP-08 - Expand benchmark packs only after the new surfaces are proven
 
 - Repo: `openhive`
@@ -377,6 +391,15 @@ Blocks:
 
 - none
 
+Current status:
+
+- `closed` for the shipped `OH-BGAP-07` subset only
+- current consolidation proof:
+  - `evals/samples/README.md`
+  - `docs/issue-drafts/benchmark-surface-gap-closure.md`
+  - `docs/issue-drafts/benchmark-surface-gap-closure-implementation-draft.md`
+  - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair`
+
 ## Recommended Order
 
 1. OH-BGAP-01
@@ -395,5 +418,7 @@ Blocks:
   - local HTML inspection is implemented
   - local workspace search is implemented
   - local PPTX reading is implemented
-  - remote browser automation, live web search, and PPTX generation are still
-    separate gaps until the runtime surfaces are shipped
+  - sandbox-backed artifact-workflow PPTX generation is implemented
+  - remote browser automation and live web search are still separate gaps until
+    the runtime surfaces are shipped
+  - Scout and Keeper still do not have a first-class PPTX-generation surface

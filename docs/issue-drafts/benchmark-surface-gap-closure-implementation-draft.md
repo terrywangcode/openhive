@@ -18,7 +18,8 @@ Use it together with:
   - expanded Scout multi-step tool-use benchmark coverage
   - expanded Keeper multi-step tool-use benchmark coverage
   - artifact-workflow benchmark coverage for deterministic file-producing
-    sandbox tasks
+    sandbox tasks, now including a PPTX-generation case live-proven under:
+    - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair`
   - builtin local HTML inspection, local workspace search, and local PPTX
     reading through real Scout and Keeper skill paths
 - Still intentionally not shipped:
@@ -276,6 +277,8 @@ Non-goals:
 Proof gate:
 
 - at least one artifact-workflow benchmark passes green with saved evidence
+- latest live proof:
+  - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair`
 
 ## Phase 7 - Benchmark Expansion And Reporting
 
@@ -334,6 +337,8 @@ Proof gate:
 - PPTX generation:
   - deterministic artifact validator tests
   - at least one real sandbox-backed benchmark run
+  - preserve reviewability for untracked binary outputs by overlaying declared
+    target paths from the final sandbox workspace onto the fresh validation copy
 
 ## Main Drift Risks To Guard Against
 
