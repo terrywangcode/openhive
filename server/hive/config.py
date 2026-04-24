@@ -144,6 +144,7 @@ class HiveSettings(BaseSettings):
         alias="HIVE_INTERNAL_SECRET",
     )
     hive_strict_startup: bool = Field(default=False, alias="HIVE_STRICT_STARTUP")
+    hive_enable_channel_ws_startup: bool = Field(default=True, alias="HIVE_ENABLE_CHANNEL_WS_STARTUP")
     hive_startup_migration_mode: Literal["apply", "check"] = Field(
         default="apply",
         alias="HIVE_STARTUP_MIGRATION_MODE",

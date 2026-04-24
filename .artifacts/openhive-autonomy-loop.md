@@ -84,3 +84,16 @@ PY`
   note: Fixed a live review regression where admin-authored audit rows caused `/api/projects/{id}` to raise `ValueError: Unsupported triggered_by: 'admin'`, then synchronized the shared contract and dashboard labels so project and audit views render those rows honestly.
   residual_risks:
     - Existing orphaned projects such as `bgap01_clean_live_proof` still lack runtime config files, but the project detail API now degrades safely instead of throwing on historic admin audit rows.
+- timestamp: 2026-04-24T14:58:00+0800
+  slice: Review follow-up stable local dashboard startup
+  outcome: done
+  commit: pending
+  validation:
+    - `cd /tmp/openhive-oh-prr-closure/server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_gateway/test_main_lifespan.py -q`
+    - `curl -sS http://127.0.0.1:8081/healthz`
+    - `curl -I -sS http://localhost:3001/login`
+    - `curl -sS http://localhost:3001/dashboard-healthz`
+    - `Authenticated localhost proxy check: POST http://localhost:3001/api/auth/login -> 200, GET http://localhost:3001/api/projects -> 200`
+  note: Added `HIVE_ENABLE_CHANNEL_WS_STARTUP` so review sessions can boot the gateway without starting Feishu, DingTalk, or per-project channel WebSocket listeners; restarted the backend in review-safe mode and confirmed the dashboard proxy works through `localhost:3001`.
+  residual_risks:
+    - `127.0.0.1:3001` is occupied by an unrelated local app on IPv4 while the OpenHive Next dev server is bound on `localhost:3001`, so browser review should use `http://localhost:3001`, not `http://127.0.0.1:3001`.
