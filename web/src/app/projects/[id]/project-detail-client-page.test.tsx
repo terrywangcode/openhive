@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, beforeEach, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 import {
   MobileReviewQueueList,
   MobileScoutsList,
+  default as ProjectDetailPage,
   partitionReviewCandidates,
   ProjectAgentCard,
   ReviewQueueActionCell,
@@ -12,7 +13,49 @@ import {
   ScoutGroupCell,
   ScoutSkillsCell,
 } from "./project-detail-client-page";
-import type { AgentStatus, InstalledSkillAssignmentInfo, PostRunReviewCandidate, ScoutInfo } from "@/types/api";
+import type {
+  AgentStatus,
+  ChangeRecord,
+  InstalledSkillAssignmentInfo,
+  PostRunReviewCandidate,
+  PostRunReviewQueueSummary,
+  ProjectDetail,
+  ScoutInfo,
+} from "@/types/api";
+
+const reactQueryMocks = vi.hoisted(() => ({
+  invalidateQueries: vi.fn(),
+  useMutation: vi.fn(),
+  useQuery: vi.fn(),
+}));
+
+vi.mock("@tanstack/react-query", () => ({
+  useMutation: reactQueryMocks.useMutation,
+  useQuery: reactQueryMocks.useQuery,
+  useQueryClient: () => ({
+    invalidateQueries: reactQueryMocks.invalidateQueries,
+  }),
+}));
+
+vi.mock("next/navigation", () => ({
+  useParams: () => ({ id: "proj-001" }),
+  usePathname: () => "/projects/proj-001",
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
+    prefetch: vi.fn(),
+  }),
+  useSearchParams: () => new URLSearchParams(""),
+}));
+
+vi.mock("@/lib/e2e-mocks", () => ({
+  useE2eMocks: () => null,
+}));
+
+vi.mock("@/lib/sample-workspace-state", () => ({
+  useSampleWorkspaceState: () => ({ sampleWorkspace: null }),
+}));
 
 const scout: ScoutInfo = {
   agent_id: "scout:operations-review:very-long-identifier",
@@ -84,6 +127,21 @@ const continuityNoteCandidate: PostRunReviewCandidate = {
   },
 };
 
+const secondContinuityNoteCandidate: PostRunReviewCandidate = {
+  ...continuityNoteCandidate,
+  candidate_id: "candidate-note-2",
+  summary: "Carry forward the unresolved handoff checklist into the next run.",
+  rationale: "The run ended before the operator finished the checklist.",
+  evidence_refs: [
+    {
+      ref_type: "run_event",
+      ref_id: "run-002:output",
+      label: "handoff summary",
+      excerpt: "Unresolved checklist: confirm rollout window and owner.",
+    },
+  ],
+};
+
 const installedSkillPatchCandidate: PostRunReviewCandidate = {
   ...durableFactCandidate,
   candidate_id: "candidate-skill",
@@ -120,6 +178,16 @@ const manyKeeperAssignments: InstalledSkillAssignmentInfo[] = Array.from({ lengt
 function renderWithDashboardLanguage(ui: React.ReactElement) {
   return render(<DashboardLanguageProvider>{ui}</DashboardLanguageProvider>);
 }
+
+beforeEach(() => {
+  reactQueryMocks.useQuery.mockReset();
+  reactQueryMocks.useMutation.mockReset();
+  reactQueryMocks.invalidateQueries.mockReset();
+  reactQueryMocks.useMutation.mockImplementation(() => ({
+    mutate: vi.fn(),
+    isPending: false,
+  }));
+});
 
 describe("ScoutGroupCell", () => {
   it("wraps long group names and role descriptions instead of truncating them", () => {
@@ -302,5 +370,87 @@ describe("ReviewQueueDetailPanel", () => {
 
     expect(screen.getByRole("button", { name: "Approve & apply" })).toBeEnabled();
     expect(screen.getByText(/applies the installed local-copy patch through the governed change flow now/i)).toBeInTheDocument();
+  });
+});
+
+describe("ProjectDetailPage", () => {
+  it("keeps runtime continuity note selection independent from the actionable review queue", async () => {
+    const user = userEvent.setup();
+    const projectDetail: ProjectDetail = {
+      agents: [keeper],
+      created_at: "2026-04-10T00:00:00Z",
+      keeper_extension_assignments: [],
+      keeper_installed_skills: ["project-planner"],
+      keeper_skill_assignments: keeperAssignments,
+      pm_user_id: "pm-001",
+      project_id: "proj-001",
+      project_name: "Review queue project",
+      recent_changes: [],
+      scouts: [scout],
+      status: "active",
+    };
+    const reviewSummary: PostRunReviewQueueSummary = {
+      generated_at: "2026-04-15T10:00:00Z",
+      total_pending: 3,
+      total_stale: 0,
+      total_expired: 0,
+      type_stats: [
+        {
+          candidate_type: "durable_fact",
+          pending_count: 1,
+          stale_count: 0,
+          expired_count: 0,
+        },
+        {
+          candidate_type: "continuity_note",
+          pending_count: 2,
+          stale_count: 0,
+          expired_count: 0,
+        },
+      ],
+    };
+
+    reactQueryMocks.useQuery.mockImplementation(({ queryKey }: { queryKey: unknown[] }) => {
+      if (queryKey[0] === "project") {
+        return { data: projectDetail, isPending: false, error: null };
+      }
+      if (queryKey[0] === "changes") {
+        return { data: [] satisfies ChangeRecord[], isPending: false, error: null };
+      }
+      if (queryKey[0] === "post-run-review" && queryKey[2] === "candidates") {
+        return {
+          data: [durableFactCandidate, continuityNoteCandidate, secondContinuityNoteCandidate],
+          isPending: false,
+          error: null,
+        };
+      }
+      if (queryKey[0] === "post-run-review" && queryKey[2] === "summary") {
+        return { data: reviewSummary, isPending: false, error: null };
+      }
+      if (
+        queryKey[0] === "project-channels"
+        || queryKey[0] === "project-sessions"
+        || queryKey[0] === "project-local-chat-rooms"
+      ) {
+        return { data: [], isPending: false, error: null };
+      }
+      throw new Error(`Unexpected query key: ${JSON.stringify(queryKey)}`);
+    });
+
+    renderWithDashboardLanguage(<ProjectDetailPage />);
+
+    const continuityTable = screen.getByRole("table", { name: "Runtime continuity notes" });
+    const continuityButtons = within(continuityTable).getAllByRole("button", { name: "Review item" });
+
+    expect(screen.getByRole("heading", { name: continuityNoteCandidate.summary })).toBeInTheDocument();
+    expect(continuityButtons[0]).toHaveClass("bg-[var(--text-primary)]");
+    expect(continuityButtons[1]).toHaveClass("bg-[var(--surface-panel)]");
+
+    await user.click(continuityButtons[1]);
+
+    expect(screen.getByRole("heading", { name: secondContinuityNoteCandidate.summary })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: continuityNoteCandidate.summary })).not.toBeInTheDocument();
+    expect(continuityButtons[0]).toHaveClass("bg-[var(--surface-panel)]");
+    expect(continuityButtons[1]).toHaveClass("bg-[var(--text-primary)]");
   });
 });

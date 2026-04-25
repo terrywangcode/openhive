@@ -39,6 +39,82 @@ export function partitionReviewCandidates(items: PostRunReviewCandidate[]) {
   };
 }
 
+function createReviewQueueColumns({
+  language,
+  t,
+  activeCandidateId,
+  onReview,
+}: {
+  language: ReturnType<typeof useDashboardLanguage>["language"];
+  t: ReturnType<typeof useDashboardLanguage>["t"];
+  activeCandidateId: string | null;
+  onReview: (candidateId: string) => void;
+}): DataTableColumn<PostRunReviewCandidate>[] {
+  return [
+    {
+      key: "summary",
+      header: t("projectOverview.reviewQueue.table.item"),
+      width: "w-[34%] min-w-[15rem]",
+      renderCell: (item) => (
+        <DataCellText
+          primary={item.summary}
+          secondary={item.target_surface}
+          primaryTruncate
+          secondaryTruncate
+        />
+      ),
+    },
+    {
+      key: "type",
+      header: t("projectOverview.reviewQueue.table.recordType"),
+      width: "w-[18%] min-w-[11rem]",
+      renderCell: (item) => (
+        <DataCellText
+          primary={formatReviewCandidateTypeLabel(item.candidate_type, t)}
+          secondary={formatReviewCandidateStatusLabel(item.status, t)}
+        />
+      ),
+    },
+    {
+      key: "target",
+      header: t("projectOverview.reviewQueue.table.target"),
+      width: "w-[20%] min-w-[11rem]",
+      renderCell: (item) => (
+        <DataCellText
+          primary={formatReviewCandidateTargetLabel(item, t)}
+          secondary={item.agent_id}
+          secondaryMono
+          secondaryTruncate
+        />
+      ),
+    },
+    {
+      key: "created",
+      header: t("projectOverview.reviewQueue.table.created"),
+      width: "w-[14%] min-w-[10rem]",
+      renderCell: (item) => (
+        <DataCellText
+          primary={formatDashboardDateTime(language, item.created_at)}
+          secondary={item.run_id ?? item.trace_id}
+          secondaryMono
+          secondaryTruncate
+        />
+      ),
+    },
+    {
+      key: "actions",
+      header: t("projectOverview.reviewQueue.table.actions"),
+      width: "w-[18%] min-w-[9rem]",
+      renderCell: (item) => (
+        <ReviewQueueActionCell
+          active={activeCandidateId === item.candidate_id}
+          onReview={() => onReview(item.candidate_id)}
+        />
+      ),
+    },
+  ];
+}
+
 export default function ProjectDetailPage() {
   const params = useParams();
   const searchParams = useSearchParams();
@@ -231,69 +307,18 @@ export default function ProjectDetailPage() {
     },
   ], [t]);
 
-  const reviewQueueColumns: DataTableColumn<PostRunReviewCandidate>[] = [
-    {
-      key: "summary",
-      header: t("projectOverview.reviewQueue.table.item"),
-      width: "w-[34%] min-w-[15rem]",
-      renderCell: (item) => (
-        <DataCellText
-          primary={item.summary}
-          secondary={item.target_surface}
-          primaryTruncate
-          secondaryTruncate
-        />
-      ),
-    },
-    {
-      key: "type",
-      header: t("projectOverview.reviewQueue.table.recordType"),
-      width: "w-[18%] min-w-[11rem]",
-      renderCell: (item) => (
-        <DataCellText
-          primary={formatReviewCandidateTypeLabel(item.candidate_type, t)}
-          secondary={formatReviewCandidateStatusLabel(item.status, t)}
-        />
-      ),
-    },
-    {
-      key: "target",
-      header: t("projectOverview.reviewQueue.table.target"),
-      width: "w-[20%] min-w-[11rem]",
-      renderCell: (item) => (
-        <DataCellText
-          primary={formatReviewCandidateTargetLabel(item, t)}
-          secondary={item.agent_id}
-          secondaryMono
-          secondaryTruncate
-        />
-      ),
-    },
-    {
-      key: "created",
-      header: t("projectOverview.reviewQueue.table.created"),
-      width: "w-[14%] min-w-[10rem]",
-      renderCell: (item) => (
-        <DataCellText
-          primary={formatDashboardDateTime(language, item.created_at)}
-          secondary={item.run_id ?? item.trace_id}
-          secondaryMono
-          secondaryTruncate
-        />
-      ),
-    },
-    {
-      key: "actions",
-      header: t("projectOverview.reviewQueue.table.actions"),
-      width: "w-[18%] min-w-[9rem]",
-      renderCell: (item) => (
-        <ReviewQueueActionCell
-          active={activeReviewCandidate?.candidate_id === item.candidate_id}
-          onReview={() => setSelectedReviewCandidateId(item.candidate_id)}
-        />
-      ),
-    },
-  ];
+  const reviewQueueColumns = createReviewQueueColumns({
+    language,
+    t,
+    activeCandidateId: activeReviewCandidate?.candidate_id ?? null,
+    onReview: setSelectedReviewCandidateId,
+  });
+  const continuityNoteColumns = createReviewQueueColumns({
+    language,
+    t,
+    activeCandidateId: activeContinuityCandidate?.candidate_id ?? null,
+    onReview: setSelectedContinuityCandidateId,
+  });
 
   if (sampleWorkspace) {
     return (
@@ -514,7 +539,7 @@ export default function ProjectDetailPage() {
             </div>
             <DataTable
               ariaLabel={t("projectOverview.continuityNotes.ariaLabel")}
-              columns={reviewQueueColumns}
+              columns={continuityNoteColumns}
               rows={continuityReviewCandidates}
               getRowKey={(item) => item.candidate_id}
               className="hidden md:block"
