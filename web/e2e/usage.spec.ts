@@ -30,9 +30,9 @@ test.describe("Usage overview", () => {
     await loginAs(page);
     await page.goto("/usage");
 
-    await expect(page.getByRole("heading", { name: "Usage", exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Account monitoring", exact: true })).toBeVisible({ timeout: 10000 });
     await expect(
-      page.getByText("Cross-project token usage, model mix, and project-level breakdown across the current account."),
+      page.getByText("Cross-project usage, model mix, and account-level operating signals across the current account."),
     ).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Input Tokens")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Total Tokens")).toBeVisible({ timeout: 10000 });

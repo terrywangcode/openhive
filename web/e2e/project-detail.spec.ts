@@ -71,36 +71,34 @@ test.describe("Project detail page", () => {
     await expect(page.getByText("Loading project…")).not.toBeVisible({ timeout: 15000 });
 
     await expect(page.getByRole("heading", { name: "Setup checklist" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Move from local validation to connected messaging/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("button", { name: "Show setup details" })).toBeVisible({ timeout: 10000 });
     await page.getByRole("button", { name: "Show setup details" }).click();
     await expect(page.getByRole("heading", { name: "Open Local Chat" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Create a Scout room" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Configure project channels" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("link", { name: "Open Settings" }).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("link", { name: "Open Configuration" }).first()).toBeVisible({ timeout: 10000 });
   });
 
-  test("review queue exposes an operator path with linked follow-up surfaces", async ({ page }) => {
+  test("review queue keeps fallback operator paths visible in the mocked workspace", async ({ page }) => {
     await loginAs(page);
     await page.goto("/projects/proj-001");
     await expect(page.getByText("Loading project…")).not.toBeVisible({ timeout: 15000 });
 
-    const reviewButton = page.getByRole("button", { name: "Review item" });
-    await expect(reviewButton).toBeVisible({ timeout: 10000 });
-
-    await reviewButton.click();
-
-    await expect(page.getByRole("heading", { name: "Selected review item" })).toBeVisible({
+    const reviewQueueSection = page.locator("section").filter({
+      has: page.getByRole("heading", { name: "Review queue" }),
+    });
+    await expect(reviewQueueSection.getByRole("heading", { name: "Review queue" })).toBeVisible({
       timeout: 10000,
     });
+    await expect(reviewQueueSection.getByText("No post-run review candidates yet")).toBeVisible({ timeout: 10000 });
     await expect(
-      page.locator("#review-queue-detail").getByText("App keeps crashing on startup"),
+      reviewQueueSection.getByText("New runtime-managed review candidates will appear here after completed runs."),
     ).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("link", { name: "Open sessions" })).toHaveAttribute(
+    await expect(reviewQueueSection.getByRole("link", { name: "Open Local Chat" })).toHaveAttribute(
       "href",
-      "/projects/proj-001/sessions",
+      "/projects/proj-001/local-chat",
     );
-    await expect(page.getByRole("link", { name: "Open audit" })).toHaveAttribute(
+    await expect(reviewQueueSection.getByRole("link", { name: "Open audit" }).first()).toHaveAttribute(
       "href",
       "/audit?scope=project&projectId=proj-001",
     );

@@ -29,15 +29,16 @@ const routes = [
   {
     name: "project settings",
     path: "/projects/proj-001/settings",
-    tab: "Project Settings",
-    heading: "Project Settings",
+    tab: "Configuration",
+    heading: "Configuration",
     assertion: "Feishu Channels",
-    assertionKind: "heading",
+    assertionKind: "text",
+    assertionSelector: "#project-channels",
   },
   {
     name: "usage",
     path: "/projects/proj-001/usage",
-    tab: "Usage",
+    tab: "Monitoring",
     heading: "Daily Usage by Model",
     assertion: "Agent Breakdown",
     assertionKind: "heading",
@@ -64,11 +65,13 @@ test.describe("Project workspace routes", () => {
       });
       await expect(canvas.getByText("Project workspace", { exact: true })).toBeVisible({ timeout: 10000 });
       await expect(canvas.getByText("Recent changes", { exact: true })).toBeVisible({ timeout: 10000 });
-      await expect(canvas.getByRole("heading", { name: route.heading })).toBeVisible({ timeout: 10000 });
+      await expect(canvas.getByRole("heading", { name: route.heading, exact: true })).toBeVisible({ timeout: 10000 });
       if (route.assertionKind === "heading") {
-        await expect(canvas.getByRole("heading", { name: route.assertion })).toBeVisible({ timeout: 10000 });
+        const scope = "assertionSelector" in route ? canvas.locator(route.assertionSelector) : canvas;
+        await expect(scope.getByRole("heading", { name: route.assertion, exact: true })).toBeVisible({ timeout: 10000 });
       } else {
-        await expect(canvas.getByText(route.assertion)).toBeVisible({ timeout: 10000 });
+        const scope = "assertionSelector" in route ? canvas.locator(route.assertionSelector) : canvas;
+        await expect(scope.getByText(route.assertion)).toBeVisible({ timeout: 10000 });
       }
     });
   }

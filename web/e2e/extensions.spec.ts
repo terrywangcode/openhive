@@ -80,12 +80,18 @@ test.describe("Extension Hub", () => {
     await pluginBetaCard.getByRole("link", { name: "View details" }).click();
 
     await expect(page).toHaveURL(/\/extensions\/plugin\.beta/);
+    const sourceSection = page.locator("#extension-source");
+    const trustSection = page.locator("#extension-trust-review");
+    const observabilitySection = page.locator("#extension-source-observability");
+    const governanceSection = page.locator("#extension-governance-context");
+    const installStateSection = page.locator("#extension-install-state");
+
     await expect(page.getByRole("heading", { name: "Plugin Beta" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "Source", exact: true })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "Trust and review" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "Source observability" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "Governance context" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "Install state" })).toBeVisible({ timeout: 10000 });
+    await expect(sourceSection.getByRole("heading", { name: "Source", exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(trustSection.getByRole("heading", { name: "Trust and review" })).toBeVisible({ timeout: 10000 });
+    await expect(observabilitySection.getByRole("heading", { name: "Source observability" })).toBeVisible({ timeout: 10000 });
+    await expect(governanceSection.getByRole("heading", { name: "Governance context" })).toBeVisible({ timeout: 10000 });
+    await expect(installStateSection.getByRole("heading", { name: "Install state" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Local packages update on upload")).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("link", { name: "Open audit log" })).toBeVisible({ timeout: 10000 });
 

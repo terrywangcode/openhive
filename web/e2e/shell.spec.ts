@@ -20,7 +20,7 @@ test.describe("Dashboard shell", () => {
     await page.getByRole("button", { name: "Collapse sidebar" }).click();
     await expect(sidebar).toHaveAttribute("data-sidebar-collapsed", "true");
 
-    await page.getByRole("link", { name: "Usage" }).click();
+    await page.getByRole("link", { name: "Monitoring" }).click();
     await page.waitForURL("**/usage", { timeout: 10000 });
     await expect(page.getByTestId("dashboard-shell")).toBeVisible({ timeout: 10000 });
     await expect(page.getByTestId("sidebar-nav")).toHaveAttribute("data-sidebar-collapsed", "true");

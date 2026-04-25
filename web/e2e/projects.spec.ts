@@ -20,7 +20,7 @@ test.describe("Projects list", () => {
     });
     await expect(page.getByRole("heading", { name: "Governed review" })).toBeVisible({ timeout: 10000 });
 
-    await page.getByRole("button", { name: "Open guided sample" }).click();
+    await page.getByRole("button", { name: "Open guided sample" }).first().click();
     await expect(page).toHaveURL("/projects/sample-operations-review");
   });
 

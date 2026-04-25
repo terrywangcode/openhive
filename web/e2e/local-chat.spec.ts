@@ -7,9 +7,11 @@ test.describe("Local Chat page", () => {
     await page.goto("/projects/proj-001/local-chat");
 
     await expect(page.getByRole("heading", { name: "Local Chat" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Start with Keeper DM, open Scout rooms/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Plan the work first/i)).toBeVisible({ timeout: 10000 });
+    await expect(
+      page.getByText("Validate Keeper and Scout flows before enabling connected channels."),
+    ).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Keeper DM" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Message Keeper directly inside the dashboard.")).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Scout Rooms" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("link", { name: "Open session detail" }).first()).toBeVisible({ timeout: 10000 });
   });
@@ -18,6 +20,7 @@ test.describe("Local Chat page", () => {
     await loginAs(page);
     await page.goto("/projects/proj-001/local-chat");
 
+    await page.getByRole("button", { name: "New Scout room" }).click();
     await page.getByLabel("Room name").fill("Ops Review");
     await page.getByRole("button", { name: "Create Scout Room" }).click();
 

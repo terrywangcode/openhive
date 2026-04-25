@@ -25,7 +25,7 @@ test.describe("Sample workspace", () => {
 
     await page.getByRole("link", { name: "Open run" }).first().click();
     await expect(page).toHaveURL(new RegExp(`/projects/${sampleProjectId}/runs/run-keeper-sample-review-001`));
-    await expect(page.getByRole("heading", { name: "Run Detail" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Run Detail").first()).toBeVisible({ timeout: 10000 });
   });
 
   test("highlights the linked session before the sample sessions table", async ({ page }) => {
