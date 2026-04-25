@@ -99,14 +99,19 @@
 - next reachable slice: `OH-BGAP-03 or OH-BGAP-05 remains blocked pending real runtime surfaces`
 
 ## OH-BGAP-03
-- status: blocked
-- proof level: source_only
-- summary: Browser automation remains deferred because the repo still has no shipped governed browser runtime/tool surface; only the design spike exists.
+- status: in_progress
+- latest slice: `slice1-browser-contract-and-capability-skeleton`
+- proof level: tested
+- summary: Added the scenario-agnostic browser request/response contract and typed browser failure codes under `server/hive/browser/`, then registered and documented explicit browser capability IDs for future Keeper browser-tool exposure.
 - commands run:
-  - `sed -n '1,220p' docs/issue-drafts/browser-execution-model-spike.md`
+  - `cd server && .venv/bin/python -m pytest tests/test_capabilities/test_bindings.py tests/test_capabilities/test_registry.py -q`
+  - `cd server && uv run ruff check hive/browser hive/capabilities tests/test_capabilities`
 - artifact paths:
-  - `docs/issue-drafts/browser-execution-model-spike.md`
-- next reachable slice: `OH-BGAP-05`
+  - `server/hive/browser/types.py`
+  - `server/hive/browser/errors.py`
+  - `server/hive/browser/__init__.py`
+  - `docs/CAPABILITIES.md`
+- next reachable slice: `OH-BGAP-03 slice2 browser service and tool wiring`
 
 ## OH-BGAP-05
 - status: blocked

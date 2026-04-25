@@ -69,6 +69,9 @@ def test_registry_rejects_conflicting_duplicate_ids() -> None:
 def test_builtin_registry_contains_expected_core_capabilities() -> None:
     ids = BUILTIN_CAPABILITY_REGISTRY.ids()
 
+    assert "web.browser.session.manage" in ids
+    assert "web.browser.page.read" in ids
+    assert "web.browser.page.interact" in ids
     assert "core.data.query" in ids
     assert "communication.pm.notify" in ids
     assert "workspace.task.manage" in ids
@@ -85,4 +88,14 @@ def test_builtin_registry_can_filter_by_kind() -> None:
         "workspace.file.read",
         "workspace.file.write",
         "workspace.task.manage",
+    }
+
+
+def test_builtin_registry_can_filter_browser_capabilities() -> None:
+    web_specs = BUILTIN_CAPABILITY_REGISTRY.list(kind=CapabilityKind.WEB)
+
+    assert {spec.id for spec in web_specs} == {
+        "web.browser.page.interact",
+        "web.browser.page.read",
+        "web.browser.session.manage",
     }

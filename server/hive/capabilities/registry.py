@@ -12,6 +12,7 @@ class CapabilityKind(StrEnum):
     """High-level capability families used for governance and discovery."""
 
     DATA = "data"
+    WEB = "web"
     COMMUNICATION = "communication"
     SIGNAL = "signal"
     PROJECT_MANAGEMENT = "project_management"
@@ -88,6 +89,30 @@ class CapabilityRegistry:
 
 
 BUILTIN_CAPABILITIES: tuple[CapabilitySpec, ...] = (
+    CapabilitySpec(
+        id="web.browser.page.interact",
+        title="Interact with governed browser pages",
+        description="Perform bounded governed interactions against browser pages through typed browser tools.",
+        kind=CapabilityKind.WEB,
+        scope=CapabilityScope.AGENT,
+        tags=("browser", "interact"),
+    ),
+    CapabilitySpec(
+        id="web.browser.page.read",
+        title="Read governed browser pages",
+        description="Inspect browser-visible page state through structured snapshots and wait conditions.",
+        kind=CapabilityKind.WEB,
+        scope=CapabilityScope.AGENT,
+        tags=("browser", "read_only"),
+    ),
+    CapabilitySpec(
+        id="web.browser.session.manage",
+        title="Manage governed browser sessions",
+        description="Open and close bounded browser sessions for governed deterministic browser workflows.",
+        kind=CapabilityKind.WEB,
+        scope=CapabilityScope.AGENT,
+        tags=("browser", "session"),
+    ),
     CapabilitySpec(
         id="communication.message.send",
         title="Send channel messages",

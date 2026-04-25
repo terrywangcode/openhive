@@ -10,6 +10,9 @@ assignment layers can reference them without guessing at tool names.
 
 | Capability ID | Title | Scope | Purpose |
 | --- | --- | --- | --- |
+| `web.browser.session.manage` | Manage governed browser sessions | `agent` | Open and close bounded browser sessions for deterministic browser workflows. |
+| `web.browser.page.read` | Read governed browser pages | `agent` | Inspect browser-visible page state through snapshots and waits. |
+| `web.browser.page.interact` | Interact with governed browser pages | `agent` | Perform bounded governed interactions against browser pages. |
 | `communication.message.send` | Send channel messages | `agent` | Deliver outbound user or group messages through channel adapters. |
 | `communication.pm.notify` | Notify project PMs | `project` | Send structured PM-facing updates and transparency notifications. |
 | `core.data.query` | Query scoped data | `project` | Read project-scoped data through governed query tools. |
@@ -56,5 +59,5 @@ The first built-in metadata mapping uses these capability bindings:
 
 | Surface | Example bindings |
 | --- | --- |
-| Built-in tools | `query_data` -> `core.data.query`, `create_scout` -> `project.scout.manage`, `install_skill` -> `project.skill.manage`, `run_project_command` -> `workspace.command.exec`, `approve_change` -> `governance.change.review` |
+| Built-in tools | `browser_open_session` -> `web.browser.session.manage`, `browser_snapshot` -> `web.browser.page.read`, `browser_interact` -> `web.browser.page.interact`, `query_data` -> `core.data.query`, `create_scout` -> `project.scout.manage`, `install_skill` -> `project.skill.manage`, `run_project_command` -> `workspace.command.exec`, `approve_change` -> `governance.change.review` |
 | Workspace actions | `workspace.file.read`, `workspace.file.list`, and `workspace.file.search` -> `workspace.file.read`; `workspace.file.write` and `workspace.file.patch` -> `workspace.file.write`; `dev_task.create` and `dev_task.status.read` -> `workspace.task.manage`; `dev_task.patch.apply` -> `workspace.task.manage` + `governance.change.review` |
