@@ -14,7 +14,9 @@ FlatScalar = str | int | float | bool | None
 FlatScalarList = list[str] | list[int] | list[float] | list[bool]
 FlatMapValue = FlatScalar | FlatScalarList
 FlatMap = dict[str, FlatMapValue]
-type JsonValue = str | int | float | bool | None | list[JsonValue] | dict[str, JsonValue]
+type JsonValue = (
+    str | int | float | bool | None | list[JsonValue] | dict[str, JsonValue]
+)
 type JsonMap = dict[str, JsonValue]
 PromptReviewValue = str | FlatMap
 
@@ -120,8 +122,12 @@ class ProjectDetail(BaseModel):
     created_at: datetime
     agents: list[AgentStatus]
     keeper_installed_skills: list[str] = Field(default_factory=list)
-    keeper_skill_assignments: list[InstalledSkillAssignmentInfo] = Field(default_factory=list)
-    keeper_extension_assignments: list["ProjectExtensionAssignment"] = Field(default_factory=list)
+    keeper_skill_assignments: list[InstalledSkillAssignmentInfo] = Field(
+        default_factory=list
+    )
+    keeper_extension_assignments: list["ProjectExtensionAssignment"] = Field(
+        default_factory=list
+    )
     scouts: list["ScoutInfo"]
     recent_changes: list["ChangeRecord"]
 
@@ -135,10 +141,16 @@ class ScoutInfo(BaseModel):
     group_type: Literal["internal", "client"]
     status: Literal["active", "idle", "error"]
     installed_skills: list[str]
-    installed_skill_assignments: list[InstalledSkillAssignmentInfo] = Field(default_factory=list)
-    extension_assignments: list["ProjectExtensionAssignment"] = Field(default_factory=list)
+    installed_skill_assignments: list[InstalledSkillAssignmentInfo] = Field(
+        default_factory=list
+    )
+    extension_assignments: list["ProjectExtensionAssignment"] = Field(
+        default_factory=list
+    )
     channel_id: str | None = None  # which ProjectChannel this Scout uses
-    role_description: str | None = None  # from config.yaml, for pre-filling the edit form
+    role_description: str | None = (
+        None  # from config.yaml, for pre-filling the edit form
+    )
     created_at: datetime
 
 
@@ -176,6 +188,7 @@ class ChangeRecord(BaseModel):
     change_type: Literal[
         "config_update",
         "prompt_update",
+        "memory_promotion",
         "skill_update",
         "skill_install",
         "pipeline_deploy",
@@ -183,8 +196,10 @@ class ChangeRecord(BaseModel):
         "capability_usage",
     ]
     description: str
-    triggered_by: Literal["keeper", "pm", "system", "validator"]
-    status: Literal["pending", "approved", "rejected", "applied", "failed", "suppressed"]
+    triggered_by: Literal["admin", "keeper", "pm", "system", "validator"]
+    status: Literal[
+        "pending", "approved", "rejected", "applied", "failed", "suppressed"
+    ]
     diff_content: str | None = None
     proposal_risk_level: Literal["low", "medium", "high"] | None = None
     proposal_auto_apply: bool | None = None
@@ -195,6 +210,148 @@ class ChangeRecord(BaseModel):
     related_trace_id: str | None = None
     created_at: datetime
     applied_at: datetime | None = None
+
+
+class ChangeDecisionRequest(BaseModel):
+    """Approve or reject one governed project change from the dashboard."""
+
+    approved: bool
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+class ChangeDecisionResult(BaseModel):
+    """Outcome of reviewing one governed project change."""
+
+    change_id: str
+    requested_decision: Literal["approve", "reject"]
+    result_status: Literal["applied", "rejected", "failed", "noop"]
+    message: str
+    reviewed_change: ChangeRecord
+    affected_paths: list[str] = Field(default_factory=list)
+    commit_hash: str | None = None
+
+
+class PostRunReviewEvidenceRef(BaseModel):
+    """One bounded evidence pointer attached to a post-run review candidate."""
+
+    ref_type: Literal[
+        "message", "conversation_message", "run_event", "tool_artifact", "memory_entry"
+    ]
+    ref_id: str
+    label: str | None = None
+    excerpt: str | None = None
+
+
+class DurableFactCandidateDetail(BaseModel):
+    """Typed detail payload for one durable-fact post-run review candidate."""
+
+    payload_type: Literal["durable_fact"]
+    suggested_destination: str
+    fact_category: str
+    promotion_risk: Literal["low", "medium", "high"]
+
+
+class InstalledSkillPatchCandidateDetail(BaseModel):
+    """Typed detail payload for one installed local-copy patch candidate."""
+
+    payload_type: Literal["installed_skill_patch"]
+    target_agent_id: str
+    skill_name: str
+    local_path: str
+    patch_preview: str
+
+
+class ContinuityNoteCandidateDetail(BaseModel):
+    """Typed detail payload for one runtime continuity-note candidate."""
+
+    payload_type: Literal["continuity_note"]
+    note_class: str | None = None
+
+
+type PostRunReviewCandidateDetailPayload = Annotated[
+    DurableFactCandidateDetail
+    | InstalledSkillPatchCandidateDetail
+    | ContinuityNoteCandidateDetail,
+    Field(discriminator="payload_type"),
+]
+
+
+class PostRunReviewCandidate(BaseModel):
+    """Typed project-scoped record for one governed post-run review candidate."""
+
+    candidate_id: str
+    project_id: str
+    agent_id: str
+    run_id: str | None = None
+    trace_id: str
+    candidate_type: Literal["durable_fact", "installed_skill_patch", "continuity_note"]
+    status: Literal["pending", "approved", "rejected", "applied", "failed", "expired"]
+    state_classification: Literal["runtime_continuity"]
+    summary: str
+    rationale: str | None = None
+    evidence_refs: list[PostRunReviewEvidenceRef] = Field(default_factory=list)
+    target_surface: str
+    confidence: float | None = None
+    source_message_count: int = 0
+    source_tool_result_count: int = 0
+    review_count: int = 0
+    last_reviewed_at: datetime | None = None
+    expires_at: datetime | None = None
+    expired_at: datetime | None = None
+    detail_payload: PostRunReviewCandidateDetailPayload | None = None
+    detail_payload_ref: str | None = None
+    created_at: datetime
+
+
+class PostRunReviewQueueTypeStats(BaseModel):
+    """Aggregated lifecycle stats for one post-run review candidate type."""
+
+    candidate_type: Literal["durable_fact", "installed_skill_patch", "continuity_note"]
+    total_count: int = 0
+    pending_count: int = 0
+    reviewed_count: int = 0
+    promoted_count: int = 0
+    rejected_count: int = 0
+    failed_count: int = 0
+    expired_count: int = 0
+    stale_count: int = 0
+    promotion_rate: float = 0.0
+
+
+class PostRunReviewQueueSummary(BaseModel):
+    """Project-scoped lifecycle summary for the post-run review queue."""
+
+    generated_at: datetime
+    total_pending: int = 0
+    total_stale: int = 0
+    total_expired: int = 0
+    type_stats: list[PostRunReviewQueueTypeStats] = Field(default_factory=list)
+
+
+class PostRunReviewDecisionRequest(BaseModel):
+    """Typed operator review request for one post-run review candidate."""
+
+    approved: bool
+    comment: str | None = Field(default=None, max_length=1000)
+
+
+class PostRunReviewDecisionResult(BaseModel):
+    """Typed operator review outcome for one post-run review candidate."""
+
+    candidate_id: str
+    candidate_type: Literal["durable_fact", "installed_skill_patch", "continuity_note"]
+    requested_decision: Literal["approve", "reject"]
+    result_status: Literal[
+        "applied", "approved", "rejected", "failed", "noop", "unavailable"
+    ]
+    message: str
+    reviewed_candidate: PostRunReviewCandidate
+    change_id: str | None = None
+    change_status: (
+        Literal["pending", "approved", "rejected", "applied", "failed", "noop"] | None
+    ) = None
+    affected_paths: list[str] = Field(default_factory=list)
+    commit_hash: str | None = None
 
 
 # ============================================================================
@@ -294,11 +451,15 @@ class PlatformAISettings(BaseModel):
         if not self.profiles:
             raise ValueError("At least one AI profile is required")
         if self.default_profile not in self.profiles:
-            raise ValueError("default_profile must reference a defined platform profile")
+            raise ValueError(
+                "default_profile must reference a defined platform profile"
+            )
         for role_name in ("queen", "keeper", "scout", "worker"):
             ref = self.role_defaults.get_for_role(role_name)
             if ref is not None and ref.profile not in self.profiles:
-                raise ValueError(f"role default for {role_name} must reference a defined platform profile")
+                raise ValueError(
+                    f"role default for {role_name} must reference a defined platform profile"
+                )
         return self
 
 
@@ -320,7 +481,9 @@ class ProjectAISettings(BaseModel):
         for role_name in ("queen", "keeper", "scout", "worker"):
             ref = self.role_overrides.get_for_role(role_name)
             if ref is not None and ref.profile not in self.allowed_profiles:
-                raise ValueError(f"role override for {role_name} must reference an allowed profile")
+                raise ValueError(
+                    f"role override for {role_name} must reference an allowed profile"
+                )
         return self
 
 
@@ -402,7 +565,9 @@ class AIProviderUpdate(BaseModel):
     def validate_unique_models(self) -> "AIProviderUpdate":
         model_ids = [model.model_id for model in self.models]
         if len(set(model_ids)) != len(model_ids):
-            raise ValueError("provider model updates must not contain duplicate model_id values")
+            raise ValueError(
+                "provider model updates must not contain duplicate model_id values"
+            )
         return self
 
 
@@ -415,7 +580,9 @@ class AIProviderCatalogUpdateRequest(BaseModel):
     def validate_unique_providers(self) -> "AIProviderCatalogUpdateRequest":
         provider_ids = [provider.provider_id for provider in self.providers]
         if len(set(provider_ids)) != len(provider_ids):
-            raise ValueError("provider updates must not contain duplicate provider_id values")
+            raise ValueError(
+                "provider updates must not contain duplicate provider_id values"
+            )
         return self
 
 
@@ -537,7 +704,9 @@ class ArchiveOrphanedProjectsRequest(BaseModel):
     @field_validator("project_ids")
     @classmethod
     def validate_project_ids(cls, value: list[str]) -> list[str]:
-        normalized_ids = [project_id.strip() for project_id in value if project_id.strip()]
+        normalized_ids = [
+            project_id.strip() for project_id in value if project_id.strip()
+        ]
         if len(normalized_ids) != len(value):
             raise ValueError("project_ids must not contain blank values")
         if len(set(normalized_ids)) != len(normalized_ids):
@@ -985,7 +1154,9 @@ class AssignCapabilityBundleRequest(BaseModel):
         if self.assignment_type == "agent" and not self.agent_id:
             raise ValueError("agent_id is required for agent assignments.")
         if self.assignment_type != "agent" and self.agent_id is not None:
-            raise ValueError("agent_id must be omitted unless assignment_type is 'agent'.")
+            raise ValueError(
+                "agent_id must be omitted unless assignment_type is 'agent'."
+            )
         return self
 
 
@@ -1154,7 +1325,9 @@ class AssignExtensionRequest(BaseModel):
         if self.assignment_type == "agent" and not self.agent_id:
             raise ValueError("agent_id is required for agent assignments.")
         if self.assignment_type != "agent" and self.agent_id is not None:
-            raise ValueError("agent_id must be omitted unless assignment_type is 'agent'.")
+            raise ValueError(
+                "agent_id must be omitted unless assignment_type is 'agent'."
+            )
         return self
 
 
@@ -1171,7 +1344,9 @@ class UnassignExtensionRequest(BaseModel):
         if self.assignment_type == "agent" and not self.agent_id:
             raise ValueError("agent_id is required for agent assignments.")
         if self.assignment_type != "agent" and self.agent_id is not None:
-            raise ValueError("agent_id must be omitted unless assignment_type is 'agent'.")
+            raise ValueError(
+                "agent_id must be omitted unless assignment_type is 'agent'."
+            )
         return self
 
 
@@ -1348,7 +1523,10 @@ class DevTaskArtifactReadyEventInfo(BaseModel):
 
 
 type DevTaskRuntimeEventInfo = Annotated[
-    DevTaskLifecycleEventInfo | DevTaskStdoutEventInfo | DevTaskStderrEventInfo | DevTaskArtifactReadyEventInfo,
+    DevTaskLifecycleEventInfo
+    | DevTaskStdoutEventInfo
+    | DevTaskStderrEventInfo
+    | DevTaskArtifactReadyEventInfo,
     Field(discriminator="event_kind"),
 ]
 

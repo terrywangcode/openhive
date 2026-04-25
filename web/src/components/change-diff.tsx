@@ -4,14 +4,16 @@ import { useState } from "react";
 import { ActionLink } from "@/components/ui/action-link";
 import { Chip } from "@/components/ui/chip";
 import { cx } from "@/components/ui/cx";
+import { GovernedChangeReviewPanel } from "@/components/governed-change-review-panel";
 import { SkillAssignmentAuditSummary, parseSkillAssignmentAuditPayload } from "@/components/skill-assignment-audit-summary";
 import { formatDashboardDateTime } from "@/lib/dashboard-format";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
-import type { ChangeRecord } from "@/types/api";
+import type { ChangeDecisionResult, ChangeRecord } from "@/types/api";
 
 const CHANGE_TYPE_TONES: Record<ChangeRecord["change_type"], "info" | "accent" | "warning" | "neutral"> = {
   config_update: "info",
   prompt_update: "accent",
+  memory_promotion: "accent",
   skill_update: "info",
   skill_install: "accent",
   pipeline_deploy: "warning",
@@ -30,9 +32,23 @@ const STATUS_COLORS: Record<ChangeRecord["status"], string> = {
 
 interface ChangeDiffProps {
   change: ChangeRecord;
+  projectId?: string;
+  reviewActionResult?: ChangeDecisionResult | null;
+  reviewActionError?: string | null;
+  reviewActing?: boolean;
+  onApproveChange?: () => void;
+  onRejectChange?: () => void;
 }
 
-export function ChangeDiff({ change }: ChangeDiffProps) {
+export function ChangeDiff({
+  change,
+  projectId,
+  reviewActionResult = null,
+  reviewActionError = null,
+  reviewActing = false,
+  onApproveChange,
+  onRejectChange,
+}: ChangeDiffProps) {
   const [expanded, setExpanded] = useState(false);
   const { language, t } = useDashboardLanguage();
   const hasDiff = !!change.diff_content;
@@ -104,6 +120,16 @@ export function ChangeDiff({ change }: ChangeDiffProps) {
         </div>
       )}
 
+      <GovernedChangeReviewPanel
+        change={change}
+        projectId={projectId}
+        acting={reviewActing}
+        actionResult={reviewActionResult}
+        actionError={reviewActionError}
+        onApprove={onApproveChange}
+        onReject={onRejectChange}
+      />
+
       {expanded && hasDiff && (
         <div className="border-t border-[var(--border-subtle)]">
           {hasSkillAssignmentSummary ? (
@@ -129,6 +155,7 @@ function formatChangeTypeLabel(
   const labels: Record<ChangeRecord["change_type"], string> = {
     config_update: t("projectCommon.change.type.configUpdate"),
     prompt_update: t("projectCommon.change.type.promptUpdate"),
+    memory_promotion: t("projectCommon.change.type.memoryPromotion"),
     skill_update: t("projectCommon.change.type.skillUpdate"),
     skill_install: t("projectCommon.change.type.skillInstall"),
     pipeline_deploy: t("projectCommon.change.type.pipelineDeploy"),
@@ -158,6 +185,7 @@ function formatChangeTriggeredByLabel(
   t: ReturnType<typeof useDashboardLanguage>["t"],
 ) {
   const labels: Record<ChangeRecord["triggered_by"], string> = {
+    admin: t("projectCommon.change.triggeredBy.admin"),
     keeper: t("projectCommon.change.triggeredBy.keeper"),
     pm: t("projectCommon.change.triggeredBy.pm"),
     system: t("projectCommon.change.triggeredBy.system"),

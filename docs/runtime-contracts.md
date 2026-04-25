@@ -62,6 +62,8 @@ The runtime contract expects bounded events to expose at least:
 - how many tool results were microcompacted
 - whether durable-memory flush ran
 - whether compaction used chunking or fallback
+- whether post-run review ran or skipped
+- which post-run review candidate types were emitted
 
 ## 2. Runtime hook contract
 
@@ -75,7 +77,7 @@ stable contract beyond tool execution alone.
 | Prompt hooks | prompt metadata collection, retrieval-budget decisions, prompt policy warnings | fail open |
 | Compaction hooks | compaction tracing, fallback instrumentation, context-governance review | fail open |
 | Tool hooks | reuse and normalize existing tool lifecycle reporting | keep existing tool semantics; policy hooks may fail closed |
-| Response hooks | final response validation, duplicate-message suppression, channel-output guards | fail open unless explicitly configured as governance-critical |
+| Response hooks | final response validation, duplicate-message suppression, channel-output guards, and safe post-run review triggering after a completed response boundary | fail open unless explicitly configured as governance-critical |
 
 ### Payload rules
 
@@ -119,3 +121,34 @@ Before a new file surface is added, the design must answer:
 
 If those answers are unclear, the surface is not ready to become part of the
 supported OpenHive contract.
+
+### Post-run review candidates
+
+Post-run review candidates are a runtime-managed continuity lane, not an
+implicit durable-memory write path.
+
+The supported contract is:
+
+- candidate rows persist in bounded database storage rather than a new
+  prompt-injected Markdown surface
+- project-scoped dashboard API routes expose candidate list, detail, queue
+  summary, and typed review actions without local schema redefinition in web
+- candidate creation may reference durable-memory or installed-skill targets,
+  but it must not mutate those targets silently
+- durable-fact promotion into `MEMORY.md` or a dated memory log must route
+  through an explicit governed review/apply action with previewable diffs
+- installed-skill patch candidates must translate into the existing local-copy
+  proposal lane rather than mutating a promoted template directly
+- candidate queues must track review timestamps, counts, and expiration so
+  stale continuity state can decay without hidden accumulation
+- project review actions stay honest about their effect:
+  - approving `durable_fact` applies a governed `memory_promotion`
+  - approving `installed_skill_patch` creates a pending installed-local-copy
+    change proposal instead of mutating the local copy immediately
+  - `continuity_note` remains runtime-managed continuity state and may be
+    dismissed from the queue, but it is not promoted into durable memory
+- the real project API caller path refreshes stale candidate expiry on list,
+  detail, summary, and review requests, and emits bounded lifecycle logs when
+  candidates age out
+- governed promotion and application remain separate follow-up actions except
+  for the explicit durable-fact memory-promotion approval path

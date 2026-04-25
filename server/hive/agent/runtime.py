@@ -44,6 +44,12 @@ from hive.db.queries import get_agent_session_summary, upsert_agent_session_summ
 from hive.db.scoped import ScopedDB
 from hive.errors import HiveError
 from hive.pool.base import DelegationContext
+from hive.runtime.post_run_review import (
+    DEFERRED_RUNTIME_CANDIDATE_TYPES,
+    PostRunReviewCandidateStore,
+    PostRunReviewEmitter,
+    PostRunReviewInput,
+)
 from hive.tracing import (
     clear_run_id,
     drain_span_collector,
@@ -184,6 +190,7 @@ class HiveAgent:
         self._active_run_finished: bool = False
         self._active_session_id: str | None = None
         self._active_delegation: DelegationContext | None = None
+        self._post_run_review = PostRunReviewEmitter(PostRunReviewCandidateStore(self.db))
 
     async def run(
         self,
@@ -327,6 +334,7 @@ class HiveAgent:
             session_start = time.time()
             llm_calls = 0
             tool_calls = preloaded_tool_calls
+            persisted_artifact_ids: list[str] = []
 
             max_turns = self.config.max_turns or self.default_max_turns
             for turn in range(max_turns):
@@ -491,6 +499,7 @@ class HiveAgent:
                     compacted_envelopes=tool_envelopes,
                     turn=turn,
                 )
+                persisted_artifact_ids.extend(artifact_ids)
                 compacted_chars = sum(len(envelope.content) for envelope in tool_envelopes)
                 tool_results = [envelope.to_message() for envelope in tool_envelopes]
                 await self._record_run_event(
@@ -644,6 +653,12 @@ class HiveAgent:
                         has_tool_calls=bool(resp.tool_calls),
                         stop_reason=resp.stop_reason,
                     ),
+                )
+                await self._run_post_run_review(
+                    input_msg=input_msg,
+                    response_text=resp.text or "",
+                    message_count=len(messages),
+                    tool_artifact_ids=tuple(persisted_artifact_ids),
                 )
                 return resp.text
 
@@ -922,6 +937,62 @@ class HiveAgent:
     async def _record_skill_runtime_event(self, event_type: str, payload: dict[str, object]) -> None:
         """Attach structured skill lifecycle events to the active run spine."""
         await self._record_run_event("skill", event_type, dict(payload))
+
+    async def _run_post_run_review(
+        self,
+        *,
+        input_msg: str,
+        response_text: str,
+        message_count: int,
+        tool_artifact_ids: tuple[str, ...],
+    ) -> None:
+        if self.db._session_factory is None or not self._active_run_id:
+            return
+
+        try:
+            execution = await self._post_run_review.emit_for_completed_run(
+                PostRunReviewInput(
+                    project_id=self.scope.project_id,
+                    agent_id=self.config.agent_id,
+                    run_id=self._active_run_id,
+                    trace_id=get_trace_id() or self._active_run_id[:32],
+                    input_text=input_msg[:500],
+                    response_text=response_text[:500],
+                    source_message_count=message_count,
+                    source_tool_result_count=len(tool_artifact_ids),
+                    tool_artifact_ids=tool_artifact_ids,
+                )
+            )
+        except Exception as exc:
+            logger.warning(
+                "agent.post_run_review_failed",
+                agent_id=self.config.agent_id,
+                run_id=self._active_run_id,
+                error_type=type(exc).__name__,
+                error=str(exc),
+            )
+            await self._record_run_event(
+                "review",
+                "post_run_review_failed",
+                {
+                    "reason": "exception",
+                    "error_type": type(exc).__name__,
+                },
+            )
+            return
+
+        event_type = "post_run_review_completed" if execution.outcome == "emitted" else "post_run_review_skipped"
+        await self._record_run_event(
+            "review",
+            event_type,
+            {
+                "reason": execution.reason,
+                "emitted_count": execution.emitted_count,
+                "candidate_ids": list(execution.candidate_ids),
+                "candidate_types": list(execution.candidate_types),
+                "deferred_candidate_types": list(DEFERRED_RUNTIME_CANDIDATE_TYPES),
+            },
+        )
 
     async def _persist_tool_artifacts(
         self,

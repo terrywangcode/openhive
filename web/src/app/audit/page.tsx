@@ -2,7 +2,7 @@
 
 import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi, ApiError, projectsApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
@@ -35,19 +35,20 @@ import {
   STATUS_TONES,
 } from "./audit-records";
 import { normalizeAuditScope, resolveEffectiveAuditProjectId, type AuditScope } from "./page-state";
-import type { ChangeRecord } from "@/types/api";
+import type { ChangeDecisionResult, ChangeRecord } from "@/types/api";
 
 const PAGE_SIZE = 20;
 
 const CHANGE_TYPES: ChangeRecord["change_type"][] = [
   "config_update",
+  "memory_promotion",
   "skill_install",
   "pipeline_deploy",
   "manual",
   "capability_usage",
 ];
 
-const TRIGGERED_BY: ChangeRecord["triggered_by"][] = ["keeper", "pm", "system", "validator"];
+const TRIGGERED_BY: ChangeRecord["triggered_by"][] = ["admin", "keeper", "pm", "system", "validator"];
 
 export default function AuditPage() {
   const { t } = useDashboardLanguage();
@@ -72,15 +73,17 @@ function AuditPageContent() {
   const { user } = useAuth();
   const scopeParam = searchParams.get("scope");
   const projectIdParam = searchParams.get("projectId");
+  const changeIdParam = searchParams.get("changeId");
   const agentParam = searchParams.get("agent");
   const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
   const isAdmin = effectiveUser?.role === "admin";
 
   return (
     <AuditPageStateful
-      key={`${scopeParam ?? ""}:${projectIdParam ?? ""}:${agentParam ?? ""}:${isAdmin ? "admin" : "nonadmin"}`}
+      key={`${scopeParam ?? ""}:${projectIdParam ?? ""}:${changeIdParam ?? ""}:${agentParam ?? ""}:${isAdmin ? "admin" : "nonadmin"}`}
       scopeParam={scopeParam}
       projectIdParam={projectIdParam}
+      changeIdParam={changeIdParam}
       agentParam={agentParam}
       isAdmin={isAdmin}
     />
@@ -90,15 +93,18 @@ function AuditPageContent() {
 function AuditPageStateful({
   scopeParam,
   projectIdParam,
+  changeIdParam,
   agentParam,
   isAdmin,
 }: {
   scopeParam: string | null;
   projectIdParam: string | null;
+  changeIdParam: string | null;
   agentParam: string | null;
   isAdmin: boolean;
 }) {
   const { language, t } = useDashboardLanguage();
+  const queryClient = useQueryClient();
   const sampleCopy = getSampleWorkspaceCatalog(language);
 
   const [scope, setScope] = useState<AuditScope>(() => normalizeAuditScope(scopeParam, isAdmin));
@@ -111,7 +117,10 @@ function AuditPageStateful({
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [page, setPage] = useState(1);
-  const [selectedChangeId, setSelectedChangeId] = useState<string | null>(null);
+  const [selectedChangeId, setSelectedChangeId] = useState<string | null>(changeIdParam);
+  const [changeActionTargetId, setChangeActionTargetId] = useState<string | null>(null);
+  const [changeActionResult, setChangeActionResult] = useState<ChangeDecisionResult | null>(null);
+  const [changeActionError, setChangeActionError] = useState<string | null>(null);
 
   const offset = (page - 1) * PAGE_SIZE;
 
@@ -172,8 +181,36 @@ function AuditPageStateful({
 
   const changes = sampleWorkspace?.auditEntries ?? changesQuery.data ?? [];
   const selectedChange = changes.find((change) => change.change_id === selectedChangeId) ?? changes[0] ?? null;
+  const inspectorChange = (
+    selectedChange
+    && changeActionResult?.reviewed_change.change_id === selectedChange.change_id
+      ? changeActionResult.reviewed_change
+      : selectedChange
+  );
   const activeChangeId = selectedChange?.change_id ?? null;
   const paginationTotal = changes.length < PAGE_SIZE ? offset + changes.length : offset + PAGE_SIZE + 1;
+
+  const reviewChangeMutation = useMutation({
+    mutationFn: ({ projectId, changeId, approved }: { projectId: string; changeId: string; approved: boolean }) =>
+      projectsApi.reviewChange(projectId, changeId, { approved }),
+    onSuccess: async (result) => {
+      setSelectedChangeId(result.reviewed_change.change_id);
+      setChangeActionTargetId(result.reviewed_change.change_id);
+      setChangeActionResult(result);
+      setChangeActionError(null);
+      const reviewedProjectId = result.reviewed_change.project_id;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["audit"] }),
+        reviewedProjectId ? queryClient.invalidateQueries({ queryKey: ["changes", reviewedProjectId] }) : Promise.resolve(),
+        reviewedProjectId ? queryClient.invalidateQueries({ queryKey: ["project", reviewedProjectId] }) : Promise.resolve(),
+      ]);
+    },
+    onError: (error, variables) => {
+      setChangeActionTargetId(variables.changeId);
+      setChangeActionResult(null);
+      setChangeActionError(error instanceof Error ? error.message : t("projectCommon.change.review.failed"));
+    },
+  });
 
   const scopeTabs = useMemo<readonly TabOption<AuditScope>[]>(() => [
     { value: "project", label: t("audit.page.scope.project") },
@@ -573,7 +610,26 @@ function AuditPageStateful({
                 />
               </Surface>
 
-              <AuditInspectorPanel change={selectedChange} />
+              <AuditInspectorPanel
+                change={inspectorChange}
+                acting={reviewChangeMutation.isPending && changeActionTargetId === inspectorChange?.change_id}
+                actionResult={changeActionTargetId === inspectorChange?.change_id ? changeActionResult : null}
+                actionError={changeActionTargetId === inspectorChange?.change_id ? changeActionError : null}
+                onApprove={inspectorChange?.status === "pending" && inspectorChange.project_id
+                  ? () => reviewChangeMutation.mutate({
+                      projectId: inspectorChange.project_id,
+                      changeId: inspectorChange.change_id,
+                      approved: true,
+                    })
+                  : undefined}
+                onReject={inspectorChange?.status === "pending" && inspectorChange.project_id
+                  ? () => reviewChangeMutation.mutate({
+                      projectId: inspectorChange.project_id,
+                      changeId: inspectorChange.change_id,
+                      approved: false,
+                    })
+                  : undefined}
+              />
             </div>
           </section>
         )}

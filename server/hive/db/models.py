@@ -934,3 +934,42 @@ class AgentMemoryEntry(Base):
         Index("idx_agent_memory_entries_session_created", "session_id", "created_at"),
         Index("idx_agent_memory_entries_trace", "trace_id"),
     )
+
+
+class PostRunReviewCandidate(Base):
+    __tablename__ = "post_run_review_candidates"
+
+    id = Column(String(64), primary_key=True)  # uuid4 hex
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    run_id = Column(String(64), nullable=True)
+    trace_id = Column(String(32), nullable=False, default="")
+    candidate_type = Column(String(32), nullable=False)
+    status = Column(String(20), nullable=False, default="pending")
+    state_classification = Column(String(32), nullable=False, default="runtime_continuity")
+    summary = Column(Text, nullable=False)
+    rationale = Column(Text, nullable=True)
+    evidence_refs = Column(JSONB, nullable=False, default=list)
+    target_surface = Column(String(128), nullable=False)
+    confidence = Column(Numeric(4, 3), nullable=True)
+    source_message_count = Column(BigInteger, nullable=False, default=0)
+    source_tool_result_count = Column(BigInteger, nullable=False, default=0)
+    review_count = Column(BigInteger, nullable=False, default=0)
+    last_reviewed_at = Column(DateTime, nullable=True)
+    expires_at = Column(DateTime, nullable=True)
+    expired_at = Column(DateTime, nullable=True)
+    detail_payload = Column(JSONB, nullable=True)
+    detail_payload_ref = Column(Text, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index(
+            "idx_post_run_review_candidates_project_status_created",
+            "project_id",
+            "status",
+            "created_at",
+        ),
+        Index("idx_post_run_review_candidates_run_created", "run_id", "created_at"),
+        Index("idx_post_run_review_candidates_trace", "trace_id"),
+        Index("idx_post_run_review_candidates_status_expires", "status", "expires_at"),
+    )

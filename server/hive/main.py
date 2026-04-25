@@ -703,7 +703,9 @@ async def _lifespan(app: FastAPI):
     # Start Feishu WebSocket long connection for event receiving
     # (skip if app_id is a placeholder — avoids noisy ExpiringCache GC errors)
     global_ws_client = None
-    if settings.feishu_app_id and "placeholder" not in settings.feishu_app_id:
+    if not settings.hive_enable_channel_ws_startup:
+        logger.info("main.global_feishu_ws_skipped", reason="channel_ws_startup_disabled")
+    elif settings.feishu_app_id and "placeholder" not in settings.feishu_app_id:
         global_ws_client = _start_feishu_ws(
             settings=settings,
             pool=pool,
@@ -719,7 +721,9 @@ async def _lifespan(app: FastAPI):
     app.state.global_feishu_ws_client = global_ws_client
 
     dingtalk_ws_client = None
-    if dingtalk_client is not None:
+    if not settings.hive_enable_channel_ws_startup:
+        logger.info("main.global_dingtalk_ws_skipped", reason="channel_ws_startup_disabled")
+    elif dingtalk_client is not None:
         dingtalk_ws_client = _start_dingtalk_ws(
             settings=settings,
             pool=pool,
@@ -741,13 +745,16 @@ async def _lifespan(app: FastAPI):
         workspace=workspace,
         loop=asyncio.get_running_loop(),
     )
-    try:
-        await project_ws_manager.start_all_configured(
-            encryption_key=settings.dashboard_session_secret,
-            global_app_id=settings.feishu_app_id,
-        )
-    except Exception as exc:
-        logger.warning("main.project_ws_start_failed", error=str(exc))
+    if settings.hive_enable_channel_ws_startup:
+        try:
+            await project_ws_manager.start_all_configured(
+                encryption_key=settings.dashboard_session_secret,
+                global_app_id=settings.feishu_app_id,
+            )
+        except Exception as exc:
+            logger.warning("main.project_ws_start_failed", error=str(exc))
+    else:
+        logger.info("main.project_ws_skipped", reason="channel_ws_startup_disabled")
 
     # Make manager available to the projects API for dynamic WS management
     app.state.project_ws_manager = project_ws_manager

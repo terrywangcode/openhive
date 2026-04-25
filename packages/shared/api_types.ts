@@ -4,21 +4,21 @@
  */
 
 export interface AIModelCatalogEntry {
+  base_url?: string | null;
+  context_window: number;
+  display_name?: string | null;
+  enabled?: boolean;
+  max_output: number;
   model_id: string;
   provider: string;
-  context_window: number;
-  max_output: number;
-  display_name?: string | null;
-  base_url?: string | null;
-  enabled?: boolean;
   provider_enabled?: boolean;
 }
 
 export interface AIProfileDefinition {
-  model: string;
-  provider?: string | null;
   fallback_model?: string | null;
   max_tokens?: number;
+  model: string;
+  provider?: string | null;
   temperature?: number;
 }
 
@@ -35,37 +35,37 @@ export interface AIProviderCatalogUpdateRequest {
 }
 
 export interface AIProviderEntry {
-  provider_id: string;
   adapter_type: string;
-  enabled?: boolean;
-  display_name: string;
   base_url_override?: string | null;
+  display_name: string;
+  enabled?: boolean;
+  models?: AIProviderModelEntry[];
+  provider_id: string;
   secret_binding_mode: string;
   secret_binding_status: string;
-  secret_masked_value?: string | null;
   secret_last_checked_at?: string | null;
   secret_last_rotated_at?: string | null;
   secret_last_rotated_by?: string | null;
+  secret_masked_value?: string | null;
   updated_at?: string | null;
   updated_by?: string | null;
-  models?: AIProviderModelEntry[];
 }
 
 export interface AIProviderModelEntry {
-  model_id: string;
-  enabled?: boolean;
-  display_name?: string | null;
-  context_window?: number | null;
-  max_output?: number | null;
   base_url?: string | null;
+  context_window?: number | null;
+  display_name?: string | null;
+  enabled?: boolean;
+  max_output?: number | null;
+  model_id: string;
   updated_at?: string | null;
   updated_by?: string | null;
 }
 
 export interface AIProviderModelUpdate {
-  model_id: string;
-  enabled?: boolean;
   display_name?: string | null;
+  enabled?: boolean;
+  model_id: string;
 }
 
 export interface AIProviderSecretWriteRequest {
@@ -73,31 +73,31 @@ export interface AIProviderSecretWriteRequest {
 }
 
 export interface AIProviderUpdate {
-  provider_id: string;
-  enabled?: boolean;
-  display_name: string;
   base_url_override?: string | null;
+  display_name: string;
+  enabled?: boolean;
   models?: AIProviderModelUpdate[];
+  provider_id: string;
 }
 
 export interface AIRoleProfileMap {
-  queen?: AIProfileReference | null;
   keeper?: AIProfileReference | null;
+  queen?: AIProfileReference | null;
   scout?: AIProfileReference | null;
   worker?: AIProfileReference | null;
 }
 
 export interface AISettingsSourceEntry {
-  layer: "task_explicit_model" | "agent_override" | "group_scout_override" | "project_role_override" | "project_default" | "platform_role_default" | "platform_default";
+  layer: "agent_override" | "group_scout_override" | "platform_default" | "platform_role_default" | "project_default" | "project_role_override" | "task_explicit_model";
   profile: string;
   selected?: boolean;
 }
 
 export interface ActivateAccountRequest {
+  name?: string | null;
+  password: string;
   token: string;
   username: string;
-  password: string;
-  name?: string | null;
 }
 
 export interface ActivateAccountResponse {
@@ -106,21 +106,21 @@ export interface ActivateAccountResponse {
 }
 
 export interface ActivationStatusResponse {
-  status: "pending_activation" | "already_activated" | "invalid_or_expired";
   message: string;
+  status: "already_activated" | "invalid_or_expired" | "pending_activation";
   username?: string | null;
 }
 
 export interface AddUserRequest {
-  username: string;
+  activation_mode?: "active" | "pending_activation";
   password?: string | null;
-  role?: "pm" | "admin";
-  activation_mode?: "pending_activation" | "active";
+  role?: "admin" | "pm";
+  username: string;
 }
 
 export interface AddUserResponse {
-  user: AuthorizedUser;
   activation_url?: string | null;
+  user: AuthorizedUser;
 }
 
 export interface AgentPoolHealth {
@@ -128,58 +128,58 @@ export interface AgentPoolHealth {
 }
 
 export interface AgentRunDetail {
-  run_id: string;
-  trace_id?: string | null;
-  project_id: string;
   agent_id: string;
-  role: string;
+  duration_ms?: number | null;
+  error_message?: string | null;
+  events: AgentRunEventItem[];
+  finished_at?: string | null;
   invocation_source: string;
-  sender_name?: string | null;
-  status: string;
   llm_calls: number;
+  project_id: string;
+  role: string;
+  run_id: string;
+  sender_name?: string | null;
+  spans: SpanDetail[];
+  started_at: string;
+  status: string;
   tool_calls: number;
   total_input_tokens: number;
   total_output_tokens: number;
-  duration_ms?: number | null;
-  started_at: string;
-  finished_at?: string | null;
-  error_message?: string | null;
-  events: AgentRunEventItem[];
-  spans: SpanDetail[];
+  trace_id?: string | null;
 }
 
 export interface AgentRunEventItem {
-  sequence_no: number;
   category: string;
+  created_at: string;
   event_type: string;
   payload?: JsonMap;
-  created_at: string;
+  sequence_no: number;
 }
 
 export interface AgentRunListItem {
-  run_id: string;
-  trace_id?: string | null;
-  project_id: string;
   agent_id: string;
-  role: string;
+  duration_ms?: number | null;
+  finished_at?: string | null;
   invocation_source: string;
-  sender_name?: string | null;
-  status: string;
   llm_calls: number;
+  project_id: string;
+  role: string;
+  run_id: string;
+  sender_name?: string | null;
+  started_at: string;
+  status: string;
   tool_calls: number;
   total_input_tokens: number;
   total_output_tokens: number;
-  duration_ms?: number | null;
-  started_at: string;
-  finished_at?: string | null;
+  trace_id?: string | null;
 }
 
 export interface AgentStatus {
   agent_id: string;
   agent_type: "keeper" | "scout";
-  status: "active" | "idle" | "error" | "stopped";
-  last_active?: string | null;
   error_message?: string | null;
+  last_active?: string | null;
+  status: "active" | "error" | "idle" | "stopped";
 }
 
 export interface ArchiveOrphanedProjectsRequest {
@@ -192,35 +192,35 @@ export interface ArchiveOrphanedProjectsResponse {
 }
 
 export interface AssignCapabilityBundleRequest {
-  project_id: string;
-  bundle_id: string;
-  assignment_type: CapabilityBundleAssignmentType;
   agent_id?: string | null;
+  assignment_type: CapabilityBundleAssignmentType;
+  bundle_id: string;
+  project_id: string;
 }
 
 export interface AssignExtensionRequest {
-  project_id: string;
-  extension_id: string;
-  version: string;
-  assignment_type: ExtensionAssignmentType;
   agent_id?: string | null;
+  assignment_type: ExtensionAssignmentType;
+  extension_id: string;
+  project_id: string;
+  version: string;
 }
 
 export interface AuthorizedUser {
-  username: string;
-  name?: string | null;
-  role: "pm" | "admin";
-  status?: "pending_activation" | "active" | "disabled";
   activation_expires_at?: string | null;
+  created_at: string;
   feishu_user_id?: string | null;
   invited_by?: string | null;
-  created_at: string;
+  name?: string | null;
+  role: "admin" | "pm";
+  status?: "active" | "disabled" | "pending_activation";
+  username: string;
 }
 
 export interface BindExistingAccountRequest {
+  password: string;
   token: string;
   username: string;
-  password: string;
 }
 
 export interface BindExistingAccountResponse {
@@ -228,14 +228,29 @@ export interface BindExistingAccountResponse {
   username: string;
 }
 
-export type CapabilityBundleAssignmentType = "project" | "agent";
+export type CapabilityBundleAssignmentType = "agent" | "project";
 
 export interface CapabilityBundleRecord {
   bundle_id: string;
-  display_name: string;
-  description: string;
   capability_ids?: string[];
+  description: string;
+  display_name: string;
   suggested_extension_ids?: string[];
+}
+
+export interface ChangeDecisionRequest {
+  approved: boolean;
+  comment?: string | null;
+}
+
+export interface ChangeDecisionResult {
+  affected_paths?: string[];
+  change_id: string;
+  commit_hash?: string | null;
+  message: string;
+  requested_decision: "approve" | "reject";
+  result_status: "applied" | "failed" | "noop" | "rejected";
+  reviewed_change: ChangeRecord;
 }
 
 export interface ChangePasswordRequest {
@@ -244,91 +259,96 @@ export interface ChangePasswordRequest {
 }
 
 export interface ChangeRecord {
-  change_id: string;
-  project_id?: string | null;
   agent_id: string;
-  change_type: "config_update" | "prompt_update" | "skill_update" | "skill_install" | "pipeline_deploy" | "manual" | "capability_usage";
+  applied_at?: string | null;
+  change_id: string;
+  change_type: "capability_usage" | "config_update" | "manual" | "memory_promotion" | "pipeline_deploy" | "prompt_update" | "skill_install" | "skill_update";
+  created_at: string;
   description: string;
-  triggered_by: "keeper" | "pm" | "system" | "validator";
-  status: "pending" | "approved" | "rejected" | "applied" | "failed" | "suppressed";
   diff_content?: string | null;
-  proposal_risk_level?: "low" | "medium" | "high" | null;
-  proposal_auto_apply?: boolean | null;
+  project_id?: string | null;
   proposal_application_safe?: boolean | null;
+  proposal_auto_apply?: boolean | null;
   proposal_metadata?: JsonMap | null;
-  shadow_test_result?: JsonMap | null;
+  proposal_risk_level?: "high" | "low" | "medium" | null;
   related_run_id?: string | null;
   related_trace_id?: string | null;
-  created_at: string;
-  applied_at?: string | null;
+  shadow_test_result?: JsonMap | null;
+  status: "applied" | "approved" | "failed" | "pending" | "rejected" | "suppressed";
+  triggered_by: "admin" | "keeper" | "pm" | "system" | "validator";
 }
 
 export interface ChannelInfo {
   channel_id: string;
   feishu_app_id: string;
-  label?: string | null;
   is_keeper?: boolean;
+  label?: string | null;
+}
+
+export interface ContinuityNoteCandidateDetail {
+  note_class?: string | null;
+  payload_type: "continuity_note";
 }
 
 export interface ConversationMessageItem {
-  message_id: string;
-  session_id: string;
-  project_id: string;
   agent_id: string;
+  content_json?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
+  content_text: string;
+  created_at: string;
+  message_id: string;
+  message_source_id?: string | null;
+  project_id: string;
+  role: "assistant" | "system" | "tool" | "user" | string;
   run_id?: string | null;
-  trace_id?: string | null;
-  role: "user" | "assistant" | "tool" | "system" | string;
   sender_id?: string | null;
   sender_name?: string | null;
-  content_text: string;
-  content_json?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
-  message_source_id?: string | null;
-  created_at: string;
+  session_id: string;
+  trace_id?: string | null;
 }
 
 export interface ConversationMessagePage {
-  session_id: string;
-  project_id: string;
-  messages: ConversationMessageItem[];
   has_more_before?: boolean;
+  messages: ConversationMessageItem[];
+  project_id: string;
+  session_id: string;
 }
 
 export interface ConversationSessionDetail {
-  session_id: string;
-  project_id: string;
   agent_id: string;
-  agent_role: "keeper" | "scout" | "queen" | "worker" | string;
-  source: "feishu_private" | "feishu_group" | "web_direct" | "web_group";
+  agent_role: "keeper" | "queen" | "scout" | "worker" | string;
   counterparty_id?: string | null;
   counterparty_name?: string | null;
   group_id?: string | null;
-  status: string;
-  message_count: number;
-  started_at: string;
   last_message_at: string;
   last_trace_id?: string | null;
+  message_count: number;
   messages: ConversationMessageItem[];
+  project_id: string;
+  session_id: string;
+  source: "feishu_group" | "feishu_private" | "web_direct" | "web_group";
+  started_at: string;
+  status: string;
 }
 
 export interface ConversationSessionListItem {
-  session_id: string;
-  project_id: string;
   agent_id: string;
-  agent_role: "keeper" | "scout" | "queen" | "worker" | string;
-  source: "feishu_private" | "feishu_group" | "web_direct" | "web_group";
+  agent_role: "keeper" | "queen" | "scout" | "worker" | string;
   counterparty_id?: string | null;
   counterparty_name?: string | null;
   group_id?: string | null;
-  status: string;
-  message_count: number;
-  started_at: string;
   last_message_at: string;
   last_trace_id?: string | null;
+  message_count: number;
+  project_id: string;
+  session_id: string;
+  source: "feishu_group" | "feishu_private" | "web_direct" | "web_group";
+  started_at: string;
+  status: string;
 }
 
 export interface CreateChannelRequest {
-  feishu_app_id: string;
   app_secret: string;
+  feishu_app_id: string;
   label?: string | null;
 }
 
@@ -337,73 +357,73 @@ export interface CreateInviteCodeRequest {
 }
 
 export interface CreateLocalChatRoomRequest {
-  room_name: string;
   role_description?: string | null;
+  room_name: string;
 }
 
 export interface CreateProjectRequest {
-  project_name: string;
   keywords?: string[];
+  project_name: string;
   template_name?: string | null;
 }
 
 export interface CreateScoutRequest {
+  channel_id: string;
   chat_id: string;
   group_name: string;
-  group_type?: "internal" | "client";
+  group_type?: "client" | "internal";
   role_description: string;
-  channel_id: string;
 }
 
 export interface CurrentUser {
-  username: string;
-  role: "pm" | "admin";
   projects: string[];
+  role: "admin" | "pm";
+  username: string;
 }
 
 export interface DevTaskArtifactReadyEventInfo {
-  sequence_no: number;
-  event_kind: "artifact_ready";
   created_at: string;
+  event_kind: "artifact_ready";
   payload: DevTaskArtifactReadyPayload;
+  sequence_no: number;
 }
 
 export interface DevTaskArtifactReadyPayload {
   artifact_id: string;
-  kind: "patch" | "changed_files" | "command_log" | "test_summary" | "summary";
+  kind: "changed_files" | "command_log" | "patch" | "summary" | "test_summary";
   path: string;
   size_bytes: number;
   summary?: string | null;
 }
 
 export interface DevTaskCreateRequest {
+  acceptance_criteria?: string[];
+  backend: "codex";
+  execution_profile_id?: string | null;
+  network_mode?: "allowlisted" | "disabled";
   project_id: string;
+  prompt: string;
+  recipe_id?: string | null;
   requested_by: string;
   requested_via_agent_id: string;
-  backend: "codex";
-  task_type: string;
-  network_mode?: "disabled" | "allowlisted";
-  recipe_id?: string | null;
-  execution_profile_id?: string | null;
   target_paths?: string[];
-  prompt: string;
-  acceptance_criteria?: string[];
-  workspace_path?: string | null;
+  task_type: string;
   workspace_archive_b64?: string | null;
+  workspace_path?: string | null;
 }
 
 export interface DevTaskLifecycleEventInfo {
-  sequence_no: number;
-  event_kind: "lifecycle";
   created_at: string;
+  event_kind: "lifecycle";
   payload: DevTaskLifecycleEventPayload;
+  sequence_no: number;
 }
 
 export interface DevTaskLifecycleEventPayload {
-  status: "queued" | "running" | "completed" | "failed" | "cancelled" | "stale";
   backend: string;
-  summary?: string | null;
   error?: string | null;
+  status: "cancelled" | "completed" | "failed" | "queued" | "running" | "stale";
+  summary?: string | null;
   terminal?: boolean;
 }
 
@@ -420,141 +440,156 @@ export interface DevTaskRuntimeEventPage {
 }
 
 export interface DevTaskRuntimeInfo {
-  backend_run_id: string;
-  status: string;
-  execution_class: string;
-  pid?: number | null;
-  workspace_path?: string | null;
   artifact_root?: string | null;
-  log_root?: string | null;
-  last_heartbeat?: string | null;
-  started_at?: string | null;
+  backend_run_id: string;
+  execution_class: string;
   finished_at?: string | null;
+  last_heartbeat?: string | null;
+  log_root?: string | null;
+  pid?: number | null;
+  started_at?: string | null;
+  status: string;
+  workspace_path?: string | null;
 }
 
 export interface DevTaskStderrEventInfo {
-  sequence_no: number;
-  event_kind: "stderr";
   created_at: string;
+  event_kind: "stderr";
   payload: DevTaskLogEventPayload;
+  sequence_no: number;
 }
 
 export interface DevTaskStdoutEventInfo {
-  sequence_no: number;
-  event_kind: "stdout";
   created_at: string;
+  event_kind: "stdout";
   payload: DevTaskLogEventPayload;
+  sequence_no: number;
 }
 
 export interface DevTaskTokenInfo {
-  token: string;
-  task_id: string;
-  project_id: string;
-  backend: string;
   allowed_models: string[];
-  max_requests: number;
+  backend: string;
+  expires_at: string;
   max_input_tokens: number;
   max_output_tokens: number;
-  expires_at: string;
+  max_requests: number;
+  project_id: string;
+  task_id: string;
+  token: string;
 }
 
 export interface DevTaskTokenIssueRequest {
-  task_id: string;
-  project_id: string;
-  backend: string;
   allowed_models: string[];
-  max_requests?: number;
+  backend: string;
+  expires_in_seconds?: number;
   max_input_tokens?: number;
   max_output_tokens?: number;
-  expires_in_seconds?: number;
+  max_requests?: number;
+  project_id: string;
+  task_id: string;
+}
+
+export interface DurableFactCandidateDetail {
+  fact_category: string;
+  payload_type: "durable_fact";
+  promotion_risk: "high" | "low" | "medium";
+  suggested_destination: string;
 }
 
 export interface EffectiveAgentAISettings {
   agent_id: string;
-  project_id: string;
-  role: "queen" | "keeper" | "scout" | "worker";
-  group_id?: string | null;
   effective_profile: string;
-  effective_source: "task_explicit_model" | "agent_override" | "group_scout_override" | "project_role_override" | "project_default" | "platform_role_default" | "platform_default";
+  effective_source: "agent_override" | "group_scout_override" | "platform_default" | "platform_role_default" | "project_default" | "project_role_override" | "task_explicit_model";
+  group_id?: string | null;
   llm_config: ResolvedLLMConfig;
+  project_id: string;
+  role: "keeper" | "queen" | "scout" | "worker";
   source_chain?: AISettingsSourceEntry[];
 }
 
-export type ExtensionAssignmentType = "project" | "agent" | "blueprint_default";
+export type ExtensionAssignmentType = "agent" | "blueprint_default" | "project";
 
 export interface ExtensionCatalogRecord {
-  extension_id: string;
-  extension_type: ExtensionKind;
-  version: string;
-  publisher: string;
-  display_name: string;
-  description: string;
-  source_type: MarketplaceSourceType;
-  source_id: string;
-  trust_tier: ExtensionTrustTier;
-  review_status: string;
-  runtime: ExtensionRuntime;
-  supported_channel_providers?: string[];
   capabilities_provided?: string[];
   capabilities_required?: string[];
-  install_ref?: string | null;
+  description: string;
+  display_name: string;
   docs_url?: string | null;
+  extension_id: string;
+  extension_type: ExtensionKind;
+  install_ref?: string | null;
+  publisher: string;
+  review_status: string;
+  runtime: ExtensionRuntime;
+  source_id: string;
+  source_type: MarketplaceSourceType;
+  supported_channel_providers?: string[];
+  trust_tier: ExtensionTrustTier;
+  version: string;
 }
 
-export type ExtensionInstallState = "installed" | "failed" | "pending" | "removed";
+export type ExtensionInstallState = "failed" | "installed" | "pending" | "removed";
 
-export type ExtensionKind = "plugin" | "skill_pack" | "bundle" | "blueprint";
+export type ExtensionKind = "blueprint" | "bundle" | "plugin" | "skill_pack";
 
-export type ExtensionRuntime = "builtin" | "sandboxed_package" | "remote_plugin";
+export type ExtensionRuntime = "builtin" | "remote_plugin" | "sandboxed_package";
 
-export type ExtensionTrustTier = "first_party" | "verified_public" | "private_signed" | "private_unreviewed" | "experimental";
+export type ExtensionTrustTier = "experimental" | "first_party" | "private_signed" | "private_unreviewed" | "verified_public";
 
 export interface HTTPValidationError {
   detail?: ValidationError[];
 }
 
 export interface InstallExtensionRequest {
-  source_id: string;
   extension_id: string;
+  source_id: string;
   version: string;
 }
 
 export interface InstallExtensionResponse {
   extension_id: string;
-  version: string;
   install_state: ExtensionInstallState;
+  version: string;
 }
 
 export interface InstalledExtensionRecord {
-  extension_id: string;
-  version: string;
-  installed_from_source_id: string;
-  installed_from_source_type: MarketplaceSourceType;
-  install_state: ExtensionInstallState;
   enabled: boolean;
+  error?: string | null;
+  extension_id: string;
+  install_state: ExtensionInstallState;
   installed_at: string;
   installed_by: string;
+  installed_from_source_id: string;
+  installed_from_source_type: MarketplaceSourceType;
   local_runtime_ref?: string | null;
-  error?: string | null;
+  version: string;
 }
 
 export interface InstalledSkillAssignmentInfo {
-  name: string;
-  version?: string;
-  source?: "builtin" | "project-local";
-  template_name?: string | null;
+  install_mode?: "catalog" | "override" | null;
   local_path?: string | null;
   local_state?: "clean" | "dirty" | "missing" | null;
-  install_mode?: "catalog" | "override" | null;
+  name: string;
+  source?: "builtin" | "project-local";
+  template_name?: string | null;
+  version?: string;
+}
+
+export interface InstalledSkillPatchCandidateDetail {
+  local_path: string;
+  patch_preview: string;
+  payload_type: "installed_skill_patch";
+  skill_name: string;
+  target_agent_id: string;
 }
 
 export interface InviteCodeInfo {
   code: string;
   created_by: string;
-  used_by?: string | null;
-  used_at?: string | null;
   expires_at: string;
-  status: "active" | "used" | "expired";
+  status: "active" | "expired" | "used";
+  used_at?: string | null;
+  used_by?: string | null;
 }
 
 export interface JsonMap {
@@ -565,9 +600,9 @@ export type JsonValue = string | number | boolean | JsonValue[] | JsonMap | null
 
 export interface KeeperPairingCodeInfo {
   code: string;
-  project_id: string;
   expires_at: string;
-  status: "active" | "used" | "expired";
+  project_id: string;
+  status: "active" | "expired" | "used";
 }
 
 export interface ListCapabilityBundlesResponse {
@@ -589,58 +624,58 @@ export interface ListMarketplaceSourcesResponse {
 }
 
 export interface LocalChatRoomDetail {
-  room_id: string;
+  created_at: string;
+  last_message_at?: string | null;
+  last_trace_id?: string | null;
+  message_count?: number;
+  messages?: ConversationMessageItem[];
   project_id: string;
+  room_id: string;
   room_name: string;
   scout_agent_id: string;
   source?: "web_group";
   transcript_session_id?: string | null;
-  message_count?: number;
-  last_trace_id?: string | null;
-  last_message_at?: string | null;
-  created_at: string;
-  messages?: ConversationMessageItem[];
 }
 
 export interface LocalChatRoomSummary {
-  room_id: string;
+  created_at: string;
+  last_message_at?: string | null;
+  last_trace_id?: string | null;
+  message_count?: number;
   project_id: string;
+  room_id: string;
   room_name: string;
   scout_agent_id: string;
   source?: "web_group";
   transcript_session_id?: string | null;
-  message_count?: number;
-  last_trace_id?: string | null;
-  last_message_at?: string | null;
-  created_at: string;
 }
 
 export interface LoginRequest {
-  username: string;
   password: string;
+  username: string;
 }
 
 export interface MarketplaceSourceRecord {
-  source_id: string;
-  source_type: MarketplaceSourceType;
-  display_name: string;
   base_url?: string | null;
+  display_name: string;
   enabled?: boolean;
-  priority?: number;
-  requires_auth?: boolean;
   last_sync_at?: string | null;
   last_sync_status?: string | null;
+  priority?: number;
+  requires_auth?: boolean;
+  source_id: string;
+  source_type: MarketplaceSourceType;
 }
 
-export type MarketplaceSourceType = "built_in" | "community_registry" | "private_registry" | "local_upload";
+export type MarketplaceSourceType = "built_in" | "community_registry" | "local_upload" | "private_registry";
 
 export interface MessageResponse {
   message: string;
 }
 
 export interface MetricsData {
-  metric_name: string;
   data_points: MetricsDataPoint[];
+  metric_name: string;
   total: number;
 }
 
@@ -650,39 +685,112 @@ export interface MetricsDataPoint {
 }
 
 export interface OrphanedProjectInfo {
-  project_id: string;
-  project_name: string;
-  pm_user_id?: string | null;
   config_path: string;
   created_at: string;
+  pm_user_id?: string | null;
+  project_id: string;
+  project_name: string;
 }
 
 export interface PlatformAISettings_Input {
   default_profile: string;
-  role_defaults?: AIRoleProfileMap;
   profiles?: Record<string, AIProfileDefinition>;
+  role_defaults?: AIRoleProfileMap;
   updated_at?: string | null;
   updated_by?: string | null;
 }
 
 export interface PlatformAISettings_Output {
   default_profile: string;
-  role_defaults?: AIRoleProfileMap;
   profiles?: Record<string, AIProfileDefinition>;
+  role_defaults?: AIRoleProfileMap;
   updated_at?: string | null;
   updated_by?: string | null;
 }
 
 export interface PlatformHealth {
-  status: "ok" | "degraded";
-  db: "healthy" | "unreachable";
   agents: AgentPoolHealth;
+  db: "healthy" | "unreachable";
+  status: "degraded" | "ok";
 }
 
 export interface PostLocalChatRoomMessageRequest {
+  content_text: string;
   sender_id: string;
   sender_name: string;
-  content_text: string;
+}
+
+export interface PostRunReviewCandidate {
+  agent_id: string;
+  candidate_id: string;
+  candidate_type: "continuity_note" | "durable_fact" | "installed_skill_patch";
+  confidence?: number | null;
+  created_at: string;
+  detail_payload?: PostRunReviewCandidateDetailPayload | null;
+  detail_payload_ref?: string | null;
+  evidence_refs?: PostRunReviewEvidenceRef[];
+  expired_at?: string | null;
+  expires_at?: string | null;
+  last_reviewed_at?: string | null;
+  project_id: string;
+  rationale?: string | null;
+  review_count?: number;
+  run_id?: string | null;
+  source_message_count?: number;
+  source_tool_result_count?: number;
+  state_classification: "runtime_continuity";
+  status: "applied" | "approved" | "expired" | "failed" | "pending" | "rejected";
+  summary: string;
+  target_surface: string;
+  trace_id: string;
+}
+
+export type PostRunReviewCandidateDetailPayload = DurableFactCandidateDetail | InstalledSkillPatchCandidateDetail | ContinuityNoteCandidateDetail;
+
+export interface PostRunReviewDecisionRequest {
+  approved: boolean;
+  comment?: string | null;
+}
+
+export interface PostRunReviewDecisionResult {
+  affected_paths?: string[];
+  candidate_id: string;
+  candidate_type: "continuity_note" | "durable_fact" | "installed_skill_patch";
+  change_id?: string | null;
+  change_status?: "applied" | "approved" | "failed" | "noop" | "pending" | "rejected" | null;
+  commit_hash?: string | null;
+  message: string;
+  requested_decision: "approve" | "reject";
+  result_status: "applied" | "approved" | "failed" | "noop" | "rejected" | "unavailable";
+  reviewed_candidate: PostRunReviewCandidate;
+}
+
+export interface PostRunReviewEvidenceRef {
+  excerpt?: string | null;
+  label?: string | null;
+  ref_id: string;
+  ref_type: "conversation_message" | "memory_entry" | "message" | "run_event" | "tool_artifact";
+}
+
+export interface PostRunReviewQueueSummary {
+  generated_at: string;
+  total_expired?: number;
+  total_pending?: number;
+  total_stale?: number;
+  type_stats?: PostRunReviewQueueTypeStats[];
+}
+
+export interface PostRunReviewQueueTypeStats {
+  candidate_type: "continuity_note" | "durable_fact" | "installed_skill_patch";
+  expired_count?: number;
+  failed_count?: number;
+  pending_count?: number;
+  promoted_count?: number;
+  promotion_rate?: number;
+  rejected_count?: number;
+  reviewed_count?: number;
+  stale_count?: number;
+  total_count?: number;
 }
 
 export interface PostSessionMessageRequest {
@@ -690,78 +798,78 @@ export interface PostSessionMessageRequest {
 }
 
 export interface ProjectAISettings_Input {
-  default_profile: string;
   allowed_profiles?: string[];
+  default_profile: string;
   role_overrides?: AIRoleProfileMap;
 }
 
 export interface ProjectAISettings_Output {
-  default_profile: string;
   allowed_profiles?: string[];
+  default_profile: string;
   role_overrides?: AIRoleProfileMap;
 }
 
 export interface ProjectAISettingsResponse {
-  project_id: string;
-  settings: ProjectAISettings_Output;
   available_profiles?: Record<string, AIProfileDefinition>;
   platform_default_profile: string;
   platform_role_defaults?: AIRoleProfileMap;
+  project_id: string;
+  settings: ProjectAISettings_Output;
 }
 
 export interface ProjectCapabilityBundleAssignment {
-  project_id: string;
-  bundle_id: string;
-  assignment_type: CapabilityBundleAssignmentType;
   agent_id?: string | null;
-  capability_ids?: string[];
   assigned_at: string;
   assigned_by: string;
+  assignment_type: CapabilityBundleAssignmentType;
+  bundle_id: string;
+  capability_ids?: string[];
+  project_id: string;
 }
 
 export interface ProjectDetail {
-  project_id: string;
-  project_name: string;
-  status: "active" | "paused" | "archived";
-  pm_user_id: string;
-  created_at: string;
   agents: AgentStatus[];
+  created_at: string;
+  keeper_extension_assignments?: ProjectExtensionAssignment[];
   keeper_installed_skills?: string[];
   keeper_skill_assignments?: InstalledSkillAssignmentInfo[];
-  keeper_extension_assignments?: ProjectExtensionAssignment[];
-  scouts: ScoutInfo[];
+  pm_user_id: string;
+  project_id: string;
+  project_name: string;
   recent_changes: ChangeRecord[];
+  scouts: ScoutInfo[];
+  status: "active" | "archived" | "paused";
 }
 
 export interface ProjectExtensionAssignment {
-  project_id: string;
-  extension_id: string;
-  version: string;
-  assignment_type: ExtensionAssignmentType;
   agent_id?: string | null;
-  enabled?: boolean;
   assigned_at: string;
   assigned_by: string;
+  assignment_type: ExtensionAssignmentType;
+  enabled?: boolean;
+  extension_id: string;
+  project_id: string;
+  version: string;
 }
 
 export interface ProjectInstalledSkillContentInfo {
-  target_agent_id: string;
-  target_agent_role: "keeper" | "scout";
   group_id?: string | null;
-  skill_name: string;
-  template_name?: string | null;
-  version: string;
-  source: "builtin" | "project-local";
   local_path: string;
   local_state: "clean" | "dirty" | "missing";
-  skill_markdown: string;
   script_content: string;
+  skill_markdown: string;
+  skill_name: string;
+  source: "builtin" | "project-local";
+  target_agent_id: string;
+  target_agent_role: "keeper" | "scout";
+  template_name?: string | null;
+  version: string;
 }
 
 export interface ProjectInstalledSkillContentUpdateRequest {
-  target_agent_id: string;
-  skill_markdown: string;
   script_content: string;
+  skill_markdown: string;
+  target_agent_id: string;
 }
 
 export interface ProjectSkillActorGrantInfo {
@@ -770,53 +878,53 @@ export interface ProjectSkillActorGrantInfo {
 }
 
 export interface ProjectSkillCatalogItem {
-  skill_name: string;
-  version: string;
-  source: "builtin" | "project-local";
-  description: string;
   compatible_agent_roles?: string[];
+  description: string;
+  skill_name: string;
+  source: "builtin" | "project-local";
+  version: string;
 }
 
 export interface ProjectSkillCatalogResponse {
-  actor_role: "pm" | "admin" | "system";
-  target_agent_role: "keeper" | "scout";
+  actor_role: "admin" | "pm" | "system";
   items?: ProjectSkillCatalogItem[];
+  target_agent_role: "keeper" | "scout";
   total: number;
 }
 
 export interface ProjectSkillDraftInfo {
-  skill_name: string;
   draft_path: string;
-  status: "draft";
-  updated_at: string;
   evaluation_path?: string | null;
   promotion_ready?: boolean;
+  skill_name: string;
+  status: "draft";
+  updated_at: string;
 }
 
 export interface ProjectSkillDraftRequest {
-  skill_markdown: string;
   script_content: string;
+  skill_markdown: string;
 }
 
 export interface ProjectSkillEvaluationInfo {
-  skill_name: string;
-  draft_path: string;
-  evaluation_path: string;
-  status: "ready" | "blocked";
-  risk_level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-  promotion_ready: boolean;
-  evaluated_at: string;
-  version: string;
   description: string;
+  draft_path: string;
+  evaluated_at: string;
+  evaluation_path: string;
   findings?: ProjectSkillFindingInfo[];
+  promotion_ready: boolean;
+  risk_level: "CRITICAL" | "HIGH" | "LOW" | "MEDIUM";
+  skill_name: string;
+  status: "blocked" | "ready";
+  version: string;
 }
 
 export interface ProjectSkillFindingInfo {
+  detail: string;
   dimension: string;
-  severity: string;
   file_path: string;
   line?: number | null;
-  detail: string;
+  severity: string;
 }
 
 export interface ProjectSkillInstallGrantInfo {
@@ -826,43 +934,43 @@ export interface ProjectSkillInstallGrantInfo {
 }
 
 export interface ProjectSkillInstallGrantMatrix_Input {
-  pm: ProjectSkillActorGrantInfo;
   admin: ProjectSkillActorGrantInfo;
+  pm: ProjectSkillActorGrantInfo;
   system: ProjectSkillActorGrantInfo;
 }
 
 export interface ProjectSkillInstallGrantMatrix_Output {
-  pm: ProjectSkillActorGrantInfo;
   admin: ProjectSkillActorGrantInfo;
+  pm: ProjectSkillActorGrantInfo;
   system: ProjectSkillActorGrantInfo;
 }
 
 export interface ProjectSkillInstallRequest {
-  target_agent_id?: string | null;
-  target_agent_role?: "keeper" | "scout" | null;
+  conflict_action?: "cancel" | "overwrite" | "rename" | null;
   group_id?: string | null;
-  skill_name: string;
-  runtime_name?: string | null;
-  version?: string | null;
-  source?: "builtin" | "project-local" | null;
   install_mode?: "catalog" | "override";
   override_reason?: string | null;
-  conflict_action?: "cancel" | "overwrite" | "rename" | null;
+  runtime_name?: string | null;
+  skill_name: string;
+  source?: "builtin" | "project-local" | null;
+  target_agent_id?: string | null;
+  target_agent_role?: "keeper" | "scout" | null;
+  version?: string | null;
 }
 
 export interface ProjectSkillInstallResponse {
-  target_agent_id: string;
-  target_agent_role: "keeper" | "scout";
   group_id?: string | null;
-  skill_name: string;
-  template_name: string;
-  version: string;
-  source: "builtin" | "project-local";
   local_path?: string | null;
   local_state?: "clean" | "dirty" | "missing" | null;
-  status: "installed" | "already_installed" | "conflict";
-  supported_conflict_actions?: ("cancel" | "overwrite" | "rename")[];
   message: string;
+  skill_name: string;
+  source: "builtin" | "project-local";
+  status: "already_installed" | "conflict" | "installed";
+  supported_conflict_actions?: ("cancel" | "overwrite" | "rename")[];
+  target_agent_id: string;
+  target_agent_role: "keeper" | "scout";
+  template_name: string;
+  version: string;
 }
 
 export interface ProjectSkillPolicyInfo {
@@ -874,140 +982,140 @@ export interface ProjectSkillPolicyUpdateRequest {
 }
 
 export interface ProjectSkillPromotionInfo {
-  skill_name: string;
-  promoted_path: string;
-  status: "promoted";
-  risk_level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-  promoted_at: string;
   evaluated_at: string;
+  promoted_at: string;
+  promoted_path: string;
+  risk_level: "CRITICAL" | "HIGH" | "LOW" | "MEDIUM";
+  skill_name: string;
+  status: "promoted";
 }
 
 export interface ProjectSkillRemoveRequest {
-  target_agent_id?: string | null;
-  target_agent_role?: "keeper" | "scout" | null;
   group_id?: string | null;
-  skill_name: string;
   install_mode?: "catalog" | "override";
   override_reason?: string | null;
+  skill_name: string;
+  target_agent_id?: string | null;
+  target_agent_role?: "keeper" | "scout" | null;
 }
 
 export interface ProjectSkillRemoveResponse {
+  group_id?: string | null;
+  message: string;
+  skill_name: string;
+  source?: "builtin" | "project-local" | null;
+  status: "not_installed" | "removed";
   target_agent_id: string;
   target_agent_role: "keeper" | "scout";
-  group_id?: string | null;
-  skill_name: string;
   template_name?: string | null;
   version?: string | null;
-  source?: "builtin" | "project-local" | null;
-  status: "removed" | "not_installed";
-  message: string;
 }
 
 export interface ProjectSkillSecurityScanInfo {
-  skill_name: string;
-  risk_level: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
   findings?: ProjectSkillFindingInfo[];
+  risk_level: "CRITICAL" | "HIGH" | "LOW" | "MEDIUM";
+  skill_name: string;
 }
 
 export interface ProjectSkillUpgradeRequest {
-  target_agent_id?: string | null;
-  target_agent_role?: "keeper" | "scout" | null;
+  conflict_action?: "cancel" | "overwrite" | "rename" | null;
   group_id?: string | null;
-  skill_name: string;
-  target_version: string;
   install_mode?: "catalog" | "override";
   override_reason?: string | null;
-  conflict_action?: "cancel" | "overwrite" | "rename" | null;
+  skill_name: string;
+  target_agent_id?: string | null;
+  target_agent_role?: "keeper" | "scout" | null;
+  target_version: string;
 }
 
 export interface ProjectSkillUpgradeResponse {
-  target_agent_id: string;
-  target_agent_role: "keeper" | "scout";
   group_id?: string | null;
-  skill_name: string;
-  template_name: string;
-  previous_version: string;
-  version: string;
-  source: "builtin" | "project-local";
   local_path?: string | null;
   local_state?: "clean" | "dirty" | "missing" | null;
-  status: "upgraded" | "already_at_version" | "conflict";
-  supported_conflict_actions?: ("cancel" | "overwrite" | "rename")[];
   message: string;
+  previous_version: string;
+  skill_name: string;
+  source: "builtin" | "project-local";
+  status: "already_at_version" | "conflict" | "upgraded";
+  supported_conflict_actions?: ("cancel" | "overwrite" | "rename")[];
+  target_agent_id: string;
+  target_agent_role: "keeper" | "scout";
+  template_name: string;
+  version: string;
 }
 
 export interface ProjectSummary {
+  created_at: string;
+  keeper_status: "active" | "error" | "idle" | "stopped";
+  pending_signal_count?: number;
+  pipeline_status?: "error" | "running" | "stopped" | null;
+  pm_user_id: string;
   project_id: string;
   project_name: string;
-  status: "active" | "paused" | "archived";
-  pm_user_id: string;
-  keeper_status: "active" | "idle" | "error" | "stopped";
   scout_count: number;
-  pipeline_status?: "running" | "stopped" | "error" | null;
+  status: "active" | "archived" | "paused";
   today_signal_count?: number;
-  pending_signal_count?: number;
-  created_at: string;
 }
 
 export interface PromptTestRecord {
-  test_id: string;
-  project_id: string;
-  pipeline_id: string;
-  run_at: string;
-  production_prompt?: string | null;
-  shadow_prompt: string;
-  input_sample?: (string | Record<string, string | number | boolean | string[] | number[] | boolean[] | null>)[];
-  production_output?: (string | Record<string, string | number | boolean | string[] | number[] | boolean[] | null>)[];
-  shadow_output?: (string | Record<string, string | number | boolean | string[] | number[] | boolean[] | null>)[];
-  diff_count: number;
-  total_count: number;
-  status: "pending" | "approved" | "rejected";
   created_at: string;
+  diff_count: number;
+  input_sample?: (string | Record<string, string | number | boolean | string[] | number[] | boolean[] | null>)[];
+  pipeline_id: string;
+  production_output?: (string | Record<string, string | number | boolean | string[] | number[] | boolean[] | null>)[];
+  production_prompt?: string | null;
+  project_id: string;
+  run_at: string;
+  shadow_output?: (string | Record<string, string | number | boolean | string[] | number[] | boolean[] | null>)[];
+  shadow_prompt: string;
+  status: "approved" | "pending" | "rejected";
+  test_id: string;
+  total_count: number;
 }
 
 export interface QueenMonitorStatus {
-  agent_id: string;
-  current_status: "healthy" | "running" | "delayed" | "failed" | "never_run";
-  loaded_in_pool: boolean;
   active_agent_count: number;
+  agent_id: string;
+  anomalies_in_latest_window: number;
+  consecutive_healthy_runs?: number;
+  current_status: "delayed" | "failed" | "healthy" | "never_run" | "running";
+  failed_runs_last_12?: number;
+  last_delayed_by_minutes?: number | null;
+  last_duration_ms?: number | null;
+  last_failed_at?: string | null;
+  last_finished_at?: string | null;
+  last_heartbeat_at?: string | null;
+  last_non_healthy_at?: string | null;
+  last_success_at?: string | null;
+  latest_error_message?: string | null;
+  latest_trace_id?: string | null;
+  loaded_in_pool: boolean;
+  missed_runs_last_24h?: number;
+  next_scheduled_run_at: string;
+  restart_actions_in_latest_window: number;
   silent_agent_count: number;
   silent_keeper_count: number;
-  anomalies_in_latest_window: number;
-  restart_actions_in_latest_window: number;
-  last_heartbeat_at?: string | null;
-  last_finished_at?: string | null;
-  last_success_at?: string | null;
-  next_scheduled_run_at: string;
-  last_duration_ms?: number | null;
-  latest_trace_id?: string | null;
-  latest_error_message?: string | null;
-  failed_runs_last_12?: number;
-  consecutive_healthy_runs?: number;
-  last_non_healthy_at?: string | null;
-  last_failed_at?: string | null;
-  last_delayed_by_minutes?: number | null;
-  missed_runs_last_24h?: number;
 }
 
 export interface ReissueActivationResponse {
-  user: AuthorizedUser;
   activation_url: string;
+  user: AuthorizedUser;
 }
 
 export interface RelayChatRequest {
-  model: string;
-  messages: Record<string, unknown>[];
   max_tokens?: number;
+  messages: Record<string, unknown>[];
+  model: string;
   temperature?: number;
   tools?: Record<string, unknown>[] | null;
 }
 
 export interface RelayChatResponse {
+  raw?: Record<string, unknown>;
+  stop_reason: string;
   text: string;
   tool_calls: Record<string, unknown>[];
   usage: Record<string, number>;
-  stop_reason: string;
-  raw?: Record<string, unknown>;
 }
 
 export interface ResetPasswordRequest {
@@ -1015,25 +1123,25 @@ export interface ResetPasswordRequest {
 }
 
 export interface ResolvedLLMConfig {
-  model: string;
-  provider?: string | null;
   fallback_model?: string | null;
   max_tokens: number;
+  model: string;
+  provider?: string | null;
   temperature: number;
 }
 
 export interface ScoutInfo {
   agent_id: string;
+  channel_id?: string | null;
+  created_at: string;
+  extension_assignments?: ProjectExtensionAssignment[];
   group_id: string;
   group_name: string;
-  group_type: "internal" | "client";
-  status: "active" | "idle" | "error";
-  installed_skills: string[];
+  group_type: "client" | "internal";
   installed_skill_assignments?: InstalledSkillAssignmentInfo[];
-  extension_assignments?: ProjectExtensionAssignment[];
-  channel_id?: string | null;
+  installed_skills: string[];
   role_description?: string | null;
-  created_at: string;
+  status: "active" | "error" | "idle";
 }
 
 export interface SetExtensionEnabledRequest {
@@ -1041,46 +1149,46 @@ export interface SetExtensionEnabledRequest {
 }
 
 export interface SetExtensionEnabledResponse {
-  extension_id: string;
-  version: string;
-  install_state: ExtensionInstallState;
   enabled: boolean;
+  extension_id: string;
+  install_state: ExtensionInstallState;
+  version: string;
 }
 
 export interface SignalRecord {
-  signal_id: string;
-  project_id: string;
-  group_id: string;
-  raw_content: string;
-  signal_type: string;
-  severity: "low" | "medium" | "high";
-  status: "pending" | "processed" | "ignored";
   created_at: string;
+  group_id: string;
   processed_at?: string | null;
+  project_id: string;
+  raw_content: string;
+  severity: "high" | "low" | "medium";
+  signal_id: string;
+  signal_type: string;
+  status: "ignored" | "pending" | "processed";
 }
 
 export interface SpanDetail {
-  span_id: string;
-  parent_span_id?: string | null;
-  operation: string;
-  status: string;
-  start_time: string;
-  duration_ms: number;
   attributes?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
+  duration_ms: number;
+  operation: string;
+  parent_span_id?: string | null;
+  span_id: string;
+  start_time: string;
+  status: string;
 }
 
 export interface SyncMarketplaceSourceResponse {
-  source_id: string;
   accepted: boolean;
-  status: string;
   imported_count?: number;
+  source_id: string;
+  status: string;
   synced_at?: string | null;
 }
 
 export interface TemplateInfo {
+  description: string;
   key: string;
   name: string;
-  description: string;
 }
 
 export interface TestChannelRequest {
@@ -1089,102 +1197,102 @@ export interface TestChannelRequest {
 }
 
 export interface TestChannelResponse {
-  valid: boolean;
   message: string;
+  valid: boolean;
 }
 
 export interface TokenUsageDayRow {
   date: string;
-  model: string;
   input_tokens: number;
+  model: string;
   output_tokens: number;
 }
 
 export interface TokenUsageScopeRow {
-  scope_id: string;
-  model: string;
-  input_tokens: number;
-  output_tokens: number;
   cache_read_tokens?: number;
   cache_write_tokens?: number;
-  request_count: number;
   error_count?: number;
   estimated_cost_usd?: number | null;
+  input_tokens: number;
+  model: string;
+  output_tokens: number;
+  request_count: number;
+  scope_id: string;
 }
 
 export interface ToolArtifactDetail {
-  artifact_id: string;
-  run_id: string;
-  trace_id?: string | null;
-  project_id: string;
   agent_id: string;
-  tool_use_id?: string | null;
-  tool_name: string;
-  execution_context: "tool" | "skill";
-  execution_name: string;
   artifact_class: string;
-  summary_text: string;
-  raw_size_chars: number;
+  artifact_id: string;
   content_sha256: string;
-  metadata?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
   created_at: string;
+  execution_context: "skill" | "tool";
+  execution_name: string;
   full_content: string;
+  metadata?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
+  project_id: string;
+  raw_size_chars: number;
+  run_id: string;
+  summary_text: string;
+  tool_name: string;
+  tool_use_id?: string | null;
+  trace_id?: string | null;
 }
 
 export interface ToolArtifactListItem {
-  artifact_id: string;
-  run_id: string;
-  trace_id?: string | null;
-  project_id: string;
   agent_id: string;
-  tool_use_id?: string | null;
-  tool_name: string;
-  execution_context: "tool" | "skill";
-  execution_name: string;
   artifact_class: string;
-  summary_text: string;
-  raw_size_chars: number;
+  artifact_id: string;
   content_sha256: string;
-  metadata?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
   created_at: string;
+  execution_context: "skill" | "tool";
+  execution_name: string;
+  metadata?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
+  project_id: string;
+  raw_size_chars: number;
+  run_id: string;
+  summary_text: string;
+  tool_name: string;
+  tool_use_id?: string | null;
+  trace_id?: string | null;
 }
 
 export interface TraceDetail {
-  trace_id: string;
   project_id: string;
   spans: SpanDetail[];
+  trace_id: string;
 }
 
 export interface TraceListItem {
-  trace_id: string;
   agent_id: string;
+  created_at: string;
+  duration_ms: number;
   operation: string;
   status: string;
-  duration_ms: number;
-  created_at: string;
+  trace_id: string;
 }
 
-export type TrustTier = "first_party" | "verified_public" | "private_signed" | "private_unreviewed" | "experimental";
+export type TrustTier = "experimental" | "first_party" | "private_signed" | "private_unreviewed" | "verified_public";
 
 export interface UnassignExtensionRequest {
-  project_id: string;
-  extension_id: string;
-  assignment_type: "project" | "agent";
   agent_id?: string | null;
+  assignment_type: "agent" | "project";
+  extension_id: string;
+  project_id: string;
 }
 
 export interface UpdateChannelRequest {
-  feishu_app_id?: string | null;
   app_secret?: string | null;
+  feishu_app_id?: string | null;
   label?: string | null;
 }
 
 export interface UpdateScoutRequest {
+  channel_id?: string | null;
   chat_id?: string | null;
   group_name?: string | null;
-  group_type?: "internal" | "client" | null;
+  group_type?: "client" | "internal" | null;
   role_description?: string | null;
-  channel_id?: string | null;
 }
 
 export interface UpdateUserFeishuBindingRequest {
@@ -1192,23 +1300,23 @@ export interface UpdateUserFeishuBindingRequest {
 }
 
 export interface ValidationError {
+  ctx?: Record<string, unknown>;
+  input?: unknown;
   loc: (string | number)[];
   msg: string;
   type: string;
-  input?: unknown;
-  ctx?: Record<string, unknown>;
 }
 
 export interface WorkspaceFileEntryInfo {
-  path: string;
   is_dir: boolean;
+  path: string;
   size_bytes: number;
 }
 
 export interface WorkspaceListRequest {
   base_path?: string;
-  recursive?: boolean;
   limit?: number;
+  recursive?: boolean;
 }
 
 export interface WorkspaceListResponse {
@@ -1219,68 +1327,72 @@ export interface WorkspaceListResponse {
 
 export interface WorkspacePatchRequest {
   path: string;
-  search_text: string;
   replace_text: string;
+  search_text: string;
 }
 
 export interface WorkspacePatchResponse {
+  diff_preview: string;
   path: string;
   replacements: number;
   size_bytes: number;
-  diff_preview: string;
   truncated_preview?: boolean;
 }
 
 export interface WorkspaceReadRequest {
-  path: string;
-  start_line?: number | null;
   end_line?: number | null;
   max_bytes?: number;
+  path: string;
+  start_line?: number | null;
 }
 
 export interface WorkspaceReadResponse {
-  path: string;
   content: string;
-  truncated?: boolean;
-  start_line: number;
   end_line: number;
-  total_lines: number;
+  path: string;
   size_bytes: number;
+  start_line: number;
+  total_lines: number;
+  truncated?: boolean;
 }
 
 export interface WorkspaceSearchHitInfo {
-  path: string;
   line_number: number;
   line_text: string;
+  path: string;
 }
 
 export interface WorkspaceSearchRequest {
-  query: string;
   base_path?: string;
   limit?: number;
+  query: string;
 }
 
 export interface WorkspaceSearchResponse {
-  query: string;
   items?: WorkspaceSearchHitInfo[];
+  query: string;
   truncated?: boolean;
 }
 
 export interface WorkspaceWriteRequest {
-  path: string;
   content: string;
-  overwrite?: boolean;
   create_parents?: boolean;
+  overwrite?: boolean;
+  path: string;
 }
 
 export interface WorkspaceWriteResponse {
-  path: string;
   created: boolean;
   overwritten: boolean;
-  size_bytes: number;
+  path: string;
   preview: string;
+  size_bytes: number;
   truncated_preview?: boolean;
 }
+
+export type _PostRunReviewCandidateStatus = "applied" | "approved" | "expired" | "failed" | "pending" | "rejected";
+
+export type _PostRunReviewCandidateType = "continuity_note" | "durable_fact" | "installed_skill_patch";
 
 export interface hive__container__sandbox_api__DevTaskApprovalRequest {
   approved: boolean;
@@ -1290,52 +1402,52 @@ export interface hive__container__sandbox_api__DevTaskApprovalRequest {
 
 export interface hive__container__sandbox_api__DevTaskArtifactContent {
   artifact_id: string;
-  kind: string;
-  encoding: "utf-8" | "base64";
   content: string;
-  size_bytes: number;
+  encoding: "base64" | "utf-8";
+  kind: string;
   metadata?: JsonMap;
+  size_bytes: number;
 }
 
 export interface hive__container__sandbox_api__DevTaskArtifactInfo {
   artifact_id: string;
   kind: string;
+  metadata?: JsonMap;
   path: string;
   size_bytes: number;
   summary?: string | null;
-  metadata?: JsonMap;
 }
 
 export interface hive__container__sandbox_api__DevTaskEventInfo {
-  id: number;
-  event_type: string;
-  payload?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
   created_at: string;
+  event_type: string;
+  id: number;
+  payload?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
 }
 
 export interface hive__container__sandbox_api__DevTaskInfo {
+  acceptance_criteria?: string[];
+  backend: string;
+  created_at: string;
+  execution_profile_id?: string | null;
+  finished_at?: string | null;
   id: string;
+  latest_event?: hive__container__sandbox_api__DevTaskEventInfo | null;
+  network_mode: string;
+  patch_manifest?: JsonMap | null;
   project_id: string;
+  prompt: string;
+  recipe_id?: string | null;
   requested_by: string;
   requested_via_agent_id: string;
-  backend: string;
-  task_type: string;
-  status: string;
-  network_mode: string;
-  recipe_id?: string | null;
-  execution_profile_id?: string | null;
-  workspace_path?: string | null;
-  target_paths?: string[];
-  prompt: string;
-  acceptance_criteria?: string[];
   result_summary?: string | null;
-  patch_manifest?: JsonMap | null;
-  test_summary?: JsonMap | null;
-  created_at: string;
-  started_at?: string | null;
-  finished_at?: string | null;
-  latest_event?: hive__container__sandbox_api__DevTaskEventInfo | null;
   runtime?: DevTaskRuntimeInfo | null;
+  started_at?: string | null;
+  status: string;
+  target_paths?: string[];
+  task_type: string;
+  test_summary?: JsonMap | null;
+  workspace_path?: string | null;
 }
 
 export interface packages__shared__api_types__DevTaskApprovalRequest {
@@ -1346,52 +1458,52 @@ export interface packages__shared__api_types__DevTaskApprovalRequest {
 
 export interface packages__shared__api_types__DevTaskArtifactContent {
   artifact_id: string;
-  kind: string;
-  encoding: "utf-8" | "base64";
   content: string;
-  size_bytes: number;
+  encoding: "base64" | "utf-8";
+  kind: string;
   metadata?: JsonMap;
+  size_bytes: number;
 }
 
 export interface packages__shared__api_types__DevTaskArtifactInfo {
   artifact_id: string;
   kind: string;
+  metadata?: JsonMap;
   path: string;
   size_bytes: number;
   summary?: string | null;
-  metadata?: JsonMap;
 }
 
 export interface packages__shared__api_types__DevTaskEventInfo {
-  id: number;
-  event_type: string;
-  payload?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
   created_at: string;
+  event_type: string;
+  id: number;
+  payload?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
 }
 
 export interface packages__shared__api_types__DevTaskInfo {
+  acceptance_criteria?: string[];
+  backend: string;
+  created_at: string;
+  execution_profile_id?: string | null;
+  finished_at?: string | null;
   id: string;
+  latest_event?: packages__shared__api_types__DevTaskEventInfo | null;
+  network_mode: string;
+  patch_manifest?: JsonMap | null;
   project_id: string;
+  prompt: string;
+  recipe_id?: string | null;
   requested_by: string;
   requested_via_agent_id: string;
-  backend: string;
-  task_type: string;
-  status: string;
-  network_mode: string;
-  recipe_id?: string | null;
-  execution_profile_id?: string | null;
-  workspace_path?: string | null;
-  target_paths?: string[];
-  prompt: string;
-  acceptance_criteria?: string[];
   result_summary?: string | null;
-  patch_manifest?: JsonMap | null;
-  test_summary?: JsonMap | null;
-  created_at: string;
-  started_at?: string | null;
-  finished_at?: string | null;
-  latest_event?: packages__shared__api_types__DevTaskEventInfo | null;
   runtime?: DevTaskRuntimeInfo | null;
+  started_at?: string | null;
+  status: string;
+  target_paths?: string[];
+  task_type: string;
+  test_summary?: JsonMap | null;
+  workspace_path?: string | null;
 }
 
 export interface components {
@@ -1427,9 +1539,12 @@ export interface components {
     BindExistingAccountResponse: BindExistingAccountResponse;
     CapabilityBundleAssignmentType: CapabilityBundleAssignmentType;
     CapabilityBundleRecord: CapabilityBundleRecord;
+    ChangeDecisionRequest: ChangeDecisionRequest;
+    ChangeDecisionResult: ChangeDecisionResult;
     ChangePasswordRequest: ChangePasswordRequest;
     ChangeRecord: ChangeRecord;
     ChannelInfo: ChannelInfo;
+    ContinuityNoteCandidateDetail: ContinuityNoteCandidateDetail;
     ConversationMessageItem: ConversationMessageItem;
     ConversationMessagePage: ConversationMessagePage;
     ConversationSessionDetail: ConversationSessionDetail;
@@ -1453,6 +1568,7 @@ export interface components {
     DevTaskStdoutEventInfo: DevTaskStdoutEventInfo;
     DevTaskTokenInfo: DevTaskTokenInfo;
     DevTaskTokenIssueRequest: DevTaskTokenIssueRequest;
+    DurableFactCandidateDetail: DurableFactCandidateDetail;
     EffectiveAgentAISettings: EffectiveAgentAISettings;
     ExtensionAssignmentType: ExtensionAssignmentType;
     ExtensionCatalogRecord: ExtensionCatalogRecord;
@@ -1465,6 +1581,7 @@ export interface components {
     InstallExtensionResponse: InstallExtensionResponse;
     InstalledExtensionRecord: InstalledExtensionRecord;
     InstalledSkillAssignmentInfo: InstalledSkillAssignmentInfo;
+    InstalledSkillPatchCandidateDetail: InstalledSkillPatchCandidateDetail;
     InviteCodeInfo: InviteCodeInfo;
     JsonMap: JsonMap;
     JsonValue: JsonValue;
@@ -1486,6 +1603,13 @@ export interface components {
     "PlatformAISettings-Output": PlatformAISettings_Output;
     PlatformHealth: PlatformHealth;
     PostLocalChatRoomMessageRequest: PostLocalChatRoomMessageRequest;
+    PostRunReviewCandidate: PostRunReviewCandidate;
+    PostRunReviewCandidateDetailPayload: PostRunReviewCandidateDetailPayload;
+    PostRunReviewDecisionRequest: PostRunReviewDecisionRequest;
+    PostRunReviewDecisionResult: PostRunReviewDecisionResult;
+    PostRunReviewEvidenceRef: PostRunReviewEvidenceRef;
+    PostRunReviewQueueSummary: PostRunReviewQueueSummary;
+    PostRunReviewQueueTypeStats: PostRunReviewQueueTypeStats;
     PostSessionMessageRequest: PostSessionMessageRequest;
     "ProjectAISettings-Input": ProjectAISettings_Input;
     "ProjectAISettings-Output": ProjectAISettings_Output;
@@ -1556,6 +1680,8 @@ export interface components {
     WorkspaceSearchResponse: WorkspaceSearchResponse;
     WorkspaceWriteRequest: WorkspaceWriteRequest;
     WorkspaceWriteResponse: WorkspaceWriteResponse;
+    _PostRunReviewCandidateStatus: _PostRunReviewCandidateStatus;
+    _PostRunReviewCandidateType: _PostRunReviewCandidateType;
     hive__container__sandbox_api__DevTaskApprovalRequest: hive__container__sandbox_api__DevTaskApprovalRequest;
     hive__container__sandbox_api__DevTaskArtifactContent: hive__container__sandbox_api__DevTaskArtifactContent;
     hive__container__sandbox_api__DevTaskArtifactInfo: hive__container__sandbox_api__DevTaskArtifactInfo;
@@ -1651,7 +1777,7 @@ export interface paths {
     post: { requestBody: { content: { "application/json": AssignExtensionRequest } }; responses: { 200: { content: { "application/json": ProjectExtensionAssignment } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/extensions/catalog": {
-    get: { parameters: { query?: { type?: "plugin" | "skill_pack" | "bundle" | "blueprint" | null; source_type?: "built_in" | "community_registry" | "private_registry" | "local_upload" | null; trust_tier?: TrustTier | null; installed?: boolean | null; enabled?: boolean | null; q?: string | null; channel_provider?: string | null } }; responses: { 200: { content: { "application/json": ListExtensionCatalogResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    get: { parameters: { query?: { type?: "blueprint" | "bundle" | "plugin" | "skill_pack" | null; source_type?: "built_in" | "community_registry" | "local_upload" | "private_registry" | null; trust_tier?: TrustTier | null; installed?: boolean | null; enabled?: boolean | null; q?: string | null; channel_provider?: string | null } }; responses: { 200: { content: { "application/json": ListExtensionCatalogResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/extensions/install": {
     post: { requestBody: { content: { "application/json": InstallExtensionRequest } }; responses: { 200: { content: { "application/json": InstallExtensionResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
@@ -1706,6 +1832,9 @@ export interface paths {
   "/api/projects/{project_id}/changes/{change_id}": {
     get: { parameters: { path: { project_id: string; change_id: number } }; responses: { 200: { content: { "application/json": ChangeRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
+  "/api/projects/{project_id}/changes/{change_id}/review": {
+    post: { parameters: { path: { project_id: string; change_id: number } }; requestBody: { content: { "application/json": ChangeDecisionRequest } }; responses: { 200: { content: { "application/json": ChangeDecisionResult } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
   "/api/projects/{project_id}/channels": {
     get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ChannelInfo[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
     post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": CreateChannelRequest } }; responses: { 201: { content: { "application/json": ChannelInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
@@ -1758,6 +1887,18 @@ export interface paths {
   "/api/projects/{project_id}/metrics": {
     get: { parameters: { path: { project_id: string }; query?: { metric_name?: string; days?: number } }; responses: { 200: { content: { "application/json": MetricsData } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
+  "/api/projects/{project_id}/post-run-review/candidates": {
+    get: { parameters: { path: { project_id: string }; query?: { status?: _PostRunReviewCandidateStatus | null; candidate_type?: _PostRunReviewCandidateType | null; run_id?: string | null; limit?: number } }; responses: { 200: { content: { "application/json": PostRunReviewCandidate[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/post-run-review/candidates/{candidate_id}": {
+    get: { parameters: { path: { project_id: string; candidate_id: string } }; responses: { 200: { content: { "application/json": PostRunReviewCandidate } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/post-run-review/candidates/{candidate_id}/review": {
+    post: { parameters: { path: { project_id: string; candidate_id: string } }; requestBody: { content: { "application/json": PostRunReviewDecisionRequest } }; responses: { 200: { content: { "application/json": PostRunReviewDecisionResult } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/post-run-review/summary": {
+    get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": PostRunReviewQueueSummary } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
   "/api/projects/{project_id}/prompt-tests": {
     get: { parameters: { path: { project_id: string }; query?: { limit?: number } }; responses: { 200: { content: { "application/json": PromptTestRecord[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
@@ -1774,7 +1915,7 @@ export interface paths {
     get: { parameters: { path: { project_id: string; run_id: string } }; responses: { 200: { content: { "application/json": AgentRunDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/runs/{run_id}/artifacts": {
-    get: { parameters: { path: { project_id: string; run_id: string }; query?: { execution_context?: "tool" | "skill" | null; tool_use_id?: string | null } }; responses: { 200: { content: { "application/json": ToolArtifactListItem[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    get: { parameters: { path: { project_id: string; run_id: string }; query?: { execution_context?: "skill" | "tool" | null; tool_use_id?: string | null } }; responses: { 200: { content: { "application/json": ToolArtifactListItem[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/runs/{run_id}/artifacts/{artifact_id}": {
     get: { parameters: { path: { project_id: string; run_id: string; artifact_id: string } }; responses: { 200: { content: { "application/json": ToolArtifactDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
@@ -1804,7 +1945,7 @@ export interface paths {
     put: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ProjectSkillPolicyUpdateRequest } }; responses: { 200: { content: { "application/json": ProjectSkillPolicyInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/skills/catalog": {
-    get: { parameters: { path: { project_id: string }; query?: { actor_role?: "pm" | "admin" | "system"; target_agent_role?: "keeper" | "scout" } }; responses: { 200: { content: { "application/json": ProjectSkillCatalogResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    get: { parameters: { path: { project_id: string }; query?: { actor_role?: "admin" | "pm" | "system"; target_agent_role?: "keeper" | "scout" } }; responses: { 200: { content: { "application/json": ProjectSkillCatalogResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/skills/drafts/{skill_name}": {
     put: { parameters: { path: { project_id: string; skill_name: string } }; requestBody: { content: { "application/json": ProjectSkillDraftRequest } }; responses: { 200: { content: { "application/json": ProjectSkillDraftInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };

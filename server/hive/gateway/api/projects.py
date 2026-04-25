@@ -10,6 +10,7 @@ import json
 import os
 import uuid
 from collections.abc import Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -24,6 +25,8 @@ from packages.shared.api_types import (
     AgentRunEventItem,
     AgentRunListItem,
     AgentStatus,
+    ChangeDecisionRequest,
+    ChangeDecisionResult,
     ChangeRecord,
     ChannelInfo,
     ConversationMessageItem,
@@ -52,6 +55,11 @@ from packages.shared.api_types import (
     MetricsData,
     MetricsDataPoint,
     PostLocalChatRoomMessageRequest,
+    PostRunReviewCandidate,
+    PostRunReviewDecisionRequest,
+    PostRunReviewDecisionResult,
+    PostRunReviewEvidenceRef,
+    PostRunReviewQueueSummary,
     PostSessionMessageRequest,
     ProjectAISettings,
     ProjectAISettingsResponse,
@@ -92,6 +100,7 @@ from hive.agent.ai_settings import (
     validate_project_ai_settings,
 )
 from hive.agent.config import build_keeper_config, build_scout_config
+from hive.agent.scope import AgentScope
 from hive.agent.tools.scout_tools import send_message_fired
 from hive.channels.models import ConversationKind, InboundMessage
 from hive.config import load_group_config, load_project_config
@@ -132,7 +141,35 @@ from hive.db.queries import (
     list_traces,
     map_run_ids_for_trace_ids,
 )
+from hive.db.scoped import ScopedDB
 from hive.errors import ConfigError, NotFoundError
+from hive.governance.change_control import GovernedChangeService
+from hive.governance.post_run_review import (
+    DurableFactCandidateGovernanceService,
+    InstalledSkillPatchCandidateGovernanceService,
+)
+from hive.runtime.post_run_review import (
+    ContinuityNoteCandidatePayload as RuntimeContinuityNoteCandidatePayload,
+)
+from hive.runtime.post_run_review import (
+    DurableFactCandidatePayload as RuntimeDurableFactCandidatePayload,
+)
+from hive.runtime.post_run_review import (
+    InstalledSkillPatchCandidatePayload as RuntimeInstalledSkillPatchCandidatePayload,
+)
+from hive.runtime.post_run_review import (
+    PostRunReviewCandidateRecord as RuntimePostRunReviewCandidateRecord,
+)
+from hive.runtime.post_run_review import (
+    PostRunReviewCandidateStore,
+    PostRunReviewLifecycleService,
+)
+from hive.runtime.post_run_review import (
+    PostRunReviewQueueSummary as RuntimePostRunReviewQueueSummary,
+)
+from hive.runtime.post_run_review import (
+    ReviewEvidenceRef as RuntimeReviewEvidenceRef,
+)
 from hive.skills.assignments import SkillAssignment
 from hive.skills.backfill import InstalledSkillBackfillService
 from hive.skills.evolution import (
@@ -167,17 +204,19 @@ def _validated_metric_name(metric_name: str) -> str:
         )
     return metric_name
 
+
 type _ChangeRiskLevel = Literal["low", "medium", "high"]
 type _ChangeType = Literal[
     "config_update",
     "prompt_update",
+    "memory_promotion",
     "skill_update",
     "skill_install",
     "pipeline_deploy",
     "manual",
     "capability_usage",
 ]
-type _ChangeTriggeredBy = Literal["keeper", "pm", "system", "validator"]
+type _ChangeTriggeredBy = Literal["admin", "keeper", "pm", "system", "validator"]
 type _ChangeStatus = Literal["pending", "approved", "rejected", "applied", "failed", "suppressed"]
 type _ProjectStatus = Literal["active", "paused", "archived"]
 type _AgentStatusLiteral = Literal["active", "idle", "error", "stopped"]
@@ -186,6 +225,8 @@ type _ExtensionAssignmentType = Literal["project", "agent", "blueprint_default"]
 type _SignalSeverity = Literal["low", "medium", "high"]
 type _SignalStatus = Literal["pending", "processed", "ignored"]
 type _PromptTestStatus = Literal["pending", "approved", "rejected"]
+type _PostRunReviewCandidateType = Literal["durable_fact", "installed_skill_patch", "continuity_note"]
+type _PostRunReviewCandidateStatus = Literal["pending", "approved", "rejected", "applied", "failed", "expired"]
 type _ConversationSource = Literal["feishu_private", "feishu_group", "web_direct", "web_group"]
 type _KeeperPairingStatus = Literal["active", "used", "expired"]
 type _ToolExecutionContext = Literal["tool", "skill"]
@@ -570,6 +611,7 @@ def _serialize_change_type(value: object) -> _ChangeType:
     if value in {
         "config_update",
         "prompt_update",
+        "memory_promotion",
         "skill_update",
         "skill_install",
         "pipeline_deploy",
@@ -581,7 +623,7 @@ def _serialize_change_type(value: object) -> _ChangeType:
 
 
 def _serialize_change_triggered_by(value: object) -> _ChangeTriggeredBy:
-    if value in {"keeper", "pm", "system", "validator"}:
+    if value in {"admin", "keeper", "pm", "system", "validator"}:
         return cast(_ChangeTriggeredBy, value)
     raise ValueError(f"Unsupported triggered_by: {value!r}")
 
@@ -943,7 +985,9 @@ def _serialize_installed_skill_assignments(
                             project_root=project_root,
                             local_path=entry.local_path,
                             expected_fingerprint=entry.materialized_fingerprint,
-                        ) if project_root is not None else None,
+                        )
+                        if project_root is not None
+                        else None,
                     ),
                     install_mode=entry.install_mode,
                 )
@@ -976,7 +1020,9 @@ def _serialize_installed_skill_assignments(
                                 if isinstance(materialized_fingerprint, str) and materialized_fingerprint
                                 else None
                             ),
-                        ) if project_root is not None else None,
+                        )
+                        if project_root is not None
+                        else None,
                     ),
                     install_mode="override" if install_mode == "override" else "catalog",
                 )
@@ -1136,9 +1182,7 @@ async def _build_local_chat_room_detail(
         )
         agent = agent_result.scalars().first()
         agent_row = _as_agent_row(agent) if agent is not None else None
-        resolved_agent_id = (
-            agent_row.id if agent_row is not None else f"scout:{room_row.project_id}:{room_row.id}"
-        )
+        resolved_agent_id = agent_row.id if agent_row is not None else f"scout:{room_row.project_id}:{room_row.id}"
 
     created_at = room_row.created_at or _utcnow_naive()
     if conversation is None:
@@ -1685,6 +1729,206 @@ async def get_project_change_detail(
     return _serialize_change(change)
 
 
+@router.post("/{project_id}/changes/{change_id}/review", response_model=ChangeDecisionResult)
+async def review_project_change(
+    project_id: str,
+    change_id: int,
+    request: ChangeDecisionRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Approve or reject one governed project change from the dashboard."""
+    await _get_project_for_user(project_id, current_user, session)
+
+    change_result = await session.execute(
+        select(AgentChange).where(
+            AgentChange.id == change_id,
+            AgentChange.project_id == project_id,
+        )
+    )
+    change = change_result.scalars().first()
+    if not change:
+        raise HTTPException(status_code=404, detail="Change not found")
+
+    @asynccontextmanager
+    async def _session_factory():
+        yield session
+
+    service = GovernedChangeService(
+        project_id=project_id,
+        session_factory=_session_factory,
+        workspace=workspace,
+    )
+    result = await service.review_change(
+        change_id=change_id,
+        approved=request.approved,
+        approved_by=str(current_user["user_id"]),
+        comment=request.comment,
+    )
+
+    reviewed_result = await session.execute(
+        select(AgentChange).where(
+            AgentChange.id == change_id,
+            AgentChange.project_id == project_id,
+        )
+    )
+    reviewed_change = reviewed_result.scalars().first() or change
+    return _serialize_change_decision_result(
+        change=_serialize_change(reviewed_change),
+        requested_decision="approve" if request.approved else "reject",
+        result_status=result.status,
+        message=result.message,
+        affected_paths=list(result.affected_paths),
+        commit_hash=result.commit_hash,
+    )
+
+
+@router.get("/{project_id}/post-run-review/candidates", response_model=list[PostRunReviewCandidate])
+async def list_project_post_run_review_candidates(
+    project_id: str,
+    status: _PostRunReviewCandidateStatus | None = Query(default=None),
+    candidate_type: _PostRunReviewCandidateType | None = Query(default=None),
+    run_id: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """List governed post-run review candidates for one project."""
+    await _get_project_for_user(project_id, current_user, session)
+    services = _build_project_post_run_review_services(project_id=project_id, session=session)
+    await _refresh_project_post_run_review_lifecycle(project_id=project_id, services=services)
+    candidates = await services.store.list_candidates(
+        run_id=run_id,
+        status=status,
+        candidate_type=candidate_type,
+        limit=limit,
+    )
+    return [_serialize_post_run_review_candidate(candidate) for candidate in candidates]
+
+
+@router.get("/{project_id}/post-run-review/candidates/{candidate_id}", response_model=PostRunReviewCandidate)
+async def get_project_post_run_review_candidate(
+    project_id: str,
+    candidate_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return one governed post-run review candidate for operator review."""
+    await _get_project_for_user(project_id, current_user, session)
+    services = _build_project_post_run_review_services(project_id=project_id, session=session)
+    await _refresh_project_post_run_review_lifecycle(project_id=project_id, services=services)
+    candidate = await services.store.get_candidate(candidate_id)
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Post-run review candidate not found")
+    return _serialize_post_run_review_candidate(candidate)
+
+
+@router.get("/{project_id}/post-run-review/summary", response_model=PostRunReviewQueueSummary)
+async def get_project_post_run_review_summary(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return lifecycle summary for the governed post-run review queue."""
+    await _get_project_for_user(project_id, current_user, session)
+    services = _build_project_post_run_review_services(project_id=project_id, session=session)
+    await _refresh_project_post_run_review_lifecycle(project_id=project_id, services=services)
+    summary = await services.lifecycle.summarize_queue()
+    return _serialize_post_run_review_queue_summary(summary)
+
+
+@router.post(
+    "/{project_id}/post-run-review/candidates/{candidate_id}/review",
+    response_model=PostRunReviewDecisionResult,
+)
+async def review_project_post_run_review_candidate(
+    project_id: str,
+    candidate_id: str,
+    request: PostRunReviewDecisionRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Approve or reject one governed post-run review candidate."""
+    await _get_project_for_user(project_id, current_user, session)
+    services = _build_project_post_run_review_services(
+        project_id=project_id,
+        session=session,
+        workspace=workspace,
+    )
+    await _refresh_project_post_run_review_lifecycle(project_id=project_id, services=services)
+    candidate = await services.store.get_candidate(candidate_id)
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Post-run review candidate not found")
+
+    decision = "approve" if request.approved else "reject"
+    reviewed_candidate = candidate
+
+    if candidate.status != "pending":
+        return _serialize_post_run_review_decision_result(
+            candidate=_serialize_post_run_review_candidate(candidate),
+            requested_decision=decision,
+            result_status="noop",
+            message=f"Candidate {candidate.candidate_id} is already {candidate.status}.",
+        )
+
+    if candidate.candidate_type == "durable_fact":
+        result = await services.durable_fact_governance.review_candidate(
+            candidate_id=candidate_id,
+            approved=request.approved,
+            approved_by=str(current_user["user_id"]),
+            comment=request.comment,
+        )
+        reviewed_candidate = await services.store.get_candidate(candidate_id) or candidate
+        return _serialize_post_run_review_decision_result(
+            candidate=_serialize_post_run_review_candidate(reviewed_candidate),
+            requested_decision=decision,
+            result_status=result.candidate_status,
+            message=result.message,
+            change_id=result.change_id,
+            change_status=result.change_status,
+            affected_paths=list(result.affected_paths),
+            commit_hash=result.commit_hash,
+        )
+
+    if candidate.candidate_type == "installed_skill_patch":
+        result = await services.installed_skill_governance.review_candidate(
+            candidate_id=candidate_id,
+            approved=request.approved,
+            approved_by=str(current_user["user_id"]),
+            comment=request.comment,
+        )
+        reviewed_candidate = await services.store.get_candidate(candidate_id) or candidate
+        return _serialize_post_run_review_decision_result(
+            candidate=_serialize_post_run_review_candidate(reviewed_candidate),
+            requested_decision=decision,
+            result_status=result.candidate_status,
+            message=result.message,
+            change_id=result.change_id,
+            change_status=result.change_status,
+        )
+
+    if request.approved:
+        return _serialize_post_run_review_decision_result(
+            candidate=_serialize_post_run_review_candidate(candidate),
+            requested_decision="approve",
+            result_status="unavailable",
+            message=(
+                "Continuity notes stay runtime-managed continuity state. "
+                "They can be dismissed from this queue, but they are not promoted into durable memory here."
+            ),
+        )
+
+    reviewed_candidate = await services.store.record_review(candidate_id, status="rejected") or candidate
+    return _serialize_post_run_review_decision_result(
+        candidate=_serialize_post_run_review_candidate(reviewed_candidate),
+        requested_decision="reject",
+        result_status="rejected",
+        message="Continuity note dismissed from the review queue without durable mutation.",
+    )
+
+
 @router.get("/{project_id}/signals", response_model=list[SignalRecord])
 async def get_project_signals(
     project_id: str,
@@ -2204,10 +2448,7 @@ def _write_project_skill_assignment_audit_event(
             project_id=project_row.id,
             agent_id=_PROJECT_SKILLS_AUDIT_AGENT_ID,
             change_type="skill_update",
-            description=(
-                f"{action_label} skill {skill_name!r} "
-                f"for {target_agent_role} in project {project_row.id!r}."
-            ),
+            description=(f"{action_label} skill {skill_name!r} for {target_agent_role} in project {project_row.id!r}."),
             diff_content=json.dumps(
                 {
                     "event_type": f"skill_assignment_{action}",
@@ -2268,6 +2509,196 @@ async def _get_project_for_user(project_id: str, current_user: dict, session: As
     if current_user["role"] != "admin" and project_row.pm_user_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="Access denied")
     return project
+
+
+@dataclass(frozen=True)
+class _ProjectPostRunReviewServices:
+    """Scoped post-run review services bound to one project request."""
+
+    store: PostRunReviewCandidateStore
+    lifecycle: PostRunReviewLifecycleService
+    durable_fact_governance: DurableFactCandidateGovernanceService
+    installed_skill_governance: InstalledSkillPatchCandidateGovernanceService
+
+
+async def _refresh_project_post_run_review_lifecycle(
+    *,
+    project_id: str,
+    services: _ProjectPostRunReviewServices,
+    expiration_limit: int = 200,
+) -> tuple[str, ...]:
+    expired_ids = await services.lifecycle.expire_stale_candidates(limit=expiration_limit)
+    if expired_ids:
+        logger.info(
+            "post_run_review.lifecycle.refresh",
+            project_id=project_id,
+            expired_count=len(expired_ids),
+            expired_candidate_ids=expired_ids,
+        )
+    return expired_ids
+
+
+def _build_project_post_run_review_services(
+    *,
+    project_id: str,
+    session: AsyncSession,
+    workspace: Path | None = None,
+) -> _ProjectPostRunReviewServices:
+    scope = AgentScope(project_id=project_id, agent_id=f"gateway:post-run-review:{project_id}")
+
+    @asynccontextmanager
+    async def _session_factory():
+        yield session
+
+    db = ScopedDB(scope, _session_factory)
+    store = PostRunReviewCandidateStore(db)
+    return _ProjectPostRunReviewServices(
+        store=store,
+        lifecycle=PostRunReviewLifecycleService(store),
+        durable_fact_governance=DurableFactCandidateGovernanceService(
+            project_id=project_id,
+            session_factory=_session_factory,
+            workspace=workspace,
+            db=db,
+        ),
+        installed_skill_governance=InstalledSkillPatchCandidateGovernanceService(
+            project_id=project_id,
+            session_factory=_session_factory,
+            workspace=workspace,
+            db=db,
+        ),
+    )
+
+
+def _serialize_post_run_review_evidence_ref(ref: RuntimeReviewEvidenceRef) -> PostRunReviewEvidenceRef:
+    return PostRunReviewEvidenceRef(
+        ref_type=ref.ref_type,
+        ref_id=ref.ref_id,
+        label=ref.label,
+        excerpt=ref.excerpt,
+    )
+
+
+def _serialize_post_run_review_candidate(
+    candidate: RuntimePostRunReviewCandidateRecord,
+) -> PostRunReviewCandidate:
+    detail_payload = None
+    if isinstance(candidate.detail_payload, RuntimeDurableFactCandidatePayload):
+        detail_payload = {
+            "payload_type": "durable_fact",
+            "suggested_destination": candidate.detail_payload.suggested_destination,
+            "fact_category": candidate.detail_payload.fact_category,
+            "promotion_risk": candidate.detail_payload.promotion_risk,
+        }
+    elif isinstance(candidate.detail_payload, RuntimeInstalledSkillPatchCandidatePayload):
+        detail_payload = {
+            "payload_type": "installed_skill_patch",
+            "target_agent_id": candidate.detail_payload.target_agent_id,
+            "skill_name": candidate.detail_payload.skill_name,
+            "local_path": candidate.detail_payload.local_path,
+            "patch_preview": candidate.detail_payload.patch_preview,
+        }
+    elif isinstance(candidate.detail_payload, RuntimeContinuityNoteCandidatePayload):
+        detail_payload = {
+            "payload_type": "continuity_note",
+            "note_class": candidate.detail_payload.note_class,
+        }
+
+    return PostRunReviewCandidate(
+        candidate_id=candidate.candidate_id,
+        project_id=candidate.project_id,
+        agent_id=candidate.agent_id,
+        run_id=candidate.run_id,
+        trace_id=candidate.trace_id,
+        candidate_type=candidate.candidate_type,
+        status=candidate.status,
+        state_classification=candidate.state_classification,
+        summary=candidate.summary,
+        rationale=candidate.rationale,
+        evidence_refs=[_serialize_post_run_review_evidence_ref(item) for item in candidate.evidence_refs],
+        target_surface=candidate.target_surface,
+        confidence=candidate.confidence,
+        source_message_count=candidate.source_message_count,
+        source_tool_result_count=candidate.source_tool_result_count,
+        review_count=candidate.review_count,
+        last_reviewed_at=candidate.last_reviewed_at,
+        expires_at=candidate.expires_at,
+        expired_at=candidate.expired_at,
+        detail_payload=detail_payload,
+        detail_payload_ref=candidate.detail_payload_ref,
+        created_at=candidate.created_at,
+    )
+
+
+def _serialize_post_run_review_queue_summary(
+    summary: RuntimePostRunReviewQueueSummary,
+) -> PostRunReviewQueueSummary:
+    return PostRunReviewQueueSummary(
+        generated_at=summary.generated_at,
+        total_pending=summary.total_pending,
+        total_stale=summary.total_stale,
+        total_expired=summary.total_expired,
+        type_stats=[
+            {
+                "candidate_type": item.candidate_type,
+                "total_count": item.total_count,
+                "pending_count": item.pending_count,
+                "reviewed_count": item.reviewed_count,
+                "promoted_count": item.promoted_count,
+                "rejected_count": item.rejected_count,
+                "failed_count": item.failed_count,
+                "expired_count": item.expired_count,
+                "stale_count": item.stale_count,
+                "promotion_rate": item.promotion_rate,
+            }
+            for item in summary.type_stats
+        ],
+    )
+
+
+def _serialize_post_run_review_decision_result(
+    *,
+    candidate: PostRunReviewCandidate,
+    requested_decision: Literal["approve", "reject"],
+    result_status: Literal["applied", "approved", "rejected", "failed", "noop", "unavailable"],
+    message: str,
+    change_id: int | None = None,
+    change_status: Literal["pending", "approved", "rejected", "applied", "failed", "noop"] | None = None,
+    affected_paths: list[str] | None = None,
+    commit_hash: str | None = None,
+) -> PostRunReviewDecisionResult:
+    return PostRunReviewDecisionResult(
+        candidate_id=candidate.candidate_id,
+        candidate_type=candidate.candidate_type,
+        requested_decision=requested_decision,
+        result_status=result_status,
+        message=message,
+        reviewed_candidate=candidate,
+        change_id=None if change_id is None else str(change_id),
+        change_status=change_status,
+        affected_paths=list(affected_paths or ()),
+        commit_hash=commit_hash,
+    )
+
+
+def _serialize_change_decision_result(
+    *,
+    change: ChangeRecord,
+    requested_decision: Literal["approve", "reject"],
+    result_status: Literal["applied", "rejected", "failed", "noop"],
+    message: str,
+    affected_paths: list[str] | None = None,
+    commit_hash: str | None = None,
+) -> ChangeDecisionResult:
+    return ChangeDecisionResult(
+        change_id=change.change_id,
+        requested_decision=requested_decision,
+        result_status=result_status,
+        message=message,
+        reviewed_change=change,
+        affected_paths=list(affected_paths or ()),
+        commit_hash=commit_hash,
+    )
 
 
 async def _get_channel_for_project(channel_id: str, project_id: str, session: AsyncSession) -> ProjectChannel:
@@ -3346,9 +3777,7 @@ async def _build_conversation_message_items(
         session,
         project_id=project_id,
         trace_ids=[
-            message.trace_id
-            for message in (_as_conversation_message_row(msg) for msg in messages)
-            if message.trace_id
+            message.trace_id for message in (_as_conversation_message_row(msg) for msg in messages) if message.trace_id
         ],
     )
     return [
@@ -4755,9 +5184,7 @@ async def remove_project_skill(
 
     if after is not None:
         template_name = (
-            after.template_name
-            if after is not None
-            else before.template_name if before is not None else None
+            after.template_name if after is not None else before.template_name if before is not None else None
         )
         _write_project_skill_assignment_audit_event(
             session=session,
@@ -4966,10 +5393,7 @@ async def update_installed_skill_content(
         install_mode=updated_assignment.install_mode or "catalog",
         override_reason=None,
         outcome="applied",
-        message=(
-            f"Updated the materialized local copy for skill '{skill_name}' "
-            f"on target agent {target.agent_id}."
-        ),
+        message=(f"Updated the materialized local copy for skill '{skill_name}' on target agent {target.agent_id}."),
     )
     await session.commit()
 

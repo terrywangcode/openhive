@@ -364,6 +364,8 @@ async def test_run_records_auto_recall_metadata_in_prompt_event(tmp_path):
     inserts: list[tuple[str, dict]] = []
 
     async def fake_insert(table: str, **kwargs):
+        if table == "post_run_review_candidates":
+            kwargs.setdefault("project_id", agent.scope.project_id)
         inserts.append((table, kwargs))
         return kwargs
 
@@ -402,6 +404,8 @@ async def test_run_records_context_compaction_strategy_metadata(tmp_path):
     inserts: list[tuple[str, dict]] = []
 
     async def fake_insert(table: str, **kwargs):
+        if table == "post_run_review_candidates":
+            kwargs.setdefault("project_id", agent.scope.project_id)
         inserts.append((table, kwargs))
         return kwargs
 
@@ -460,6 +464,8 @@ async def test_run_records_delegation_lineage_on_child_run(tmp_path):
     inserts: list[tuple[str, dict]] = []
 
     async def fake_insert(table: str, **kwargs):
+        if table == "post_run_review_candidates":
+            kwargs.setdefault("project_id", agent.scope.project_id)
         inserts.append((table, kwargs))
         return kwargs
 
@@ -486,6 +492,68 @@ async def test_run_records_delegation_lineage_on_child_run(tmp_path):
 
     assert run_row["invocation_source"] == "delegated"
     assert run_started["payload"]["delegation"] == delegation.to_payload()
+
+
+@pytest.mark.asyncio
+async def test_run_emits_post_run_review_candidates_after_run_finished(tmp_path):
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    agent.db._session_factory = _session_factory()
+
+    inserts: list[tuple[str, dict]] = []
+
+    async def fake_insert(table: str, **kwargs):
+        if table == "post_run_review_candidates":
+            kwargs.setdefault("project_id", agent.scope.project_id)
+        inserts.append((table, kwargs))
+        return kwargs
+
+    agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.update_one = AsyncMock()  # type: ignore[method-assign]
+
+    reply = "Next steps: follow up after the PM confirms the Friday digest preference."
+    with patch.object(agent.llm, "chat", new=AsyncMock(return_value=_llm_response(reply))):
+        result = await agent.run("Remember that the PM prefers the Friday digest.", sender="Alice")
+
+    assert result == reply
+
+    candidate_rows = [kwargs for table, kwargs in inserts if table == "post_run_review_candidates"]
+    assert [row["candidate_type"] for row in candidate_rows] == ["durable_fact", "continuity_note"]
+
+    event_rows = [kwargs for table, kwargs in inserts if table == "agent_run_events"]
+    run_finished = next(row for row in event_rows if row["event_type"] == "run_finished")
+    review_event = next(row for row in event_rows if row["event_type"] == "post_run_review_completed")
+
+    assert run_finished["sequence_no"] < review_event["sequence_no"]
+    assert review_event["payload"]["emitted_count"] == 2
+    assert review_event["payload"]["candidate_types"] == ["durable_fact", "continuity_note"]
+    assert review_event["payload"]["deferred_candidate_types"] == ["installed_skill_patch"]
+
+
+@pytest.mark.asyncio
+async def test_post_run_review_failures_do_not_block_user_reply(tmp_path):
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    agent.db._session_factory = _session_factory()
+
+    inserts: list[tuple[str, dict]] = []
+
+    async def fake_insert(table: str, **kwargs):
+        inserts.append((table, kwargs))
+        return kwargs
+
+    agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.update_one = AsyncMock()  # type: ignore[method-assign]
+    agent._post_run_review.emit_for_completed_run = AsyncMock(side_effect=RuntimeError("review exploded"))  # type: ignore[method-assign]
+
+    with patch.object(agent.llm, "chat", new=AsyncMock(return_value=_llm_response("done"))):
+        result = await agent.run("hello", sender="Alice")
+
+    assert result == "done"
+    event_rows = [kwargs for table, kwargs in inserts if table == "agent_run_events"]
+    failure_event = next(row for row in event_rows if row["event_type"] == "post_run_review_failed")
+    assert failure_event["payload"]["reason"] == "exception"
+    assert failure_event["payload"]["error_type"] == "RuntimeError"
 
 
 @pytest.mark.asyncio

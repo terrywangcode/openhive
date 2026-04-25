@@ -27,3 +27,11 @@ def test_serialize_change_accepts_capability_usage_change_type():
     record = _serialize_change(_make_change(change_type="capability_usage"))
     assert record.change_type == "capability_usage"
 
+
+def test_serialize_change_accepts_admin_triggered_by():
+    change = _make_change(change_type="manual")
+    change.triggered_by = "admin"
+
+    record = _serialize_change(change)
+
+    assert record.triggered_by == "admin"

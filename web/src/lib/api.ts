@@ -13,6 +13,8 @@ import type {
   AIProviderCatalogUpdateRequest,
   AIProviderEntry,
   AIProviderSecretWriteRequest,
+  ChangeDecisionRequest,
+  ChangeDecisionResult,
   EffectiveAgentAISettings,
   InstalledSkillAssignmentInfo,
   PlatformAISettings_Input,
@@ -74,6 +76,10 @@ import type {
   OrphanedProjectInfo,
   PlatformHealth,
   PostLocalChatRoomMessageRequest,
+  PostRunReviewCandidate,
+  PostRunReviewDecisionRequest,
+  PostRunReviewDecisionResult,
+  PostRunReviewQueueSummary,
   PostSessionMessageRequest,
   ProjectExtensionAssignment,
   ProjectDetail,
@@ -2174,6 +2180,57 @@ export const projectsApi = {
       },
     });
   },
+
+  reviewChange: (
+    id: string,
+    changeId: string,
+    request: ChangeDecisionRequest,
+  ): Promise<ChangeDecisionResult> =>
+    apiClient.POST("/api/projects/{project_id}/changes/{change_id}/review", {
+      params: { path: { project_id: id, change_id: changeId } },
+      body: request,
+    }),
+
+  listPostRunReviewCandidates: (
+    id: string,
+    params?: {
+      status?: PostRunReviewCandidate["status"];
+      candidateType?: PostRunReviewCandidate["candidate_type"];
+      runId?: string;
+      limit?: number;
+    },
+  ): Promise<PostRunReviewCandidate[]> =>
+    apiClient.GET("/api/projects/{project_id}/post-run-review/candidates", {
+      params: {
+        path: { project_id: id },
+        query: {
+          status: params?.status,
+          candidate_type: params?.candidateType,
+          run_id: params?.runId,
+          limit: params?.limit,
+        },
+      },
+    }),
+
+  getPostRunReviewCandidate: (id: string, candidateId: string): Promise<PostRunReviewCandidate> =>
+    apiClient.GET("/api/projects/{project_id}/post-run-review/candidates/{candidate_id}", {
+      params: { path: { project_id: id, candidate_id: candidateId } },
+    }),
+
+  getPostRunReviewSummary: (id: string): Promise<PostRunReviewQueueSummary> =>
+    apiClient.GET("/api/projects/{project_id}/post-run-review/summary", {
+      params: { path: { project_id: id } },
+    }),
+
+  reviewPostRunReviewCandidate: (
+    id: string,
+    candidateId: string,
+    request: PostRunReviewDecisionRequest,
+  ): Promise<PostRunReviewDecisionResult> =>
+    apiClient.POST("/api/projects/{project_id}/post-run-review/candidates/{candidate_id}/review", {
+      params: { path: { project_id: id, candidate_id: candidateId } },
+      body: request,
+    }),
 
   getSignals: (id: string, status?: string, limit = 50): Promise<SignalRecord[]> => {
     return apiClient.GET("/api/projects/{project_id}/signals", {
