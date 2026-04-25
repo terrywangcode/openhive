@@ -76,7 +76,7 @@ PY`
 - timestamp: 2026-04-24T13:56:30+0800
   slice: Review follow-up admin audit serialization hardening
   outcome: done
-  commit: pending
+  commit: 6740b22
   validation:
     - `cd /tmp/openhive-oh-prr-closure/server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_gateway/test_projects_change_serialization.py tests/test_gateway/test_api_projects.py -q`
     - `cd /tmp/openhive-oh-prr-closure/web && ~/.fnm/node-versions/v22.22.0/installation/bin/node ./node_modules/vitest/vitest.mjs run src/components/change-diff.test.tsx`
@@ -87,7 +87,7 @@ PY`
 - timestamp: 2026-04-24T14:58:00+0800
   slice: Review follow-up stable local dashboard startup
   outcome: done
-  commit: pending
+  commit: bdfe96e
   validation:
     - `cd /tmp/openhive-oh-prr-closure/server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_gateway/test_main_lifespan.py -q`
     - `curl -sS http://127.0.0.1:8081/healthz`
@@ -97,3 +97,15 @@ PY`
   note: Added `HIVE_ENABLE_CHANNEL_WS_STARTUP` so review sessions can boot the gateway without starting Feishu, DingTalk, or per-project channel WebSocket listeners; restarted the backend in review-safe mode and confirmed the dashboard proxy works through `localhost:3001`.
   residual_risks:
     - `127.0.0.1:3001` is occupied by an unrelated local app on IPv4 while the OpenHive Next dev server is bound on `localhost:3001`, so browser review should use `http://localhost:3001`, not `http://127.0.0.1:3001`.
+- timestamp: 2026-04-24T21:58:06+0800
+  slice: Review follow-up governed change approval UX closure
+  outcome: done
+  commit: 5673fdb
+  validation:
+    - `cd /tmp/openhive-oh-prr-closure/server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python scripts/check_api_contracts.py`
+    - `cd /tmp/openhive-oh-prr-closure/server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m ruff check scripts/generate_dashboard_api_types.py hive/gateway/api/projects.py tests/test_gateway/test_api_projects.py ../packages/shared/api_types.py`
+    - `cd /tmp/openhive-oh-prr-closure/server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_gateway/test_api_projects.py -q`
+    - `cd /tmp/openhive-oh-prr-closure/web && ~/.fnm/node-versions/v22.22.0/installation/bin/node ./node_modules/vitest/vitest.mjs run src/components/change-diff.test.tsx src/app/audit/page.test.tsx`
+  note: Added a typed governed-change review endpoint and synchronized shared artifacts, then wired approve/reject actions plus audit deep links into Recent Changes and the audit inspector so installed-skill patch approvals can be completed honestly from the dashboard.
+  residual_risks:
+    - Manual browser verification should still be done on `http://localhost:3001/projects/bgap01_clean_live_proof` and `http://localhost:3001/audit?scope=project&projectId=bgap01_clean_live_proof&changeId=680` to confirm the live dev servers have hot-reloaded the new actions.
