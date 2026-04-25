@@ -10,6 +10,7 @@ All filesystem writes are within the project directory (projects/{project_id}/).
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import hashlib
 import json
@@ -331,9 +332,9 @@ def _normalize_dev_task_target_paths(
     *,
     task_type: str,
     prompt: str,
-    target_paths: list[str] | None,
+    target_paths: list[str] | str | None,
 ) -> list[str]:
-    normalized = [item for item in (target_paths or []) if isinstance(item, str) and item]
+    normalized = _normalize_string_list_argument(target_paths, split_commas=True)
     if normalized or task_type != "build_presentation":
         return normalized
 
@@ -351,6 +352,64 @@ def _normalize_dev_task_target_paths(
     # Preserve prompt order while removing duplicates.
     seen: set[str] = set()
     return [item for item in inferred if not (item in seen or seen.add(item))]
+
+
+def _normalize_acceptance_criteria(
+    acceptance_criteria: list[str] | str | None,
+) -> list[str]:
+    return _normalize_string_list_argument(acceptance_criteria, split_commas=False)
+
+
+def _normalize_string_list_argument(
+    raw_value: list[str] | str | None,
+    *,
+    split_commas: bool,
+) -> list[str]:
+    if raw_value is None:
+        return []
+
+    raw_items: list[object]
+    if isinstance(raw_value, list):
+        raw_items = list(raw_value)
+    elif isinstance(raw_value, str):
+        stripped = raw_value.strip()
+        if not stripped:
+            return []
+        parsed_items = _parse_string_list_literal(stripped)
+        if parsed_items is not None:
+            raw_items = parsed_items
+        elif split_commas and "," in stripped:
+            raw_items = [item.strip() for item in stripped.split(",")]
+        else:
+            raw_items = [stripped]
+    else:
+        return []
+
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        if not isinstance(item, str):
+            continue
+        candidate = item.strip().strip("\"'")
+        if not candidate or candidate in seen:
+            continue
+        seen.add(candidate)
+        normalized.append(candidate)
+    return normalized
+
+
+def _parse_string_list_literal(value: str) -> list[object] | None:
+    if not value.startswith("[") or not value.endswith("]"):
+        return None
+
+    for loader in (json.loads, ast.literal_eval):
+        try:
+            parsed = loader(value)
+        except (json.JSONDecodeError, SyntaxError, ValueError):
+            continue
+        if isinstance(parsed, list):
+            return list(parsed)
+    return None
 
 
 def _git_commit(repo_dir: Path, message: str) -> str | None:
@@ -443,7 +502,10 @@ class StartDevTaskTool(Tool):
                 "target_paths": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Project-relative paths the task should touch.",
+                    "description": (
+                        "Project-relative paths the task should touch. "
+                        "Pass a real array, not a quoted string."
+                    ),
                     "default": [],
                 },
                 "prompt": {
@@ -455,7 +517,8 @@ class StartDevTaskTool(Tool):
                     "items": {"type": "string"},
                     "description": (
                         "Acceptance checks the sandbox should satisfy, such as "
-                        "`python scripts/validate_launch_deck.py exits 0` for presentation work."
+                        "`python scripts/validate_launch_deck.py exits 0` for presentation work. "
+                        "Pass a real array, not a quoted string."
                     ),
                     "default": [],
                 },
@@ -493,8 +556,8 @@ class StartDevTaskTool(Tool):
         prompt: str,
         backend: str = "codex",
         task_type: str = "modify_project_asset",
-        target_paths: list[str] | None = None,
-        acceptance_criteria: list[str] | None = None,
+        target_paths: list[str] | str | None = None,
+        acceptance_criteria: list[str] | str | None = None,
         network_mode: str = "disabled",
         recipe_id: str | None = None,
         execution_profile_id: str | None = None,
@@ -517,7 +580,7 @@ class StartDevTaskTool(Tool):
             "execution_profile_id": execution_profile_id,
             "target_paths": normalized_target_paths,
             "prompt": prompt,
-            "acceptance_criteria": acceptance_criteria or [],
+            "acceptance_criteria": _normalize_acceptance_criteria(acceptance_criteria),
             "workspace_path": workspace_path,
         }
         try:
@@ -581,7 +644,10 @@ class GetDevTaskStatusTool(Tool):
                 },
                 "max_wait_seconds": {
                     "type": "integer",
-                    "description": "Optional maximum wait time when wait_for_status is set.",
+                    "description": (
+                        "Optional maximum wait time when wait_for_status is set. "
+                        "Pass an integer, not a quoted string."
+                    ),
                     "minimum": 1,
                     "maximum": _DEV_TASK_STATUS_WAIT_MAX_SECONDS,
                 },
@@ -593,7 +659,7 @@ class GetDevTaskStatusTool(Tool):
         self,
         task_id: str,
         wait_for_status: str | None = None,
-        max_wait_seconds: int | None = None,
+        max_wait_seconds: int | str | None = None,
         **_: Any,
     ) -> str:
         wait_seconds = _normalize_max_wait_seconds(max_wait_seconds)
@@ -666,9 +732,17 @@ class GetDevTaskStatusTool(Tool):
         return summary
 
 
-def _normalize_max_wait_seconds(raw_value: int | None) -> int:
+def _normalize_max_wait_seconds(raw_value: int | str | None) -> int:
     if raw_value is None:
         return _DEV_TASK_STATUS_WAIT_MAX_SECONDS
+    if isinstance(raw_value, str):
+        stripped = raw_value.strip()
+        if not stripped:
+            return _DEV_TASK_STATUS_WAIT_MAX_SECONDS
+        try:
+            raw_value = int(stripped)
+        except ValueError:
+            return _DEV_TASK_STATUS_WAIT_MAX_SECONDS
     return max(1, min(raw_value, _DEV_TASK_STATUS_WAIT_MAX_SECONDS))
 
 

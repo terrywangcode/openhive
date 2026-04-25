@@ -162,6 +162,49 @@ async def test_start_dev_task_infers_presentation_target_paths_from_prompt():
 
 
 @pytest.mark.asyncio
+async def test_start_dev_task_normalizes_stringified_presentation_lists():
+    tool = StartDevTaskTool(scope=_scope())
+    response = _mock_response(
+        {
+            "id": "task_1",
+            "status": "queued",
+            "backend": "codex",
+            "task_type": "build_presentation",
+            "recipe_id": "recipe.presentation_authoring",
+            "execution_profile_id": "profile.presentation_deck_builder",
+            "latest_event": {"event_type": "created"},
+        }
+    )
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = None
+
+    with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=client):
+        await tool.execute(
+            requested_by="pm_user",
+            prompt="Create the launch deck.",
+            task_type="build_presentation",
+            recipe_id="recipe.presentation_authoring",
+            target_paths='["scripts/build_launch_deck.py", "deliverables/launch-review.pptx"]',
+            acceptance_criteria=(
+                '["python3 scripts/validate_launch_deck.py exits 0.", '
+                '"deliverables/launch-review.pptx exists and contains the expected slide text."]'
+            ),
+        )
+
+    payload = client.post.await_args.kwargs["json"]
+    assert payload["target_paths"] == [
+        "scripts/build_launch_deck.py",
+        "deliverables/launch-review.pptx",
+    ]
+    assert payload["acceptance_criteria"] == [
+        "python3 scripts/validate_launch_deck.py exits 0.",
+        "deliverables/launch-review.pptx exists and contains the expected slide text.",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_get_dev_task_status_fetches_from_sandbox():
     tool = GetDevTaskStatusTool(scope=_scope())
     response = _mock_response(
@@ -229,6 +272,33 @@ async def test_get_dev_task_status_waits_until_requested_status():
     assert client.get.await_count == 7
     assert "awaiting_approval" in result
     assert "ready for PM review" in result
+
+
+@pytest.mark.asyncio
+async def test_get_dev_task_status_accepts_string_wait_seconds():
+    tool = GetDevTaskStatusTool(scope=_scope())
+    review_response = _mock_response(
+        {
+            "id": "task_1",
+            "status": "awaiting_approval",
+            "backend": "codex",
+            "task_type": "build_presentation",
+            "latest_event": {"event_type": "awaiting_approval"},
+        }
+    )
+    client = AsyncMock()
+    client.get = AsyncMock(return_value=review_response)
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = None
+
+    with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=client):
+        result = await tool.execute(
+            task_id="task_1",
+            wait_for_status="awaiting_approval",
+            max_wait_seconds="300",
+        )
+
+    assert "awaiting_approval" in result
 
 
 @pytest.mark.asyncio
