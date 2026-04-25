@@ -29,6 +29,7 @@ staying aligned with the current docs.
 - `docs/issue-drafts/credential-isolation-and-relay-hardening.md`
 - `docs/issue-drafts/governed-post-run-review-closure-spec.md`
 - `docs/issue-drafts/governed-post-run-review-candidates.md`
+- `docs/issue-drafts/governed-post-run-review-closure-spec.md`
 - `docs/issue-drafts/kubernetes-productization.md`
 - `docs/kubernetes-scope-guardrail.md`
 
