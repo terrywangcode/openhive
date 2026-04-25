@@ -131,3 +131,12 @@ PY`
   note: Split runtime-only continuity notes out of the main actionable review queue into a separate dashboard section so durable/applyable items remain in the primary operator flow while continuity carryover stays visible and dismissible.
   residual_risks:
     - This refinement is currently project-dashboard scoped; if continuity notes are surfaced elsewhere later, those views should preserve the same distinction between actionable approvals and runtime-only carryover.
+- timestamp: 2026-04-25T21:48:48+0800
+  slice: Review follow-up continuity-note detail selection fix
+  outcome: done
+  commit: 54ec578
+  validation:
+    - `cd web && ~/.fnm/node-versions/v22.22.0/installation/bin/node ./node_modules/vitest/vitest.mjs run 'src/app/projects/[id]/project-detail-client-page.test.tsx'`
+  note: Split the continuity-note table column wiring from the actionable review queue so desktop Review item clicks now select the correct runtime note, update the detail panel below, and reflect the active button state consistently.
+  residual_risks:
+    - This regression test exercises the desktop table path directly; if continuity notes later gain additional surfaces outside the project detail page, they should keep their own selected-item state instead of reusing the actionable queue state.
