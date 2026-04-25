@@ -5,6 +5,7 @@ import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 import {
   MobileReviewQueueList,
   MobileScoutsList,
+  partitionReviewCandidates,
   ProjectAgentCard,
   ReviewQueueActionCell,
   ReviewQueueDetailPanel,
@@ -156,6 +157,15 @@ describe("ReviewQueueActionCell", () => {
     );
 
     expect(screen.getByRole("button", { name: "Review item" })).toBeInTheDocument();
+  });
+});
+
+describe("partitionReviewCandidates", () => {
+  it("keeps continuity notes out of the actionable review queue", () => {
+    const result = partitionReviewCandidates([durableFactCandidate, installedSkillPatchCandidate, continuityNoteCandidate]);
+
+    expect(result.actionable.map((item) => item.candidate_id)).toEqual(["candidate-001", "candidate-skill"]);
+    expect(result.continuity.map((item) => item.candidate_id)).toEqual(["candidate-note"]);
   });
 });
 

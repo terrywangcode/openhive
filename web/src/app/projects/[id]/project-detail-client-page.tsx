@@ -32,6 +32,13 @@ import type {
 
 const SKILL_PREVIEW_COUNT = 4;
 
+export function partitionReviewCandidates(items: PostRunReviewCandidate[]) {
+  return {
+    actionable: items.filter((item) => item.candidate_type !== "continuity_note"),
+    continuity: items.filter((item) => item.candidate_type === "continuity_note"),
+  };
+}
+
 export default function ProjectDetailPage() {
   const params = useParams();
   const searchParams = useSearchParams();
@@ -44,6 +51,7 @@ export default function ProjectDetailPage() {
   const [pairingError, setPairingError] = useState<string | null>(null);
   const [pairingCopyState, setPairingCopyState] = useState<"idle" | "copied" | "error">("idle");
   const [selectedReviewCandidateId, setSelectedReviewCandidateId] = useState<string | null>(null);
+  const [selectedContinuityCandidateId, setSelectedContinuityCandidateId] = useState<string | null>(null);
   const [reviewActionResult, setReviewActionResult] = useState<PostRunReviewDecisionResult | null>(null);
   const [reviewActionError, setReviewActionError] = useState<string | null>(null);
   const [changeActionTargetId, setChangeActionTargetId] = useState<string | null>(null);
@@ -122,10 +130,21 @@ export default function ProjectDetailPage() {
   });
   const setupSteps = getProjectSetupStepViewModels(projectId, setupProgress, t);
   const [setupDetailsExpanded, setSetupDetailsExpanded] = useState(false);
-  const activeReviewCandidate = reviewCandidates.find((item) => item.candidate_id === selectedReviewCandidateId)
+  const { actionable: actionableReviewCandidates, continuity: continuityReviewCandidates } = partitionReviewCandidates(reviewCandidates);
+  const actionableReviewStats = (reviewSummary?.type_stats ?? []).filter((stat) => stat.candidate_type !== "continuity_note");
+  const actionablePendingCount = actionableReviewStats.reduce((sum, stat) => sum + (stat.pending_count ?? 0), 0);
+  const actionableStaleCount = actionableReviewStats.reduce((sum, stat) => sum + (stat.stale_count ?? 0), 0);
+  const actionableExpiredCount = actionableReviewStats.reduce((sum, stat) => sum + (stat.expired_count ?? 0), 0);
+  const activeReviewCandidate = actionableReviewCandidates.find((item) => item.candidate_id === selectedReviewCandidateId)
     ?? (reviewActionResult?.reviewed_candidate.candidate_id === selectedReviewCandidateId
+      && reviewActionResult.reviewed_candidate.candidate_type !== "continuity_note"
       ? reviewActionResult.reviewed_candidate
-      : reviewCandidates[0] ?? null);
+      : actionableReviewCandidates[0] ?? null);
+  const activeContinuityCandidate = continuityReviewCandidates.find((item) => item.candidate_id === selectedContinuityCandidateId)
+    ?? (reviewActionResult?.reviewed_candidate.candidate_id === selectedContinuityCandidateId
+      && reviewActionResult.reviewed_candidate.candidate_type === "continuity_note"
+      ? reviewActionResult.reviewed_candidate
+      : continuityReviewCandidates[0] ?? null);
 
   const createPairingCode = useMutation({
     mutationFn: () => projectsApi.createKeeperPairingCode(projectId),
@@ -145,7 +164,11 @@ export default function ProjectDetailPage() {
     onSuccess: async (result) => {
       setReviewActionResult(result);
       setReviewActionError(null);
-      setSelectedReviewCandidateId(result.reviewed_candidate.candidate_id);
+      if (result.reviewed_candidate.candidate_type === "continuity_note") {
+        setSelectedContinuityCandidateId(result.reviewed_candidate.candidate_id);
+      } else {
+        setSelectedReviewCandidateId(result.reviewed_candidate.candidate_id);
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["post-run-review", projectId] }),
         queryClient.invalidateQueries({ queryKey: ["changes", projectId] }),
@@ -408,15 +431,15 @@ export default function ProjectDetailPage() {
               description={t("projectOverview.reviewQueue.description")}
             />
             <div className="flex flex-wrap items-center gap-2">
-              {reviewSummary ? <Chip tone="warning">{t("projectOverview.reviewQueue.count", { count: reviewSummary.total_pending ?? 0 })}</Chip> : null}
-              {reviewSummary?.total_stale ? <Chip tone="neutral">{t("projectOverview.reviewQueue.staleCount", { count: reviewSummary.total_stale ?? 0 })}</Chip> : null}
-              {reviewSummary?.total_expired ? <Chip tone="neutral">{t("projectOverview.reviewQueue.expiredCount", { count: reviewSummary.total_expired ?? 0 })}</Chip> : null}
+              {reviewSummary ? <Chip tone="warning">{t("projectOverview.reviewQueue.count", { count: actionablePendingCount })}</Chip> : null}
+              {actionableStaleCount ? <Chip tone="neutral">{t("projectOverview.reviewQueue.staleCount", { count: actionableStaleCount })}</Chip> : null}
+              {actionableExpiredCount ? <Chip tone="neutral">{t("projectOverview.reviewQueue.expiredCount", { count: actionableExpiredCount })}</Chip> : null}
               <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">
                 {t("projectOverview.reviewQueue.detail.openAudit")}
               </ActionLink>
             </div>
           </div>
-          {!reviewCandidates || reviewCandidates.length === 0 ? (
+          {!actionableReviewCandidates || actionableReviewCandidates.length === 0 ? (
             <EmptyState
               title={t("projectOverview.reviewQueue.emptyTitle")}
               description={t("projectOverview.reviewQueue.emptyDescription")}
@@ -430,7 +453,7 @@ export default function ProjectDetailPage() {
           ) : (
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
-                {(reviewSummary?.type_stats ?? []).map((stat) => (
+                {actionableReviewStats.map((stat) => (
                   <Chip key={stat.candidate_type} tone={(stat.pending_count ?? 0) > 0 ? "warning" : "neutral"}>
                     {t("projectOverview.reviewQueue.summaryByType", {
                       type: formatReviewCandidateTypeLabel(stat.candidate_type, t),
@@ -441,7 +464,7 @@ export default function ProjectDetailPage() {
               </div>
               <div className="md:hidden">
                 <MobileReviewQueueList
-                  items={reviewCandidates}
+                  items={actionableReviewCandidates}
                   activeCandidateId={activeReviewCandidate?.candidate_id ?? null}
                   onReview={(item) => setSelectedReviewCandidateId(item.candidate_id)}
                 />
@@ -449,7 +472,7 @@ export default function ProjectDetailPage() {
               <DataTable
                 ariaLabel={t("projectOverview.reviewQueue.ariaLabel")}
                 columns={reviewQueueColumns}
-                rows={reviewCandidates}
+                rows={actionableReviewCandidates}
                 getRowKey={(item) => item.candidate_id}
                 className="hidden md:block"
               />
@@ -467,6 +490,53 @@ export default function ProjectDetailPage() {
             </div>
           )}
         </Surface>
+
+        {continuityReviewCandidates.length > 0 ? (
+          <Surface className="min-w-0 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <SectionHeading
+                title={t("projectOverview.continuityNotes.title")}
+                description={t("projectOverview.continuityNotes.description")}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Chip tone="neutral">{t("projectOverview.continuityNotes.count", { count: continuityReviewCandidates.length })}</Chip>
+                <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">
+                  {t("projectOverview.reviewQueue.detail.openAudit")}
+                </ActionLink>
+              </div>
+            </div>
+            <div className="md:hidden">
+              <MobileReviewQueueList
+                items={continuityReviewCandidates}
+                activeCandidateId={activeContinuityCandidate?.candidate_id ?? null}
+                onReview={(item) => setSelectedContinuityCandidateId(item.candidate_id)}
+              />
+            </div>
+            <DataTable
+              ariaLabel={t("projectOverview.continuityNotes.ariaLabel")}
+              columns={reviewQueueColumns}
+              rows={continuityReviewCandidates}
+              getRowKey={(item) => item.candidate_id}
+              className="hidden md:block"
+            />
+            {activeContinuityCandidate ? (
+              <ReviewQueueDetailPanel
+                item={activeContinuityCandidate}
+                projectId={projectId}
+                actionResult={activeContinuityCandidate.candidate_id === reviewActionResult?.reviewed_candidate.candidate_id ? reviewActionResult : null}
+                actionError={activeContinuityCandidate.candidate_id === selectedContinuityCandidateId ? reviewActionError : null}
+                acting={reviewCandidate.isPending}
+                onApprove={() => reviewCandidate.mutate({ candidateId: activeContinuityCandidate.candidate_id, approved: true })}
+                onReject={() => reviewCandidate.mutate({ candidateId: activeContinuityCandidate.candidate_id, approved: false })}
+              />
+            ) : (
+              <EmptyState
+                title={t("projectOverview.continuityNotes.emptyTitle")}
+                description={t("projectOverview.continuityNotes.emptyDescription")}
+              />
+            )}
+          </Surface>
+        ) : null}
       </section>
 
       <Surface className="space-y-4">
