@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
-from hive.db.migration_runner import build_alembic_config, get_repo_migration_heads, run_pending_migrations
+from hive.db.migration_runner import (
+    _repair_legacy_revision_aliases,
+    _resolve_legacy_revision_target,
+    build_alembic_config,
+    get_repo_migration_heads,
+    run_pending_migrations,
+)
 
 
 def test_build_alembic_config_uses_repo_ini_and_script_location() -> None:
@@ -32,6 +39,7 @@ def test_run_pending_migrations_uses_repo_alembic_config() -> None:
 
     with (
         patch("hive.db.migration_runner.Config") as mock_config_cls,
+        patch("hive.db.migration_runner.asyncio.run") as mock_asyncio_run,
         patch("hive.db.migration_runner.command.upgrade") as mock_upgrade,
     ):
         config = MagicMock()
@@ -52,6 +60,10 @@ def test_run_pending_migrations_uses_repo_alembic_config() -> None:
     )
     assert script_location.name == "migrations"
     assert script_location.parent.name == "db"
+    assert mock_asyncio_run.call_count == 1
+    repair_coro = mock_asyncio_run.call_args.args[0]
+    assert asyncio.iscoroutine(repair_coro)
+    repair_coro.close()
     mock_upgrade.assert_called_once_with(config, "head")
 
 
@@ -61,6 +73,7 @@ def test_run_pending_migrations_allows_custom_ini_path(tmp_path: Path) -> None:
 
     with (
         patch("hive.db.migration_runner.Config") as mock_config_cls,
+        patch("hive.db.migration_runner.asyncio.run") as mock_asyncio_run,
         patch("hive.db.migration_runner.command.upgrade"),
     ):
         config = MagicMock()
@@ -73,6 +86,9 @@ def test_run_pending_migrations_allows_custom_ini_path(tmp_path: Path) -> None:
         "sqlalchemy.url",
         "sqlite+aiosqlite:///tmp/test.db",
     )
+    repair_coro = mock_asyncio_run.call_args.args[0]
+    assert asyncio.iscoroutine(repair_coro)
+    repair_coro.close()
 
 
 def test_repo_migrations_form_a_resolvable_revision_chain() -> None:
@@ -106,3 +122,84 @@ def test_repo_migration_revision_ids_fit_postgres_alembic_version_column() -> No
     ]
 
     assert too_long == []
+
+
+def test_resolve_legacy_revision_target_uses_canonical_revision_when_schema_matches() -> None:
+    sync_connection = object()
+    inspector = MagicMock()
+    inspector.has_table.return_value = True
+    inspector.get_columns.return_value = [
+        {"name": "review_count"},
+        {"name": "last_reviewed_at"},
+        {"name": "expires_at"},
+        {"name": "expired_at"},
+    ]
+    inspector.get_indexes.return_value = [{"name": "idx_post_run_review_candidates_status_expires"}]
+
+    with patch("hive.db.migration_runner.sa.inspect", return_value=inspector):
+        target = _resolve_legacy_revision_target(sync_connection, "0038_post_run_review_candidate_lifecycle")
+
+    assert target == "0038_post_run_review_lifecycle"
+
+
+def test_resolve_legacy_revision_target_falls_back_when_schema_is_incomplete() -> None:
+    sync_connection = object()
+    inspector = MagicMock()
+    inspector.has_table.return_value = True
+    inspector.get_columns.return_value = [{"name": "review_count"}]
+    inspector.get_indexes.return_value = []
+
+    with patch("hive.db.migration_runner.sa.inspect", return_value=inspector):
+        target = _resolve_legacy_revision_target(sync_connection, "0038_post_run_review_candidate_lifecycle")
+
+    assert target == "0037_post_run_review_candidates"
+
+
+def test_repair_legacy_revision_aliases_updates_alembic_version() -> None:
+    execute_result = [("0038_post_run_review_candidate_lifecycle",)]
+    executed_statements: list[tuple[str, dict[str, str] | None]] = []
+
+    class _FakeConnection:
+        async def execute(self, statement, params=None):
+            compiled = str(statement)
+            executed_statements.append((compiled, params))
+            if "SELECT version_num FROM alembic_version" in compiled:
+                return execute_result
+            return None
+
+        async def run_sync(self, fn, *args):
+            return fn(object(), *args)
+
+    class _FakeBeginContext:
+        async def __aenter__(self):
+            return _FakeConnection()
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return None
+
+    class _FakeEngine:
+        def begin(self):
+            return _FakeBeginContext()
+
+        async def dispose(self):
+            return None
+
+    with (
+        patch("hive.db.migration_runner.create_async_engine", return_value=_FakeEngine()),
+        patch(
+            "hive.db.migration_runner._resolve_legacy_revision_target",
+            return_value="0038_post_run_review_lifecycle",
+        ),
+    ):
+        asyncio.run(
+            _repair_legacy_revision_aliases("postgresql+asyncpg://hive:hive@localhost:5432/hive")
+        )
+
+    assert executed_statements[0][0] == "SELECT version_num FROM alembic_version"
+    assert executed_statements[1][0] == (
+        "UPDATE alembic_version SET version_num = :target_revision WHERE version_num = :current_revision"
+    )
+    assert executed_statements[1][1] == {
+        "target_revision": "0038_post_run_review_lifecycle",
+        "current_revision": "0038_post_run_review_candidate_lifecycle",
+    }
