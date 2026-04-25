@@ -195,6 +195,12 @@ def build_keeper_config(
         ),
         llm=llm or LLMConfig(),
         tools=[
+            "browser_open_session",
+            "browser_navigate",
+            "browser_wait_for",
+            "browser_snapshot",
+            "browser_interact",
+            "browser_close_session",
             "list_assigned_skills",
             "start_dev_task",
             "get_dev_task_status",

@@ -48,6 +48,12 @@ def test_build_keeper_config():
     assert cfg.scope.group_id is None
     assert cfg.memory_config.compact_enabled is True
     assert cfg.memory_config.path == "projects/test_proj/MEMORY.md"
+    assert "browser_open_session" in cfg.tools
+    assert "browser_navigate" in cfg.tools
+    assert "browser_wait_for" in cfg.tools
+    assert "browser_snapshot" in cfg.tools
+    assert "browser_interact" in cfg.tools
+    assert "browser_close_session" in cfg.tools
     assert "list_assigned_skills" in cfg.tools
     assert "create_scout" in cfg.tools
     assert "delegate_task" in cfg.tools

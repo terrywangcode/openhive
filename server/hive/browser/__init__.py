@@ -11,6 +11,8 @@ from hive.browser.errors import (
     BrowserSessionNotFoundError,
     BrowserTimeoutError,
 )
+from hive.browser.playwright_backend import PlaywrightBrowserBackend
+from hive.browser.service import BrowserService, get_browser_service, reset_browser_service_for_tests
 from hive.browser.types import (
     BrowserCloseSessionRequest,
     BrowserCloseSessionResult,
@@ -50,6 +52,7 @@ __all__ = [
     "BrowserPolicyBlockedError",
     "BrowserRuntimeUnavailableError",
     "BrowserSessionNotFoundError",
+    "BrowserService",
     "BrowserSnapshotPayload",
     "BrowserSnapshotRequest",
     "BrowserSnapshotResult",
@@ -58,4 +61,7 @@ __all__ = [
     "BrowserWaitCondition",
     "BrowserWaitForRequest",
     "BrowserWaitForResult",
+    "PlaywrightBrowserBackend",
+    "get_browser_service",
+    "reset_browser_service_for_tests",
 ]

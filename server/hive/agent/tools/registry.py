@@ -191,6 +191,12 @@ class ToolRegistry:
     _CORE_TOOLS_BY_ROLE: dict[str, frozenset[str]] = {
         "keeper": frozenset(
             {
+                "browser_open_session",
+                "browser_navigate",
+                "browser_wait_for",
+                "browser_snapshot",
+                "browser_interact",
+                "browser_close_session",
                 "list_assigned_skills",
                 "query_data",
                 "notify_pm",

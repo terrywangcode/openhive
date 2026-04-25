@@ -154,6 +154,29 @@ async def test_after_tool_call_writes_capability_audit_for_capability_aware_tool
 
 
 @pytest.mark.asyncio
+async def test_after_tool_call_writes_capability_audit_for_browser_tool() -> None:
+    scope = _scope()
+    factory = _fake_session_factory()
+    registry = ToolRegistry(tool_names=[], scope=scope, session_factory=factory)
+
+    call = _make_tool_call("browser_snapshot", {"session_id": "sess_1"})
+    result = {"role": "tool", "content": '{"session_id":"sess_1","snapshot":{"snapshot_id":"snap-1"}}'}
+
+    with patch("hive.agent.tools.registry.ScopedDB") as mock_scoped_db_cls:
+        mock_db_instance = AsyncMock()
+        mock_scoped_db_cls.return_value = mock_db_instance
+
+        await registry._after_tool_call(call, result)
+
+    changes_call = next(
+        c for c in mock_db_instance.insert.call_args_list if c.args[0] == "agent_changes"
+    )
+    payload = json.loads(changes_call.kwargs["diff_content"])
+    assert payload["tool"] == "browser_snapshot"
+    assert payload["capability_ids"] == ["web.browser.page.read"]
+
+
+@pytest.mark.asyncio
 async def test_after_tool_call_skips_audit_when_no_session_factory():
     """_after_tool_call gracefully skips audit write when session_factory is None."""
     scope = _scope()

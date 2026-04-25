@@ -100,18 +100,28 @@
 
 ## OH-BGAP-03
 - status: in_progress
-- latest slice: `slice1-browser-contract-and-capability-skeleton`
-- proof level: tested
-- summary: Added the scenario-agnostic browser request/response contract and typed browser failure codes under `server/hive/browser/`, then registered and documented explicit browser capability IDs for future Keeper browser-tool exposure.
-- commands run:
-  - `cd server && .venv/bin/python -m pytest tests/test_capabilities/test_bindings.py tests/test_capabilities/test_registry.py -q`
-  - `cd server && uv run ruff check hive/browser hive/capabilities tests/test_capabilities`
-- artifact paths:
-  - `server/hive/browser/types.py`
-  - `server/hive/browser/errors.py`
-  - `server/hive/browser/__init__.py`
-  - `docs/CAPABILITIES.md`
-- next reachable slice: `OH-BGAP-03 slice2 browser service and tool wiring`
+- completed slices:
+  - `slice1-browser-contract-and-capability-skeleton`
+    - proof level: `tested`
+    - commands:
+      - `cd server && .venv/bin/python -m pytest tests/test_capabilities/test_bindings.py tests/test_capabilities/test_registry.py -q`
+      - `cd server && uv run ruff check hive/browser hive/capabilities tests/test_capabilities`
+    - artifact paths:
+      - `server/hive/browser/types.py`
+      - `server/hive/browser/errors.py`
+      - `server/hive/browser/__init__.py`
+      - `docs/CAPABILITIES.md`
+  - `slice2-browser-service-and-tool-wiring`
+    - proof level: `tested`
+    - commands:
+      - `cd server && .venv/bin/python -m pytest tests/test_browser/ tests/test_agent/test_tools/test_browser_tools.py tests/test_agent/test_config.py tests/test_agent/test_tools/test_tool_registry_audit.py -q`
+      - `cd server && uv run ruff check hive/browser hive/agent/config.py hive/agent/tools/__init__.py hive/agent/tools/browser_tools.py hive/agent/tools/registry.py tests/test_browser tests/test_agent/test_tools/test_browser_tools.py tests/test_agent/test_config.py tests/test_agent/test_tools/test_tool_registry_audit.py`
+    - artifact paths:
+      - `server/hive/browser/service.py`
+      - `server/hive/browser/playwright_backend.py`
+      - `server/hive/browser/playwright_driver.mjs`
+      - `server/hive/agent/tools/browser_tools.py`
+- next reachable slice: `OH-BGAP-03 slice3 deterministic fixture app and benchmark case`
 
 ## OH-BGAP-05
 - status: blocked
