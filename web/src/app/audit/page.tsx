@@ -187,6 +187,7 @@ function AuditPageStateful({
       ? changeActionResult.reviewed_change
       : selectedChange
   );
+  const inspectorProjectId = inspectorChange?.project_id ?? null;
   const activeChangeId = selectedChange?.change_id ?? null;
   const paginationTotal = changes.length < PAGE_SIZE ? offset + changes.length : offset + PAGE_SIZE + 1;
 
@@ -615,16 +616,16 @@ function AuditPageStateful({
                 acting={reviewChangeMutation.isPending && changeActionTargetId === inspectorChange?.change_id}
                 actionResult={changeActionTargetId === inspectorChange?.change_id ? changeActionResult : null}
                 actionError={changeActionTargetId === inspectorChange?.change_id ? changeActionError : null}
-                onApprove={inspectorChange?.status === "pending" && inspectorChange.project_id
+                onApprove={inspectorChange?.status === "pending" && inspectorProjectId
                   ? () => reviewChangeMutation.mutate({
-                      projectId: inspectorChange.project_id,
+                      projectId: inspectorProjectId,
                       changeId: inspectorChange.change_id,
                       approved: true,
                     })
                   : undefined}
-                onReject={inspectorChange?.status === "pending" && inspectorChange.project_id
+                onReject={inspectorChange?.status === "pending" && inspectorProjectId
                   ? () => reviewChangeMutation.mutate({
-                      projectId: inspectorChange.project_id,
+                      projectId: inspectorProjectId,
                       changeId: inspectorChange.change_id,
                       approved: false,
                     })

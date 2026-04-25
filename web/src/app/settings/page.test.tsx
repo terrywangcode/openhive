@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { AccessibleProjectLinks } from "./page";
 import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 import {
   isLanguagePreferenceDirty,
   isPasswordFormDirty,
   shouldShowPasswordForm,
 } from "./state";
+import { AccessibleProjectLinks } from "./accessible-project-links";
 
 describe("settings action state helpers", () => {
   it("treats the password form as pristine when all fields are empty", () => {

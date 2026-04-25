@@ -74,7 +74,7 @@ export function useConversationTranscriptHistory({
         limit: MESSAGE_PAGE_SIZE,
       });
       setMessages((currentMessages) => mergeTranscriptMessages(page.messages, currentMessages));
-      setHasMoreBefore(page.has_more_before);
+      setHasMoreBefore(page.has_more_before ?? false);
     } catch (error) {
       setOlderError(error instanceof Error ? error : new Error("Failed to load message history."));
     } finally {
@@ -132,7 +132,7 @@ export function useConversationTranscriptHistory({
       if (!areSameMessageList(messages, latestMessages)) {
         setMessages(latestMessages);
       }
-      setHasMoreBefore(latestPageQuery.data.has_more_before);
+      setHasMoreBefore(latestPageQuery.data.has_more_before ?? false);
     } else {
       const mergedMessages = mergeLatestMessageWindow(messages, latestMessages);
       const latestWindowStart = latestMessages[0] ?? null;
@@ -142,7 +142,7 @@ export function useConversationTranscriptHistory({
       if (!areSameMessageList(messages, mergedMessages)) {
         setMessages(mergedMessages);
       }
-      setHasMoreBefore(retainsOlderHistory ? hasMoreBefore : latestPageQuery.data.has_more_before);
+      setHasMoreBefore(retainsOlderHistory ? hasMoreBefore : (latestPageQuery.data.has_more_before ?? false));
     }
     setOlderError(null);
   }, [hasMoreBefore, isLoadingOlder, latestPageQuery.data, messages, olderError, sessionId, showJumpToLatest]);

@@ -2187,7 +2187,7 @@ export const projectsApi = {
     request: ChangeDecisionRequest,
   ): Promise<ChangeDecisionResult> =>
     apiClient.POST("/api/projects/{project_id}/changes/{change_id}/review", {
-      params: { path: { project_id: id, change_id: changeId } },
+      params: { path: { project_id: id, change_id: Number(changeId) } },
       body: request,
     }),
 

@@ -69,6 +69,9 @@ const session: ConversationSessionDetail = {
   messages: [
     {
       message_id: "msg-1",
+      session_id: "session-1",
+      project_id: "proj-123",
+      agent_id: "keeper:proj-123",
       role: "user",
       sender_name: "Alice",
       content_text: "Review this sandbox change.",
@@ -78,6 +81,9 @@ const session: ConversationSessionDetail = {
     },
     {
       message_id: "msg-2",
+      session_id: "session-1",
+      project_id: "proj-123",
+      agent_id: "keeper:proj-123",
       role: "assistant",
       sender_name: "Keeper",
       content_text: "Here is the run summary.",

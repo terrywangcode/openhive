@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApiError, authApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -30,6 +29,7 @@ import {
   isPasswordFormDirty,
   shouldShowPasswordForm,
 } from "./state";
+import { AccessibleProjectLinks } from "./accessible-project-links";
 
 export default function SettingsPage() {
   const { user, isLoading } = useAuth();
@@ -354,35 +354,6 @@ export default function SettingsPage() {
         </div>
       </div>
     </div>
-  );
-}
-
-export function AccessibleProjectLinks({ projectIds }: { projectIds: string[] }) {
-  const { t } = useDashboardLanguage();
-
-  if (projectIds.length === 0) {
-    return (
-      <EmptyState
-        title={t("settings.noWorkspacesTitle")}
-        description={t("settings.noWorkspacesDescription")}
-        className="mt-3 px-4 py-8"
-      />
-    );
-  }
-
-  return (
-    <ul className="mt-3 flex flex-wrap gap-2">
-      {projectIds.map((projectId) => (
-        <li key={projectId}>
-          <Link
-            href={`/projects/${encodeURIComponent(projectId)}`}
-            className="inline-flex break-all rounded-full border border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-3 py-1 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)]"
-          >
-            {projectId}
-          </Link>
-        </li>
-      ))}
-    </ul>
   );
 }
 

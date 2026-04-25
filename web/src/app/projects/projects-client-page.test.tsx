@@ -105,7 +105,7 @@ describe("ProjectsPlatformSummary", () => {
   it("switches to the warning treatment when the platform needs review", () => {
     render(
       <ProjectsPlatformSummary
-        health={{ ...HEALTHY_PLATFORM, status: "degraded", db: "degraded" }}
+        health={{ ...HEALTHY_PLATFORM, status: "degraded", db: "unreachable" }}
         projectCount={3}
         activeProjectCount={2}
         activeAgentCount={4}
@@ -114,7 +114,7 @@ describe("ProjectsPlatformSummary", () => {
     );
 
     expect(screen.getAllByText("Needs review")).toHaveLength(2);
-    expect(screen.getByText("degraded")).toBeInTheDocument();
+    expect(screen.getByText("unreachable")).toBeInTheDocument();
   });
 });
 

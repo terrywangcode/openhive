@@ -76,6 +76,9 @@ const keeperSessionDetail: ConversationSessionDetail = {
   messages: [
     {
       message_id: "msg-1",
+      session_id: "sess-1",
+      project_id: "proj-123",
+      agent_id: "keeper:proj-123",
       role: "user",
       sender_name: "pm_bob",
       content_text: "How is it going?",
@@ -85,6 +88,9 @@ const keeperSessionDetail: ConversationSessionDetail = {
     },
     {
       message_id: "msg-2",
+      session_id: "sess-1",
+      project_id: "proj-123",
+      agent_id: "keeper:proj-123",
       role: "assistant",
       sender_name: "Keeper",
       content_text: "Project status update.",
@@ -114,6 +120,9 @@ const activeRoomDetail: LocalChatRoomDetail = {
   messages: [
     {
       message_id: "room-msg-1",
+      session_id: "sess-room-1",
+      project_id: "proj-123",
+      agent_id: "scout:proj-123:ops",
       role: "user",
       sender_name: "Operator",
       content_text: "Room kickoff",
@@ -123,6 +132,9 @@ const activeRoomDetail: LocalChatRoomDetail = {
     },
     {
       message_id: "room-msg-2",
+      session_id: "sess-room-1",
+      project_id: "proj-123",
+      agent_id: "scout:proj-123:ops",
       role: "assistant",
       sender_name: "Scout",
       content_text: "Ready to coordinate.",
