@@ -5,8 +5,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-# revision identifiers, used by Alembic.
-revision = "0038_post_run_review_candidate_lifecycle"
+# Keep revision ids within Postgres alembic_version limits.
+revision = "0038_post_run_review_lifecycle"
 down_revision = "0037_post_run_review_candidates"
 branch_labels = None
 depends_on = None

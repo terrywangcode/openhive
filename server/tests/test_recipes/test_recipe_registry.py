@@ -7,10 +7,11 @@ import pytest
 from hive.recipes import BUILTIN_RECIPE_REGISTRY
 
 
-def test_builtin_recipe_registry_exposes_initial_governed_recipes() -> None:
+def test_builtin_recipe_registry_exposes_builtin_governed_recipes() -> None:
     specs = BUILTIN_RECIPE_REGISTRY.list()
 
     assert [spec.recipe_id for spec in specs] == [
+        "recipe.presentation_authoring",
         "recipe.prompt_eval",
         "recipe.tabular_analysis",
         "recipe.web_dashboard_builder",
