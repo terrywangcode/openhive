@@ -6,7 +6,9 @@
 # runtime images used by gateway/agent/sandbox. Track upstream image refreshes
 # and remove these once patched packages are available in the base distribution.
 CVE-2025-69720
+CVE-2026-25210
 CVE-2026-28390
+CVE-2026-27135
 CVE-2026-29111
 
 # The dashboard runtime inherits npm from the upstream Node base image.
