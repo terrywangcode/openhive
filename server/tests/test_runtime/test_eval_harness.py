@@ -37,9 +37,11 @@ eval_reference_text = _load_module("scripts", "evals", "judges", "reference_text
 eval_tool_contract = _load_module("scripts", "evals", "judges", "tool_contract.py")
 eval_task_status = _load_module("scripts", "evals", "judges", "task_status.py")
 eval_workspace_artifact = _load_module("scripts", "evals", "judges", "workspace_artifact.py")
+eval_browser_fixtures = _load_module("scripts", "evals", "materialize_browser_fixtures.py")
 eval_document_fixtures = _load_module("scripts", "evals", "materialize_document_skill_fixtures.py")
 eval_benchmark_skills = _load_module("scripts", "evals", "materialize_benchmark_project_skills.py")
 eval_runtime_builtin_skills = _load_module("scripts", "evals", "materialize_runtime_builtin_skills.py")
+eval_serve_browser_fixtures = _load_module("scripts", "evals", "serve_browser_fixtures.py")
 eval_workspace_map = _load_module("scripts", "evals", "workspace_map.py")
 eval_run_live_benchmark = _load_module("scripts", "evals", "run_live_benchmark.py")
 eval_run_live_pack = _load_module("scripts", "evals", "run_live_pack.py")
@@ -963,6 +965,46 @@ def test_materialize_document_skill_fixtures_writes_document_html_pptx_and_searc
     assert (search_corpus_root / "alerts" / "primary.txt").exists()
 
 
+def test_materialize_browser_fixtures_writes_fixture_app_files(tmp_path: Path) -> None:
+    result = eval_browser_fixtures.materialize_browser_fixtures(
+        output_root=tmp_path / "browser-fixtures",
+    )
+
+    index_path = Path(str(result["index_html"]))
+    review_path = Path(str(result["review_html"]))
+    app_js_path = Path(str(result["app_js"]))
+
+    assert index_path.exists()
+    assert review_path.exists()
+    assert app_js_path.exists()
+    assert "Begin review" in index_path.read_text(encoding="utf-8")
+    assert "Reveal approval phrase" in review_path.read_text(encoding="utf-8")
+    assert "GOVERNED" in app_js_path.read_text(encoding="utf-8")
+
+
+def test_start_browser_fixture_server_builds_http_server_with_fixture_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    materialized = eval_browser_fixtures.materialize_browser_fixtures(
+        output_root=tmp_path / "browser-fixtures",
+    )
+    app_root = Path(str(materialized["app_root"]))
+
+    class _FakeServer:
+        def __init__(self, server_address, handler) -> None:
+            self.server_address = server_address
+            self.handler = handler
+            self.serve_forever = lambda: None
+
+    monkeypatch.setattr(eval_serve_browser_fixtures, "ThreadingHTTPServer", _FakeServer)
+
+    server, thread = eval_serve_browser_fixtures.start_browser_fixture_server(root=app_root, port=8765)
+
+    assert server.server_address == ("127.0.0.1", 8765)
+    assert thread.daemon is True
+    assert thread.is_alive() is False
+
+
 def test_materialize_runtime_builtin_skills_copies_benchmark_handlers(tmp_path: Path) -> None:
     source_root = tmp_path / "server-skills"
     (source_root / "_shared").mkdir(parents=True, exist_ok=True)
@@ -1059,6 +1101,39 @@ def test_keeper_web_exact_tool_contract_profile_uses_exact_mode() -> None:
 
     judge = profile["judge"]
     assert judge["command"][-1] == "exact"
+
+
+def test_keeper_browser_benchmark_source_requires_real_browser_tool_sequence() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    rows = [
+        json.loads(line)
+        for line in (
+            repo_root / "evals" / "samples" / "benchmark-sources" / "keeper-web-browser-tool-use.jsonl"
+        ).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+    assert len(rows) == 1
+    browser_case = rows[0]
+
+    assert browser_case["task_id"] == "keeper-browser-tooluse-governed-review"
+    assert browser_case["Final answer"] == "GOVERNED-BROWSER-DELTA"
+    assert browser_case["tool_contract"]["expected_tools"] == [
+        "browser_open_session",
+        "browser_snapshot",
+        "browser_interact",
+        "browser_wait_for",
+        "browser_close_session",
+    ]
+    assert browser_case["tool_contract"]["required_tool_invocations"] == {
+        "browser_open_session": 1,
+        "browser_snapshot": 3,
+        "browser_interact": 2,
+        "browser_wait_for": 2,
+        "browser_close_session": 1,
+    }
+    assert "fixture_id=benchmark-browser-review" in browser_case["Question"]
+    assert "Do not answer from memory" in browser_case["Question"]
 
 
 def test_keeper_sandbox_pptx_benchmark_source_matches_workspace_seed() -> None:

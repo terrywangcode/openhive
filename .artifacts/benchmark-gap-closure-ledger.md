@@ -121,7 +121,19 @@
       - `server/hive/browser/playwright_backend.py`
       - `server/hive/browser/playwright_driver.mjs`
       - `server/hive/agent/tools/browser_tools.py`
-- next reachable slice: `OH-BGAP-03 slice3 deterministic fixture app and benchmark case`
+  - `slice3-browser-fixture-and-benchmark-contract`
+    - proof level: `tested`
+    - commands:
+      - `cd server && .venv/bin/python -m pytest tests/test_runtime/test_eval_harness.py -q`
+      - `cd server && uv run ruff check ../scripts/evals/materialize_browser_fixtures.py ../scripts/evals/serve_browser_fixtures.py tests/test_runtime/test_eval_harness.py`
+    - artifact paths:
+      - `evals/samples/browser-fixtures/app/index.html`
+      - `evals/samples/browser-fixtures/app/review.html`
+      - `evals/samples/browser-fixtures/app/app.js`
+      - `scripts/evals/materialize_browser_fixtures.py`
+      - `scripts/evals/serve_browser_fixtures.py`
+      - `evals/samples/benchmark-sources/keeper-web-browser-tool-use.jsonl`
+- next reachable slice: `OH-BGAP-03 slice4 live-proof plumbing and docs`
 
 ## OH-BGAP-05
 - status: blocked
