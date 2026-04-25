@@ -109,3 +109,15 @@ PY`
   note: Added a typed governed-change review endpoint and synchronized shared artifacts, then wired approve/reject actions plus audit deep links into Recent Changes and the audit inspector so installed-skill patch approvals can be completed honestly from the dashboard.
   residual_risks:
     - Manual browser verification should still be done on `http://localhost:3001/projects/bgap01_clean_live_proof` and `http://localhost:3001/audit?scope=project&projectId=bgap01_clean_live_proof&changeId=680` to confirm the live dev servers have hot-reloaded the new actions.
+- timestamp: 2026-04-25T13:56:16+0800
+  slice: Review follow-up one-step installed-skill approval UX
+  outcome: done
+  commit: f567a93
+  validation:
+    - `cd server && .venv/bin/python -m ruff check hive/governance/post_run_review.py hive/gateway/api/projects.py tests/test_governance/test_post_run_review.py tests/test_gateway/test_api_projects.py`
+    - `cd server && .venv/bin/python -m pytest tests/test_governance/test_post_run_review.py tests/test_gateway/test_api_projects.py -q`
+    - `cd web && ~/.fnm/node-versions/v22.22.0/installation/bin/node ./node_modules/vitest/vitest.mjs run 'src/app/projects/[id]/project-detail-client-page.test.tsx' src/components/change-diff.test.tsx src/app/audit/page.test.tsx`
+    - `Live local verification: POST /api/projects/bgap01_clean_live_proof/changes/680/review returned applied after restarting the backend with HIVE_WORKSPACE=/Users/terrywong/Downloads/vibe_coding/openhive/.runtime`
+  note: Collapsed installed-skill patch approval into one operator action that still runs through governed change control under the hood, updated dashboard copy to describe the one-step apply path honestly, and exposed retry actions for failed governed changes in project and audit views.
+  residual_risks:
+    - Local seeded demo review depends on starting the backend against `/Users/terrywong/Downloads/vibe_coding/openhive/.runtime`; launching from a detached worktree-local `.runtime` can still make installed local-copy proposals look missing.
