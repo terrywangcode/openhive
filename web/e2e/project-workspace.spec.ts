@@ -1,7 +1,17 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { loginAs } from "./helpers";
 
-const routes = [
+type WorkspaceRoute = {
+  name: string;
+  path: string;
+  tab: string;
+  heading: string;
+  assertion: string;
+  assertionKind: "text" | "heading";
+  assertionSelector?: string;
+};
+
+const routes: WorkspaceRoute[] = [
   {
     name: "sessions",
     path: "/projects/proj-001/sessions",
@@ -51,7 +61,7 @@ const routes = [
     assertion: "Approval gate",
     assertionKind: "heading",
   },
-] as const;
+];
 
 test.describe("Project workspace routes", () => {
   for (const route of routes) {
@@ -59,6 +69,7 @@ test.describe("Project workspace routes", () => {
       await loginAs(page);
       await page.goto(route.path);
       const canvas = page.getByTestId("page-canvas");
+      const scope = getAssertionScope(canvas, route);
 
       await expect(canvas.getByRole("link", { name: route.tab })).toHaveAttribute("aria-current", "page", {
         timeout: 10000,
@@ -67,10 +78,8 @@ test.describe("Project workspace routes", () => {
       await expect(canvas.getByText("Recent changes", { exact: true })).toBeVisible({ timeout: 10000 });
       await expect(canvas.getByRole("heading", { name: route.heading, exact: true })).toBeVisible({ timeout: 10000 });
       if (route.assertionKind === "heading") {
-        const scope = "assertionSelector" in route ? canvas.locator(route.assertionSelector) : canvas;
         await expect(scope.getByRole("heading", { name: route.assertion, exact: true })).toBeVisible({ timeout: 10000 });
       } else {
-        const scope = "assertionSelector" in route ? canvas.locator(route.assertionSelector) : canvas;
         await expect(scope.getByText(route.assertion)).toBeVisible({ timeout: 10000 });
       }
     });
@@ -97,3 +106,10 @@ test.describe("Project workspace routes", () => {
     });
   });
 });
+
+function getAssertionScope(canvas: Locator, route: WorkspaceRoute): Locator {
+  if (!route.assertionSelector) {
+    return canvas;
+  }
+  return canvas.locator(route.assertionSelector);
+}
