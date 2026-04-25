@@ -121,3 +121,13 @@ PY`
   note: Collapsed installed-skill patch approval into one operator action that still runs through governed change control under the hood, updated dashboard copy to describe the one-step apply path honestly, and exposed retry actions for failed governed changes in project and audit views.
   residual_risks:
     - Local seeded demo review depends on starting the backend against `/Users/terrywong/Downloads/vibe_coding/openhive/.runtime`; launching from a detached worktree-local `.runtime` can still make installed local-copy proposals look missing.
+- timestamp: 2026-04-25T21:28:00+0800
+  slice: Review follow-up continuity-note queue separation
+  outcome: done
+  commit: 8c8abf8
+  validation:
+    - `cd web && ~/.fnm/node-versions/v22.22.0/installation/bin/node ./node_modules/vitest/vitest.mjs run 'src/app/projects/[id]/project-detail-client-page.test.tsx'`
+    - `cd web && ~/.fnm/node-versions/v22.22.0/installation/bin/node ./node_modules/vitest/vitest.mjs run src/components/change-diff.test.tsx src/app/audit/page.test.tsx`
+  note: Split runtime-only continuity notes out of the main actionable review queue into a separate dashboard section so durable/applyable items remain in the primary operator flow while continuity carryover stays visible and dismissible.
+  residual_risks:
+    - This refinement is currently project-dashboard scoped; if continuity notes are surfaced elsewhere later, those views should preserve the same distinction between actionable approvals and runtime-only carryover.
