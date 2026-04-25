@@ -83,6 +83,20 @@ const continuityNoteCandidate: PostRunReviewCandidate = {
   },
 };
 
+const installedSkillPatchCandidate: PostRunReviewCandidate = {
+  ...durableFactCandidate,
+  candidate_id: "candidate-skill",
+  candidate_type: "installed_skill_patch",
+  target_surface: "installed_local_copy",
+  detail_payload: {
+    payload_type: "installed_skill_patch",
+    target_agent_id: "keeper:proj-001",
+    skill_name: "benchmark-brief-reader",
+    local_path: "agents/keeper__proj-001/skills/benchmark-brief-reader",
+    patch_preview: "{\"files\":[{\"path\":\"SKILL.md\",\"replacements\":[{\"old\":\"a\",\"new\":\"b\"}]}]}",
+  },
+};
+
 const keeper: AgentStatus = {
   agent_id: "keeper:xiaomi_auto_sentiment_monitor",
   agent_type: "keeper",
@@ -233,7 +247,7 @@ describe("ReviewQueueDetailPanel", () => {
     expect(screen.getAllByText("MEMORY.md")).toHaveLength(2);
     expect(screen.getByText(/operator_preference/i)).toBeInTheDocument();
     expect(screen.getByText(/Please remember to send the weekly digest/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Approve & apply" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
     expect(screen.getByRole("link", { name: "Open sessions" })).toHaveAttribute(
       "href",
@@ -261,5 +275,22 @@ describe("ReviewQueueDetailPanel", () => {
     expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Dismiss note" })).toBeEnabled();
     expect(screen.getAllByText(/runtime-managed/i).length).toBeGreaterThan(0);
+  });
+
+  it("describes installed local-copy patches as one-step governed apply actions", () => {
+    renderWithDashboardLanguage(
+      <ReviewQueueDetailPanel
+        item={installedSkillPatchCandidate}
+        projectId="proj-001"
+        actionResult={null}
+        actionError={null}
+        acting={false}
+        onApprove={() => {}}
+        onReject={() => {}}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Approve & apply" })).toBeEnabled();
+    expect(screen.getByText(/applies the installed local-copy patch through the governed change flow now/i)).toBeInTheDocument();
   });
 });

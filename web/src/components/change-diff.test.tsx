@@ -186,4 +186,24 @@ describe("ChangeDiff", () => {
       "/audit?scope=project&projectId=proj1&changeId=1",
     );
   });
+
+  it("shows retry actions for failed governed changes and forwards callbacks", async () => {
+    const onApproveChange = vi.fn();
+    const onRejectChange = vi.fn();
+
+    renderWithLanguage(
+      <ChangeDiff
+        change={{ ...baseChange, status: "failed" }}
+        projectId="proj1"
+        onApproveChange={onApproveChange}
+        onRejectChange={onRejectChange}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry apply" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reject change" }));
+
+    expect(onApproveChange).toHaveBeenCalledTimes(1);
+    expect(onRejectChange).toHaveBeenCalledTimes(1);
+  });
 });

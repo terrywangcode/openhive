@@ -388,10 +388,10 @@ export default function ProjectDetailPage() {
                     reviewActing={reviewChange.isPending && changeActionTargetId === change.change_id}
                     reviewActionResult={changeActionTargetId === change.change_id ? changeActionResult : null}
                     reviewActionError={changeActionTargetId === change.change_id ? changeActionError : null}
-                    onApproveChange={displayedChange.status === "pending"
+                    onApproveChange={(displayedChange.status === "pending" || displayedChange.status === "failed")
                       ? () => reviewChange.mutate({ changeId: displayedChange.change_id, approved: true })
                       : undefined}
-                    onRejectChange={displayedChange.status === "pending"
+                    onRejectChange={(displayedChange.status === "pending" || displayedChange.status === "failed")
                       ? () => reviewChange.mutate({ changeId: displayedChange.change_id, approved: false })
                       : undefined}
                   />
@@ -1371,7 +1371,7 @@ export function ReviewQueueDetailPanel({
             disabled={!actionAvailability.canApprove || acting}
             onClick={onApprove}
           >
-            {t("projectOverview.reviewQueue.actions.approve")}
+            {getApproveActionLabel(item, t)}
           </Button>
           <Button
             type="button"
@@ -1568,6 +1568,16 @@ function getReviewActionHelpText(
     return t("projectOverview.reviewQueue.detail.helpInstalledSkillPatch");
   }
   return t("projectOverview.reviewQueue.detail.helpContinuityNote");
+}
+
+function getApproveActionLabel(
+  item: PostRunReviewCandidate,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+) {
+  if (item.candidate_type === "continuity_note") {
+    return t("projectOverview.reviewQueue.actions.approve");
+  }
+  return t("projectOverview.reviewQueue.actions.approveAndApply");
 }
 
 function getRejectActionLabel(

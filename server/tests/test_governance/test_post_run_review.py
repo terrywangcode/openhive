@@ -208,7 +208,7 @@ async def test_review_candidate_rejects_without_mutating_memory(tmp_path) -> Non
 
 
 @pytest.mark.asyncio
-async def test_review_installed_skill_patch_candidate_creates_pending_local_copy_proposal(tmp_path) -> None:
+async def test_review_installed_skill_patch_candidate_applies_local_copy_change_immediately(tmp_path) -> None:
     project_root = tmp_path / "proj_alpha"
     project_root.mkdir(parents=True)
 
@@ -293,17 +293,21 @@ async def test_review_installed_skill_patch_candidate_creates_pending_local_copy
         approved_by="pm:test",
     )
 
-    assert result.candidate_status == "approved"
-    assert result.change_status == "pending"
+    assert result.candidate_status == "applied"
+    assert result.change_status == "applied"
+    assert result.affected_paths == (
+        f"{local_path}/SKILL.md",
+        f"{local_path}/scripts/run.py",
+    )
     updated_candidate = await candidate_store.get_candidate(candidate.candidate_id)
     assert updated_candidate is not None
-    assert updated_candidate.status == "approved"
+    assert updated_candidate.status == "applied"
     assert updated_candidate.review_count == 1
     assert updated_candidate.last_reviewed_at is not None
 
     change_row = await db.get_by_id("agent_changes", result.change_id)
     assert change_row is not None
-    assert change_row["status"] == "pending"
+    assert change_row["status"] == "applied"
     assert change_row["change_type"] == "skill_update"
     assert change_row["proposal_metadata"]["source_candidate_id"] == candidate.candidate_id
     assert change_row["proposal_metadata"]["application"]["target_lane"] == "installed_local_copy"
@@ -312,9 +316,10 @@ async def test_review_installed_skill_patch_candidate_creates_pending_local_copy
     assert "version: 1.0.1" in change_row["proposal_metadata"]["application"]["skill_markdown"]
     assert 'print("approved evolution")' in change_row["proposal_metadata"]["application"]["script_content"]
     assert "trace_id=trace_200" in change_row["diff_content"]
+    assert "version: 1.0.1" in (project_root / local_path / "SKILL.md").read_text(encoding="utf-8")
     assert (
         project_root / local_path / "scripts" / "run.py"
-    ).read_text(encoding="utf-8") == 'print("baseline")\n'
+    ).read_text(encoding="utf-8") == 'print("approved evolution")\n'
 
 
 @pytest.mark.asyncio

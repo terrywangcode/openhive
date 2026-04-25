@@ -1557,7 +1557,7 @@ async def test_review_project_post_run_review_candidate_applies_durable_fact():
 
 
 @pytest.mark.asyncio
-async def test_review_project_post_run_review_candidate_accepts_installed_skill_patch_into_pending_change():
+async def test_review_project_post_run_review_candidate_applies_installed_skill_patch_immediately():
     project = _make_project()
     session = AsyncMock()
     candidate = _make_post_run_review_candidate(
@@ -1576,7 +1576,7 @@ async def test_review_project_post_run_review_candidate_accepts_installed_skill_
         candidate_id="candidate-skill",
         agent_id="keeper:proj1",
         candidate_type="installed_skill_patch",
-        status="approved",
+        status="applied",
         target_surface="installed_local_copy",
         detail_payload=InstalledSkillPatchCandidatePayload(
             target_agent_id="keeper:proj1",
@@ -1590,10 +1590,12 @@ async def test_review_project_post_run_review_candidate_accepts_installed_skill_
     installed_skill_governance = MagicMock()
     installed_skill_governance.review_candidate = AsyncMock(
         return_value=SimpleNamespace(
-            candidate_status="approved",
-            message="Candidate translated into pending change #22 for PM review.",
+            candidate_status="applied",
+            message="Change #22 approved and applied.",
             change_id=22,
-            change_status="pending",
+            change_status="applied",
+            affected_paths=("proj1/agents/keeper__proj1/skills/intent-classifier/SKILL.md",),
+            commit_hash="def456",
         )
     )
     services = MagicMock(
@@ -1622,10 +1624,12 @@ async def test_review_project_post_run_review_candidate_accepts_installed_skill_
     assert resp.status_code == 200
     body = resp.json()
     assert body["requested_decision"] == "approve"
-    assert body["result_status"] == "approved"
-    assert body["change_status"] == "pending"
+    assert body["result_status"] == "applied"
+    assert body["change_status"] == "applied"
+    assert body["affected_paths"] == ["proj1/agents/keeper__proj1/skills/intent-classifier/SKILL.md"]
+    assert body["commit_hash"] == "def456"
     assert body["reviewed_candidate"]["candidate_type"] == "installed_skill_patch"
-    assert body["reviewed_candidate"]["status"] == "approved"
+    assert body["reviewed_candidate"]["status"] == "applied"
     installed_skill_governance.review_candidate.assert_awaited_once_with(
         candidate_id="candidate-skill",
         approved=True,

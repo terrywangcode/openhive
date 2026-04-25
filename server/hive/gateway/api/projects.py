@@ -1907,6 +1907,8 @@ async def review_project_post_run_review_candidate(
             message=result.message,
             change_id=result.change_id,
             change_status=result.change_status,
+            affected_paths=list(result.affected_paths),
+            commit_hash=result.commit_hash,
         )
 
     if request.approved:

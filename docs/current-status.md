@@ -145,9 +145,9 @@ the current repository state and should no longer be treated as active blockers.
   review actions
 - durable-fact approvals now use explicit governed `memory_promotion`
   semantics instead of vague prompt-update wording
-- installed-skill patch approvals now translate into pending installed
-  local-copy change proposals and remain explicit that no template mutation or
-  immediate local-copy mutation happens at review time
+- installed-skill patch approvals now apply through the governed
+  installed-local-copy change lane in one operator action while remaining
+  explicit that promoted templates are never mutated
 - the project dashboard now exposes a real post-run review queue with candidate
   detail, evidence, lifecycle fields, honest empty/expired/unavailable states,
   and operator review actions

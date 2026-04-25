@@ -42,13 +42,15 @@ class DurableFactCandidateReviewResult:
 
 @dataclass(frozen=True)
 class InstalledSkillPatchCandidateReviewResult:
-    """Outcome of translating one installed-skill patch candidate into a proposal."""
+    """Outcome of reviewing one installed-skill patch candidate end to end."""
 
     candidate_id: str
-    candidate_status: Literal["approved", "rejected", "failed", "noop"]
+    candidate_status: Literal["applied", "rejected", "failed", "noop"]
     message: str
     change_id: int | None = None
-    change_status: Literal["pending", "rejected", "failed", "noop"] | None = None
+    change_status: Literal["applied", "rejected", "failed", "noop"] | None = None
+    affected_paths: tuple[str, ...] = ()
+    commit_hash: str | None = None
 
 
 class DurableFactCandidateGovernanceService:
@@ -334,16 +336,23 @@ class InstalledSkillPatchCandidateGovernanceService:
         change_id = int(change_row["id"])
 
         if approved:
-            await self._candidate_store.record_review(candidate_id, status="approved")
+            change_result = await self._change_service.review_change(
+                change_id=change_id,
+                approved=True,
+                approved_by=approved_by,
+                comment=comment,
+            )
+            candidate_status = _candidate_status_from_review(change_result.status)
+            if candidate_status != "noop":
+                await self._candidate_store.record_review(candidate_id, status=candidate_status)
             return InstalledSkillPatchCandidateReviewResult(
                 candidate_id=candidate.candidate_id,
-                candidate_status="approved",
-                message=(
-                    f"Candidate {candidate.candidate_id} translated into pending change #{change_id} "
-                    "for PM review."
-                ),
+                candidate_status=candidate_status,
+                message=change_result.message,
                 change_id=change_id,
-                change_status="pending",
+                change_status=change_result.status,
+                affected_paths=change_result.affected_paths,
+                commit_hash=change_result.commit_hash,
             )
 
         change_result = await self._change_service.review_change(

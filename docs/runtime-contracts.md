@@ -143,12 +143,14 @@ The supported contract is:
   stale continuity state can decay without hidden accumulation
 - project review actions stay honest about their effect:
   - approving `durable_fact` applies a governed `memory_promotion`
-  - approving `installed_skill_patch` creates a pending installed-local-copy
-    change proposal instead of mutating the local copy immediately
+  - approving `installed_skill_patch` applies a governed installed-local-copy
+    change immediately through the existing change-control lane while still
+    preserving the audit record and never mutating a promoted template
   - `continuity_note` remains runtime-managed continuity state and may be
     dismissed from the queue, but it is not promoted into durable memory
 - the real project API caller path refreshes stale candidate expiry on list,
   detail, summary, and review requests, and emits bounded lifecycle logs when
   candidates age out
-- governed promotion and application remain separate follow-up actions except
-  for the explicit durable-fact memory-promotion approval path
+- governed promotion and application remain explicit and auditable; the
+  dashboard may still collapse them into one operator action when the runtime
+  can safely approve and apply through the same bounded governance path

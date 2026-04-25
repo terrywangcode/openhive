@@ -616,14 +616,14 @@ function AuditPageStateful({
                 acting={reviewChangeMutation.isPending && changeActionTargetId === inspectorChange?.change_id}
                 actionResult={changeActionTargetId === inspectorChange?.change_id ? changeActionResult : null}
                 actionError={changeActionTargetId === inspectorChange?.change_id ? changeActionError : null}
-                onApprove={inspectorChange?.status === "pending" && inspectorProjectId
+                onApprove={(inspectorChange?.status === "pending" || inspectorChange?.status === "failed") && inspectorProjectId
                   ? () => reviewChangeMutation.mutate({
                       projectId: inspectorProjectId,
                       changeId: inspectorChange.change_id,
                       approved: true,
                     })
                   : undefined}
-                onReject={inspectorChange?.status === "pending" && inspectorProjectId
+                onReject={(inspectorChange?.status === "pending" || inspectorChange?.status === "failed") && inspectorProjectId
                   ? () => reviewChangeMutation.mutate({
                       projectId: inspectorProjectId,
                       changeId: inspectorChange.change_id,

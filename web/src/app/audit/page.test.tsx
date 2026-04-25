@@ -134,6 +134,19 @@ describe("AuditInspectorPanel", () => {
       "/audit?scope=project&projectId=proj-001&changeId=chg-1",
     );
   });
+
+  it("shows retry actions for failed governed project-scoped changes", () => {
+    render(
+      <AuditInspectorPanel
+        change={{ ...baseChange, status: "failed", project_id: "proj-001" }}
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "Retry apply" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reject change" })).toBeInTheDocument();
+  });
 });
 
 describe("AuditMobileRecordList", () => {
