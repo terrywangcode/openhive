@@ -207,6 +207,56 @@ async def test_local_sandbox_backend_falls_back_to_target_baseline_diff_without_
 
 
 @pytest.mark.asyncio
+async def test_local_sandbox_backend_marks_new_binary_target_as_reviewable(tmp_path: Path):
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    backend = LocalSandboxBackend(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks"),
+    )
+
+    await backend.create_task(
+        project_id="proj_1",
+        profile=SandboxProfile(backend="codex", network_mode="restricted"),
+        command=CommandSpec(
+            task_id="task_binary_target",
+            command=[
+                "/bin/sh",
+                "-lc",
+                (
+                    "python3 - <<'PY'\n"
+                    "from pathlib import Path\n"
+                    "path = Path('deliverables/launch-review.pptx')\n"
+                    "path.parent.mkdir(parents=True, exist_ok=True)\n"
+                    "path.write_bytes(b'PK\\x03\\x04\\x00binary-pptx')\n"
+                    "print('done')\n"
+                    "PY"
+                ),
+            ],
+            cwd=str(repo),
+            target_paths=["deliverables/launch-review.pptx"],
+            timeout_seconds=30,
+        ),
+    )
+
+    for _ in range(60):
+        task = await backend.get_task("task_binary_target")
+        if task.status != "running":
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise AssertionError("Binary target task never reached a terminal state.")
+
+    assert task.status == "completed"
+    artifacts = await backend.list_artifacts("task_binary_target")
+    changed_files = next(item for item in artifacts if item.kind == "changed_files")
+    assert changed_files.metadata["files"] == ["deliverables/launch-review.pptx"]
+    patch_artifact = next(item for item in artifacts if item.kind == "patch")
+    patch_content = (await backend.read_artifact(patch_artifact.artifact_id)).decode("utf-8")
+    assert "diff --git a/deliverables/launch-review.pptx b/deliverables/launch-review.pptx" in patch_content
+    assert "Binary files /dev/null and b/deliverables/launch-review.pptx differ" in patch_content
+
+
+@pytest.mark.asyncio
 async def test_local_sandbox_backend_ignores_parent_git_worktree_when_task_repo_is_nested(tmp_path: Path):
     outer_repo = tmp_path / "outer"
     _init_repo(outer_repo)

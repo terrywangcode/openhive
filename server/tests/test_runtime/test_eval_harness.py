@@ -910,6 +910,9 @@ def test_tool_use_samples_preserve_tool_contracts(tmp_path: Path) -> None:
     assert keeper_sandbox_pptx_case["dev_task_contract"]["required_target_paths"] == [
         "deliverables/launch-review.pptx"
     ]
+    sandbox_prompt = keeper_sandbox_pptx_case["source_record"]["conversation"][0]["content_text"]
+    assert "Start exactly one dev task" in sandbox_prompt
+    assert "wait_for_status=awaiting_approval" in sandbox_prompt
     assert (
         keeper_chain_case["tool_contract"]["expected_tools"]
         == ["list_assigned_skills", "recall_memory"]
@@ -1027,6 +1030,32 @@ def test_terminal_bench_artifact_source_includes_pptx_generation_case() -> None:
         / "scripts"
         / "validate_launch_deck.py"
     ).exists()
+
+
+def test_keeper_sandbox_pptx_benchmark_source_matches_workspace_seed() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    benchmark_rows = [
+        json.loads(line)
+        for line in (repo_root / "evals" / "samples" / "benchmark-sources" / "keeper-web-tool-use.jsonl").read_text(
+            encoding="utf-8"
+        ).splitlines()
+        if line.strip()
+    ]
+    benchmark_case = next(row for row in benchmark_rows if row["task_id"] == "keeper-tooluse-sandbox-pptx-review")
+    seed_payload = json.loads(
+        (
+            repo_root
+            / "evals"
+            / "samples"
+            / "workspace-seeds"
+            / "sample-terminal-artifact-pptx"
+            / "sources"
+            / "deck-input.json"
+        ).read_text(encoding="utf-8")
+    )
+
+    expected_lines = benchmark_case["dev_task_contract"]["pptx_expectations"]["deliverables/launch-review.pptx"]
+    assert f"Next step: {seed_payload['decision']}" in expected_lines
 
 
 def test_sample_benchmark_report_summarizes_latest_pack_runs(tmp_path: Path) -> None:

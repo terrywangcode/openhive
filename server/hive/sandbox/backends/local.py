@@ -501,15 +501,24 @@ class LocalSandboxBackend:
         for relative_path in sorted(relative_paths):
             current_path = layout.repo / relative_path
             baseline_path = baseline_root / relative_path
-            before = (
-                baseline_path.read_text(encoding="utf-8").splitlines(keepends=True) if baseline_path.exists() else []
-            )
-            after = current_path.read_text(encoding="utf-8").splitlines(keepends=True) if current_path.exists() else []
-            if before == after:
+            before_bytes = baseline_path.read_bytes() if baseline_path.exists() else b""
+            after_bytes = current_path.read_bytes() if current_path.exists() else b""
+            if before_bytes == after_bytes:
                 continue
             relative_str = str(relative_path)
             changed_files.append(relative_str)
             patch_chunks.append(f"diff --git a/{relative_str} b/{relative_str}\n")
+            before = self._decode_text_lines(before_bytes)
+            after = self._decode_text_lines(after_bytes)
+            if before is None or after is None:
+                patch_chunks.extend(
+                    self._binary_diff_stub(
+                        relative_path=relative_str,
+                        before_exists=baseline_path.exists(),
+                        after_exists=current_path.exists(),
+                    )
+                )
+                continue
             patch_chunks.extend(
                 difflib.unified_diff(
                     before,
@@ -528,6 +537,32 @@ class LocalSandboxBackend:
         if target_path.is_file():
             return {target_path.relative_to(root)}
         return {path.relative_to(root) for path in target_path.rglob("*") if path.is_file()}
+
+    @staticmethod
+    def _decode_text_lines(payload: bytes) -> list[str] | None:
+        if b"\x00" in payload:
+            return None
+        try:
+            return payload.decode("utf-8").splitlines(keepends=True)
+        except UnicodeDecodeError:
+            return None
+
+    @staticmethod
+    def _binary_diff_stub(
+        *,
+        relative_path: str,
+        before_exists: bool,
+        after_exists: bool,
+    ) -> list[str]:
+        from_path = f"a/{relative_path}" if before_exists else "/dev/null"
+        to_path = f"b/{relative_path}" if after_exists else "/dev/null"
+        lines: list[str] = []
+        if not before_exists and after_exists:
+            lines.append("new file mode 100644\n")
+        elif before_exists and not after_exists:
+            lines.append("deleted file mode 100644\n")
+        lines.append(f"Binary files {from_path} and {to_path} differ\n")
+        return lines
 
     async def _relay_bootstrap_env(
         self,

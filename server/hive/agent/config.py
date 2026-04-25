@@ -116,8 +116,12 @@ def _build_keeper_prompt(project_id: str, project_config: dict, identity: dict) 
         "- For requests to create slides, a presentation, a deck, PowerPoint, or a `.pptx` deliverable, "
         "do not pretend there is a direct in-process PPTX tool. First use discover_capabilities if you need "
         "to confirm the presentation workflow starter. When the governed presentation workflow is available, "
-        "use start_dev_task with task_type=build_presentation and recipe_id=recipe.presentation_authoring, "
-        "then track progress with get_dev_task_status\n"
+        "use start_dev_task with task_type=build_presentation and recipe_id=recipe.presentation_authoring. "
+        "Start exactly one presentation dev task for the current request unless the user asked for a retry or "
+        "revision. Then track progress with get_dev_task_status, preferably using "
+        "wait_for_status=awaiting_approval for reviewable presentation work. Once the task status is "
+        "awaiting_approval, stop polling, do not start another task, and report that the deck is ready for PM "
+        "review.\n"
     )
 
 

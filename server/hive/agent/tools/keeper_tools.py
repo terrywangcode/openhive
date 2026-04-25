@@ -60,6 +60,8 @@ logger = structlog.get_logger("hive.agent.tools.keeper")
 
 _DEV_TASK_STATUS_FAST_POLL_ATTEMPTS = 6
 _DEV_TASK_STATUS_FAST_POLL_DELAY_SECONDS = 0.05
+_DEV_TASK_STATUS_WAIT_POLL_SECONDS = 1.0
+_DEV_TASK_STATUS_WAIT_MAX_SECONDS = 300
 
 if TYPE_CHECKING:
     from hive.security.skill_scanner import SecurityReport
@@ -381,7 +383,8 @@ class StartDevTaskTool(Tool):
         "Create a sandbox development task for scoped coding work. "
         "Use this when Keeper should ask the sandbox to modify project assets. "
         "For governed deck requests, use task_type=build_presentation with "
-        "recipe_id=recipe.presentation_authoring instead of claiming a direct PPTX tool."
+        "recipe_id=recipe.presentation_authoring instead of claiming a direct PPTX tool. "
+        "Start one task, then use get_dev_task_status to wait for review readiness rather than starting duplicates."
     )
 
     def __init__(self, scope, **kwargs):
@@ -496,7 +499,14 @@ class StartDevTaskTool(Tool):
             return f"Failed to create dev task: sandbox unavailable ({exc})."
 
         task = response.json()
-        return f"{_format_dev_task_summary(task)} Prompt: {prompt[:120]}"
+        summary = f"{_format_dev_task_summary(task)} Prompt: {prompt[:120]}"
+        if task_type == "build_presentation":
+            task_id = task.get("id", "unknown")
+            summary += (
+                " Next: call get_dev_task_status with "
+                f"task_id={task_id}, wait_for_status=awaiting_approval, and max_wait_seconds=300."
+            )
+        return summary
 
 
 @register_tool
@@ -504,7 +514,11 @@ class GetDevTaskStatusTool(Tool):
     """Fetch one sandbox development task status."""
 
     name = "get_dev_task_status"
-    description = "Fetch the latest status for one sandbox development task."
+    description = (
+        "Fetch the latest status for one sandbox development task. "
+        "Use wait_for_status=awaiting_approval for long-running reviewable work when you need to stop once the "
+        "task is ready for PM review."
+    )
 
     @classmethod
     def is_concurrency_safe(cls, arguments: dict) -> bool:
@@ -521,11 +535,31 @@ class GetDevTaskStatusTool(Tool):
                     "type": "string",
                     "description": "The dev task id returned by start_dev_task.",
                 },
+                "wait_for_status": {
+                    "type": "string",
+                    "description": (
+                        "Optional status to wait for before returning, such as awaiting_approval for reviewable "
+                        "presentation tasks."
+                    ),
+                },
+                "max_wait_seconds": {
+                    "type": "integer",
+                    "description": "Optional maximum wait time when wait_for_status is set.",
+                    "minimum": 1,
+                    "maximum": _DEV_TASK_STATUS_WAIT_MAX_SECONDS,
+                },
             },
             "required": ["task_id"],
         }
 
-    async def execute(self, task_id: str, **_: Any) -> str:
+    async def execute(
+        self,
+        task_id: str,
+        wait_for_status: str | None = None,
+        max_wait_seconds: int | None = None,
+        **_: Any,
+    ) -> str:
+        wait_seconds = _normalize_max_wait_seconds(max_wait_seconds)
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 response = None
@@ -537,11 +571,48 @@ class GetDevTaskStatusTool(Tool):
                     )
                     response.raise_for_status()
                     task = cast(dict[str, Any], response.json())
-                    if task.get("status") not in {"queued", "running"}:
+                    current_status = _string_or_empty(task.get("status"))
+                    if wait_for_status:
+                        if current_status == wait_for_status or current_status in {
+                            "awaiting_approval",
+                            "applied",
+                            "rejected",
+                            "failed",
+                            "cancelled",
+                        }:
+                            break
+                    elif current_status not in {"queued", "running"}:
                         break
                     if attempt + 1 < _DEV_TASK_STATUS_FAST_POLL_ATTEMPTS:
                         # Give the sandbox runtime a short window to publish a freshly completed state.
                         await asyncio.sleep(_DEV_TASK_STATUS_FAST_POLL_DELAY_SECONDS)
+
+                if task is not None and wait_for_status and _string_or_empty(task.get("status")) not in {
+                    wait_for_status,
+                    "awaiting_approval",
+                    "applied",
+                    "rejected",
+                    "failed",
+                    "cancelled",
+                }:
+                    deadline = asyncio.get_running_loop().time() + wait_seconds
+                    while asyncio.get_running_loop().time() < deadline:
+                        await asyncio.sleep(_DEV_TASK_STATUS_WAIT_POLL_SECONDS)
+                        response = await client.get(
+                            f"{_sandbox_base_url()}/dev-tasks/{task_id}",
+                            headers={"X-Project-Id": self.scope.project_id},
+                        )
+                        response.raise_for_status()
+                        task = cast(dict[str, Any], response.json())
+                        current_status = _string_or_empty(task.get("status"))
+                        if current_status == wait_for_status or current_status in {
+                            "awaiting_approval",
+                            "applied",
+                            "rejected",
+                            "failed",
+                            "cancelled",
+                        }:
+                            break
         except httpx.HTTPStatusError as exc:
             detail = exc.response.text[:200]
             return f"Failed to fetch dev task {task_id}: sandbox returned {exc.response.status_code}. {detail}"
@@ -553,7 +624,19 @@ class GetDevTaskStatusTool(Tool):
         summary = _format_dev_task_summary(task)
         if task.get("status") in {"awaiting_approval", "applied", "rejected"}:
             summary += _format_dev_task_review(task)
+        if task.get("status") == "awaiting_approval":
+            summary += " Task is ready for PM review. Stop polling unless the user asked you to approve or reject it."
         return summary
+
+
+def _normalize_max_wait_seconds(raw_value: int | None) -> int:
+    if raw_value is None:
+        return _DEV_TASK_STATUS_WAIT_MAX_SECONDS
+    return max(1, min(raw_value, _DEV_TASK_STATUS_WAIT_MAX_SECONDS))
+
+
+def _string_or_empty(value: Any) -> str:
+    return value if isinstance(value, str) else ""
 
 
 @register_tool
