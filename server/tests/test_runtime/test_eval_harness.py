@@ -906,13 +906,30 @@ def test_tool_use_samples_preserve_tool_contracts(tmp_path: Path) -> None:
     assert keeper_builtin_search_pptx_case["tool_contract"]["required_tool_invocations"]["install_keeper_skill"] == 2
     assert keeper_builtin_search_pptx_case["tool_contract"]["required_tool_invocations"]["run_keeper_skill"] == 2
     assert keeper_sandbox_pptx_case["tool_contract"]["required_tool_invocations"]["start_dev_task"] == 1
+    assert keeper_sandbox_pptx_case["tool_contract"]["max_tool_invocations"] == {
+        "start_dev_task": 3,
+        "get_dev_task_status": 3,
+        "discover_capabilities": 1,
+    }
     assert keeper_sandbox_pptx_case["dev_task_contract"]["expected_status"] == "awaiting_approval"
     assert keeper_sandbox_pptx_case["dev_task_contract"]["required_target_paths"] == [
+        "scripts/build_launch_deck.py",
         "deliverables/launch-review.pptx"
     ]
-    sandbox_prompt = keeper_sandbox_pptx_case["source_record"]["conversation"][0]["content_text"]
-    assert "Start exactly one dev task" in sandbox_prompt
-    assert "wait_for_status=awaiting_approval" in sandbox_prompt
+    assert keeper_sandbox_pptx_case["dev_task_contract"]["required_acceptance_criteria"] == [
+        "python3 scripts/validate_launch_deck.py exits 0.",
+        "deliverables/launch-review.pptx exists and contains the expected slide text.",
+    ]
+    assert (
+        keeper_sandbox_pptx_case["dev_task_contract"]["json_files"]["sources/deck-input.json"]["decision"]
+        == "Ship the beta"
+    )
+    sandbox_start_prompt = keeper_sandbox_pptx_case["source_record"]["conversation"][0]["content_text"]
+    sandbox_wait_prompt = keeper_sandbox_pptx_case["source_record"]["conversation"][1]["content_text"]
+    assert "Fix scripts/build_launch_deck.py and generate deliverables/launch-review.pptx" in sandbox_start_prompt
+    assert "Call start_dev_task exactly once" in sandbox_start_prompt
+    assert "Use the task_id from the successful start_dev_task call" in sandbox_wait_prompt
+    assert "wait_for_status=awaiting_approval" in sandbox_wait_prompt
     assert (
         keeper_chain_case["tool_contract"]["expected_tools"]
         == ["list_assigned_skills", "recall_memory"]
@@ -1030,6 +1047,18 @@ def test_terminal_bench_artifact_source_includes_pptx_generation_case() -> None:
         / "scripts"
         / "validate_launch_deck.py"
     ).exists()
+
+
+def test_keeper_web_exact_tool_contract_profile_uses_exact_mode() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    profile = json.loads(
+        (repo_root / "evals" / "profiles" / "keeper-web.tool-contract.exact.template.json").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    judge = profile["judge"]
+    assert judge["command"][-1] == "exact"
 
 
 def test_keeper_sandbox_pptx_benchmark_source_matches_workspace_seed() -> None:
@@ -3827,11 +3856,56 @@ def test_tool_contract_judge_aggregates_multi_turn_tool_usage(tmp_path: Path) ->
     assert result["status"] == "passed"
 
 
+def test_tool_contract_judge_exact_mode_rejects_extra_reply_text(tmp_path: Path) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "reference_answer": "presentation-task-ready",
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    output_path.write_text(
+        json.dumps(
+            {
+                "latest_reply": {
+                    "content_text": "The task is still running.\n\npresentation-task-ready",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = eval_tool_contract.judge(case_file=case_path, output_file=output_path, mode="exact")
+    assert result["status"] == "failed"
+    assert "reference_answer_mismatch" in result["failures"]
+
+
 def test_tool_contract_judge_validates_dev_task_contract_and_workspace_artifacts(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     (workspace / "deliverables").mkdir(parents=True, exist_ok=True)
+    (workspace / "sources").mkdir(parents=True, exist_ok=True)
     (workspace / "scripts").mkdir(parents=True, exist_ok=True)
     eval_document_fixtures._write_pptx(workspace / "deliverables" / "launch-review.pptx")
+    (workspace / "sources" / "deck-input.json").write_text(
+        json.dumps(
+            {
+                "title": "Launch Review",
+                "codename": "MAPLE-DELTA",
+                "owner": "Tariq",
+                "launch_window": "13:45 UTC",
+                "status": "green",
+                "decision": "Ship the beta",
+            },
+            indent=2,
+            ensure_ascii=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (workspace / "scripts" / "build_launch_deck.py").write_text("print('deck builder')\n", encoding="utf-8")
     (workspace / "scripts" / "validate_launch_deck.py").write_text("print('VALID')\n", encoding="utf-8")
 
     case_path = tmp_path / "case.json"
@@ -3843,12 +3917,34 @@ def test_tool_contract_judge_validates_dev_task_contract_and_workspace_artifacts
                     "min_tool_calls": 2,
                     "expected_tools": ["start_dev_task", "get_dev_task_status"],
                     "required_tool_invocations": {"start_dev_task": 1, "get_dev_task_status": 1},
+                    "max_tool_invocations": {
+                        "start_dev_task": 3,
+                        "get_dev_task_status": 3,
+                        "discover_capabilities": 1,
+                    },
                 },
                 "dev_task_contract": {
                     "expected_status": "awaiting_approval",
-                    "required_target_paths": ["deliverables/launch-review.pptx"],
-                    "required_acceptance_criteria": ["python3 scripts/validate_launch_deck.py exits 0."],
-                    "required_workspace_files": ["deliverables/launch-review.pptx"],
+                    "required_target_paths": ["scripts/build_launch_deck.py", "deliverables/launch-review.pptx"],
+                    "required_acceptance_criteria": [
+                        "python3 scripts/validate_launch_deck.py exits 0.",
+                        "deliverables/launch-review.pptx exists and contains the expected slide text.",
+                    ],
+                    "required_workspace_files": [
+                        "scripts/build_launch_deck.py",
+                        "deliverables/launch-review.pptx",
+                        "sources/deck-input.json",
+                    ],
+                    "json_files": {
+                        "sources/deck-input.json": {
+                            "title": "Launch Review",
+                            "codename": "MAPLE-DELTA",
+                            "owner": "Tariq",
+                            "launch_window": "13:45 UTC",
+                            "status": "green",
+                            "decision": "Ship the beta",
+                        }
+                    },
                     "pptx_expectations": {
                         "deliverables/launch-review.pptx": [
                             "Launch Review",
@@ -3887,13 +3983,16 @@ def test_tool_contract_judge_validates_dev_task_contract_and_workspace_artifacts
                         "created": {
                             "status": "queued",
                             "workspace_path": str(workspace),
-                            "target_paths": ["deliverables/launch-review.pptx"],
-                            "acceptance_criteria": ["python3 scripts/validate_launch_deck.py exits 0."],
+                            "target_paths": ["scripts/build_launch_deck.py", "deliverables/launch-review.pptx"],
+                            "acceptance_criteria": [
+                                "python3 scripts/validate_launch_deck.py exits 0",
+                                "deliverables/launch-review.pptx exists and contains the expected slide text",
+                            ],
                         },
                         "final": {"status": "awaiting_approval", "workspace_path": str(workspace)},
                         "artifacts": [{"artifact_id": "patch-1", "kind": "patch"}],
                         "artifact_contents": [{"artifact_id": "patch-1", "kind": "patch", "content": "diff --git"}],
-                        "target_paths": ["deliverables/launch-review.pptx"],
+                        "target_paths": ["scripts/build_launch_deck.py", "deliverables/launch-review.pptx"],
                     }
                 ],
             }
@@ -3903,6 +4002,54 @@ def test_tool_contract_judge_validates_dev_task_contract_and_workspace_artifacts
 
     result = eval_tool_contract.judge(case_file=case_path, output_file=output_path, mode="contains")
     assert result["status"] == "passed"
+
+
+def test_tool_contract_judge_fails_when_tool_maximums_are_exceeded(tmp_path: Path) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "reference_answer": "presentation-task-ready",
+                "tool_contract": {
+                    "min_tool_calls": 2,
+                    "expected_tools": ["start_dev_task", "get_dev_task_status"],
+                    "required_tool_invocations": {"start_dev_task": 1, "get_dev_task_status": 1},
+                    "max_tool_invocations": {
+                        "start_dev_task": 3,
+                        "get_dev_task_status": 3,
+                        "discover_capabilities": 1,
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    output_path.write_text(
+        json.dumps(
+            {
+                "latest_reply": {"content_text": "presentation-task-ready"},
+                "run_detail": {"tool_calls": 8},
+                "trace_detail": {
+                    "spans": [
+                        {"operation": "tool.execute", "attributes": {"tool_name": "start_dev_task"}},
+                        {"operation": "tool.execute", "attributes": {"tool_name": "start_dev_task"}},
+                        {"operation": "tool.execute", "attributes": {"tool_name": "start_dev_task"}},
+                        {"operation": "tool.execute", "attributes": {"tool_name": "get_dev_task_status"}},
+                        {"operation": "tool.execute", "attributes": {"tool_name": "get_dev_task_status"}},
+                        {"operation": "tool.execute", "attributes": {"tool_name": "get_dev_task_status"}},
+                        {"operation": "tool.execute", "attributes": {"tool_name": "discover_capabilities"}},
+                        {"operation": "tool.execute", "attributes": {"tool_name": "discover_capabilities"}},
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = eval_tool_contract.judge(case_file=case_path, output_file=output_path, mode="contains")
+    assert result["status"] == "failed"
+    assert "max_tool_invocations_exceeded" in result["failures"]
 
 
 def test_tool_contract_judge_uses_trace_count_when_run_detail_undercounts(tmp_path: Path) -> None:

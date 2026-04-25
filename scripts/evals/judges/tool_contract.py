@@ -71,6 +71,15 @@ def judge(
         }
         if under_invoked:
             failures.append("required_tool_invocations_not_met")
+
+        max_invocations = _tool_invocation_requirements(tool_contract.get("max_tool_invocations"))
+        over_invoked = {
+            name: maximum
+            for name, maximum in max_invocations.items()
+            if tool_summary["tool_counts"].get(name, 0) > maximum
+        }
+        if over_invoked:
+            failures.append("max_tool_invocations_exceeded")
     elif not actual:
         failures.append("missing_tool_contract_and_actual_text")
 
@@ -250,8 +259,8 @@ def _validate_dev_task_contract(*, output: dict[str, Any], contract: dict[str, A
     if required_target_paths and not set(required_target_paths).issubset(set(actual_target_paths)):
         failures.append("dev_task_target_paths_mismatch")
 
-    required_acceptance_criteria = _string_list(contract.get("required_acceptance_criteria"))
-    actual_acceptance_criteria = _string_list(created.get("acceptance_criteria"))
+    required_acceptance_criteria = _normalized_acceptance_criteria(contract.get("required_acceptance_criteria"))
+    actual_acceptance_criteria = _normalized_acceptance_criteria(created.get("acceptance_criteria"))
     if required_acceptance_criteria and not set(required_acceptance_criteria).issubset(set(actual_acceptance_criteria)):
         failures.append("dev_task_acceptance_criteria_mismatch")
 
@@ -272,6 +281,9 @@ def _validate_dev_task_contract(*, output: dict[str, Any], contract: dict[str, A
         case={
             "artifact_expectations": {
                 "required_files": _string_list(contract.get("required_workspace_files")),
+                "exact_files": _string_dict(contract.get("exact_files")),
+                "json_files": _dict_dict(contract.get("json_files")),
+                "yaml_files": _dict_dict(contract.get("yaml_files")),
                 "pptx_expectations": _string_list_dict(contract.get("pptx_expectations")),
                 "command_checks": _command_checks(contract.get("command_checks")),
             }
@@ -328,6 +340,14 @@ def _string_list(value: Any) -> list[str]:
     return [item for item in value if isinstance(item, str) and item]
 
 
+def _normalized_acceptance_criteria(value: Any) -> list[str]:
+    return [_normalize_acceptance_criterion(item) for item in _string_list(value)]
+
+
+def _normalize_acceptance_criterion(value: str) -> str:
+    return value.strip().rstrip(".")
+
+
 def _tool_invocation_requirements(value: Any) -> dict[str, int]:
     if not isinstance(value, dict):
         return {}
@@ -356,6 +376,26 @@ def _string_list_dict(value: Any) -> dict[str, list[str]]:
         if items:
             result[key] = items
     return result
+
+
+def _string_dict(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        key: item
+        for key, item in value.items()
+        if isinstance(key, str) and key and isinstance(item, str)
+    }
+
+
+def _dict_dict(value: Any) -> dict[str, dict[str, Any]]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        key: item
+        for key, item in value.items()
+        if isinstance(key, str) and key and isinstance(item, dict)
+    }
 
 
 def _command_checks(value: Any) -> list[dict[str, Any]]:

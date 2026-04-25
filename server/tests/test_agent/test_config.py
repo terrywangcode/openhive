@@ -109,6 +109,8 @@ def test_keeper_system_prompt_contains_project_name():
     assert "run_project_command" in cfg.system_prompt
     assert "discover_capabilities" in cfg.system_prompt
     assert "recipe.presentation_authoring" in cfg.system_prompt
+    assert "do not call discover_capabilities first" in cfg.system_prompt
+    assert "include the explicit target_paths" in cfg.system_prompt
     assert "wait_for_status=awaiting_approval" in cfg.system_prompt
 
 

@@ -134,3 +134,24 @@
   - `docs/issue-drafts/keeper-sandbox-pptx-generation.md`
   - `evals/samples/README.md`
 - next reachable slice: `OH-KPPTX-01`
+
+## OH-KPPTX-05
+- status: closed
+- proof level: live_proven
+- summary: Tightened the Keeper sandbox PPTX benchmark so it now fails closed on source mutation and runaway tool loops, then re-proved the case on a clean backend with bounded live tool noise and exact workspace semantics.
+- commands run:
+  - `cd server && .venv/bin/python -m pytest tests/test_agent/test_tools/test_dev_task_tools.py tests/test_agent/test_config.py tests/test_runtime/test_eval_harness.py -q`
+  - `cd server && .venv/bin/python -m ruff check hive/agent/config.py hive/agent/tools/keeper_tools.py tests/test_agent/test_config.py tests/test_agent/test_tools/test_dev_task_tools.py tests/test_runtime/test_eval_harness.py ../scripts/evals/judges/tool_contract.py`
+  - `env HIVE_WORKSPACE=../.artifacts/runtime-keeper-pptx-truth-fix .venv/bin/python -m uvicorn hive.main:app --port 8083 --log-level warning`
+  - `curl -sS http://127.0.0.1:8083/healthz`
+  - `python3 scripts/evals/run_live_benchmark.py --benchmark keeper-web --source .artifacts/keeper-sandbox-pptx-live/keeper-sandbox-pptx-live.jsonl --profile evals/profiles/keeper-web.tool-contract.template.json --pack-id keeper-sandbox-pptx-live --project-id keeper_sandbox_pptx_truth_fix_retry_4_1777121337 --api-base-url http://127.0.0.1:8083 --label keeper-sandbox-pptx-live-20260425-truth-fix-clean-rerun-4 --meta workstream=keeper_pptx`
+  - `python3 scripts/evals/run_live_benchmark.py --benchmark keeper-web --source .artifacts/keeper-sandbox-pptx-live/keeper-sandbox-pptx-live.jsonl --profile evals/profiles/keeper-web.tool-contract.exact.template.json --pack-id keeper-sandbox-pptx-live-exact --project-id keeper_sandbox_pptx_exact_1777121928 --api-base-url http://127.0.0.1:8083 --label keeper-sandbox-pptx-live-20260425-exact-clean --meta workstream=keeper_pptx`
+- artifact paths:
+  - `.artifacts/keeper-sandbox-pptx-live/keeper-sandbox-pptx-live.jsonl`
+  - `.artifacts/evals/keeper-sandbox-pptx-live/20260425T124910.595179+0000-keeper-sandbox-pptx-live-keeper-sandbox-pptx-live-20260425-truth-fix-clean-rerun-4`
+  - `.artifacts/evals/keeper-sandbox-pptx-live/20260425T124910.595179+0000-keeper-sandbox-pptx-live-keeper-sandbox-pptx-live-20260425-truth-fix-clean-rerun-4/platform-health.json`
+  - `.artifacts/evals/keeper-sandbox-pptx-live-exact/20260425T125901.578942+0000-keeper-sandbox-pptx-live-exact-keeper-sandbox-pptx-live-20260425-exact-clean`
+  - `.artifacts/evals/keeper-sandbox-pptx-live-exact/20260425T125901.578942+0000-keeper-sandbox-pptx-live-exact-keeper-sandbox-pptx-live-20260425-exact-clean/platform-health.json`
+  - `.artifacts/evals/external_cases/keeper-web/keeper-tooluse-sandbox-pptx-review/output.json`
+  - `.artifacts/evals/external_cases/keeper-web/keeper-tooluse-sandbox-pptx-review/result.json`
+- next reachable slice: `OH-BGAP-03 or OH-BGAP-05 remains blocked pending real runtime surfaces`

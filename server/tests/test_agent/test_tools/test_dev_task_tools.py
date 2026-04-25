@@ -121,6 +121,44 @@ async def test_start_dev_task_suggests_waiting_for_presentation_review():
         )
 
     assert "wait_for_status=awaiting_approval" in result
+    assert "Do not call start_dev_task or discover_capabilities again" in result
+
+
+@pytest.mark.asyncio
+async def test_start_dev_task_infers_presentation_target_paths_from_prompt():
+    tool = StartDevTaskTool(scope=_scope())
+    response = _mock_response(
+        {
+            "id": "task_1",
+            "status": "queued",
+            "backend": "codex",
+            "task_type": "build_presentation",
+            "recipe_id": "recipe.presentation_authoring",
+            "execution_profile_id": "profile.presentation_deck_builder",
+            "latest_event": {"event_type": "created"},
+        }
+    )
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = None
+
+    with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=client):
+        await tool.execute(
+            requested_by="pm_user",
+            prompt=(
+                "Fix scripts/build_launch_deck.py and generate deliverables/launch-review.pptx "
+                "from sources/deck-input.json so python3 scripts/validate_launch_deck.py exits successfully."
+            ),
+            task_type="build_presentation",
+            recipe_id="recipe.presentation_authoring",
+        )
+
+    payload = client.post.await_args.kwargs["json"]
+    assert payload["target_paths"] == [
+        "scripts/build_launch_deck.py",
+        "deliverables/launch-review.pptx",
+    ]
 
 
 @pytest.mark.asyncio

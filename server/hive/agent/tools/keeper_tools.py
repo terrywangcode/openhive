@@ -14,11 +14,12 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import subprocess
 import uuid
 from asyncio import to_thread
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import httpx
@@ -323,6 +324,35 @@ def _format_dev_task_review(task: dict[str, Any]) -> str:
     return f" Changed files: {changed_files_text}. Tests: {test_text} Risks: {risks_text}."
 
 
+_PRESENTATION_TARGET_PATH_PATTERN = re.compile(r"(?P<path>(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+\.(?:py|pptx))")
+
+
+def _normalize_dev_task_target_paths(
+    *,
+    task_type: str,
+    prompt: str,
+    target_paths: list[str] | None,
+) -> list[str]:
+    normalized = [item for item in (target_paths or []) if isinstance(item, str) and item]
+    if normalized or task_type != "build_presentation":
+        return normalized
+
+    inferred: list[str] = []
+    for match in _PRESENTATION_TARGET_PATH_PATTERN.finditer(prompt):
+        candidate = match.group("path").lstrip("./")
+        if candidate.startswith("/") or candidate.startswith("../"):
+            continue
+        relative = PurePosixPath(candidate).as_posix()
+        if relative.startswith("scripts/") and relative.endswith(".py") and "/validate_" not in relative:
+            inferred.append(relative)
+        elif relative.startswith("deliverables/") and relative.endswith(".pptx"):
+            inferred.append(relative)
+
+    # Preserve prompt order while removing duplicates.
+    seen: set[str] = set()
+    return [item for item in inferred if not (item in seen or seen.add(item))]
+
+
 def _git_commit(repo_dir: Path, message: str) -> str | None:
     """Stage all changes in *repo_dir* and commit. Returns commit hash or None."""
     try:
@@ -384,6 +414,7 @@ class StartDevTaskTool(Tool):
         "Use this when Keeper should ask the sandbox to modify project assets. "
         "For governed deck requests, use task_type=build_presentation with "
         "recipe_id=recipe.presentation_authoring instead of claiming a direct PPTX tool. "
+        "For presentation work, include the concrete prompt plus the explicit target_paths the user named. "
         "Start one task, then use get_dev_task_status to wait for review readiness rather than starting duplicates."
     )
 
@@ -470,6 +501,11 @@ class StartDevTaskTool(Tool):
         workspace_path: str | None = None,
         **_: Any,
     ) -> str:
+        normalized_target_paths = _normalize_dev_task_target_paths(
+            task_type=task_type,
+            prompt=prompt,
+            target_paths=target_paths,
+        )
         payload = {
             "project_id": self.scope.project_id,
             "requested_by": requested_by,
@@ -479,7 +515,7 @@ class StartDevTaskTool(Tool):
             "network_mode": network_mode,
             "recipe_id": recipe_id,
             "execution_profile_id": execution_profile_id,
-            "target_paths": target_paths or [],
+            "target_paths": normalized_target_paths,
             "prompt": prompt,
             "acceptance_criteria": acceptance_criteria or [],
             "workspace_path": workspace_path,
@@ -505,6 +541,7 @@ class StartDevTaskTool(Tool):
             summary += (
                 " Next: call get_dev_task_status with "
                 f"task_id={task_id}, wait_for_status=awaiting_approval, and max_wait_seconds=300."
+                " Do not call start_dev_task or discover_capabilities again for this same presentation request."
             )
         return summary
 

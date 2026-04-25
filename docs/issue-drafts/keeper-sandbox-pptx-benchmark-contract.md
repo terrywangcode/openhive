@@ -76,6 +76,16 @@ Required benchmark setup assumptions:
 Separate acceptance coverage should still verify the recommend-before-activation
 path from `OH-KPPTX-03`, but that should not be the main live benchmark case.
 
+For the live benchmark case itself, keep the control flow explicit and bounded:
+
+- the prompt may split task creation and wait-for-review into two turns so the
+  benchmark measures one real task start plus one real review wait instead of a
+  single overloaded turn
+- the judge should still fail closed on runaway tool loops, but it may allow a
+  small bounded amount of tool noise from the live provider path so long as the
+  benchmark still proves one real reviewable task and exact workspace
+  semantics
+
 ## Contracted Proof Boundary
 
 The benchmark passes only when all of the following are true:
@@ -144,9 +154,23 @@ Recommended `tool_contract` shape:
   "required_tool_invocations": {
     "start_dev_task": 1,
     "get_dev_task_status": 1
+  },
+  "max_tool_invocations": {
+    "start_dev_task": 3,
+    "get_dev_task_status": 3,
+    "discover_capabilities": 1
   }
 }
 ```
+
+Rationale:
+
+- `start_dev_task` must stay bounded so the benchmark still proves one governed
+  task lane rather than an unbounded retry loop
+- `get_dev_task_status` must stay bounded so the case fails if Keeper spins
+  indefinitely instead of waiting to the review boundary
+- one `discover_capabilities` call is tolerable in the current live Keeper path
+  when the model chooses to confirm the active starter bundle before using it
 
 Recommended `dev_task_contract` shape:
 
@@ -154,14 +178,28 @@ Recommended `dev_task_contract` shape:
 {
   "expected_status": "awaiting_approval",
   "required_target_paths": [
+    "scripts/build_launch_deck.py",
     "deliverables/launch-review.pptx"
   ],
   "required_acceptance_criteria": [
-    "python3 scripts/validate_launch_deck.py exits 0."
+    "python3 scripts/validate_launch_deck.py exits 0.",
+    "deliverables/launch-review.pptx exists and contains the expected slide text."
   ],
   "required_workspace_files": [
+    "scripts/build_launch_deck.py",
+    "sources/deck-input.json",
     "deliverables/launch-review.pptx"
   ],
+  "json_files": {
+    "sources/deck-input.json": {
+      "title": "Launch Review",
+      "codename": "MAPLE-DELTA",
+      "owner": "Tariq",
+      "launch_window": "13:45 UTC",
+      "status": "green",
+      "decision": "Ship the beta"
+    }
+  },
   "pptx_expectations": {
     "deliverables/launch-review.pptx": [
       "Launch Review",
@@ -226,6 +264,9 @@ The judge must fail if any of the following happen:
 - the visible slide text does not match expectations
 
 The judge should prefer exact artifact semantics over fuzzy text-only grading.
+For this lane, once the prompt says reply with only the sentinel answer after
+`awaiting_approval`, the final text check should use exact matching rather than
+substring matching.
 
 ## Artifact Validation Strategy
 
