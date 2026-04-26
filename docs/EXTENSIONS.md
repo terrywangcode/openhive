@@ -39,6 +39,12 @@ OpenHive uses one public umbrella term: `extension`.
 
 Under that umbrella, there are four concrete types.
 
+OpenHive currently uses the existing `plugin` type for optional built-in
+capability packs such as governed browser and governed live search. Those
+entries are still plugins in the catalog and API; "capability pack" is
+operator-facing wording for how those first-class tool families are packaged
+and activated.
+
 ### Plugin
 
 A plugin adds new platform capabilities.
@@ -206,9 +212,15 @@ OpenHive should ship with:
 
 Recommended first-party bundles:
 
-- Governed Browser Tools (`plugin.governed.browser`) for the first-class
-  browser tool family, kept as a built-in extension surface rather than a
-  business-specific core feature
+- Governed Browser Tools (`plugin.governed.browser`) as an optional built-in
+  capability pack for the first-class browser tool family, kept as a built-in
+  extension surface rather than a business-specific core feature. Current proof
+  remains limited to deterministic local fixture automation, not unrestricted
+  external browsing.
+- Governed Live Search (`plugin.live.search`) as an optional built-in
+  capability pack for the first-class `search_live` tool. Current proof
+  includes deterministic fixture coverage plus provider-backed Tavily evidence;
+  the built-in package itself does not broaden provider or scope claims.
 - Excel Analysis Bundle
 - Prompt Eval Bundle
 - Trend Monitor Bundle

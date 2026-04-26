@@ -116,6 +116,13 @@ class ExtensionCatalogRecord(BaseModel):
     docs_url: str | None = None
 ```
 
+Current operator wording for optional built-in capability packs such as
+`plugin.governed.browser` and `plugin.live.search` should come from the
+existing catalog fields (`display_name`, `description`, `runtime`,
+`source_type`, and `docs_url`). A dedicated `capability_pack` boolean is not
+required for the current preview slice as long as those built-in descriptions
+state the proof boundary truthfully.
+
 ### 2.4 Installed Extension Record
 
 This is local operational state.

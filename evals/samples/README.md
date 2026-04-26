@@ -113,6 +113,9 @@ runtime audit events, so a bare tool-name hit with the wrong browser origin,
 search provider, or search query no longer counts as proof.
 The governed browser proof remains intentionally narrow: it covers
 deterministic local fixture automation, not unrestricted external browsing.
+The live benchmark setup now explicitly installs, enables, and project-assigns
+the built-in browser capability pack before browser-tool cases run, so the
+saved browser proof no longer depends on browser tools being runtime-default.
 Scout/Keeper still do not have a first-class PPTX-generation tool, so that
 broader agent-surface benchmark idea remains intentionally deferred until the
 product surface exists. Fresh governed browser proof now lives at:
@@ -142,6 +145,9 @@ That deterministic search proof requires the backend process itself to be
 launched with `HIVE_LIVE_SEARCH_PROVIDER=fixture` plus
 `HIVE_LIVE_SEARCH_FIXTURE_PATH=evals/samples/search-fixtures/live-search-fixture.json`;
 runner-only env overrides do not reconfigure an already-running server.
+The optional built-in live-search package describes activation and discovery
+semantics; it does not, by itself, create new provider-backed proof beyond the
+saved Tavily and fixture-backed evidence above.
 
 The current gap-closure planning docs live under:
 

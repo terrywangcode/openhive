@@ -272,3 +272,16 @@ def test_runtime_workspace_uses_repo_builtin_catalog_with_runtime_state_dirs() -
 
     assert builtin.root_path == repo_root / "extensions" / "builtin"
     assert uploaded.root_path == repo_root / ".runtime" / "extensions" / "uploaded"
+
+
+def test_repo_builtin_catalog_preserves_browser_and_search_capability_pack_wording() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    workspace = repo_root / "projects"
+
+    result = LocalExtensionCatalogService().list_catalog_entries(build_default_marketplace_sources(workspace))
+    descriptions = {item.extension_id: item.description for item in result.items}
+
+    assert "Optional built-in capability pack" in descriptions["plugin.governed.browser"]
+    assert "deterministic local fixture automation" in descriptions["plugin.governed.browser"]
+    assert "Optional built-in capability pack" in descriptions["plugin.live.search"]
+    assert "provider-backed Tavily proof" in descriptions["plugin.live.search"]

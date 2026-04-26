@@ -51,6 +51,7 @@ def _plugin_payload(
     version: str = "1.0.0",
     trust_tier: str = "verified_public",
     display_name: str | None = None,
+    description: str = "Marketplace API test manifest.",
     runtime: str = "builtin",
     capabilities_required: list[str] | None = None,
 ) -> dict[str, object]:
@@ -61,7 +62,7 @@ def _plugin_payload(
             "version": version,
             "publisher": "openhive",
             "display_name": display_name or extension_id,
-            "description": "Marketplace API test manifest.",
+            "description": description,
             "runtime": runtime,
             "abi_version": 1,
             "trust_tier": trust_tier,
@@ -222,6 +223,10 @@ def _build_service(tmp_path: Path) -> LocalExtensionMarketplaceService:
         _plugin_payload(
             extension_id="plugin.governed.browser",
             display_name="Governed Browser Tools",
+            description=(
+                "Optional built-in capability pack for governed browser sessions and deterministic "
+                "local fixture automation proof."
+            ),
         ),
         with_readme=True,
     )
@@ -231,6 +236,10 @@ def _build_service(tmp_path: Path) -> LocalExtensionMarketplaceService:
         _plugin_payload(
             extension_id="plugin.live.search",
             display_name="Governed Live Search",
+            description=(
+                "Optional built-in capability pack for the first-class search_live tool with "
+                "fixture coverage and provider-backed proof references."
+            ),
         ),
         with_readme=True,
     )
@@ -475,6 +484,9 @@ def test_list_extension_catalog_filters_by_channel_provider(tmp_path: Path) -> N
         "bundle.document.assistant",
         "blueprint.document.assistant",
     }
+    descriptions = {item["extension_id"]: item["description"] for item in data["items"]}
+    assert "Optional built-in capability pack" in descriptions["plugin.governed.browser"]
+    assert "Optional built-in capability pack" in descriptions["plugin.live.search"]
     assert {
         "plugin.alpha",
         "plugin.beta",

@@ -1,6 +1,7 @@
 # Governed Browser Tools
 
-This built-in plugin represents OpenHive's first-class browser capability pack.
+This built-in plugin represents OpenHive's optional first-class browser
+capability pack.
 
 It keeps browser automation in a governed tool surface instead of a skill
 subprocess so the runtime can preserve:

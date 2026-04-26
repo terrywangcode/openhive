@@ -154,6 +154,13 @@ VS Code:
 
 Each entry should make the source explicit.
 
+For first-party built-ins like `plugin.governed.browser` and
+`plugin.live.search`, the Extension Hub should describe them as optional
+built-in capability packs. That wording describes packaging and activation, not
+proof breadth: browser is currently proven only for deterministic local fixture
+automation, while live search has deterministic fixture coverage plus
+provider-backed Tavily proof.
+
 Recommended filters:
 
 - type

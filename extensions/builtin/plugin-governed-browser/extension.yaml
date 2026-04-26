@@ -5,9 +5,10 @@ extension:
   publisher: openhive
   display_name: Governed Browser Tools
   description: >-
-    Exposes the first-class governed browser tool family for bounded browser
-    sessions, snapshots, waits, and interactions. Current proof is limited to
-    deterministic local fixture automation, not unrestricted external browsing.
+    Optional built-in capability pack that exposes the first-class governed
+    browser tool family for bounded browser sessions, snapshots, waits, and
+    interactions. Current proof is limited to deterministic local fixture
+    automation, not unrestricted external browsing.
   runtime: builtin
   abi_version: 1
   trust_tier: first_party
