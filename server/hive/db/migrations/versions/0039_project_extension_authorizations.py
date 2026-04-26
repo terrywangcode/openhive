@@ -1,7 +1,7 @@
 """Add project-scoped extension authorization persistence.
 
-Revision ID: 0039_project_extension_authorizations
-Revises: 0038_post_run_review_candidate_lifecycle
+Revision ID: 0039_project_extension_authz
+Revises: 0038_post_run_review_lifecycle
 Create Date: 2026-04-26
 """
 
@@ -9,8 +9,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.engine.reflection import Inspector
 
-revision = "0039_project_extension_authorizations"
-down_revision = "0038_post_run_review_candidate_lifecycle"
+revision = "0039_project_extension_authz"
+down_revision = "0038_post_run_review_lifecycle"
 branch_labels = None
 depends_on = None
 

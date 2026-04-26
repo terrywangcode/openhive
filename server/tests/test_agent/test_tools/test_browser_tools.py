@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+import yaml
 
+from hive import runtime_workspace
 from hive.agent.scope import AgentScope
 from hive.agent.tools.base import TOOL_REGISTRY
 from hive.agent.tools.browser_tools import BrowserInteractTool, BrowserOpenSessionTool, BrowserSnapshotTool
@@ -23,6 +26,24 @@ def _scope() -> AgentScope:
     return AgentScope(project_id="proj_browser", agent_id="keeper:proj_browser")
 
 
+def _activate_browser_extension(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project_dir = tmp_path / "projects" / "proj_browser"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "project": {"id": "proj_browser"},
+                "keeper": {"installed_skills": [], "enabled_extensions": ["plugin.governed.browser"]},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("HIVE_WORKSPACE", raising=False)
+    monkeypatch.setattr(runtime_workspace, "_REPO_ROOT", tmp_path)
+
+
 def test_browser_tools_are_registered() -> None:
     assert "browser_open_session" in TOOL_REGISTRY
     assert "browser_snapshot" in TOOL_REGISTRY
@@ -30,7 +51,8 @@ def test_browser_tools_are_registered() -> None:
     assert "browser_close_session" in TOOL_REGISTRY
 
 
-def test_browser_tools_exposed_in_keeper_registry_schema() -> None:
+def test_browser_tools_exposed_in_keeper_registry_schema(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _activate_browser_extension(tmp_path, monkeypatch)
     registry = ToolRegistry(
         tool_names=[
             "browser_open_session",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
@@ -144,17 +144,6 @@ export function ProjectExtensionOperationsSection({
     ),
     enabled: Boolean(editorSelection?.skillName && editorSelection?.targetAgentId),
   });
-
-  useEffect(() => {
-    if (!contentQuery.data || !editorSelection) {
-      return;
-    }
-    setEditorDraft({
-      key: buildEditorKey(contentQuery.data),
-      skillMarkdown: contentQuery.data.skill_markdown,
-      scriptContent: contentQuery.data.script_content,
-    });
-  }, [contentQuery.data, editorSelection]);
 
   const assignMutation = useMutation({
     mutationFn: (item: AuthorizedProjectExtensionItem) => extensionsApi.assign({

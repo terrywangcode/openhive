@@ -122,7 +122,7 @@ async def test_editing_installed_local_copy_changes_runtime_without_mutating_tem
 
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
     app.dependency_overrides[get_db_session] = _async_gen(session)
     app.dependency_overrides[get_workspace] = lambda: workspace
     client = TestClient(app)
@@ -142,6 +142,8 @@ async def test_editing_installed_local_copy_changes_runtime_without_mutating_tem
                 "target_agent_id": "scout:proj1:oc_grp1",
                 "skill_name": "intent-classifier",
                 "source": "project-local",
+                "install_mode": "override",
+                "override_reason": "Acceptance coverage for the direct admin compatibility lane",
             },
         )
         assert install_response.status_code == 200
@@ -236,7 +238,7 @@ async def test_governed_installed_skill_edit_updates_runtime_after_application(t
 
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
     app.dependency_overrides[get_db_session] = _async_gen(session)
     app.dependency_overrides[get_workspace] = lambda: workspace
     client = TestClient(app)
@@ -256,6 +258,8 @@ async def test_governed_installed_skill_edit_updates_runtime_after_application(t
                 "target_agent_id": "scout:proj1:oc_grp1",
                 "skill_name": "intent-classifier",
                 "source": "project-local",
+                "install_mode": "override",
+                "override_reason": "Acceptance coverage for the direct admin compatibility lane",
             },
         )
         assert install_response.status_code == 200

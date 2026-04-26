@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+import yaml
 
+from hive import runtime_workspace
 from hive.agent.scope import AgentScope
 from hive.agent.tools.base import TOOL_REGISTRY
 from hive.agent.tools.registry import ToolRegistry
@@ -20,11 +23,31 @@ def _scope() -> AgentScope:
     return AgentScope(project_id="proj_search", group_id="grp_search", agent_id="scout:proj_search:grp_search")
 
 
+def _activate_live_search_extension(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    group_dir = tmp_path / "projects" / "proj_search" / "groups" / "grp_search"
+    group_dir.mkdir(parents=True, exist_ok=True)
+    (group_dir / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "group": {"id": "grp_search"},
+                "installed_skills": [],
+                "enabled_extensions": ["plugin.live.search"],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("HIVE_WORKSPACE", raising=False)
+    monkeypatch.setattr(runtime_workspace, "_REPO_ROOT", tmp_path)
+
+
 def test_search_live_tool_is_registered() -> None:
     assert "search_live" in TOOL_REGISTRY
 
 
-def test_search_live_tool_exposed_in_scout_registry_schema() -> None:
+def test_search_live_tool_exposed_in_scout_registry_schema(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _activate_live_search_extension(tmp_path, monkeypatch)
     registry = ToolRegistry(tool_names=["search_live"], scope=_scope())
 
     schemas = {schema["name"]: schema for schema in registry.schemas()}
