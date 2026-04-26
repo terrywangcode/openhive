@@ -195,7 +195,18 @@
       - `server/tests/test_search/test_fixture_backend.py`
       - `server/tests/test_search/test_tavily_backend.py`
       - `server/tests/test_agent/test_tools/test_search_tools.py`
-- next reachable slice: `OH-BGAP-05 slice3 deterministic benchmark case and judge enforcement`
+  - `slice3-live-search-deterministic-benchmark-contract`
+    - proof level: `tested`
+    - commands:
+      - `cd server && .venv/bin/python -m pytest tests/test_runtime/test_eval_harness.py -q -k 'gaia_live_search_benchmark_source_requires_search_live_tool or run_live_benchmark_sets_search_fixture_env_for_search_cases or tool_contract_judge_fails_when_search_live_trace_is_missing'`
+      - `cd server && .venv/bin/python -m pytest tests/test_runtime/test_eval_harness.py -q`
+      - `cd server && .venv/bin/python -m ruff check ../scripts/evals/*.py ../scripts/evals/runners/*.py ../scripts/evals/judges/*.py tests/test_runtime/test_eval_harness.py`
+    - artifact paths:
+      - `evals/samples/search-fixtures/live-search-fixture.json`
+      - `evals/samples/benchmark-sources/gaia-live-search-tool-use.jsonl`
+      - `scripts/evals/run_live_benchmark.py`
+      - `server/tests/test_runtime/test_eval_harness.py`
+- next reachable slice: `OH-BGAP-05 slice4 provider-backed proof and docs`
 
 ## OH-KPPTX-04-contract
 - status: closed

@@ -39,6 +39,7 @@ SANDBOX_BENCHMARKS = {"terminal-bench", "swe-bench-verified"}
 _SAMPLE_WORKSPACE_BENCHMARKS = SANDBOX_BENCHMARKS | {"keeper-web"}
 IDLE_RECOVERY_TIMEOUT_SEC = 30.0
 IDLE_RECOVERY_POLL_SEC = 1.0
+_DEFAULT_LIVE_SEARCH_FIXTURE_PATH = "evals/samples/search-fixtures/live-search-fixture.json"
 
 
 def run_live_benchmark(
@@ -144,6 +145,8 @@ def run_live_benchmark(
         env_updates["HIVE_EVAL_LOCAL_CHAT_ROOM_ID"] = room_id
     if room_name:
         env_updates["HIVE_EVAL_LOCAL_CHAT_ROOM_NAME"] = room_name
+    if _generated_cases_require_search_live(generated["case_dir"]):
+        env_updates.update(_live_search_env_updates(root=base))
 
     with ExitStack() as stack:
         if _generated_cases_require_browser_fixture(generated["case_dir"]):
@@ -300,6 +303,32 @@ def _generated_cases_require_browser_fixture(case_dir: Path) -> bool:
         if isinstance(required_invocations, dict) and "browser_open_session" in required_invocations:
             return True
     return False
+
+
+def _generated_cases_require_search_live(case_dir: Path) -> bool:
+    for case_path in case_dir.glob("*.json"):
+        payload = json.loads(case_path.read_text(encoding="utf-8"))
+        tool_contract = payload.get("tool_contract")
+        if not isinstance(tool_contract, dict):
+            continue
+        expected_tools = _string_list(tool_contract.get("expected_tools"))
+        if "search_live" in expected_tools:
+            return True
+        required_invocations = tool_contract.get("required_tool_invocations")
+        if isinstance(required_invocations, dict) and "search_live" in required_invocations:
+            return True
+    return False
+
+
+def _live_search_env_updates(*, root: Path) -> dict[str, str]:
+    if os.getenv("HIVE_LIVE_SEARCH_PROVIDER", "").strip():
+        return {}
+    if os.getenv("TAVILY_API_KEY", "").strip():
+        return {}
+    return {
+        "HIVE_LIVE_SEARCH_PROVIDER": "fixture",
+        "HIVE_LIVE_SEARCH_FIXTURE_PATH": str(resolve_repo_path(_DEFAULT_LIVE_SEARCH_FIXTURE_PATH, root=root)),
+    }
 
 
 def _normalize_sample_workspace_state(

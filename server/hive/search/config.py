@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from enum import StrEnum
+from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -22,6 +23,7 @@ class LiveSearchConfig(BaseModel):
 
     provider: LiveSearchProvider = LiveSearchProvider.TAVILY
     tavily_api_key: str = Field(default="", max_length=500)
+    fixture_path: Path | None = None
 
 
 def load_live_search_config() -> LiveSearchConfig:
@@ -32,4 +34,9 @@ def load_live_search_config() -> LiveSearchConfig:
     return LiveSearchConfig(
         provider=provider,
         tavily_api_key=os.getenv("TAVILY_API_KEY", "").strip(),
+        fixture_path=(
+            Path(raw_fixture_path)
+            if (raw_fixture_path := os.getenv("HIVE_LIVE_SEARCH_FIXTURE_PATH", "").strip())
+            else None
+        ),
     )

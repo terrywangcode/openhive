@@ -1138,6 +1138,27 @@ def test_keeper_browser_benchmark_source_requires_real_browser_tool_sequence() -
     assert "The browser tools are already available to this Keeper session" in browser_case["Question"]
 
 
+def test_gaia_live_search_benchmark_source_requires_search_live_tool() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    rows = [
+        json.loads(line)
+        for line in (
+            repo_root / "evals" / "samples" / "benchmark-sources" / "gaia-live-search-tool-use.jsonl"
+        ).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+    assert len(rows) == 1
+    search_case = rows[0]
+
+    assert search_case["task_id"] == "gaia-live-search-tooluse-fixture-token"
+    assert search_case["Final answer"] == "SEARCH-LIVE-FIXTURE-OMEGA"
+    assert search_case["tool_contract"]["expected_tools"] == ["search_live"]
+    assert search_case["tool_contract"]["required_tool_invocations"] == {"search_live": 1}
+    assert "search_live tool is already available" in search_case["Question"]
+    assert "workspace search" in search_case["Question"]
+
+
 def test_keeper_sandbox_pptx_benchmark_source_matches_workspace_seed() -> None:
     repo_root = Path(__file__).resolve().parents[3]
     benchmark_rows = [
@@ -3640,6 +3661,120 @@ def test_run_live_benchmark_starts_browser_fixture_server_for_browser_cases(
     assert browser_server_calls == [tmp_path / ".artifacts" / "evals" / "browser-fixtures"]
 
 
+def test_run_live_benchmark_sets_search_fixture_env_for_search_cases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generated_pack_path = tmp_path / "generated" / "packs" / "gaia-live-search.json"
+    generated_case_dir = tmp_path / "generated" / "cases" / "gaia-live-search"
+    generated_dataset_path = tmp_path / "generated" / "datasets" / "gaia-live-search.jsonl"
+    generated_pack_path.parent.mkdir(parents=True, exist_ok=True)
+    generated_case_dir.mkdir(parents=True, exist_ok=True)
+    generated_dataset_path.parent.mkdir(parents=True, exist_ok=True)
+    generated_pack_path.write_text("{}", encoding="utf-8")
+    generated_dataset_path.write_text("", encoding="utf-8")
+    (generated_case_dir / "case.json").write_text(
+        json.dumps(
+            {
+                "benchmark_case_id": "gaia-search-1",
+                "tool_contract": {
+                    "expected_tools": ["search_live"],
+                    "required_tool_invocations": {"search_live": 1},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    captured_env: dict[str, str | None] = {}
+
+    monkeypatch.delenv("HIVE_LIVE_SEARCH_PROVIDER", raising=False)
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.setattr(eval_run_live_benchmark, "_preflight_login", lambda **_: None)
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_document_skill_fixtures",
+        lambda **_: {"output_root": tmp_path / "skill-fixtures"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_runtime_builtin_skills",
+        lambda **_: {"output_root": tmp_path / ".runtime" / "skills"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_benchmark_project_skills",
+        lambda **_: {"project_root": tmp_path / ".runtime" / "projects" / "proj1"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "generate_pack",
+        lambda **_: {
+            "pack_path": generated_pack_path,
+            "dataset_path": generated_dataset_path,
+            "case_dir": generated_case_dir,
+        },
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_sample_workspaces",
+        lambda **_: {},
+    )
+
+    def _fake_run_pack(**_: object) -> dict[str, object]:
+        captured_env["provider"] = os.getenv("HIVE_LIVE_SEARCH_PROVIDER")
+        captured_env["fixture_path"] = os.getenv("HIVE_LIVE_SEARCH_FIXTURE_PATH")
+        return {
+            "pack": {"pack_id": "gaia-live-search"},
+            "run": {"run_id": "gaia-live-search-run", "record_root": ".artifacts/evals"},
+            "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+        }
+
+    monkeypatch.setattr(eval_run_live_benchmark, "run_pack", _fake_run_pack)
+    monkeypatch.setattr(eval_run_live_benchmark, "build_history_report", lambda **_: "# report\n")
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_fetch_platform_health",
+        lambda **_: {"status": "ok", "db": "healthy", "agents": {"active": 0}},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_await_platform_idle_state",
+        lambda **_: {
+            "baseline_active_agents": 0,
+            "idle_recovered": True,
+            "duration_sec": 0.0,
+            "observations": [],
+        },
+    )
+
+    eval_run_live_benchmark.run_live_benchmark(
+        benchmark="gaia",
+        source_path=tmp_path / "gaia-live-search.jsonl",
+        profile_path=tmp_path / "gaia-profile.json",
+        output_root=tmp_path / "generated",
+        pack_id="gaia-live-search",
+        display_name=None,
+        label="live",
+        metadata={},
+        record_root=".artifacts/evals",
+        project_id="proj1",
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        workspace_root=None,
+        workspace_map_path=None,
+        room_id=None,
+        room_name=None,
+        report_limit=5,
+        root=tmp_path,
+    )
+
+    assert captured_env["provider"] == "fixture"
+    assert captured_env["fixture_path"] == str(
+        tmp_path / "evals" / "samples" / "search-fixtures" / "live-search-fixture.json"
+    )
+
+
 def test_await_platform_idle_state_recovers_once_active_count_returns_to_baseline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4282,6 +4417,39 @@ def test_tool_contract_judge_uses_trace_count_when_run_detail_undercounts(tmp_pa
     result = eval_tool_contract.judge(case_file=case_path, output_file=output_path, mode="contains")
     assert result["status"] == "passed"
     assert result["tool_summary"]["total_tool_calls"] == 2
+
+
+def test_tool_contract_judge_fails_when_search_live_trace_is_missing(tmp_path: Path) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "reference_answer": "SEARCH-LIVE-FIXTURE-OMEGA",
+                "tool_contract": {
+                    "min_tool_calls": 1,
+                    "expected_tools": ["search_live"],
+                    "required_tool_invocations": {"search_live": 1},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    output_path.write_text(
+        json.dumps(
+            {
+                "latest_reply": {"content_text": "SEARCH-LIVE-FIXTURE-OMEGA"},
+                "run_detail": {"tool_calls": 0},
+                "trace_detail": {"spans": []},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = eval_tool_contract.judge(case_file=case_path, output_file=output_path, mode="exact")
+
+    assert result["status"] == "failed"
+    assert "missing_expected_tools" in result["failures"]
 
 
 def test_workspace_artifact_judge_validates_exact_json_yaml_and_command_checks(tmp_path: Path) -> None:

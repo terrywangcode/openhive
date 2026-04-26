@@ -41,7 +41,7 @@ class LiveSearchService:
     def _build_backend(self) -> LiveSearchBackend:
         config = self._config or load_live_search_config()
         if config.provider == LiveSearchProvider.FIXTURE:
-            self._backend = LiveSearchFixtureBackend()
+            self._backend = LiveSearchFixtureBackend(fixture_path=config.fixture_path)
             return self._backend
         self._backend = TavilySearchBackend(api_key=config.tavily_api_key)
         return self._backend

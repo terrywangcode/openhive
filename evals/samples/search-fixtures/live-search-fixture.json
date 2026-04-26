@@ -1,0 +1,23 @@
+{
+  "queries": {
+    "openhive fixture search proof token": {
+      "provider": "fixture",
+      "request_id": "fixture-search-1",
+      "retrieved_at": "2024-04-25T00:00:00+00:00",
+      "results": [
+        {
+          "title": "OpenHive governed search fixture",
+          "url": "https://fixtures.example.com/openhive/search-proof",
+          "snippet": "Approval token: SEARCH-LIVE-FIXTURE-OMEGA",
+          "source_type": "web_page"
+        },
+        {
+          "title": "OpenHive search fixture secondary",
+          "url": "https://fixtures.example.com/openhive/search-proof-secondary",
+          "snippet": "Secondary context",
+          "source_type": "web_page"
+        }
+      ]
+    }
+  }
+}
