@@ -145,6 +145,9 @@ That deterministic search proof requires the backend process itself to be
 launched with `HIVE_LIVE_SEARCH_PROVIDER=fixture` plus
 `HIVE_LIVE_SEARCH_FIXTURE_PATH=evals/samples/search-fixtures/live-search-fixture.json`;
 runner-only env overrides do not reconfigure an already-running server.
+The Local Chat benchmark runner now also installs, enables, and Scout-assigns
+the built-in live-search capability pack before `search_live` cases run, so the
+saved search proof no longer depends on `search_live` being runtime-default.
 The optional built-in live-search package describes activation and discovery
 semantics; it does not, by itself, create new provider-backed proof beyond the
 saved Tavily and fixture-backed evidence above.

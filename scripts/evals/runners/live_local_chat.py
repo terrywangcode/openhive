@@ -55,6 +55,12 @@ def run_case(
             context="create local chat room",
         )
         effective_room_id = _require_string(created_room.get("room_id"), "room_id")
+    _sync_room_extension_state(
+        client=client,
+        case=case,
+        project_id=project_id,
+        room_id=effective_room_id,
+    )
     _sync_room_skill_state(
         case=case,
         project_id=project_id,
@@ -232,6 +238,172 @@ def _sync_room_skill_state(*, case: dict[str, Any], project_id: str, room_id: st
         raise RuntimeError(f"Expected mapping in Local Chat room config: {config_path}")
     config["installed_skills"] = skill_entries
     config_path.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+
+def _sync_room_extension_state(
+    *,
+    client: LiveApiClient,
+    case: dict[str, Any],
+    project_id: str,
+    room_id: str,
+) -> None:
+    if _case_requires_tool(case, "search_live"):
+        _ensure_builtin_extension_active_for_room(
+            client=client,
+            project_id=project_id,
+            room_id=room_id,
+            extension_id="plugin.live.search",
+        )
+        return
+    if not _room_has_enabled_extension(project_id=project_id, room_id=room_id, extension_id="plugin.live.search"):
+        return
+    _revoke_builtin_extension_for_room(
+        client=client,
+        project_id=project_id,
+        room_id=room_id,
+        extension_id="plugin.live.search",
+    )
+
+
+def _case_requires_tool(case: dict[str, Any], tool_name: str) -> bool:
+    tool_contract = case.get("tool_contract")
+    if not isinstance(tool_contract, dict):
+        source_record = case.get("source_record")
+        if isinstance(source_record, dict):
+            tool_contract = source_record.get("tool_contract")
+    if not isinstance(tool_contract, dict):
+        return False
+
+    expected_tools = tool_contract.get("expected_tools")
+    if isinstance(expected_tools, list) and tool_name in expected_tools:
+        return True
+    required_invocations = tool_contract.get("required_tool_invocations")
+    return isinstance(required_invocations, dict) and tool_name in required_invocations
+
+
+def _room_has_enabled_extension(*, project_id: str, room_id: str, extension_id: str) -> bool:
+    repo_root = Path(__file__).resolve().parents[3]
+    config_path = repo_root / ".runtime" / "projects" / project_id / "groups" / f"webgrp:{room_id}" / "config.yaml"
+    if not config_path.exists():
+        return False
+
+    try:
+        import yaml
+    except Exception as exc:  # pragma: no cover - yaml is a project dependency
+        raise RuntimeError("PyYAML is required to inspect Local Chat room extension state.") from exc
+
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    if not isinstance(config, dict):
+        return False
+    enabled_extensions = config.get("enabled_extensions", [])
+    if not isinstance(enabled_extensions, list):
+        return False
+    return extension_id in enabled_extensions
+
+
+def _ensure_builtin_extension_active_for_room(
+    *,
+    client: LiveApiClient,
+    project_id: str,
+    room_id: str,
+    extension_id: str,
+) -> None:
+    catalog_response = expect_success(
+        request_json_with_retry(
+            client,
+            "GET",
+            f"/api/extensions/catalog?q={extension_id}",
+            context=f"resolve builtin extension {extension_id}",
+        ),
+        context=f"resolve builtin extension {extension_id}",
+    )
+    items = catalog_response.get("items")
+    if not isinstance(items, list):
+        raise RuntimeError(f"Extension catalog response for {extension_id!r} did not include an items list.")
+    catalog_entry = next(
+        (
+            item
+            for item in items
+            if isinstance(item, dict)
+            and item.get("extension_id") == extension_id
+            and item.get("source_id") == "builtin"
+        ),
+        None,
+    )
+    if catalog_entry is None:
+        raise RuntimeError(f"Built-in extension {extension_id!r} was not found in the local catalog.")
+
+    version = catalog_entry.get("version")
+    if not isinstance(version, str) or not version:
+        raise RuntimeError(f"Built-in extension {extension_id!r} did not expose a catalog version.")
+
+    expect_success(
+        request_json_with_retry(
+            client,
+            "POST",
+            "/api/extensions/install",
+            payload={
+                "source_id": "builtin",
+                "extension_id": extension_id,
+                "version": version,
+            },
+            context=f"install builtin extension {extension_id}",
+        ),
+        context=f"install builtin extension {extension_id}",
+    )
+    expect_success(
+        request_json_with_retry(
+            client,
+            "POST",
+            f"/api/extensions/{extension_id}/enable",
+            payload={"enabled": True},
+            context=f"enable builtin extension {extension_id}",
+        ),
+        context=f"enable builtin extension {extension_id}",
+    )
+    expect_success(
+        request_json_with_retry(
+            client,
+            "POST",
+            "/api/extensions/assign",
+            payload={
+                "project_id": project_id,
+                "extension_id": extension_id,
+                "version": version,
+                "assignment_type": "agent",
+                "agent_id": f"scout:{project_id}:{room_id}",
+            },
+            context=f"assign builtin extension {extension_id} to scout room",
+        ),
+        context=f"assign builtin extension {extension_id} to scout room",
+    )
+
+
+def _revoke_builtin_extension_for_room(
+    *,
+    client: LiveApiClient,
+    project_id: str,
+    room_id: str,
+    extension_id: str,
+) -> None:
+    response = request_json_with_retry(
+        client,
+        "POST",
+        "/api/extensions/unassign",
+        payload={
+            "project_id": project_id,
+            "extension_id": extension_id,
+            "assignment_type": "agent",
+            "agent_id": f"scout:{project_id}:{room_id}",
+        },
+        context=f"unassign builtin extension {extension_id} from scout room",
+    )
+    if response.status == 404:
+        return
+    expect_success(
+        response,
+        context=f"unassign builtin extension {extension_id} from scout room",
+    )
 
 
 def _normalized_room_skill_entries(raw_skills: object) -> list[dict[str, str]]:

@@ -367,3 +367,62 @@ async def test_project_assignment_materializes_keeper_enabled_browser_extension(
 
     assert _keeper_skill_names(workspace, project_id) == []
     assert _keeper_enabled_extensions(workspace, project_id) == ["plugin.governed.browser"]
+
+
+@pytest.mark.asyncio
+async def test_agent_assignment_materializes_scout_enabled_live_search_extension(tmp_path: Path) -> None:
+    workspace = tmp_path / "projects"
+    project_id = "proj-search"
+    group_id = "grp-search"
+    agent_id = f"scout:{project_id}:{group_id}"
+    _write_project_config(workspace, project_id)
+    _write_group_config(workspace, project_id, group_id)
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result_many(
+            [
+                ExtensionAssignment(
+                    project_id=project_id,
+                    extension_id="plugin.live.search",
+                    version="0.9.0",
+                    assignment_type="agent",
+                    agent_id=agent_id,
+                    enabled=True,
+                    assigned_by="ou_admin",
+                )
+            ]
+        ),
+        _scalar_result_many(
+            [
+                Agent(
+                    id=agent_id,
+                    project_id=project_id,
+                    role="scout",
+                    group_id=group_id,
+                    config_path=f"projects/{project_id}/groups/{group_id}/config.yaml",
+                    status="active",
+                )
+            ]
+        ),
+    ]
+
+    service = build_local_extension_marketplace_service(workspace)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.live.search",
+        version="0.9.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="plugin.live.search", enabled=True)
+
+    result = await sync_extension_managed_skills_for_project(
+        session=session,
+        workspace=workspace,
+        service=service,
+        project_id=project_id,
+    )
+
+    assert _scout_skill_entries(workspace, project_id, group_id) == []
+    assert _scout_enabled_extensions(workspace, project_id, group_id) == ["plugin.live.search"]
+    assert result.scouts[0].active_managed_skills == ()

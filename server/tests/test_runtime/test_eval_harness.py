@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+import yaml
 
 
 def _load_module(*relative_parts: str):
@@ -1719,6 +1720,207 @@ def test_live_local_chat_runner_uses_case_timeout_override(
 
     assert observed["timeout_sec"] == 60.0
     assert payload["latest_reply"]["content_text"] == "ok"
+
+
+def test_live_local_chat_runner_activates_live_search_extension_before_first_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "gaia",
+                "benchmark_case_id": "gaia-search-1",
+                "prompt": "Search the web.",
+                "tool_contract": {
+                    "expected_tools": ["search_live"],
+                    "required_tool_invocations": {"search_live": 1},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    repo_root = Path(__file__).resolve().parents[3]
+    room_id = "room-search"
+    config_path = repo_root / ".runtime" / "projects" / "proj1" / "groups" / f"webgrp:{room_id}" / "config.yaml"
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(
+        "group:\n"
+        f"  id: webgrp:{room_id}\n"
+        "scout:\n"
+        "  role: test\n"
+        "installed_skills: []\n"
+        "enabled_extensions: []\n",
+        encoding="utf-8",
+    )
+    calls: list[tuple[str, str]] = []
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del include_cookie
+            calls.append((method, path))
+            if path.endswith("/local-chat/rooms"):
+                return eval_live_api.LiveResponse(status=201, body={"room_id": room_id})
+            if path.startswith("/api/extensions/catalog"):
+                return eval_live_api.LiveResponse(
+                    status=200,
+                    body={
+                        "items": [
+                            {
+                                "extension_id": "plugin.live.search",
+                                "source_id": "builtin",
+                                "version": "0.9.0",
+                            }
+                        ]
+                    },
+                )
+            if path == "/api/extensions/install":
+                return eval_live_api.LiveResponse(status=200, body={"extension_id": "plugin.live.search"})
+            if path == "/api/extensions/plugin.live.search/enable":
+                return eval_live_api.LiveResponse(status=200, body={"extension_id": "plugin.live.search"})
+            if path == "/api/extensions/assign":
+                config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+                config["enabled_extensions"] = ["plugin.live.search"]
+                config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+                return eval_live_api.LiveResponse(status=200, body={"extension_id": "plugin.live.search"})
+            return eval_live_api.LiveResponse(
+                status=200,
+                body={
+                    "room_id": room_id,
+                    "transcript_session_id": "sess-1",
+                    "message_count": 2,
+                    "messages": [
+                        {"role": "user", "content_text": str(payload["content_text"])},
+                        {"role": "assistant", "content_text": "SEARCH-LIVE-FIXTURE-OMEGA"},
+                    ],
+                },
+            )
+
+    monkeypatch.setattr(eval_live_local_chat, "LiveApiClient", FakeClient)
+    payload = eval_live_local_chat.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        room_id=None,
+        room_name="Bench Room",
+        sender_id="runner",
+        sender_name="Runner",
+        timeout_sec=5.0,
+    )
+
+    assert payload["latest_reply"]["content_text"] == "SEARCH-LIVE-FIXTURE-OMEGA"
+    assert calls[:5] == [
+        ("POST", "/api/projects/proj1/local-chat/rooms"),
+        ("GET", "/api/extensions/catalog?q=plugin.live.search"),
+        ("POST", "/api/extensions/install"),
+        ("POST", "/api/extensions/plugin.live.search/enable"),
+        ("POST", "/api/extensions/assign"),
+    ]
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    assert config["enabled_extensions"] == ["plugin.live.search"]
+
+
+def test_live_local_chat_runner_revokes_live_search_extension_when_case_does_not_need_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "benchmark": "gaia",
+                "benchmark_case_id": "gaia-no-search-1",
+                "prompt": "Reply with only ready.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    repo_root = Path(__file__).resolve().parents[3]
+    room_id = "room-no-search"
+    config_path = repo_root / ".runtime" / "projects" / "proj1" / "groups" / f"webgrp:{room_id}" / "config.yaml"
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(
+        "group:\n"
+        f"  id: webgrp:{room_id}\n"
+        "scout:\n"
+        "  role: test\n"
+        "installed_skills: []\n"
+        "enabled_extensions:\n"
+        "  - plugin.live.search\n",
+        encoding="utf-8",
+    )
+    calls: list[tuple[str, str]] = []
+
+    class FakeClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        def login(self) -> dict[str, object]:
+            return {"username": "admin"}
+
+        def request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            payload: dict[str, object] | None = None,
+            include_cookie: bool = True,
+        ) -> eval_live_api.LiveResponse:
+            del include_cookie
+            calls.append((method, path))
+            if path == "/api/extensions/unassign":
+                config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+                config["enabled_extensions"] = []
+                config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+                return eval_live_api.LiveResponse(status=200, body={"extension_id": "plugin.live.search"})
+            return eval_live_api.LiveResponse(
+                status=200,
+                body={
+                    "room_id": room_id,
+                    "transcript_session_id": "sess-1",
+                    "message_count": 2,
+                    "messages": [
+                        {"role": "user", "content_text": "Reply with only ready."},
+                        {"role": "assistant", "content_text": "ready"},
+                    ],
+                },
+            )
+
+    monkeypatch.setattr(eval_live_local_chat, "LiveApiClient", FakeClient)
+    eval_live_local_chat.run_case(
+        case_file=case_path,
+        output_file=output_path,
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        project_id="proj1",
+        room_id=room_id,
+        room_name="Bench Room",
+        sender_id="runner",
+        sender_name="Runner",
+        timeout_sec=5.0,
+    )
+
+    assert calls[0] == ("POST", "/api/extensions/unassign")
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    assert config["enabled_extensions"] == []
 
 
 def test_live_local_chat_runner_renders_template_paths_and_fetches_run_detail(

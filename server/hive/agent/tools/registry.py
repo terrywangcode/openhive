@@ -91,7 +91,7 @@ _STARTER_EXTENSION_SPECS: tuple[_StarterExtensionSpec, ...] = (
     _StarterExtensionSpec(
         bundle_id="bundle.live.search",
         extension_ids=("plugin.live.search",),
-        activation_mode="enabled_extensions",
+        activation_mode="target_enabled_extensions",
         query_terms=(
             "live search",
             "fresh search",
@@ -143,7 +143,7 @@ _STARTER_EXTENSION_SPECS: tuple[_StarterExtensionSpec, ...] = (
 )
 
 _OPTIONAL_BUILTIN_TOOL_NAMES_BY_EXTENSION_ID = optional_builtin_tool_names_by_extension_id()
-_RUNTIME_GATED_OPTIONAL_EXTENSION_IDS = frozenset({"plugin.governed.browser"})
+_RUNTIME_GATED_OPTIONAL_EXTENSION_IDS = frozenset({"plugin.governed.browser", "plugin.live.search"})
 
 
 _TOOL_TO_CHANGE_TYPE: dict[str, str] = {
@@ -288,6 +288,7 @@ class ToolRegistry:
         self._tool_order: list[str] = []
         self._exposed_tool_names: set[str] = set()
         self._discoverable_tool_names: set[str] = set()
+        self._discovered_tool_names: set[str] = set()
         self._discoverability_enabled = False
         self._last_notify_pm_issue_key: str | None = None
         self._starter_extension_entries_cache: dict[str, dict[str, object]] | None = None
@@ -317,6 +318,8 @@ class ToolRegistry:
 
     def schemas(self) -> list[dict]:
         """Return JSON-schema descriptors for all loaded tools (passed to LLM)."""
+        self._refresh_target_enabled_extensions_from_runtime_state()
+        self._configure_discoverability()
         return [self._build_tool_schema(name, tool) for name, tool in self._iter_exposed_tools()]
 
     def discover_capabilities(
@@ -327,6 +330,8 @@ class ToolRegistry:
         limit: int = 8,
     ) -> dict[str, object]:
         """Search optional tools and installed skills, exposing matching tools."""
+        self._refresh_target_enabled_extensions_from_runtime_state()
+        self._configure_discoverability()
         normalized_kind = kind if kind in {"all", "tools", "skills"} else "all"
         max_results = max(1, min(limit, 20))
         tool_matches: list[dict[str, object]] = []
@@ -335,6 +340,7 @@ class ToolRegistry:
         if normalized_kind in {"all", "tools"}:
             ranked_tools = self._rank_tool_matches(query)
             matched_names = [name for _, name in ranked_tools[:max_results]]
+            self._discovered_tool_names.update(matched_names)
             self._exposed_tool_names.update(matched_names)
             for _, name in ranked_tools[:max_results]:
                 tool = self._tools[name]
@@ -391,10 +397,16 @@ class ToolRegistry:
 
     async def execute_envelopes(self, tool_calls: list[ToolCall]) -> list[ToolExecutionEnvelope]:
         """Execute tool calls with conservative orchestration and typed envelopes."""
+        self._refresh_target_enabled_extensions_from_runtime_state()
+        self._configure_discoverability()
         results: list[ToolExecutionEnvelope] = []
         prepared_calls: list[PreparedToolCall] = []
 
         for call in tool_calls:
+            blocked_reason = self._blocked_runtime_gated_tool_reason(call.name)
+            if blocked_reason is not None:
+                results.append(self._error_envelope(call, blocked_reason))
+                continue
             tool = self._tools.get(call.name)
             if not tool:
                 results.append(self._error_envelope(call, f"Unknown tool: {call.name}"))
@@ -672,6 +684,22 @@ class ToolRegistry:
             active.update(_OPTIONAL_BUILTIN_TOOL_NAMES_BY_EXTENSION_ID.get(extension_id, ()))
         return active
 
+    def _blocked_runtime_gated_tool_reason(self, tool_name: str) -> str | None:
+        active_tool_names = self._active_gated_optional_tool_names()
+        if tool_name not in self._gated_optional_tool_names() or tool_name in active_tool_names:
+            return None
+
+        for extension_id, tool_names in _OPTIONAL_BUILTIN_TOOL_NAMES_BY_EXTENSION_ID.items():
+            if tool_name not in tool_names:
+                continue
+            if extension_id not in _RUNTIME_GATED_OPTIONAL_EXTENSION_IDS:
+                continue
+            return (
+                f"Tool {tool_name!r} is unavailable until built-in extension {extension_id!r} "
+                "is enabled for this runtime target."
+            )
+        return None
+
     def _configure_discoverability(self) -> None:
         role = self.scope.agent_id.split(":", 1)[0]
         core_names = set(self._CORE_TOOLS_BY_ROLE.get(role, frozenset()))
@@ -688,6 +716,14 @@ class ToolRegistry:
                 )
             )
         }
+        self._exposed_tool_names.update(
+            name
+            for name in self._discovered_tool_names
+            if (
+                name not in gated_optional_tool_names
+                or name in active_gated_optional_tool_names
+            )
+        )
         self._discoverable_tool_names = set(self._tool_order) - self._exposed_tool_names
         self._discoverability_enabled = bool(
             self._discoverable_tool_names or self._installed_skill_names or self._starter_extensions_available()
@@ -726,8 +762,13 @@ class ToolRegistry:
 
     def _rank_tool_matches(self, query: str) -> list[tuple[int, str]]:
         ranked: list[tuple[int, str]] = []
+        gated_optional_tool_names = self._gated_optional_tool_names()
         for name in self._tool_order:
             if name not in self._discoverable_tool_names:
+                continue
+            if name == "discover_capabilities":
+                continue
+            if name in gated_optional_tool_names:
                 continue
             capability_specs = resolve_tool_capability_specs(name)
             score = self._search_score(
@@ -874,8 +915,6 @@ class ToolRegistry:
             "recommended_assignment_type": None,
             "activation_state": "unmatched",
         }
-        if kind not in {"all", "skills"}:
-            return empty
 
         best_match: tuple[int, _StarterExtensionSpec, tuple[dict[str, object], ...]] | None = None
         for spec in _STARTER_EXTENSION_SPECS:
