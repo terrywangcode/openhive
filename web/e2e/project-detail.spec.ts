@@ -85,14 +85,14 @@ test.describe("Project detail page", () => {
     await expect(page.getByText("Loading project…")).not.toBeVisible({ timeout: 15000 });
 
     const reviewQueueSection = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Review queue" }),
+      has: page.getByRole("heading", { name: "Actionable review queue" }),
     });
-    await expect(reviewQueueSection.getByRole("heading", { name: "Review queue" })).toBeVisible({
+    await expect(reviewQueueSection.getByRole("heading", { name: "Actionable review queue" })).toBeVisible({
       timeout: 10000,
     });
-    await expect(reviewQueueSection.getByText("No post-run review candidates yet")).toBeVisible({ timeout: 10000 });
+    await expect(reviewQueueSection.getByText("No actionable review candidates")).toBeVisible({ timeout: 10000 });
     await expect(
-      reviewQueueSection.getByText("New runtime-managed review candidates will appear here after completed runs."),
+      reviewQueueSection.getByText("Durable facts and installed local-copy patch proposals will appear here after completed runs."),
     ).toBeVisible({ timeout: 10000 });
     await expect(reviewQueueSection.getByRole("link", { name: "Open Local Chat" })).toHaveAttribute(
       "href",
