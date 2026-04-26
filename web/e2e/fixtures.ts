@@ -15,6 +15,7 @@ import type {
   CurrentUser,
   EffectiveAgentAISettings,
   ExtensionCatalogRecord,
+  ProjectExtensionAuthorizationRecord,
   SignalRecord,
   InstalledExtensionRecord,
   InviteCodeInfo,
@@ -909,6 +910,8 @@ export const mockInviteCodes: InviteCodeInfo[] = [
     status: "active",
   },
 ] satisfies InviteCodeInfo[];
+
+export const mockProjectExtensionAuthorizations: ProjectExtensionAuthorizationRecord[] = [];
 
 export const mockExtensionCatalog: ExtensionCatalogRecord[] = [
   {

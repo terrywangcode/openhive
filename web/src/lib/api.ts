@@ -496,6 +496,7 @@ function buildMockInstalledSkillAssignment({
   version,
   source,
   installMode,
+  managedByExtensions = [],
 }: {
   agentId: string;
   runtimeName: string;
@@ -503,6 +504,7 @@ function buildMockInstalledSkillAssignment({
   version: string;
   source: "builtin" | "project-local";
   installMode: "catalog" | "override";
+  managedByExtensions?: string[];
 }): InstalledSkillAssignmentInfo {
   return {
     name: runtimeName,
@@ -512,6 +514,7 @@ function buildMockInstalledSkillAssignment({
     local_path: buildMockLocalSkillPath(agentId, runtimeName),
     local_state: "clean",
     install_mode: installMode,
+    managed_by_extensions: managedByExtensions,
   };
 }
 
@@ -593,11 +596,16 @@ function removeMockExtensionAssignment(
 function buildStarterSkillAssignments(
   extensionId: string,
   version: string,
+  agentId: string,
 ): InstalledSkillAssignmentInfo[] {
-  return (STARTER_EXTENSION_SKILL_NAMES[extensionId] ?? []).map((name) => ({
-    name,
+  return (STARTER_EXTENSION_SKILL_NAMES[extensionId] ?? []).map((name) => buildMockInstalledSkillAssignment({
+    agentId,
+    runtimeName: name,
+    templateName: name,
     version,
     source: "builtin",
+    installMode: "catalog",
+    managedByExtensions: [extensionId],
   }));
 }
 
@@ -622,19 +630,19 @@ function applyMockStarterExtensionAssignment(
   mocks: E2eMocks,
   request: AssignExtensionRequest,
 ): void {
-  const starterAssignments = buildStarterSkillAssignments(
-    request.extension_id,
-    request.version.trim() || "0.9.0",
-  );
-  if (starterAssignments.length === 0) {
-    return;
-  }
-
   if (request.project_id !== mocks.mockProjectDetail.project_id) {
     throw new ApiError(404, `Project '${request.project_id}' not found.`);
   }
 
   if (request.assignment_type === "project") {
+    const starterAssignments = buildStarterSkillAssignments(
+      request.extension_id,
+      request.version.trim() || "0.9.0",
+      getMockKeeperAgentId(mocks.mockProjectDetail),
+    );
+    if (starterAssignments.length === 0) {
+      return;
+    }
     const nextAssignments = mergeMockSkillAssignments(
       getMockKeeperAssignments(mocks.mockProjectDetail),
       starterAssignments,
@@ -655,6 +663,14 @@ function applyMockStarterExtensionAssignment(
   const scoutIndex = mocks.mockProjectDetail.scouts.findIndex((candidate) => candidate.agent_id === request.agent_id);
   if (scoutIndex === -1) {
     throw new ApiError(404, `Scout '${request.agent_id}' not found.`);
+  }
+  const starterAssignments = buildStarterSkillAssignments(
+    request.extension_id,
+    request.version.trim() || "0.9.0",
+    request.agent_id ?? "",
+  );
+  if (starterAssignments.length === 0) {
+    return;
   }
 
   const nextAssignments = mergeMockSkillAssignments(

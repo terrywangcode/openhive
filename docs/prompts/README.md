@@ -20,6 +20,9 @@ and tell Codex to follow it.
   marketplace, and shared-context maintenance prompts
 - `docs/prompts/curated-starter-extensions-implementation.md` — implement the
   first closed-loop starter extension module for Keeper and Scout
+- `docs/prompts/extension-first-project-authorization-and-local-customization.md`
+  — implement the extension-first PM authorization and project-local
+  customization workstream
 
 ## When To Use Which
 
@@ -28,6 +31,10 @@ and tell Codex to follow it.
 - Choose `openhive-public-surfaces` when the task is primarily about updating
   `docs/public-context/`, validating public claims, syncing downstream repos,
   or auditing public-surface drift.
+- Choose `extension-first-project-authorization-and-local-customization` when
+  the task is primarily about making extensions the PM-facing project
+  operations model, adding extension authorization, or moving PM customization
+  off raw skill-governance flows.
 
 ## Usage Pattern
 
