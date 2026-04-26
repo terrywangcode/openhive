@@ -248,6 +248,8 @@ Acceptance criteria:
 - latest live proof:
   - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean`
   - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean/platform-health.json`
+  - `.artifacts/evals/gaia-live-search-provider-proof/20260426T074454.525534+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean-8090`
+  - `.artifacts/evals/gaia-live-search-provider-proof/20260426T074454.525534+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean-8090/platform-health.json`
 
 Depends on:
 

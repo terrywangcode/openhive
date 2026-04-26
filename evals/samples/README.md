@@ -126,6 +126,12 @@ Fresh provider-backed live-search proof now lives at:
 
 - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean`
 - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean/platform-health.json`
+- `.artifacts/evals/gaia-live-search-provider-proof/20260426T074454.525534+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean-8090`
+- `.artifacts/evals/gaia-live-search-provider-proof/20260426T074454.525534+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean-8090/platform-health.json`
+
+The versioned provider-proof source now lives at:
+
+- `evals/samples/benchmark-sources/gaia-live-search-provider-proof.jsonl`
 
 Fresh deterministic fixture-backed live-search proof now lives at:
 

@@ -264,6 +264,23 @@
       - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean/platform-health.json`
       - `.artifacts/evals/external_cases/gaia/gaia-live-search-provider-proof-domain/output.json`
       - `.artifacts/evals/external_cases/gaia/gaia-live-search-provider-proof-domain/result.json`
+  - `slice5-versioned-provider-proof-source-and-refresh`
+    - proof level: `live_proven`
+    - commands:
+      - `cd server && HIVE_WORKSPACE=/Users/terrywong/Downloads/vibe_coding/openhive/.artifacts/runtime-bgap05-provider-rerun HIVE_LIVE_SEARCH_PROVIDER=tavily TAVILY_API_KEY="$(cat /tmp/tavily_key)" .venv/bin/python -m uvicorn hive.main:app --port 8090 --log-level warning`
+      - `curl -sS http://127.0.0.1:8090/healthz`
+      - `curl -sS -c .artifacts/logs/bgap05-8090-cookie.txt -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin123"}' http://127.0.0.1:8090/api/auth/login`
+      - `curl -sS -b .artifacts/logs/bgap05-8090-cookie.txt -H 'Content-Type: application/json' -d '{"project_name":"BGAP05 Search Proof Clean 8090","keywords":["benchmark","search","tavily","clean"]}' http://127.0.0.1:8090/api/projects`
+      - `cd server && .venv/bin/python ../scripts/evals/run_live_benchmark.py --benchmark gaia --source evals/samples/benchmark-sources/gaia-live-search-provider-proof.jsonl --profile evals/profiles/gaia.local-chat.tool-contract.exact.template.json --pack-id gaia-live-search-provider-proof --project-id bgap05_search_proof_clean_8090 --api-base-url http://127.0.0.1:8090 --label bgap05-search-provider-proof-clean-8090 --meta workstream=bgap05`
+      - `cd server && .venv/bin/python -m pytest tests/test_runtime/test_eval_harness.py -q -k 'gaia_live_search_provider_benchmark_source_requires_tavily_audit_event'`
+    - artifact paths:
+      - `evals/samples/benchmark-sources/gaia-live-search-provider-proof.jsonl`
+      - `server/tests/test_runtime/test_eval_harness.py`
+      - `evals/samples/README.md`
+      - `docs/issue-drafts/benchmark-surface-gap-closure-tickets.md`
+      - `.artifacts/logs/bgap05-8090-cookie.txt`
+      - `.artifacts/evals/gaia-live-search-provider-proof/20260426T074454.525534+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean-8090`
+      - `.artifacts/evals/gaia-live-search-provider-proof/20260426T074454.525534+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean-8090/platform-health.json`
 - next reachable slice: `none; OH-BGAP-03 and OH-BGAP-05 are both closed to their current truthful proof boundaries`
 
 ## OH-KPPTX-04-contract

@@ -1199,6 +1199,38 @@ def test_gaia_live_search_benchmark_source_requires_search_live_tool() -> None:
     assert "workspace search" in search_case["Question"]
 
 
+def test_gaia_live_search_provider_benchmark_source_requires_tavily_audit_event() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    rows = [
+        json.loads(line)
+        for line in (
+            repo_root / "evals" / "samples" / "benchmark-sources" / "gaia-live-search-provider-proof.jsonl"
+        ).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+    assert len(rows) == 1
+    search_case = rows[0]
+
+    assert search_case["task_id"] == "gaia-live-search-provider-proof-domain"
+    assert search_case["Final answer"] == "docs.tavily.com"
+    assert search_case["tool_contract"]["expected_tools"] == ["search_live"]
+    assert search_case["tool_contract"]["required_tool_invocations"] == {"search_live": 1}
+    assert search_case["tool_contract"]["required_run_events"] == [
+        {
+            "event_type": "search_tool_action",
+            "payload": {
+                "provider": "tavily",
+                "query": "site:docs.tavily.com Tavily Docs usage",
+                "result_count": 1,
+                "success": True,
+            },
+        }
+    ]
+    assert "search_live tool is already available" in search_case["Question"]
+    assert "workspace search" in search_case["Question"]
+
+
 def test_keeper_sandbox_pptx_benchmark_source_matches_workspace_seed() -> None:
     repo_root = Path(__file__).resolve().parents[3]
     benchmark_rows = [
@@ -3608,12 +3640,16 @@ def test_run_live_benchmark_starts_browser_fixture_server_for_browser_cases(
     )
 
     browser_server_calls: list[Path] = []
+    extension_activation_calls: list[tuple[str, str]] = []
 
     @contextmanager
     def _fake_browser_fixture_server(*, output_root: Path, port: int = 8765):
         del port
         browser_server_calls.append(output_root)
         yield output_root
+
+    def _fake_ensure_builtin_extension_active_for_project(**kwargs: object) -> None:
+        extension_activation_calls.append((str(kwargs["project_id"]), str(kwargs["extension_id"])))
 
     monkeypatch.setattr(eval_run_live_benchmark, "_preflight_login", lambda **_: None)
     monkeypatch.setattr(
@@ -3649,6 +3685,11 @@ def test_run_live_benchmark_starts_browser_fixture_server_for_browser_cases(
         eval_run_live_benchmark,
         "browser_fixture_server",
         _fake_browser_fixture_server,
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_ensure_builtin_extension_active_for_project",
+        _fake_ensure_builtin_extension_active_for_project,
     )
     monkeypatch.setattr(
         eval_run_live_benchmark,
@@ -3699,6 +3740,7 @@ def test_run_live_benchmark_starts_browser_fixture_server_for_browser_cases(
     )
 
     assert browser_server_calls == [tmp_path / ".artifacts" / "evals" / "browser-fixtures"]
+    assert extension_activation_calls == [("proj1", "plugin.governed.browser")]
 
 
 def test_run_live_benchmark_sets_search_fixture_env_for_search_cases(
