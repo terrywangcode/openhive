@@ -99,7 +99,7 @@
 - next reachable slice: `OH-BGAP-03 or OH-BGAP-05 remains blocked pending real runtime surfaces`
 
 ## OH-BGAP-03
-- status: in_progress
+- status: closed
 - completed slices:
   - `slice1-browser-contract-and-capability-skeleton`
     - proof level: `tested`
@@ -133,7 +133,31 @@
       - `scripts/evals/materialize_browser_fixtures.py`
       - `scripts/evals/serve_browser_fixtures.py`
       - `evals/samples/benchmark-sources/keeper-web-browser-tool-use.jsonl`
-- next reachable slice: `OH-BGAP-03 slice4 live-proof plumbing and docs`
+  - `slice4-browser-live-proof-plumbing-and-docs`
+    - proof level: `live_proven`
+    - commands:
+      - `cd server && .venv/bin/python -m pytest tests/test_runtime/test_eval_harness.py -q -k 'keeper_browser_benchmark_source or run_live_benchmark_starts_browser_fixture_server_for_browser_cases'`
+      - `cd server && .venv/bin/python -m pytest tests/test_security/test_skill_call_validator.py -q`
+      - `cd server && .venv/bin/python -m ruff check ../scripts/evals/run_live_benchmark.py tests/test_runtime/test_eval_harness.py tests/test_security/test_skill_call_validator.py`
+      - `cd /Users/terrywong/Downloads/vibe_coding/openhive/server && HIVE_WORKSPACE=/Users/terrywong/Downloads/vibe_coding/openhive/.runtime nohup .venv/bin/python -m uvicorn hive.main:app --port 8084 --log-level warning </dev/null > /Users/terrywong/Downloads/vibe_coding/openhive/.artifacts/logs/bgap03-8084.log 2>&1 & echo $! > /Users/terrywong/Downloads/vibe_coding/openhive/.artifacts/logs/bgap03-8084.pid && sleep 3 && cat /Users/terrywong/Downloads/vibe_coding/openhive/.artifacts/logs/bgap03-8084.pid && printf '\n---LOG---\n' && sed -n '1,220p' /Users/terrywong/Downloads/vibe_coding/openhive/.artifacts/logs/bgap03-8084.log`
+      - `curl -sS http://127.0.0.1:8084/healthz`
+      - `curl -sS -c .artifacts/logs/bgap03-8084-cookie.txt -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin123"}' http://127.0.0.1:8084/api/auth/login`
+      - `curl -sS -b .artifacts/logs/bgap03-8084-cookie.txt -H 'Content-Type: application/json' -d '{"project_name":"BGAP03 Browser Proof Clean","keywords":["benchmark","browser","clean"]}' http://127.0.0.1:8084/api/projects`
+      - `cd /Users/terrywong/Downloads/vibe_coding/openhive/server && .venv/bin/python ../scripts/evals/run_live_benchmark.py --benchmark keeper-web --source evals/samples/benchmark-sources/keeper-web-browser-tool-use.jsonl --profile evals/profiles/keeper-web.tool-contract.exact.template.json --pack-id keeper-web-browser-tool-use --project-id bgap03_browser_proof_clean --api-base-url http://127.0.0.1:8084 --label bgap03-browser-local-proof-clean --meta workstream=bgap03`
+    - artifact paths:
+      - `scripts/evals/run_live_benchmark.py`
+      - `server/policy/skill_execution.yaml`
+      - `server/tests/test_runtime/test_eval_harness.py`
+      - `server/tests/test_security/test_skill_call_validator.py`
+      - `evals/samples/benchmark-sources/keeper-web-browser-tool-use.jsonl`
+      - `evals/samples/README.md`
+      - `.artifacts/logs/bgap03-8084.log`
+      - `.artifacts/logs/bgap03-8084.pid`
+      - `.artifacts/evals/keeper-web-browser-tool-use/20260426T011518.190926+0000-keeper-web-browser-tool-use-bgap03-browser-local-proof-clean`
+      - `.artifacts/evals/keeper-web-browser-tool-use/20260426T011518.190926+0000-keeper-web-browser-tool-use-bgap03-browser-local-proof-clean/platform-health.json`
+      - `.artifacts/evals/external_cases/keeper-web/keeper-browser-tooluse-governed-review/output.json`
+      - `.artifacts/evals/external_cases/keeper-web/keeper-browser-tooluse-governed-review/result.json`
+- next reachable slice: `OH-BGAP-05 slice1 live-search contract and capability skeleton`
 
 ## OH-BGAP-05
 - status: blocked

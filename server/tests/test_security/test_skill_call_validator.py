@@ -69,6 +69,12 @@ def test_keeper_all_tools_pass_whitelist():
     scope = _scope("keeper")
     for tool in (
         "discover_capabilities",
+        "browser_open_session",
+        "browser_navigate",
+        "browser_wait_for",
+        "browser_snapshot",
+        "browser_interact",
+        "browser_close_session",
         "list_assigned_skills",
         "start_dev_task",
         "get_dev_task_status",

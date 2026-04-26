@@ -9,7 +9,7 @@ import os
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,7 @@ from materialize_runtime_builtin_skills import materialize_runtime_builtin_skill
 from generate_benchmark_pack import ADAPTER_DEFAULTS, generate_pack  # noqa: E402
 from live_api import LiveApiClient, expect_success, request_json_with_retry  # noqa: E402
 from materialize_document_skill_fixtures import materialize_document_skill_fixtures  # noqa: E402
+from serve_browser_fixtures import browser_fixture_server  # noqa: E402
 from report import build_history_report  # noqa: E402
 from run import run_pack  # noqa: E402
 
@@ -144,7 +145,14 @@ def run_live_benchmark(
     if room_name:
         env_updates["HIVE_EVAL_LOCAL_CHAT_ROOM_NAME"] = room_name
 
-    with _temporary_env(env_updates):
+    with ExitStack() as stack:
+        if _generated_cases_require_browser_fixture(generated["case_dir"]):
+            stack.enter_context(
+                browser_fixture_server(
+                    output_root=resolve_repo_path(".artifacts/evals/browser-fixtures", root=base),
+                )
+            )
+        stack.enter_context(_temporary_env(env_updates))
         payload = run_pack(
             pack_path=generated["pack_path"],
             label=label or "live",
@@ -277,6 +285,21 @@ def _ensure_workspace_mapping_available(
         "Sandbox benchmarks require either HIVE_BENCH_WORKSPACE_ROOT, "
         "HIVE_BENCH_WORKSPACE_MAP, or inline workspace paths in the source export."
     )
+
+
+def _generated_cases_require_browser_fixture(case_dir: Path) -> bool:
+    for case_path in case_dir.glob("*.json"):
+        payload = json.loads(case_path.read_text(encoding="utf-8"))
+        tool_contract = payload.get("tool_contract")
+        if not isinstance(tool_contract, dict):
+            continue
+        expected_tools = _string_list(tool_contract.get("expected_tools"))
+        if "browser_open_session" in expected_tools:
+            return True
+        required_invocations = tool_contract.get("required_tool_invocations")
+        if isinstance(required_invocations, dict) and "browser_open_session" in required_invocations:
+            return True
+    return False
 
 
 def _normalize_sample_workspace_state(

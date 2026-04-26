@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -1134,6 +1135,7 @@ def test_keeper_browser_benchmark_source_requires_real_browser_tool_sequence() -
     }
     assert "fixture_id=benchmark-browser-review" in browser_case["Question"]
     assert "Do not answer from memory" in browser_case["Question"]
+    assert "The browser tools are already available to this Keeper session" in browser_case["Question"]
 
 
 def test_keeper_sandbox_pptx_benchmark_source_matches_workspace_seed() -> None:
@@ -3518,6 +3520,124 @@ def test_run_live_benchmark_materializes_repo_sample_workspaces_for_keeper_web(
         )
     ]
     assert captured_run_pack["root"] == tmp_path
+
+
+def test_run_live_benchmark_starts_browser_fixture_server_for_browser_cases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generated_pack_path = tmp_path / "generated" / "packs" / "keeper-browser.json"
+    generated_case_dir = tmp_path / "generated" / "cases" / "keeper-browser"
+    generated_dataset_path = tmp_path / "generated" / "datasets" / "keeper-browser.jsonl"
+    generated_pack_path.parent.mkdir(parents=True, exist_ok=True)
+    generated_case_dir.mkdir(parents=True, exist_ok=True)
+    generated_dataset_path.parent.mkdir(parents=True, exist_ok=True)
+    generated_pack_path.write_text("{}", encoding="utf-8")
+    generated_dataset_path.write_text("", encoding="utf-8")
+    (generated_case_dir / "case.json").write_text(
+        json.dumps(
+            {
+                "benchmark_case_id": "keeper-browser-1",
+                "tool_contract": {
+                    "expected_tools": ["browser_open_session", "browser_snapshot"],
+                    "required_tool_invocations": {"browser_open_session": 1},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    browser_server_calls: list[Path] = []
+
+    @contextmanager
+    def _fake_browser_fixture_server(*, output_root: Path, port: int = 8765):
+        del port
+        browser_server_calls.append(output_root)
+        yield output_root
+
+    monkeypatch.setattr(eval_run_live_benchmark, "_preflight_login", lambda **_: None)
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_document_skill_fixtures",
+        lambda **_: {"output_root": tmp_path / "skill-fixtures"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_runtime_builtin_skills",
+        lambda **_: {"output_root": tmp_path / ".runtime" / "skills"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_benchmark_project_skills",
+        lambda **_: {"project_root": tmp_path / ".runtime" / "projects" / "proj1"},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "generate_pack",
+        lambda **_: {
+            "pack_path": generated_pack_path,
+            "dataset_path": generated_dataset_path,
+            "case_dir": generated_case_dir,
+        },
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "materialize_sample_workspaces",
+        lambda **_: {},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "browser_fixture_server",
+        _fake_browser_fixture_server,
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "run_pack",
+        lambda **_: {
+            "pack": {"pack_id": "keeper-browser"},
+            "run": {"run_id": "keeper-browser-run", "record_root": ".artifacts/evals"},
+            "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+        },
+    )
+    monkeypatch.setattr(eval_run_live_benchmark, "build_history_report", lambda **_: "# report\n")
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_fetch_platform_health",
+        lambda **_: {"status": "ok", "db": "healthy", "agents": {"active": 0}},
+    )
+    monkeypatch.setattr(
+        eval_run_live_benchmark,
+        "_await_platform_idle_state",
+        lambda **_: {
+            "baseline_active_agents": 0,
+            "idle_recovered": True,
+            "duration_sec": 0.0,
+            "observations": [],
+        },
+    )
+
+    eval_run_live_benchmark.run_live_benchmark(
+        benchmark="keeper-web",
+        source_path=tmp_path / "keeper-browser.jsonl",
+        profile_path=tmp_path / "keeper-profile.json",
+        output_root=tmp_path / "generated",
+        pack_id="keeper-browser",
+        display_name=None,
+        label="live",
+        metadata={},
+        record_root=".artifacts/evals",
+        project_id="proj1",
+        api_base_url="http://127.0.0.1:8080",
+        username="admin",
+        password="admin123",
+        workspace_root=None,
+        workspace_map_path=None,
+        room_id=None,
+        room_name=None,
+        report_limit=5,
+        root=tmp_path,
+    )
+
+    assert browser_server_calls == [tmp_path / ".artifacts" / "evals" / "browser-fixtures"]
 
 
 def test_await_platform_idle_state_recovers_once_active_count_returns_to_baseline(
