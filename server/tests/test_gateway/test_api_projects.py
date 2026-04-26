@@ -1933,6 +1933,7 @@ async def test_get_project_detail_includes_keeper_installed_skills(tmp_path: Pat
             "local_path": "agents/keeper__proj1/skills/project-planner",
             "local_state": "clean",
             "install_mode": "catalog",
+            "managed_by_extensions": [],
         }
     ]
     assert body["scouts"][0]["installed_skills"] == ["intent-classifier"]
@@ -1945,6 +1946,7 @@ async def test_get_project_detail_includes_keeper_installed_skills(tmp_path: Pat
             "local_path": "agents/scout__proj1__uuid_gc_group1/skills/intent-classifier",
             "local_state": "clean",
             "install_mode": "catalog",
+            "managed_by_extensions": [],
         }
     ]
     assert (project_dir / "agents" / "keeper__proj1" / "skills" / "project-planner").exists()

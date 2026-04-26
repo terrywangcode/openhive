@@ -1016,6 +1016,7 @@ def _serialize_installed_skill_assignments(
                         else None,
                     ),
                     install_mode=entry.install_mode,
+                    managed_by_extensions=[],
                 )
             )
             continue
@@ -1029,6 +1030,7 @@ def _serialize_installed_skill_assignments(
             local_path = entry.get("local_path")
             materialized_fingerprint = entry.get("materialized_fingerprint")
             install_mode = entry.get("install_mode")
+            managed_by_extensions = entry.get("managed_by_extensions")
             assignments.append(
                 InstalledSkillAssignmentInfo(
                     name=name,
@@ -1051,6 +1053,11 @@ def _serialize_installed_skill_assignments(
                         else None,
                     ),
                     install_mode="override" if install_mode == "override" else "catalog",
+                    managed_by_extensions=[
+                        extension_id
+                        for extension_id in managed_by_extensions
+                        if isinstance(extension_id, str) and extension_id
+                    ] if isinstance(managed_by_extensions, list) else [],
                 )
             )
             continue
@@ -1060,6 +1067,7 @@ def _serialize_installed_skill_assignments(
                     name=entry,
                     version="latest",
                     source="builtin",
+                    managed_by_extensions=[],
                 )
             )
     return assignments

@@ -576,6 +576,7 @@ export interface InstalledSkillAssignmentInfo {
   install_mode?: "catalog" | "override" | null;
   local_path?: string | null;
   local_state?: "clean" | "dirty" | "missing" | null;
+  managed_by_extensions?: string[];
   name: string;
   source?: "builtin" | "project-local";
   template_name?: string | null;

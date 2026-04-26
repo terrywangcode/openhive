@@ -13,6 +13,7 @@ import type {
   CurrentUser,
   EffectiveAgentAISettings,
   ExtensionCatalogRecord,
+  ProjectExtensionAuthorizationRecord,
   SignalRecord,
   InstalledExtensionRecord,
   InviteCodeInfo,
@@ -66,6 +67,7 @@ export type E2eMocks = {
   mockProjectAiSettings: ProjectAISettingsResponse;
   mockProjectSkillPolicy: ProjectSkillPolicyInfo;
   mockEffectiveAgentAiSettings: EffectiveAgentAISettings[];
+  mockProjectExtensionAuthorizations: ProjectExtensionAuthorizationRecord[];
   mockExtensionCatalog: ExtensionCatalogRecord[];
   mockInstalledExtensions: InstalledExtensionRecord[];
   mockMarketplaceSources: MarketplaceSourceRecord[];
@@ -1199,6 +1201,7 @@ json.dump({"result": {"reply": "intent classifier ready"}, "error": None}, sys.s
       ],
     },
   ],
+  mockProjectExtensionAuthorizations: [],
   mockExtensionCatalog: [
     {
       extension_id: "blueprint.document.assistant",

@@ -3433,6 +3433,13 @@
             ],
             "title": "Local State"
           },
+          "managed_by_extensions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Managed By Extensions",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"

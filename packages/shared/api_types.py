@@ -110,6 +110,7 @@ class InstalledSkillAssignmentInfo(BaseModel):
     local_path: str | None = None
     local_state: Literal["clean", "dirty", "missing"] | None = None
     install_mode: Literal["catalog", "override"] | None = None
+    managed_by_extensions: list[str] = Field(default_factory=list)
 
 
 class ProjectDetail(BaseModel):

@@ -13,6 +13,7 @@ import { Surface } from "@/components/ui/surface";
 import { TextField } from "@/components/ui/text-field";
 import { buildOverrideOptionsWithTranslator, buildProfileOptionsWithTranslator } from "@/lib/ai-settings";
 import { ApiError, channelsApi, projectsApi, scoutsApi } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import type {
   ChannelInfo,
@@ -22,6 +23,7 @@ import type {
   ScoutInfo,
   UpdateScoutRequest,
 } from "@/types/api";
+import { ProjectExtensionOperationsSection } from "./project-extension-operations-section";
 import { ProjectSkillGovernanceSection } from "./project-skill-governance-section";
 
 const FORM_TEXTAREA_CLASS =
@@ -34,6 +36,8 @@ export default function ProjectSettingsPage() {
   const params = useParams();
   const projectId = params.id as string;
   const { t } = useDashboardLanguage();
+  const { user, isLoading: authLoading } = useAuth();
+  const isAdmin = user?.role === "admin";
 
   const { data: channels, isPending: channelsPending, error: channelsError } = useQuery({
     queryKey: ["project-channels", projectId],
@@ -46,7 +50,7 @@ export default function ProjectSettingsPage() {
     enabled: !!channels,
   });
 
-  if (channelsPending || projectPending) {
+  if (authLoading || channelsPending || projectPending) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--text-secondary)]">{t("projectSettings.page.loading")}</div>
@@ -75,9 +79,9 @@ export default function ProjectSettingsPage() {
       description: t("projectSettings.ai.description"),
     },
     {
-      id: "project-skill-governance",
-      title: t("projectSettings.skills.title"),
-      description: t("projectSettings.skills.description"),
+      id: isAdmin ? "project-skill-governance" : "project-extension-operations",
+      title: isAdmin ? t("projectSettings.skills.title") : t("projectSettings.extensions.title"),
+      description: isAdmin ? t("projectSettings.skills.description") : t("projectSettings.extensions.description"),
     },
     {
       id: "project-channels",
@@ -119,7 +123,11 @@ export default function ProjectSettingsPage() {
 
       <ProjectAiSettingsSection projectId={projectId} scouts={scouts} />
 
-      <ProjectSkillGovernanceSection projectId={projectId} project={project} />
+      {isAdmin ? (
+        <ProjectSkillGovernanceSection projectId={projectId} project={project} />
+      ) : (
+        <ProjectExtensionOperationsSection projectId={projectId} project={project} />
+      )}
 
       <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
         <ChannelsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />

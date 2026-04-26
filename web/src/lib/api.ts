@@ -64,6 +64,7 @@ import type {
   ListExtensionCatalogResponse,
   ListInstalledExtensionsResponse,
   ListMarketplaceSourcesResponse,
+  ListAuthorizedProjectExtensionsResponse,
   UpdateScoutRequest,
   CurrentUser,
   SignalRecord,
@@ -496,6 +497,7 @@ function buildMockInstalledSkillAssignment({
   version,
   source,
   installMode,
+  managedByExtensions = [],
 }: {
   agentId: string;
   runtimeName: string;
@@ -503,6 +505,7 @@ function buildMockInstalledSkillAssignment({
   version: string;
   source: "builtin" | "project-local";
   installMode: "catalog" | "override";
+  managedByExtensions?: string[];
 }): InstalledSkillAssignmentInfo {
   return {
     name: runtimeName,
@@ -512,6 +515,7 @@ function buildMockInstalledSkillAssignment({
     local_path: buildMockLocalSkillPath(agentId, runtimeName),
     local_state: "clean",
     install_mode: installMode,
+    managed_by_extensions: managedByExtensions,
   };
 }
 
@@ -593,11 +597,16 @@ function removeMockExtensionAssignment(
 function buildStarterSkillAssignments(
   extensionId: string,
   version: string,
+  agentId: string,
 ): InstalledSkillAssignmentInfo[] {
-  return (STARTER_EXTENSION_SKILL_NAMES[extensionId] ?? []).map((name) => ({
-    name,
+  return (STARTER_EXTENSION_SKILL_NAMES[extensionId] ?? []).map((name) => buildMockInstalledSkillAssignment({
+    agentId,
+    runtimeName: name,
+    templateName: name,
     version,
     source: "builtin",
+    installMode: "catalog",
+    managedByExtensions: [extensionId],
   }));
 }
 
@@ -622,19 +631,19 @@ function applyMockStarterExtensionAssignment(
   mocks: E2eMocks,
   request: AssignExtensionRequest,
 ): void {
-  const starterAssignments = buildStarterSkillAssignments(
-    request.extension_id,
-    request.version.trim() || "0.9.0",
-  );
-  if (starterAssignments.length === 0) {
-    return;
-  }
-
   if (request.project_id !== mocks.mockProjectDetail.project_id) {
     throw new ApiError(404, `Project '${request.project_id}' not found.`);
   }
 
   if (request.assignment_type === "project") {
+    const starterAssignments = buildStarterSkillAssignments(
+      request.extension_id,
+      request.version.trim() || "0.9.0",
+      getMockKeeperAgentId(mocks.mockProjectDetail),
+    );
+    if (starterAssignments.length === 0) {
+      return;
+    }
     const nextAssignments = mergeMockSkillAssignments(
       getMockKeeperAssignments(mocks.mockProjectDetail),
       starterAssignments,
@@ -657,6 +666,14 @@ function applyMockStarterExtensionAssignment(
     throw new ApiError(404, `Scout '${request.agent_id}' not found.`);
   }
 
+  const starterAssignments = buildStarterSkillAssignments(
+    request.extension_id,
+    request.version.trim() || "0.9.0",
+    request.agent_id ?? "",
+  );
+  if (starterAssignments.length === 0) {
+    return;
+  }
   const nextAssignments = mergeMockSkillAssignments(
     getMockScoutAssignments(mocks.mockProjectDetail, scoutIndex),
     starterAssignments,
@@ -1953,6 +1970,38 @@ async function resolveE2eMock<T>(
     return { items: mocks.mockMarketplaceSources } as T;
   }
 
+  if (path.match(/^\/api\/extensions\/projects\/[^/]+\/authorized$/)) {
+    const projectId = path.split("/")[4] ?? mocks.mockProjectDetail.project_id;
+    const projectDetail = mocks.mockProjectDetail.project_id === projectId ? mocks.mockProjectDetail : null;
+    if (!projectDetail) {
+      return reject(404, `Unknown mock project: ${projectId}`);
+    }
+    const extensionAssignments = [
+      ...(projectDetail.keeper_extension_assignments ?? []),
+      ...projectDetail.scouts.flatMap((scout) => scout.extension_assignments ?? []),
+    ];
+    const items = (mocks.mockProjectExtensionAuthorizations ?? [])
+      .filter((authorization) => authorization.project_id === projectId)
+      .map((authorization) => {
+        const catalog = mocks.mockExtensionCatalog.find((entry) => entry.extension_id === authorization.extension_id);
+        if (!catalog) {
+          return null;
+        }
+        return {
+          catalog,
+          installed: mocks.mockInstalledExtensions.find((entry) => entry.extension_id === authorization.extension_id) ?? null,
+          authorization,
+          assignments: extensionAssignments.filter((assignment) => assignment.extension_id === authorization.extension_id),
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+    return {
+      project_id: projectId,
+      items,
+      total: items.length,
+    } as T;
+  }
+
   if (path === "/api/extensions/install" && method === "POST") {
     const body = options?.body && typeof options.body === "string"
       ? JSON.parse(options.body) as InstallExtensionRequest
@@ -2526,6 +2575,11 @@ export const extensionsApi = {
 
   listSources: (): Promise<ListMarketplaceSourcesResponse> =>
     apiClient.GET("/api/extensions/sources"),
+
+  listProjectAuthorized: (projectId: string): Promise<ListAuthorizedProjectExtensionsResponse> =>
+    apiClient.GET("/api/extensions/projects/{project_id}/authorized", {
+      params: { path: { project_id: projectId } },
+    }),
 
   install: (data: InstallExtensionRequest): Promise<InstallExtensionResponse> =>
     apiClient.POST("/api/extensions/install", { body: data }),
