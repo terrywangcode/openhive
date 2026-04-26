@@ -12,6 +12,7 @@
 
 - **Python runtime**: The venv under `server/.venv/` uses Python 3.12. Run tests via `cd server && .venv/bin/python -m pytest`. Do NOT use `python3.14 -m pytest` — 3.14 has a separate env without project deps. Exclude `tests/test_e2e/` which requires a live server.
 - **Package manager**: `uv` (not pip). Run from `server/` dir. `uv sync --all-extras` installs deps; `uv run <cmd>` runs in venv.
+- **Frontend Node shim**: some local shells still launch `npm run ...` with an old system `node` even when a newer `fnm` install exists, which breaks Vitest's ESM entrypoint. Route dashboard scripts through `web/scripts/with-node.sh`; it requires Node `>=20.9.0` and falls back to `OPENHIVE_NODE_BIN`, PATH `node`, then repo-local `fnm` / Volta / asdf installs.
 - **PyPI mirror**: PyPI unreachable directly — `server/uv.toml` sets Tsinghua mirror.
 - **Env file location**: `.env` at repo root. `HiveSettings` searches `(".env", "../.env")`.
 - **DB_PASSWORD clash**: `.env` has `DB_PASSWORD` for docker-compose only. Pydantic Settings would choke on it — `extra="ignore"` in `HiveSettings` prevents the error.

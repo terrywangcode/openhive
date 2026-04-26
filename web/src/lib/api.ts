@@ -675,15 +675,6 @@ function applyMockStarterExtensionAssignment(
   if (starterAssignments.length === 0) {
     return;
   }
-
-  const starterAssignments = buildStarterSkillAssignments(
-    request.extension_id,
-    request.version.trim() || "0.9.0",
-    request.agent_id ?? "",
-  );
-  if (starterAssignments.length === 0) {
-    return;
-  }
   const nextAssignments = mergeMockSkillAssignments(
     getMockScoutAssignments(mocks.mockProjectDetail, scoutIndex),
     starterAssignments,

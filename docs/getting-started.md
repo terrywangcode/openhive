@@ -25,7 +25,7 @@ start it separately only if you want Keeper-driven dev-task flows on
 | Tool | Version | Purpose |
 |------|---------|---------|
 | Python | 3.12+ | Backend runtime |
-| Node.js | 18+ | Dashboard |
+| Node.js | 20.9+ | Dashboard |
 | Docker | 20+ | PostgreSQL |
 | uv | latest | Python package manager (`pip install uv`) |
 | Feishu App | — | Optional bot messaging and channel routing |

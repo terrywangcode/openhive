@@ -10,7 +10,7 @@ For environment pitfalls and confirmed fixes, also read
 
 - Python 3.12 via the backend virtualenv at `server/.venv/`
 - `uv` for backend dependency management
-- Node.js and `npm` for the dashboard
+- Node.js 20.9+ and `npm` for the dashboard
 - Docker for local PostgreSQL
 
 ## Install
@@ -53,6 +53,11 @@ Equivalent frontend command:
 ```bash
 cd web && npm run dev
 ```
+
+Dashboard scripts in `web/package.json` run through `web/scripts/with-node.sh`,
+which prefers `OPENHIVE_NODE_BIN`, then PATH `node`, then local `fnm` / Volta /
+asdf installs so `npm run test` and `npm run build` do not silently fall back to
+an older system Node.
 
 ### Optional Sandbox
 

@@ -2,14 +2,17 @@
   "name": "web",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build --webpack",
-    "start": "next start",
-    "lint": "eslint",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:e2e": "npx playwright test"
+    "dev": "./scripts/with-node.sh next dev",
+    "build": "./scripts/with-node.sh next build --webpack",
+    "start": "./scripts/with-node.sh next start",
+    "lint": "./scripts/with-node.sh eslint",
+    "test": "./scripts/with-node.sh vitest run",
+    "test:watch": "./scripts/with-node.sh vitest",
+    "test:e2e": "./scripts/with-node.sh playwright test"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.96.1",

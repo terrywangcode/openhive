@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { adminApi, channelsApi, scoutsApi } from "@/lib/api";
+import { adminApi, channelsApi, extensionsApi, scoutsApi } from "@/lib/api";
+import { getE2eMocks } from "@/lib/e2e-mocks";
 
 describe("typed DELETE facade calls", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    if (typeof window !== "undefined") {
+      delete window.__OPENHIVE_E2E_MOCKS__;
+    }
+    document.cookie = "session_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
   });
 
   it("handles 204 delete responses for channels", async () => {
@@ -165,5 +170,50 @@ describe("typed DELETE facade calls", () => {
       },
       body: JSON.stringify({ project_ids: ["bg08_local_proof_1776476801"] }),
     });
+  });
+
+  it("assigns starter extension skills to a scout in e2e mock mode", async () => {
+    document.cookie = "session_token=mock-session-token; path=/";
+    const baselineMocks = getE2eMocks();
+    expect(baselineMocks).not.toBeNull();
+    window.__OPENHIVE_E2E_MOCKS__ = structuredClone(baselineMocks);
+    document.cookie = "session_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+
+    await expect(extensionsApi.assign({
+      project_id: "proj-001",
+      extension_id: "skill_pack.document.reader",
+      version: "0.9.0",
+      assignment_type: "agent",
+      agent_id: "scout:proj-001:grp1",
+    })).resolves.toEqual(expect.objectContaining({
+      project_id: "proj-001",
+      extension_id: "skill_pack.document.reader",
+      assignment_type: "agent",
+      agent_id: "scout:proj-001:grp1",
+    }));
+
+    const scout = window.__OPENHIVE_E2E_MOCKS__?.mockProjectDetail.scouts[0];
+    expect(scout?.extension_assignments).toEqual([
+      expect.objectContaining({
+        extension_id: "skill_pack.document.reader",
+        version: "0.9.0",
+        assignment_type: "agent",
+        agent_id: "scout:proj-001:grp1",
+      }),
+    ]);
+    expect(scout?.installed_skill_assignments).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        name: "document-reader-pdf",
+        managed_by_extensions: ["skill_pack.document.reader"],
+      }),
+      expect.objectContaining({
+        name: "document-reader-docx",
+        managed_by_extensions: ["skill_pack.document.reader"],
+      }),
+      expect.objectContaining({
+        name: "document-reader-xlsx",
+        managed_by_extensions: ["skill_pack.document.reader"],
+      }),
+    ]));
   });
 });
